@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.item_identity import stack_on, subjects
 from shipmill.domain.gate.start import (
@@ -25,10 +26,11 @@ from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, in_progress, parse_findings
+from shipmill.forge.change_check import head_branch
 from shipmill.gate import prompt, stack_line, stacked, walked_decision
 from shipmill.item_list import Blocker, Listing, Source
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Changes, Hand, Handed, Head, Pick, Pull, Walked, head_branch
+from shipmill.walk import Hand, Handed, Head, Pick, Walked
 
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers

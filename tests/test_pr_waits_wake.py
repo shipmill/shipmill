@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.walk_records import Cursor
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir
@@ -24,13 +25,11 @@ from shipmill.walk import (
     HAND_KEYS,
     HANDED,
     PULL_KEYS,
-    Changes,
     End,
     Hand,
     Handed,
     Head,
     Live,
-    Pull,
     WaitedItem,
 )
 

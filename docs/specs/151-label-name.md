@@ -155,7 +155,7 @@ spec.
   request carries `Role:Maintainer` and `Shipmill-Ready` builds a `status.Pull` with
   `maintainer` True and `ready` True, the same as for `role:maintainer` and `shipmill-ready`
 - S-151-5: the inventory's 2.1 case: a pull request labelled `Needs-Decision` in the change
-  check's read reads `walk.Pull.asked` True and the change check's `asked` True, and is listed
+  check's read reads `change_check.Pull.asked` True and the change check's `asked` True, and is listed
   with the pull requests that wait on an answer, the same as one labelled `needs-decision`; an
   `item_list.Listed` labelled `Needs-Decision` reads `asked` True, and an issue labelled
   `Text-Wait` reads `text_waits` True

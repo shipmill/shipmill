@@ -15,6 +15,7 @@ import pytest
 from shipmill import question_family
 from shipmill import walk as gate_walk
 from shipmill.agent_marker import marked
+from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.items import intake_rows
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
@@ -99,7 +100,7 @@ def test_s111_12_the_gate_hands_them_in_tier_7(ws: ModuleType) -> None:
     (plans,) = parse_findings(printed)
     assert plans.kind == "PLANS" and gate_walk.tier_of(plans) == 7
     swept = Swept(NOW, (plans,), None)
-    found = walk(gate_walk.Rows(()), gate_walk.Changes("sig"), swept, gate_walk.Handed(), NOW, RETRY, False)
+    found = walk(gate_walk.Rows(()), Changes("sig"), swept, gate_walk.Handed(), NOW, RETRY, False)
     assert (found.item, found.tier) == (plans, 7)
 
 

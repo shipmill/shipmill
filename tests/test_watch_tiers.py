@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.forge import triage_queries
-from shipmill.gate import StateRead, parse_findings, watch_command
+from shipmill.gate import parse_findings
 
 from . import configs, questions, threads, watch_out
 from .conftest import at_origin_head, inited_checkout
@@ -641,12 +641,6 @@ def test_triage_state_reads_only_the_labelled_open_issues_with_label() -> None:
     assert 'open: issues(states: OPEN, labels: ["needs-decision", "a\\"b"], first: $size' in narrowed
     assert "labels: [" not in triage_queries.first_query(True).split("closed:")[0]
     assert 'labels: ["decided"], first: $size, after: $cursor' in triage_queries.open_page(False, ("decided",))
-
-
-def test_s046_20_status_reads_every_section_without_a_tier_or_sweep(tmp_path: Path) -> None:
-    for host in (True, False):
-        cmd = watch_command("o/r", tmp_path, StateRead(), json=False, host=host)
-        assert not {"--tier", "--sweep", "--known"} & set(cmd)
 
 
 def test_s046_20_the_full_report_still_reads_the_host_rows(ws: ModuleType) -> None:

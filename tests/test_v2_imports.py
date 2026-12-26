@@ -21,7 +21,7 @@ from shipmill import commands, domain, errors
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
 
-LAYERS = ("domain", "ops", "policy", "forge", "store", "host", "present", "commands", "views")
+LAYERS = ("domain", "ops", "policy", "forge", "store", "host", "reconcile", "present", "commands", "views")
 """The v2 layers, each a package"""
 
 ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
@@ -785,6 +785,7 @@ MAY_IMPORT: dict[str, frozenset[str]] = {
     "forge": frozenset({"domain", "policy", "forge", "host"}),
     "store": frozenset({"domain", "policy", "store"}),
     "host": frozenset({"domain", "policy", "host"}),
+    "reconcile": frozenset({"domain", "ops", "policy", "reconcile"}),
     "views": frozenset({"domain", "ops", "commands", "views"}),
     "present": frozenset({"present", "views"}),
     "commands": frozenset({"domain", "ops", "policy", "forge", "store", "host", "commands"}),

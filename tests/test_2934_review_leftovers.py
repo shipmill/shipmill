@@ -15,11 +15,11 @@ from shipmill import (
     item_facts,
     question_family,
     status,
-    walk,
 )
 from shipmill.agent_marker import marked
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
+from shipmill.forge.change_check import assignee_logins
 from shipmill.ops.composed import nobody
 from shipmill.state import triage
 
@@ -68,7 +68,7 @@ def test_the_gates_host_may_be_any_login_github_serves(login: str, tmp_path: Pat
 
 @pytest.mark.parametrize("login", SERVED)
 def test_the_walk_reads_an_assignee_of_any_login_github_serves(login: str) -> None:
-    assert walk.assignee_logins({"number": 3, "assignees": {"nodes": [{"login": login}]}}) == [login]
+    assert assignee_logins({"number": 3, "assignees": {"nodes": [{"login": login}]}}) == [login]
 
 
 # -- 3. a revert marker names pull requests from #1 --------------------------------------------

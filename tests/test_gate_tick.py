@@ -27,7 +27,6 @@ from shipmill.gate import (
     Decision,
     Failing,
     Finding,
-    StateRead,
     TickRecord,
     decision_fix,
     load_tick,
@@ -38,6 +37,7 @@ from shipmill.gate import (
 from shipmill.github_auth import GitHubAuth
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
+from shipmill.reconcile.state_read import StateRead
 from shipmill.worktrees import Judged
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold

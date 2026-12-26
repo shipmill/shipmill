@@ -331,7 +331,7 @@ def pull_depends(
     hold (it holds issues alone): the `depends=` of the reading bound to a person's body
     (body_depends), and the item of the newest `waits-on` pair that opens a comment of shipmill's
     own (D-62, own_waits), as `shipmill wait` and `chains.py link` post it on shipmill's own pull
-    request, where that pair has no `turn`: a newer pair replaces an older one, as walk.waits_on
+    request, where that pair has no `turn`: a newer pair replaces an older one, as change_check.waits_on
     reads it, and a newer `turn` pair holds nothing. With trusted_only, that pair holds where a
     trusted author wrote its comment alone (D-16, #2478). A `Depends on #N` line counts for
     nothing, and so does a comment's prose. A plain #N is one of repo's own, each item once in

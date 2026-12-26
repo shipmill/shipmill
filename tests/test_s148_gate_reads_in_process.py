@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.change_check import Changes
 from shipmill.errors import ReleaseError
-from shipmill.gate import ERROR, TICK, Finding, StateRead, WatchState, parse_findings, state_dir
+from shipmill.gate import ERROR, TICK, Finding, parse_findings, state_dir, watch_state
 from shipmill.host.git import Git
-from shipmill.walk import Changes
+from shipmill.reconcile.state_read import StateRead, WatchState
 
 from . import watch_out as watch
 from .test_gate import checkout
@@ -87,7 +88,7 @@ def tier_env(tmp_path: Path, gh: str = FAKE_GH) -> tuple[Path, dict[str, str], P
 def test_s148_10_a_tier_read_starts_no_process_for_the_watch_and_gives_typed_findings(tmp_path: Path) -> None:
     work, env, _ = tier_env(tmp_path / "in")
     data = known(prs=[pr(3), pr(5, "needs-decision")])
-    source = WatchState("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
+    source = watch_state("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
     with started() as commands:
         found = source.tier(3, Changes("sig", known=data))
     assert not [c for c in commands if a_watch_child(c)], commands
@@ -101,7 +102,7 @@ def test_s148_10_a_tier_read_starts_no_process_for_the_watch_and_gives_typed_fin
 
 def test_s148_10_the_sweep_starts_no_process_for_the_watch_and_matches_the_childs_rows(tmp_path: Path) -> None:
     host = upgrade_host(tmp_path)
-    source = WatchState("o/r", host.work, StateRead(), tmp_path / "state", NOW, env=lambda: host.env)
+    source = watch_state("o/r", host.work, StateRead(), tmp_path / "state", NOW, env=lambda: host.env)
     with started() as commands:
         found = source.sweep(Changes("sig"))
     assert not [c for c in commands if a_watch_child(c) and "intake" not in " ".join(c)], commands
@@ -120,7 +121,7 @@ def test_s148_12_an_in_process_read_runs_gh_in_the_gates_env_and_leaves_the_proc
     (fakes / "gh").write_text(f'#!/bin/sh\necho "$GH_TOKEN" >> "{tokens}"\nexec "{fakes / "gh-fake"}" "$@"\n')
     (fakes / "gh").chmod(0o700)
     before = (dict(os.environ), list(sys.argv), Path.cwd())
-    source = WatchState("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
+    source = watch_state("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
     source.tier(3, Changes("sig", known=known(prs=[pr(5, "needs-decision")])))
     assert log.read_text(encoding="utf-8").strip()  # gh ran, found on env's PATH alone, and logged where env said
     assert set(tokens.read_text(encoding="utf-8").split()) == {"read-token"}  # every gh call got the read token
@@ -139,7 +140,7 @@ def test_s148_11_a_tier_read_that_raises_fails_the_tick_naming_the_tier_and_is_r
 ) -> None:
     work, env, _ = tier_env(tmp_path, FAILING_GH)
     data = known(prs=[pr(5, "needs-decision")])
-    source = WatchState("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
+    source = watch_state("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
     with pytest.raises(ReleaseError, match=r"^watch_state\.py --tier 3 failed \(exit 2\): .*bad gateway"):
         tick(checkout, findings=lambda _: source.tier(3, Changes("sig", known=data)))
     record = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))

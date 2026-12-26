@@ -15,11 +15,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.change_check import Changes
 from shipmill.findings import Finding
 from shipmill.gate import prompt
 from shipmill.status import SPEC_UNSPLIT, Row, report
 from shipmill.store.walk_records import Swept
-from shipmill.walk import TIERS, Changes, Handed, Rows, tier_of
+from shipmill.walk import TIERS, Handed, Rows, tier_of
 
 from . import watch_out
 from .gh_fakes import ARGS

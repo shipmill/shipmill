@@ -88,11 +88,6 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
         " v2 phase 4.3, the gate and its tick",
     ),
     (
-        "shipmill.gate",
-        "the gate lists the open items with `item_list.read` (spec 123); removed by v2 phase 4.3, the gate"
-        " and its tick, whose pull request deletes `gate.py`",
-    ),
-    (
         "shipmill.state.triage",
         "the names of the triage read's facts and reads that `chains`, `pr_gate` and the old CLI still take from"
         " here; removed by v2 phase 4.6, with the old tree",

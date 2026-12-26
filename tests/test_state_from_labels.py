@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_list
+from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
@@ -20,7 +21,7 @@ from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.store.walk_records import LISTED, Swept, load_listed, save_listed
-from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Hand, Handed, Pick, WaitedItem, due_items
+from shipmill.walk import CURSOR_OVERLAP, HANDED, End, Hand, Handed, Pick, WaitedItem, due_items
 
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick

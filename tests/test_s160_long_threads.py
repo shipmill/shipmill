@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, walk
+from shipmill import item_list
 from shipmill.domain.items import pool_findings
 from shipmill.domain.items.pool_findings import Serves
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts, pool_reads
+from shipmill.forge.change_check import check, waits_on, waits_query
 from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
@@ -104,7 +105,7 @@ def test_3041_pool_reads_a_long_thread_back() -> None:
 def test_3041_s160_23_the_change_checks_pull_request_read_pages_a_long_thread_back() -> None:
     newest, older = windowed([own_comment(threads.waits_on(f"{gate.REPO}#12", "the schema", repo=gate.REPO))])
     gh = gate.Gh([gate.graphql_answer(pulls=[{**gate.pull(3), "comments": newest}]), older_answer(older)], gate.runs())
-    found = walk.check(gate.REPO, gate.NOW, "incident", (), gh.graphql, gh.read, gate.NOW, "shipmill-o[bot]")
+    found = check(gate.REPO, gate.NOW, "incident", (), gh.graphql, gh.read, gate.NOW, "shipmill-o[bot]")
     prs = found.known["prs"]
     assert isinstance(prs, list) and [p["depends"] for p in prs] == [[f"{gate.REPO}#12"]]
     assert len(gh.queries) == 2 and 'before: "c2"' in gh.queries[1] and "number: 3)" in gh.queries[1]
@@ -121,8 +122,8 @@ def test_3041_s089_12_waits_on_reads_a_long_thread_back() -> None:
             return older_answer(older)
         return {"data": {"repository": {"i7": {"comments": newest}, "i8": {"comments": {"nodes": []}}}}}
 
-    assert triage.WINDOW_INFO in walk.waits_query([7])
-    assert walk.waits_on("o/r", [7, 8], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
+    assert triage.WINDOW_INFO in waits_query([7])
+    assert waits_on("o/r", [7, 8], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
     assert len(queries) == 2
 
 

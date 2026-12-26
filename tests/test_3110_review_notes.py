@@ -8,8 +8,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from shipmill import walk
 from shipmill.forge import pool_reads
+from shipmill.forge.change_check import waits_on
 from shipmill.model import ItemRef
 
 from . import pool_world as pools
@@ -34,7 +34,7 @@ def test_3110_f3_waits_on_stops_at_the_newest_window_when_it_holds_the_pair() ->
             return older_answer(older)
         return {"data": {"repository": {"i7": {"comments": newest}}}}
 
-    assert walk.waits_on("o/r", [7], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
+    assert waits_on("o/r", [7], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
     assert len(queries) == 1  # the pair in the newest window: no older page read
 
 
@@ -55,7 +55,7 @@ def test_3110_f3_the_newest_pair_wins_over_an_older_pages() -> None:
             return older_answer(older)
         return {"data": {"repository": {"i7": {"comments": newest}}}}
 
-    assert walk.waits_on("o/r", [7], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
+    assert waits_on("o/r", [7], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
     assert len(queries) == 1
 
 
@@ -73,7 +73,7 @@ def test_3110_f3_waits_on_pages_back_when_the_newest_window_has_no_pair() -> Non
             return older_answer(older)
         return {"data": {"repository": {"i7": {"comments": newest}}}}
 
-    assert walk.waits_on("o/r", [7], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 9)}
+    assert waits_on("o/r", [7], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 9)}
     assert len(queries) == 2
 
 

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import ListedMark
@@ -38,7 +39,6 @@ from shipmill.walk import (
     Listed,
     ListingReads,
     Live,
-    Pull,
     Verdicts,
     listing,
 )

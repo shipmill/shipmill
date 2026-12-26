@@ -22,8 +22,6 @@ from shipmill.commands.state_watch import SWEEP_READERS as SWEEP_READERS
 from shipmill.commands.state_watch import TRENDS as TRENDS
 from shipmill.commands.state_watch import UPSTREAM_STATE as UPSTREAM_STATE
 from shipmill.commands.state_watch import Asked, Watch, config_of
-from shipmill.commands.state_watch import GateRead as GateRead
-from shipmill.commands.state_watch import GateReadFailed as GateReadFailed
 from shipmill.commands.state_watch import PypiWait as PypiWait
 from shipmill.commands.state_watch import answer_version as answer_version
 from shipmill.commands.state_watch import asked_of as asked_of
@@ -164,6 +162,8 @@ from shipmill.domain.gate.watch_row import ACTION as ACTION
 from shipmill.domain.gate.watch_row import AGENT as AGENT
 from shipmill.domain.gate.watch_row import FIX_INDENT as FIX_INDENT
 from shipmill.domain.gate.watch_row import FIXED as FIXED
+from shipmill.domain.gate.watch_row import GateRead as GateRead
+from shipmill.domain.gate.watch_row import GateReadFailed as GateReadFailed
 from shipmill.domain.gate.watch_row import WatchRow as WatchRow
 from shipmill.domain.gate.watch_snapshot import Snapshot as Snapshot
 from shipmill.domain.gate.watch_tiers import SWEPT as SWEPT

@@ -36,7 +36,7 @@ from shipmill.domain.items.change import CHANGES, Change, Created, apply_change,
 from shipmill.domain.items.goal import GoalFacts, KeptDirection
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.label import TEXT_WAIT, LabelName
-from shipmill.domain.items.listing import Listing
+from shipmill.domain.items.listing import Listing, ListingRead
 from shipmill.domain.items.source import AS_IS, Known, Unread
 from shipmill.domain.items.verdict import BaseHead, StoredVerdict, VerdictKey, VerdictStore
 from shipmill.domain.marks.codec import Malformed, Marker
@@ -868,7 +868,24 @@ class Cache:
         return [ref for ref, at in since.items() if self._marked(db, ref, at) and not self._marked(db, ref, until)]
 
 
-def keep_listing(folder: Path, repo: str, login: str | None, listing: Listing, started: dt.datetime) -> str | None:
+def read_listing(
+    folder: Path,
+    repo: str,
+    login: str | None,
+    read: Callable[[], Listing],
+    clock: Callable[[], dt.datetime],
+) -> ListingRead:
+    """A real gate tick's list read of repo, made through the item cache at freshness 0 (S-4): one call of
+    read, begun at clock's time, and what it gave kept in the cache of the gate's state folder. The tick
+    gets its own listing back. `Cache.listing` with max_age 0 would do for a reader that wants the newest:
+    it answers a newer listing another process kept meanwhile (S-171-45), which here would let a tick
+    decide on a read it didn't make. A read that fails raises; a cache that fails is said in `unkept`"""
+    began = clock()
+    listing = read()
+    return ListingRead(listing, _keep_listing(folder, repo, login, listing, began))
+
+
+def _keep_listing(folder: Path, repo: str, login: str | None, listing: Listing, started: dt.datetime) -> str | None:
     """S-158-38 (D-217): keep a real gate tick's list read of repo, begun at started, as its listing
     in the cache of the gate's state folder, opened with login, the bot login the tick's reads use,
     through `Cache.keep`, with no GitHub call. None once the keep ran (the cache itself leaves the

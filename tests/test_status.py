@@ -4,7 +4,6 @@ import datetime as dt
 import json
 import os
 import subprocess
-import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -16,12 +15,13 @@ from shipmill.app import INSTEAD_OF, SSH_REMOTES
 from shipmill.commands import status as commands_status
 from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
-from shipmill.commands.state_watch import GateRead, GateReadFailed, Watched
+from shipmill.commands.state_watch import Watched
+from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.watch_facts import WatchRefused
-from shipmill.domain.gate.watch_row import made
+from shipmill.domain.gate.watch_row import GateRead, GateReadFailed, made
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRead, WatchState, skills_dir, state_failed, watch_command
-from shipmill.walk import Changes
+from shipmill.gate import skills_dir, watch_state
+from shipmill.reconcile.state_read import StateRead, watch_words
 
 from . import watch_out
 from .test_s169_status import Ran, Reads, shipmill
@@ -251,39 +251,16 @@ def test_s008_10_the_watchs_notes_print_with_the_report_and_a_crash_its_tracebac
     assert crashed.code == 1 and "urlopen error timed out" in crashed.err
 
 
-@pytest.mark.parametrize(
-    ("code", "stdout", "failed"),
-    [
-        (1, '{"ok": false, "command": "state watch", "refusals": []}\n', True),
-        (1, '{"ok": true, "command": "state watch", "action": true, "rows": []}\n', False),
-        (1, '{"state": "LAND_DUE", "subject": "#1", "detail": "ok", "agent": true}\n', False),  # today's line per row
-        (1, TABLE, False),
-        (0, "", False),
-        (1, "", True),
-        (2, '{"ok": true}\n', True),
-    ],
-)
-def test_s169_30_state_failed_reads_ok(code: int, stdout: str, failed: bool) -> None:
-    assert state_failed(subprocess.CompletedProcess(["watch"], code, stdout, "")) is failed
-
-
-def test_s008_7_the_gate_reads_the_watch_by_watch_command(tmp_path: Path) -> None:
-    """status reads the watch in its process since spec 169 slice 20; the gate's words are watch_command's"""
+def test_s008_7_the_gate_reads_the_watch_by_watch_words(tmp_path: Path) -> None:
+    """status reads the watch in its process since spec 169 slice 20; the gate's words are watch_words'"""
     root = checkout(tmp_path / "repo")
-    base = [sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root)]
-    assert watch_command(REPO, root, StateRead()) == [*base, "--json"]
-    assert watch_command(REPO, root, StateRead(), json=False) == [*base, "--text"]
-    assert watch_command(REPO, root, StateRead(True, "x[bot]"), json=False) == [
-        *base,
-        "--text",
-        "--trusted-only",
-        "--bot-login",
-        "x[bot]",
-    ]
+    base = [REPO, "--repo-dir", str(root), "--json", "--sweep"]
+    assert watch_words(REPO, root, StateRead()) == base
+    assert watch_words(REPO, root, StateRead(True, "x[bot]")) == [*base, "--trusted-only", "--bot-login", "x[bot]"]
     script = Script(stdout=ROW)
-    WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).sweep(Changes("x"))
+    watch_state(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).sweep(Changes("x"))
     # spec 046: the gate's reads are a tier or the sweep, made in process on the words after the program
-    assert script.seen == [[*base[2:], "--json", "--sweep"]]
+    assert script.seen == [base]
 
 
 def test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr(tmp_path: Path) -> None:
@@ -295,7 +272,7 @@ def test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr(tmp_p
     def read(script: Script) -> list[str]:
         return [
             f.state
-            for f in WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).tier(2, CHANGES)
+            for f in watch_state(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).tier(2, CHANGES)
         ]
 
     with pytest.raises(

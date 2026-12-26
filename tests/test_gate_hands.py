@@ -12,24 +12,15 @@ from typing import Any
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.item_identity import item_key, subjects
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
+from shipmill.forge.change_check import PAGE, change_query, issue_query, issue_updates
 from shipmill.gate import CUT_LINE, RECORD, TICK, Action, Deaths, Decision, Launch, save_launch, state_dir
 from shipmill.host.git import Git
 from shipmill.store.walk_records import CURSOR
-from shipmill.walk import (
-    HANDED,
-    PAGE,
-    Changes,
-    Hand,
-    Handed,
-    Head,
-    Pull,
-    change_query,
-    issue_query,
-    issue_updates,
-)
+from shipmill.walk import HANDED, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import (

@@ -2,11 +2,12 @@
 zone, when a pull request of a held class may merge, and the spacing between such merges.
 
 `read` parses the section and `at` gives the window at a moment, which `domain.items.window.queued`
-applies. The code of each hold is `ops.HOLD_CODES`, the last held merge `forge.held_merges`'"""
+applies. The code of each hold is `ops.HOLD_CODES`, the last held merge `forge.held_merges`'.
+`window_change` tells the gate's change check that the window opened or its spacing passed (S-056-11)"""
 
 import datetime as dt
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -199,3 +200,28 @@ def at(window: LandWindow, last_held_merge: dt.datetime | None, now: dt.datetime
     zone = window.zone
     opens = None if state.opens is None else state.opens.astimezone(zone)
     return WindowNow(window.zone_name, state.open, opens, window.next_merge(last_held_merge, now).astimezone(zone))
+
+
+def window_change(
+    window: LandWindow,
+    queued: bool,
+    since: dt.datetime | None,
+    now: dt.datetime,
+    last_held_merge: Callable[[], dt.datetime | None],
+) -> bool:
+    """S-056-11: with a pull request queued, a change when the window is open now and it opened
+    after since, or its spacing let the next held merge through after since (last_held_merge plus
+    spacing_minutes, read only then: the one GitHub read of `shipmill window`'s). since is the
+    last walk's start: the window runs on the gate's clock, so no tick after that walk reads the
+    same opening again, and an open window is no change by itself"""
+    if not queued or since is None or since >= now or not window.is_open(now):
+        return False
+    before = window.state(since)
+    if not before.open or (before.closes is not None and before.closes <= now):
+        return True  # closed at since, or closed and opened again since
+    if window.spacing_minutes == 0:
+        return False
+    last = last_held_merge()
+    if last is None:
+        return False
+    return since < last + dt.timedelta(minutes=window.spacing_minutes) <= now

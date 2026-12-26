@@ -251,3 +251,23 @@ def row_text(state: str, subject: str, detail: str, fix: str | None) -> str:
     if fix is None or detail.endswith(fix):
         return line
     return f"{line}\n{FIX_INDENT}fix: {fix}"
+
+
+@dataclass(frozen=True)
+class GateRead:
+    """A --tier or --sweep read the gate made in this process (S-148-10): its rows in the order
+    the report prints them, and what the read had to say beside them, a line each, tier 6's patch
+    drift lines among it (S-103-21)"""
+
+    rows: list[WatchRow]
+    stderr: str
+
+
+class GateReadFailed(Exception):
+    """A gate read that raised (S-148-11): the exit code its process would have exited with, and
+    why, its traceback last for an uncaught error, as a failed child left them"""
+
+    def __init__(self, code: int, stderr: str) -> None:
+        super().__init__(f"exit {code}: {stderr.strip()[-500:]}")
+        self.code = code
+        self.stderr = stderr

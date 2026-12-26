@@ -74,6 +74,7 @@ from shipmill.domain.gate.gate_records import (
 )
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.grammar import LOGIN, REFUSAL_KEY, SUBJECT_KEY, WAITED
+from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.step import Step
@@ -90,15 +91,6 @@ def write(path: Path, data: object, ordered: bool = True) -> None:
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(json.dumps(data, indent=2, sort_keys=ordered) + "\n", encoding="utf-8")
     os.replace(temp, path)
-
-
-def moment(value: object, what: str) -> dt.datetime:
-    if not isinstance(value, str):
-        raise ValueError(f"{what} must be a timestamp string")
-    found = dt.datetime.fromisoformat(value)
-    if found.tzinfo is None:
-        raise ValueError(f"{what} has no time zone")
-    return found
 
 
 def malformed(path: Path, exc: Exception) -> ShipmillError:

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain import ShipmillError
-from shipmill.item_cache import NAME, Cache, keep_listing, verdict_store
+from shipmill.item_cache import NAME, Cache, read_listing, verdict_store
 from shipmill.model import AS_IS, ItemFacts, ItemRef, Known, Unread
 from shipmill.store.cache import MARK_KEPT
 
@@ -289,7 +289,7 @@ def test_s171_45_writers_beside_the_cache_report_a_damaged_file_and_go_on(tmp_pa
     """The gate's tick and the merge gate lose the cache, not their work"""
     (tmp_path / NAME).write_bytes(b"not a database " * 400)
     slow.put(BEFORE)
-    why = keep_listing(tmp_path, REPO, None, slow.listing(REPO), T0)
+    why = read_listing(tmp_path, REPO, None, lambda: slow.listing(REPO), lambda: T0).unkept
     assert why is not None and "is damaged" in why
     with verdict_store(tmp_path) as store:
         assert store is None

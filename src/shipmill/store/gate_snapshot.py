@@ -26,13 +26,14 @@ from shipmill.domain.gate.gate_records import NotTaken, Waits
 from shipmill.domain.gate.walk_records import Snapshot
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.gate.watch_snapshot import snapshot_rows
+from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items import item_rules
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_patch import FLAGS_KEY, PATCH_KEYS, READ_KEY, TRIAGE_KEY
 from shipmill.domain.items.triage_states import states
 from shipmill.item_status import parse_issues
 from shipmill.policy import role_table
-from shipmill.store.gate_records import moment, write
+from shipmill.store.gate_records import write
 
 SNAPSHOT = "snapshot.json"
 

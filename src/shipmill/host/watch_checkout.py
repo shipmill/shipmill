@@ -158,6 +158,24 @@ def operate_caller(repo_dir: Path) -> tuple[str, bool] | None:
     return None
 
 
+def watched(root: Path) -> tuple[str, ...]:
+    """The workflows whose runs the change check reads, by file name: the release workflow, as
+    watch_state.py's bot_workflow finds it, and each workflow that calls operate.yml"""
+    workflows = root / ".github" / "workflows"
+    if not workflows.is_dir():
+        return ()
+    found = []
+    caller = workflows / "release.yml"
+    if caller.is_file() and CALLS_RELEASE.search(caller.read_text(encoding="utf-8")):
+        found.append(caller.name)
+    elif (workflows / "release-bot.yml").is_file():
+        found.append("release-bot.yml")
+    for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
+        if OPERATE_USES.search(path.read_text(encoding="utf-8")):
+            found.append(path.name)
+    return tuple(found)
+
+
 def package_name(repo_dir: Path) -> str | None:
     pyproject = repo_dir / "pyproject.toml"
     if not pyproject.is_file():
