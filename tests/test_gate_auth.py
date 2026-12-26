@@ -15,9 +15,8 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import COMMAND, ClaudeAuth, claude_auth, parse_auth
-from shipmill.claude_token import Token
 from shipmill.doctor import auth_check
+from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
@@ -34,6 +33,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
+from shipmill.host.claude import COMMAND, claude_auth
 from shipmill.host.git import Git
 from shipmill.walk import HANDED
 
@@ -130,26 +130,6 @@ def launched_at(git: Git, session: uuid.UUID, at: dt.datetime, deaths: Deaths | 
 
 
 # the preflight's reading of `claude auth status --json`
-
-
-def test_logged_in_reads_ok() -> None:
-    assert parse_auth(done(0, '{"loggedIn": true, "authMethod": "claude.ai"}')).ok
-
-
-def test_not_logged_in_reads_as_the_problem_whatever_the_exit_code() -> None:
-    for code in (0, 1):
-        assert parse_auth(done(code, '{"loggedIn": false}')) == LOGGED_OUT
-
-
-def test_a_failed_command_names_its_exit_and_first_stderr_line_never_its_output() -> None:
-    found = parse_auth(done(1, f'{{"token": "{SECRET}"}}', "Error: keychain locked\nmore"))
-    assert found.problem == "claude auth status exited 1: Error: keychain locked"
-    assert SECRET not in found.line() and SECRET not in found.reason()
-
-
-@pytest.mark.parametrize("stdout", ["", "not json", "[]", '{"loggedIn": "yes"}', '{"email": "a@b"}'])
-def test_an_answer_without_a_boolean_logged_in_fails(stdout: str) -> None:
-    assert parse_auth(done(0, stdout)).problem == "claude auth status --json printed no loggedIn true or false"
 
 
 def test_claude_missing_is_a_problem_doctor_only_warns_about() -> None:

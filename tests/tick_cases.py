@@ -52,13 +52,13 @@ import pytest
 from shipmill import gate as old_gate
 from shipmill import refused
 from shipmill import walk as old_walk
-from shipmill.claude_pause import credential_id
-from shipmill.claude_token import ApiKey, Token
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.credential import ApiKey, Token
 from shipmill.domain.gate.start import Held
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.errors import ReleaseError
+from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.policy.sandbox import MACOS
 from shipmill.requires import running as running_version

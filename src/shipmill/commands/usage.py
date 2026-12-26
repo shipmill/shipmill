@@ -9,11 +9,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from shipmill import ops, policy
-from shipmill.claude_auth import EnvAuthRunner, run_auth_in
-from shipmill.claude_pause import Fanout, Window, usage_text, usage_windows
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.usage_windows import Fanout, usage_windows
+from shipmill.domain.gate.usage_windows import UsageWindow as Window
 from shipmill.host import checkout
+from shipmill.host.claude import EnvAuthRunner, run_auth_in, usage_text
 
 NAME = "usage"
 HELP = "Claude's usage windows, and whether a session may fan out by [agents] fanout_usage (spec 157)"

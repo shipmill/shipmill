@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.claude_token import Credential
 from shipmill.commands import history as command
 from shipmill.domain.gate.claim import Until
+from shipmill.domain.gate.credential import Credential
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, limit_status, state_dir
 from shipmill.host.git import Git

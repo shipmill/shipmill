@@ -21,8 +21,8 @@ from shipmill import cli
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_product_token
 from shipmill.autonomy import Hold
-from shipmill.claude_token import Credential
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.watch_row import GateRead
 from shipmill.errors import ReleaseError
 from shipmill.gate import (

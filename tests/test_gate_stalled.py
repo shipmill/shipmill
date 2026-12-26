@@ -15,9 +15,8 @@ import pytest
 
 from shipmill.app import Identity
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_token import Token
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.errors import ReleaseError
 from shipmill.gate import (

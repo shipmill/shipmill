@@ -15,7 +15,7 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
-from shipmill.claude_token import Token
+from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.errors import ReleaseError
 from shipmill.gate import (

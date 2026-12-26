@@ -27,6 +27,7 @@ from shipmill.domain.gate.gate_records import PruneRecord
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.forge import gh_call
 from shipmill.forge.landing_branch import landing_branch
+from shipmill.host.claude import inspect
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host.repo_checkout import repo_of, top_of
@@ -155,7 +156,17 @@ def reads_of(
     def gate() -> Gate:
         found = config()
         app = host.apps(repo, state, host.home)[0] if only is None or only.reads_app else None
-        read = gate_of(repo, found.agents, found.mode_set, host.home, host.platform, host.run, app, host.uid)
+        read = gate_of(
+            repo,
+            found.agents,
+            found.mode_set,
+            host.home,
+            host.platform,
+            host.run,
+            app,
+            host.uid,
+            functools.partial(inspect, uid=host.uid),
+        )
         return with_tick(read, state)
 
     def main() -> Main:

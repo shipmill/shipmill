@@ -7,6 +7,7 @@ import json
 import plistlib
 import subprocess
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -14,13 +15,13 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Identity, default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.claude_token import HOST, TokenFs
 from shipmill.commands.factory import config_of
 from shipmill.commands.status import Host, LoginOf
 from shipmill.domain.items import triage_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
+from shipmill.host.claude import HOST, TokenFs, inspect
 from shipmill.launchd import label
 from shipmill.status import (
     CLOSED_STATES,
@@ -213,7 +214,9 @@ def gate_at(
 ) -> Gate:
     """The gate as factory reads it, by the config in root's working tree"""
     config = config_of(root)
-    return gate_of(repo, config.agents, config.mode_set, home, platform, run, app, uid, fs)
+    return gate_of(
+        repo, config.agents, config.mode_set, home, platform, run, app, uid, partial(inspect, fs=fs, uid=uid)
+    )
 
 
 def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ import plistlib
 import re
 import subprocess
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,12 @@ import pytest
 import shipmill.gate
 from shipmill import status
 from shipmill.app import Identity
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_token import KEY_FLAG, Credential, KeySource, Kind, TokenSource, inspect, job_source
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import doctor
+from shipmill.domain.gate.credential import KEY_FLAG, ClaudeAuth, Credential, KeySource, TokenSource, job_source
+from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.gate import HEADLESS_ONLY, HEADLESS_ONLY_FIX
+from shipmill.host.claude import inspect
 from shipmill.launchd import SANDBOX_FLAG, label
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
@@ -226,12 +228,14 @@ def test_s100_23_doctor_fails_a_job_naming_the_key_without_the_sandbox_never_ope
     path = key_file(tmp_path)
     unsandboxed = ["uvx", "shipmill", "gate", REPO, "--refresh", KEY_FLAG, str(path)]
     auth = FakeAuth([])
-    rows = auth_rows(repo, lambda: shipmill.gate.job_credential(unsandboxed, home, REPO, Untouched()), auth)
+    rows = auth_rows(
+        repo, lambda: shipmill.gate.job_credential(unsandboxed, home, REPO, partial(inspect, fs=Untouched())), auth
+    )
     assert rows == [("FAIL", f"API key file {path} ({KEY_FLAG}): {NEEDS_SANDBOX}; fix: {reinstall(path)}")]
     assert auth.asked == 0 and leaks(rows[0][1]) == set()
     # the same job with --sandbox reads the key as the gate does
     sandboxed = ["uvx", "shipmill", "gate", REPO, "--refresh", SANDBOX_FLAG, KEY_FLAG, str(path)]
-    found = shipmill.gate.job_credential(sandboxed, home, REPO)
+    found = shipmill.gate.job_credential(sandboxed, home, REPO, inspect)
     assert found.refused is None and found.token is not None and found.token.value == KEY
 
 

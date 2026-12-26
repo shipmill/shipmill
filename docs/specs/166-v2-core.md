@@ -309,7 +309,7 @@ it. By finding:
   call ledger
 - **F-4**: `gh_kind` owns `is_read`, `api_endpoint` and the retry rules; `app_gh` imports them from
   `forge`, and `forge` imports nothing of `app_gh`
-- **F-5**: the state folder is passed in; `forge` imports no `claude_pause`
+- **F-5**: the state folder is passed in; `forge` imports no `store.credential_pauses`
 - **F-6**: `scripts/gh_call.py`'s logic moves into `forge/`; the script stays a guard and a shim
   (D-185)
 - **F-7**: the spawns spec 155 names (`app_gh` `capture_gh`, `probe_gh`, `feed_gh`,
@@ -507,7 +507,7 @@ decisions section 3 retires or rewords there:
   (S-1)
 - S-166-25: `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
   `scripts/gh_call.py` holds a guard and a call alone (F-2, F-6)
-- S-166-26: `forge` imports nothing of `app_gh` or `claude_pause`, and `app_gh` imports
+- S-166-26: `forge` imports nothing of `app_gh` or `store.credential_pauses`, and `app_gh` imports
   `is_read` and `api_endpoint` from `forge` (F-4, F-5)
 - S-166-27: `forge.BudgetRecord` is the per-bucket budget record, `forge.BudgetHold` the held
   call, and `forge.RelationFailed` the native relation's failure; no `forge` type is named
@@ -604,7 +604,7 @@ Checked by #3277's build, the last, on `main` plus its pull request: each criter
 - S-166-23: `verdict_row` and `store.files` are `store`'s, and no read in `store` or `forge` takes a `marker`, holds
 - S-166-24: `tests/test_s166_forge.py`: the reads, `item_list` and `item_facts` are `forge`'s, holds
 - S-166-25: `tests/test_s166_forge_call.py`: `gh_call.run` is a shim over `forge.call`, which runs the budget once per attempt, and the skill scripts hold a guard and a call, holds
-- S-166-26: `forge` imports nothing of `app_gh` or `claude_pause`, and `app_gh` imports `is_read` and `api_endpoint` from `forge`, holds
+- S-166-26: `forge` imports nothing of `app_gh` or `store.credential_pauses`, and `app_gh` imports `is_read` and `api_endpoint` from `forge`, holds
 - S-166-27: `BudgetRecord`, `BudgetHold` and `RelationFailed` are named so, and no `forge` type is a `Refusal`, `Refused` or `Ledger`, holds
 - S-166-28: `tests/test_s166_forge_spawns.py`: each named spawn and `tee_gh` runs through `forge.call` and is in the ledger, holds
 - S-166-29: a marked write carries the codec's `call` pair and runs again only after a read back finds none, holds

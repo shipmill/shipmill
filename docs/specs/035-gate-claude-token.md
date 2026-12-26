@@ -39,7 +39,7 @@ secrets), as the App's private key has none (spec 004):
 
 ### Reading the file, failing fast
 
-A new `src/shipmill/claude_token.py` reads the file once per tick, before the state is
+A new `src/shipmill/host/claude.py` reads the file once per tick, before the state is
 read (with the App check, D-14), in either mode, dry run or not. Each of these makes the
 tick start no session and stop none, report `CLAUDE_AUTH` with the reason and the fix, and
 exit 2 (Q-1); none falls back to the interactive login:
@@ -173,7 +173,7 @@ Both name the auth kind and never the token or any part of it:
 
 ## Verification
 
-- S-035-1: `claude_token.read_token` returns None for a missing default file, `session_env` then passes the gate's env unchanged to `claude -p` (through `headless_env`, as before) and `claude --bg` runs through the gate's own runner; `tick_record` writes `"auth": "login"`; test_s035_1_without_a_token_file_sessions_get_the_gates_env_unchanged_and_auth_reads_login passes, holds
+- S-035-1: `host.claude.read_token` returns None for a missing default file, `session_env` then passes the gate's env unchanged to `claude -p` (through `headless_env`, as before) and `claude --bg` runs through the gate's own runner; `tick_record` writes `"auth": "login"`; test_s035_1_without_a_token_file_sessions_get_the_gates_env_unchanged_and_auth_reads_login passes, holds
 - S-035-2: `Token.env` sets `CLAUDE_CODE_OAUTH_TOKEN` to the file's text with one trailing newline stripped and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, and `ClaudeCli.start` spawns `claude -p` with it; test_s035_2_a_headless_session_gets_the_token_without_its_newline_and_the_scrub passes, holds
 - S-035-3: `ClaudeCli.launch` with a token runs `claude --bg` through `run_command`'s new env argument with the same env; test_s035_3_an_interactive_launch_runs_claude_bg_with_the_token_and_the_scrub passes, holds
 - S-035-4: the token is passed to `launch` and `start` as a `Token`, used only for the process env, never in the command list or `--settings` JSON, and `Token`'s repr hides its value; test_s035_4_no_launch_argument_holds_any_8_characters_of_the_token scans both commands for every 8-character substring, holds
@@ -184,7 +184,7 @@ Both name the auth kind and never the token or any part of it:
 - S-035-9: `shipmill gate --claude-token <path>` makes a named `TokenSource`, whose missing file is refused with `create <path>, or drop --claude-token`, never the login; test_s035_9_claude_token_reads_that_file_and_a_missing_one_never_falls_back passes, holds
 - S-035-10: `launchd.build(claude_token=...)` adds `--claude-token <absolute path>`, a link kept (#2560), to `ProgramArguments`, the plist has no token and no `CLAUDE_CODE_OAUTH_TOKEN`, `_launchd` validates the file before it installs, and `cli_fix` keeps the flag; test_s035_10_launchd_writes_the_flag_and_path_never_the_token and test_s035_10_s100_9_launchd_names_a_symlinked_token_and_keys_by_the_link_not_its_target pass, holds
 - S-035-11: `claude agents` and `claude stop` run through `ClaudeCli`'s two-argument runner, the plugin reads and the hooks self-test through their own, all in the gate's env, which the gate never changes; test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_the_token passes, holds
-- S-035-12: `claude_auth.token_auth` runs `claude auth status --json` in the session's env and `parse_token_auth` refuses `loggedIn` false and an `authMethod` other than `oauth_token` with the fix naming the path and `claude setup-token`; the tick exits 2; test_s035_12_the_preflight_runs_with_the_token_and_refuses_another_method passes, holds. The `oauth_token` value is the one Claude Code's CLI reference lists for the env token; not checked against a live `claude`
+- S-035-12: `host.claude.token_auth` runs `claude auth status --json` in the session's env and `parse_token_auth` refuses `loggedIn` false and an `authMethod` other than `oauth_token` with the fix naming the path and `claude setup-token`; the tick exits 2; test_s035_12_the_preflight_runs_with_the_token_and_refuses_another_method passes, holds. The `oauth_token` value is the one Claude Code's CLI reference lists for the env token; not checked against a live `claude`
 - S-035-13: `Dead.fix` with a token is `rejected_fix(<path>)`, and status and `watch_state.py` pass that fix on from the gate's line; test_s035_13_a_dead_session_with_an_auth_failure_names_the_token_fix passes, holds
 - S-035-14: test_s035_14_a_tick_with_a_sentinel_token_writes_none_of_it_anywhere scans the tick's text, `--json`, every file under the state directory (`gate.json` and `needs-decision.json` among them), the notifications, and the started command for every 8-character substring of a sentinel token, and a refused tick's text and record too, holds
 - S-035-15: `status.auth_lines` prints `claude auth` as `token file ~/.config/shipmill/claude-token`, `login`, or `token file <path>: <refusal>` with its fix on the next line, from the launchd job's `--claude-token` or the default path; test_s035_15_status_names_the_kind_or_the_refusal_never_the_token passes, holds

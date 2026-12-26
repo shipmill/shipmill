@@ -124,19 +124,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     *(
         (
-            "shipmill.store.gates",
-            "shipmill.claude_token",
-            names,
-            "the credential a gate job's sessions read (specs 035 and 100), which status and doctor show and the"
-            " tick reads; lifted from `gate` (spec 169, slice 20). Removed by 4.4, the gate's pass",
-        )
-        for names in (
-            ("HOST",),
-            ("KEY_FLAG", "ApiKey", "Credential", "KeySource", "TokenFs", "TokenRefused", "inspect", "job_source"),
-        )
-    ),
-    *(
-        (
             "shipmill.forge.milestone_reads",
             f"shipmill.{old}",
             names,
@@ -198,13 +185,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         (f"shipmill.{module}", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for module, old, names, why, phase in (
             ("policy.gate_job", "app", ("Identity",), "the App check's identity (spec 005)", "4.5"),
-            (
-                "policy.gate_job",
-                "claude_token",
-                ("Credential",),
-                "the credential the gate's sessions read",
-                "4.4, the gate's pass",
-            ),
             ("policy.gate_job", "plugin", ("GateCli",), "the version the gate last ran as (S-031-17)", "4.4, the gate"),
             ("policy.gate_job", "upgrades", ("Proposals",), "the last sweep's config-upgrade proposal", "4.5"),
             (
@@ -214,17 +194,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "the landing branch against GitHub's, as the gate's catch-up reads it",
                 "4.3",
             ),
-            ("ops.host_checks", "claude_auth", ("FIX",), "the fix a gate log's CLAUDE_AUTH line names", "4.4"),
-            ("ops.host_checks", "claude_auth", ("MISSING_FIX",), "the same", "4.4"),
-            ("ops.host_checks", "claude_token", ("FIX_SHAPE",), "the fixes a gate log's token lines name", "4.4"),
-            ("ops.host_checks", "claude_token", ("REJECTED",), "the same", "4.4"),
-            (
-                "ops.host_checks",
-                "claude_token",
-                ("KeySource", "shown"),
-                "the credential's kind and path, as the gate check shows them",
-                "4.4",
-            ),
             ("ops.host_checks", "launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5"),
             ("ops.host_checks", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
             (
@@ -233,13 +202,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 ("Identity", "default_key"),
                 "the App check's identity and the key it reads (spec 005)",
                 "4.5, with setup's App commands",
-            ),
-            (
-                "store.gate_job",
-                "claude_token",
-                ("HOST", "TokenFs"),
-                "the files the gate's credential is read from",
-                "4.4, the gate's pass",
             ),
             ("store.gate_job", "launchd", ("label",), "the gate job's label, which names its plist", "4.5"),
             (
@@ -256,13 +218,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 ("CLI_RECORD", "load_cli"),
                 "the gate's record of that version, imported inside the function that reads it",
                 "4.4, the gate's pass",
-            ),
-            (
-                "store.launches",
-                "claude_pause",
-                ("NAMED",),
-                "the pauses a session's end names, which a launch's record holds",
-                "4.3, the gate",
             ),
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             (
@@ -611,19 +566,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.github",
         ("GhCli",),
         "the incidents' and deployments' reads, which operate makes too. Removed by 4.4, with operate",
-    ),
-    (
-        "shipmill.commands.usage",
-        "shipmill.claude_auth",
-        ("EnvAuthRunner", "run_auth_in"),
-        "the runner of `claude` with a chosen environment, the gate's. Removed by 4.4, the gate's pass",
-    ),
-    (
-        "shipmill.commands.usage",
-        "shipmill.claude_pause",
-        ("Fanout", "Window", "usage_text", "usage_windows"),
-        "the `/usage` probe and its windows, which the gate's credential pause reads (spec 089). Removed by 4.4,"
-        " the gate's pass",
     ),
     (
         "shipmill.forge.product_home",

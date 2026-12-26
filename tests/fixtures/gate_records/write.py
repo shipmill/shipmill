@@ -16,7 +16,6 @@ from pathlib import Path
 
 from shipmill import history
 from shipmill.catch_up import CatchUp, How
-from shipmill.claude_pause import LOGIN
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.findings import Finding
 from shipmill.gate import (
@@ -57,6 +56,7 @@ from shipmill.version import Version
 from shipmill.walk import HANDED, Backoff, End, Hand, Handed, Head, Landed, NotTaken, Waits
 from shipmill.worktrees import Unpushed
 
+LOGIN = "login"  # the credential of a gate with no token file
 NOW = dt.datetime(2026, 12, 23, 9, 15, tzinfo=dt.UTC)
 FIRST = "0b5f7c1e-1111-4111-8111-111111111111"
 SECOND = "0b5f7c1e-2222-4222-8222-222222222222"

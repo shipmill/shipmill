@@ -13,8 +13,7 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_token import Token
+from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.errors import ReleaseError
 from shipmill.gate import VERIFY, Action, Decision, state_dir, tick_lines
 from shipmill.hooks import HookTest

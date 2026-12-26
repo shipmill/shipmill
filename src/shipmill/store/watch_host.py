@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
+from shipmill.domain.gate.credential import KEY_FLAG, KEY_PREFIX, TOKEN_DEFAULT, TOKEN_PREFIX
 from shipmill.domain.gate.gate_records import Hand
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_host import GATE_PREFIX, checkout_missing_row, gate_job, gate_label
@@ -148,17 +149,13 @@ def launch_record(record: Path) -> dict[str, object]:
 # -- the pauses and the credential -----------------------------------------------------------
 
 
-# spec 089: the credentials' pauses every gate on the host shares, shipmill's claude_pause
+# spec 089: the credentials' pauses every gate on the host shares, `store.credential_pauses`'s
 PAUSES = Path("shipmill") / "claude"  # under $XDG_STATE_HOME, ~/.local/state without it
 HOST_PAUSES = Path("shipmill") / "host"  # shipmill's host_pause.host_dir, under $XDG_STATE_HOME
-TOKEN_DEFAULT = Path(".config") / "shipmill" / "claude-token"  # shipmill's claude_token.DEFAULT, under home
-TOKEN_PREFIX = "sk-ant-oat"  # shipmill's claude_token.PREFIX
-KEY_PREFIX = "sk-ant-api"  # shipmill's claude_token.API_KEY (spec 100)
-KEY_FLAG = "--anthropic-api-key"  # shipmill's claude_token.KEY_FLAG
 
 
 def pauses_folder(environ: Mapping[str, str], home: Path) -> Path:
-    """shipmill's claude_pause.pauses_dir: $XDG_STATE_HOME/shipmill/claude, ~/.local/state when
+    """store.credential_pauses.pauses_dir: $XDG_STATE_HOME/shipmill/claude, ~/.local/state when
     unset or empty; a relative one is refused"""
     base = environ.get("XDG_STATE_HOME", "")
     folder = Path(base) if base else home / ".local" / "state"
@@ -188,7 +185,7 @@ def token_named(args: list[str]) -> bool:
 
 
 def token_refused(content: bytes, prefix: str = TOKEN_PREFIX) -> bool:
-    """Whether shipmill's claude_token.checked refuses the content, or with KEY_PREFIX its
+    """Whether gate.credential's checked refuses the content, or with KEY_PREFIX its
     read_key; nothing of it is shown"""
     if not content.strip() or any(b > 0x7E or (b < 0x20 and b not in b"\t\n\r") for b in content):
         return True
@@ -199,10 +196,10 @@ def token_refused(content: bytes, prefix: str = TOKEN_PREFIX) -> bool:
 
 
 def credential_name(token: Path, named: bool = False, key: bool = False) -> str | None:
-    """shipmill's claude_pause.credential_id: 16 hex digits of the SHA-256 of the token file's
+    """host.claude.credential_id: 16 hex digits of the SHA-256 of the token file's
     content, or of the API key file's when key (spec 100, S-100-14), or login without the
     default token file; the file is read only to hash it, never shown.
-    None for a file the gate refuses as claude_token.read_token or read_key does (a named one
+    None for a file the gate refuses as host.claude's read_token or read_key does (a named one
     missing, not a regular file, another user's, group or others' to read, unreadable, or not a
     token or key): the gate stops at CLAUDE_AUTH and reads no pause"""
     try:

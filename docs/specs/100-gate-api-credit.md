@@ -56,7 +56,7 @@ without `--anthropic-api-key` behaves exactly as those specs say.
 
 ### Reading the file, failing fast
 
-`src/shipmill/claude_token.py` gains the key's reader beside the token's, with the same order
+`src/shipmill/host/claude.py` gains the key's reader beside the token's, with the same order
 and the same rules as spec 035's table: the file's kind, owner, and mode (`600` or `400`) are
 checked before a byte is read, then one non-empty line, ASCII only, no whitespace inside it,
 one trailing newline stripped. The key must start with `sk-ant-api`; a file starting with
@@ -77,8 +77,7 @@ the token file or the login.
   the cloud-provider switches `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, and
   `CLAUDE_CODE_USE_FOUNDRY`, which Claude Code ranks above `ANTHROPIC_API_KEY`, and
   `CLAUDE_CODE_OAUTH_TOKEN`, so no subscription credential is in reach of the session
-- **The preflight and the usage probe** (`src/shipmill/claude_auth.py`,
-  `src/shipmill/claude_pause.py`) run in that same env. The preflight's `claude auth status
+- **The preflight and the usage probe** (`src/shipmill/host/claude.py`) run in that same env. The preflight's `claude auth status
   --json` must report logged in and, when it names an auth method, the API key's; otherwise
   `CLAUDE_AUTH` with the fix "the key in `<path>` was not accepted; create a Console API key
   and save it to `<path>`"

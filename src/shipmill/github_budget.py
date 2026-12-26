@@ -12,7 +12,6 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from shipmill.claude_pause import pauses_dir
 from shipmill.forge import budget
 from shipmill.forge.budget import AMBIGUOUS_WAITS as AMBIGUOUS_WAITS
 from shipmill.forge.budget import BUDGET_ENV as BUDGET_ENV
@@ -73,6 +72,7 @@ from shipmill.forge.budget import spawn as spawn
 from shipmill.forge.budget import spends as spends
 from shipmill.forge.budget import unsure_line as unsure_line
 from shipmill.forge.budget import write_shim as write_shim
+from shipmill.store.host_pauses import host_folder
 
 Ledger = BudgetRecord  # the old tree's name for the per-bucket record folder (F-3)
 Refusal = BudgetHold  # and for a call the budget holds back (O-9)
@@ -80,7 +80,7 @@ Refusal = BudgetHold  # and for a call the budget holds back (O-9)
 
 def ledger_dir(environ: Mapping[str, str], home: Path) -> Path:
     """`$XDG_STATE_HOME/shipmill/host/github`, beside spec 095's host pauses"""
-    return pauses_dir(environ, home).parent / "host" / "github"
+    return host_folder(environ, home) / "github"
 
 
 def main(

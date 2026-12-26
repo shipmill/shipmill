@@ -20,25 +20,22 @@ from shipmill import cli, status
 from shipmill.agents import AgentsConfig
 from shipmill.app import Identity
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import COMMAND, ClaudeAuth, preflight_auth, token_auth
-from shipmill.claude_pause import Pause, save_pause
-from shipmill.claude_token import (
-    DEFAULT,
+from shipmill.doctor import auth_check, doctor, token_check
+from shipmill.domain.gate.credential import (
     OAUTH,
     OUTRANKING,
-    REJECTED_SHAPE,
     SCRUB,
+    ClaudeAuth,
     Credential,
-    KeySource,
-    Kind,
     Token,
     TokenSource,
-    inspect,
-    read_token,
     rejected_fix,
 )
-from shipmill.doctor import auth_check, doctor, token_check
+from shipmill.domain.gate.credential import TOKEN_DEFAULT as DEFAULT
+from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.session_waits import Wait
+from shipmill.domain.grammar import TOKEN_REJECTED
 from shipmill.gate import (
     BG_WAIT_CEILING,
     RECORD,
@@ -55,8 +52,10 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.hooks import HookTest
+from shipmill.host.claude import COMMAND, inspect, key_source, preflight_auth, read_token, token_auth, token_source
 from shipmill.host.git import Git
 from shipmill.launchd import build, cli_fix
+from shipmill.store.credential_pauses import save_pause
 from shipmill.store.session_waits import WAITING, save_waiting
 from shipmill.walk import HANDED, End
 from tests.conftest import Repo
@@ -76,7 +75,6 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 SENTINEL = "sk-ant-oat01-Q7zX9wKp3Lm5Nr8Tv2Yb6Hd4Jf1Gc0Ue"
 PASSED = HookTest(None, None, "self-test: refused")
 LOGGED_IN = '{"loggedIn": true, "authMethod": "oauth_token"}'
-GRAMMAR = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "domain" / "grammar.py"
 
 
 def pieces(secret: str) -> set[str]:
@@ -104,7 +102,7 @@ def raw_file(home: Path, data: bytes) -> Path:
 
 
 def credential_of(home: Path, given: Path | None = None) -> Credential:
-    return inspect(TokenSource.of(given, home))
+    return inspect(token_source(given, home))
 
 
 @dataclass
@@ -403,7 +401,7 @@ def test_s035_10_launchd_writes_the_flag_and_path_never_the_token(tmp_path: Path
     path = token_file(tmp_path / "home")
     given = path.parent / ".." / path.parent.name / path.name
     args = cli._parser().parse_args(["launchd", REPO, "--claude-token", str(given)])
-    resolved = TokenSource.of(args.claude_token, tmp_path).path  # as _launchd makes it absolute
+    resolved = token_source(args.claude_token, tmp_path).path  # as _launchd makes it absolute
     assert resolved == given and resolved.resolve() == path.resolve()
     made = build(REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False, claude_token=resolved)
     plist = plistlib.loads(made.document)
@@ -430,16 +428,16 @@ def test_s035_10_s100_9_launchd_names_a_symlinked_token_and_keys_by_the_link_not
     argv = ["launchd", REPO, "--app-key", str(links["app.pem"]), "--claude-token", str(links["claude-token"])]
     args = cli._parser().parse_args(argv)
     key = cli._job_app_key(args.app_key)  # as _launchd makes them absolute
-    token = TokenSource.of(args.claude_token, tmp_path).path
+    token = token_source(args.claude_token, tmp_path).path
     assert (key, token) == (links["app.pem"], links["claude-token"])
-    assert KeySource.of(links["api-key"]).path == links["api-key"]
+    assert key_source(links["api-key"]).path == links["api-key"]
     # `..` after a linked folder stays: collapsed as text it would name home's claude-token link
     current = home / "current"
     current.symlink_to(account)
     dotted = current / ".." / "claude-token"
-    assert TokenSource.of(dotted, tmp_path).path == dotted != home / "claude-token"
+    assert token_source(dotted, tmp_path).path == dotted != home / "claude-token"
     # still absolute, as launchd needs: a relative path is taken from the current directory
-    assert KeySource.of(Path("rel") / "key").path == Path.cwd() / "rel" / "key"
+    assert key_source(Path("rel") / "key").path == Path.cwd() / "rel" / "key"
     made = build(
         REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False, app_key=key, claude_token=token
     )
@@ -575,7 +573,7 @@ def test_s035_13_a_dead_session_with_an_auth_failure_names_the_token_fix(checkou
     # status and the watch pass that fix on, as the gate wrote it last on the line
     found = facts(gate=status_gate(job=job(last=lines_[0])))
     assert [r.fix for r in status.report(found).reasons] == [rejected_fix(path)]
-    assert REJECTED_SHAPE in GRAMMAR.read_text(encoding="utf-8")  # the shape the watch reads, TOKEN_REJECTED
+    assert TOKEN_REJECTED.fullmatch(rejected_fix(path))  # the shape status and the watch read
 
 
 # S-035-14

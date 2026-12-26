@@ -11,18 +11,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import Hold
-from shipmill.claude_token import (
-    DEFAULT,
-    ApiKey,
-    Credential,
-    KeySource,
-    Token,
-    TokenSource,
-    inspect,
-    read_key,
-    read_token,
-)
+from shipmill.domain.gate.credential import TOKEN_DEFAULT as DEFAULT
+from shipmill.domain.gate.credential import ApiKey, Credential, Token
 from shipmill.gate import HEADLESS_TOOLS, Action, ClaudeCli, Sandboxer
+from shipmill.host.claude import inspect, key_source, read_key, read_token, token_source
 from shipmill.host.git import Git
 from shipmill.sandbox import SHIPMILL_CONFIG, GrantKind, SandboxConfig, SandboxPath
 
@@ -114,7 +106,7 @@ def test_s100_20_an_unsandboxed_key_gates_session_has_the_key_file_denied(
 ) -> None:
     home = tmp_path / "home"
     path = key_file(tmp_path) if where == "outside" else inside(home)
-    cmd, settings = settings_of(ticked(checkout, inspect(KeySource.of(path)), None))
+    cmd, settings = settings_of(ticked(checkout, inspect(key_source(path)), None))
     assert_key_denied(settings, path)
     reads, rules = denied(settings)
     assert reads == [str(path)] and rules == [f"Read(/{path})", f"Edit(/{path})"]  # nothing more is denied
@@ -139,7 +131,7 @@ def test_s100_20_a_sandboxed_key_gates_session_has_the_key_file_denied_whatever_
         "the home": (SandboxPath(str(home)),),
     }[read]
     config = SandboxConfig(read=entries)
-    _, settings = settings_of(ticked(checkout, inspect(KeySource.of(path)), sandboxer(checkout, home, config)))
+    _, settings = settings_of(ticked(checkout, inspect(key_source(path)), sandboxer(checkout, home, config)))
     assert_key_denied(settings, path)
     sandbox = settings["sandbox"]
     assert isinstance(sandbox, dict) and sandbox["enabled"] is True
@@ -153,7 +145,7 @@ def test_s100_20_a_trusted_sandbox_read_grant_never_takes_the_key_file_out(
     path = key_file(tmp_path) if where == "outside" else inside(home)
     granted = SandboxConfig(read=(SandboxPath(str(path.parent)),))
     config = SandboxConfig(grant=granted)
-    key = read_key(KeySource.of(path))
+    key = read_key(key_source(path))
     _, opened = started(tmp_path, None, sandboxer(checkout, home, config), {GrantKind.READ})
     reads, _ = denied(opened)
     if where == "inside":  # the grant does open ~/.config/shipmill's own entries to a session without a key
@@ -166,7 +158,7 @@ def test_s100_20_a_key_file_named_through_a_link_is_denied_where_it_resolves(che
     path = key_file(tmp_path)
     link = tmp_path / "link-to-key"
     link.symlink_to(path)
-    _, settings = settings_of(ticked(checkout, inspect(KeySource.of(link)), None))
+    _, settings = settings_of(ticked(checkout, inspect(key_source(link)), None))
     assert_key_denied(settings, path.resolve())
 
 
@@ -177,7 +169,7 @@ def test_s100_20_a_key_file_named_through_a_link_has_the_link_denied_too(
     path = key_file(tmp_path)
     link = tmp_path / "link-to-key"
     link.symlink_to(path)
-    source = KeySource.of(link)
+    source = key_source(link)
     assert source.path == link  # the launchd job keeps the link, so repointing it switches keys (#2560)
     sandbox = sandboxer(checkout, tmp_path / "home") if boxed else None
     _, settings = settings_of(ticked(checkout, inspect(source), sandbox))
@@ -228,7 +220,7 @@ def assert_no_token_value(settings: dict[str, object]) -> None:
 def test_s087_3_a_token_named_outside_the_folder_is_denied(checkout: Git, tmp_path: Path, boxed: bool) -> None:
     home = tmp_path / "home"
     path = outside(tmp_path)
-    token = read_token(TokenSource.of(path, home))
+    token = read_token(token_source(path, home))
     assert token is not None and not isinstance(token, ApiKey) and token.path == path
     _, settings = started(tmp_path, token, sandboxer(checkout, home) if boxed else None)
     assert_key_denied(settings, path)
@@ -241,7 +233,7 @@ def test_s087_3_a_token_linked_out_of_the_folder_has_the_link_and_its_target_den
 ) -> None:
     home = tmp_path / "home"
     link, target = linked(tmp_path, home)
-    token = read_token(TokenSource.of(None, home))
+    token = read_token(token_source(None, home))
     assert token is not None and token.path == link
     _, settings = started(tmp_path, token, sandboxer(checkout, home) if boxed else None)
     assert_key_denied(settings, link)
@@ -254,7 +246,7 @@ def test_s087_3_a_sandbox_read_entry_never_takes_the_token_out(checkout: Git, tm
     home = tmp_path / "home"
     link, target = linked(tmp_path, home)
     entry = {"the target": target, "its folder": target.parent, "the link's folder": link.parent}[read]
-    token = read_token(TokenSource.of(None, home))
+    token = read_token(token_source(None, home))
     _, settings = started(tmp_path, token, sandboxer(checkout, home, SandboxConfig(read=(SandboxPath(str(entry)),))))
     assert_key_denied(settings, link)
     assert_key_denied(settings, target.resolve())
@@ -264,7 +256,7 @@ def test_s087_3_a_trusted_sandbox_read_grant_never_takes_the_token_out(checkout:
     home = tmp_path / "home"
     link, target = linked(tmp_path, home)
     config = SandboxConfig(grant=SandboxConfig(read=(SandboxPath(str(target.parent)),)))
-    token = read_token(TokenSource.of(None, home))
+    token = read_token(token_source(None, home))
     _, settings = started(tmp_path, token, sandboxer(checkout, home, config), {GrantKind.READ})
     assert_key_denied(settings, link)
     assert_key_denied(settings, target.resolve())

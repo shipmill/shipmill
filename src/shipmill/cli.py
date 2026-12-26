@@ -196,22 +196,6 @@ from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
 from shipmill.app_login import UrllibWeb, UserLogin, Web, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
-from shipmill.claude_auth import ClaudeAuth, preflight_auth
-from shipmill.claude_pause import pauses_dir, usage_probe
-from shipmill.claude_token import FLAG as TOKEN_FLAG
-from shipmill.claude_token import HOST as TOKEN_FS
-from shipmill.claude_token import (
-    KEY_FLAG,
-    Credential,
-    KeySource,
-    Token,
-    TokenFs,
-    TokenSource,
-    absolute,
-    inspect,
-    read_key,
-    read_token,
-)
 from shipmill.commands import entry
 from shipmill.commands.frame import status_comment
 from shipmill.config import CONFIG_PATH, Table, config_path
@@ -232,6 +216,7 @@ from shipmill.doctor import (
     trust_on_host,
 )
 from shipmill.domain.gate.claim_hub import ClaimsHub
+from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
     AppDispatcher,
@@ -306,6 +291,18 @@ from shipmill.github_budget import (
 )
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.hooks import HookTest, run_hook, self_test
+from shipmill.host.claude import HOST as TOKEN_FS
+from shipmill.host.claude import (
+    TokenFs,
+    absolute,
+    inspect,
+    key_source,
+    preflight_auth,
+    read_key,
+    read_token,
+    token_source,
+    usage_probe,
+)
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
@@ -383,6 +380,7 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
+from shipmill.store.credential_pauses import pauses_dir
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
@@ -1244,7 +1242,7 @@ def main(
             auth=_claude_auth(env),
             # S-100-18, S-100-23: the job's credential, its key refused unopened without --sandbox;
             # without a slug there is no job, so the repo is never named
-            credential=lambda: job_credential(job_args, user_home, slug or "<owner/repo>"),
+            credential=lambda: job_credential(job_args, user_home, slug or "<owner/repo>", inspect),
             launchd_job=job is not None,
             launchd_every=None if job is None else job_every(job),  # S-102-15
             downstream=downstream_reader or (GhReader(root) if has_gh else None),
@@ -1739,15 +1737,15 @@ def _credential(given: Path | None, home: Path, key: Path | None = None, fs: Tok
     else spec 035's: the token file --claude-token names, else the default one. The parser
     refuses both flags together (S-100-7)"""
     if key is not None:
-        return inspect(KeySource.of(key), fs)
-    return inspect(TokenSource.of(given, home), fs)
+        return inspect(key_source(key), fs)
+    return inspect(token_source(given, home), fs)
 
 
 def _gate_credential(args: argparse.Namespace, home: Path, fs: TokenFs = TOKEN_FS) -> Credential:
     """The tick's credential: S-100-21, a key file without --sandbox refused before it is
     looked at (D-144); else _credential's"""
     if args.anthropic_api_key is not None and not args.sandbox:
-        return unsandboxed(KeySource.of(args.anthropic_api_key), args.slug)
+        return unsandboxed(key_source(args.anthropic_api_key), args.slug)
     return _credential(args.claude_token, home, args.anthropic_api_key, fs)
 
 
@@ -2661,7 +2659,7 @@ def _job_key(given: Path | None) -> Path | None:
     before anything is written. The key read stays here; only the path goes into the job"""
     if given is None:
         return None
-    source = KeySource.of(given)
+    source = key_source(given)
     read_key(source)
     return source.path
 
@@ -2678,7 +2676,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
     if args.anthropic_api_key is not None and not args.sandbox:  # S-100-22, D-144: before the key is read
-        named = KeySource.of(args.anthropic_api_key).path
+        named = key_source(args.anthropic_api_key).path
         fix = f"run shipmill launchd {args.slug} {SANDBOX_FLAG} {KEY_FLAG} {named}"
         raise ReleaseError(f"{KEY_FLAG} needs {SANDBOX_FLAG}: {NEEDS_SANDBOX}; fix: {fix}", fix)
     api_key = _job_key(args.anthropic_api_key)  # the parser refused it with --claude-token (S-100-7)
@@ -2687,7 +2685,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     git = Git(root)
     check_checkout(git, args.slug)
     key = _job_app_key(args.app_key)
-    token: Path | None = None if args.claude_token is None else TokenSource.of(args.claude_token, home).path
+    token: Path | None = None if args.claude_token is None else token_source(args.claude_token, home).path
     path = os.environ.get("PATH", "")
     job = build(  # S-138-15: args.every is accepted and ignored
         args.slug,

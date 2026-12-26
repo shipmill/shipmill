@@ -47,31 +47,23 @@ from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stag
 from shipmill.bundle import skills_dir as skills_dir
 from shipmill.catch_up import CatchUp
 from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
-from shipmill.claude_auth import FIX as AUTH_FIX
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_pause import (
-    CAUSES,
-    Pause,
-    UsageProbe,
-    credential_id,
-    load_pause,
-    newest_reset,
-    save_pause,
-)
-from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
-from shipmill.claude_token import (
+from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
+from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
+from shipmill.domain.gate.claim import Claim, Holder, Until
+from shipmill.domain.gate.claim_hub import ClaimsHub
+from shipmill.domain.gate.credential import (
+    AUTH_FIX,
     ApiKey,
+    ClaudeAuth,
     Credential,
-    Kind,
     Token,
     key_rejected_fix,
     rejected_fix,
     session_env,
 )
-from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
-from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
-from shipmill.domain.gate.claim import Claim, Holder, Until
-from shipmill.domain.gate.claim_hub import ClaimsHub
+from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.credential_pause import CAUSES, UsageProbe, newest_reset
+from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 
 # S-169-21: the gate's records are the core's, kept here under their old names
 from shipmill.domain.gate.gate_records import ERROR as ERROR
@@ -144,6 +136,7 @@ from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
+from shipmill.host.claude import credential_id, limit_resets
 from shipmill.host.git import Git
 from shipmill.host.session_tree import tree_kept as tree_kept
 from shipmill.host.watch_checkout import watched
@@ -222,6 +215,7 @@ from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
 from shipmill.store import gate_records
+from shipmill.store.credential_pauses import held_pause, note_pause
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
 from shipmill.store.gate_records import LIVE_KEYS as LIVE_KEYS
@@ -3126,7 +3120,7 @@ def session_resets(state: Path, session: str) -> dt.datetime | None:
         return None
     events = log_events(log, session, tail_lines(log))
     try:
-        return newest_reset(events)
+        return newest_reset(limit_resets(events))
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 
@@ -4659,13 +4653,8 @@ def reached(decision: Decision, github: GitHubPreflight | None, identity: Identi
 
 def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | None, dry_run: bool) -> Pause | None:
     """Spec 089 (S-089-5): the last headless session ended limit or auth, so its credential, the
-    one gate.json recorded it ran with, pauses: the cause, the session, when it ended, and for a
-    limit the newest resetsAt its log carries. Written once per session: while gate.json keeps
-    naming it, a later tick finds the record, lifted or not, and writes nothing. A launch from
-    before spec 089 recorded no credential, so its end pauses none. A pause that holds is kept,
-    save that an auth end replaces a limit pause: two gates whose sessions on one credential
-    both ended would otherwise replace each other's record on every tick. A dry run writes
-    nothing and returns the pause it would write. None when nothing is written"""
+    one gate.json recorded it ran with, pauses, once per session (credential_pauses.note_pause). A
+    launch from before spec 089 recorded no credential, so its end pauses none"""
     return noted_end(folder, state, last, None if dead is None else dead.end, dry_run)
 
 
@@ -4677,17 +4666,16 @@ def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None,
         return None
     if end is End.AUTH and account_refused(state, launch.session):
         return None
-    found = load_pause(folder, launch.credential)
-    if found is not None and found.session == launch.session:
-        return None
-    if found is not None and found.holds and (found.cause is End.AUTH or end is End.LIMIT):
-        return None
-    resets = session_resets(state, launch.session) if end is End.LIMIT else None
-    ended = log_written(session_log(state, launch.session), launch)
-    pause = Pause(end, launch.session, ended, resets)
-    if not dry_run:
-        save_pause(folder, launch.credential, pause)
-    return pause
+    log = session_log(state, launch.session)
+    return note_pause(
+        folder,
+        launch.credential,
+        launch.session,
+        end,
+        lambda: session_resets(state, launch.session),
+        lambda: log_written(log, launch),
+        dry_run,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -4962,49 +4950,12 @@ def paused(
     dry_run: bool,
     usage: UsageProbe | None = None,
 ) -> Decision | None:
-    """Spec 089 (S-089-6 to S-089-9): a tick of any gate on the host reads its credential's
-    pause before it launches; while it holds, the tick starts no session and reads PAUSED,
-    naming the cause and when it ends. While a limit pause holds, each tick probes `/usage`
-    with the sessions' own credential (usage): the first that shows no window full lifts it
-    (S-089-7); one that shows a window full holds it, whatever the clock says; one that can't
-    be read, or fails, lifts it at its resetsAt, or retry_hours after it began without one
-    (S-089-8), as does every tick with no probe given (usage None); an auth pause on a token file holds until the
-    file's content changes, which names another credential with no pause, and on the login
-    until `claude auth status` (auth) reports one. A key file's pause (spec 100) is a token
-    file's, save that /usage names no plan window for a key, so no probe runs and a limit pause
-    lifts by the clock alone, and its auth pause holds until the key changes (S-100-14). A
-    lifted pause is kept, marked lifted. A pause sends no notification (D-161). noted is the
-    pause this tick wrote for the credential, which a dry run didn't write. None when no pause
-    holds"""
-    found = noted if noted is not None else load_pause(folder, credential)
-    if found is None or not found.holds:
-        return None
-    keyed = isinstance(token, ApiKey)
-    probe = None if keyed else usage
+    """Spec 089 (S-089-6): a tick of any gate on the host reads its credential's pause before it
+    launches; while it holds, the tick starts no session and reads PAUSED with the pause's reason
+    (credential_pauses.held_pause). None when no pause holds"""
     retry = dt.timedelta(hours=agents.retry_hours)
-    lifts = found.lifts_at(retry)
-    room = None if found.cause is not End.LIMIT or probe is None else probe(token)
-    if (
-        room is True
-        or (room is None and lifts is not None and now >= lifts)
-        or (found.cause is End.AUTH and credential == LOGIN_CREDENTIAL and auth is not None and auth(None).ok)
-    ):
-        if not dry_run:
-            save_pause(folder, credential, found.lifting(now))
-        return None
-    fix = None
-    if found.cause is End.AUTH:
-        fix = AUTH_FIX if token is None else key_rejected_fix(token.path) if keyed else rejected_fix(token.path)
-    # a full window holds whatever the clock says, so PAUSED names no time it lifts at (S-089-7)
-    kind = Kind.API_KEY if keyed else Kind.TOKEN_FILE
-    until = "/usage shows room" if room is False else found.until(credential, retry, kind)
-    limit = "a usage limit or the API credit" if keyed else "a usage limit"
-    cause = limit if found.cause is End.LIMIT else "a refused credential"
-    reason = f"{found.cause.value}: {cause} stopped session {found.session}; no session starts until {until}"
-    if found.cause is End.LIMIT and probe is not None:
-        reason += "; /usage shows a window full" if room is False else "; /usage can't be read"
-    reason = reason if fix is None else f"{reason}; fix: {fix}"
-    return Decision(Action.PAUSED, reason, ())
+    reason = held_pause(folder, credential, noted, token, auth, usage, retry, now, dry_run)
+    return None if reason is None else Decision(Action.PAUSED, reason, ())
 
 
 def relaunching(decision: Decision) -> Decision:

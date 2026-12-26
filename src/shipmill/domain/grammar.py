@@ -171,7 +171,7 @@ POSTMORTEM_NAMES = re.compile(
 )
 # The gate's log on this host: a decision's line (QUIET, LAUNCH, SESSION_DEAD, ..., or an error; PYPI_WAIT
 # too, from a release before D-164) and the UTC time it starts with since spec 113; the fixes the gate
-# writes for a refused token or key file (claude_token.rejected_fix and key_rejected_fix, specs 035 and
+# writes for a refused token or key file (gate.credential's fixes, specs 035 and
 # 100) and for a session's own log, and a log's path
 GATE_DECISION = re.compile(r"^(?:[A-Z][A-Z_]*|error): ")
 GATE_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
@@ -181,6 +181,15 @@ TOKEN_REJECTED = re.compile(
 KEY_REJECTED = re.compile(
     r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)"
 )
+# Every CLAUDE_AUTH fix a token file brings, TOKEN_REJECTED's among them
+TOKEN_FIX = re.compile(
+    rf"(?:{TOKEN_REJECTED.pattern}|run claude setup-token and save the token to .+|chmod 600 .+"
+    r"|chown \d+ .+, or save a new token there with claude setup-token|create .+, or drop --claude-token)"
+)
+# A credential as its pause's file is named (spec 089): the login, or 16 hex digits of its file's SHA-256
+CREDENTIAL_NAME = re.compile(r"login|[0-9a-f]{16}")
+# A usage window's line of `claude -p "/usage"` (spec 089)
+USAGE_WINDOW = re.compile(r"^\s*Current ([^:\n]+): (\d+(?:\.\d+)?)% used\b", re.MULTILINE)
 SESSION_LOG_FIX = re.compile(r"tail -n 20 \S+\.log|claude logs [\w-]+")
 LOG_PATH = re.compile(r"\S+\.log")
 # launchd's: `launchctl print`'s state and last exit code of a job, the characters a gate job's label

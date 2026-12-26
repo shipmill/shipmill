@@ -65,14 +65,23 @@ from shipmill.app_install import check as app_reads
 from shipmill.app_login import client_secret_file, secret_refused, stored_logins
 from shipmill.autonomy import AGENT_STAGES, HOLD_LABEL, Autonomy, Hold, Stage
 from shipmill.changelog import Changelog
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
-from shipmill.claude_pause import NAMED, credential_id, load_pause, pauses_dir
-from shipmill.claude_token import FLAG as TOKEN_FLAG
-from shipmill.claude_token import KEY_FLAG, LIFETIME, MAX_AGE, SETUP, Credential, KeySource, Kind, Token
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
 from shipmill.domain import ShipmillError
+from shipmill.domain.gate.credential import (
+    KEY_FLAG,
+    LIFETIME,
+    MAX_AGE,
+    SETUP,
+    TOKEN_FLAG,
+    ClaudeAuth,
+    Credential,
+    KeySource,
+    Token,
+)
+from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
+from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.downstream import (
     INPUTS,
     RUN_NAME_RULE,
@@ -99,6 +108,7 @@ from shipmill.gate import (
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest
+from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git
 from shipmill.host_pause import preflight_pauses
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
@@ -132,6 +142,7 @@ from shipmill.sandbox import (
     widening,
 )
 from shipmill.stamp import project_version
+from shipmill.store.credential_pauses import load_pause, pauses_dir
 from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
 from shipmill.verify import fix as verify_fix

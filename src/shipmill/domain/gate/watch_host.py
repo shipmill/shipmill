@@ -10,6 +10,7 @@ import shlex
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from shipmill.domain.gate.credential import AUTH_FIX
 from shipmill.domain.gate.gate_records import age
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_row import WatchRow, made
@@ -28,7 +29,6 @@ from shipmill.domain.grammar import (
 
 GATE_SESSION = "shipmill "  # shipmill gate names its sessions "shipmill <owner/repo> ..."
 SESSION_DEAD = "SESSION_DEAD: "  # the gate's last session ended dead and it starts another (#500)
-AUTH_FIX = "claude auth login"  # shipmill's claude_auth.FIX
 # shipmill's gate.no_github_fix: a dead session's fix when it never reached GitHub (S-095-9)
 NO_GITHUB_WORDS = (
     "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"

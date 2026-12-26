@@ -37,10 +37,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO
 
-from shipmill.claude_pause import NAMED, pauses_dir
+from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.github_budget import Bucket, Budget, Ledger, Priority, graphql_probe
 from shipmill.history import PAUSES, PauseLine, append, prune_journal
+from shipmill.store.credential_pauses import pauses_dir
 from shipmill.walk import End, malformed, write
 
 CAUSES = (End.GITHUB_LIMIT, End.DISK)

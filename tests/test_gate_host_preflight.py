@@ -19,15 +19,15 @@ from shipmill import gh_call
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Answer, app_check
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_pause import LOGIN, credential_id
-from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.doctor import host_pause_check
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
+from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
+from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Claimed, Decision, state_dir
 from shipmill.github_auth import host_reach
 from shipmill.hooks import HookTest
+from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.host_pause import HostSeams, Preflight, PreflightPause, start_preflight
 from shipmill.reconcile.state_read import StateRead
