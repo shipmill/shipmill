@@ -80,7 +80,8 @@ The frame has this since #3671.
 
 - `plan` releases nothing with nothing pending, with the mode off, before a trigger is due, under a hold, a
   freeze, an open blocker or incident, or an open veto window where the lane waits for one. A breaking stable
-  change is proposed, and only a person's hand start releases it
+  change is proposed, and only a person's hand start releases it. A lane started by hand needs no trigger, and
+  a hotfix started by hand passes a hold (D-8)
 - `prepare` refuses a checkout with uncommitted changes, a changelog that already has the version's section
   or has nothing to release, and a version line it can't find exactly once. It runs the policy's
   `after_stamp` commands
