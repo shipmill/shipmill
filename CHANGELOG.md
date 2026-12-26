@@ -7,6 +7,31 @@ bot.
 
 ## [Unreleased]
 
+## [0.418.0] - 2026-12-26
+
+### Fixed
+
+- An issue whose body is the needs-decision question, as `shipmill decision ask --new` files it, reads as asking that question: `items show` and `state triage` (by its facts or by its text, open or closed) and `state upstream` read it NEEDS_DECISION `waits on a reply` and DECIDED once the maintainer answers, `decision answer` takes an option of it, its relay is taken up once the label is off, and `shipmill gh` lets the `needs-decision` label come off once it is answered, where each read only the comments and the item read `labelled, no question` (#3612)
+- A headless landing session lands the pull requests that are ready while its reviewers run, and records each review when it returns: github-pr-triage launches the reviewers in the background and keeps the turn open until the last one reports, where it waited for the slowest one before it did anything else (#3654)
+
+### Changed
+
+- `shipmill worktrees` prints JSON off a terminal without `--json`, and a table on one or with `--text`; its JSON gains `ok` and `command` beside `worktrees`, and a failure, `--dry-run` without `--prune` included, is a JSON refusal on stdout with exit 2, no longer a line on stderr. Its verdicts, reasons and removals are unchanged (#3615)
+- v2: the headless sandbox and the grants its labels open move to `host`; what a sandboxed session may reach is the same (#3616)
+- v2: Claude's credential, its login check and its pause move to `domain`, `host` and `store`; nothing changes for a user (#3620)
+- v2: the pauses every gate on a host shares move to `domain`, `store`, `forge` and `host`; nothing changes for a user (#3621)
+- The gate reads how a headless session ended, its denied tools and its sandbox refusals through v2's
+  modules; every answer is as before (#3622)
+- v2: a session's arguments, settings, prompt and start, and the rule that tells which sessions live, move out of `gate.py`; a session starts with what it started with before (#3623)
+- v2: the start predicate, the one parse of a start record and what names an item of the gate's walk move to `domain`; nothing changes for a user (#3625)
+- The gate's change check and its read of the state moved out of the gate's two modules into v2's layers, with the same calls to GitHub and the same answers; the gate now reads the list of open items through the item cache (#3626)
+- `shipmill script precheck` prints one JSON object with `ok`, `command` and `outcome` off a terminal, as the other moved commands do, and refuses a missing or malformed `--kept` file by name; the gate's pre-check and its read token moved into v2's layers, with the same calls to GitHub and the same decisions (#3627)
+- The gate's upgrade issues and its App permission issue are written, updated and closed by operations, with the same titles, bodies and labels as before (#3628)
+- v2: the gate's walk moves to `reconcile` with its inputs and trace typed, and the tiers and swept rows are declared once; nothing changes for a user (#3629)
+- v2: the listing of `gate --dry-run --walk` and a tick's items move to `domain`, and the listing reads its verdicts from `script pr-gate` in the same process; nothing changes for a user (#3630)
+- v2: a tick's stop of a stalled session, and of one that waited on the user too long, are operations, and the types of `gate.json`'s launches and the live sessions move to `domain`; which session is stopped, and when, doesn't change (#3631)
+- v2's command frame can print a command's own record for `--json`, and its errors as lines on stderr, for a command whose output a log keeps. No command uses either yet; `shipmill gate` does when it moves (#3634)
+
 ## [0.417.0] - 2026-12-26
 
 ### Changed
@@ -6128,7 +6153,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.417.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.418.0...HEAD
+[0.418.0]: https://github.com/shipmill/shipmill/compare/v0.417.0...v0.418.0
 [0.417.0]: https://github.com/shipmill/shipmill/compare/v0.416.1...v0.417.0
 [0.416.1]: https://github.com/shipmill/shipmill/compare/v0.416.0...v0.416.1
 [0.416.0]: https://github.com/shipmill/shipmill/compare/v0.415.1...v0.416.0
