@@ -21,7 +21,6 @@ import datetime as dt
 import functools
 import json
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -41,7 +40,7 @@ from shipmill.autonomy import Autonomy, Hold
 from shipmill.bundle import skills_dir as skills_dir
 from shipmill.commands import script_precheck
 from shipmill.config import CONFIG_PATH, Table, config_path, read
-from shipmill.domain.gate import session_state
+from shipmill.domain.gate import prompt as prompts
 from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.claim import Claim, Holder, Until
@@ -53,8 +52,8 @@ from shipmill.domain.gate.credential import (
     Token,
 )
 from shipmill.domain.gate.credential import CredentialKind as Kind
-from shipmill.domain.gate.credential_pause import CAUSES, UsageProbe, newest_reset
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.credential_pause import UsageProbe
 from shipmill.domain.gate.gate_records import (
     CAUSED,
     NOT_TAKEN,
@@ -109,7 +108,7 @@ from shipmill.domain.gate.gate_records import live_keys as live_keys
 from shipmill.domain.gate.gate_records import minutes_between as minutes_between
 from shipmill.domain.gate.gate_records import refused_suffix as refused_suffix
 from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
-from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing as hands_with
 from shipmill.domain.gate.hands import pushed, still_found, unasked
 from shipmill.domain.gate.host_pause import HOST_CAUSES, HostHeld, HostPause
@@ -145,7 +144,7 @@ from shipmill.domain.gate.prompt import StateScripts, headless_prompt, interacti
 from shipmill.domain.gate.proposed import Proposes
 from shipmill.domain.gate.row_lists import waiting_items
 from shipmill.domain.gate.session_launch import Session, session_name
-from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, StillRuns, counted
+from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, StillRuns
 from shipmill.domain.gate.session_waits import Asked, Waiting
 from shipmill.domain.gate.start import Room, clauses
 from shipmill.domain.gate.tick_items import ITEMS, NEXT, TickItems, still_items, tick_items
@@ -185,10 +184,10 @@ from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
-from shipmill.host.claude import credential_id, limit_resets
+from shipmill.host.claude import credential_id
 from shipmill.host.claude_session import Claude, Runner
 from shipmill.host.claude_session import run_command as host_run
-from shipmill.host.gate_checkout import GitCheckout
+from shipmill.host.gate_checkout import GitCheckout, check_origin, clear_drafts, origin_head, shared_landing
 from shipmill.host.git import Git
 from shipmill.host.git import state_dir as state_dir
 from shipmill.host.sandbox_grant import Grant, GrantReads
@@ -248,7 +247,7 @@ from shipmill.refused import CATALOGUE, Refusal
 from shipmill.requires import running as running_version
 from shipmill.roles import LoginReader, ResolvedRole
 from shipmill.store import gate_records
-from shipmill.store.credential_pauses import held_pause, note_pause
+from shipmill.store.credential_pauses import held_pause, noted_end
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
 from shipmill.store.gate_records import HANDED, load_handed, malformed, save_handed
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
@@ -295,13 +294,13 @@ from shipmill.store.live_sessions import (
     live_record,
     live_sessions,
     own_live,
-    sessions_held,
     still_running,
 )
 from shipmill.store.precheck import PRECHECK, keep_prechecks, known_changes, load_prechecks
+from shipmill.store.precheck_side import GateSide
 from shipmill.store.preflight_pauses import (
-    EndReads,
     EndSeams,
+    end_reads,
     github_held,
     held_by_end,
     noted_by_end,
@@ -311,7 +310,16 @@ from shipmill.store.preflight_pauses import (
 from shipmill.store.proposed import PROPOSED
 from shipmill.store.proposed import load as load_proposed
 from shipmill.store.proposed import save as save_proposed
-from shipmill.store.session_log import SESSIONS, SessionLog, ended_dead, hand_died, hand_end, session_ended
+from shipmill.store.session_log import (
+    SESSIONS,
+    SessionLog,
+    ended_dead,
+    ended_with_result,
+    hand_died,
+    hand_end,
+    listed_dead,
+    session_ended,
+)
 from shipmill.store.session_waits import (
     DECISIONS,
     DENIED_RECORD,
@@ -323,10 +331,10 @@ from shipmill.store.session_waits import (
     denied_step,
     load_decisions,
     load_last_result,
-    load_sandbox_read,
     note_login,
     save_last_result,
     save_sandbox_read,
+    unread_sandboxed,
 )
 from shipmill.store.tick_reads import KNOWN, ReadsFolder
 from shipmill.store.walk_records import (
@@ -345,6 +353,7 @@ from shipmill.store.walk_records import (
     load_sweep_failed,
     load_swept,
     questions_kept,
+    restored,
     save_cursor,
     save_listed,
     save_sweep_failed,
@@ -897,25 +906,22 @@ def maintainer_merge(node: Mapping[str, Any], maintainers: Collection[str]) -> s
 
 
 def state_scripts(found: Loaded | None, running: Version | None = None) -> StateScripts:
-    """The state reads at the plugin the session loads, as its skills pin the CLI; at the gate's own version,
-    running (the running release when None), when no install was read or the install is older, since a release
-    before spec 148 has no `state` command"""
-    own = running_version() if running is None else running
-    install = None if found is None or found.error is not None else found.install
-    return StateScripts(str(own if install is None or install.version < own else install.version))
+    """`StateScripts.of` the plugin read, the gate's own version running, the running release when None"""
+    return StateScripts.of(_plugin_version(found), running_version() if running is None else running)
+
+
+def _plugin_version(found: Loaded | None) -> Version | None:
+    return None if found is None or found.error is not None or found.install is None else found.install.version
 
 
 def product_gh(root: Path, found: Loaded | None) -> str | None:
     """#2219: in a product's repo (its config's [product] home or repos), the command a headless
-    session reads the product's other repos with, `uvx shipmill==<pin> gh --product` (D-84),
-    pinned to the plugin the session loads as its skills pin it (D-50), else to the gate's own
-    version; None outside a product, and without [agents] app_id, which that command needs and
-    without which plain gh reads as the host's login"""
+    session reads the product's other repos with (`domain.gate.prompt.product_gh`); None outside a
+    product, and without [agents] app_id, which that command needs and without which plain gh reads
+    as the host's login"""
     if ProductConfig.load(root) is None or app_id_of(root) is None:
         return None
-    install = None if found is None or found.error is not None else found.install
-    pin = running_version() if install is None else install.version
-    return f"uvx shipmill=={pin} gh --product"
+    return prompts.product_gh(_plugin_version(found), running_version())
 
 
 def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str:
@@ -1082,29 +1088,6 @@ def as_source(found: Source | Sequence[Finding]) -> Source:
     return Rows(tuple(found)) if isinstance(found, Sequence) else found
 
 
-def clear_drafts(root: Path) -> None:
-    """S-005-22 (#2221): empty the checkout's tmp/, where headless sessions leave the comment
-    drafts they can't rm, before a headless launch, which comes only once no session of the
-    gate runs. A tmp/ that is a symlink or missing is left alone; a symlink inside it goes
-    without its target, and rmtree never follows one; a folder holding a .git, a session's
-    worktree, stays for the prune (D-127). An entry that can't be removed fails the tick
-    with its path, recorded as any failed tick is (S-048-9)"""
-    folder = root / "tmp"
-    if folder.is_symlink() or not folder.is_dir():
-        return
-    for entry in folder.iterdir():
-        try:
-            if entry.is_symlink() or not entry.is_dir():
-                entry.unlink()
-            elif not (entry / ".git").exists(follow_symlinks=False):
-                shutil.rmtree(entry)
-        except OSError as exc:
-            raise ReleaseError(
-                f"{entry} can't be removed before a headless launch ({exc}); no session starts",
-                f"remove {entry} by hand, or make it writable",
-            ) from exc
-
-
 def with_live(decision: Decision, live: LiveRecord | None) -> Decision:
     """S-116-16: the decision with the tick's live sessions; a RUNNING or STALLED one's running
     names the newest of them. Without live, the decision as it is"""
@@ -1264,21 +1247,6 @@ def ended_live(
             limit_reported(report, launch, end, claims.release(launch.claims.holder, now), now)
 
 
-def session_resets(state: Path, session: str) -> dt.datetime | None:
-    """Spec 089 (S-089-5): the newest resetsAt a headless session's log carries, None when its
-    log carries none or isn't stream-json"""
-    log = SessionLog.of(state, session)
-    if not log.exists or not log.streams():
-        return None
-    events = log.events(log.lines())
-    try:
-        return newest_reset(limit_resets(events))
-    except ValueError as exc:
-        raise ReleaseError(
-            f"session {session}'s log {log.path} is malformed: {exc}", f"tail -n 20 {log.path}"
-        ) from None
-
-
 def live_end(live: frozenset[str], ends: Callable[[str], End | None], session: str) -> End | None:
     """Spec 116: a hand's session's end as ends reads it, save a live session's, which has none yet"""
     return None if session in live else ends(session)
@@ -1292,41 +1260,6 @@ def beside(decision: Decision, running: LiveSessions | None, now: dt.datetime) -
     return replace(decision, reason=f"{decision.reason}; {running.line(now)}")
 
 
-def listed_dead(last: Launch | None, sessions: Sequence[Session], now: dt.datetime) -> Dead | None:
-    """#500: the last interactive launch, when `claude agents` lists it finished and it ended
-    dead: its state is failed, or done by a tick within DEAD_WITHIN of its launch. Claude Code
-    shows no time a session became done, so a later tick can't tell a quick death from a long
-    run, and reads it as one that ran; so does a session `claude agents` no longer lists"""
-    if last is None or last.process is not None:
-        return None
-    found = next((s for s in sessions if s.id == last.session), None)
-    if found is None or not found.finished:
-        return None
-    return session_state.listed_dead(last.session, last.at, found.state, counted(last.deaths, last.at), now)
-
-
-def ended_with_result(
-    last: Launch | None, state: Path, sessions: Sequence[Session], now: dt.datetime
-) -> LastResult | None:
-    """Spec 048: the last launch, once it ended, when it ended with a result: a headless one
-    whose stream-json log holds a successful `result` event, ended at the log's last write; an
-    interactive one `claude agents` lists done, ended by now, the tick that saw it. The caller
-    asks only when it didn't end dead (ended_dead, listed_dead), which a quick done is"""
-    if last is None:
-        return None
-    if last.process is not None:
-        log = SessionLog.of(state, last.session)
-        return (
-            LastResult(GateSession(last.session), ItemLine(last.named), log.written(last.at))
-            if log.ended_with_result()
-            else None
-        )
-    found = next((s for s in sessions if s.id == last.session), None)
-    if found is None or not found.finished or found.state != "done":
-        return None
-    return LastResult(GateSession(last.session), ItemLine(last.named), now)
-
-
 def unrecorded_end(
     last: Launch | None, result: LastResult | None, state: Path, sessions: Sequence[Session], now: dt.datetime
 ) -> bool:
@@ -1336,25 +1269,6 @@ def unrecorded_end(
     if last is None or (result is not None and result.session == last.session):
         return False
     return ended_with_result(last, state, sessions, now) is not None
-
-
-def unread_sandboxed(state: Path, started: StartTime) -> Launch | None:
-    """S-087-14: the last launch when it was a sandboxed headless one, its process is gone (its
-    pid with another start time, or none recorded, as still_working reads it), and no tick read
-    its log yet (sandbox-read.json); None otherwise"""
-    last = load_launch(state / RECORD)
-    if last is None or not last.sandboxed or last.process is None or last.runs(started):
-        return None
-    return None if load_sandbox_read(state / SANDBOX_READ) == last.session else last
-
-
-def check_checkout(git: Git, repo: str) -> None:
-    owner, _, name = repo.partition("/")
-    if not owner or not name or "/" in name:
-        raise ReleaseError(f"repo must be owner/name, got {repo!r}")
-    origin = git.run("remote", "get-url", "origin").strip()
-    if not re.search(rf"[:/]{re.escape(repo)}(\.git)?/?$", origin, re.IGNORECASE):
-        raise ReleaseError(f"{git.root}'s origin is {origin}, not {repo}", f"run the gate in a checkout of {repo}")
 
 
 def utc_now() -> dt.datetime:
@@ -2145,32 +2059,6 @@ def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | Non
     return noted_end(folder, state, last, None if dead is None else dead.end, dry_run)
 
 
-def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None, dry_run: bool) -> Pause | None:
-    """noted_pause for one launch and its end, as read from its own log: the newest launch's, or
-    one of gate.json's live launches' (S-116-13). #2493: an auth end that is Claude's API 403
-    writes none, since no new token lifts it: it pauses the host (noted_by_end)"""
-    if end not in CAUSES or launch is None or launch.credential is None:
-        return None
-    if end is End.AUTH and SessionLog.of(state, launch.session).account_refused():
-        return None
-    log = SessionLog.of(state, launch.session)
-    return note_pause(
-        folder,
-        launch.credential,
-        launch.session,
-        end,
-        lambda: session_resets(state, launch.session),
-        lambda: log.written(launch.at),
-        dry_run,
-    )
-
-
-def end_reads(state: Path, launch: Launch) -> EndReads:
-    """#2493: what a launch's log says of its end, for noted_by_end"""
-    log = SessionLog.of(state, launch.session)
-    return EndReads(lambda: log.written(launch.at), log.account_refused)
-
-
 def bucket_held(seams: HostSeams, bucket: Bucket, now: dt.datetime, dry_run: bool) -> HostHeld | None:
     """Spec 114 (S-114-9), before a tick's first GitHub read: bucket's github_limit pause, else the
     ledger's record of bucket at the tick's reserve, `github/` in the host's folder; None when neither
@@ -2468,77 +2356,6 @@ class Prechecker:
         return script_precheck.read(paths, kept, self.transport, at_once=len(paths))
 
 
-@dataclass(frozen=True, slots=True)
-class GateSide:
-    """`reconcile.precheck.Side` of this gate: its state directory's files, the sessions it lists, its
-    config, read only when a question needs it, and proposes, the gate's version and what it proposes
-    (D-171), None in a gate that proposes nothing. Above max_sessions 1 the live sessions' hands, and
-    the newest launch while it runs, are none of what is due (spec 116)"""
-
-    state: Path
-    settings: Callable[[], AgentsConfig]
-    launches: Launches | None
-    sessions: Sequence[Session]
-    now: dt.datetime
-    queued: Callable[[dt.datetime], bool]
-    repo: str
-    started: StartTime
-    proposes: Proposes | None = None
-
-    @property
-    def last(self) -> Launch | None:
-        return None if self.launches is None else self.launches.newest
-
-    def live(self) -> Live:
-        found = self.launches
-        if found is None or found.live is None or (cap := sessions_cap(self.settings())) == 1:
-            return Live()
-        return live_sessions(found, self.sessions, self.started, cap).live()
-
-    def cursor(self) -> Cursor | None:
-        return load_cursor(self.state / CURSOR)
-
-    def retry_due(self) -> bool:
-        retry = dt.timedelta(hours=self.settings().retry_hours)
-        return bool(self.live().without(load_handed(self.state / HANDED)).expired(self.now, retry))
-
-    def idle_due(self) -> bool:
-        return bool(load_handed(self.state / HANDED).due(self.now, self.settings().idle_days, {}))
-
-    def session_dead(self) -> bool:
-        last = None if self.last is not None and self.last.session in self.live().at else self.last
-        dead = ended_dead(last, self.state) or listed_dead(last, self.sessions, self.now)
-        if dead is None or (dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK):
-            return False
-        return any(h.session == dead.session for h in load_handed(self.state / HANDED).hands.values())
-
-    def sweep_due(self) -> bool:
-        swept, failed = load_swept(self.state / SWEEP), load_sweep_failed(self.state / SWEEP_FAILED)
-        at = None if swept is None else swept.at
-        due, _ = sweep_due(at, failed, self.now, self.settings().sweep_hours, self.repo)
-        return due
-
-    def version_new(self) -> bool:
-        return self.proposes is not None and load_proposed(self.state / PROPOSED).behind(self.proposes)
-
-    def window_open(self) -> bool:
-        return self.queued(self.now)
-
-    def working(self) -> bool:
-        if busy(self.sessions, self.last, self.now) is not None:
-            return True
-        return still_working(self.last, self.state, self.started, self.now) is not None
-
-    def launched_alone(self) -> dt.datetime | None:
-        alone = self.launches is not None and self.launches.live is None
-        return self.last.at if alone and self.last is not None else None
-
-    def held(self, working: bool) -> bool:
-        if self.launches is None or self.launches.live is None:
-            return working
-        return sessions_held(self.launches, self.settings(), self.sessions, self.started, working)
-
-
 def prechecked(
     prechecker: Prechecker,
     repo: str,
@@ -2583,14 +2400,6 @@ def known_queued(root: Path, state: Path) -> Callable[[dt.datetime], bool]:
         return queued(known, window.queued_label) and window.is_open(now)
 
     return queued_now
-
-
-def origin_head(git: Git) -> str:
-    """The checkout's origin/HEAD, the branch the pre-check reads before the first change check;
-    origin's default branch as `git ls-remote` names it when the checkout set none"""
-    if git.ok("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"):
-        return git.run("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip().removeprefix("origin/")
-    return git.default_branch()
 
 
 def gate_precheck(git: Git, repo: str, state: Path, reads: TickReads) -> Prechecker:
@@ -3221,16 +3030,6 @@ def history_step(
     return None
 
 
-def shared_landing(git: Git, current: bool) -> str | None:
-    """D-158: the landing branch whose origin/<branch> the tick has current, which the walk's
-    watch_state.py runs then fetch no more (--fetched): the refresh fetched it, or the pre-check
-    found the default branch current (current), when the landing branch is read here, with no
-    fetch; None otherwise, and watch_state.py fetches as before"""
-    if current and git.landing_tracked() is None:
-        git.landing_branch()
-    return git.landing_tracked()
-
-
 def config_copy(git: Git, state: Path, fetched: str | None, dry_run: bool = False) -> Path | None:
     """#2502: the config at origin/<fetched>, the landing branch the tick has current, as the
     tick read it once from git (Git.config_at, no fetch of its own), written to CONFIG_COPY in
@@ -3333,7 +3132,7 @@ def decided(
     upgrade proposal and the permission notice (D-171)"""
     timing = journal.PhaseClock() if phases is None else phases
     hub = None if claims is None else ClaimsOnce(claims)
-    check_checkout(git, repo)
+    check_origin(git, repo)
     found = None
     if credential is not None:  # #2484: the token file's read, a phase only where it is read
         with timing.timed("token"):
@@ -4063,17 +3862,6 @@ def launches_made(results: Sequence[tuple[Decision, str | None]]) -> tuple[Decis
         else:
             notes.append(f"also session {started_as[:8]} on {other.work[0].brief()} (tier {other.tier})")
     return (decision if not notes else replace(decision, reason="; ".join([decision.reason, *notes]))), session
-
-
-def restored(state: Path, files: Mapping[str, bytes]) -> None:
-    """The tick's records as they were before a launch whose session didn't start: each file
-    put back, and one that didn't exist then removed (S-046-11)"""
-    for name in (CURSOR, HANDED, LISTED):
-        path = state / name
-        if name in files:
-            path.write_bytes(files[name])
-        else:
-            path.unlink(missing_ok=True)
 
 
 def handed_off(

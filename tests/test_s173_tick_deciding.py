@@ -285,6 +285,8 @@ class Probe:
     skipped: bool = False
     outage: bool = False
     fix: str | None = None
+    unread: bool = False
+    notices: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -296,6 +298,12 @@ class Probe:
 
     def reason(self) -> str:
         return f"it fails: {self.problem}"
+
+    def line(self) -> str:
+        return f"{self.problem}: {self.fix}"
+
+    def record(self) -> dict[str, object]:
+        return {"ok": self.ok, "problem": self.problem}
 
 
 @holds(

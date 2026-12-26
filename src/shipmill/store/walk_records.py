@@ -8,7 +8,7 @@ refuses a key it doesn't know. A malformed file fails, naming its path and the f
 """
 
 import datetime as dt
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from shipmill.domain.gate.sweep_writes import Notice, Proposals
@@ -25,7 +25,7 @@ from shipmill.domain.gate.walk_records import (
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.clause import Clause
-from shipmill.store.gate_records import read, write
+from shipmill.store.gate_records import HANDED, read, write
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
 SWEEP = "sweep.json"  # the last sweep's rows
@@ -260,3 +260,14 @@ def keep_held(state: Path, walked: Collection[int], found: StartHeld | None, now
         save_held(path, found, now)
     else:
         path.unlink(missing_ok=True)
+
+
+def restored(state: Path, files: Mapping[str, bytes]) -> None:
+    """The tick's records as they were before a launch whose session didn't start: each file
+    put back, and one that didn't exist then removed (S-046-11)"""
+    for name in (CURSOR, HANDED, LISTED):
+        path = state / name
+        if name in files:
+            path.write_bytes(files[name])
+        else:
+            path.unlink(missing_ok=True)

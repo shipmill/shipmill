@@ -180,6 +180,12 @@ class PluginRead(Protocol):
         """None when no install applies or the read failed"""
         ...
 
+    def lines(self) -> list[str]:
+        """What a person does about it, a line each, none for a current install"""
+        ...
+
+    def record(self) -> dict[str, object]: ...
+
 
 @dataclass(frozen=True, slots=True)
 class Checks:

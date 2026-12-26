@@ -32,6 +32,7 @@ from shipmill.domain.gate.preflight_pause import (
 from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import malformed, write
 from shipmill.store.host_pauses import journal_line
+from shipmill.store.session_log import SessionLog
 
 PREFLIGHT_LOCK = "preflight.lock"  # the flock every write of a preflight's pause takes
 PREFLIGHT_KEYS = frozenset(
@@ -365,3 +366,9 @@ def preflight_pauses(
     if bucket is not None:
         found.extend(load_preflight(folder, cause, bucket.name) for cause in ANSWERED)
     return [p for p in found if p is not None and p.holds]
+
+
+def end_reads(state: Path, launch: Launch) -> EndReads:
+    """#2493: what a launch's log says of its end, for noted_by_end"""
+    log = SessionLog.of(state, launch.session)
+    return EndReads(lambda: log.written(launch.at), log.account_refused)

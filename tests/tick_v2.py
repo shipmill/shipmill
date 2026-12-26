@@ -59,7 +59,7 @@ from shipmill.github_auth import GitHubAuth
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id
 from shipmill.host.claude_session import Claude
-from shipmill.host.gate_checkout import GitCheckout
+from shipmill.host.gate_checkout import GitCheckout, check_origin, shared_landing
 from shipmill.host.git import Git
 from shipmill.ops.checkout import refresh
 from shipmill.ops.due_writes import Proposing
@@ -78,7 +78,7 @@ from shipmill.reconcile.state_read import Lister, Snapshotted, StateRead
 from shipmill.reconcile.tick_ports import Identity, Ports
 from shipmill.reconcile.walking import Proposal, WalkedTick, WalkMet
 from shipmill.store import gate_snapshot, proposed, session_waits, walk_records
-from shipmill.store.credential_pauses import held_pause
+from shipmill.store.credential_pauses import held_pause, noted_end
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.host_pause import host_paused, noted_host
 from shipmill.store.launches import RECORD, load_launches, save_launch, save_launches
@@ -86,6 +86,7 @@ from shipmill.store.live_sessions import checked_live, live_sessions, running_of
 from shipmill.store.precheck import keep_prechecks
 from shipmill.store.preflight_pauses import (
     EndSeams,
+    end_reads,
     github_held,
     held_by_end,
     noted_by_end,
@@ -93,7 +94,15 @@ from shipmill.store.preflight_pauses import (
     start_preflight,
 )
 from shipmill.store.proposed import PROPOSED
-from shipmill.store.session_log import SessionLog, ended_dead, hand_died, hand_end, session_ended
+from shipmill.store.session_log import (
+    SessionLog,
+    ended_dead,
+    ended_with_result,
+    hand_died,
+    hand_end,
+    listed_dead,
+    session_ended,
+)
 
 
 @dataclass(slots=True)
@@ -171,7 +180,7 @@ class Checkout:
         return self.call.git
 
     def check(self) -> None:
-        old.check_checkout(self.call.git, self.call.repo)
+        check_origin(self.call.git, self.call.repo)
 
     def refresh(self) -> Detached | None:
         if not self.call.refresh_checkout or self.call.dry_run:
@@ -179,7 +188,7 @@ class Checkout:
         return refresh(GitCheckout(self.call.git), lambda: self.call.now, old.to_stderr, detach=True)
 
     def landing(self, current: bool) -> str | None:
-        return old.shared_landing(self.call.git, current)
+        return shared_landing(self.call.git, current)
 
     def config_copy(self, branch: str | None) -> Path | None:
         return old.config_copy(self.call.git, self.call.state, branch, self.call.dry_run)
@@ -198,10 +207,10 @@ class Sessions:
         return attend(waits, sessions, c.config, c.now, c.dry_run, c.claude.stop)
 
     def died(self, last: Launch, sessions: Sequence[Session]) -> Dead | None:
-        return ended_dead(last, self.call.state) or old.listed_dead(last, sessions, self.call.now)
+        return ended_dead(last, self.call.state) or listed_dead(last, sessions, self.call.now)
 
     def ended_with_result(self, last: Launch, sessions: Sequence[Session]) -> LastResult | None:
-        return old.ended_with_result(last, self.call.state, sessions, self.call.now)
+        return ended_with_result(last, self.call.state, sessions, self.call.now)
 
     def hand_end(self, last: Launch | None) -> Callable[[str], End | None]:
         return partial(hand_end, self.call.state, last)
@@ -385,7 +394,7 @@ class CredentialSide:
         return self.call.account
 
     def note(self, launch: Launch, end: End | None) -> CredentialPause | None:
-        return old.noted_end(self.folder, self.call.state, launch, end, self.call.dry_run)
+        return noted_end(self.folder, self.call.state, launch, end, self.call.dry_run)
 
     def holds(self, noted: CredentialPause | None, retry: dt.timedelta) -> str | None:
         c = self.call
@@ -413,7 +422,7 @@ class HostSide:
 
     def note_end(self, launch: Launch, end: End) -> PreflightPause | None:
         c = self.call
-        return noted_by_end(self.ends, launch, end, old.end_reads(c.state, launch), c.now, c.dry_run)
+        return noted_by_end(self.ends, launch, end, end_reads(c.state, launch), c.now, c.dry_run)
 
     def holds_end(self, written: Sequence[PreflightPause]) -> str | None:
         found = held_by_end(self.ends, written, self.call.now, self.call.dry_run)
@@ -535,6 +544,12 @@ class Plugin:
 
     def loads(self) -> LoadedPlugin | None:
         return None if self.raw.error is not None else old.loaded_plugin(self.raw.install, self.raw.project)
+
+    def lines(self) -> list[str]:
+        return self.raw.lines()
+
+    def record(self) -> dict[str, object]:
+        return self.raw.record()
 
 
 @dataclass(frozen=True, slots=True)

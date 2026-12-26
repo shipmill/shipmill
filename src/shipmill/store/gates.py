@@ -121,8 +121,13 @@ def job_credential(args: Sequence[str] | None, home: Path, repo: str, read: Read
     """The credential the gate's launchd job reads, as status and doctor show it: its key file
     refused unopened when the job doesn't pass --sandbox (S-100-23), else read's answer,
     `host.claude.inspect`'s, for the source the job's arguments name"""
-    source = job_source(args, home)
-    if isinstance(source, KeySource) and (args is None or SANDBOX_FLAG not in args):
+    return gate_credential(job_source(args, home), args is not None and SANDBOX_FLAG in args, repo, read)
+
+
+def gate_credential(source: TokenSource | KeySource, sandboxed: bool, repo: str, read: ReadCredential) -> Credential:
+    """The credential a gate reads: a key file without --sandbox refused before it is looked at (S-100-21,
+    D-144), else read's answer"""
+    if isinstance(source, KeySource) and not sandboxed:
         return unsandboxed(source, repo)
     return read(source)
 

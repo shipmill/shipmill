@@ -259,12 +259,10 @@ from shipmill.gate import (
     Decision,
     Every,
     StatusWriter,
-    check_checkout,
     failing,
     gate,
     gate_precheck,
     host_login,
-    job_credential,
     pruner,
     run_command,
     run_state,
@@ -273,7 +271,6 @@ from shipmill.gate import (
     tick_record,
     tick_state,
     to_stderr,
-    unsandboxed,
     utc_now,
 )
 from shipmill.github import (
@@ -299,6 +296,7 @@ from shipmill.host.claude import (
     absolute,
     inspect,
     key_source,
+    named_source,
     preflight_auth,
     read_key,
     read_token,
@@ -307,7 +305,7 @@ from shipmill.host.claude import (
 )
 from shipmill.host.claude_session import ClaudeCli, stop_group
 from shipmill.host.disk import free_space
-from shipmill.host.gate_checkout import GitCheckout
+from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
 from shipmill.host.origin_head import state_folder
@@ -395,6 +393,7 @@ from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads, read_listing
 from shipmill.store.credential_pauses import pauses_dir
 from shipmill.store.gate_job import gate_cli_of
+from shipmill.store.gates import gate_credential, job_credential
 from shipmill.store.host_pause import HostSeams
 from shipmill.store.host_pauses import host_folder
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
@@ -1728,20 +1727,14 @@ def stamped(lines: Sequence[str], when: dt.datetime) -> list[str]:
 
 
 def _credential(given: Path | None, home: Path, key: Path | None = None, fs: TokenFs = TOKEN_FS) -> Credential:
-    """Spec 100: the key file --anthropic-api-key names, the token file then never opened;
-    else spec 035's: the token file --claude-token names, else the default one. The parser
-    refuses both flags together (S-100-7)"""
-    if key is not None:
-        return inspect(key_source(key), fs)
-    return inspect(token_source(given, home), fs)
+    """What the file one of the two flags names holds, or the default token file"""
+    return inspect(named_source(given, key, home), fs)
 
 
 def _gate_credential(args: argparse.Namespace, home: Path, fs: TokenFs = TOKEN_FS) -> Credential:
-    """The tick's credential: S-100-21, a key file without --sandbox refused before it is
-    looked at (D-144); else _credential's"""
-    if args.anthropic_api_key is not None and not args.sandbox:
-        return unsandboxed(key_source(args.anthropic_api_key), args.slug)
-    return _credential(args.claude_token, home, args.anthropic_api_key, fs)
+    """The tick's credential, by its flags"""
+    source = named_source(args.claude_token, args.anthropic_api_key, home)
+    return gate_credential(source, args.sandbox, args.slug, partial(inspect, fs=fs))
 
 
 def _gate_exit(decision: Decision) -> int:
@@ -2685,7 +2678,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     if args.sandbox:  # #2082: stderr only, never written into the job or --print's plist
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
-    check_checkout(git, args.slug)
+    check_origin(git, args.slug)
     key = _job_app_key(args.app_key)
     token: Path | None = None if args.claude_token is None else token_source(args.claude_token, home).path
     path = os.environ.get("PATH", "")

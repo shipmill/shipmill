@@ -33,14 +33,13 @@ from shipmill.gate import (
     save_launch,
     state_dir,
     tick_lines,
-    unread_sandboxed,
 )
 from shipmill.host.git import Git
 from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
 from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.session_log import SessionLog
-from shipmill.store.session_waits import SANDBOX_READ
+from shipmill.store.session_waits import SANDBOX_READ, unread_sandboxed
 from shipmill.verify import (
     NO_SRT,
     SRT_INSTALL,
