@@ -407,8 +407,12 @@ they are within this phase; their own redesign, if any, is a later spec.
 
 ### 4.5 Setup and the rest
 
-`init`, `upgrade` (this page first put it in 4.4), `app-create`, `app-install`, `app-login`,
-`launchd`, `check`, `review`, `product`, `retire`, `edit`, and whatever the parser still routes to the old cli.
+Spec 175 lists the commands and gives the slices: `product` and `review` with their checks and edits, the
+scripts `specs`, `decisions`, `test-proof`, `failed-tests` and `suite-lock`, `state setup`, `upgrade` (which this
+page first put in 4.4), `merge-checks`, `app-token`, `app-login`, `app-logout`, `app-create`, `app-install`,
+`launchd`, `init`, `plugin-clean` and `doctor`. Four of its nine slices don't wait for the gate's switch. By the
+maintainer's rule of 2026-12-26 nothing is compared with the old code: no case list, no recorded output, no
+replay, but ordinary tests, a review and a real run of each command.
 
 ### 4.6 Removal
 
@@ -467,9 +471,9 @@ they were:
 | 4.2 operations | 27 (spec 171) | about 36,000: 25,500 moved, 10,700 new |
 | 4.3 gate and tick | 22 (spec 173) | about 20,600: 14,300 moved, 6,300 new |
 | 4.4 release workflows | 7 (spec 174) | about 10,800: 8,100 moved, 2,700 new |
-| 4.5 setup and the rest | 8 to 12 | 12,000 to 18,000 |
+| 4.5 setup and the rest | 9 (spec 175) | about 22,700: 19,700 moved, 3,000 new |
 | 4.6 removal | 2 to 3 | minus the old tree |
-| Total, 4.0 included in the pull requests alone | 104 to 109 | 119,400 to 133,400 |
+| Total, 4.0 included in the pull requests alone | 105 to 106 | 130,100 to 138,100 |
 
 4.2 is built. Its pull requests were measured on 2026-12-25, one for each build issue of spec 171 but the
 last, which holds the docs and this row:
@@ -731,7 +735,7 @@ amendment on how tests move (answer 9); the sections above now say so:
 | D-176 | Headless session gets user env in process env | kept | Security rule: no user env value in an argument holds |
 | D-177 | shipmill gh refuses unreadable Files: line | kept-reworded | v2: triage verdict operation takes typed Files input and refuses bad paths with a code |
 | D-178 | PR held only by missing PR CI is parked | kept-reworded | v2: park reads one CI-trigger reader shared with doctor, not reimplemented in a script |
-| D-179 | Pre-check move runs change check same tick | kept-reworded | v2: same rule; --every removed rather than accepted and ignored |
+| D-179 | Pre-check move runs change check same tick | kept-reworded | v2: same rule; `launchd --every` removed, `gate --every` still accepted and ignored, so an old job keeps running (spec 175) |
 | D-180 | Relay names question it answers | kept-reworded | v2: the relay marker carries an answers key in the one grammar; readers skip mismatches |
 | D-181 | Decision note records choice with no question | kept-reworded | v2: decision-note is a registered marker kind with typed choice and until keys |
 | D-182 | Open question has one reading | kept-reworded | v2: withdrawn and repeat questions read from markers by model.derive, not retro.py |
