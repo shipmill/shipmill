@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.credential import ClaudeAuth
 from shipmill.domain.gate.depends import ListedPull
@@ -19,7 +20,8 @@ from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
-from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.agents import AgentsConfig, Login, Mode, RoleName
+from shipmill.policy.roles import ResolvedRole
 from shipmill.reconcile.tick import tick
 
 from .old_cases import holds
@@ -427,3 +429,66 @@ def test_why_the_item_cache_kept_no_list_is_said() -> None:
     world.github.unkept = "disk full"
     walk = ready(tick(world.ports(), world.given())).decision.walk
     assert walk is not None and walk.unkept == "disk full"
+
+
+# -- how the state is read, and what a launch needs to know
+
+
+@holds(
+    "test_gate_headless::test_s005_11_headless_reads",
+    "test_gate_headless::test_d21_interactive_passes",
+    "test_roles_wiring::test_s036_5_a_gate_that_never",
+)
+@pytest.mark.parametrize("app", [False, True])
+@pytest.mark.parametrize("mode", list(Mode))
+def test_the_state_is_read_with_the_modes_trust_the_apps_login_and_the_roles(mode: Mode, app: bool) -> None:
+    world = due()
+    world.agents = replace(config(mode), app_id=7 if app else None)
+    role = ResolvedRole(RoleName("maintainer"), (Login("amy"),), (), False)
+    world.github.resolved = (role,)
+    ended(tick(world.ports(), world.given()))
+    (read,) = world.github.reads
+    assert (read.trusted_only, read.bot_login) == (mode is Mode.HEADLESS, "app-bot[bot]" if app else None)
+    assert read.roles == (role,)
+
+
+@holds("test_gate_headless::test_d21_an_interactive_launch", "test_gate_headless::test_s005_6")
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("mode", list(Mode))
+def test_a_launch_that_cant_read_whose_login_it_is_starts_nothing(mode: Mode, dry_run: bool) -> None:
+    world = due(3)
+    world.agents = config(mode)
+    world.github.login_error = ShipmillError("HTTP 401")
+    with pytest.raises(ShipmillError, match="HTTP 401"):
+        tick(world.ports(), world.given(dry_run=dry_run))
+    assert "prepare" not in world.seen
+
+
+@holds("test_gate_real_ticks::test_a_read_that_fails")
+def test_a_state_read_that_fails_ends_the_tick_with_its_walk_unwritten() -> None:
+    world = due()
+    world.state.broken = ShipmillError("gh api graphql failed: error connecting")
+    with pytest.raises(ShipmillError, match="error connecting"):
+        tick(world.ports(), world.given())
+    assert world.files.kept_walk is None and "write held.json" not in world.seen
+
+
+@holds(
+    "test_gate_held::test_s130_14_a_walk_that_read",
+    "test_gate_held::test_s130_14_a_walk_that_skipped",
+    "test_gate_held::test_s130_14_a_tick_with_no_change",
+    "test_gate_held::test_s130_14_the_line",
+)
+def test_the_candidates_a_walk_held_are_kept_with_the_tiers_it_read() -> None:
+    world = due()
+    world.agents = replace(config(), questions=2)
+    world.state.tiers[4] = [ASKS]
+    world.state.tiers[6] = [issue(7, "NEEDS_PR")]
+    found = ended(tick(world.ports(), world.given())).decision
+    ((tiers, held),) = world.files.holding
+    assert 6 in tiers and held is not None and [n for n, _ in held.held] == [7]
+    assert "start held: #7 (questions)" in found.reason
+    quiet = World()
+    quiet.walked_before()
+    ended(tick(quiet.ports(), quiet.given()))
+    assert quiet.files.holding == [((), None)]

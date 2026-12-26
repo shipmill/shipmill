@@ -24,7 +24,7 @@ from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
 from shipmill.policy.agents import Mode
 from shipmill.reconcile.tick import tick
-from shipmill.reconcile.walking import SweepError, WalkedTick
+from shipmill.reconcile.walking import SweepError
 
 from .old_cases import holds
 from .tick_world import (
@@ -38,36 +38,23 @@ from .tick_world import (
     NoHands,
     World,
     an_issue,
+    calm,
     config,
     ended,
+    hand,
     issue,
     launched,
     listed,
+    moved,
     ready,
     runs,
+    walk_of,
 )
 
 S0, S1 = GateSession("s0"), GateSession("s1")
 ISSUE = "ISSUES NEW #3"
 PULL = "PRS_OPEN #8"
 OLD, NEW = Head("a" * 40, "SUCCESS"), Head("b" * 40, "SUCCESS")
-
-
-def calm() -> World:
-    world = World()
-    world.walked_before()
-    return world
-
-
-def walk_of(world: World) -> WalkedTick:
-    assert world.files.kept_walk is not None
-    return world.files.kept_walk
-
-
-def moved(world: World) -> World:
-    """An issue updated since the last walk, so the tick walks"""
-    world.state.found = replace(world.state.found, updated=(3,))
-    return world
 
 
 # -- no change
@@ -190,10 +177,6 @@ def test_one_due_write_leaves_the_others_record_as_it_was() -> None:
 
 
 # -- the hands, once their sessions' ends are read
-
-
-def hand(session: str = "s1", hours: float = 1, **given: object) -> Hand:
-    return replace(Hand(GateSession(session), NOW - hours * HOUR), **given)  # type: ignore[arg-type]
 
 
 def after(*hands: tuple[str, Hand], end: End = End.OK, dead: Dead | None = None) -> World:

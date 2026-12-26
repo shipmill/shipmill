@@ -217,6 +217,7 @@ class Files:
     held: ShipmillError | None = None
     kept_walk: WalkedTick | None = None
     recorded: list[tuple[int, ...]] = field(default_factory=list)  # the items each tick said wait on a decision
+    holding: list[tuple[tuple[int, ...], StartHeld | None]] = field(default_factory=list)  # the tiers, and who is held
 
     def last_result(self) -> LastResult | None:
         return self.result
@@ -248,6 +249,7 @@ class Files:
 
     def keep_held(self, tiers: Sequence[int], found: StartHeld | None) -> None:
         self.seen.append("write held.json")
+        self.holding.append((tuple(tiers), found))
 
     def keep_swept(self, swept: Swept) -> None:
         self.seen.append("write sweep.json")
@@ -348,6 +350,8 @@ class State:
     updated: dict[int, dt.datetime] = field(default_factory=dict)
     markers: dict[int, Marker] = field(default_factory=dict)
     items: dict[ItemRef, WaitedItem] = field(default_factory=dict)
+    broken: ShipmillError | None = None  # what each read of a tier fails with
+    dated: list[tuple[int, ...]] = field(default_factory=list)  # the issues each read of `updated` was asked for
 
     def changes(self, since: dt.datetime | None) -> Changes:
         self.seen.append("change check")
@@ -355,6 +359,8 @@ class State:
 
     def tier(self, number: int, changes: Changes) -> list[WatchRow]:
         self.seen.append(f"tier {number}")
+        if self.broken is not None:
+            raise self.broken
         return list(self.tiers.get(number, []))
 
     def sweep(self, changes: Changes) -> list[WatchRow]:
@@ -362,6 +368,7 @@ class State:
         return list(self.swept)
 
     def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
+        self.dated.append(tuple(numbers))
         return {n: self.updated[n] for n in numbers if n in self.updated}
 
     def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
@@ -421,6 +428,8 @@ class GitHub:
     pulled: tuple[ListedPull, ...] = ()
     items: Listing = field(default_factory=lambda: Listing({}))
     unkept: str | None = None
+    login_error: ShipmillError | None = None
+    reads: list[StateRead] = field(default_factory=list)  # how each state was read
 
     def __post_init__(self) -> None:
         self.due = Writes(self.seen)
@@ -431,6 +440,8 @@ class GitHub:
         return self.holding
 
     def login(self) -> str:
+        if self.login_error is not None:
+            raise self.login_error
         return "amy"
 
     def app(self, app_id: int) -> Identity:
@@ -446,6 +457,7 @@ class GitHub:
         return self.resolved
 
     def state(self, read: StateRead) -> Source:
+        self.reads.append(read)
         return self.source
 
     def pulls(self, changes: Changes) -> tuple[ListedPull, ...]:
@@ -605,6 +617,30 @@ def ready(found: Ended | Ready) -> Ready:
 def issue(number: int, state: str = "NEW") -> WatchRow:
     """A tier 6 row that names one issue"""
     return WatchRow("ISSUES", REPO, f"{state} #{number}", True)
+
+
+def calm() -> World:
+    """A gate that walked an hour ago"""
+    world = World()
+    world.walked_before()
+    return world
+
+
+def moved(world: World) -> World:
+    """An issue updated since the last walk, so the tick walks"""
+    world.state.found = replace(world.state.found, updated=(3,))
+    return world
+
+
+def walk_of(world: World) -> WalkedTick:
+    """The walk the tick left on record"""
+    assert world.files.kept_walk is not None
+    return world.files.kept_walk
+
+
+def hand(session: str = "s1", hours: float = 1, **given: object) -> Hand:
+    """A hand to that session, that many hours ago"""
+    return replace(Hand(GateSession(session), NOW - hours * HOUR), **given)  # type: ignore[arg-type]
 
 
 def an_issue(number: int, updated: dt.datetime) -> Listed:
