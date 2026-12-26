@@ -8,7 +8,7 @@ from functools import partial
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.credential import ApiKey
-from shipmill.domain.gate.decision import Checks, TickDecision, TickFacts, Walk, WalkSaid
+from shipmill.domain.gate.decision import Checks, TickDecision, TickFacts, TickWalk, WalkSaid
 from shipmill.domain.gate.gate_records import Action, InFlight, LastResult, WalkRun
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.launch_preflight import headless_only
@@ -91,7 +91,7 @@ def quiet(ports: Ports, given: Given, opened: Opened, pre: Prechecked, lived: Li
     found = pre.quiet(given.now, lived.result, questions, hands)
     said = WalkSaid(WalkRun(False, (), False, pre.run), questions)
     reason = naming(found.reason, lived.running, given.now)
-    decision = TickDecision(Action.QUIET, reason, TickFacts(opened.kind), walk=Walk(said), in_flight=found.flight)
+    decision = TickDecision(Action.QUIET, reason, TickFacts(opened.kind), walk=TickWalk(said), in_flight=found.flight)
     return Ended(decision, opened.waiting)
 
 

@@ -203,7 +203,7 @@ class TickFacts:
 
 
 @dataclass(frozen=True, slots=True)
-class Walk:
+class TickWalk:
     """What a tick's walk adds to its decision (S-046-4), beside what it said of itself"""
 
     said: WalkSaid
@@ -223,7 +223,7 @@ class TickDecision:
     reason: str
     facts: TickFacts = TickFacts()
     running: Running | None = None
-    walk: Walk | None = None
+    walk: TickWalk | None = None
     handing: Handing | None = None
     in_flight: InFlight | None = None
     checks: Checks = Checks()

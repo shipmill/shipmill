@@ -8,7 +8,7 @@ from functools import partial
 
 from shipmill.domain.gate.change_check import Source
 from shipmill.domain.gate.claim import Claim
-from shipmill.domain.gate.decision import TickDecision, Walk, maintainer_holds
+from shipmill.domain.gate.decision import TickDecision, TickWalk, maintainer_holds
 from shipmill.domain.gate.gate_records import CAUSED, Action, InFlight, LastResult, WalkRun
 from shipmill.domain.gate.listing import Listed
 from shipmill.domain.gate.listing import listing as listing_of
@@ -205,7 +205,7 @@ def decided(
         items = tick_items(
             given.repo, met.decided, met.trace, met.changes, snapshot, roles, met.pull_waits, *limits, idle, given.now
         )
-    walk = Walk(found.said, found.taken, asked, walked.rows, items, listing)
+    walk = TickWalk(found.said, found.taken, asked, walked.rows, items, listing)
     reason = naming(found.reason, settled.lived.running, given.now)
     return TickDecision(found.action, reason, settled.facts, walk=walk, handing=found.handing)
 

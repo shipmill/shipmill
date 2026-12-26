@@ -86,7 +86,7 @@ The item as read:
 | `domain/gate/change_check.Marker`, `domain/gate/walked.Picked`, `domain/gate/walked.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `domain/gate/listing.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `domain.gate.depends.ListedPull` | an open pull request as the change check listed it: `number`, `depends`, `labels`, `assignees` | `forge.open_pulls` | `reconcile.walking`, `domain.gate.decision` |
-| `domain.gate.decision.TickDecision` | what v2's tick decided: `action`, `reason` and its parts, `TickFacts`, `Walk`, `Handing`, `Checks`, each there as a whole or not at all | `reconcile` | none until spec 173's slice 18 |
+| `domain.gate.decision.TickDecision` | what v2's tick decided: `action`, `reason` and its parts, `TickFacts`, `TickWalk`, `Handing`, `Checks`, each there as a whole or not at all | `reconcile` | none until spec 173's slice 18 |
 | `domain/gate/tick_items.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `cli` |
 | `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules` |
