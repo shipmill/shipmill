@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-26T09:15:00+00:00",
+  "cause": "hooks_failed",
+  "fix": "a made-up fix, then rm host_pauses/hooks_failed.json",
+  "problem": "a made-up hooks_failed problem",
+  "repo": "acme/widgets",
+  "version": "0.417.0"
+}

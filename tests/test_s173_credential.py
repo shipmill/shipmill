@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import cli
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import (
     AUTH_FIX,
@@ -336,3 +337,16 @@ def test_s173_7_a_lifted_pause_is_kept_marked_and_a_dry_run_marks_nothing(tmp_pa
     assert held(True) is None and pauses.load_pause(tmp_path, LOGIN) == LIMIT
     assert held(False) is None and pauses.load_pause(tmp_path, LOGIN) == LIMIT.lifting(NOW + 2 * HOUR)
     assert held(True, AUTH) is not None  # the pause a dry run would write holds it
+
+
+# -- the gate command's own default
+
+
+def test_s173_7_the_gate_command_reads_the_default_token_file_under_the_home_it_is_given(tmp_path: Path) -> None:
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    default = home / ".config" / "shipmill" / "claude-token"
+    default.parent.mkdir(parents=True)
+    file_at(default, TOKEN)
+    found = cli._credential(None, home)
+    assert found.source == TokenSource(default) and found.token is not None and found.token.value == TOKEN
+    assert cli._credential(None, elsewhere).token is None  # no file there: the host's login

@@ -117,7 +117,7 @@ such as the reader of a gate's job beside its record, is split between them.
 | What a push would send, and the leak scan of it | `forge/push.py`, `forge/gitleaks.py` |
 | A session's process: its start, whether it lives, its stop | `gate.py`, and the `ps` read of `store/launches.py` |
 | Worktrees: listing, adding and removing them, and what git says of one: its changes, the branches that hold its head | `worktrees.py`, `gate.py`, and `tree_kept` of `store/launches.py` |
-| launchd, the sandbox, the free disk, Claude's credential and login | `launchd.py`, `host_pause.py`; the sandbox in `host/sandbox.py`, the credential and login in `host/claude.py` since spec 173 |
+| launchd, the sandbox, the free disk, Claude's credential and login | `launchd.py`; the sandbox in `host/sandbox.py`, the free disk in `host/disk.py`, the credential and login in `host/claude.py` since spec 173 |
 
 What those modules decide, such as whether a worktree has landed or a pause still holds, is a rule and
 goes to `domain`; the records they write go to `store`. So `tree_kept`, which says why a session's

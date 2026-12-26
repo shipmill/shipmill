@@ -115,8 +115,10 @@ from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.hands import handing as hands_with
 from shipmill.domain.gate.hands import pushed, still_found, unasked
+from shipmill.domain.gate.host_pause import HOST_CAUSES, HostHeld, HostPause
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
+from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause, PreflightReads
 from shipmill.domain.gate.row_lists import waiting_items
 from shipmill.domain.gate.session_end import UNAUTHORIZED
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Working, counted
@@ -144,7 +146,9 @@ from shipmill.domain.items.label import ROLE as ROLE_PREFIX
 from shipmill.domain.items.listing import ListingRead
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
+from shipmill.forge.budget import BudgetRecord
 from shipmill.forge.change_check import ChangeReads, through_gh
+from shipmill.forge.host_rate import at_reserve
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
@@ -157,25 +161,6 @@ from shipmill.host.sandbox_grant import Grant, GrantReads
 from shipmill.host.session_sandbox import Sandboxer, item_granting
 from shipmill.host.session_tree import tree_kept as tree_kept
 from shipmill.host.watch_checkout import watched
-from shipmill.host_pause import CAUSES as HOST_CAUSES
-from shipmill.host_pause import (
-    HostHeld,
-    HostPause,
-    HostSeams,
-    Preflight,
-    PreflightPause,
-    PreflightReads,
-    bucket_held,
-    ended_held,
-    github_held,
-    host_paused,
-    noted_host,
-    noted_network,
-    noted_refused,
-    preflight_held,
-    probe_passed,
-    start_preflight,
-)
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.model import LOGIN, ItemRef, Labels
 from shipmill.ops.claim import (
@@ -249,6 +234,7 @@ from shipmill.store.gates import for_mode as for_mode
 from shipmill.store.gates import job_credential as job_credential
 from shipmill.store.gates import needs_sandbox_fix as needs_sandbox_fix
 from shipmill.store.gates import unsandboxed as unsandboxed
+from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host
 from shipmill.store.launches import RECORD as RECORD
 from shipmill.store.launches import SESSION_TREE as SESSION_TREE
 from shipmill.store.launches import SESSION_TREES as SESSION_TREES
@@ -267,6 +253,15 @@ from shipmill.store.launches import save_launches as save_launches
 from shipmill.store.launches import session_tree as session_tree
 from shipmill.store.launches import start_time as start_time
 from shipmill.store.launches import tree_session as tree_session
+from shipmill.store.preflight_pauses import (
+    EndReads,
+    EndSeams,
+    github_held,
+    held_by_end,
+    noted_by_end,
+    preflight_held,
+    start_preflight,
+)
 from shipmill.store.session_log import SESSIONS, SessionLog, ended_dead, hand_died, hand_end, session_ended
 from shipmill.store.session_waits import (
     DECISIONS,
@@ -3650,53 +3645,18 @@ def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None,
     )
 
 
-@dataclass(frozen=True, slots=True)
-class LiveNoted:
-    """S-116-13: the pauses the ends of gate.json's live launches wrote on the tick that recorded
-    them, which a dry run didn't write: each credential's (spec 089), and the host's or the
-    bucket's (spec 095, spec 114)"""
-
-    credentials: tuple[tuple[str, Pause], ...] = ()
-    host: HostPause | None = None
-    ended: tuple[PreflightPause, ...] = ()  # #2493: the network and claude_refused pauses written
-
-    def credential(self, named: str) -> Pause | None:
-        """The pause a live launch's end wrote for the credential named, the last one written"""
-        found = [pause for credential, pause in self.credentials if credential == named]
-        return found[-1] if found else None
+def end_reads(state: Path, launch: Launch) -> EndReads:
+    """#2493: what a launch's log says of its end, for noted_by_end"""
+    log = SessionLog.of(state, launch.session)
+    return EndReads(lambda: log.written(launch.at), log.account_refused)
 
 
-@dataclass(frozen=True, slots=True)
-class EndSeams:
-    """#2493: what a session's end needs to pause the host: the host's folder, the gate's
-    bucket and repo, and the credential its sessions run with now, for a launch gate.json
-    recorded none for"""
-
-    folder: Path
-    bucket: Bucket
-    repo: str
-    credential: str
-
-
-def noted_by_end(
-    seams: EndSeams, state: Path, launch: Launch, end: End | None, now: dt.datetime, dry_run: bool
-) -> PreflightPause | None:
-    """#2493: a network end pauses the host on the gate's bucket (noted_network), and an auth end
-    that is Claude's API 403 on the launch's credential (noted_refused); an ok end of a headless
-    session launched after the refusal the credential's claude_refused pause holds for, which
-    only a probe gate starts, lifts it (probe_passed). The pause written, which a dry run didn't write"""
-    if end is End.OK and launch.process is not None:
-        credential = launch.credential or seams.credential
-        probe_passed(seams.folder, credential, seams.repo, launch.session, launch.at, now, dry_run)
-        return None
-    if end is End.NETWORK:
-        died = SessionLog.of(state, launch.session).written(launch.at)
-        return noted_network(seams.folder, seams.bucket, launch.session, died, seams.repo, dry_run)
-    if end is End.AUTH and SessionLog.of(state, launch.session).account_refused():
-        died = SessionLog.of(state, launch.session).written(launch.at)
-        credential = launch.credential or seams.credential
-        return noted_refused(seams.folder, credential, launch.session, launch.at, died, seams.repo, now, dry_run)
-    return None
+def bucket_held(seams: HostSeams, bucket: Bucket, now: dt.datetime, dry_run: bool) -> HostHeld | None:
+    """Spec 114 (S-114-9), before a tick's first GitHub read: bucket's github_limit pause, else the
+    ledger's record of bucket at the tick's reserve, `github/` in the host's folder; None when neither
+    holds, and the tick reads GitHub"""
+    held = bucket_paused(seams, bucket, now, dry_run)
+    return at_reserve(BudgetRecord(seams.folder / "github"), seams.rate, bucket, now) if held is None else held
 
 
 def noted_live(
@@ -3727,7 +3687,7 @@ def noted_live(
             wrote = noted_host(host_seams, end, launch.session, died, dry_run, bucket)
             host = wrote if host is None else host
         if by_end is not None and now is not None:
-            noted = noted_by_end(by_end, state, launch, end, now, dry_run)
+            noted = noted_by_end(by_end, launch, end, end_reads(state, launch), now, dry_run)
             by_ends += [] if noted is None else [noted]
     return LiveNoted(tuple(credentials), host, tuple(by_ends))
 
@@ -3789,10 +3749,9 @@ def end_step(
     None when none holds"""
     wrote = None
     if last is not None and (dead is not None or last.process is not None):
-        wrote = noted_by_end(by_end, state, last, End.OK if dead is None else dead.end, now, dry_run)
-    if dry_run and (wrote is not None or live.ended):  # the pause a real tick would write holds it
-        return Decision(Action.PAUSED, (wrote or live.ended[0]).held().reason, ())
-    held = ended_held(by_end.folder, by_end.credential, by_end.bucket, by_end.repo, now)
+        end = End.OK if dead is None else dead.end
+        wrote = noted_by_end(by_end, last, end, end_reads(state, last), now, dry_run)
+    held = held_by_end(by_end, live.ended if wrote is None else (wrote, *live.ended), now, dry_run)
     return None if held is None else Decision(Action.PAUSED, held.reason, ())
 
 

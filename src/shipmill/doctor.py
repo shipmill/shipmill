@@ -111,7 +111,6 @@ from shipmill.host.sandbox import (
     widening,
 )
 from shipmill.host.session_sandbox import sandbox_where
-from shipmill.host_pause import preflight_pauses
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
 from shipmill.label_waits import ANY_APP, BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
@@ -133,6 +132,7 @@ from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
 from shipmill.stamp import project_version
 from shipmill.store.credential_pauses import load_pause, pauses_dir
+from shipmill.store.preflight_pauses import preflight_pauses
 from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
 from shipmill.verify import fix as verify_fix
