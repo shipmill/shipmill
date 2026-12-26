@@ -258,8 +258,8 @@ class EndedLog:
     repo: str
 
     @property
-    def fix(self) -> str:
-        return f"tail -n 20 {self.log.path}"
+    def path(self) -> Path:
+        return self.log.path
 
     def written(self) -> dt.datetime:
         return self.log.written(self.begun)

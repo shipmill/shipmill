@@ -316,10 +316,10 @@ def holder_of(claimed: Claimed | None) -> Holder | None:
 
 
 def queue(ready: TickReady) -> Iterator[TickDecision]:
-    """S-116-8: one launch per item the walk held, the first the decision's own. An interactive gate hands one"""
+    """S-116-8: one launch per item the walk held, the first the decision's own."""
     first = handed_item(ready.decision)
     yield ready.decision
-    for pick in first.more if ready.settled.headless else ():
+    for pick in first.more:
         handing = Handing(pick.item, pick.tier, pick.cut, pick.idle, finished=first.finished)
         reason = f"{pick.item.brief()} needs an agent (tier {pick.tier})"
         yield replace(ready.decision, reason=reason, handing=handing)

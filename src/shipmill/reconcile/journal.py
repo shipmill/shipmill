@@ -4,6 +4,7 @@ session it finds ended, and what retention drops. Its failure is one line and ch
 import datetime as dt
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
@@ -27,9 +28,7 @@ class EndedLog(Protocol):
     """An ended session's log"""
 
     @property
-    def fix(self) -> str:
-        """How to read it"""
-        ...
+    def path(self) -> Path: ...
 
     def written(self) -> dt.datetime: ...
 
@@ -113,7 +112,9 @@ def ended_session(port: JournalPort, launch: Launched, halted: bool) -> SessionE
         end = STOPPED if halted else log.end().value
         found = session_end(launch, ended, result, end, log.touched())
     except ValueError as exc:
-        raise ShipmillError(f"session {launch.session}'s log is malformed: {exc}", log.fix) from None
+        raise ShipmillError(
+            f"session {launch.session}'s log {log.path} is malformed: {exc}", f"tail -n 20 {log.path}"
+        ) from None
     if end != End.LIMIT.value:
         return found
     return replace(found, unpushed=tuple(port.unpushed(begun, ended)))  # S-157-4
