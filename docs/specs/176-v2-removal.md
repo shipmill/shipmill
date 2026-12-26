@@ -262,6 +262,8 @@ The first five are the maintainer's. The rest are technical.
 ## Decisions relied on
 
 - D-5
+- D-8
+- D-15
 - D-39
 - D-50
 - D-63
