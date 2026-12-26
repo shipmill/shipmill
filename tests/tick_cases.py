@@ -24,7 +24,7 @@ To record again, on purpose only (a slice records the cases it names, spec 173 s
     SHIPMILL_TICK_RECORD=1 uv run pytest -q tests/test_gate_tick.py
 
 A test with a call of the whole gate has a second item, `<test>@v2` (tests/conftest.py makes it): the same
-body, each such call run by v2 (tests/tick_v2.py and tests/tick_v2_launch.py, S-173-21, S-173-23, S-173-24),
+body, each such call run by v2 (`commands.gate.tick` through tests/tick_v2.py, S-173-21 to S-173-24),
 held to the same record.
 
 A test recorded replaces its own record alone, and `uv run python -m tests.tick_cases` then drops the
@@ -55,12 +55,12 @@ import pytest
 
 from shipmill import gate as old_gate
 from shipmill import refused
-from shipmill.cli import _gate_exit
 from shipmill.domain.gate.change_check import Changes, Source
 from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.credential import ApiKey, Token
 from shipmill.domain.gate.gate_records import Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.listing import LISTING_VIEWS
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.start import Held
 from shipmill.domain.gate.tick_answer import answer
@@ -78,9 +78,10 @@ from shipmill.reconcile import walk as v2_walk
 from shipmill.reconcile.walk import WalkInput
 from shipmill.requires import running as running_version
 from shipmill.version import Version
-from shipmill.views.gate import LISTING_VIEWS, tick_lines
+from shipmill.views.gate import tick_lines
 
-from . import tick_reads, tick_v2_launch
+from . import tick_reads, tick_v2
+from .gate_wiring import exit_of
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
@@ -839,7 +840,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
         record: Json = {
             "decision": plain(old_gate.tick_record(decision, launched, waiting, removed, dry_run)),
             "lines": shown(),
-            "exit": _gate_exit(decision),
+            "exit": exit_of(decision),
         }
         if decision.listing is not None:
             record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
@@ -857,8 +858,8 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
 
     case_of = Given(git.root, now, secrets)
     if case.decided_by_v2:
-        report = call(case, folders, case_of, effects, lambda: tick_v2_launch.gate(**given), told_by_v2, counts)
-        return tick_v2_launch.as_old(report)
+        report = call(case, folders, case_of, effects, lambda: tick_v2.gate(**given), told_by_v2, counts)
+        return tick_v2.as_old(report)
     return call(case, folders, case_of, effects, lambda: old_gate.gate(**given), told, counts)
 
 

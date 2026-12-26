@@ -17,11 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_product_token
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.gate_records import ERROR, NO_APP, Action, Reader, ReadsAs, TickRecord
 from shipmill.domain.gate.precheck import KeptRead, PrecheckReads
@@ -35,6 +33,8 @@ from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import TICK, save_tick
 
+from .gate_wiring import credential as credential_of
+from .gate_wiring import exit_of
 from .old_tick import (
     Decision,
     Prechecker,
@@ -355,7 +355,7 @@ def test_s093_9_a_failed_mint_reads_as_the_host_with_the_same_decision_and_exit(
     assert api.posts == []
     hosted = app_checkout(tmp_path / "hosted")
     same = tick(hosted, TickReads(as_host))
-    assert (decision.action, decision.reason, _gate_exit(decision)) == (same.action, same.reason, _gate_exit(same))
+    assert (decision.action, decision.reason, exit_of(decision)) == (same.action, same.reason, exit_of(same))
     assert written(failed)["reads_as"] == {"identity": "host", "why": why}
     assert tick_lines(decision, "s1", (), (), dry_run=False)[0].endswith(f"; reads as host: {why}")
     assert "reads as" not in tick_lines(same, "s1", (), (), dry_run=False)[0]  # no App: the line as before
@@ -581,7 +581,7 @@ def test_s093_12_a_tick_that_reads_nothing_records_reads_as_null(checkout: Git, 
         raise AssertionError("a CLAUDE_AUTH refusal reads nothing from GitHub")
 
     reads = TickReads(unread)
-    refused = cli._credential(tmp_path / "missing-token", tmp_path)
+    refused = credential_of(tmp_path / "missing-token", tmp_path)
     decision = tick(checkout, reads, credential=lambda: refused)
     assert decision.action is Action.CLAUDE_AUTH and reads.reads_as is None
     assert written(checkout)["reads_as"] is None

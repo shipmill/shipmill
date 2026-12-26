@@ -11,8 +11,9 @@ import pytest
 from shipmill.cli import _parser
 from shipmill.errors import ReleaseError
 from shipmill.launchd import OLD_TOOL, build, cli_fix, label, read_job
+from shipmill.ops.refusal import Refused
 
-from .old_tick import Every
+from .gate_wiring import asked
 from .test_launchd import nothing, tools
 
 REPO = "romamo/treaty"
@@ -27,14 +28,14 @@ def job(tmp_path: Path, check: int = 5) -> dict[str, object]:
 
 @pytest.mark.parametrize("minutes", ["4", "1441", "0", "-5", "x"])
 def test_s103_9_gate_every_refuses_a_value_outside_5_to_1440(minutes: str) -> None:
-    with pytest.raises(SystemExit):
-        _parser().parse_args(["gate", REPO, "--every", minutes])
+    with pytest.raises(Refused, match=r"--every: .*5\.\.1440"):
+        asked(["gate", REPO, "--every", minutes])
 
 
 def test_s138_15_gate_every_is_accepted_within_5_to_1440_and_has_no_default() -> None:
-    assert _parser().parse_args(["gate", REPO]).every is None
+    assert asked(["gate", REPO]).every is None
     for minutes in (5, 15, 1440):
-        assert _parser().parse_args(["gate", REPO, "--every", str(minutes)]).every == Every(minutes)
+        assert asked(["gate", REPO, "--every", str(minutes)]).every == minutes
 
 
 @pytest.mark.parametrize("check", [0, 1441, -5])
@@ -56,7 +57,7 @@ def test_s138_15_launchd_writes_no_every_and_accepts_and_ignores_its_own(tmp_pat
     args = found["ProgramArguments"]
     assert isinstance(args, list) and "--every" not in args
     assert found["StartInterval"] == 120
-    assert _parser().parse_args(args[args.index("--repo") :]).command == "gate"
+    asked(args[args.index("--repo") :])
 
 
 def test_s138_15_with_neither_flag_the_job_runs_every_5_minutes(tmp_path: Path) -> None:
@@ -106,5 +107,4 @@ def test_s138_15_a_job_written_before_spec_138_still_runs_its_gate(tmp_path: Pat
     """An existing job's gate arguments carry --every; the gate parses them as before"""
     gate = tmp_path / "gate"
     args = ["--repo", str(gate), "gate", REPO, "--refresh", "--every", "15"]
-    parsed = _parser().parse_args(args)
-    assert parsed.command == "gate" and parsed.every == Every(15)
+    assert asked(args).every == 15

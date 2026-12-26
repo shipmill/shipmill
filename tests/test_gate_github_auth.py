@@ -14,7 +14,6 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import CACHE, Answer, Identity, app_check, install_fix
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
@@ -28,6 +27,7 @@ from shipmill.store.gate_records import HANDED
 from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.walk_records import CURSOR
 
+from .gate_wiring import exit_of
 from .old_tick import Decision
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
@@ -216,7 +216,7 @@ def launch_failing(git: Git, tmp_path: Path, api: ReachApi, app_id: int | None, 
     decision = tick(git, tmp_path, config(Mode.HEADLESS, app_id), claude, preflight, auth_of([]), api)
     assert (claude.started, claude.launched, claude.stopped) == ([], [], [])  # starts none, stops none
     assert nothing_walked(git) and not (state_dir(git) / RECORD).exists()
-    assert (decision.stop, decision.identity, _gate_exit(decision)) == ((), None, 2)
+    assert (decision.stop, decision.identity, exit_of(decision)) == ((), None, 2)
     return decision
 
 
@@ -268,7 +268,7 @@ def test_s048_3_gh_missing_is_github_auth_naming_its_install(checkout: Git, tmp_
 
     preflight = github_auth(REPO, checkout.root, FakeSigner(), ReachApi(), run=missing)
     decision = tick(checkout, tmp_path, config(Mode.HEADLESS, None), claude, preflight, auth_of([]))
-    assert decision.action is Action.GITHUB_AUTH and _gate_exit(decision) == 2
+    assert decision.action is Action.GITHUB_AUTH and exit_of(decision) == 2
     assert decision.reason == (
         f"gh isn't on PATH, so the host's gh login can't read {REPO}: no session starts; fix: {GH_MISSING_FIX}"
     )
@@ -437,7 +437,7 @@ def test_s048_4_a_failed_app_check_is_github_auth_and_reads_no_state(
     assert decision.action is Action.GITHUB_AUTH
     assert decision.reason == f"{problem}: no session starts; fix: {fix}"
     assert (claude.started, claude.launched, claude.stopped) == ([], [], [])
-    assert nothing_walked(checkout) and _gate_exit(decision) == 2
+    assert nothing_walked(checkout) and exit_of(decision) == 2
 
 
 class UnreachableApp(ReachApi):
@@ -466,7 +466,7 @@ def test_s048_4_any_other_app_check_failure_is_github_auth_and_reads_no_state(
     claude = FakeClaude([bg("old", "idle", "done")])
     agents = config(Mode.HEADLESS, APP_ID)
     decision = tick(checkout, tmp_path, agents, claude, unasked_github, unasked_auth, api, unread)
-    assert decision.action is Action.GITHUB_AUTH and _gate_exit(decision) == 2
+    assert decision.action is Action.GITHUB_AUTH and exit_of(decision) == 2
     assert (
         decision.reason == f"the App {APP_ID} can't reach {REPO}: {error}: no session starts; fix: {install_fix(REPO)}"
     )
@@ -488,7 +488,7 @@ def test_s048_4_github_answering_5xx_to_the_app_check_is_unavailable_and_reads_n
     claude = FakeClaude([bg("old", "idle", "done")])
     agents = config(Mode.HEADLESS, APP_ID)
     decision = tick(checkout, tmp_path, agents, claude, unasked_github, unasked_auth, api, unread)
-    assert decision.action is Action.GITHUB_AUTH and _gate_exit(decision) == 2
+    assert decision.action is Action.GITHUB_AUTH and exit_of(decision) == 2
     assert decision.reason == f"GitHub is unavailable ({call}): no session starts; fix: {UNAVAILABLE_FIX}"
     assert (claude.started, claude.launched, claude.stopped) == ([], [], [])
     assert nothing_walked(checkout)
@@ -510,7 +510,7 @@ def test_s048_4_github_rate_limiting_the_app_check_is_a_wait_and_reads_no_state(
     agents = config(Mode.HEADLESS, APP_ID)
     decision = tick(checkout, tmp_path, agents, claude, unasked_github, unasked_auth, api, unread)
     problem = f"GitHub rate-limited the call ({call})"
-    assert decision.action is Action.GITHUB_AUTH and _gate_exit(decision) == 2
+    assert decision.action is Action.GITHUB_AUTH and exit_of(decision) == 2
     assert decision.reason == f"{problem}: no session starts; fix: {RATE_LIMITED_FIX}"
     assert decision.github == GitHubAuth(problem, RATE_LIMITED_FIX)
     assert (claude.started, claude.launched, claude.stopped) == ([], [], [])

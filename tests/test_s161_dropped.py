@@ -14,6 +14,7 @@ from shipmill import cli, cli_command, commands
 from shipmill.commands import entry
 
 from . import source_tree
+from .gate_wiring import asked
 
 ROOT = Path(__file__).resolve().parents[1]
 DROPPED = ("status --item", "status --summary", "shipmill queue", "`queue`", "queue owner/name")
@@ -104,10 +105,9 @@ def test_s161_26_no_command_but_gate_starts_the_dry_run_walk() -> None:
         str(path.relative_to(ROOT)) for path in source_tree.files() for _, text in strings(path) if text == "--walk"
     ]
     # the gate's flag in the parser, and the gate's own name for why it walked
-    assert found == ["src/shipmill/cli.py", "src/shipmill/domain/gate/precheck.py"]
-    parser = cli._parser()
-    gate = parser.parse_args(["gate", "acme/app", "--dry-run", "--walk"])
-    assert (gate.command, gate.dry_run, gate.walk) == ("gate", True, True)
+    assert found == ["src/shipmill/commands/gate.py", "src/shipmill/domain/gate/precheck.py"]
+    gate = asked(["gate", "acme/app", "--dry-run", "--walk"])
+    assert (gate.dry_run, gate.walk) == (True, True)
 
 
 def test_s161_18_the_count_and_time_are_written_into_the_specs_verification() -> None:

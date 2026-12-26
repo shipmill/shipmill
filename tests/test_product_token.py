@@ -31,7 +31,6 @@ from shipmill.app import (
     write_helpers,
 )
 from shipmill.autonomy import Hold
-from shipmill.cli import _product_repos
 from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_product import product_refusal
@@ -39,6 +38,7 @@ from shipmill.forge.gh_run import run_gh
 from shipmill.host.git import Git, state_dir
 
 from .conftest import guarded_home
+from .gate_wiring import wiring
 from .gh_main import main
 from .test_agent_marker import AGENTS, Current, sent
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file
@@ -342,10 +342,12 @@ def test_s038_7_the_home_repos_gate_starts_no_session_without_the_coordinators_a
 
 
 def test_s038_7_the_gate_checks_every_listed_repo_with_one_jwt(tmp_path: Path) -> None:
-    # the CLI's gate reads the config's repos with _product_repos
+    # the CLI's gate reads the config's repos with its own wiring
     root = checkout(tmp_path, HOME)
     api = ProductApi()
-    found = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, lambda: _product_repos(root))(APP_ID)
+    found = app_check(
+        REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, lambda: wiring(root, REPO).product_repos()
+    )(APP_ID)
     assert found.login == BOT
     assert api.calls == ["/app", f"/repos/{REPO}/installation", *(f"/repos/{r}/installation" for r in LISTED), BOT_PATH]
     assert api.posts == []

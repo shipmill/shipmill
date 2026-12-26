@@ -135,7 +135,7 @@ from shipmill.domain.gate.launch_preflight import (
     login_stops,
 )
 from shipmill.domain.gate.launch_preflight import headless_only as headless_auth
-from shipmill.domain.gate.listing import LISTING_ROOM, Listed, ListingReads, VerdictRead, Verdicts
+from shipmill.domain.gate.listing import LISTING_ROOM, LISTING_VIEWS, Listed, ListingReads, VerdictRead, Verdicts
 from shipmill.domain.gate.listing import listing as listing_of
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Transport
@@ -318,6 +318,7 @@ from shipmill.store.session_log import (
     hand_died,
     hand_end,
     listed_dead,
+    prune_logs,
     session_ended,
 )
 from shipmill.store.session_waits import (
@@ -362,7 +363,6 @@ from shipmill.store.walk_records import (
 from shipmill.verify import VERIFY as VERIFY
 from shipmill.verify import Planner, Verified
 from shipmill.version import Version
-from shipmill.views.gate import LISTING_VIEWS
 from shipmill.views.gate import lines as listing_lines
 
 if TYPE_CHECKING:
@@ -3024,7 +3024,7 @@ def history_step(
         journal.prune_journal(ends_path, "launched", ended)
         named: set[str] = {h.session for h in load_handed(state / HANDED).hands.values()}
         named |= {o.session for o in every}  # D-122, S-116-18: the newest launch's, and each one live holds
-        journal.prune_logs(state / SESSIONS, ended, named)
+        prune_logs(state / SESSIONS, ended, named)
     except ReleaseError as exc:
         return error_line(exc)
     return None

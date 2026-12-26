@@ -13,6 +13,7 @@ from shipmill.commands import script_pr__gate
 from shipmill.domain.gate import claim, gate_records, item_identity, listing, tick_items, walk_records, walked
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.listing import LISTING_VIEWS
 from shipmill.domain.gate.start import Held
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow
@@ -92,7 +93,7 @@ def test_s173_20_the_cases_reach_every_walk_status_and_both_views() -> None:
     assert {i["verdict_error"] for i in refused if i["kind"] == "pull"} == {
         "pr_gate.py exited 2: gh failed for #3: rate limited"
     }
-    assert all(EXPECTED[name][v] for name in fixture.cases() for v in view.LISTING_VIEWS)
+    assert all(EXPECTED[name][v] for name in fixture.cases() for v in LISTING_VIEWS)
 
 
 def test_s173_20_the_verdicts_are_pr_gates_own_read_and_no_module_starts_it_in_a_child() -> None:

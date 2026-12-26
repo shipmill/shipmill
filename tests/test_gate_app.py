@@ -29,7 +29,6 @@ from shipmill.app import (
     session_env,
 )
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
@@ -39,6 +38,7 @@ from shipmill.launchd import build
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.launches import RECORD
 
+from .gate_wiring import exit_of
 from .old_tick import Decision, tick_lines, tick_record
 from .prompt_text import interactive_prompt
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, CHECKS, REPO, FakeApi, FakeSigner, app_cfg, key_file
@@ -263,7 +263,7 @@ def test_1034_a_malformed_cache_exits_2_naming_the_file_and_starts_nothing(
     claude = FakeClaude([bg("old", "idle", "done")])
     api = FakeApi()
     decision, launched = launch_as_app(checkout, tmp_path, claude, api, bots=BotIds(path, True))
-    assert (decision.action, launched, _gate_exit(decision)) == (Action.GITHUB_AUTH, None, 2)
+    assert (decision.action, launched, exit_of(decision)) == (Action.GITHUB_AUTH, None, 2)
     assert f"the bot id cache {path} is malformed ({reason}" in decision.reason
     assert "delete it" in decision.reason
     assert BOT_PATH not in [p for p, _ in api.calls]  # never trusted, never silently replaced
@@ -286,7 +286,7 @@ def test_s004_6_a_bad_bot_account_exits_2_and_starts_nothing(
     claude = FakeClaude([bg("old", "idle", "done")])
     # spec 048: any failed App check reads GITHUB_AUTH, which exits 2 as the bare error did
     decision, launched = launch_as_app(checkout, tmp_path, claude, FakeApi(bot=answer))
-    assert (decision.action, launched, _gate_exit(decision)) == (Action.GITHUB_AUTH, None, 2)
+    assert (decision.action, launched, exit_of(decision)) == (Action.GITHUB_AUTH, None, 2)
     assert re.search(message, decision.reason) is not None
     assert (claude.launched, claude.stopped) == ([], [])
     assert not helpers_of(checkout).exists()
@@ -458,7 +458,7 @@ def test_s004_11_a_dry_run_checks_the_app_and_writes_nothing(checkout: Git, tmp_
 def test_s004_11_a_dry_run_still_exits_2_on_a_failed_check(checkout: Git, tmp_path: Path) -> None:
     # spec 048: the failed check reads GITHUB_AUTH, which exits 2 as the bare error did
     decision, launched = launch_as_app(checkout, tmp_path, FakeClaude(), FakeApi(installed=False), dry_run=True)
-    assert (decision.action, launched, _gate_exit(decision)) == (Action.GITHUB_AUTH, None, 2)
+    assert (decision.action, launched, exit_of(decision)) == (Action.GITHUB_AUTH, None, 2)
     assert decision.reason.startswith(f"app demo-agent is not installed on {REPO}: no session starts")
     assert not state_dir(checkout).exists()
 

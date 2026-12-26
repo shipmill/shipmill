@@ -146,7 +146,7 @@ sys.exit(code)
 """
 
 
-@pytest.mark.parametrize("argv", [[], ["milestones"], ["gate", "--dry-run", "--json"], ["--repo", "x", "milestones"]])
+@pytest.mark.parametrize("argv", [[], ["milestones"], ["launchd", "--json"], ["--repo", "x", "milestones"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
     """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []

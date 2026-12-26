@@ -13,7 +13,6 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
 from shipmill.config import Table
 from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
 from shipmill.domain.gate.session_waits import Waiting
@@ -26,6 +25,7 @@ from shipmill.status import Verdict as StatusVerdict
 from shipmill.status import host_checks, report
 from shipmill.store.gate_records import PRUNE, load_prune, save_prune
 
+from .gate_wiring import exit_of
 from .old_tick import Decision, prune_step, pruner, tick_lines, tick_record
 from .test_factory import fake_host, run_checks, tree
 from .test_gate import ISSUES, FakeClaude, bg, cfg, host, on_hold
@@ -295,7 +295,7 @@ def test_s045_6_a_failing_prune_prints_its_first_line_and_changes_nothing_else(r
     assert lines == [*tick_lines(*clean[:3], (), dry_run=False), "  prune failed: gh pr list failed: HTTP 502"]
     assert not any("pruned" in line for line in lines)
     assert dataclasses.replace(decision, prune=None) == dataclasses.replace(clean[0], prune=None)
-    assert _gate_exit(decision) == _gate_exit(clean[0]) == 0
+    assert exit_of(decision) == exit_of(clean[0]) == 0
 
 
 def test_s045_6_a_removal_git_refuses_is_the_prunes_error(repo: Checkout) -> None:

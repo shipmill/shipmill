@@ -32,6 +32,7 @@ from shipmill.policy.sandbox import Domain, SandboxConfig, SandboxPath
 from shipmill.store.launches import RECORD
 
 from . import source_tree
+from .gate_wiring import asked
 from .old_tick import STATE_FILES
 from .prompt_text import prompt
 from .test_app import APP_ID, REPO
@@ -670,9 +671,8 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
 
 
 def test_s087_19_gate_sandbox_turns_the_sandbox_on(checkout: Git, home: Path) -> None:
-    parser = _parser()
-    assert parser.parse_args(["gate", REPO, "--sandbox"]).sandbox is True
-    assert parser.parse_args(["gate", REPO]).sandbox is False
+    assert asked(["gate", REPO, "--sandbox"]).sandbox is True
+    assert asked(["gate", REPO]).sandbox is False
     claude = FakeClaude()
     tick(checkout, headless(), claude, sandboxer(checkout, home))
     [sandbox] = claude.sandboxes
@@ -695,8 +695,7 @@ def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) ->
     job = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing, sandbox=True)
     args = plistlib.loads(job.document)["ProgramArguments"]
     assert args[args.index("--refresh") + 1] == "--sandbox"
-    parsed = _parser().parse_args(args[args.index("--repo") :])
-    assert parsed.command == "gate" and parsed.sandbox is True
+    assert asked(args[args.index("--repo") :]).sandbox is True
     plain = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing)
     assert "--sandbox" not in plistlib.loads(plain.document)["ProgramArguments"]
     assert _parser().parse_args(["launchd", REPO, "--sandbox"]).sandbox is True

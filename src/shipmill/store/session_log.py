@@ -4,7 +4,7 @@ session writes and the gate reads: its tail, its events, and when it last grew. 
 
 import datetime as dt
 import os
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +12,7 @@ from pathlib import Path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import session_end, session_state
 from shipmill.domain.gate.credential_pause import limit_resets, newest_reset
-from shipmill.domain.gate.gate_records import End, Hand, LastResult, SandboxRefused
+from shipmill.domain.gate.gate_records import RETENTION, End, Hand, LastResult, SandboxRefused
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import Session
@@ -238,3 +238,19 @@ def session_resets(state: Path, session: str) -> dt.datetime | None:
         raise ShipmillError(
             f"session {session}'s log {log.path} is malformed: {exc}", f"tail -n 20 {log.path}"
         ) from None
+
+
+def prune_logs(folder: Path, now: dt.datetime, named: Collection[str], keep: dt.timedelta = RETENTION) -> int:
+    """Delete each `<session>.log` in folder not written for keep, save the sessions named,
+    those gate.json and handed.json still read (D-122); returns how many it deleted"""
+    if not folder.is_dir():
+        return 0
+    spared = set(named)
+    cutoff = (now - keep).timestamp()
+    removed = 0
+    for log in folder.glob("*.log"):
+        if log.stem in spared or log.stat().st_mtime >= cutoff:
+            continue
+        log.unlink()
+        removed += 1
+    return removed

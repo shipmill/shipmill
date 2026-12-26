@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands import gate
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
@@ -28,7 +29,6 @@ from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.autonomy import Hold
-from shipmill.reconcile.recording import PhaseClock
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 from shipmill.store.gate_records import HANDED, save_handed
@@ -38,7 +38,7 @@ from shipmill.store.tick_reads import KNOWN
 from shipmill.store.walk_records import HELD
 from shipmill.version import Version
 
-from . import source_tree, tick_v2
+from . import source_tree
 from .claims_hub import FakeHub
 from .conftest import POLICY
 from .old_cases import holds
@@ -135,7 +135,7 @@ def test_a_hand_whose_session_still_runs_is_not_due_for_a_retry(alive: bool, tmp
 
 
 @dataclass(frozen=True, slots=True)
-class Refreshed(tick_v2.Checkout):
+class Refreshed(gate.Checkout):
     """Notes its refresh in place of doing it"""
 
     seen: list[str]
@@ -144,9 +144,9 @@ class Refreshed(tick_v2.Checkout):
         self.seen.append("refresh")
 
 
-def tick_call(checkout: Git, *live: uuid.UUID) -> tick_v2.Call:
-    return tick_v2.Call(
-        *(checkout, REPO, lambda: agents(3), FakeClaude(), lambda _: Source(), NOW, Hold, PhaseClock()),
+def tick_call(checkout: Git, *live: uuid.UUID) -> gate.Tick:
+    return gate.Tick(
+        *(checkout, REPO, lambda: agents(3), FakeClaude(), lambda _: Source(), NOW, Hold, lambda now, dry_run: ()),
         started=running(*live),
         version=lambda: Version(0, 417, 0),
         clock=lambda: NOW,
@@ -167,7 +167,7 @@ def test_the_settings_are_read_once_before_the_refresh_and_once_after_it(checkou
         return agents(3)
 
     call = tick_call(checkout, NEWEST, OTHER)
-    ports = replace(tick_v2.ports(call, host), settings=settings, checkout=Refreshed(call, seen))
+    ports = replace(gate.ports(call, host), settings=settings, checkout=Refreshed(call, seen))
     decision = tick(ports, Given(REPO, NOW)).decision
 
     assert decision.reason.count("session ") == 2 and decision.action is Action.QUIET
@@ -183,6 +183,6 @@ def test_a_malformed_held_json_fails_the_tick_before_the_refresh(checkout: Git) 
     call = tick_call(checkout)
 
     with pytest.raises(ReleaseError, match="held.json"):
-        tick(replace(tick_v2.ports(call, host), checkout=Refreshed(call, seen)), Given(REPO, NOW))
+        tick(replace(gate.ports(call, host), checkout=Refreshed(call, seen)), Given(REPO, NOW))
 
     assert seen == []

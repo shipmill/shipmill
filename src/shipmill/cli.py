@@ -107,7 +107,6 @@ refuses, or a repo deprecations can't read.
 import argparse
 import dataclasses
 import datetime as dt
-import functools
 import importlib
 import importlib.metadata
 import json
@@ -136,13 +135,10 @@ from shipmill import (
     plugin_clean,
     product,
     refused,
-    requires,
     review,
-    roles,
     script_commands,
     status,
 )
-from shipmill import verify as verifying
 from shipmill.agents import (
     AgentsConfig,
     ProductConfig,
@@ -152,18 +148,12 @@ from shipmill.agents import (
     identity_choices,
 )
 from shipmill.app import (
-    APP_KEY,
-    BOT_IDS,
     CACHE,
-    HELPERS,
     Api,
-    BotIds,
-    Identity,
     Narrowing,
     Openssl,
     Signer,
     UrllibApi,
-    app_check,
     app_login,
     app_token,
     availability,
@@ -171,7 +161,6 @@ from shipmill.app import (
     check_key,
     credential,
     default_key,
-    prepare_session,
     product_cache,
     product_token,
     session_key,
@@ -196,7 +185,6 @@ from shipmill.app_install import check as app_install_check
 from shipmill.app_login import UrllibWeb, UserLogin, Web, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.commands import entry
-from shipmill.commands.frame import status_comment
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.doctor import (
@@ -214,12 +202,7 @@ from shipmill.doctor import (
     session_app_on_host,
     trust_on_host,
 )
-from shipmill.domain.gate.claim_hub import ClaimsHub
-from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Credential, Token, TokenSource
-from shipmill.domain.gate.gate_records import Reader as ReadIdentity
-from shipmill.domain.gate.gate_records import ReadsAs
-from shipmill.domain.gate.listing import VerdictRead
-from shipmill.domain.gate.worktrees import OpenSessions, TreePulls
+from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
     AppDispatcher,
@@ -236,40 +219,20 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
-from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.gh_call import Execute
 from shipmill.forge.gh_product import coordinator
-from shipmill.forge.host_rate import rate_probe
-from shipmill.forge.installation_reads import api_reads
-from shipmill.forge.repo_gh import RepoGh
-from shipmill.forge.tick_read import TickReads
-from shipmill.forge.tick_read import settle as tick_settle
-from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.forge.writer import (
     AppReach,
     Folder,
     as_app,
-    as_host,
     owners_choice,
 )
 from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.gate import (
     NEEDS_SANDBOX,
-    STATE_FILES,
-    Decision,
-    Every,
-    StatusWriter,
-    failing,
-    gate,
-    gate_precheck,
     host_login,
-    pruner,
     run_command,
     run_state,
-    tick_hold,
-    tick_lines,
-    tick_record,
-    tick_state,
     to_stderr,
     utc_now,
 )
@@ -279,40 +242,20 @@ from shipmill.github import (
     GitHub,
     WriteThrough,
 )
-from shipmill.github_auth import github_auth
-from shipmill.github_budget import (
-    HOST,
-    Bucket,
-    Ledger,
-    Priority,
-    ledger_dir,
-    write_shim,
-)
-from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.hooks import HookTest, run_hook, self_test
-from shipmill.host.claude import HOST as TOKEN_FS
 from shipmill.host.claude import (
-    TokenFs,
     absolute,
     inspect,
     key_source,
-    named_source,
     preflight_auth,
     read_key,
     read_token,
     token_source,
-    usage_probe,
 )
-from shipmill.host.claude_session import ClaudeCli, stop_group
-from shipmill.host.disk import free_space
 from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
-from shipmill.host.landing_config import head_config
 from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
-from shipmill.host.sandbox_grant import Deferred
-from shipmill.host.session_sandbox import Sandboxer, sandbox_for
-from shipmill.host.worktrees import ClaudeSessions
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
 from shipmill.land import (
@@ -336,13 +279,10 @@ from shipmill.launchd import (
     CHECK_EVERY_FLAG,
     DEFAULT_CHECK_EVERY,
     DEFAULT_TOOL,
-    EVERY_MAX,
-    EVERY_MIN,
     INTERVAL_FLAG,
     INTERVAL_MAX,
     SANDBOX_FLAG,
     build,
-    gate_cli,
     gate_repos,
     install,
     job_arguments,
@@ -365,19 +305,10 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.ops.checkout import refresh
-from shipmill.ops.permission_issue import Seams
-from shipmill.ops.upgrade_issue import Upgrader
 from shipmill.ops.upgrade_issue import propose as propose_upgrades
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
-    SWITCHED,
-    Exec,
-    PluginHost,
     Runner,
-    Switch,
-    plugin_version,
-    session_project,
-    switch,
 )
 from shipmill.policy import Lane, Policy
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
@@ -390,15 +321,11 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
 from shipmill.store import files
 from shipmill.store.answers import StoredReads
-from shipmill.store.cache import Cache, Mode, NoReads, read_listing
-from shipmill.store.credential_pauses import pauses_dir
+from shipmill.store.cache import Cache, Mode, NoReads
 from shipmill.store.gate_job import gate_cli_of
-from shipmill.store.gates import gate_credential, job_credential
-from shipmill.store.host_pause import HostSeams
-from shipmill.store.host_pauses import host_folder
+from shipmill.store.gates import job_credential
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.version import Version
-from shipmill.views.gate import LISTING_VIEWS
 
 
 def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
@@ -695,83 +622,6 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
-        "gate",
-        help=(
-            f"start a Claude Code session only when the repo's state needs one ([agents] in {CONFIG_PATH}); "
-            "every tick prunes the worktrees that landed"
-        ),
-    )
-    p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its checkout")
-    p.add_argument("--claude-arg", action="append", default=[], help="extra flag for the session (repeatable)")
-    p.add_argument(
-        "--refresh",
-        action="store_true",
-        help="move this detached, clean gate checkout to origin's default branch before reading it",
-    )
-    p.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="decide and print; start, stop, move, or prune nothing (lists what it would prune when due)",
-    )
-    p.add_argument("--json", action="store_true", help="print the decision, with the pruned worktrees, as JSON")
-    p.add_argument(
-        "--sandbox",
-        action="store_true",
-        help=(
-            '[agents] mode = "headless": run each session in Claude Code\'s sandbox, which keeps it from the'
-            f" host's keys and from hosts [agents.sandbox] doesn't declare (spec 087); {SANDBOX_EXPERIMENTAL}"
-        ),
-    )
-    p.add_argument(
-        "--walk",
-        action="store_true",
-        help="run the change check and walk the work tiers whether or not anything changed (specs 046, 103)",
-    )
-    p.add_argument(
-        "--sweep",
-        action="store_true",
-        help="run the change check and read the timed sections whether or not a sweep is due",
-    )
-    p.add_argument(
-        "--view",
-        choices=LISTING_VIEWS,
-        help=(
-            "with --dry-run --walk: list the open items by holder (the default) or in the walk's tier"
-            " and row order (spec 141)"
-        ),
-    )
-    p.add_argument(
-        "--every",
-        type=_every,
-        help=(
-            f"accepted and ignored, {EVERY_MIN}..{EVERY_MAX}, so a launchd job written before spec 138 keeps"
-            " running: every tick runs a cheap pre-check, and the change check on the tick that sees a move"
-        ),
-    )
-    p.add_argument(
-        "--app-key",
-        type=Path,
-        help="the private key of the App in [agents] app_id (default: ~/.config/shipmill/app-<app_id>.pem)",
-    )
-    credentials = p.add_mutually_exclusive_group()  # S-100-7: one credential per gate
-    credentials.add_argument(
-        TOKEN_FLAG,
-        type=Path,
-        help=(
-            "the file holding the long-lived token `claude setup-token` printed, mode 600, for the sessions"
-            " (default: ~/.config/shipmill/claude-token; without it, the interactive login)"
-        ),
-    )
-    credentials.add_argument(
-        KEY_FLAG,
-        type=Path,
-        help=(
-            "the file holding a Console API key, mode 600, that headless sessions bill to (no default;"
-            " with it, the token file and the login are never used)"
-        ),
-    )
-
-    p = sub.add_parser(
         "app-token",
         help=(
             "print an installation token of a GitHub App, limited to one repo; cached in the checkout, "
@@ -1064,8 +914,6 @@ def main(
     argv: list[str],
     github: GitHub | None = None,
     http: Http | None = None,
-    sessions: OpenSessions | None = None,
-    pulls: TreePulls | None = None,
     api: Api | None = None,
     signer: Signer | None = None,
     stdin: TextIO | None = None,
@@ -1081,14 +929,10 @@ def main(
     today: dt.date | None = None,
     now: dt.datetime | None = None,
     rules_reader: RulesReader | None = None,
-    execute: Exec | None = None,
     git_env: Mapping[str, str] | None = None,
     gh_writer: Callable[..., ForgeWriter] = ForgeWriter,
 ) -> int:
-    """execute stands in for the exec that replaces a gate tick with the plugin's version, and
-    claude also for the plugin read and the uvx probe before it (D-164); github stands in for
-    gh, http for the health checks, sessions for `claude agents`, pulls for the pull requests a
-    tick's prune reads, api for GitHub's REST API,
+    """github stands in for gh, http for the health checks, api for GitHub's REST API,
     signer for openssl, stdin for git's credential request, state for watch_state.py (and
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
     library for the library's repository
@@ -1266,24 +1110,6 @@ def main(
         for check in checks:
             print(f"{check.status} {check.name}: {check.detail}")
         return 1 if any(c.status == "FAIL" for c in checks) else 0
-    if args.command == "gate":
-        # spec 117: the tick's state labels are written as `shipmill gh` writes
-        through = _GhPath(
-            AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, gh_writer
-        )
-        # D-164: the tick runs on the plugin's version, re-executing before it reads GitHub
-        switched = _gate_switch(root, list(argv), env, execute or _execute, claude or _switch_run)
-        if environ is None:  # read once: the sessions this tick starts don't inherit the marker
-            os.environ.pop(SWITCHED, None)
-        return _gate(
-            root,
-            args,
-            github or GhCli(root),
-            pulls or WorktreePulls(root),
-            sessions or ClaudeSessions(root),
-            through,
-            switched,
-        )
     if args.command == "launchd":
         return _launchd(root, args)
     policy = Policy.load(config_path(root))
@@ -1468,33 +1294,6 @@ def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[
     return partial(self_test, root, _switch_run, run_hook, which, home, environ)
 
 
-def _session_plugin(root: Path, home: Path) -> Callable[[], tuple[Path, str]]:
-    """Spec 064: the install a session in root loads, for the check of [agents] verify; its
-    `claude plugin list --json` read runs with SWITCH_TIMEOUT (#2594)"""
-    return partial(verifying.plugin_root, root, _switch_run, home)
-
-
-def _verify(
-    root: Path,
-    git: Git,
-    claude_args: Sequence[str],
-    environ: Mapping[str, str],
-    home: Path,
-    sandbox: Sandboxer | None = None,
-) -> verifying.Planner:
-    """Spec 064's check of [agents] verify as a headless session in root meets it: the gate's
-    --claude-arg flags and environment, origin's default branch, and the plugin a session loads;
-    with sandbox (`--sandbox`, S-087-16), in the sandbox a session gets"""
-    session = verifying.Headless.of(claude_args, environ, home)
-    plugin = _session_plugin(root, home)
-    confine = None if sandbox is None else partial(sandbox, None)
-
-    def planned(commands: tuple[str, ...]) -> verifying.Planned:
-        return verifying.plan(commands, root, session, git.default_branch, git.show, plugin, run_command, confine)
-
-    return planned
-
-
 def _claude_auth(environ: Mapping[str, str]) -> Callable[[Token | None], ClaudeAuth]:
     """#500's preflight, with claude looked up on environ's PATH; with a token, spec 035's"""
     program = shutil.which("claude", path=environ.get("PATH", ""))
@@ -1512,244 +1311,13 @@ def _pypi_status(url: str, http: Http | None = None) -> int:
         raise ReleaseError(f"{url}: {exc}") from None
 
 
-def _execute(argv: list[str], env: dict[str, str]) -> None:
-    """D-164: replace this process with argv under env, its output flushed first"""
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os.execvpe(argv[0], argv, env)
-
-
-# seconds the switch's `claude plugin list --json` read and its `uvx shipmill==<v> --version`
-# probe each get, uvx's first install of a release included; past it the tick runs on its own.
-# The launch's plugin reads get it too (#2594)
+# seconds doctor's `claude plugin list --json` read gets, as the gate's (#2594)
 SWITCH_TIMEOUT = 120.0
 
 
 def _switch_run(cmd: list[str], cwd: Path) -> str:
     """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
     return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
-
-
-def _plugin_host(root: Path, slug: str, home: Path) -> PluginHost:
-    """Spec 031: what the launch reads the plugin with. Its `claude plugin list --json` and
-    marketplace reads run with SWITCH_TIMEOUT, so a hung one is the launch's failed plugin read,
-    reported with what timed out, and never holds the tick (#2594)"""
-    return PluginHost(
-        _switch_run,
-        gate_cli(requires.running(), read_job(slug, home), slug),
-        lambda: requires.check(read_config(config_path(root))),
-    )
-
-
-def _gate_switch(root: Path, argv: list[str], env: Mapping[str, str], execute: Exec, run: Runner) -> Switch | None:
-    """D-164 (#2497): before the tick reads GitHub, re-execute as `uvx shipmill==<plugin
-    version>` with the same arguments when the install a session in the checkout loads is
-    another version than this one; plugin.switch says when it doesn't. run runs `claude plugin
-    list --json` and the `uvx shipmill==<version> --version` probe, in the checkout"""
-    git = Git(root)
-
-    def target() -> Version | None:
-        common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
-        return plugin_version(root, session_project(root, common), run)
-
-    return switch(argv, dict(env), requires.running(), target, lambda cmd: run(cmd, root), execute)
-
-
-def _gate(
-    root: Path,
-    args: argparse.Namespace,
-    github: GitHub,
-    pulls: TreePulls,
-    sessions: OpenSessions,
-    through: _GhPath,
-    switched: Switch | None = None,
-) -> int:
-    if args.view is not None and not (args.dry_run and args.walk):  # S-141-6: before any read
-        raise ReleaseError(f"--view orders the listing of `gate --dry-run --walk` alone; drop --view {args.view}")
-    if args.sandbox:  # #2082: once per invocation, which is one tick
-        print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
-    git = Git(root)
-    path = os.environ.get("PATH", "")
-
-    def session_env(identity: Identity) -> dict[str, str]:
-        """The helpers go in the checkout's state folder and run this very shipmill"""
-        return prepare_session(identity, state_dir(git) / HELPERS, Path(sys.executable), root, args.slug, path)
-
-    def upgrades_as_app(identity: Identity) -> GhCli:
-        """Spec 047: gh as the App, its token limited to the gate's repo and cached where
-        `shipmill gh` in this checkout caches it; minted only when a sweep proposes"""
-        when = dt.datetime.now(dt.UTC)
-        token = app_token(
-            state_dir(git) / CACHE, args.slug, identity.app_id, identity.key, when, Openssl(), UrllibApi()
-        )
-        # spec 158 section 11: the issues an upgrade or a permission notice files follow in the item cache
-        bucket = Bucket.app(identity.app_id, args.slug.partition("/")[0]).name  # S-155-3
-        return GhCli(root, env=as_app(os.environ, token, bucket), through=_write_through(root, through.settle_login()))
-
-    now = dt.datetime.now(dt.UTC)
-    # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
-    real_gh = shutil.which(
-        "gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if BUDGET_SHIMS not in Path(p).parts)
-    )
-
-    def tick_bucket(found: ReadsAs) -> Bucket:
-        """Spec 114: the App's bucket on the repo's owner when the tick reads as the App, else the host's"""
-        app_id = AgentsConfig.load(root, args.slug).app_id if found.identity is ReadIdentity.APP else None
-        return Bucket.of_gate(app_id, args.slug)
-
-    def tick_shim(found: ReadsAs) -> Path | None:
-        """Spec 114 (S-114-3): the tick's `gh` shim, in the checkout's state folder, its reads at
-        the tick's priority on their bucket; none without gh, or on a dry run, which writes nothing"""
-        if real_gh is None or args.dry_run:
-            return None
-        bucket = tick_bucket(found)
-        folder = state_dir(git) / BUDGET_SHIMS / bucket.name
-        return write_shim(folder, Path(sys.executable), Path(real_gh), bucket, Priority.TICK)
-
-    # spec 093: the tick's own reads go as the App with a read-only token, settled at its first read
-    reads = TickReads(
-        tick_settle(
-            root,
-            args.slug,
-            state_dir(git),
-            args.app_key,
-            Path.home(),
-            lambda: dt.datetime.now(dt.UTC),
-            Openssl(),
-            UrllibApi(),
-            write=not args.dry_run,
-        ),
-        shim=tick_shim,
-        bucket=lambda found: tick_bucket(found).name,  # S-155-3
-    )
-
-    def bucket_env(bucket: Bucket) -> Mapping[str, str] | None:
-        """Spec 114 (S-114-8): the environment that reads bucket with its own token: the host's
-        login as it is, an App's bucket with the tick's read token when the reads go as that App"""
-        if bucket == HOST:
-            return as_host(os.environ)
-        env = reads.env()
-        found = reads.reads_as
-        if env is None or found is None or found.identity is not ReadIdentity.APP or tick_bucket(found) != bucket:
-            return None
-        return env
-
-    # spec 087, with spec 114's ledger writable; the launch and the check of [agents] verify share it
-    ledger = ledger_dir(os.environ, Path.home())
-    confine = sandbox_for(git, args.slug, Path.home(), STATE_FILES, ledger=ledger) if args.sandbox else None
-    decision, launched, waiting, pruned = gate(
-        git,
-        args.slug,
-        lambda: AgentsConfig.load(root, args.slug),
-        ClaudeCli(args.claude_arg, home=Path.home()),
-        tick_state(args.slug, root, state_dir(git), now, reads, dry_run=args.dry_run),  # S-141-8
-        now,
-        tick_hold(root, reads),
-        pruner(git, pulls, sessions),
-        args.refresh,
-        args.dry_run,
-        app_check(
-            args.slug,
-            args.app_key,
-            Path.home(),
-            Openssl(),
-            UrllibApi(),
-            lambda: _product_repos(root),
-            bots=BotIds(state_dir(git) / BOT_IDS, write=not args.dry_run),  # #1034: a dry run only reads
-        ),
-        args.app_key is not None,
-        session_env,
-        lambda: host_login(root),
-        plugin=_plugin_host(root, args.slug, Path.home()),
-        hooks=_hook_test(root, os.environ, Path.home()),
-        auth=_claude_auth(os.environ),
-        roles=roles.resolve,
-        credential=lambda: _gate_credential(args, Path.home()),
-        prune_hours=lambda: AgentsConfig.load(root, args.slug).prune_hours,
-        walk_now=args.walk,
-        sweep_now=args.sweep,
-        github=github_auth(args.slug, root, Openssl(), UrllibApi()),
-        stop=stop_group,
-        catch_up=lambda: AgentsConfig.load(root, args.slug).catch_up,
-        upgrades=Upgrader(lambda: head_config(git), upgrades_as_app, lambda: github),
-        verify=_verify(root, git, args.claude_arg, os.environ, Path.home(), confine),
-        # spec 060: the installation read with the notice's own token, written with the gate's
-        permissions=Seams(api_reads(args.slug, Openssl(), UrllibApi()), upgrades_as_app),
-        pauses=pauses_dir(os.environ, Path.home()),  # spec 089: shared by every gate on the host
-        usage=usage_probe(os.environ, shutil.which("claude", path=os.environ.get("PATH", ""))),
-        sandbox=confine,
-        # spec 095: a GitHub limit or a full disk pauses every gate on the host
-        host_seams=HostSeams(
-            host_folder(os.environ, Path.home()),
-            rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
-            free_space,
-        ),
-        reads=reads,
-        precheck=gate_precheck(git, args.slug, state_dir(git), reads),  # spec 103; --every is read by nothing
-        # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
-        grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
-        # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
-        # writes them, with --app-key's key
-        claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), reads.env),
-        # spec 157: a limit end's status comments, written as the claims are, with --app-key's key (S-157-6)
-        progress=_gate_progress(root, args.slug, _gate_writes(through, args.app_key)),
-        switched=switched,  # D-164
-        # S-141-5: a dry run with --walk reads `script pr-gate` once for every open pull request, as the tick reads
-        verdicts=_listing_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
-        cache=read_listing,  # S-158-38: a real tick's list read goes through the item cache
-    )
-    if args.json:
-        refusals = refused.records(_refused_or_none(root))  # S-052-11
-        print(
-            json.dumps(tick_record(decision, launched, waiting, pruned, args.dry_run) | {"refused": refusals}, indent=2)
-        )
-    else:  # spec 113 (S-113-7): each line starts with its UTC time, so a log line has its place in the day
-        print(
-            "\n".join(
-                stamped(
-                    tick_lines(decision, launched, waiting, pruned, args.dry_run, args.view or LISTING_VIEWS[0]),
-                    dt.datetime.now(dt.UTC),
-                )
-            )
-        )
-    if args.dry_run and args.walk and decision.listing is None:  # spec 141: the listing is the walk's
-        print(
-            f"shipmill: no listing: the tick stopped at {decision.action.value} before its walk, so it read no item",
-            file=sys.stderr,
-        )
-    return _gate_exit(decision)
-
-
-def stamped(lines: Sequence[str], when: dt.datetime) -> list[str]:
-    """Spec 113 (S-113-7): each of a tick's text lines starts with the UTC time it was printed"""
-    stamp = when.astimezone(dt.UTC).isoformat(timespec="seconds")
-    return [f"{stamp} {line}" for line in lines]
-
-
-def _credential(given: Path | None, home: Path, key: Path | None = None, fs: TokenFs = TOKEN_FS) -> Credential:
-    """What the file one of the two flags names holds, or the default token file"""
-    return inspect(named_source(given, key, home), fs)
-
-
-def _gate_credential(args: argparse.Namespace, home: Path, fs: TokenFs = TOKEN_FS) -> Credential:
-    """The tick's credential, by its flags"""
-    source = named_source(args.claude_token, args.anthropic_api_key, home)
-    return gate_credential(source, args.sandbox, args.slug, partial(inspect, fs=fs))
-
-
-def _gate_exit(decision: Decision) -> int:
-    """Spec 048, Q-1: a failing tick exits 2 after printing its decision: CLAUDE_AUTH, the
-    login's (#500) as well as a token file's (spec 035), GITHUB_AUTH, as the App check's
-    failure did before it (D-14), and HOOKS_FAILED; every other tick, STALLED included, exits 0.
-    A tick a ReleaseError ends exits 2 in run"""
-    return 2 if failing(decision) else 0
-
-
-def _product_repos(root: Path) -> tuple[str, ...]:
-    """S-038-7: the repos the gate's App check covers with the product permissions: the config's
-    [product] repos in the home repo, none elsewhere"""
-    found = ProductConfig.load(root)
-    return () if found is None else found.repos
 
 
 def _cache(root: Path, repo: str, environ: Mapping[str, str], home: Path) -> Path:
@@ -2062,58 +1630,6 @@ def _app_create(
     if args.json:
         print(json.dumps(record, indent=2))
     return 1 if missing else 0
-
-
-def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:
-    """`shipmill gh`'s path for a gate's own writes: the key `--app-key` names is the one it
-    writes with, as a session of that gate does"""
-    if app_key is None:
-        return path
-    return dataclasses.replace(path, environ={**path.environ, APP_KEY: str(app_key.expanduser())})
-
-
-def _gate_claims(
-    top: Path, repo: str, path: _GhPath, reads_env: Callable[[], Mapping[str, str] | None]
-) -> Callable[[], ClaimsHub | None]:
-    """The claims of a gate's tick, made at its first use: read as the tick's reads go, and written as
-    `shipmill claim` writes them, by a writer made at the first write, so a tick that writes no claim,
-    a dry run's included, mints no write token (#2201). None for a repo no identity writes to (D-54)"""
-
-    def made() -> ClaimsHub | None:
-        identity = gh_identity_of(top)
-        if identity.app_id is None and identity.identity is not WriteAs.HOST:
-            return None
-        reads = reads_env()
-        reader = RepoGh(top, environ=os.environ if reads is None else reads)
-        write = functools.partial(
-            ForgeWriter, top, repo, "gate", environ=path.environ, home=path.home, reach=path.reach
-        )
-        return ClaimRefs(repo, reader, write)
-
-    return made
-
-
-def _listing_verdicts(repo: str, env: Callable[[], Mapping[str, str] | None]) -> VerdictRead:
-    """S-141-5: what a dry run's listing reads its verdicts through, `script pr-gate`'s own read"""
-    from shipmill.commands.script_pr__gate import listing_verdicts  # here: only a listing loads the merge gate
-
-    return listing_verdicts(repo, env)
-
-
-def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], StatusWriter | None]:
-    """Spec 157 (S-157-6): what a gate tick writes a limit end's status comments through, as the App
-    where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14, D-54).
-    A repo with neither gives None, and the tick writes no comment. Made at the tick's first status
-    write, from the config as its refresh left it"""
-
-    def made() -> StatusWriter | None:
-        identity = gh_identity_of(top)
-        if identity.app_id is None and identity.identity is not WriteAs.HOST:
-            return None
-        out = path.writer(top, repo, "gate", environ=path.environ, home=path.home, reach=path.reach)
-        return functools.partial(status_comment, top, out)
-
-    return made
 
 
 def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, home: Path, today: dt.date) -> int:
@@ -2456,16 +1972,6 @@ def _review(root: Path, args: argparse.Namespace) -> int:
     rubric = review.show(root, args.path)
     sys.stdout.write(json.dumps(rubric.to_json(), indent=2) + "\n" if args.json else rubric.render())
     return 0
-
-
-def _every(text: str) -> Every:
-    """S-103-9: `shipmill gate --every`, whole minutes within 5..1440"""
-    if not re.fullmatch(r"[0-9]+", text):
-        raise argparse.ArgumentTypeError(f"whole minutes, {EVERY_MIN}..{EVERY_MAX}; got {text!r}")
-    try:
-        return Every(int(text))
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")

@@ -21,6 +21,8 @@ from shipmill.launchd import (
     read_job,
 )
 
+from .gate_wiring import asked
+
 
 def tools(folder: Path, *names: str) -> Path:
     folder.mkdir(parents=True)
@@ -100,8 +102,7 @@ def test_launchd_claude_args_parse_back_as_the_gates(tmp_path: Path, extra: list
     path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
     job = build("romamo/treaty", tmp_path / "gate", "x", extra, tmp_path, str(path), nothing)
     args = plistlib.loads(job.document)["ProgramArguments"]
-    parsed = _parser().parse_args(args[args.index("--repo") :])
-    assert parsed.command == "gate" and parsed.claude_arg == extra
+    assert asked(args[args.index("--repo") :]).claude_arg == extra
 
 
 def test_the_interval_is_bounded(tmp_path: Path) -> None:

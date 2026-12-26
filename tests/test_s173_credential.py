@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import (
     AUTH_FIX,
@@ -41,6 +40,8 @@ from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.usage_windows import usage_room
 from shipmill.host import claude
 from shipmill.store import credential_pauses as pauses
+
+from .gate_wiring import credential as credential_of
 
 NOW = dt.datetime(2026, 12, 25, 9, 15, tzinfo=dt.UTC)
 HOUR = dt.timedelta(hours=1)
@@ -354,6 +355,6 @@ def test_s173_7_the_gate_command_reads_the_default_token_file_under_the_home_it_
     default = home / ".config" / "shipmill" / "claude-token"
     default.parent.mkdir(parents=True)
     file_at(default, TOKEN)
-    found = cli._credential(None, home)
+    found = credential_of(None, home)
     assert found.source == TokenSource(default) and found.token is not None and found.token.value == TOKEN
-    assert cli._credential(None, elsewhere).token is None  # no file there: the host's login
+    assert credential_of(None, elsewhere).token is None  # no file there: the host's login

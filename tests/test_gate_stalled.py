@@ -15,7 +15,6 @@ import pytest
 
 from shipmill.app import Identity
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.gate_records import Action, End, Running
 from shipmill.domain.gate.item_identity import fingerprint
@@ -30,6 +29,7 @@ from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.session_log import ended_dead
 from shipmill.store.walk_records import CURSOR
 
+from .gate_wiring import exit_of
 from .old_tick import busy, tick_record
 from .test_app import REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
@@ -166,7 +166,7 @@ def test_s048_20_a_stalled_tick_stops_the_process_group_and_starts_nothing(check
     assert (claude.started, claude.launched, claude.stopped) == ([], [], [])
     assert files(checkout) == before  # no cursor.json, and the item stays handed in handed.json
     assert load_launch(state_dir(checkout) / RECORD).stopped == NOW + 40 * MINUTE  # type: ignore[union-attr]
-    assert _gate_exit(decision) == 0
+    assert exit_of(decision) == 0
 
 
 def test_s048_20_a_start_time_that_changed_since_the_first_read_is_never_signalled(checkout: Git) -> None:

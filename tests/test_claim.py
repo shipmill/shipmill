@@ -16,12 +16,13 @@ from typing import Any
 import pytest
 
 from shipmill import commands
-from shipmill.cli import _gate_claims, _gate_writes, _GhPath
 from shipmill.commands import claim, entry
+from shipmill.commands.gate import Machine
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import CLAIM_MINUTES, PREFIX, Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.gate_records import Reader, ReadsAs
 from shipmill.forge.claim_refs import EMPTY_TREE, MESSAGES_PER_QUERY, ClaimRefs
-from shipmill.forge.writer import AppReach
+from shipmill.forge.tick_read import WITHOUT_APP, TickReads
 from shipmill.ops.claim import (
     ClaimRead,
     claim_each,
@@ -33,6 +34,7 @@ from shipmill.ops.claim import (
 )
 from shipmill.policy import Settings, load
 
+from .gate_wiring import wiring
 from .replay import Replay
 from .replay_runs import kept, replays, world_of
 from .write_world import CONFIG, NUMBER, REPO, Answered, World, landed
@@ -557,8 +559,9 @@ def test_s102_18_100_refs_are_deleted_a_call(claims: Claims) -> None:
 # -- what a gate's tick is handed
 
 
-def gate_path(environ: dict[str, str], home: Path) -> _GhPath:
-    return _GhPath(AppReach(Unreached(), Unreached(), Unreached()), environ, home)  # type: ignore[arg-type]
+def gate_at(environ: dict[str, str], home: Path) -> Machine:
+    unreached: Any = Unreached()
+    return Machine(environ=environ, home=home, api=unreached, signer=unreached, web=unreached)
 
 
 class Unreached:
@@ -569,7 +572,7 @@ class Unreached:
 @pytest.mark.parametrize("agents", ["", 'identity = "none"'])
 def test_s102_8_a_gate_on_a_repo_no_agent_writes_to_has_no_claims(claims: Claims, agents: str) -> None:
     landed(claims.world.root, CONFIG.replace('identity = "host"', agents))
-    assert _gate_claims(claims.world.root, REPO, gate_path({}, claims.world.home), dict)() is None
+    assert wiring(claims.world.root, REPO, machine=gate_at({}, claims.world.home)).claims() is None
 
 
 def test_2201_a_tick_reads_its_claims_as_its_reads_and_writes_them_as_shipmill_claim(
@@ -581,9 +584,8 @@ def test_2201_a_tick_reads_its_claims_as_its_reads_and_writes_them_as_shipmill_c
     log = tmp_path / "log"
     gh.write_text(gh.read_text().replace("exec ", f'echo "${{GH_TOKEN:-host}}" >> {log}\nexec ', 1), encoding="utf-8")
     env = {"PATH": f"{bin_}:{os.environ['PATH']}", "XDG_STATE_HOME": str(tmp_path / "state")}
-    hub = _gate_claims(
-        claims.world.root, REPO, gate_path(env, claims.world.home), lambda: {**env, "GH_TOKEN": "read"}
-    )()
+    reading = TickReads(lambda: (ReadsAs(Reader.APP), "read"), environ=env)
+    hub = wiring(claims.world.root, REPO, machine=gate_at(env, claims.world.home), reads=reading).claims()
     assert hub is not None
     reads = read_claims(hub)
     assert claim_each(hub, reads, (NUMBER,), GATE, said(GATE, 60).until, NOW) == (NUMBER,)
@@ -596,7 +598,13 @@ def test_2201_a_tick_that_writes_no_claim_asks_for_no_write_token(claims: Claims
     bin_ = claims.world.replay.install(tmp_path / "host")
     env = {"PATH": f"{bin_}:{os.environ['PATH']}", "XDG_STATE_HOME": str(tmp_path / "state")}
     key = tmp_path / "gate.pem"
-    hub = _gate_claims(claims.world.root, REPO, _gate_writes(gate_path(env, claims.world.home), key), lambda: env)()
+    hub = wiring(
+        claims.world.root,
+        REPO,
+        *("--app-key", str(key)),
+        machine=gate_at(env, claims.world.home),
+        reads=TickReads(lambda: (WITHOUT_APP, None), environ=env),
+    ).claims()
     assert hub is not None and [r.number.value for r in read_claims(hub)] == [NUMBER]
     with pytest.raises(ShipmillError, match=re.escape(f"no App private key at {key}")):
         swap(hub, None, said(GATE, 60, number=8))
