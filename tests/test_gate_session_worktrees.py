@@ -273,6 +273,21 @@ def test_s116_12_a_running_sessions_worktree_is_never_tried(checkout: Git) -> No
     assert found.removed == () and found.kept == () and tree.is_dir()
 
 
+def test_s116_12_a_session_named_worktree_outside_the_gates_own_folder_is_never_tried(
+    checkout: Git, tmp_path: Path
+) -> None:
+    """Another gate's checkout of the same repository keeps its sessions' worktrees in a folder of its own"""
+    gate_checkout(checkout)
+    own = add_session(GitWorktrees(checkout), str(OTHER))
+    another = session_tree(tmp_path / "another-gate", str(NEWEST))
+    checkout.run("worktree", "add", "-q", "--detach", str(another))
+
+    found = remove_sessions(GitWorktrees(checkout), None, ())
+
+    assert [s for s, _ in found.removed] == [str(OTHER)] and found.kept == ()
+    assert another.is_dir() and not own.exists()
+
+
 def test_s116_12_factory_lists_a_kept_one_as_kept_gate_session_why(checkout: Git) -> None:
     gate_checkout(checkout)
     kept = add_session(GitWorktrees(checkout), str(OTHER))
