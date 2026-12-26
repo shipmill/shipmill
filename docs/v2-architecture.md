@@ -392,16 +392,18 @@ What replaces a side-by-side run as the net:
 ### 4.4 The release workflows
 
 `settle-minutes`, `plan`, `propose`, `prepare`, `land`, `close-proposal`, `cleanup`,
-`close-milestone`, `notes`, `sync`, `upgrade`, `operate`, `health`, `downstream`. Last, because
-shipmill releases itself with its own checkout (`tool: "."` in `.github/workflows/release.yml`),
-so a broken move here breaks the next release of shipmill itself. Each moves with a dev-lane
-release of shipmill before the next stable one, and the workflows' inputs and outputs stay as
-they are within this phase; their own redesign, if any, is a later spec.
+`close-milestone`, `milestones`, `notes`, `sync`, `ruleset`, `operate`, `downstream`, and the scripts
+`changelog-guard` and `release-ready`. Last, because shipmill releases itself with its own checkout
+(`tool: "."` in `.github/workflows/release.yml`), so a broken move here breaks the next release of
+shipmill itself. Spec 174 gives the slices. This page first asked for a dev-lane release after each
+move, and shipmill has no dev lane: each move is proved in CI on replayed past releases, and then by
+the next stable release, before the next such move merges. The workflows' files, inputs and outputs
+stay as they are within this phase; their own redesign, if any, is a later spec.
 
 ### 4.5 Setup and the rest
 
-`init`, `app-create`, `app-install`, `app-login`, `launchd`, `check`, `review`,
-`product`, `retire`, `edit`, and whatever the parser still routes to the old cli.
+`init`, `upgrade` (this page first put it in 4.4), `app-create`, `app-install`, `app-login`,
+`launchd`, `check`, `review`, `product`, `retire`, `edit`, and whatever the parser still routes to the old cli.
 
 ### 4.6 Removal
 
@@ -416,9 +418,10 @@ workflows pin `v0` moves to `v1` through an upgrade issue.
   both trees ship in every release until 4.6
 - Moves in 4.1 to 4.3 don't touch the release workflows' commands, so a release during them runs
   the same code paths as before
-- In 4.4 each workflow command moves in its own pull request, followed by a dev-lane release of
-  shipmill that exercises it; a failure is reverted (D-75's red-base rule) before anything else
-  lands
+- In 4.4 each workflow command, or group that can't be parted, moves in its own pull request. The next
+  stable release exercises it, and until that release is out no other move on the release's path
+  lands; a failure is reverted first. The revert needs no release, since the Release workflow runs
+  `main` (spec 174 section 3)
 - The plugin pins a released version (`uvx shipmill==<pin>`), so the skills a session runs never
   see a half-moved `main`
 - Work started before v2 finishes on the old code and is released as usual; nothing new starts
@@ -459,10 +462,10 @@ they were:
 | 4.1 reads | 27 | 40,000 to 48,000 |
 | 4.2 operations | 27 (spec 171) | about 36,000: 25,500 moved, 10,700 new |
 | 4.3 gate and tick | 22 (spec 173) | about 20,600: 14,300 moved, 6,300 new |
-| 4.4 release workflows | 10 to 14 | 14,000 to 20,000 |
+| 4.4 release workflows | 14 (spec 174) | about 11,500: 8,100 moved, 3,400 new |
 | 4.5 setup and the rest | 8 to 12 | 12,000 to 18,000 |
 | 4.6 removal | 2 to 3 | minus the old tree |
-| Total, 4.0 included in the pull requests alone | 107 to 116 | 122,600 to 142,600 |
+| Total, 4.0 included in the pull requests alone | 111 to 116 | 120,100 to 134,100 |
 
 4.2 is built. Its pull requests were measured on 2026-12-25, one for each build issue of spec 171 but the
 last, which holds the docs and this row:
@@ -493,7 +496,7 @@ two reads don't bear it out: their v2 code is as long as the old.
 | **The second-system effect**: v2 grows features and generality the old code never needed, and the move never ends | The scope is this page: no new feature, command, flag or config key lands in v2 during the move, only what the old command does, in the new shape. A wish found on the way becomes an issue for after 4.6. One phase's spec at a time, merged before its build. The generic interfaces listed here (`Result`, `Kept`, `ItemSource`, `Hub`) and D-237's four protocols of `host` are the only ones; another needs its own decision |
 | **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test's cases are extracted into a case list before the move, v2's tests are written fresh from it, and a struck case is named with its reason. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
 | **Two trees at once**: a fix must go into old and new | A command lives in exactly one tree; its old code goes in the pull request that moves it. A shared concept lives in v2 from 4.0, imported by old code, so it is fixed once |
-| **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each followed by a dev-lane release; revert on red before anything else lands |
+| **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each proved in CI on replayed past releases and then by the next stable release before another one lands; a failure is reverted first, which repairs `main`'s own releases without a release (spec 174) |
 | **The gate's tick acts wrongly on real repos** | No shadow period (the maintainer's call): the old tick's decisions on its cases are recorded as golden files in a pull request before the switch, v2's tick must reproduce them, and a dry run of both is compared on every repository with a gate before the switch merges (4.3); a wrong tick after the switch is reverted with a release, which brings back the old gate whole |
 | **Skills read outputs that changed** | Each move updates the skill lines that read the command in the same pull request; spec 132's command-forms check runs in CI; JSON by default off a terminal gives skills the full result |
 | **Parallel work collides** | One phase's moves are split by command, so two build sessions never edit one command; the core (4.0) is built by one session at a time, and starts only after spec 160 and spec 161 merge |
