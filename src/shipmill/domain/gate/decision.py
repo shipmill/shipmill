@@ -192,7 +192,7 @@ class Checks:
 
 
 @dataclass(frozen=True, slots=True)
-class Facts:
+class TickFacts:
     """What a tick knew beside its walk, whatever it decided. headless: the mode it settled by, None before it
     read the config for that"""
 
@@ -221,7 +221,7 @@ class TickDecision:
 
     action: Action
     reason: str
-    facts: Facts = Facts()
+    facts: TickFacts = TickFacts()
     running: Running | None = None
     walk: Walk | None = None
     handing: Handing | None = None

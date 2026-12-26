@@ -7,7 +7,7 @@ The order holds for reasons a case each proves: a running session renews its cla
 read, a stalled one is stopped only where no hold is on (D-15), an ended one's claims are released before its
 credential's pause decides, unless its end paused the host"""
 
-from shipmill.domain.gate.decision import Facts, TickDecision, Walk, WalkSaid
+from shipmill.domain.gate.decision import TickDecision, TickFacts, Walk, WalkSaid
 from shipmill.reconcile.deciding import NO_WALK, Ready, walk_and_decide
 from shipmill.reconcile.opening import Opened, before_reads, open_tick
 from shipmill.reconcile.running import (
@@ -33,7 +33,7 @@ def walked_past(found: Ended, first: Holding, opened: Opened) -> Ended:
     walk = found.decision.walk
     listing = None if walk is None else walk.listing
     shown = None if listing is None else Walk(WalkSaid(NO_WALK), listing=listing)
-    return Ended(TickDecision(first.action, first.reason, Facts(opened.kind), first.running, shown), found.waiting)
+    return Ended(TickDecision(first.action, first.reason, TickFacts(opened.kind), first.running, shown), found.waiting)
 
 
 def steps(ports: Ports, given: Given, opened: Opened) -> Ended | Ready:

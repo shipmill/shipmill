@@ -8,7 +8,7 @@ from functools import partial
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.credential import ApiKey
-from shipmill.domain.gate.decision import Checks, Facts, TickDecision, Walk, WalkSaid
+from shipmill.domain.gate.decision import Checks, TickDecision, TickFacts, Walk, WalkSaid
 from shipmill.domain.gate.gate_records import Action, InFlight, LastResult, WalkRun
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.launch_preflight import headless_only
@@ -91,7 +91,7 @@ def quiet(ports: Ports, given: Given, opened: Opened, pre: Prechecked, lived: Li
     found = pre.quiet(given.now, lived.result, questions, hands)
     said = WalkSaid(WalkRun(False, (), False, pre.run), questions)
     reason = naming(found.reason, lived.running, given.now)
-    decision = TickDecision(Action.QUIET, reason, Facts(opened.kind), walk=Walk(said), in_flight=found.flight)
+    decision = TickDecision(Action.QUIET, reason, TickFacts(opened.kind), walk=Walk(said), in_flight=found.flight)
     return Ended(decision, opened.waiting)
 
 
@@ -101,7 +101,7 @@ class Settled:
     they were released. own: whose claims read as the gate's own"""
 
     agents: AgentsConfig
-    facts: Facts
+    facts: TickFacts
     last: Launch | None
     lived: Lived
     own: tuple[Holder, ...]
@@ -131,7 +131,7 @@ def settle_config(ports: Ports, given: Given, opened: Opened, found: Found, live
             "set [agents] app_id in .github/shipmill.toml, or drop --app-key",
         )
     headless = agents.mode is Mode.HEADLESS
-    facts = Facts(opened.kind, headless, detached, lived.dead)
+    facts = TickFacts(opened.kind, headless, detached, lived.dead)
     if isinstance(opened.token, ApiKey) and not headless:
         return Ended(refused_login(headless_only(opened.token), replace(facts, headless=False)), opened.waiting)
     last = lived.last
@@ -162,7 +162,7 @@ def release(ports: Ports, last: Launch | None) -> Launch | None:
     return release_ended(ports.claims, last, partial(ports.machine.end, last), ports.launches.newest, ports.report)
 
 
-def signed_app(ports: Ports, agents: AgentsConfig, facts: Facts) -> Identity | TickDecision | None:
+def signed_app(ports: Ports, agents: AgentsConfig, facts: TickFacts) -> Identity | TickDecision | None:
     """D-14: the App first, in either mode; a failure reads no state and launches nothing, and an outage pauses
     the host (#2492)"""
     if agents.app_id is None:

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from shipmill.domain.gate.credential import ApiKey, ClaudeAuth, CredentialKind, Token
-from shipmill.domain.gate.decision import Checks, Facts, TickDecision
+from shipmill.domain.gate.decision import Checks, TickDecision, TickFacts
 from shipmill.domain.gate.gate_records import Action, LastResult, Running
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.launch_preflight import headless_only
@@ -58,7 +58,7 @@ class Opened:
 
     def ends(self, action: Action, reason: str, running: Running | None = None, dead: Dead | None = None) -> Ended:
         """An end before the tick settled by the config"""
-        facts = Facts(self.kind, dead=dead)
+        facts = TickFacts(self.kind, dead=dead)
         return Ended(TickDecision(action, reason, facts, running), self.waiting)
 
     def holds(self, found: Holding) -> Ended:
@@ -74,11 +74,11 @@ def open_tick(ports: Ports, given: Given) -> Opened | Ended:
             found = ports.credential()
     if found is not None and found.refused is not None:
         login = ClaudeAuth(found.refused.reason, token=found.refused.path, remedy=found.refused.fix)
-        return Ended(refused_login(login, Facts(found.kind)))
+        return Ended(refused_login(login, TickFacts(found.kind)))
     token = None if found is None else found.token
     kind = CredentialKind.LOGIN if found is None else found.kind
     if isinstance(token, ApiKey) and ports.settings().mode is Mode.INTERACTIVE:  # S-100-8
-        return Ended(refused_login(headless_only(token), Facts(CredentialKind.API_KEY, headless=False)))
+        return Ended(refused_login(headless_only(token), TickFacts(CredentialKind.API_KEY, headless=False)))
     result = ports.files.last_result()
     ports.files.keep_cli()
     listed = ports.sessions.listed()
@@ -97,7 +97,7 @@ def open_tick(ports: Ports, given: Given) -> Opened | Ended:
     return Opened(token, kind, result, tuple(s for s in listed if s.id not in gone), waiting, step)
 
 
-def refused_login(login: ClaudeAuth, facts: Facts) -> TickDecision:
+def refused_login(login: ClaudeAuth, facts: TickFacts) -> TickDecision:
     return TickDecision(Action.CLAUDE_AUTH, login.reason(), facts, checks=Checks(login=login))
 
 
