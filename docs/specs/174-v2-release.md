@@ -122,8 +122,8 @@ runs `main`, and the merge gate that lands the revert is the published version.
 |---|---|
 | 1. Stop: cancel the Release run if `land` hasn't started. Open a `shipmill-hold` issue, which stops every release but a hotfix started by hand (D-8). It is always needed where the table below says so, and otherwise when more merges are coming | a session |
 | 2. See how far it got, and do what the table below asks for | a session, and the maintainer where it says so |
-| 3. Open the revert and wait for its CI. `shipmill revert open <pull request> --run <failed run>` does it only while that run is a failed one on `main`'s current head. In every other case a session makes the revert by hand, opens it as an ordinary pull request, and another session reviews it | a session |
-| 4. Close the hold, then merge the revert at once. The order matters: an open hold also stops sessions from merging, the revert included (D-8, D-15). With the hold open, only the maintainer can merge it | a session |
+| 3. Open the revert and wait for its CI. `shipmill revert open <pull request> --run <failed run>` does it only while that run is a failed one on `main`'s current head. In every other case a session makes the revert by hand, opens it as an ordinary pull request, and another session reviews it. Once the version has its tag, the revert needs a changelog fragment under `### Fixed`, in it or in a small pull request beside it: the release deleted the slice's own, and with nothing pending step 5 releases nothing | a session |
+| 4. Close the hold, then merge the revert at once. The order matters: an open hold also stops sessions from merging, the revert included (D-8, D-15). With the hold open, only the maintainer can merge it. When the table below has another pull request merged first, the same order holds for it, and the hold is opened again right after that merge, until the revert is ready: the broken code is still on `main`, and a quiet half hour would release with it | a session |
 | 5. Start the stable lane by hand. It skips the quiet wait, and takes about five minutes to land | a session, as the App |
 | 6. Only if the revert conflicts: a pull request that sets `tool: "shipmill==<last good version>"` in `.github/workflows/release.yml`, taken out later | a session opens it, the maintainer approves it, as for any workflow change |
 
@@ -131,10 +131,10 @@ runs `main`, and the merge gate that lands the revert is the published version.
 |---|---|---|
 | `settle-minutes`, `plan` or `prepare` failed | if merges are coming | nothing: no release was made. A work branch left behind is recovered (D-18) |
 | `land` failed before its first push, or `main` had moved and the tag was refused | if merges are coming | nothing: nothing is public, and the next run plans again. `cleanup` deletes the work branch |
-| The release commit is on `main`, with no tag | always | no later run can finish it, and the next one would plan the same version over a changelog that already has it. **The maintainer** pushes the tag on that commit by hand, and a session then starts what comes after the tag. Or that version is given up, and the release commit is reverted on `main` as well. A session writes the exact commands |
-| `main` had moved, the tag is out, and the sync commit was refused | always | `main` still lists the released entries as pending, so a new release would publish them twice. A session runs `sync` of the last published shipmill and lands its result by a pull request, merged as in step 4. Then it starts what comes after the tag, as in the next row |
-| The tag is out, and a later step failed | until it is finished | `land` can't run again on that version. A session makes the GitHub release and starts the publishing and the other workflows by hand, as far as the run's log shows them missing |
-| The release is out with a broken release command inside | if merges are coming | nothing: the next release moves `v0` forward to repaired code |
+| The release commit is on `main`, with no tag | always | no later run can finish it, and the next one would plan the same version over a changelog that already has it. **The maintainer** pushes the tag on that commit by hand, and a session then starts what comes after the tag. Or that version is given up, and the release commit is reverted on `main` as well, merged as in step 4. A session writes the exact commands |
+| `main` had moved, the tag is out, and the sync commit did not reach `main`, refused or never made | always | `main` still lists the released entries as pending, so a new release would publish them twice. A session runs `sync` of the last published shipmill, with `--version` and with `--date` set to the release's date, and lands its result by a pull request, merged as in step 4. `script changelog-guard check` fails on that pull request, as it adds a released section: that is expected, and its `move` must not be run, since it would undo the repair. Then it starts what comes after the tag, as in the next row |
+| The tag is out, and a later step failed | until it is finished | `land` can't run again on that version. A session does by hand what the run's log shows missing, in this order: the GitHub release, `publish.yml`, the deploy, and `move-major-tag.yml` only once PyPI serves the version (D-50) |
+| The release is out with a broken release command inside | if merges are coming | nothing: the next release, cut from the revert and its fragment, moves `v0` forward to repaired code |
 | Other repositories fail and can't wait for that release | if merges are coming | **the maintainer** moves `v0` back to the last good release by hand. `move-major-tag.yml` refuses to, since it takes only the newest. A repository can also set `tool:` itself |
 
 **Only the maintainer can:** push or move a tag by hand, approve a change to a workflow file, change a rule
@@ -183,9 +183,10 @@ and 14,000 to 20,000 lines; `upgrade`'s 1,100 lines are out of it.
   code and the other half new. For the same reason the work branch's name, the output keys and the
   arguments stay as they are
 - **Slices 5 and 12 can leave a release half done.** `land` writes the release notes and syncs `main` after
-  it has pushed the tag, and both functions move in slice 5; `land` itself moves in 12. A fault in the
-  others stops a release before anything is public, or comes after the release is out. So these two merge
-  on the maintainer's word (choice 2)
+  it has pushed the tag, and both functions move in slice 5; `land` itself moves in 12. So these two merge
+  on the maintainer's word (choice 2). A fault in the others stops a release before anything is public, or
+  comes after the release is out. The exception is a fault in 10 or 11 that nobody notices, which could put
+  out a whole release that is wrong, with a wrong version for example: the replay of section 2 guards that
 
 #### What a slice may edit
 
@@ -247,8 +248,9 @@ input, permission or line of a workflow file changes. A slice that finds it need
 maintainer.
 
 v2's writer refuses to write where a session has no App to write as. The release jobs write with the
-workflow's own token and hold no session's key, so slice 4, the first that writes, gives v2 a writer that takes that token as it is,
-used by this phase's commands alone; slices 6, 7, 9 and 12 use it too. It adds no right: `gh` in those jobs uses the same token today.
+workflow's own token and hold no session's key, so slice 4, the first that writes, gives v2 a writer that
+takes that token as it is. Only this phase's commands use it; slices 6, 7, 9 and 12 do too. It adds no
+right: `gh` in those jobs uses the same token today.
 
 **When others get a moved command.** Their workflows call `@v0` and by default run `@v0`'s shipmill, so
 they get it on their first run after the release that carries it. `v0` moves only once that release is on
