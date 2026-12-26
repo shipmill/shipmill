@@ -16,6 +16,7 @@ from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.host_pause import HostHeld
 from shipmill.domain.gate.host_pauses import PauseLine
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import (
     ANSWERED,
     PLUGIN_NAMED,
@@ -31,7 +32,6 @@ from shipmill.domain.gate.preflight_pause import (
 from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import malformed, write
 from shipmill.store.host_pauses import journal_line
-from shipmill.store.launches import Launch
 
 PREFLIGHT_LOCK = "preflight.lock"  # the flock every write of a preflight's pause takes
 PREFLIGHT_KEYS = frozenset(

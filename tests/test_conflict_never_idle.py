@@ -11,11 +11,11 @@ import pytest
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.store.gate_records import HANDED, save_handed
-from shipmill.store.walk_records import Swept
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick

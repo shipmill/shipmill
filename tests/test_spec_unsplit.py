@@ -21,10 +21,10 @@ from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import tier_of
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.reconcile.walk import Rows
 from shipmill.status import SPEC_UNSPLIT, Row, report
-from shipmill.store.walk_records import Swept
 
 from . import watch_out
 from .gh_fakes import ARGS

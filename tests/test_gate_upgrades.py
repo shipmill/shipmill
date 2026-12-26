@@ -18,6 +18,7 @@ from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.sweep_writes import Outcome, Proposals, ProposedUpgrade
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, state_dir, tick_lines, upgrade_fix
@@ -26,7 +27,7 @@ from shipmill.host.git import Git
 from shipmill.host.landing_config import head_config
 from shipmill.ops.upgrade_issue import Upgrader
 from shipmill.store.gate_job import with_tick
-from shipmill.store.walk_records import SWEEP, Swept, load_swept, save_swept
+from shipmill.store.walk_records import SWEEP, load_swept, save_swept
 from shipmill.upgrades import Offer, UpgradeId, find, marker, title
 
 from . import configs

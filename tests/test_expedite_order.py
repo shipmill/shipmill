@@ -20,13 +20,13 @@ from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.walk_order import order
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import triage_context, triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_reads
 from shipmill.reconcile.walk import Rows
 from shipmill.state import triage as triage_state
-from shipmill.store.walk_records import Swept
 
 from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr

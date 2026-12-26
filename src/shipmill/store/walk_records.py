@@ -9,7 +9,6 @@ refuses a key it doesn't know. A malformed file fails, naming its path and the f
 
 import datetime as dt
 from collections.abc import Collection
-from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.gate.sweep_writes import Notice, Proposals
@@ -21,7 +20,7 @@ from shipmill.domain.gate.walk_records import (
     Questions,
     StartHeld,
     SweepFailed,
-    phase_point,
+    Swept,
 )
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import zoned as moment
@@ -64,27 +63,6 @@ def save_cursor(path: Path, cursor: Cursor) -> None:
 
 
 # -- sweep.json -------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Swept:
-    """sweep.json: when the last sweep started, its rows, the newest release tag the change
-    check read then (kept for the file's form; D-69 retired the UNANNOUNCED it once covered),
-    and what its config-upgrade proposal did (spec 047), None when it ran none, and its
-    permission notice (spec 060), None when it ran none; a file written before spec 047 has no
-    upgrades, one before spec 060 no permissions. claims: the line of its delete of the lapsed
-    claims of closed items (S-102-18), None when it deleted none and none failed"""
-
-    at: dt.datetime
-    rows: tuple[WatchRow, ...]
-    tag: str | None
-    upgrades: Proposals | None = None
-    permissions: Notice | None = None
-    claims: str | None = None
-
-    def due(self, now: dt.datetime, hours: int, repo: str) -> bool:
-        """S-112-12: the repo's latest phase point at or before now is later than this sweep"""
-        return phase_point(repo, now, hours) > self.at
 
 
 def record_of(f: WatchRow) -> dict[str, object]:
