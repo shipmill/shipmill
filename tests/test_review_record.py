@@ -593,6 +593,21 @@ def test_s075_3_the_landing_session_verifies_a_refusal_before_recording_it() -> 
     assert "The handback names only confirmed findings, each with its failure scenario" in step
 
 
+def test_3654_a_headless_session_lands_while_its_reviewers_run_and_keeps_its_turn() -> None:
+    step = section(SKILLS / "github-pr-triage" / "SKILL.md", "### 2. Review")
+    assert "`run_in_background: false`" not in step
+    rule = step[step.index("- **Headless, keep landing while the reviewers run.**") :]
+    rule = rule[: rule.index(" - **Launch from the repo's root.**")]
+    assert "`run_in_background: true`" in rule
+    assert "Never end the turn while a reviewer runs" in rule and "(#246)" in rule
+    assert "Record each review when its notice arrives" in rule
+    assert "never rebase or push to a pull request whose reviewer still runs" in rule
+    # Each wait ends inside Bash's 10-minute limit, so the session reads its notices and still holds its turn
+    found = re.findall(r"(?:--wait --timeout |time\.sleep\()(\d+)", rule)
+    assert len(found) == 2 and all(int(seconds) < 600 for seconds in found)
+    assert "`timeout: 600000`" in rule
+
+
 def test_s075_9_landing_records_the_counts_and_the_retro_reads_them() -> None:
     landing = section(SKILLS / "github-pr-triage" / "references" / "landing.md", "## Recording the review")
     assert "--findings confirmed=N,rejected=N,minor=N --body-file <report>" in landing
