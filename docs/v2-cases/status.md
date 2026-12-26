@@ -93,7 +93,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_chains_show.py::test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone` | `tests/test_chains_show.py::test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone` |
 | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` |
 | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk` |
-| `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` | `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` |
+| `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` | struck: the reader for Python 3.10 is gone (spec 175); `policy.load` parses the file, and refuses what is no TOML |
 | `tests/test_class_of_service.py::test_s070_1_an_expedite_label_a_person_added_reads_as_expedite` | `tests/test_class_of_service.py::test_s070_1_an_expedite_label_a_person_added_reads_as_expedite` |
 | `tests/test_class_of_service.py::test_s070_1_a_fixed_date_label_a_person_added_reads_as_fixed_date` | `tests/test_class_of_service.py::test_s070_1_a_fixed_date_label_a_person_added_reads_as_fixed_date` |
 | `tests/test_class_of_service.py::test_s070_1_only_accepted_opportunities_with_a_class_label_are_read` | `tests/test_class_of_service.py::test_s070_1_only_accepted_opportunities_with_a_class_label_are_read` |
@@ -131,8 +131,8 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_direction_issue.py::test_s034_5_a_direction_issue_waiting_on_its_question_stays_in_needs_decision` | `tests/test_direction_issue.py::test_s034_5_a_direction_issue_waiting_on_its_question_stays_in_needs_decision` |
 | `tests/test_direction_issue.py::test_s034_5_an_outsiders_labelled_marked_issue_stays_untrusted` | `tests/test_direction_issue.py::test_s034_5_an_outsiders_labelled_marked_issue_stays_untrusted` |
 | `tests/test_direction_issue.py::test_s034_10_triage_posts_no_verdict_on_a_direction_issue` | `tests/test_direction_issue.py::test_s034_10_triage_posts_no_verdict_on_a_direction_issue` |
-| `tests/test_direction_issue.py::test_s034_11_setup_wants_the_direction_label_with_agents` | `tests/test_direction_issue.py::test_s034_11_setup_wants_the_direction_label_with_agents` |
-| `tests/test_direction_issue.py::test_s034_11_setup_never_wants_it_without_agents` | `tests/test_direction_issue.py::test_s034_11_setup_never_wants_it_without_agents` |
+| `tests/test_direction_issue.py::test_s034_11_setup_wants_the_direction_label_with_agents` | `tests/test_wanted_labels.py::test_s005_16_agents_in_either_mode_want_theirs` |
+| `tests/test_direction_issue.py::test_s034_11_setup_never_wants_it_without_agents` | `tests/test_wanted_labels.py::test_s005_16_without_agents_only_the_labels_of_every_repo_are_wanted` |
 | `tests/test_ended_hand_idle.py::test_2085_only_the_ended_ok_hands_are_read_in_one_query` | `tests/test_ended_hand_idle.py::test_2085_only_the_ended_ok_hands_are_read_in_one_query` |
 | `tests/test_ended_hand_idle.py::test_2085_an_ended_hand_with_an_unchanged_subject_is_gate_idle_before_retry_hours` | `tests/test_ended_hand_idle.py::test_2085_an_ended_hand_with_an_unchanged_subject_is_gate_idle_before_retry_hours` |
 | `tests/test_ended_hand_idle.py::test_2085_an_ended_wake_hand_reads_as_spec_092_words_it` | `tests/test_ended_hand_idle.py::test_2085_an_ended_wake_hand_reads_as_spec_092_words_it` |
@@ -749,7 +749,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` |
 | `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` | `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` |
 | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` |
-| `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` | `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` |
+| `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` | struck: the reader for Python 3.10 is gone (spec 175) |
 | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` |
 | `tests/test_ship_watch.py::test_694_a_branch_the_watch_cannot_use_is_refused` | `tests/test_ship_watch.py::test_694_a_branch_the_watch_cannot_use_is_refused` |
 | `tests/test_ship_watch.py::test_892_a_branch_git_refuses_is_refused_before_it_reaches_git` | `tests/test_ship_watch.py::test_892_a_branch_git_refuses_is_refused_before_it_reaches_git` |
@@ -1079,7 +1079,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_user_scope_plugin.py::test_s039_5_without_a_user_install_the_fix_installs_it_first` | `tests/test_user_scope_plugin.py::test_s039_5_without_a_user_install_the_fix_installs_it_first` |
 | `tests/test_user_scope_plugin.py::test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code` | `tests/test_user_scope_plugin.py::test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code` |
 | `tests/test_user_scope_plugin.py::test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix` | `tests/test_user_scope_plugin.py::test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix` |
-| `tests/test_user_scope_plugin.py::test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command` | `tests/test_user_scope_plugin.py::test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command` |
+| `tests/test_user_scope_plugin.py::test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command` | `tests/test_state_setup.py::test_s039_6_installs_behind_or_shadowing_take_the_place_of_an_ok` |
 | `tests/test_user_scope_plugin.py::test_s039_7_a_tick_whose_session_loads_a_keyed_install_reports_plugin_clean_and_starts` | `tests/test_user_scope_plugin.py::test_s039_7_a_tick_whose_session_loads_a_keyed_install_reports_plugin_clean_and_starts` |
 | `tests/test_user_scope_plugin.py::test_s039_15_the_docs_describe_one_user_install_the_row_and_plugin_clean` | `tests/test_user_scope_plugin.py::test_s039_15_the_docs_describe_one_user_install_the_row_and_plugin_clean` |
 | `tests/test_v2_derive_readers.py::test_the_readers_that_derive_or_read_alone_are_listed` | `tests/test_v2_derive_readers.py::test_the_readers_that_derive_or_read_alone_are_listed` |

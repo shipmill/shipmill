@@ -100,8 +100,9 @@ PAGES = sorted(path for path in CASES.glob("*.md") if path.stem != "README")
 NO_LIST = {
     *("ruleset", "script_release__ready"),
     *(f"script_changelog__guard_{form}" for form in ("check", "move", "union")),
+    "state_setup",
 }
-"""The commands of phase 4.4, which keeps no list of old cases (spec 174 section 4)"""
+"""The commands of phases 4.4 and 4.5, which keep no list of old cases (spec 174 section 4, spec 175)"""
 
 
 def test_s169_8_each_moved_command_has_a_case_list() -> None:
