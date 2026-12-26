@@ -171,7 +171,8 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
         "test_sandbox_preflight::",
         "test_sandbox_refusals::",
     ),
-    # `gate --json`, the printed lines, and the ports as the command makes them, a dry run's writing nothing
+    # `gate --json`, the printed lines, and the ports as the command makes them, a dry run's writing nothing: on main
+    # with the switch or before it, never after
     "slice 18": (
         "test_gate_config_once::test_2502_a_dry_run",
         "test_gate_decisions::test_s005_14",
@@ -203,7 +204,8 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
         "test_questions_limit::test_s120_6",
         "test_sandbox_launch::",
     ),
-    # another module's behaviour that so far only a whole tick shows: it needs a test there before slice 22
+    # another module's behaviour that so far only a whole tick shows: its tests come in a pull request of their own,
+    # on main before the one that deletes the old tests
     "slice 22": (
         "test_app::test_s004_4",
         "test_gate_app::test_1034",
