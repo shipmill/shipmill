@@ -17,13 +17,13 @@ from shipmill import history
 from shipmill.commands import history as command
 from shipmill.domain.gate.claim import Until
 from shipmill.domain.gate.credential import Credential
-from shipmill.domain.gate.gate_records import End, Unpushed
+from shipmill.domain.gate.gate_records import Action, End, Unpushed
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, limit_status, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.worktrees import unpushed
 
 from .claims_hub import FakeHub
+from .old_tick import limit_status
 from .test_gate import checkout
 from .test_gate_claims import EARLIER, OTHER, claimed, tip, until
 from .test_gate_ended_hands import ENDS

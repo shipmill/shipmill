@@ -14,15 +14,17 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Pull
-from shipmill.domain.gate.gate_records import BACKOFF, End, Hand, Handed, Head
+from shipmill.domain.gate.gate_records import BACKOFF, Action, End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import RECORD, Action, Decision, Launch, Process, save_launch, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_log import SessionLog
 
+from .old_tick import Decision
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import BOT_FAILED, INCIDENT, NOW, ONE, REPO, Source, cfg, handed, tick

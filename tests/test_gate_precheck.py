@@ -20,7 +20,7 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
-from shipmill.domain.gate.gate_records import End, Flight, Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_records import Action, End, Flight, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import HostPause
 from shipmill.domain.gate.item_identity import item_key
@@ -28,23 +28,15 @@ from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, SweepFailed, Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge import precheck
-from shipmill.gate import (
-    TICK,
-    Action,
-    Decision,
-    Prechecker,
-    load_tick,
-    state_dir,
-    tick_record,
-)
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.store.credential_pauses import save_pause
-from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.gate_records import HANDED, TICK, save_handed
 from shipmill.store.host_pause import HostSeams, save_host_pause
 from shipmill.store.precheck import PRECHECK
 from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, save_sweep_failed, save_swept
 
+from .old_tick import Decision, Prechecker, load_tick, tick_record
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
 from .test_gate_parked_holds import pr as parked_pr

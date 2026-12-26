@@ -16,19 +16,21 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import RefTip
-from shipmill.domain.gate.gate_records import End, Hand, Handed
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Claimed, Launch, Process
 from shipmill.domain.gate.walk_records import Cursor, Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
 from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.walk_records import CURSOR, SWEEP, load_cursor, load_swept, save_cursor, save_swept
 
 from .claims_hub import Commit, FakeHub, take
+from .old_tick import Decision
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED

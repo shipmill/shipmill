@@ -14,12 +14,13 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.credential import ClaudeAuth, Token
+from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
-from shipmill.gate import VERIFY, Action, Decision, state_dir, tick_lines
 from shipmill.hooks import HookTest
-from shipmill.host.git import Git
-from shipmill.verify import Entry, Headless, Planned, Result, Verified, fingerprint, plan, plugin_root
+from shipmill.host.git import Git, state_dir
+from shipmill.verify import VERIFY, Entry, Headless, Planned, Result, Verified, fingerprint, plan, plugin_root
 
+from .old_tick import Decision, tick_lines
 from .test_gate import NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import SESSION, Reads, login, same
 from .tick_cases import gate

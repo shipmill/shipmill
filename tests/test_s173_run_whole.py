@@ -16,7 +16,6 @@ from shipmill.domain.gate.sweep_writes import Proposals
 from shipmill.domain.gate.tick_report import TickTold
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import GateRead, GateReadFailed, WatchRow
-from shipmill.gate import watch_state
 from shipmill.reconcile.recording import UnreadSandbox
 from shipmill.reconcile.state_read import StateRead, WatchState
 from shipmill.store.launches import save_launch
@@ -24,6 +23,7 @@ from shipmill.store.session_waits import SANDBOX_READ, save_sandbox_read, unread
 from shipmill.version import Version
 
 from .old_cases import holds
+from .old_tick import watch_state
 from .run_world import ONE, THREE, TWO, RunWorld, refused_in
 from .tick_world import (
     HOUR,

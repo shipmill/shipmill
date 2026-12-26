@@ -9,12 +9,14 @@ import json
 from typing import Any
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.walk_records import ListedMark
-from shipmill.gate import TICK, Action, load_tick, state_dir, tick_lines, tick_record
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.roles import resolve
+from shipmill.store.gate_records import TICK
 from shipmill.store.walk_records import LISTED, save_listed
 
+from .old_tick import load_tick, tick_lines, tick_record
 from .test_gate import HOST
 from .test_gate_precheck import Forge, at, first
 from .test_gate_precheck import tick as precheck_tick

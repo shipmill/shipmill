@@ -13,19 +13,21 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.domain.gate.gate_records import Hand, Handed, Head
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key, subjects
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.prompt import CUT_LINE
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import PAGE, change_query, issue_query, issue_updates
-from shipmill.gate import RECORD, TICK, Action, Decision, Launch, save_launch, state_dir
-from shipmill.host.git import Git
-from shipmill.store.gate_records import HANDED, load_handed, save_handed
+from shipmill.host.git import Git, state_dir
+from shipmill.store.gate_records import HANDED, TICK, load_handed, save_handed
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.walk_records import CURSOR
 
+from .old_tick import Decision
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import (
     INCIDENT,

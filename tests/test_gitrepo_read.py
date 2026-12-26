@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import state_dir, to_stderr, utc_now
 from shipmill.host.gate_checkout import GitCheckout
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import refresh
+
+from .old_tick import to_stderr, utc_now
 
 RESET = "fatal: unable to access 'https://github.com/o/r.git/': Connection reset by peer"
 AUTH = "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"

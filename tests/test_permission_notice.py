@@ -24,14 +24,14 @@ from shipmill.app import (
     Identity,
     Installation,
 )
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.sweep_writes import Notice
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.errors import ReleaseError
 from shipmill.forge.installation_reads import ApiReads, open_reads
-from shipmill.gate import Action, Decision, state_dir, tick_lines
 from shipmill.github import PROPOSAL_LABEL, Forbidden
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.ops.permission_issue import (
     LABEL,
     NO_APP,
@@ -52,6 +52,7 @@ from . import (
     test_units,  # its TestLongBodies' gh, read off the module so its tests aren't collected here
 )
 from .conftest import POLICY
+from .old_tick import Decision, tick_lines
 from .test_app import FakeSigner, key_file
 from .test_gate import checkout
 from .test_gate_walk import INCIDENT, LATER, NOW, REPO, Source, cfg, tick

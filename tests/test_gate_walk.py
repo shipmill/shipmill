@@ -19,33 +19,23 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.config import Table
 from shipmill.domain.gate.change_check import Changes, Marker, Pull
-from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, SweepFailed, Swept, phase_point, sweep_due
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import check
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Decision,
-    Launch,
-    Process,
-    save_launch,
-    state_dir,
-    tick_lines,
-    tick_record,
-    watch_state,
-)
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.policy.land_window import LandWindow, window_change
 from shipmill.policy.land_window import read as read_window
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_waits import DECISIONS
 from shipmill.store.walk_records import (
     CURSOR,
@@ -58,6 +48,7 @@ from shipmill.store.walk_records import (
     save_swept,
 )
 
+from .old_tick import Decision, tick_lines, tick_record, watch_state
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_headless import PID, STARTED, log_of
 from .tick_cases import gate, walk
@@ -536,8 +527,9 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
     # none of it again (tests/test_watch_tiers.py runs tiers 1 and 3 against a gh that logs);
     # known.json is still written, for the next tick's pre-check
     from shipmill.domain.gate.watch_row import GateRead
-    from shipmill.gate import watch_state
     from shipmill.reconcile.state_read import StateRead
+
+    from .old_tick import watch_state
 
     seen: list[tuple[list[str], Any]] = []
 

@@ -16,17 +16,17 @@ from shipmill import command_marks
 from shipmill.agent_marker import marked
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Marker, Pull
-from shipmill.domain.gate.gate_records import Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import waited_items, waits, waits_on
-from shipmill.gate import Action, state_dir, watch_state
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED, save_handed
 
+from .old_tick import watch_state
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
 

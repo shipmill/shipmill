@@ -13,14 +13,13 @@ import pytest
 
 from shipmill import item_list
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import End, Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, due_items
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.store.gate_records import HANDED

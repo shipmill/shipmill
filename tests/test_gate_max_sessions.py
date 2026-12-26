@@ -18,18 +18,20 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.domain.gate.credential import Token
-from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.launch import Claimed, Launch, Launches
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, load_launches, save_launches
-from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
+from shipmill.host.git import state_dir as state_of
 from shipmill.host.sandbox import Sandbox
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
+from shipmill.store.launches import RECORD, load_launches, save_launches
 
 from .claims_hub import FakeHub, take
+from .old_tick import Decision
 from .test_gate import NO_PRUNE, FakeClaude, bg, host
 from .test_gate_headless import STARTED
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, running, until

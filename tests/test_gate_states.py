@@ -9,11 +9,13 @@ from pathlib import Path
 import pytest
 
 from shipmill import history, triage_states
+from shipmill.domain.gate.gate_records import Action, TickRecord, WalkRun
 from shipmill.domain.items import triage_patch
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, TickRecord, WalkRun, history_step
 from shipmill.store import triage_snapshot
 from shipmill.store.gate_snapshot import SNAPSHOT
+
+from .old_tick import Decision, history_step
 
 NOW = dt.datetime(2026, 12, 1, 9, 15, tzinfo=dt.UTC)
 LATER = NOW + dt.timedelta(seconds=40)

@@ -15,16 +15,18 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, Decision, load_tick, state_dir, tick_lines
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox_grant import Deferred, Grant, LabelEvent, granted
 from shipmill.host.session_sandbox import item_granting
 from shipmill.policy.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
+from shipmill.store.gate_records import TICK
 
+from .old_tick import Decision, load_tick, tick_lines
 from .test_app import APP_ID, BOT, REPO
 from .test_gate import NO_PRUNE, NOW
 from .test_gate_app import Prepared, gh_path

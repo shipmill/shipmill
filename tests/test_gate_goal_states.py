@@ -6,9 +6,10 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.gate import Action, decide
+from shipmill.domain.gate.gate_records import Action
 
 from . import watch_out
+from .old_tick import decide
 from .test_gate import DAY, NOW, OBSERVE
 from .test_status_plan_waits import BOT
 from .test_watch_goal_states import spec106_lines

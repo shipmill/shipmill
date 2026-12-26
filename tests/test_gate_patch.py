@@ -14,14 +14,15 @@ import pytest
 
 from shipmill.commands import state_watch
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Action, TickRecord
 from shipmill.domain.gate.watch_row import GateRead
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, TickRecord, load_tick, record_tick, state_dir, watch_state
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead, drifted, watch_words
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 
 from . import watch_out
+from .old_tick import load_tick, record_tick, watch_state
 from .test_gate import checkout
 from .test_gate_precheck import Forge, tick
 from .test_gate_snapshot import OBSERVING, source

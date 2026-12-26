@@ -13,24 +13,25 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.commands import history as command
-from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import DISK_FLOOR, GITHUB_WINDOW, HostPause, Rate
 from shipmill.domain.gate.session_state import DEAD_STREAK
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.forge.host_rate import rate_of
-from shipmill.gate import RECORD, Action, Decision, load_launch, state_dir
 from shipmill.github_budget import HOST, Bucket, Budget
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.status import Pull, Row, Verdict, report
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.host_pause import HostSeams, load_host_pause, save_host_pause
 from shipmill.store.host_pauses import host_folder
+from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.session_log import LOG_TAIL
 from shipmill.store.session_waits import DENIED_RECORD
 from shipmill.store.watch_host import host_pauses
 
+from .old_tick import Decision
 from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, OK, SAID, logged
 from .test_gate_pause import SESSION as LAUNCHED

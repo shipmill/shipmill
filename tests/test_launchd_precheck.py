@@ -10,9 +10,9 @@ import pytest
 
 from shipmill.cli import _parser
 from shipmill.errors import ReleaseError
-from shipmill.gate import Every
 from shipmill.launchd import OLD_TOOL, build, cli_fix, label, read_job
 
+from .old_tick import Every
 from .test_launchd import nothing, tools
 
 REPO = "romamo/treaty"

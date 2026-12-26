@@ -12,12 +12,15 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import AppCheck
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import Action
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, Launch, Process, save_launch, state_dir, tick_lines, tick_record
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
+from shipmill.store.launches import save_launch
 from shipmill.store.session_waits import DECISIONS, WAITING
 
+from .old_tick import Decision, tick_lines, tick_record
 from .test_app import APP_ID, REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, on_hold
 from .test_gate_headless import LOGIN, PID, SESSION, STARTED, app_check_for, headless, interactive, login, same

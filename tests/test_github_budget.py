@@ -24,7 +24,6 @@ from shipmill.forge.budget import BudgetRecord
 from shipmill.forge.gh_run import admitted
 from shipmill.forge.host_rate import rate_of, rate_probe
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
-from shipmill.gate import bucket_held
 from shipmill.github_budget import (
     BUDGET_ENV,
     HOST,
@@ -55,6 +54,7 @@ from shipmill.store.host_pause import HostSeams, host_paused, load_host_pause, n
 from shipmill.store.session_log import SessionLog
 from shipmill.store.watch_host import host_pauses
 
+from .old_tick import bucket_held
 from .test_gate import checkout
 from .test_gate_ends import INIT, OK, SESSION, logged
 from .test_gate_outside_ends import failed

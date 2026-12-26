@@ -31,16 +31,18 @@ from shipmill.domain.gate.credential import (
 )
 from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
 from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.session_launch import BG_WAIT_CEILING
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Decision, state_dir, tick_lines, tick_record
 from shipmill.hooks import HookTest
 from shipmill.host.claude import COMMAND, KEY_METHOD, inspect, key_source, preflight_auth, read_key, usage_probe
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.store.gate_records import HANDED
+from shipmill.store.launches import RECORD
 
+from .old_tick import Decision, tick_lines, tick_record
 from .test_app import REPO
 from .test_gate import NO_PRUNE, NOW, FakeClaude
 from .test_gate_auth import FakeAuth

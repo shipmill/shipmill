@@ -18,8 +18,7 @@ import pytest
 
 from shipmill import autonomy
 from shipmill.errors import ReleaseError
-from shipmill.gate import state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.requires import running
 
 from . import tick_cases, tick_reads

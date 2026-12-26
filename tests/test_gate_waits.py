@@ -12,15 +12,16 @@ import pytest
 from shipmill import history
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.domain.gate.change_check import Pull
-from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Launch, Process, SessionStart, state_dir, tick_waits
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listing
 from shipmill.store.gate_records import HANDED, save_handed
 
+from .old_tick import SessionStart, tick_waits
 from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, THIRD, ids, tick
 from .test_gate_walk import INCIDENT, NEEDS_PR, NOW, REPO, Source, cfg
 from .test_history import journal, launch_line, write_log

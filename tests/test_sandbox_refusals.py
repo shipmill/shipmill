@@ -15,29 +15,16 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.doctor import verify_checks
-from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, SandboxRefused
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.sandbox_refusal import Violation, violations
-from shipmill.gate import (
-    RECORD,
-    STATE_FILES,
-    TICK,
-    Action,
-    Decision,
-    Launch,
-    Process,
-    SandboxRefused,
-    load_launch,
-    load_tick,
-    save_launch,
-    state_dir,
-    tick_lines,
-)
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
 from shipmill.policy.sandbox import SandboxConfig
-from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.gate_records import HANDED, TICK, save_handed
+from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.session_log import SessionLog
 from shipmill.store.session_waits import SANDBOX_READ, unread_sandboxed
 from shipmill.verify import (
@@ -59,6 +46,7 @@ from shipmill.verify import (
     srt_settings,
 )
 
+from .old_tick import STATE_FILES, Decision, load_tick, tick_lines
 from .test_gate import FakeClaude
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import BOT_FAILED, INCIDENT, LATER, NOW, Source, cfg, tick

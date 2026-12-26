@@ -12,13 +12,13 @@ from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.listing import GateVerdict, Verdicts
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import state_dir, watch_state
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.roles import resolve
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.tick_reads import KNOWN
 from shipmill.views.gate import lines
 
+from .old_tick import watch_state
 from .test_gate import NOW
 from .test_gate import checkout as checkout
 from .test_gate_not_taken import FLAGS, OBSERVING, SUMMARY, WAITING, keep, reading, readings
