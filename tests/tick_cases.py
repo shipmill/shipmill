@@ -74,6 +74,8 @@ from shipmill.requires import running as running_version
 from shipmill.version import Version
 from shipmill.views.gate import LISTING_VIEWS
 
+from . import tick_reads
+
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
 RECORD = "SHIPMILL_TICK_RECORD"  # set: write the golden files instead of comparing with them
@@ -102,6 +104,7 @@ class Case:
     calls: list[Json] = dataclasses.field(default_factory=list)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)  # a commit -> its placeholder
     sessions: int = 0  # the session ids given out
+    reads: list[tick_reads.Record | None] = dataclasses.field(default_factory=list)  # of GitHub, by call
 
     @property
     def file(self) -> Path:
@@ -112,6 +115,22 @@ class Case:
     def name(self) -> str:
         return record_name(self.id)
 
+    @property
+    def test(self) -> str:
+        """The test's key in the counts of reads, which are of the repo's own records alone"""
+        return f"{self.file.stem}::{self.name}"
+
+    def read(self, counts: Mapping[str, int]) -> None:
+        """What the last call read of GitHub, held to its record"""
+        self.reads[-1] = dict(sorted(counts.items()))
+        if self.record or self.golden != GOLDEN:
+            return
+        kept = tick_reads.load().get(self.test, [])
+        number = len(self.reads)
+        if number > len(kept) or kept[number - 1] != self.reads[-1]:
+            said = kept[number - 1] if number <= len(kept) else "no record"
+            raise AssertionError(f"{self.id}, tick {number} read {self.reads[-1]} of GitHub, not {said}")
+
     def session(self) -> uuid.UUID:
         """The next session id: the test's calls count on, as two ticks never share one"""
         self.sessions += 1
@@ -120,6 +139,7 @@ class Case:
     def made(self, call: Json) -> None:
         """Compare one more call with its record, or keep it to be written"""
         self.calls.append(call)
+        self.reads.append(None)
         if self.record:
             return
         kept = [hosted(call) for call in load(self.file).get(self.name, [])]
@@ -136,6 +156,8 @@ class Case:
         """The test passed: write its record, or hold it to as many calls as its record has"""
         if self.record:
             save(self.file, self.name, self.calls)
+            if self.golden == GOLDEN:
+                tick_reads.save(self.test, self.reads)
             return
         kept = len(load(self.file).get(self.name, []))
         if kept != len(self.calls):
@@ -615,6 +637,7 @@ def call[R](
     effects: Effects,
     run: Callable[[], R],
     told: Callable[[R], Json],
+    counts: tick_reads.Counts | None = None,
 ) -> R:
     """Run one call and hold what it did to its record"""
     before = files(folders)
@@ -624,6 +647,8 @@ def call[R](
         printed = {name: lines(tee.kept.getvalue()) for name, tee in (("out", out), ("err", err)) if tee.kept.tell()}
         found |= {"printed": printed, "files": changed(before, files(folders)), "effects": effects.seen}
         case.made(Scrub(case, given)({k: v for k, v in found.items() if v not in ({}, [])}))
+        if counts is not None:
+            case.read(counts)
 
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -668,6 +693,7 @@ def recorded[**P, R](old: Callable[P, R], how: Callable[[Case, dict[str, Any]], 
 
 def _gate(case: Case, given: dict[str, Any]) -> Any:
     effects = Effects()
+    counts = tick_reads.watched(given)
     git: Git = given["git"]
     now: dt.datetime = given["now"]
     dry_run = bool(given.get("dry_run", False))
@@ -766,7 +792,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
             record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
         return record
 
-    return call(case, folders, Given(git.root, now, secrets), effects, lambda: old_gate.gate(**given), told)
+    return call(case, folders, Given(git.root, now, secrets), effects, lambda: old_gate.gate(**given), told, counts)
 
 
 def state_of(git: Git) -> Path | None:
@@ -880,6 +906,7 @@ def main() -> None:
         for name in list(load(path)):
             if (source.name, name) not in kept:
                 save(path, name, [])
+                tick_reads.save(f"{path.stem}::{name}", [])
                 print(f"{path.name}: dropped {name}")
 
 
