@@ -6,11 +6,11 @@ The golden files hold no count of the reads a tick makes of GitHub, so they prov
 
 The golden files keep a hold's holder as the text it was before slice 10 typed it (S-173-14). The comparison in `tests/tick_cases.py` writes a blocker, spec or revert hold that is nobody's by itself with the item of its `on`, and compares any other holder as it is: `tests/test_s173_start.py::test_s173_14_a_wrong_holder_or_item_still_differs_from_the_golden_file`. Slice 22 deletes it with the golden files
 
+A case with a tick that starts no session runs a second time, as `<test>@v2`, with v2's tick deciding each such tick (S-173-21). `LEFT` in `tests/tick_cases.py` names the cases whose tick starts none and still reaches the launch, which slice 17 takes
+
 ## Cases
 
 None: `tests/tick_cases.py` runs the whole-tick cases of the old tests against `tests/golden/gate/`, and spec 173's last slice names here the test that holds each
-
-A case with a tick that starts no session runs a second time, as `<test>@v2`, with v2's tick deciding each such tick (S-173-21). `LEFT` in `tests/tick_cases.py` names the cases whose tick starts none and still reaches the launch, which slice 17 takes
 
 ## Lost fixes
 

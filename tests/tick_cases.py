@@ -104,6 +104,13 @@ LEFT = frozenset(
         "test_gate_claims::test_s102_8_a_land_due_launch_claims_its_pull_request_and_a_lost_race_starts_nothing",
         "test_gate_hands::test_s061_13_a_hand_off_no_longer_due_starts_nothing_and_writes_no_cursor",
         "test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[commit]",
+        "test_gate_headless::test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix",
+        "test_gate_verify::test_s064_6_a_malformed_verify_json_fails_the_tick_before_any_session",
+        "test_sandbox_grant_labels::test_a_labels_read_that_fails_fails_the_tick",
+        "test_sandbox_preflight::test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session",
+        "test_sandbox_preflight::test_s087_13_a_widening_settings_file_fails_the_tick_and_starts_no_session",
+        "test_sandbox_preflight::test_s087_13_the_checkouts_sandbox_key_fails_the_tick",
+        "test_sandbox_preflight::test_s087_17_a_host_that_cant_confine_fails_the_tick_and_starts_no_session",
     }
 )
 """Tests whose calls start no session and yet reach a launch, which slice 17 of spec 173 writes (S-173-23)"""
