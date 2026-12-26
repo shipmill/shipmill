@@ -24,7 +24,7 @@ from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, GateSide, Launches, known_queued, save_launches, state_dir
+from shipmill.gate import RECORD, Action, Launches, known_queued, save_launches, state_dir
 from shipmill.host.git import Git
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.autonomy import Hold
@@ -32,6 +32,7 @@ from shipmill.reconcile.recording import PhaseClock
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.precheck_side import GateSide
 from shipmill.store.tick_reads import KNOWN
 from shipmill.store.walk_records import HELD
 from shipmill.version import Version

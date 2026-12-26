@@ -369,6 +369,7 @@ class Verdict:
     fix: str | None = "download it again"
     ok = False
     outage = False
+    notices = ()
 
     def reason(self) -> str:
         return f"GitHub can't be reached ({self.problem})"

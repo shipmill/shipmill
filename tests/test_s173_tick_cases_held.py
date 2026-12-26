@@ -16,8 +16,8 @@ TESTS = Path(__file__).parent
 @pytest.fixture(scope="module", autouse=True)
 def named() -> Iterator[None]:
     """`holds` counts a test once its module is imported, whatever part of the suite this run collects"""
-    for part in ("tick", "run"):
-        for path in TESTS.glob(f"test_s173_{part}_*.py"):
+    for part in ("tick_*", "run_*", "gate_*", "host_pauses"):
+        for path in TESTS.glob(f"test_s173_{part}.py"):
             import_module(f"{__package__}.{path.stem}")
     yield
 

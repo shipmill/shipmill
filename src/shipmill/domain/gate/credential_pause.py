@@ -7,7 +7,7 @@ A credential is named without holding it: `login` for the host's Claude Code log
 digits of the SHA-256 of its file's content (S-089-5, S-100-14, D-100)"""
 
 import datetime as dt
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from shipmill.domain.gate.credential import (
@@ -95,6 +95,21 @@ class LimitReset:
 
     at: dt.datetime
     rejected: bool
+
+
+def limit_resets(events: Sequence[Mapping[str, object]]) -> tuple[LimitReset, ...]:
+    """Each `resetsAt` the `rate_limit_event`s of a session's stream-json carry, epoch seconds in their
+    rate_limit_info, as a time, in their order"""
+    found: list[LimitReset] = []
+    for event in events:
+        info = event.get("rate_limit_info")
+        if event.get("type") != "rate_limit_event" or not isinstance(info, dict) or "resetsAt" not in info:
+            continue
+        resets = info["resetsAt"]
+        if isinstance(resets, bool) or not isinstance(resets, int | float):
+            raise ValueError(f"a rate_limit_event's resetsAt must be a number, got {resets!r}")
+        found.append(LimitReset(dt.datetime.fromtimestamp(resets, tz=dt.UTC), info.get("status") == "rejected"))
+    return tuple(found)
 
 
 def newest_reset(resets: Sequence[LimitReset]) -> dt.datetime | None:

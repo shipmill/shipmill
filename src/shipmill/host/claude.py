@@ -17,7 +17,7 @@ import json
 import os
 import stat
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -38,7 +38,7 @@ from shipmill.domain.gate.credential import (
     key_rejected_fix,
     session_env,
 )
-from shipmill.domain.gate.credential_pause import LOGIN, LimitReset, UsageProbe
+from shipmill.domain.gate.credential_pause import LOGIN, UsageProbe
 from shipmill.domain.gate.usage_windows import usage_room
 
 COMMAND = ["claude", "auth", "status", "--json"]
@@ -66,6 +66,12 @@ def token_source(given: Path | None, home: Path) -> TokenSource:
 def key_source(given: Path) -> KeySource:
     """--anthropic-api-key's path, made absolute"""
     return KeySource(absolute(given))
+
+
+def named_source(token: Path | None, key: Path | None, home: Path) -> TokenSource | KeySource:
+    """Spec 100: the key file --anthropic-api-key names, no token file then looked at; else spec 035's, the
+    token file --claude-token names or the default under home. The parser refuses both flags together (S-100-7)"""
+    return token_source(token, home) if key is None else key_source(key)
 
 
 class TokenFs(Protocol):
@@ -306,18 +312,3 @@ def usage_probe(environ: Mapping[str, str], program: str | None, run: EnvAuthRun
         return None if text is None else usage_room(text)
 
     return probe
-
-
-def limit_resets(events: Sequence[Mapping[str, object]]) -> tuple[LimitReset, ...]:
-    """Each `resetsAt` the `rate_limit_event`s of a session's stream-json carry, epoch seconds in their
-    rate_limit_info, as a time, in their order"""
-    found: list[LimitReset] = []
-    for event in events:
-        info = event.get("rate_limit_info")
-        if event.get("type") != "rate_limit_event" or not isinstance(info, dict) or "resetsAt" not in info:
-            continue
-        resets = info["resetsAt"]
-        if isinstance(resets, bool) or not isinstance(resets, int | float):
-            raise ValueError(f"a rate_limit_event's resetsAt must be a number, got {resets!r}")
-        found.append(LimitReset(dt.datetime.fromtimestamp(resets, tz=dt.UTC), info.get("status") == "rejected"))
-    return tuple(found)

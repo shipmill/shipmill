@@ -21,9 +21,10 @@ from shipmill.domain.gate.session_state import DEAD_STREAK, Deaths
 from shipmill.forge import tick_read
 from shipmill.forge.precheck import paths, read_all
 from shipmill.gate import RECORD as LAUNCHES
-from shipmill.gate import GateSide, Prechecker, load_launches, state_dir
+from shipmill.gate import Prechecker, load_launches, state_dir
 from shipmill.host.git import Git
 from shipmill.reconcile.precheck import side_reason
+from shipmill.store.precheck_side import GateSide
 from shipmill.views.script_precheck import VIEWS
 
 from .precheck_cases import (

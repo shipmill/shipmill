@@ -17,17 +17,12 @@ from shipmill.domain.gate.precheck import WHY_VERSION
 from shipmill.domain.gate.proposed import Proposes, WriteRuns
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Decision,
-    GateSide,
-    state_dir,
-)
+from shipmill.gate import RECORD, Action, Decision, state_dir
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
 from shipmill.ops.upgrade_issue import digest_of
 from shipmill.reconcile.precheck import side_reason
+from shipmill.store.precheck_side import GateSide
 from shipmill.store.proposed import PROPOSED, load
 from shipmill.version import Version
 

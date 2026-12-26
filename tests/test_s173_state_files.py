@@ -19,7 +19,9 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.clause import HoldState, Kind
 from shipmill.errors import ReleaseError
 from shipmill.store import gate_snapshot, session_waits, walk_records
+from shipmill.store.gate_records import HANDED
 from shipmill.store.gate_snapshot import SNAPSHOT, kept_links, not_taken, save_snapshot, snapshot_of, state_counts
+from shipmill.store.launches import RECORD
 from shipmill.store.session_waits import DECISIONS, DENIED_RECORD, LAST_RESULT, SANDBOX_READ, WAITING
 from shipmill.store.walk_records import CURSOR, HELD, LISTED, QUESTIONS, SWEEP, SWEEP_FAILED
 
@@ -159,4 +161,5 @@ def test_s173_13_every_file_these_modules_name_is_covered() -> None:
         for name, value in vars(module).items()
         if name.isupper() and isinstance(value, str) and value.endswith(".json")
     }
-    assert named == KEYS.keys() | ENTRY_KEYS.keys()
+    # the launch's file and the hands' are read by two of them and named by `gate_records` and `launches`
+    assert named - {RECORD, HANDED} == KEYS.keys() | ENTRY_KEYS.keys()

@@ -28,11 +28,18 @@ from shipmill.domain.gate.credential import (
     key_rejected_fix,
     rejected_fix,
 )
-from shipmill.domain.gate.credential_pause import LOGIN, AuthProbe, CredentialPause, holding, newest_reset, writes
+from shipmill.domain.gate.credential_pause import (
+    LOGIN,
+    AuthProbe,
+    CredentialPause,
+    holding,
+    limit_resets,
+    newest_reset,
+    writes,
+)
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.usage_windows import usage_room
 from shipmill.host import claude
-from shipmill.host.claude import limit_resets
 from shipmill.store import credential_pauses as pauses
 
 NOW = dt.datetime(2026, 12, 25, 9, 15, tzinfo=dt.UTC)

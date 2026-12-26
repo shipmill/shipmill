@@ -7,6 +7,7 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.worktrees import Worktree
 from shipmill.host.git import REMOTE, Git
@@ -100,3 +101,55 @@ class GitCheckout:
 
     def forward(self, path: Path, branch: str) -> None:
         Git(path).run("merge", "-q", "--ff-only", tracking(branch))
+
+
+def check_origin(git: Git, repo: str) -> None:
+    """The gate's checkout is repo's, by its origin"""
+    owner, _, name = repo.partition("/")
+    if not owner or not name or "/" in name:
+        raise ShipmillError(f"repo must be owner/name, got {repo!r}")
+    origin = git.run("remote", "get-url", "origin").strip()
+    at = origin.lower().removesuffix("/").removesuffix(".git")
+    if not at.endswith((f"/{repo.lower()}", f":{repo.lower()}")):
+        raise ShipmillError(f"{git.root}'s origin is {origin}, not {repo}", f"run the gate in a checkout of {repo}")
+
+
+def shared_landing(git: Git, current: bool) -> str | None:
+    """D-158: the landing branch whose origin/<branch> the tick has current, which the walk's
+    watch_state.py runs then fetch no more (--fetched): the refresh fetched it, or the pre-check
+    found the default branch current (current), when the landing branch is read here, with no
+    fetch; None otherwise, and watch_state.py fetches as before"""
+    if current and git.landing_tracked() is None:
+        git.landing_branch()
+    return git.landing_tracked()
+
+
+def origin_head(git: Git) -> str:
+    """The checkout's origin/HEAD, the branch the pre-check reads before the first change check;
+    origin's default branch as `git ls-remote` names it when the checkout set none"""
+    if git.ok("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"):
+        return git.run("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip().removeprefix("origin/")
+    return git.default_branch()
+
+
+def clear_drafts(root: Path) -> None:
+    """S-005-22 (#2221): empty the checkout's tmp/, where headless sessions leave the comment
+    drafts they can't rm, before a headless launch, which comes only once no session of the
+    gate runs. A tmp/ that is a symlink or missing is left alone; a symlink inside it goes
+    without its target, and rmtree never follows one; a folder holding a .git, a session's
+    worktree, stays for the prune (D-127). An entry that can't be removed fails the tick
+    with its path, recorded as any failed tick is (S-048-9)"""
+    folder = root / "tmp"
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    for entry in folder.iterdir():
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                entry.unlink()
+            elif not (entry / ".git").exists(follow_symlinks=False):
+                shutil.rmtree(entry)
+        except OSError as exc:
+            raise ShipmillError(
+                f"{entry} can't be removed before a headless launch ({exc}); no session starts",
+                f"remove {entry} by hand, or make it writable",
+            ) from exc
