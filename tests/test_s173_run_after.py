@@ -136,7 +136,7 @@ def test_any_other_exception_of_the_prune_ends_the_run() -> None:
         world.run()
 
 
-@holds("test_gate_prune::test_s002_16", "test_gate_prune::test_s045_9")
+@holds("test_gate_prune::test_s002_16", "test_gate_prune::test_s045_9", "test_gate_launch_gaps::test_s173_24_a_dry_run")
 def test_a_dry_run_says_when_the_prune_is_due_and_what_it_would_remove_and_writes_nothing() -> None:
     would = judged("tmp/wt-done", TreeVerdict.WOULD_REMOVE)
     world = RunWorld(judged=(KEPT, would))
@@ -147,7 +147,9 @@ def test_a_dry_run_says_when_the_prune_is_due_and_what_it_would_remove_and_write
     assert (report.prune, report.pruned) == (PruneRun(False, due=PruneDue(False, NOW + 5 * HOUR)), ())
     assert world.dry == [True]
     world.hours, world.judged = 1, ShipmillError("HTTP 502")
-    assert world.run(dry_run=True).prune == PruneRun(True, "HTTP 502", PruneDue(True, NOW))
+    failed = world.run(dry_run=True)
+    assert failed.prune == PruneRun(True, "HTTP 502", PruneDue(True, NOW))
+    assert (failed.decision.action, failed.decision.reason) == (report.decision.action, report.decision.reason)
     assert "write prune.json" not in world.seen
     world.run()
     assert world.dry == [True, True, False]
