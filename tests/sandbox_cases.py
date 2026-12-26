@@ -3,7 +3,7 @@ the run written as a placeholder. `tests/fixtures/sandbox/release.json` holds th
 release's published wheel, whose modules `released` names, and `tests/test_s173_sandbox.py` puts the
 same cases to `host`. Recorded again by
 
-    uvx --from shipmill==0.415.1 python tests/sandbox_cases.py > tests/fixtures/sandbox/release.json
+    uvx --from shipmill==0.416.1 python tests/sandbox_cases.py > tests/fixtures/sandbox/release.json
 """
 
 import dataclasses
@@ -112,7 +112,6 @@ def released() -> SimpleNamespace:
 
 def _api(host: Any, grants: Any, session: Any) -> SimpleNamespace:
     moved = host.__name__.startswith("shipmill.host")
-    git = importlib.import_module("shipmill.host.git" if moved else "shipmill.gitrepo")
     refusal = importlib.import_module("shipmill.domain.gate.sandbox_refusal") if moved else host
     return SimpleNamespace(
         host=host,
@@ -120,7 +119,7 @@ def _api(host: Any, grants: Any, session: Any) -> SimpleNamespace:
         granted=grants.granted,
         trusted=session.trusted_sandbox,
         where=session.sandbox_where,
-        git=git.Git,
+        git=session.Git,
     )
 
 

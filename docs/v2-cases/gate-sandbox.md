@@ -1,11 +1,10 @@
 # The headless sandbox and its grants
 
 Spec 173's slice 4 (S-173-6): `host.sandbox`, `host.sandbox_grant`, `host.session_sandbox` and
-`domain.gate.sandbox_refusal`, from
-`sandbox.py`, `sandbox_grant.py` and the sandbox part of `gate.py`. Nothing reads differently: the
-answers of the last release's published wheel to `tests/sandbox_cases.py` are kept in
-`tests/fixtures/sandbox/` and compared. The old tests keep their files and names, and call the moved
-functions
+`domain.gate.sandbox_refusal`, from `sandbox.py`, `sandbox_grant.py` and the sandbox part of
+`gate.py`. Nothing reads differently: the answers of the last release's published wheel to
+`tests/sandbox_cases.py` are kept in `tests/fixtures/sandbox/` and compared. The old tests keep their
+files and names, and call the moved functions
 
 ## Cases
 
@@ -28,7 +27,3 @@ every module
 | #2029, a session could write a state file the gate had not written yet | `tests/test_sandbox_launch.py::test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir` |
 | #2028, a `permissions.defaultMode` that widens passed the check | `tests/test_sandbox_preflight.py::test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session` |
 | #2108, a session could read its gate's API key file | `tests/test_gate_api_key_sandbox.py::test_s100_20_a_sandboxed_key_gates_session_has_the_key_file_denied_whatever_read_names` |
-| #2082, the flag did not say it is experimental | `tests/test_sandbox_preflight.py::test_2082_the_sandbox_flag_says_it_is_experimental_once_on_stderr` |
-| #1534, a host or a settings file was not checked before a launch | `tests/test_sandbox_preflight.py::test_s087_17_a_host_that_cant_confine_fails_the_tick_and_starts_no_session` |
-| #1650, a label renamed onto an item after a trusted removal | `tests/test_sandbox_grant_labels.py::test_s087_23_a_label_renamed_onto_the_item_after_a_trusted_removal_grants_nothing` |
-| #2844, a grant label in another case was not read | `tests/test_s173_sandbox.py::test_s173_6_each_case_answers_as_the_last_release` |
