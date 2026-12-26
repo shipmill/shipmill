@@ -97,6 +97,21 @@ def test_2491_a_fetch_that_keeps_failing_ends_the_tick_naming_the_failure(tmp_pa
     assert slept == [5.0] and calls(tmp_path) == 2
 
 
+def test_a_checkout_with_tracked_changes_is_refused_until_they_go(tmp_path: Path) -> None:
+    root, pusher = checkout(tmp_path)
+    git = Git(root)
+    before = git.run("rev-parse", "HEAD")
+    (root / "by-hand.txt").write_text("x", encoding="utf-8")
+    git.run("add", "by-hand.txt")
+    for _ in range(2):
+        with pytest.raises(ReleaseError, match=r"has tracked changes \(by-hand.txt\): commit them"):
+            refresh(GitCheckout(git), utc_now, to_stderr)
+    assert git.run("rev-parse", "HEAD") == before
+    git.run("rm", "-q", "-f", "by-hand.txt")
+    refresh(GitCheckout(git), utc_now, to_stderr)
+    assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
+
+
 @pytest.mark.parametrize(("stderr", "named"), [(AUTH, "Authentication failed"), (GONE, "couldn't find remote ref")])
 def test_2491_an_auth_failure_or_a_missing_ref_is_not_run_again(tmp_path: Path, stderr: str, named: str) -> None:
     root, _ = checkout(tmp_path)
