@@ -19,12 +19,12 @@ run by the gate on each tick, and a report of what stays behind too long.
 ### The command
 
 `shipmill [--repo <checkout>] worktrees [--prune [--dry-run]] [--json]`, a new subcommand in
-`src/shipmill/cli.py` backed by a new module `src/shipmill/worktrees.py`. `--repo` is any
+`src/shipmill/commands/worktrees.py` backed by `src/shipmill/domain/gate/worktrees.py`. `--repo` is any
 checkout of the repository (the main one or a linked worktree, such as the gate's
 `tmp/shipmill-gate`); the command reads every worktree of the repository from
 `git worktree list --porcelain`, through `src/shipmill/host/git.py`.
 
-Before judging, it reads the default branch the way `gate.refresh` does
+Before judging, it reads the default branch the way `refresh` in `src/shipmill/ops/checkout.py` does
 (`git ls-remote --symref origin HEAD`), fetches it, and compares against the fetched
 `origin/<default>`. It then gives each worktree one verdict, REMOVABLE or KEPT, with the
 reason for KEPT. A worktree is REMOVABLE only when every check below passes; the first check
@@ -49,7 +49,7 @@ that fails, in this order, is its reason:
 Why only `.claude/worktrees/` and `tmp/wt-*`: those are the paths shipmill's skills and
 Claude Code's agent isolation create. The gate's own dedicated checkout (`tmp/shipmill-gate`
 in `skills/shipmill-setup/SKILL.md`, The gate; required detached and clean by
-`gate.require_dedicated` in `src/shipmill/gate.py`) is a linked worktree that a looser rule
+`require_dedicated` in `src/shipmill/ops/checkout.py`) is a linked worktree that a looser rule
 would judge on the remaining checks alone, and a user's own linked worktrees are theirs.
 
 Age is the modification time of the worktree's `commondir` file under
@@ -59,7 +59,7 @@ branch has no commit outside the default branch, which the landed check alone wo
 
 **Landed.** The branch's commits are `git rev-list --no-merges origin/<default>..<branch>`;
 none means its tip is on the default branch. The rules are those of
-`skills/github-pr-triage/scripts/landed.py`, reimplemented in `src/shipmill/worktrees.py`
+`skills/github-pr-triage/scripts/landed.py`, reimplemented in `src/shipmill/domain/gate/worktrees.py`
 (the package doesn't import skill scripts), with its window of the 500 newest non-merge
 commits of `origin/<default>`. A commit landed when:
 

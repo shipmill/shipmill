@@ -165,7 +165,7 @@ SITES = {
     ("app.py", "Openssl.sign"): "openssl",
     ("host/claude.py", "run_auth"): "claude",
     ("host/claude.py", "run_auth_in"): "claude",
-    ("worktrees.py", "ClaudeSessions.live"): "claude",
+    ("host/worktrees.py", "ClaudeSessions.live"): "claude",
     ("doctor.py", "gitleaks_version"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks.find"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks._report"): "gitleaks",

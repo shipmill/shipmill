@@ -1,9 +1,13 @@
 """What the gate asks of the machine it runs on, as protocols `host` implements (D-237), and the rules on
 their answers. A protocol holds the calls a slice of spec 173 needs, and no more"""
 
-from collections.abc import Callable, Sequence
+import datetime as dt
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Protocol
+
+from shipmill.domain.gate.checkout import Main
+from shipmill.domain.gate.worktrees import Worktree
 
 
 class SessionTree(Protocol):
@@ -45,3 +49,110 @@ def why_kept(tree: SessionTree, default: Callable[[], str]) -> str | None:
     if tree.on_origin(head, branch):
         return None
     return f"HEAD {head[:12]} is on no local branch and not in origin/{branch}"
+
+
+class Worktrees(Protocol):
+    """The repository's worktrees, asked from one checkout of it"""
+
+    @property
+    def root(self) -> Path:
+        """That checkout"""
+        ...
+
+    def landing_branch(self) -> str:
+        """The branch releases land on (#694), read once"""
+        ...
+
+    def any_session(self) -> bool:
+        """Whether the checkout's `.claude/worktrees` holds a session's worktree; git isn't asked"""
+        ...
+
+    def present(self) -> Sequence[Path]:
+        """Every worktree whose directory is there, as git names it"""
+        ...
+
+    def own(self, path: Path) -> bool:
+        """Whether the worktree at path lies right in the checkout's `.claude/worktrees`"""
+        ...
+
+    def session(self, path: Path, others: Collection[Path]) -> SessionTree:
+        """What git says of the worktree at path, beside the others"""
+        ...
+
+    def add(self, path: Path) -> None:
+        """A new worktree at path, detached at the commit the checkout holds"""
+        ...
+
+    def remove(self, path: Path) -> None:
+        """Remove the worktree, never by force: git refuses one with changes"""
+        ...
+
+    def drop_branch(self, branch: str) -> None:
+        """Delete the local branch, merged or not"""
+        ...
+
+
+class Checkout(Protocol):
+    """The gate's checkout, which a tick keeps at the head of the branch releases land on"""
+
+    @property
+    def root(self) -> Path:
+        """Its folder"""
+        ...
+
+    def landing_branch(self) -> str:
+        """The branch releases land on (#694): the config's at origin's default branch, never the
+        checkout's own (D-16, D-48), read once"""
+        ...
+
+    def track(self, branch: str) -> None:
+        """origin's branch fetched, at most once a tick (D-158)"""
+        ...
+
+    def linked(self) -> bool:
+        """Whether it is a linked worktree, and not the main working tree, a person's"""
+        ...
+
+    def changed(self) -> Sequence[str]:
+        """Its tracked files with uncommitted changes"""
+        ...
+
+    def on(self) -> str | None:
+        """The branch it is on, None when detached"""
+        ...
+
+    def added(self, branch: str) -> Collection[str]:
+        """The paths origin's branch adds to its HEAD"""
+        ...
+
+    def untracked(self) -> Collection[str]:
+        """Its untracked files but the ignored, which git overwrites; a nested repository as its folder"""
+        ...
+
+    def displace(self, files: Sequence[str], now: dt.datetime) -> Path:
+        """Move files out of it into a new folder of its git dir, which is returned"""
+        ...
+
+    def detach(self, branch: str) -> None:
+        """Check out origin's branch, detached"""
+        ...
+
+    def main(self, branch: str) -> Main:
+        """The local branch against origin's"""
+        ...
+
+    def worktrees(self) -> Sequence[Worktree]:
+        """Every worktree of its repository, the main working tree first"""
+        ...
+
+    def clean(self, path: Path) -> bool:
+        """Whether the worktree at path has no change, untracked files included"""
+        ...
+
+    def move(self, main: Main) -> None:
+        """Move the local branch, checked out nowhere, from where it was read to origin's"""
+        ...
+
+    def forward(self, path: Path, branch: str) -> None:
+        """Fast-forward the worktree at path, on the branch, to origin's; git refuses anything else"""
+        ...

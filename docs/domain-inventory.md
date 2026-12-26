@@ -33,7 +33,7 @@ How to read the tables:
   named by the JSON it is
 - The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
   `domain/gate/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
-  `gate`, `history`, `plugin`, `catch_up`, `tick_read` and `worktrees` keep
+  `gate`, `history`, `plugin` and `tick_read` keep
   the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types
 - The gate's walk is `reconcile/walk.py` since spec 173's slice 14 (#3629), its inputs one `WalkInput`. What
   it goes by is in `domain/gate/`: the tiers' kinds and the order in `walk_order.py`, over the watch's table in
@@ -144,8 +144,8 @@ Writes to an item:
 | `domain/gate/change_check.Pull` | `head` (a `gate_records.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`, a `Mergeable`) | `forge/change_check` | `gate`, `history` |
 | `domain/gate/gate_records.Landed` | `number`, `at` of a merge into the default branch | `gate`, `walk` | `gate` |
 | `status.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `status` | `cli` |
-| `github.PullRequest` | `number`, `head` | `github` | `deprecations_report`, `worktrees` |
-| `github.MergedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `github` | `worktrees` |
+| `domain/gate/worktrees.BranchPull` | `number`, `head` | `forge/worktree_pulls` | `deprecations_report`, `domain/gate/worktrees` |
+| `domain/gate/worktrees.EndedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `forge/worktree_pulls` | `domain/gate/worktrees`, `host/worktrees` |
 | `github.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `github` | `classify`, `cli`, `earned` |
 | `github.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `github` | `veto` |
 | `domain.items.credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `forge.credit_reads` (through `CreditReads`) | `cli`, `domain.items.origin` |
@@ -288,8 +288,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pull_rules` | `ops.pr_open`, `ops.spec_open`, `ops.revert_open` |
 | `gate.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `gate` | `gate` |
-| `worktrees.LiveSession` | `name`, `cwd`, from the same listing | `worktrees` | `worktrees` |
-| `worktrees.Sessions`, `worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli` | `cli`, `gate` |
+| `domain/gate/worktrees.LiveSession` | `name`, `cwd`, from the same listing | `host/worktrees` | `domain/gate/worktrees` |
+| `domain/gate/worktrees.OpenSessions`, `host/worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli`, `commands/worktrees` | `cli`, `gate`, `commands/worktrees` |
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |
 | `gate.LiveSessions` | the sessions that count toward `max_sessions` | `gate` | `gate` |
 | `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |
@@ -922,7 +922,6 @@ the issue that splits it.
 | `reconcile/walk` | Reconciler | the walk of the tiers, over `domain/gate/walk_order`, `hands` and `walked` (#3629) |
 | `walk` | Mixed: Reconciler and Model, #2649, #2352 | the walk's listing and a tick's items |
 | `workflows` | Adapter | a workflow's jobs, read from its text (spec 063) |
-| `worktrees` | Reconciler | which worktrees landed, and the gate's prune (spec 002) |
 
 `skills/*/scripts/`. A script runs on Python 3.10 with no dependencies, so it imports nothing
 from the package; #2645 moves the state scripts' logic into the package:

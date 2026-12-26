@@ -17,13 +17,13 @@ from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
 from shipmill.domain.gate.session_waits import Waiting
+from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, tick_lines, tick_record
 from shipmill.hooks import NO_CLAUDE, REFUSED, HookRun, HookTest, Which, run_hook, self_test
 from shipmill.host.git import Git
 from shipmill.plugin import CACHE, Listed, Scope, listed_installs
 from shipmill.version import Version
-from shipmill.worktrees import Judged
 
 from .conftest import Repo
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host

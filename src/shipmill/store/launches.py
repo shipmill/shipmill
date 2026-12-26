@@ -1,7 +1,7 @@
-"""The gate's launch record, `gate.json` in its state folder, and the worktrees its sessions run in
-(specs 102 and 116): the launches' types, reading and writing them, and which of them still run. Lifted
-from `gate.py`, which imports each name back, for `factory`'s worktrees check (spec 169, slice 22). The
-types sit with their codec and not in `domain`, since a launch's mode is `policy`'s. It imports no gate"""
+"""The gate's launch record, `gate.json` in its state folder (specs 102 and 116): the launches' types,
+reading and writing them, and which of them still run. Lifted from `gate.py`, which imports each name
+back, for `factory`'s worktrees check (spec 169, slice 22). The types sit with their codec and not in
+`domain`, since a launch's mode is `policy`'s. It imports no gate"""
 
 import datetime as dt
 import json
@@ -23,8 +23,6 @@ from shipmill.store.gate_records import text, write
 
 RECORD = "gate.json"
 StartTime = Callable[[int], str | None]  # pid -> its process's start time; None when no such process
-SESSION_TREES = Path(".claude") / "worktrees"  # spec 116: under the gate's checkout, each session's worktree
-SESSION_TREE = "gate-"  # a session's worktree's name, before its session id
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,24 +300,3 @@ def running_launches(launches: Launches | None, started: StartTime, now: dt.date
         if o.at == now
         or (o.process is not None and o.process.started is not None and started(o.process.pid) == o.process.started)
     }
-
-
-def session_tree(root: Path, session: str) -> Path:
-    """Spec 116 (S-116-10): the worktree a session started above max_sessions 1 runs in,
-    `<gate checkout>/.claude/worktrees/gate-<session id>`"""
-    return root.absolute() / SESSION_TREES / f"{SESSION_TREE}{uuid.UUID(session)}"
-
-
-def tree_session(path: Path) -> str | None:
-    """The session id a worktree's path names as session_tree places it,
-    `<checkout>/.claude/worktrees/gate-<session id>`; None for any other path"""
-    if path.parent.name != SESSION_TREES.name or path.parent.parent.name != SESSION_TREES.parent.name:
-        return None
-    named = path.name.removeprefix(SESSION_TREE)
-    if named == path.name:
-        return None
-    try:
-        session = str(uuid.UUID(named))
-    except ValueError:
-        return None
-    return session if session == named else None

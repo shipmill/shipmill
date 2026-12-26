@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 
 from shipmill import history
-from shipmill.catch_up import CatchUp, How
 from shipmill.domain.gate.gate_records import Backoff, End, Hand, Handed, Head, Landed, NotTaken, Waits
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.watch_row import WatchRow as Finding
@@ -25,10 +24,12 @@ from shipmill.gate import (
     TICK,
     Action,
     After,
+    CatchUp,
     Decision,
     Failing,
     HandedPull,
     HandWhy,
+    How,
     InFlight,
     LastResult,
     Launch,
@@ -43,6 +44,7 @@ from shipmill.gate import (
     SessionStart,
     SweepMark,
     TickRecord,
+    Unpushed,
     WalkRun,
     history_step,
     load_tick,
@@ -56,7 +58,6 @@ from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.session_log import SESSIONS
 from shipmill.tick_read import AS_APP, WITHOUT_APP
 from shipmill.version import Version
-from shipmill.worktrees import Unpushed
 
 LOGIN = "login"  # the credential of a gate with no token file
 NOW = dt.datetime(2026, 12, 23, 9, 15, tzinfo=dt.UTC)

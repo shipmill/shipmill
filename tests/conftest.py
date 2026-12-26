@@ -15,6 +15,7 @@ import pytest
 from shipmill.agent_marker import marked
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
+from shipmill.domain.gate.worktrees import BranchPull, EndedPull
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     LABELLED_LIMIT,
@@ -25,13 +26,11 @@ from shipmill.github import (
     Issue,
     IssueClose,
     LabelledItems,
-    MergedPull,
     MergeMethods,
     Milestone,
     MilestoneIssues,
     OpenMilestone,
     Outcome,
-    PullRequest,
     RepoLabel,
     RunState,
     ShippedPull,
@@ -132,6 +131,31 @@ def guarded_home(home: Path) -> Path:
 
 
 @dataclass
+class FakePulls:
+    """The pull requests judging a repository's worktrees reads (`domain.gate.worktrees.TreePulls`)"""
+
+    pulls: list[BranchPull] = field(default_factory=list)  # the open ones
+    pulls_error: str = ""  # when set, listing the open ones fails with it, as gh would
+    merged: list[EndedPull] = field(default_factory=list)  # merged ones, and those closed unmerged
+    merged_error: str = ""  # when set, reading the merged ones fails with it, as gh would
+    merged_reads: list[tuple[str, ...]] = field(default_factory=list)  # each read's branch names, then its `#<number>`s
+
+    def open(self) -> list[BranchPull]:
+        if self.pulls_error:
+            raise ReleaseError(f"gh pr list failed: {self.pulls_error}")
+        return sorted(self.pulls, key=lambda p: p.number)
+
+    def ended(self, branches: Sequence[str], numbers: Sequence[int] = ()) -> list[EndedPull]:
+        if not branches and not numbers:
+            return []
+        self.merged_reads.append((*branches, *(f"#{n}" for n in numbers)))
+        if self.merged_error:
+            raise ReleaseError(f"gh api graphql failed: {self.merged_error}")
+        found = (p for p in self.merged if p.head in branches or p.number in numbers)
+        return sorted(found, key=lambda p: p.number)
+
+
+@dataclass
 class FakeGitHub:
     blockers: list[str] = field(default_factory=list)
     holds: list[str] = field(default_factory=list)  # open shipmill-hold issues, '#N title'
@@ -164,11 +188,6 @@ class FakeGitHub:
     status_writes: list[tuple[int, DeploymentState, str]] = field(default_factory=list)
     runs: list[tuple[str, str, WorkflowRun]] = field(default_factory=list)  # (workflow, ref, run), as dispatched
     scan_limit: int = 500  # the newest open issues find_issue reads, as gh lists them
-    pulls: list[PullRequest] = field(default_factory=list)  # open pull requests
-    pulls_error: str = ""  # when set, listing the open pull requests fails with it, as gh would
-    merged: list[MergedPull] = field(default_factory=list)  # merged pull requests
-    merged_error: str = ""  # when set, reading the merged pull requests fails with it, as gh would
-    merged_reads: list[tuple[str, ...]] = field(default_factory=list)  # each read's branch names, then its `#<number>`s
     active: dict[str, list[WorkflowRun]] = field(default_factory=dict)  # unfinished runs by workflow file
     actions_error: str = ""  # when set, listing runs fails with it: Forbidden when it holds "(HTTP 403)"
     # what each read of a run gives, by run id, in turn; the last stays. A run without any passed.
@@ -365,20 +384,6 @@ class FakeGitHub:
         if self.actions_error:
             raise ReleaseError(f"gh api -X GET failed: {self.actions_error}")
         return sorted(self.active.get(workflow, []), key=lambda r: -r.id)
-
-    def open_pull_requests(self) -> list[PullRequest]:
-        if self.pulls_error:
-            raise ReleaseError(f"gh pr list failed: {self.pulls_error}")
-        return sorted(self.pulls, key=lambda p: p.number)
-
-    def merged_pull_requests(self, branches: Sequence[str], numbers: Sequence[int] = ()) -> list[MergedPull]:
-        if not branches and not numbers:
-            return []
-        self.merged_reads.append((*branches, *(f"#{n}" for n in numbers)))
-        if self.merged_error:
-            raise ReleaseError(f"gh api graphql failed: {self.merged_error}")
-        found = (p for p in self.merged if p.head in branches or p.number in numbers)
-        return sorted(found, key=lambda p: p.number)
 
     def shipped_pulls(self, since: dt.datetime) -> list[ShippedPull]:
         self.shipped_reads.append(since)

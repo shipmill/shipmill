@@ -12,11 +12,12 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Hold
-from shipmill.catch_up import CatchUp, How
-from shipmill.catch_up import catch_up as fast_forward
+from shipmill.domain.gate.gate_records import CatchUp, How
 from shipmill.gate import Action, Decision, Prechecker, head_config
+from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.session_sandbox import trusted_sandbox
+from shipmill.ops.checkout import catch_up as fast_forward
 from shipmill.reconcile.state_read import StateRead, watch_words
 
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
@@ -155,7 +156,7 @@ def test_2502_the_sweeps_git_reads_run_one_ls_remote_and_one_fetch(repo: Repo) -
     assert git.landing_branch() == "main"
     assert head_config(git)["agents"] == {"prompt": "/t"}
     trusted_sandbox(git)
-    assert fast_forward(git, dry_run=False) == CatchUp("main", 0)
+    assert fast_forward(GitCheckout(git), dry_run=False) == CatchUp("main", 0)
     assert (git.count("ls-remote"), git.count("fetch"), git.config_reads()) == (1, 1, 1)
 
 

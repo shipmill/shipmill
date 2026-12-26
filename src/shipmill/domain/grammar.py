@@ -152,6 +152,14 @@ WORKFLOW_RUN_URL = re.compile(
     r"(?P<page>https://[^/]+/[^/]+/[^/]+/actions/runs/(?P<run>[0-9]+))(?:/job/(?P<job>[0-9]+)|/attempts/[0-9]+)?/?"
 )
 CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
+# github-pr-triage's local branches for pull request #N, which have no upstream (#1207, `domain.gate.worktrees`);
+# at most 9 digits, as GitHub refuses the whole read for a number GraphQL's Int can't hold. Since #2875 a branch
+# carries the first 8 characters of its session's id, `land-<N>-<session8>`, so no two sessions fetch into one;
+# the old names still read, for worktrees left before it
+_PULL = "[1-9][0-9]{0,8}"
+PULL_BRANCH = re.compile(
+    rf"review-(?P<review>{_PULL})(?:-.+)?|push-(?P<push>{_PULL})|land-(?P<land>{_PULL})(?:-[0-9a-f]{{8}})?"
+)
 # The watch's tiers 1 to 3 (spec 169, `domain.gate.watch_tiers`): the run a workflow run's URL names, a version
 # tag (never a moving major one such as v0), a release's work branch, land.WORK_PREFIX and a version tag, a
 # commit as base_red.py prints it, and a pull request or an issue as a row lists it

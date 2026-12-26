@@ -45,11 +45,10 @@ from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_
 from shipmill.app import BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
-from shipmill.catch_up import CatchUp
-from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
 from shipmill.domain.gate import session_state
 from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
+from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.claim import Claim, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.credential import (
@@ -90,9 +89,11 @@ from shipmill.domain.gate.gate_records import SWEPT_KEY as SWEPT_KEY
 from shipmill.domain.gate.gate_records import SWITCHED_KEY as SWITCHED_KEY
 from shipmill.domain.gate.gate_records import Action as Action
 from shipmill.domain.gate.gate_records import After as After
+from shipmill.domain.gate.gate_records import CatchUp as CatchUp
 from shipmill.domain.gate.gate_records import Failing as Failing
 from shipmill.domain.gate.gate_records import HandedPull as HandedPull
 from shipmill.domain.gate.gate_records import HandWhy as HandWhy
+from shipmill.domain.gate.gate_records import How as How
 from shipmill.domain.gate.gate_records import InFlight as InFlight
 from shipmill.domain.gate.gate_records import LastResult as LastResult
 from shipmill.domain.gate.gate_records import LiveRecord as LiveRecord
@@ -106,6 +107,7 @@ from shipmill.domain.gate.gate_records import Running as Running
 from shipmill.domain.gate.gate_records import SandboxRefused as SandboxRefused
 from shipmill.domain.gate.gate_records import SweepMark as SweepMark
 from shipmill.domain.gate.gate_records import TickRecord as TickRecord
+from shipmill.domain.gate.gate_records import Unpushed as Unpushed
 from shipmill.domain.gate.gate_records import ago as ago
 from shipmill.domain.gate.gate_records import handed_pulls as handed_pulls
 from shipmill.domain.gate.gate_records import live_keys as live_keys
@@ -139,6 +141,9 @@ from shipmill.domain.gate.walk_records import (
 from shipmill.domain.gate.walked import Live, Met, Pick, Picked, Walked
 from shipmill.domain.gate.watch_row import ISSUES, NEEDS_DECISION, PRS_OPEN, GateRead
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls, TreeVerdict, judge
+from shipmill.domain.gate.worktrees import session_tree as session_tree
+from shipmill.domain.gate.worktrees import tree_session as tree_session
 from shipmill.domain.grammar import WAITED_REPO
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.label import HUMAN as HUMAN_LABEL
@@ -155,14 +160,18 @@ from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id, limit_resets
+from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox, deny_file
 from shipmill.host.sandbox_grant import Grant, GrantReads
 from shipmill.host.session_sandbox import Sandboxer, item_granting
 from shipmill.host.session_tree import tree_kept as tree_kept
 from shipmill.host.watch_checkout import watched
+from shipmill.host.worktrees import GitTreeReads, GitWorktrees
+from shipmill.host.worktrees import unpushed as unpushed_trees
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.model import LOGIN, ItemRef, Labels
+from shipmill.ops.checkout import catch_up_step, refresh
 from shipmill.ops.claim import (
     HOLDER_ENV,
     ClaimRead,
@@ -173,6 +182,7 @@ from shipmill.ops.claim import (
     release_held,
     renew_each,
 )
+from shipmill.ops.worktrees import add_session, clear_sessions, drop_session, prune
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,
@@ -236,8 +246,6 @@ from shipmill.store.gates import needs_sandbox_fix as needs_sandbox_fix
 from shipmill.store.gates import unsandboxed as unsandboxed
 from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host
 from shipmill.store.launches import RECORD as RECORD
-from shipmill.store.launches import SESSION_TREE as SESSION_TREE
-from shipmill.store.launches import SESSION_TREES as SESSION_TREES
 from shipmill.store.launches import Claimed as Claimed
 from shipmill.store.launches import Launch as Launch
 from shipmill.store.launches import Launches as Launches
@@ -250,9 +258,7 @@ from shipmill.store.launches import load_launches as load_launches
 from shipmill.store.launches import running_launches as running_launches
 from shipmill.store.launches import save_launch as save_launch
 from shipmill.store.launches import save_launches as save_launches
-from shipmill.store.launches import session_tree as session_tree
 from shipmill.store.launches import start_time as start_time
-from shipmill.store.launches import tree_session as tree_session
 from shipmill.store.preflight_pauses import (
     EndReads,
     EndSeams,
@@ -320,8 +326,6 @@ from shipmill.walk import (
     tick_items,
 )
 from shipmill.walk import listing as listing_of
-from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse_worktrees, prune
-from shipmill.worktrees import unpushed as unpushed_trees
 
 if TYPE_CHECKING:
     pass
@@ -674,21 +678,6 @@ def claim_cut(decision: Decision, numbers: Sequence[int], won: Sequence[int]) ->
     (item,) = decision.work
     idle = tuple((n, d) for n, d in decision.idle if n in won)
     return replace(decision, work=(cut(item, won),), subjects=tuple(won), idle=idle)
-
-
-@dataclass(frozen=True, slots=True)
-class Detached:
-    """A --refresh tick found the gate's linked worktree on a branch, left there by a session,
-    and detached it (#247); the branch and its commits stay"""
-
-    path: Path
-    branch: str
-
-    def line(self) -> str:
-        return f"detached {self.path} from {self.branch}"
-
-    def record(self) -> dict[str, str]:
-        return {"path": str(self.path), "branch": self.branch}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1872,101 +1861,6 @@ def clear_drafts(root: Path) -> None:
             ) from exc
 
 
-def add_session_tree(git: Git, session: str) -> Path:
-    """S-116-10: the session's worktree, created detached at the commit the gate's checkout
-    holds, the one the tick's refresh checked out; the gate's checkout itself isn't touched"""
-    path = session_tree(git.root, session)
-    head = git.run("rev-parse", "--verify", "HEAD^{commit}").strip()
-    git.run("worktree", "add", "--detach", str(path), head)
-    return path
-
-
-def worktree_paths(git: Git) -> list[Path]:
-    """Every worktree of the repository whose directory is there, as `git worktree list` names it"""
-    listed = parse_worktrees(git.run("worktree", "list", "--porcelain", "-z"))
-    return [w.path for w in listed if not w.prunable and w.path.is_dir()]
-
-
-@dataclass(frozen=True, slots=True)
-class TreeKept:
-    """S-116-12: a session's worktree the gate kept, and why"""
-
-    session: str
-    path: Path
-    why: str
-
-    def line(self) -> str:
-        return f"kept gate session {self.session[:8]}'s worktree {self.path}: {self.why}"
-
-
-@dataclass(frozen=True, slots=True)
-class TreesRun:
-    """What a removal of the gate's sessions' worktrees did: the worktrees removed, by session,
-    and those kept"""
-
-    removed: tuple[tuple[str, Path], ...] = ()
-    kept: tuple[TreeKept, ...] = ()
-
-    def lines(self) -> list[str]:
-        gone = [f"removed gate session {s[:8]}'s worktree {p}" for s, p in self.removed]
-        return [*gone, *(k.line() for k in self.kept)]
-
-
-def removed_trees(
-    git: Git, sessions: Collection[str] | None, running: Collection[str], default: Callable[[], str]
-) -> TreesRun:
-    """S-116-12: the worktrees of the gate's sessions under its checkout's .claude/worktrees,
-    those of sessions when given, else every one (the prune step's retry), save a running
-    session's: each removed with `git worktree remove`, never --force, once tree_kept proves it
-    clean and landed, else kept with why. A shipmill error on one keeps it with that error"""
-    paths = worktree_paths(git)
-    own = (git.root.absolute() / SESSION_TREES).resolve()
-    removed: list[tuple[str, Path]] = []
-    kept: list[TreeKept] = []
-    for path in paths:
-        session = tree_session(path)
-        if session is None or path.parent.resolve() != own or session in running:
-            continue
-        if sessions is not None and session not in sessions:
-            continue
-        try:
-            why = tree_kept(git, path, [p for p in paths if p != path], default)
-            if why is None:
-                git.run("worktree", "remove", str(path))
-        except ReleaseError as exc:
-            why = f"git refused: {error_line(exc)}"
-        if why is None:
-            removed.append((session, path))
-        else:
-            kept.append(TreeKept(session, path, why))
-    return TreesRun(tuple(removed), tuple(kept))
-
-
-def landing_once(git: Git) -> Callable[[], str]:
-    """git.landing_branch, read at most once, and only when asked"""
-    found: list[str] = []
-
-    def read() -> str:
-        if not found:
-            found.append(git.landing_branch())
-        return found[0]
-
-    return read
-
-
-def dropped_tree(git: Git, session: str) -> None:
-    """A launch's worktree whose session never started (its start failed, or another holder won
-    its claims): removed by the rule S-116-12 removes any by, and kept with one line otherwise.
-    A shipmill error is that line, so the launch's own outcome stands"""
-    try:
-        found = removed_trees(git, (session,), (), landing_once(git))
-    except ReleaseError as exc:
-        to_stderr(f"shipmill: session {session[:8]}'s worktree wasn't checked: {error_line(exc)}")
-        return
-    for line in found.lines():
-        to_stderr(f"shipmill: {line}")
-
-
 def live_record(state: Path, started: StartTime, now: dt.datetime, cap: Callable[[], int]) -> LiveRecord | None:
     """S-116-16, after the tick's decision: each launch gate.json holds whose process runs, this
     tick's own included (running_launches), the newest first, as running_of names it, with its
@@ -1991,39 +1885,6 @@ def with_live(decision: Decision, live: LiveRecord | None) -> Decision:
         return decision
     running = decision.running if decision.running is None or not live.sessions else live.sessions[0].running
     return replace(decision, live=live, running=running)
-
-
-def trees_step(
-    git: Git,
-    before: Launches | None,
-    pruned: bool,
-    started: StartTime,
-    now: dt.datetime,
-    dry_run: bool,
-) -> TreesRun | None:
-    """S-116-12, after the tick's decision and its prune: the worktree of each session gate.json
-    named at the tick's start whose process is gone is removed as removed_trees removes one, and
-    on a tick whose prune ran (spec 045) every kept one is tried again; one line each. A dry run
-    removes nothing. As the prune (D-56), a shipmill error is one line and fails nothing; None
-    when nothing was tried"""
-    folder = git.root.absolute() / SESSION_TREES
-    if dry_run or not folder.is_dir():  # at max_sessions 1 there is none: nothing more is read
-        return None
-    try:
-        if not any(tree_session(p) is not None for p in folder.iterdir()):
-            return None
-        running = running_launches(load_launches(state_dir(git) / RECORD), started, now)
-        named = () if before is None else (before.newest, *before.others)
-        ended = {o.session for o in named if o.worktree is not None and o.session not in running}
-        if not pruned and not ended:
-            return None
-        found = removed_trees(git, None if pruned else ended, running, landing_once(git))
-    except ReleaseError as exc:
-        to_stderr(f"shipmill: the tick stands, but its sessions' worktrees weren't checked: {error_line(exc)}")
-        return None
-    for line in found.lines():
-        to_stderr(f"shipmill: {line}")
-    return found
 
 
 def log_grew(launch: Launch, state: Path, now: dt.datetime) -> int:
@@ -2436,81 +2297,6 @@ def check_checkout(git: Git, repo: str) -> None:
         raise ReleaseError(f"{git.root}'s origin is {origin}, not {repo}", f"run the gate in a checkout of {repo}")
 
 
-def linked(git: Git) -> bool:
-    """A linked worktree (`git worktree add`), whose git dir is not the common one; False for
-    the main working tree, a person's working copy"""
-    out = git.run("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").split("\n")
-    return Path(out[0]).resolve() != Path(out[1]).resolve()
-
-
-def require_dedicated(git: Git, default: str, detach: bool = False) -> str | None:
-    """A gate checkout is detached and clean: one with a branch or changes is someone's
-    working copy, and a session started there would branch and commit in it. With detach (a
-    --refresh tick), a clean linked worktree on a branch passes, and the branch is returned
-    for the refresh's checkout to detach it from; the main working tree never does. Returns
-    None for a checkout already detached"""
-    is_linked = linked(git)
-    # someone's working copy: the gate is better off in a worktree of its own
-    own = "" if is_linked else f", or give the gate its own with `git worktree add --detach <path> origin/{default}`"
-    changed = [line[3:] for line in git.run("status", "--porcelain", "--untracked-files=no").splitlines() if line]
-    if changed:
-        shown = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")
-        raise ReleaseError(
-            f"the gate needs a clean checkout; {git.root} has tracked changes ({shown}): "
-            f"commit them on a branch or remove them{own}",
-            f"commit them on a branch or remove them{own}",
-        )
-    branch = git.run("rev-parse", "--abbrev-ref", "HEAD").strip()
-    if branch == "HEAD":
-        return None
-    if is_linked and detach:
-        return branch
-    fix = f"`git -C {git.root} switch --detach origin/{default}`{own}"
-    raise ReleaseError(
-        f"the gate needs a detached checkout; {git.root} is on branch {branch} (detach it with {fix})",
-        f"git -C {git.root} switch --detach origin/{default}",
-    )
-
-
-def in_the_way(git: Git, target: str) -> list[str]:
-    """The untracked files a checkout of target would refuse to overwrite (#956): at a path
-    target adds to HEAD's tree, under one it adds as a file, or a file where it adds a
-    directory. Ignored files are left out, as git overwrites them. Reads only local git, and
-    lists the untracked files only when target adds a path"""
-
-    def parents(path: str) -> set[str]:
-        parts = path.split("/")
-        return {"/".join(parts[:i]) for i in range(1, len(parts))}
-
-    diff = git.run("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", target)
-    added = {p for p in diff.split("\0") if p}
-    if not added:
-        return []
-    dirs = set().union(*map(parents, added))
-    # a nested repository is listed as its directory, with a trailing slash
-    untracked = {p.rstrip("/") for p in git.run("ls-files", "--others", "--exclude-standard", "-z").split("\0") if p}
-    return sorted(p for p in untracked if p in added or p in dirs or not added.isdisjoint(parents(p)))
-
-
-def displace(git: Git, files: list[str], now: dt.datetime) -> Path:
-    """Move untracked files aside, keeping their paths, into a new folder under the worktree's
-    private git dir, never the working tree, and drop the directories they leave empty; returns
-    the folder"""
-    folder = Path(git.run("rev-parse", "--absolute-git-dir").strip()) / "shipmill-displaced"
-    folder /= now.astimezone(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-    folder.mkdir(parents=True)  # an existing folder fails: nothing is moved over another tick's files
-    root = git.root.resolve()
-    for name in files:
-        source = root / name
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(source, folder / name)
-        parent = source.parent
-        while parent != root and not any(parent.iterdir()):
-            parent.rmdir()
-            parent = parent.parent
-    return folder
-
-
 def utc_now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
@@ -2519,51 +2305,14 @@ def to_stderr(line: str) -> None:
     print(line, file=sys.stderr)
 
 
-def refresh(
-    git: Git,
-    detach: bool = False,
-    clock: Callable[[], dt.datetime] = utc_now,
-    say: Callable[[str], None] = to_stderr,
-) -> Detached | None:
-    """Move a dedicated gate checkout to the head of the branch releases land on (the config's
-    `branch`, else origin's default branch, #694), so the session reads the current [agents]
-    section, CLAUDE.md, and skills. The branch is read from the config at origin's default
-    branch, the trusted ref classify reads too, never from the checkout, which a session may
-    have left on a pull request's branch (D-16, D-48). With detach (a --refresh tick, not
-    `launchd`), a clean linked worktree a session left on a branch is detached the same way,
-    and returned. Git.landing_branch decides it, as it does for the prune (#697). The branch
-    reaches git only inside a refs/heads/ refspec, never as an argument git could read as an
-    option (#889, as the catch-up does, D-66). Untracked files the checkout would refuse to
-    overwrite are moved aside in the gate's own linked worktree, with one line said about it,
-    and refused in the main working tree, a person's, where nothing is moved (#956)"""
-    default = git.landing_branch()
-    branch = require_dedicated(git, default, detach)
-    tracking = f"refs/remotes/origin/{default}"
-    git.track(default)  # once a tick, shared with the catch-up and the walk (D-158)
-    files = in_the_way(git, tracking)
-    if files:
-        shown = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
-        if not linked(git):
-            own = f"give the gate its own with `git worktree add --detach <path> origin/{default}`"
-            raise ReleaseError(
-                f"the gate can't refresh {git.root}: untracked files are in the way of origin/{default} "
-                f"({shown}): move them out of the checkout, or {own}",
-                f"move them out of the checkout, or {own}",
-            )
-        folder = displace(git, files, clock())
-        say(f"shipmill: moved untracked files in the way of origin/{default} aside ({shown}) to {folder}")
-    git.run("checkout", "-q", "--detach", tracking)
-    return None if branch is None else Detached(git.root, branch)
-
-
 Pruner = Callable[[dt.datetime, bool], list[Judged]]  # (now, dry_run) -> every worktree, as the prune left it
 
 
-def pruner(git: Git, github: GitHub, sessions: Sessions) -> Pruner:
+def pruner(git: Git, pulls: TreePulls, sessions: OpenSessions) -> Pruner:
     """`shipmill worktrees --prune`, with --dry-run on a dry-run tick"""
 
     def run(now: dt.datetime, dry_run: bool) -> list[Judged]:
-        return prune(git, judge(git, github, sessions, now), dry_run)
+        return prune(GitWorktrees(git), judge(GitTreeReads(git), pulls, sessions, now), dry_run)
 
     return run
 
@@ -3401,7 +3150,7 @@ def prune_step(
             judged = worktrees(now, True)
         except ReleaseError as exc:
             return PruneRun(True, error_line(exc), due), ()
-        return PruneRun(True, due=due), tuple(j for j in judged if j.verdict is Verdict.WOULD_REMOVE)
+        return PruneRun(True, due=due), tuple(j for j in judged if j.verdict is TreeVerdict.WOULD_REMOVE)
     try:
         last = load_prune(path)
         if not prune_due(last, hours, now).due:
@@ -3415,7 +3164,7 @@ def prune_step(
         since = last.failing_since if last is not None and last.failing_since is not None else now
         save_prune(path, PruneRecord(now, False, error, since, 0))
         return PruneRun(True, error), ()
-    pruned = tuple(j for j in judged if j.verdict is Verdict.REMOVED)
+    pruned = tuple(j for j in judged if j.verdict is TreeVerdict.REMOVED)
     save_prune(path, PruneRecord(now, True, None, None, len(pruned)))
     return PruneRun(True), pruned
 
@@ -4868,11 +4617,19 @@ def gate(
         run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
     if not run.ran:  # #2484: a prune not due, or failed before it ran, is no phase that ran
         timing.drop("prune")
-    trees_step(git, before, run.ran, started, now, dry_run)  # S-116-12: after the prune, which may free one
+    if not dry_run:  # S-116-12: after the prune, which may free one
+        known = () if before is None else (before.newest, *before.others)
+        clear_sessions(
+            GitWorktrees(git),
+            [o.session for o in known if o.worktree is not None],
+            lambda: running_launches(load_launches(state_dir(git) / RECORD), started, now),
+            run.ran,
+            to_stderr,
+        )
     caught = None
     if catch_up is not None:  # #2484: timed only where the gate reads [agents] catch_up
         with timing.timed("catch_up"):
-            caught = catch_up_step(git, catch_up, dry_run)
+            caught = catch_up_step(GitCheckout(git), catch_up, dry_run)
         if caught is None:  # [agents] catch_up false: no phase that ran
             timing.drop("catch_up")
     decision = replace(decision, prune=run, catch_up=caught)
@@ -5070,20 +4827,6 @@ def config_copy(git: Git, state: Path, fetched: str | None, dry_run: bool = Fals
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
-
-
-def catch_up_step(git: Git, enabled: Callable[[], bool] | None, dry_run: bool) -> CatchUp | None:
-    """#886, D-66, after the tick's decision and its prune: the local default branch caught up
-    by fast-forward (shipmill.catch_up.catch_up) when enabled() reads [agents] catch_up true; None when
-    it is false, or enabled is None, as in tests that don't exercise it. As the prune (D-56), a
-    shipmill error, the catch-up's or the config read's, is its first line and changes nothing
-    else in the tick"""
-    if enabled is None:
-        return None
-    try:
-        return fast_forward(git, dry_run) if enabled() else None
-    except ReleaseError as exc:
-        return CatchUp(None, error=error_line(exc))
 
 
 def alone_working(
@@ -5387,7 +5130,9 @@ def decided(
         return replace(quiet, credential=kind), None, waiting
     # S-130-14: a malformed held.json fails the tick before it writes anything, on GitHub or here
     load_held(state / HELD)
-    detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
+    detached = None
+    if refresh_checkout and not dry_run:
+        detached = refresh(GitCheckout(git), lambda: now, to_stderr, detach=True)
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it
         raise ReleaseError(
@@ -5714,14 +5459,14 @@ def decided(
         session_id = new_session() if headless else None
         if session_id is None or cap == 1:
             return launch_in(one, session_id, None)
-        tree = add_session_tree(git, str(session_id))
+        tree = add_session(GitWorktrees(git), str(session_id))
         try:
             made = launch_in(one, session_id, tree)
         except ReleaseError:
-            dropped_tree(git, str(session_id))
+            drop_session(GitWorktrees(git), str(session_id), to_stderr)
             raise
         if made[1] is None:  # another holder won every claim: no session runs in it
-            dropped_tree(git, str(session_id))
+            drop_session(GitWorktrees(git), str(session_id), to_stderr)
         return made
 
     def launch_in(one: Decision, session_id: uuid.UUID | None, tree: Path | None) -> tuple[Decision, str | None]:
