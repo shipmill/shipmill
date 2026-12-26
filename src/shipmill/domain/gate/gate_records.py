@@ -1410,3 +1410,28 @@ class SessionEnd:
         said = "" if self.summary is None else f": {self.summary}"
         left = f"; unpushed: {', '.join(u.line() for u in self.unpushed)}" if self.unpushed else ""
         return ", ".join(parts) + said + left
+
+
+@dataclass(frozen=True, slots=True)
+class WalkRun:
+    """How far a tick's walk went (spec 046): whether the change check found a change, the
+    tiers it read, in order, and whether it swept; and what its pre-check did (spec 103), None
+    when it ran none, which `--json` prints only when it ran one"""
+
+    change: bool
+    tiers: tuple[int, ...]
+    sweep: bool
+    precheck: PrecheckRun | None = None
+    backoff: Backoff | None = None  # S-112-16: a due sweep it skipped for the back-off
+
+    def record(self) -> dict[str, object]:
+        backoff = None if self.backoff is None else self.backoff.record()
+        found: dict[str, object] = {
+            "change": self.change,
+            "tiers": list(self.tiers),
+            "sweep": self.sweep,
+            "sweep_backoff": backoff,
+        }
+        if self.precheck is not None:
+            found["precheck"] = self.precheck.record()  # S-103-11
+        return found

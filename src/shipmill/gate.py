@@ -58,7 +58,6 @@ from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import (
     CAUSED,
     NOT_TAKEN,
-    Backoff,
     End,
     Hand,
     Handed,
@@ -103,6 +102,7 @@ from shipmill.domain.gate.gate_records import SandboxRefused as SandboxRefused
 from shipmill.domain.gate.gate_records import SweepMark as SweepMark
 from shipmill.domain.gate.gate_records import TickRecord as TickRecord
 from shipmill.domain.gate.gate_records import Unpushed as Unpushed
+from shipmill.domain.gate.gate_records import WalkRun as WalkRun
 from shipmill.domain.gate.gate_records import ago as ago
 from shipmill.domain.gate.gate_records import handed_pulls as handed_pulls
 from shipmill.domain.gate.gate_records import live_keys as live_keys
@@ -1418,31 +1418,6 @@ STATE_FILES = (
     HELD,  # S-130-14
     LISTED,  # spec 123
 )
-
-
-@dataclass(frozen=True, slots=True)
-class WalkRun:
-    """How far a tick's walk went (spec 046): whether the change check found a change, the
-    tiers it read, in order, and whether it swept; and what its pre-check did (spec 103), None
-    when it ran none, which `--json` prints only when it ran one"""
-
-    change: bool
-    tiers: tuple[int, ...]
-    sweep: bool
-    precheck: PrecheckRun | None = None
-    backoff: Backoff | None = None  # S-112-16: a due sweep it skipped for the back-off
-
-    def record(self) -> dict[str, object]:
-        backoff = None if self.backoff is None else self.backoff.record()
-        found: dict[str, object] = {
-            "change": self.change,
-            "tiers": list(self.tiers),
-            "sweep": self.sweep,
-            "sweep_backoff": backoff,
-        }
-        if self.precheck is not None:
-            found["precheck"] = self.precheck.record()  # S-103-11
-        return found
 
 
 class SweepError(ReleaseError):
