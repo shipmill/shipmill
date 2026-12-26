@@ -13,20 +13,21 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.precheck import WHY_VERSION
 from shipmill.domain.gate.proposed import Proposes, WriteRuns
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
-    WHY_VERSION,
     Action,
     Decision,
-    gate_side,
+    GateSide,
     state_dir,
 )
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
 from shipmill.ops.upgrade_issue import digest_of
+from shipmill.reconcile.precheck import side_reason
 from shipmill.store.proposed import PROPOSED, load
 from shipmill.version import Version
 
@@ -220,7 +221,8 @@ def test_s047_21_the_pre_check_runs_the_change_check_at_a_new_version(checkout: 
     state = state_dir(checkout)
 
     def side(proposes: Proposes) -> str | None:
-        return gate_side(state, lambda: cfg(app_id=7), None, (), NOW, lambda now: False, REPO, None, proposes)
+        nothing = (lambda now: False, REPO, lambda pid: None)
+        return side_reason(GateSide(state, lambda: cfg(app_id=7), None, (), NOW, *nothing, proposes), NOW)
 
     assert side(Proposes(V1, True, True)) is None
     assert side(Proposes(V2, True, True)) == WHY_VERSION

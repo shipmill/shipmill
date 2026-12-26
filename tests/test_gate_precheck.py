@@ -27,15 +27,13 @@ from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, SweepFailed
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
+from shipmill.forge import precheck
 from shipmill.gate import (
-    PRECHECK,
     TICK,
     Action,
     Decision,
     Prechecker,
     load_tick,
-    never,
-    precheck_script,
     state_dir,
     tick_record,
 )
@@ -44,6 +42,7 @@ from shipmill.model import ItemRef
 from shipmill.store.credential_pauses import save_pause
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.host_pause import HostSeams, save_host_pause
+from shipmill.store.precheck import PRECHECK
 from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, Swept, save_sweep_failed, save_swept
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
@@ -58,6 +57,10 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 
 WORKFLOW = "release.yml"
 MINUTE = dt.timedelta(minutes=1)
+
+
+def never(now: dt.datetime) -> bool:
+    return False
 
 
 def at(minutes: float) -> dt.datetime:
@@ -177,7 +180,7 @@ def kept(git: Git) -> dict[str, Any]:
 
 
 def paths() -> list[str]:
-    found: list[str] = precheck_script().paths(REPO, "main", (WORKFLOW,))
+    found: list[str] = precheck.paths(REPO, "main", (WORKFLOW,))
     return found
 
 
@@ -283,11 +286,10 @@ def test_s103_3_a_failed_pre_check_read_is_a_move(checkout: Git, failing: str) -
 
 def test_s103_3_gh_api_i_output_reads_as_its_status_etag_and_body() -> None:
     """gh exits 1 on a 304 or a 404, so the status comes from what `gh api -i` printed"""
-    script = precheck_script()
     ok = 'HTTP/2.0 200 OK\r\nEtag: W/"abc"\r\nX-Other: 1\r\n\r\n{"tag_name": "v1"}'
-    assert script.parse_include(ok) == (200, 'W/"abc"', '{"tag_name": "v1"}')
-    assert script.parse_include('HTTP/2.0 304 Not Modified\nETag: "x"\n\n') == (304, '"x"', "")
-    assert script.parse_include("gh: not logged in")[0] == 0  # no answer: a failed read, so a move
+    assert precheck.parse_include(ok) == (200, 'W/"abc"', '{"tag_name": "v1"}')
+    assert precheck.parse_include('HTTP/2.0 304 Not Modified\nETag: "x"\n\n') == (304, '"x"', "")
+    assert precheck.parse_include("gh: not logged in")[0] == 0  # no answer: a failed read, so a move
 
 
 # -- when the change check runs (spec 138 took the --every window out: tests/test_gate_precheck_move.py)

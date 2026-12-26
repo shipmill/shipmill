@@ -27,13 +27,13 @@ How to read the tables:
   `folder/module.Class` for a module under `src/shipmill/scripts/` or `src/shipmill/state/`, or
   `skill/script.Class` for a skill script's class as first inventoried, whose logic now lives
   in the package (spec 148: `chains.py`, `decisions.py`,
-  `precheck.py`, `metrics.py` and `retro.py` in `scripts/`, and `fleet.py`, `base_red.py` and `pr_gate.py` in `commands/` since specs 169 and 171;
+  `metrics.py` and `retro.py` in `scripts/`, and `fleet.py`, `base_red.py`, `pr_gate.py` and `precheck.py` in `commands/` since specs 169, 171 and 173;
   `triage_state.py`, `watch_state.py` and `intake_state.py` in `state/` as `triage`, `watch` and
   `intake`, the triage read's rules and state table in `item_rules`, #3114), or a dict shape,
   named by the JSON it is
 - The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
   `domain/gate/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
-  `gate`, `history`, `plugin` and `tick_read` keep
+  `gate`, `history`, `plugin` and `forge/tick_read` keep
   the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types
 - The gate's walk is `reconcile/walk.py` since spec 173's slice 14 (#3629), its inputs one `WalkInput`. What
   it goes by is in `domain/gate/`: the tiers' kinds and the order in `walk_order.py`, over the watch's table in
@@ -72,9 +72,9 @@ The item as read:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, whether it is shipmill's own, its markers and malformed lines as `marker_text.parse` reads them, and a hash of each ask a question names, spec 160 S-160-18), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_cache` | `model.derive`, `item_cache`, `walk`, `ops/item_answer` |
-| `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
-| `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `script pr-gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
+| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, whether it is shipmill's own, its markers and malformed lines as `marker_text.parse` reads them, and a hash of each ask a question names, spec 160 S-160-18), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `store/cache` | `model.derive`, `store/cache`, `walk`, `ops/item_answer` |
+| `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `store/cache` | the readers of `model.ItemSource` |
+| `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `script pr-gate`, `store/cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk` through `item_list` |
 | `domain.items.thread.Thread` | an item and its comments as a write reads them: `ref`, `kind: Kind`, `open`, `labels`, `title`, `body`, `turns` | `forge.item_hub` | the relays' operations (`ops/`) |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues` | `item_records`, `item_status`, `status` |
@@ -88,7 +88,7 @@ The item as read:
 | `model.Node` | one item of the item graph (spec 162): `kind`, `title`, `labels`, `open`, `state` (text), `holder: Holder`, `needs`, `take`, `truncated`, `unread` | `domain/items/graph_build` | `domain/items/graph_build`, `ops/item_answer`, `present` |
 | `model.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `walk`, `until`, `session` (text), `tier`, `verdict`, a goal's `by`, `facts` | `domain/items/graph_build`, `ops/item_answer` | `domain/items/graph_build`, `ops/item_answer` |
 | `model.ItemGraph` | `items show`'s answer (S-162-2, D-213): `root: ItemRef`, `as_of`, `nodes` by ref, `edges`, `detail` | `domain/items/graph_build`, `present` | `cli`, `domain/items/graph_build`, `ops/item_answer`, `present` |
-| `model.ItemWrites`, `ops/item_answer.ItemStore`, `domain/items/graph_build.ListedRow` | Protocols: a `model.ItemSource` that follows shipmill's own writes (spec 158 section 11), one that drills an item's stored links (spec 161), one row of a kept listing | none (`item_cache` fits the first two) | `operations`, `ops/item_answer`, `cli`, `domain/items/graph_build` |
+| `model.ItemWrites`, `ops/item_answer.ItemStore`, `domain/items/graph_build.ListedRow` | Protocols: a `model.ItemSource` that follows shipmill's own writes (spec 158 section 11), one that drills an item's stored links (spec 161), one row of a kept listing | none (`store/cache` fits the first two) | `operations`, `ops/item_answer`, `cli`, `domain/items/graph_build` |
 | `item_rules.KnownItems`, `forge.triage_facts.StateReads`, `forge.triage_facts.ReadItems`, `ops/item_answer.ListedOnce` | `model.ItemSource`s over facts a reader holds (#2924), over the states of the items holds name and over one triage read (#2923), and the one `items show --fresh` reads through (S-161-40, D-217) | their modules, `cli` | their modules, `cli` |
 | `domain.items.triage_rows.OpenRead`, `States`, `RepoFacts`, `OpenRows` | one triage read of the open issues: their nodes and facts, the states their holds name, what the rules read of the repo, and the lines they give (S-169-18) | `commands.state_triage` | `domain.items.triage_rows.OpenRules`, `commands.state_triage` |
 | `commands.state_triage.Triage`, `TriageRow`, `Room`, `StateTable`, `Asked` | `state triage`'s result: its `rows` (each field null, or false for a flag, where it doesn't apply), the `room` under `--wip`, its `notes`, and whether a row needs `action`; `--states`' table; and what one read is asked (S-169-19) | `commands.state_triage` | `views.state_triage` |
@@ -96,9 +96,8 @@ The item as read:
 | `domain.items.repo_reads.TagDiff` | the files changed in a repo between two tags as the checkout has them, none when it can't say; asked before `RepoReads.compare` and never kept (#3167, D-196) | `host.checkout.TagDiffs` | `domain.items.item_rules.RepoRevisits`, `forge.triage_ahead.RevisitsAhead` |
 | `commands/items_show.Sources` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `commands/items_show`, `cli` | `commands/items_show`, `cli` |
 | `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
-| `scripts/precheck.Comment` | the attribution read's newest issue comment: `number`, `updated_at`, author, `association` (#2209) | `scripts/precheck` | `scripts/precheck` |
 | `scripts/specs.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `scripts/specs` | `scripts/specs` |
-| `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `item_cache` | `cli`, `ops/item_answer`, `item_cache` |
+| `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `store/cache` | `cli`, `ops/item_answer`, `store/cache` |
 | `github.Issue` | `number`, `title`, `body`, `closed_at`, `labels` | `github` | `deprecations_report`, `operate`, `propose`, `upgrades` |
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
 | `github.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `github` | `milestones` |
@@ -121,7 +120,6 @@ The item as read:
 | `domain/items/chain.ChainRow`, `chain.PathRow` | an item of a chain as `script chains` shows it: `state: ChainState`, `holds`, `waits_on`, `waited_on_by`, `gate`, `cycle`, `held`, `milestones`, `waiting_for: WaitingFor`, `idle_days`; a path's adds `held_in_path` | `domain/items/chain` | `commands.script_chains_*`, `domain/gate/watch_chains` |
 | `commands/_script_fleet/waiting.Item` | `repo`, `kind`, `number`, `url`, `title`, `since`, `holds` (a count), `note` | `script fleet queue` | `script fleet queue` |
 | `domain/gate/watch_facts.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` (S-169-29) | `forge/watch_reads`, `domain/gate/watch_facts` | `watch_state.py` |
-| `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
 | `domain.measures.measured.Thread` | `number`, author, `body`, `labels`, `comments` | `script metrics` | `script metrics` |
 | `domain.items.intake_rows.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `domain.items.intake_rows` | `commands.state_intake` |
 | `commands.state_intake.Intake`, `IntakeRow`, `PlanShown`, `HeadShown`, `GoalStateShown`, `GoalReportShown`, `InFlight`, `Active`, `Asked`; `commands.product_plans.Plans` | `state intake`'s result: its `rows`, the `plans`, `heads`, `goals` and `reports` asked for, the product's `outcomes` and `projects` in flight, the `overdue` plans, its `notes`, and whether a row needs `action`; what one read is asked; and `product plans`' result, the same with the plans and goals (S-169-26) | `commands.state_intake`, `commands.product_plans` | `views.state_intake`, `views.product_plans` |
@@ -134,7 +132,7 @@ Writes to an item:
 |---|---|---|---|
 | `forge.gh_status.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `forge.gh_status` | `commands.gh`, through `ops.progress` |
 | `domain.gate.session_command.GhWrite` | the `number` a session's `shipmill gh issue|pr` write names (spec 138) | `domain.gate.session_command` | `domain.gate.session_end` |
-| `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `github` | `forge.gh_route`, `github`, `item_cache` |
+| `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `github` | `forge.gh_route`, `github`, `store/cache` |
 | `ops.progress.Progress` | `number`, `text` of a status comment, and the holds to list after it (specs 147 and 171) | `commands.progress`, `cli`, `gate` | `ops.progress` |
 
 ### 1.2 Pull request
@@ -168,8 +166,8 @@ Writes to an item:
 | `domain/gate/review_facts.PullCommit` | `sha`, `sessions` (lowercase), `parents` | `forge/gate_pulls` | `script pr-gate` |
 | `domain/gate/red_base.BlamedMerge` | `sha`, `pull`, `merged_by` of a merge that may have turned the base red | `forge/merge_reads.candidate` | `script base-red`, `state watch`, `revert open` |
 | `domain.measures.retro_weeks.PullWhy` | `number`, `title`, `url`, `why` of a refused or reworked pull request | `script retro gather` | `script retro gather` |
-| `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts`, `item_rules` |
-| `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
+| `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `store/cache`, `item_facts` | `store/cache`, `item_facts`, `item_rules` |
+| `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `store/cache`, `item_facts` | `store/cache`, `item_facts` |
 | `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `domain.items.triage_context` |
 | `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `ops/item_answer`, `walk` | `ops/item_answer`, `walk` |
 | `domain/gate/watch_landing.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `forge/watch_reads` | `commands/state_watch` |
@@ -238,7 +236,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `model.LinkKind` | the relations of an item's facts, whatever form filled them (spec 158): `waits_on`, `parent`, `child`, `closes`; the first part of Part 5 step 6 (Wait) | `model`, `item_cache` (one `links` row per relation) | `item_cache` |
+| `model.LinkKind` | the relations of an item's facts, whatever form filled them (spec 158): `waits_on`, `parent`, `child`, `closes`; the first part of Part 5 step 6 (Wait) | `model`, `store/cache` (one `links` row per relation) | `store/cache` |
 | `item_list.Blocker` | `repo`, `number` (None for an unknown line), `closed`, `closed_at`, `source` (`relation` W4 or `line` W1 marked `text-wait`) | `item_list` | `walk`, `start` |
 | `model.Waiter` | `ref`, `bucket`, `waits_on`, `title` of an issue that waits on the item | `item_links` | `walk` (the gate's listing, through `model.Item`) |
 | `label_waits.TextWait.recorded` | W4 relations of a `text-wait` issue | `label_waits` | `label_waits` |
@@ -574,7 +572,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `Step` | `workflows.Step` | a step of a GitHub Actions job |
 | `Step` | `app_install.Step` | what one account needs to install the App |
 | `Step` | `plugin_clean.Step` | one install `plugin-clean` removes |
-| `Step` | `gate.PrecheckStep` | what the pre-check needs |
+| `Step` | `gate.PrecheckStep`, `reconcile/precheck.Prechecked` | what the pre-check needs, and what it decided |
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
 | `State` | `gate.StateScripts`, `reconcile/state_read.StateRead`, `reconcile/state_read.WatchState` | how the gate runs and reads the state scripts |
@@ -583,7 +581,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
 | `State` | `release_marks.IncidentState`, `release_marks.IncidentMark` (the state moved from `operate` with spec 160), `operate.Incident`, `operate.CommitIncident`, `operate.Rollback`, `operate.CommitRollback`, `operate.Compared` | an environment's incident and rollback |
 | `State` | `policy.land_window.WindowState` | whether a landing window is open |
-| `State` | `tick_read.TickSettle` | the tick's read token |
+| `State` | `forge/tick_read.TickSettle` | the tick's read token |
 | `Wait` | `milestones.Wait`, `planner.MilestoneWaiting` | what holds a milestone's spec, not an item's blocker |
 | `Waiting` | `land.Waiting` | how land waits for PyPI |
 | `Decision` | `gate.Decision` | what one tick decided to do |
@@ -857,7 +855,7 @@ the issue that splits it.
 | `forge/host_rate` | Adapter | a bucket's rate as its pause reads it, and the ledger's record at the tick's reserve (specs 114 and 155) |
 | `host/disk` | Adapter | the free disk a `disk` pause lifts on |
 | `init` | Adapter | setup: writes a starting policy and workflow |
-| `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
+| `store/cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
 | `item_links` | Model | what waits on an item (spec 088) |
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
@@ -909,11 +907,11 @@ the issue that splits it.
 | `schedule` | Policy | release windows: when a lane's schedule is due |
 | `stamp` | Operations | writes a release into a checkout |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
-| `tick_read` | Adapter | the tick's read-only token (spec 093) |
+| `forge/tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127); it reads `STATES` from `domain/items/item_rules.py` since spec 169, where the triage rules are declared and which the flat `item_rules` imports back |
 | `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
-| `verdict_row` | Model | the codec between a `model.StoredVerdict` with its `model.VerdictKey` and a row of the item cache's `verdicts` table (spec 159), as `item_cache`'s codec is for facts; it imports neither `item_cache` nor `sqlite3` |
+| `verdict_row` | Model | the codec between a `model.StoredVerdict` with its `model.VerdictKey` and a row of the item cache's `verdicts` table (spec 159), as `store.codec` is for facts; it imports neither `store.cache` nor `sqlite3` |
 | `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair; declared in `domain/marks/verdicts.py` since spec 169, which the flat module imports back |
 | `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
@@ -944,7 +942,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos; it runs `script fleet report`, `queue` and `overview`, `commands/script_fleet_*.py` since spec 169, over `commands/_script_fleet/` and `forge/fleet_reads.py` |
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; it runs `script metrics`, `commands/script_metrics.py` since spec 169, over `domain/measures/weekly.py` and `forge/measure_reads.py` |
-| `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its command is `src/shipmill/commands/script_precheck.py`, its reads `forge/precheck.py` and what the tick decides on them `reconcile/precheck.py` since spec 173 |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro's gather, findings, proposal and dedupe, the script a guard running `shipmill script retro`. Since spec 169 its gather is `commands/script_retro_gather.py`, over `domain/measures/decision_tally.py`, `domain/measures/goal_work.py`, `domain/measures/review_tally.py`, `policy/goal_report.py` and `forge/retro_reads.py`, and `goals report` runs the same read; its findings, proposal and dedupe are `commands/script_retro_findings.py`, `commands/script_retro_proposal.py` and `commands/script_retro_dedupe.py`, over their helper package `commands/_script_retro/` (`review_findings.py`, `proposals.py`, `proposal_titles.py`), `domain/marks/rule_proposal.py` (the `rule-proposal` pair's reader) and `forge/finding_reads.py`. `src/shipmill/scripts/retro.py` keeps import lines alone for `pr_gate.py` and the others until 4.2 |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/measures/drift.py` and `forge/run_reads.py` |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `commands/state_watch.py` since spec 169, the script a guard and a shim |

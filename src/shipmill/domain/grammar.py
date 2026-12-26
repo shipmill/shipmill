@@ -575,6 +575,7 @@ TOOL_REQUIREMENT = re.compile(
     r"(?P<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?P<extras>\[[^\]]*\])?\s*(?P<spec>(?:[=<>!~]|@).*)?"
 )
 TOOL_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?")
+DEV_VERSION = re.compile(r"\.dev\d*|\+")  # a version's dev or local segment (PEP 440)
 TOOL_SEPARATORS = re.compile(r"[-_.]+")  # one `-` in a normalised package name (PEP 503)
 NAMED_COMMIT = re.compile(r"(?<![\w])[0-9a-f]{7,40}(?![\w])")  # a commit an incident's text names
 # spec 087: the block Claude Code's sandbox leaves in a refused command's output, and one line of it

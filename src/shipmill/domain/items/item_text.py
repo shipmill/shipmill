@@ -581,3 +581,13 @@ def person_facts(facts: ItemFacts, bot_login: str | None, parent: Parent | None)
         ),
         still,
     )
+
+
+def extracted(
+    ref: ItemRef, body: str, author: Author, at: dt.datetime, app: str | None
+) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]:
+    """A text as every read keeps it: whether it is shipmill's own, its markers and malformed lines, and the
+    asks its question names, app the App's login where one is set"""
+    owner, name = ref.repo.split("/")
+    marks, malformed = text_marks(body, author, at, (owner, name), app)
+    return own_text(body, author, app), marks, malformed, text_asks(body, author, app, marks)

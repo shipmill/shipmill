@@ -1,31 +1,18 @@
 """The item cache after an operation's writes: a row a write changed shows it, and a row no change
 covers is dropped and read again"""
 
-import datetime as dt
 import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from shipmill.domain.author import Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import Change
-from shipmill.domain.items.item_text import own_text, text_asks, text_marks
 from shipmill.domain.items.source import AS_IS
-from shipmill.domain.marks.codec import Malformed, Marker
 from shipmill.domain.reference import ItemRef
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
 from shipmill.store.files import NAME, state_folder
-
-
-def extract(
-    ref: ItemRef, body: str, author: Author, at: dt.datetime, app: str | None
-) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]:
-    """A text as the cache's reads extract it"""
-    owner, name = ref.repo.split("/")
-    marks, malformed = text_marks(body, author, at, (owner, name), app)
-    return own_text(body, author, app), marks, malformed, text_asks(body, author, app, marks)
 
 
 def follow(
@@ -50,7 +37,7 @@ def follow(
     if folder is None:
         return
     try:
-        cache = Cache(folder, NoReads(), login=lambda: _login(cache, kept, login), text=extract)
+        cache = Cache(folder, NoReads(), login=lambda: _login(cache, kept, login))
         try:
             if cache.mode is Mode.WRITE:
                 updated = cache.apply(wrote)

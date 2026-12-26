@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, item_list, model
+from shipmill import item_list, model
 from shipmill.commands import claim as command
 from shipmill.commands import items_show
 from shipmill.commands.frame import Desk
@@ -16,6 +16,8 @@ from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.writer import OneCall, Writer
 from shipmill.model import AS_IS
 from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
+from shipmill.store.cache import Cache
+from shipmill.store.files import state_folder
 from shipmill.views.claim import claimed_lines
 
 from . import item_commands
@@ -67,9 +69,9 @@ def warm(checkout: Path, forge: Forge) -> None:
 
 def kept(checkout: Path, forge: Forge) -> tuple[int, ...]:
     """The numbers of the listing the checkout's item cache keeps, read with no list read"""
-    folder = item_cache.state_folder(checkout)
+    folder = state_folder(checkout)
     assert folder is not None
-    found = item_cache.Cache(folder, forge, Clock(), listed_mounts=LOCAL)
+    found = Cache(folder, forge, Clock(), listed_mounts=LOCAL)
     try:
         lists = list(forge.list_reads)
         numbers = tuple(sorted(found.listing(REPO, AS_IS).items))

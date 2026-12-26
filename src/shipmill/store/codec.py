@@ -1,5 +1,5 @@
 """Spec 158, spec 166 section 7 (S-1): the item cache's tables and codec, lifted from
-`item_cache.py`, which imports each name back.
+the old `item_cache.py`.
 
 Only the store reads or writes a row: this codec turns a `model.ItemFacts` into an `items` row and
 its `links`, `texts` and `marks` rows and back, parsing every column with its type's own parser,

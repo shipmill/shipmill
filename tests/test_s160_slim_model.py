@@ -13,10 +13,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, label_waits, model
+from shipmill import label_waits, model
 from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts, watch_reads
+from shipmill.forge.reads import GitHubReads
 from shipmill.state import triage
 
 from . import test_s160_issue_depends as waits
@@ -129,7 +130,7 @@ def pasted(login: Callable[[], str | None]) -> model.ItemFacts:
     comments it pages back to, and a person's comment pasting the agent marker among the newest"""
     node = issue(said(threads.waits_on("o/r#5", repo="o/r")), said(threads.waits_on("o/r#6", repo="o/r"), "amy"))
     forge = Forge(node, 1)
-    facts = item_cache.GitHubReads(forge, bot_login=login).item(model.ItemRef("o/r", 7))
+    facts = GitHubReads(forge, bot_login=login).item(model.ItemRef("o/r", 7))
     assert len(forge.queries) == 2 and "pageInfo { hasPreviousPage startCursor }" in forge.queries[0]
     return facts
 

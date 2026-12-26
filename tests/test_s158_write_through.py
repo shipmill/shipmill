@@ -13,13 +13,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, item_list, model, operations
+from shipmill import item_facts, item_list, model, operations
 from shipmill.agent_marker import marked
 from shipmill.domain.items import answers, readings
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
-from shipmill.item_cache import Cache
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
+from shipmill.store.cache import Cache, Reads
+from shipmill.store.codec import EXTRACTION
+from shipmill.store.files import state_folder
 
 from . import items, questions, threads
 from . import test_s158_triage_facts as nodes
@@ -49,7 +51,7 @@ def iso(when: dt.datetime) -> str:
 
 
 class NoReads:
-    """item_cache.Reads that GitHub is never asked through: a read fails the test, and each
+    """store.cache.Reads that GitHub is never asked through: a read fails the test, and each
     ref asked of items is kept, so a test can see which rows were read again"""
 
     def __init__(self, forge: dict[ItemRef, ItemFacts] | None = None) -> None:
@@ -67,7 +69,7 @@ class NoReads:
         return {r: self.forge[r] for r in refs}
 
 
-def opened(folder: Path, reads: item_cache.Reads, login: str | None = BOT, **more: Any) -> Cache:
+def opened(folder: Path, reads: Reads, login: str | None = BOT, **more: Any) -> Cache:
     return Cache(folder, reads, lambda: LATER, listed_mounts=nodes.LOCAL, login=lambda: login, **more)
 
 
@@ -318,7 +320,7 @@ def warm(folder: Path, login: str | None = BOT, **more: Any) -> ItemFacts:
 # proves: S-158-34
 @pytest.mark.parametrize(
     ("login", "more"),
-    [("someone-else[bot]", {}), (None, {}), (BOT, {"extraction": item_cache.EXTRACTION + 1})],
+    [("someone-else[bot]", {}), (None, {}), (BOT, {"extraction": EXTRACTION + 1})],
     ids=["another login", "no login", "another extraction"],
 )
 def test_s158_34_a_row_another_login_or_version_extracted_is_dropped(
@@ -533,7 +535,7 @@ def test_s158_36_a_list_read_begun_before_the_write_keeps_no_listing_and_the_nex
 
 def shown(root: Path, ref: ItemRef) -> ItemFacts:
     """The row `items show` serves with no --fresh, from a cache that fails on any read"""
-    folder = item_cache.state_folder(root)
+    folder = state_folder(root)
     assert folder is not None
     cache = Cache(folder, NoReads(), lambda: LATER, login=lambda: BOT_LOGIN)
     try:
@@ -550,7 +552,7 @@ BOT_LOGIN = "demo-agent[bot]"  # the App's login the CLI's settle opens the cach
 def warm_cli(root: Path, *numbers: int) -> Path:
     """The checkout's cache holding rows of numbers that the App's login extracted, each repo's
     list read just made, so items show serves them"""
-    folder = item_cache.state_folder(root)
+    folder = state_folder(root)
     assert folder is not None
     reads = NoReads()
     reads.listings[APP_REPO] = item_list.Listing(

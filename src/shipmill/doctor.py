@@ -22,7 +22,6 @@ from shipmill import (
     deprecations,
     fragments,
     gh_call,
-    item_cache,
     label_registry,
     release_marks,
     ticks,
@@ -132,6 +131,7 @@ from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
 from shipmill.stamp import project_version
 from shipmill.store.credential_pauses import load_pause, pauses_dir
+from shipmill.store.files import synced
 from shipmill.store.preflight_pauses import preflight_pauses
 from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
@@ -602,7 +602,7 @@ def cache_check(common: Path, mounts: str | None = None) -> Check | None:
     """S-158-13: a warning when the clone's git common dir, where the item cache sits, is on a
     network or synced file system, whose locks WAL can't trust; None on a local disk. mounts
     stands in for the host's mount table"""
-    why = item_cache.synced(common, mounts)
+    why = synced(common, mounts)
     if why is None:
         return None
     return Check(

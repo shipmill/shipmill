@@ -12,11 +12,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_marks, model, script_commands
+from shipmill import item_marks, model, script_commands
 from shipmill.commands.script_pr__gate import PULL_FACT_KEYS, Asked, record_pull
 from shipmill.forge import item_facts
 from shipmill.forge.gate_threads import pull_field
-from shipmill.item_cache import Cache, NoReads
+from shipmill.store.cache import Cache, NoReads
+from shipmill.store.codec import EXTRACTION
+from shipmill.store.files import NAME, state_folder
 
 from . import gate_command, items, threads
 from . import watch_out as watch
@@ -85,7 +87,7 @@ def test_item_cache_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp
     clone = checkout(tmp_path)
     err = io.StringIO()
     record_pull(thread(), str(clone), READ_AT, err)
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None
     known = row_of(folder, model.ItemRef("acme/widget", 9))
     assert err.getvalue() == ""
@@ -105,11 +107,11 @@ def test_s158_31_pr_gates_read_records_the_login_it_extracted_with(tmp_path: Pat
     """#3098: pr_gate.py's row records the --bot-login its facts were extracted with, folded"""
     clone = checkout(tmp_path)
     record_pull(thread(), str(clone), READ_AT, io.StringIO(), "Shipmill-Acme[bot]")
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None
-    with closing(sqlite3.connect(folder / item_cache.NAME)) as db:
+    with closing(sqlite3.connect(folder / NAME)) as db:
         rows = db.execute("SELECT key, login, extraction FROM items").fetchall()
-    assert rows == [("acme/widget#9", "shipmill-acme[bot]", item_cache.EXTRACTION)]
+    assert rows == [("acme/widget#9", "shipmill-acme[bot]", EXTRACTION)]
 
 
 def test_2960_a_thread_read_holding_only_its_newest_comments_writes_nothing(tmp_path: Path) -> None:
@@ -118,7 +120,7 @@ def test_2960_a_thread_read_holding_only_its_newest_comments_writes_nothing(tmp_
     capped = thread()
     capped["comments"]["pageInfo"]["hasPreviousPage"] = True
     record_pull(capped, str(clone), READ_AT, err)
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None and row_of(folder, model.ItemRef("acme/widget", 9)) is None
     assert err.getvalue() == "item cache: not written: #9's read holds only its newest comments\n"
 
@@ -127,7 +129,7 @@ def test_item_cache_a_thread_read_without_the_facts_writes_nothing(tmp_path: Pat
     clone = checkout(tmp_path)
     older = {k: v for k, v in thread().items() if k != "mergeStateStatus"}
     record_pull(older, str(clone), READ_AT, io.StringIO())
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None and not folder.exists()
 
 

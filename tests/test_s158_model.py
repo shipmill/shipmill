@@ -104,22 +104,17 @@ def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() 
 
 
 def test_s158_30_no_module_outside_the_cache_imports_a_class_of_it() -> None:
-    cache = source_tree.SRC / "item_cache.py"
-    if not cache.exists():
-        pytest.skip("item_cache.py lands later in this build")
+    cache = source_tree.SRC / "store" / "cache.py"
     declared = classes(cache)
+    assert "Cache" in declared
+    opens = {"cli.py", "commands/items_show.py"}  # each command that opens the cache itself
     for path in source_tree.files():
-        if path == cache:
+        name = path.relative_to(source_tree.SRC).as_posix()
+        if path == cache or name in opens or name.startswith("store/"):
             continue
         for node in source_tree.nodes(path):
-            if isinstance(node, ast.ImportFrom) and node.module == "shipmill.item_cache":
-                assert not {a.name for a in node.names} & declared, path.relative_to(source_tree.SRC)
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "item_cache":
-                opens = ("cli.py", "commands/items_show.py")  # each command that opens the cache itself
-                assert node.attr not in declared or path.relative_to(source_tree.SRC).as_posix() in opens, (
-                    path.relative_to(source_tree.SRC),
-                    node.attr,
-                )
+            if isinstance(node, ast.ImportFrom) and node.module == "shipmill.store.cache":
+                assert not {a.name for a in node.names} & declared, name
 
 
 def imports(path: Path) -> set[str]:
@@ -137,7 +132,7 @@ def test_s158_24_item_source_is_a_protocol_and_the_model_walk_and_gate_import_no
     assert model.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(model.ItemSource, "_is_protocol", False)
     for name in ("model", "walk", "gate"):
         found = imports(SRC / f"{name}.py")
-        assert not found & {"sqlite3", "shipmill.item_cache"}, (name, found & {"sqlite3", "shipmill.item_cache"})
+        assert not found & {"sqlite3", "shipmill.store.cache"}, (name, found & {"sqlite3", "shipmill.store.cache"})
 
 
 def test_s158_25_link_kind_has_exactly_the_four_relations() -> None:
@@ -148,7 +143,7 @@ def test_s158_25_the_inventory_places_the_cache_and_lists_the_facts_and_links() 
     inventory = (ROOT / "docs" / "domain-inventory.md").read_text(encoding="utf-8")
     part1 = inventory.split("## Part 1", 1)[1].split("## Part 2", 1)[0]
     assert "| `model.ItemFacts` |" in part1 and "| `model.LinkKind` |" in part1
-    assert "| `item_cache` | Adapter |" in inventory.split("### Where each module sits", 1)[1]
+    assert "| `store/cache` | Adapter |" in inventory.split("### Where each module sits", 1)[1]
     assert "`model.GoalRef`" in part1 and "`item_status.GoalRef`" not in inventory
 
 

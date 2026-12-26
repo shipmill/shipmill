@@ -16,7 +16,7 @@ class RouteWrite:
     items it wrote on and the changes its arguments and gh's output give. A fact they lack (a
     comment's `created_at`, a close's `closed_at`) is left out, so the change applies to no row.
     unlisted: the repos whose kept listing the write moved in a way no change says, which are
-    dropped (`item_cache.Cache.unlist`); texts: the items a comment went on, whose listing is
+    dropped (`store.cache.Cache.unlist`); texts: the items a comment went on, whose listing is
     dropped when the entry is labelled text-wait"""
 
     touched: tuple[ItemRef, ...] = ()

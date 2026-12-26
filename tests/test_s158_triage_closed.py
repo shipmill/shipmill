@@ -11,10 +11,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_marks, model
+from shipmill import item_marks, model
 from shipmill.domain.items import closed_rules, item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
+from shipmill.store.codec import encode
 
 from . import threads, triage_rules
 from .test_s158_triage_facts import BOT, OPENED, REPO, T0, author, round_trip, said
@@ -197,7 +198,7 @@ def test_the_facts_carry_the_close_as_references() -> None:
 
 def test_the_facts_hold_no_text_of_a_close() -> None:
     node = closed(said(f"{VERIFIED} for the sample", minute=40), labels=("human",), closer=COMMIT)
-    row = item_cache.encode(triage_facts.closed_facts(node, REPO), T0).row
+    row = encode(triage_facts.closed_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "Run the", "Parse", "Fixes", "Check", "verified -->"):
         assert text not in stored, text

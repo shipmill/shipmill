@@ -79,7 +79,7 @@ exception keeps an hourly floor: while the last change check found an open pull 
 pre-check read (D-135). What the pre-check can't see, such as an outside App's check run on a
 pull request, waits for the next change check, up to `sweep_hours`; a repo that relies on such
 checks lowers `sweep_hours`, or asks for its own pre-check read, one more conditional REST read
-in `precheck.py`'s `paths()`. `precheck.json` keeps the reads the last change check that went
+in `forge/precheck.py`'s `paths()`. `precheck.json` keeps the reads the last change check that went
 through started from: a tick whose change check failed, or whose walk stopped before it settled,
 leaves them as it found them, so the next tick's pre-check reads the same move and runs the
 change check again (S-138-13). `shipmill gate --every` is still accepted, so a launchd job

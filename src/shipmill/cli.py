@@ -130,7 +130,6 @@ from shipmill import (
     deprecations,
     deprecations_report,
     fragments,
-    item_cache,
     merge_checks,
     model,
     operations,
@@ -217,6 +216,8 @@ from shipmill.doctor import (
 )
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Credential, Token, TokenSource
+from shipmill.domain.gate.gate_records import Reader as ReadIdentity
+from shipmill.domain.gate.gate_records import ReadsAs
 from shipmill.domain.gate.worktrees import OpenSessions, TreePulls
 from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
@@ -239,6 +240,8 @@ from shipmill.forge.gh_product import coordinator
 from shipmill.forge.host_rate import rate_probe
 from shipmill.forge.installation_reads import api_reads
 from shipmill.forge.repo_gh import RepoGh
+from shipmill.forge.tick_read import TickReads
+from shipmill.forge.tick_read import settle as tick_settle
 from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.forge.writer import (
     AppReach,
@@ -389,13 +392,13 @@ from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
+from shipmill.store import files
+from shipmill.store.answers import StoredReads
+from shipmill.store.cache import Cache, Mode, NoReads, read_listing
 from shipmill.store.credential_pauses import pauses_dir
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.host_pause import HostSeams
 from shipmill.store.host_pauses import host_folder
-from shipmill.tick_read import Reader as ReadIdentity
-from shipmill.tick_read import ReadsAs, TickReads
-from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.version import Version
 from shipmill.walk import VIEWS
@@ -1696,7 +1699,7 @@ def _gate(
         switched=switched,  # D-164
         # S-141-5: a dry run with --walk runs pr_gate.py once on every open pull request, as the tick reads
         verdicts=pr_gate_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
-        cache=item_cache.read_listing,  # S-158-38: a real tick's list read goes through the item cache
+        cache=read_listing,  # S-158-38: a real tick's list read goes through the item cache
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -1894,7 +1897,7 @@ class _GhPath:
         return _settle_login(self.environ, self.home, self.reach.signer, self.reach.api)
 
 
-type _SettleLogin = Callable[[Path, item_cache.Cache], str | None]
+type _SettleLogin = Callable[[Path, Cache], str | None]
 
 
 def _app_bot_login(
@@ -1921,8 +1924,8 @@ def _settle_login(environ: Mapping[str, str], home: Path, signer: Signer, api: A
     show serves it (`app-login <id>`), so a warm cache asks GitHub nothing; None without the App,
     or when its login can't be read, and the cache's rows of the App's login are then dropped"""
 
-    def login(root: Path, cache: item_cache.Cache) -> str | None:
-        stored = item_cache.StoredReads(cache, model.AS_IS)
+    def login(root: Path, cache: Cache) -> str | None:
+        stored = StoredReads(cache, model.AS_IS)
 
         def app(app_id: int, key: Path) -> str:
             return stored.kept(f"app-login {app_id}", lambda: app_login(signer, api)(app_id, key))
@@ -1961,8 +1964,8 @@ def _follow(
     texts: tuple[model.ItemRef, ...] = (),
 ) -> operations.Done:
     """`operations.settle` on the item cache of the clone root is in; then
-    S-158-37's listing drops of a hand-run route, unlisted and texts (`item_cache.Cache.unlist`)"""
-    folder = item_cache.state_folder(root) if done.touched or done.wrote or unlisted or texts else None
+    S-158-37's listing drops of a hand-run route, unlisted and texts (`store.cache.Cache.unlist`)"""
+    folder = files.state_folder(root) if done.touched or done.wrote or unlisted or texts else None
     if folder is None:
         return done
     try:  # #2934: the writes went through, so a cache that fails here is said, never their result
@@ -1973,9 +1976,9 @@ def _follow(
                 found.append(login(root, cache))
             return found[0]
 
-        cache = item_cache.Cache(folder, item_cache.NoReads(), login=bot)
+        cache = Cache(folder, NoReads(), login=bot)
         try:
-            if cache.mode is not item_cache.Mode.WRITE:
+            if cache.mode is not Mode.WRITE:
                 return done
             settled = operations.settle(done, cache)
             if unlisted or texts:

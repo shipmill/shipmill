@@ -18,7 +18,7 @@ import datetime as dt, json, sys
 from pathlib import Path
 
 from shipmill.commands.items_show import verdict_inputs
-from shipmill.item_cache import Cache
+from shipmill.store.cache import Cache
 
 top, folder, repo, mounts = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
 cache = Cache(folder, object(), lambda: dt.datetime(2026, 12, 20, 9, tzinfo=dt.UTC), listed_mounts=mounts)

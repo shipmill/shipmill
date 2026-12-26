@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, model
+from shipmill import model
 from shipmill.commands import items_show
+from shipmill.store.answers import ANSWER_AGE, StoredReads
+from shipmill.store.cache import Cache
 
 from . import item_commands
 from .test_s158_item_cache import LOCAL, OTHER, REPO, Clock, Forge, issue, ref
@@ -51,7 +53,7 @@ def test_s161_40_fresh_serves_no_kept_answer_of_the_rules_repo_reads(tmp_path: P
     """The triage rules' repo reads go through StoredReads at max_age 0 under --fresh: an answer
     kept a minute ago is read again, where by default (D-211) it answers as it is"""
     clock = Clock()
-    cache = item_cache.Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
+    cache = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
     asked: list[str] = []
 
     def run(query: str, variables: dict[str, str | int]) -> dict[str, object]:
@@ -59,10 +61,10 @@ def test_s161_40_fresh_serves_no_kept_answer_of_the_rules_repo_reads(tmp_path: P
         return {"data": {"n": len(asked)}}
 
     try:
-        item_cache.StoredReads(cache, item_cache.ANSWER_AGE, run=run).run("{ tags }", {})
+        StoredReads(cache, ANSWER_AGE).through(run)("{ tags }", {})
         clock.at += dt.timedelta(minutes=1)
-        assert item_cache.StoredReads(cache, model.AS_IS, run=run).run("{ tags }", {}) == {"data": {"n": 1}}
-        assert item_cache.StoredReads(cache, dt.timedelta(0), run=run).run("{ tags }", {}) == {"data": {"n": 2}}
+        assert StoredReads(cache, model.AS_IS).through(run)("{ tags }", {}) == {"data": {"n": 1}}
+        assert StoredReads(cache, dt.timedelta(0)).through(run)("{ tags }", {}) == {"data": {"n": 2}}
     finally:
         cache.close()
 

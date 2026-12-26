@@ -18,15 +18,14 @@ import pytest
 
 from shipmill import agent_marker, forge, gate
 from shipmill.domain.marks import codec
-from shipmill.forge import gate_gh, marked
+from shipmill.forge import gate_gh, marked, precheck
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.gh_run import Runs, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
+from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.forge.writer import as_app, as_person
 from shipmill.github_budget import Bucket, ledger_dir
-from shipmill.scripts import precheck
-from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 
 from . import watch_out as watch
 from .gh_main import main
@@ -258,7 +257,7 @@ def test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions() -> 
     routed = {
         ("forge/gh_run.py", "capture_gh"),
         ("forge/gh_run.py", "probe_gh"),
-        ("scripts/precheck.py", "gh_transport.transport"),
+        ("forge/precheck.py", "gh_transport.transport"),
     }
     assert not routed & set(found)  # F-7: their spawn is forge.call's now
 

@@ -7,12 +7,15 @@ import json
 import sqlite3
 from pathlib import Path
 
-from shipmill import item_cache, item_facts, marker_text, model
+from shipmill import item_facts, marker_text, model
 from shipmill.model import Association, Author, ItemRef, Known, Marker
 from shipmill.ops import item_answer
+from shipmill.store.codec import TABLES, encode
+from shipmill.store.files import NAME
 
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_rules as rules
+from .cache_shape import fingerprint
 from .test_s158_triage_facts import round_trip
 
 REPO = ("acme", "widget")
@@ -86,7 +89,7 @@ def node() -> dict[str, object]:
 
 
 def tables(folder: Path) -> dict[str, list[str]]:
-    db = sqlite3.connect(folder / item_cache.NAME)
+    db = sqlite3.connect(folder / NAME)
     names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
     found = {n: [c[1] for c in db.execute(f"PRAGMA table_info({n})")] for n in names}
     db.close()
@@ -104,7 +107,7 @@ def test_s160_19_a_texts_markers_are_their_facts_and_rows(tmp_path: Path) -> Non
     assert body is not None and body.own and body.of == model.CommentRef(None)
     assert [m.kind for m in body.marks] == ["item", "agent"]
     assert [(bad.line, bad.why) for bad in body.malformed] == [(4, "no visible line above the marker")]
-    encoded = item_cache.encode(facts, T0)
+    encoded = encode(facts, T0)
     assert [t[1:3] for t in encoded.texts] == [(0, "body"), (1, "3141592653"), (2, "3141592700")]
     kinds = [(m[1], m[2], m[3]) for m in encoded.marks]
     assert kinds == [
@@ -145,12 +148,12 @@ def test_s160_19_the_s149_3_fixture_and_a_fixture_repos_open_items_round_trip(tm
     reads["markers"] = [item_facts.issue_facts(node(), REPO)]
     for i, (name, read) in enumerate(reads.items()):
         assert [round_trip(tmp_path / str(i), f) for f in read] == read, name
-        assert all(cached.decoded(item_cache.encode(f, T0)) == Known(f, T0) for f in read), name
+        assert all(cached.decoded(encode(f, T0)) == Known(f, T0) for f in read), name
 
 
 def test_s160_20_a_kind_the_writers_registry_lacked_decodes_in_one_that_has_it() -> None:
     facts = item_facts.issue_facts(node(), REPO)
-    encoded = item_cache.encode(facts, T0)
+    encoded = encode(facts, T0)
     future = next(m for m in encoded.marks if m[3] == "future-kind")
     assert json.loads(str(future[4])) == {"size": "3", "note": "a%20b"}  # as its line spelled them
     # the row a reader whose registry lacked `waits-on` wrote: its keys as the line spelled them
@@ -158,7 +161,7 @@ def test_s160_20_a_kind_the_writers_registry_lacked_decodes_in_one_that_has_it()
         (*m[:3], "waits-on", json.dumps({"item": "#12", "since": "2026-12-01"}), *m[5:]) if m is future else m
         for m in encoded.marks
     ]
-    known = cached.decoded(item_cache.encode(facts, T0).__class__(encoded.row, encoded.links, encoded.texts, older))
+    known = cached.decoded(encode(facts, T0).__class__(encoded.row, encoded.links, encoded.texts, older))
     mark = known.facts.comments[1].marks[1]
     assert (mark.kind, dict(mark.values), mark.unknown) == (
         "waits-on",
@@ -173,10 +176,10 @@ def test_s160_20_a_kind_the_writers_registry_lacked_decodes_in_one_that_has_it()
 def test_s160_20_the_cache_schema_reads_no_kind_of_the_registry() -> None:
     """A kind added to model.MARKS changes no column and no fingerprint line: the schema test
     pins the records' fields, and a marker's kinds and keys are values in its rows"""
-    shape = item_cache.fingerprint()
+    shape = fingerprint()
     assert "Marker.raw: collections.abc.Mapping[str, str]" in shape
     assert not any("MarkKind" in line or "MARKS" in line for line in shape)
-    assert all("MARKS" not in statement for statement in item_cache.TABLES)
+    assert all("MARKS" not in statement for statement in TABLES)
 
 
 def test_s160_2_items_show_names_a_marker_a_newer_shipmill_wrote() -> None:

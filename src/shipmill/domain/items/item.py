@@ -19,7 +19,7 @@ from shipmill.domain.reference import ItemRef
 
 # Spec 158: an item's facts as GitHub holds them, the read path that gives them, and `derive`, which
 # turns them, the gate's own state and the clock into readings. Nothing here reads GitHub, git or
-# the host: the item cache (`item_cache`, an adapter) implements `ItemSource` over SQLite
+# the host: the item cache (`store.cache`, an adapter) implements `ItemSource` over SQLite
 
 
 def _refs(value: object, what: str) -> None:

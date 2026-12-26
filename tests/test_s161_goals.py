@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, item_marks, marker_text
+from shipmill import item_marks, marker_text
 from shipmill.domain.items import goal_state_rows
 from shipmill.domain.items.plan_rows import Goal, PlanRow
 from shipmill.domain.items.project_rows import ProjectRow
@@ -26,6 +26,10 @@ from shipmill.model import (
     Take,
     goal_state,
 )
+from shipmill.store.codec import SCHEMA, TABLES
+from shipmill.store.files import NAME
+
+from .cache_shape import fingerprint
 
 REPO = "acme/app"
 GOAL = ItemRef(REPO, goal="G-3")
@@ -81,11 +85,11 @@ def test_s161_27_a_ref_holds_a_number_or_a_goal_id_never_both() -> None:
 
 def test_s161_27_the_goal_kind_and_the_caches_goal_tables(tmp_path: Path) -> None:
     assert Kind("goal") is Kind.GOAL
-    assert item_cache.SCHEMA >= 22 and f"items-v{item_cache.SCHEMA}.db" == item_cache.NAME  # 22 added goals
-    assert "Kind: ['goal', 'issue', 'pull']" in item_cache.fingerprint()
-    assert "GoalFacts.end: GoalEnd | None" in item_cache.fingerprint()  # typed since spec 166 build 4 (M-1)
-    db = sqlite3.connect(tmp_path / item_cache.NAME)
-    for statement in item_cache.TABLES:
+    assert SCHEMA >= 22 and f"items-v{SCHEMA}.db" == NAME  # 22 added goals
+    assert "Kind: ['goal', 'issue', 'pull']" in fingerprint()
+    assert "GoalFacts.end: GoalEnd | None" in fingerprint()  # typed since spec 166 build 4 (M-1)
+    db = sqlite3.connect(tmp_path / NAME)
+    for statement in TABLES:
         db.execute(statement)
     columns = {t: [r[1] for r in db.execute(f"PRAGMA table_info({t})")] for t in ("goals", "direction")}
     assert columns == {"goals": ["key", "repo", "read_at", "facts"], "direction": ["repo", "path", "sha", "read_at"]}

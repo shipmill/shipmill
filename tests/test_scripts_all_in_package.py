@@ -48,9 +48,9 @@ COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-tri
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
 COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red", "pr_gate")}
-COMMANDED |= {Path("github-ship-watch", "scripts", "watch_state.py")}
+COMMANDED |= {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("watch_state", "precheck")}
 COMMANDED |= {Path("github-issue-triage", "scripts", "chains.py")}
-"""The scripts of commands that moved to shipmill.commands (specs 169 and 171), which run the command"""
+"""The scripts of commands that moved to shipmill.commands (specs 169, 171 and 173), which run the command"""
 
 
 @pytest.mark.parametrize(

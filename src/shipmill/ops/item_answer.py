@@ -61,7 +61,7 @@ class ItemStore(ItemSource, Protocol):
     waits on, its sub-issues and the pull requests that close it, transitively, to depth), its
     parent, and the items whose links say they wait on it, one level; ref itself not among them.
     A closed item is named but not drilled through: its links keep nothing open.
-    `item_cache.Cache` drills with one recursive query over its `links` (S-158-14)"""
+    `store.cache.Cache` drills with one recursive query over its `links` (S-158-14)"""
 
     def drill(self, ref: ItemRef, depth: int) -> tuple[ItemRef, ...]: ...
 
@@ -538,7 +538,7 @@ class NoGoal(ShipmillError):
 
 class GoalStore(Protocol):
     """S-161 section 8: where a repo's goal rows and the direction SHAs they were read from are
-    kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables. `keep_direction`
+    kept; `store.cache.Cache` keeps them in its `goals` and `direction` tables. `keep_direction`
     with no SHAs (no direction file left) and no goals clears the repo's rows"""
 
     def direction(self, repo: str) -> KeptDirection | None: ...

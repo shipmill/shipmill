@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, item_marks, item_rules, model, thread_marks
+from shipmill import item_facts, item_marks, item_rules, model, thread_marks
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
+from shipmill.store.codec import encode
 from shipmill.thread_marks import CheckKind, CheckMark
 
 from . import threads, triage_rules, verdicts
@@ -242,7 +243,7 @@ def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
         said(FAILED, minute=41),
         said(REVISIT_BAD, minute=42),
     )
-    row = item_cache.encode(item_facts.issue_facts(node, REPO), T0).row
+    row = encode(item_facts.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "parser", "Over to", "still breaks", "once it lands", "Check", "check-"):
         assert text not in stored, text

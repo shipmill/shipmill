@@ -1,25 +1,21 @@
 """Spec 148, slice 5 (S-148-7): watch_state.py's logic is the package's
-shipmill.commands.state_watch and precheck.py's is shipmill.scripts.precheck; the script holds the guard
-and the shim alone, the
-watch starts no triage_state.py process, and doctor.py, gate.py and the moved modules import the
-package rather than loading either file"""
+shipmill.commands.state_watch and precheck.py's is shipmill.commands.script_precheck; the script holds the
+guard and the command alone, the watch starts no triage_state.py process, and doctor.py, gate.py
+and the moved modules import the package rather than loading either file"""
 
 import ast
-import importlib.util
 import inspect
 import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
 from shipmill import doctor, gate, script_commands, thread_output
-from shipmill.commands import state_triage
+from shipmill.commands import MOVED, script_precheck, state_triage
 from shipmill.domain import ShipmillError
-from shipmill.scripts import precheck
 from shipmill.state import setup
 from shipmill.state import watch as watch_names
 
@@ -28,52 +24,18 @@ from . import watch_out as watch
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills" / "github-ship-watch" / "scripts"
 SRC = ROOT / "src" / "shipmill"
-MOVED = [(SKILLS / "precheck.py", precheck, ("script", "precheck"))]
-IDS = ["precheck"]
 NOWHERE = "/nonexistent/triage_state.py"  # a program and file that can't start: a child would fail
 
 
-def own_names(module: ModuleType) -> list[str]:
-    return [name for name in vars(module) if not (name.startswith("__") and name.endswith("__"))]
-
-
-def by_path(name: str, script: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, script)
-    assert spec is not None and spec.loader is not None
-    loaded = importlib.util.module_from_spec(spec)
-    sys.modules[name] = loaded
-    try:
-        spec.loader.exec_module(loaded)
-    finally:
-        sys.modules.pop(name, None)
-    return loaded
-
-
-@pytest.mark.parametrize(("script", "package", "words"), MOVED, ids=IDS)
-def test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim(
-    script: Path, package: ModuleType, words: tuple[str, str]
-) -> None:
-    assert Path(inspect.getfile(package.main)).is_relative_to(SRC)
-    text = script.read_text(encoding="utf-8")
+def test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_command() -> None:
+    text = (SKILLS / "precheck.py").read_text(encoding="utf-8")
     tree = ast.parse(text, feature_version=(3, 10))  # Python 3.10's grammar
     assert len(text.splitlines()) < 40
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.ClassDef | ast.Assign | ast.Lambda)]
-    *_, check, shim = tree.body
-    assert f"_shipmill_guard.check(__file__, {words!r}" in ast.unparse(check)
-    assert ast.unparse(shim) == f"_shipmill_guard.shim(globals(), {package.__name__!r})"
-    assert script_commands.MOVED[words[0]][words[1]] == package.__name__
-
-
-@pytest.mark.parametrize(("script", "package", "words"), MOVED, ids=IDS)
-def test_s148_7_a_script_loaded_by_its_path_gets_the_package_modules_names_as_the_same_objects(
-    script: Path, package: ModuleType, words: tuple[str, str]
-) -> None:
-    loaded = by_path(f"shipmill_test_moved_{script.stem}", script)
-    names = own_names(package)
-    assert "main" in names and own_names(loaded) == []
-    for name in names:
-        assert getattr(loaded, name) is getattr(package, name), name
-    assert loaded.__doc__ == package.__doc__
+    *_, check, command = tree.body
+    assert "_shipmill_guard.check(__file__, ('script', 'precheck')" in ast.unparse(check)
+    assert ast.unparse(command) == "_shipmill_guard.command(globals(), ('script', 'precheck'))"
+    assert MOVED["script", "precheck"] == "script_precheck"  # S-173-16
 
 
 def test_s148_7_the_watch_reads_triage_in_process_starting_no_child(tmp_path: Path) -> None:
@@ -139,7 +101,7 @@ def test_s148_7_capture_puts_the_streams_back_and_nests_as_a_child_pipe() -> Non
 def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
     assert "state_watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
     assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
-    assert vars(gate)["precheck"] is precheck and gate.precheck_script() is precheck
+    assert vars(gate)["script_precheck"] is script_precheck  # S-173-16
     assert setup.watch_module() is watch_names
 
 
@@ -159,19 +121,17 @@ def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
     assert not [p for p in SRC.rglob("*.py") if 'spec_from_file_location("shipmill_watch_state"' in p.read_text()]
 
 
-def test_s148_7_run_as_a_program_the_script_runs_the_modules_main() -> None:
+def test_s148_7_run_as_a_program_the_script_runs_its_command() -> None:
     ran = subprocess.run(
         [sys.executable, str(SKILLS / "watch_state.py"), "o/r", "--host-wide"], capture_output=True, text=True
     )
     assert ran.returncode == 2
     assert "--host-wide goes with --host shipmill" in ran.stdout + ran.stderr
     usage = subprocess.run([sys.executable, str(SKILLS / "precheck.py")], capture_output=True, text=True)
-    assert usage.returncode == 2 and usage.stderr.startswith("usage: precheck.py ")
+    assert usage.returncode == 2 and "usage: shipmill script precheck " in usage.stdout + usage.stderr
 
 
 def test_s148_7_the_command_calls_the_modules_main(capsys: pytest.CaptureFixture[str]) -> None:
     """The commands still run: they read none"""
     assert script_commands.run(script_commands.STATE, ["setup"]) == 2
     assert capsys.readouterr().err.startswith("usage: setup_state.py ")
-    assert script_commands.run(script_commands.SCRIPT, ["precheck"]) == 2
-    assert capsys.readouterr().err.startswith("usage: precheck.py ")

@@ -510,7 +510,7 @@ The build, in three pull requests, each green on its own:
 
 The cache and its writers:
 
-- S-158-1: `src/shipmill/item_cache.py` creates `items-v<N>.db` in `<git common dir>/shipmill`
+- S-158-1: `src/shipmill/store/cache.py` creates `items-v<N>.db` in `<git common dir>/shipmill`
   with `journal_mode=WAL`, `busy_timeout` 5000 ms, and the tables `items`, `links` (with indexes
   on `(src, kind)` and `(dst, kind)`), `lists`, `forgotten` and `meta`; two worktrees of one clone open the same file
 - S-158-2: an `items` row holds the item's `model.ItemFacts` alone: no column or key holds a
@@ -583,7 +583,7 @@ The Foundation's layers:
 
 - S-158-22: every column of `items` and `links` is written from and read back into its model
   type (`ItemRef`, `Kind`, `GoalRef`, `LabelName`, `LinkKind`) by the adapter's codec in
-  `src/shipmill/item_cache.py` alone, a value the type refuses is refused on read, and for the facts of every item of the
+  `src/shipmill/store/cache.py` alone, a value the type refuses is refused on read, and for the facts of every item of the
   S-149-3 fixture and of a fixture repo's open items the round trip through a row gives back equal
   `model.ItemFacts`, a relay's refusals against each question before it included (bound when
   its facts are extracted), from which `model.derive` gives the same `Reading`s as from the reads
@@ -591,12 +591,12 @@ The Foundation's layers:
   `operations.settle`, and a test over every operation the CLI registers finds that its run
   deletes the rows of the items in its `touched` and no operation deletes a row itself
 - S-158-24: `model.ItemSource` is a Protocol in `model.py`; an import check, as spec 146 checks
-  `model.py`, finds no import of `shipmill.item_cache` or `sqlite3` in `model`, `walk`, `gate`
+  `model.py`, finds no import of `shipmill.store.cache` or `sqlite3` in `model`, `walk`, `gate`
   or the module of `items show`'s logic, and their tests run on a fake
   `ItemSource`
 - S-158-25: `model.LinkKind` has exactly `waits_on`, `parent`, `child` and `closes`, and each
   `links` row is derived by the codec from `model.ItemFacts`'s relation fields alone;
-  `docs/domain-inventory.md` places `item_cache` as an Adapter in "Where each module sits" and
+  `docs/domain-inventory.md` places `store/cache` as an Adapter in "Where each module sits" and
   lists `model.ItemFacts` and `model.LinkKind` in its Part 1, and `model.GoalRef` replaces
   `item_status.GoalRef`
 
@@ -627,7 +627,7 @@ One declaration each:
 - S-158-30: `model.Item` holds its `model.ItemFacts` as `facts` and declares none of its fields,
   as S-149-1 checks `model.Reading`; and an AST check finds no module but `model` declaring an
   item's facts record, a link kind, `model.Known`, `model.GoalRef`, or a type of a marker the
-  facts carry, and no class in `src/shipmill/item_cache.py` that a module outside it imports
+  facts carry, and no class in `src/shipmill/store/cache.py` that a module outside it imports
 
 What a row was extracted with:
 

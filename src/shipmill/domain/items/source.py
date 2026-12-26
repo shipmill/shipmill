@@ -44,9 +44,9 @@ AS_IS = dt.timedelta.max
 
 
 class ItemSource(Protocol):
-    """S-158-5, S-158-24: the one way a package module asks for items' facts. `item_cache.Cache`
+    """S-158-5, S-158-24: the one way a package module asks for items' facts. `store.cache.Cache`
     implements it over SQLite; tests hand a fake. A reader takes an `ItemSource` and never imports
-    `item_cache` or `sqlite3`"""
+    `store.cache` or `sqlite3`"""
 
     def read(
         self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None

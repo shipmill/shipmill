@@ -773,7 +773,7 @@ def put_all(store: VerdictStore, kept: Iterable[Kept]) -> None:
 def stored(checkout: str, kept: Iterable[Kept]) -> None:
     """The verdicts into the checkout's item cache (spec 159 section 6); a run from a source checkout keeps
     none, since its version doesn't name its rules (S-159-3)"""
-    from shipmill.item_cache import source_checkout  # noqa: PLC0415 - only a run that keeps a verdict asks
+    from shipmill.host.installed import source_checkout
 
     folder = None if source_checkout() else state_folder(Path(checkout))
     if folder is None:

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_list, model, script_commands, verdict_row
+from shipmill import item_list, model, script_commands, verdict_row
 from shipmill.commands import window as window_command
 from shipmill.commands.items_show import verdict_inputs
 from shipmill.commands.script_pr__gate import stored
@@ -31,7 +31,7 @@ from shipmill.forge.gate_gh import EXECUTE
 from shipmill.forge.gate_incidents import Incidents, open_holds
 from shipmill.forge.gate_shipmill import parse_window
 from shipmill.forge.maintainers import Maintainers
-from shipmill.item_cache import Cache
+from shipmill.host.installed import source_checkout
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.ops import item_answer
 from shipmill.ops.refusal import HOLD_CODES
@@ -39,6 +39,10 @@ from shipmill.ops.verdict_key import BaseTip, Rules, verdict_key
 from shipmill.policy.land_window import read as read_window
 from shipmill.policy.merge_base import BaseSettings
 from shipmill.present import json_of
+from shipmill.store.answers import ANSWER_AGE
+from shipmill.store.cache import Cache, NoReads, verdict_store
+from shipmill.store.codec import SCHEMA, TABLES
+from shipmill.store.files import NAME, state_folder
 
 from . import gate_command as gate
 from . import item_commands, source_tree
@@ -383,14 +387,14 @@ def test_s159_1_no_key_part_is_read_later_than_the_input_it_stands_for(tmp_path:
 def test_s159_3_a_source_checkout_is_an_editable_install_or_a_dev_or_local_version(
     version: str, direct: str | None, source: bool
 ) -> None:
-    assert item_cache.source_checkout(version, direct) is source
+    assert source_checkout(version, direct) is source
 
 
 def test_s159_3_a_run_from_a_source_checkout_records_nothing(tmp_path: Path) -> None:
-    assert item_cache.source_checkout()  # the tests run from the editable install
+    assert source_checkout()  # the tests run from the editable install
     clone = pg.checkout(tmp_path, {})
     stored(str(clone), [(key(), verdict())])
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None
     assert not folder.exists() or not list(folder.glob("items-v*.db"))
 
@@ -427,10 +431,10 @@ def test_s159_4_a_run_records_each_prs_verdict_and_prints_as_with_no_store(tmp_p
 
 
 def test_s159_4_one_verdicts_row_per_pull_request_in_the_cache(tmp_path: Path) -> None:
-    store = Cache(tmp_path / "shipmill", item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    store = Cache(tmp_path / "shipmill", NoReads(), Clock(NOW), listed_mounts=LOCAL)
     try:
         run(tmp_path / "run", None, {7: person(), 8: conflicting()}, store=store)
-        db = sqlite3.connect(tmp_path / "shipmill" / item_cache.NAME)
+        db = sqlite3.connect(tmp_path / "shipmill" / NAME)
         rows = db.execute("SELECT pull, word FROM verdicts ORDER BY pull").fetchall()
         items = db.execute("SELECT COUNT(*) FROM items").fetchone()[0]
         db.close()
@@ -442,11 +446,11 @@ def test_s159_4_one_verdicts_row_per_pull_request_in_the_cache(tmp_path: Path) -
 def test_s159_5_the_listings_run_records_every_verdict_and_writes_no_items_row(tmp_path: Path) -> None:
     listing = script_commands.gates_command([7, 8], REPO, tmp_path, pg.BOT, cache=False)
     assert "--no-cache" in listing and "--park" not in listing and "--wait" not in listing
-    store = Cache(tmp_path / "shipmill", item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    store = Cache(tmp_path / "shipmill", NoReads(), Clock(NOW), listed_mounts=LOCAL)
     try:
         args = listing[listing.index("--no-cache") :]
         run(tmp_path / "run", None, {7: person(), 8: conflicting()}, *args, store=store)
-        db = sqlite3.connect(tmp_path / "shipmill" / item_cache.NAME)
+        db = sqlite3.connect(tmp_path / "shipmill" / NAME)
         verdicts = db.execute("SELECT COUNT(*) FROM verdicts").fetchone()[0]
         items = db.execute("SELECT COUNT(*) FROM items").fetchone()[0]
         db.close()
@@ -470,7 +474,7 @@ def test_s159_5_a_store_that_cant_be_written_prints_and_exits_as_before(tmp_path
     folder.mkdir(parents=True)
     folder.chmod(0o500)
     try:
-        with item_cache.verdict_store(folder) as opened:
+        with verdict_store(folder) as opened:
             assert opened is None
     finally:
         folder.chmod(0o700)
@@ -495,15 +499,15 @@ def test_s159_6_wait_records_its_last_judgment_only(tmp_path: Path) -> None:
 
 def test_s159_7_no_items_row_holds_a_verdict_and_the_schema_was_raised(cache: Cache, tmp_path: Path) -> None:
     # 22 before the verdicts table
-    assert item_cache.SCHEMA >= 23
-    assert f"items-v{item_cache.SCHEMA}.db" == item_cache.NAME
+    assert SCHEMA >= 23
+    assert f"items-v{SCHEMA}.db" == NAME
     forge = Forge()
     forge.put(pull(9))
     reading = Cache(tmp_path / "other", forge, Clock(NOW), listed_mounts=LOCAL)
     try:
         reading.read([ItemRef("acme/widget", 9)], max_age=dt.timedelta(days=1))
         reading.put(ItemRef("acme/widget", 9), key(pull=ItemRef("acme/widget", 9)), verdict())
-        db = sqlite3.connect(tmp_path / "other" / item_cache.NAME)
+        db = sqlite3.connect(tmp_path / "other" / NAME)
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM items").fetchone()
         db.close()
@@ -512,7 +516,7 @@ def test_s159_7_no_items_row_holds_a_verdict_and_the_schema_was_raised(cache: Ca
     held = set(row.keys()) | set(json.loads(row["facts"]))
     assert not held & {"verdict", "word", "lines", "refusals", "judged_at", "held", "last_held_merge", "policy"}
     assert not any("#9 READY" in str(value) or '"schema":1' in str(value) for value in tuple(row))
-    assert verdict_row.TABLE in item_cache.TABLES
+    assert verdict_row.TABLE in TABLES
 
 
 # -- the clock --------------------------------------------------------------------------------------
@@ -713,7 +717,7 @@ def test_s159_9_items_show_answer_carries_the_stored_verdict_whose_key_matches(t
             dt.timedelta(days=1),
             start_of=lambda derivation: lambda facts: None,
             listed=cache.refresh,
-            later=item_cache.ANSWER_AGE,
+            later=ANSWER_AGE,
             open_age=dt.timedelta(days=1),
             verdicts=inputs(store),
         ).detail
@@ -747,9 +751,9 @@ def clone(tmp_path: Path) -> Path:
 def test_s159_11_items_show_starts_no_pr_gate_and_writes_no_verdict(
     clone: Path, fresh: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None
-    cache = Cache(folder, item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    cache = Cache(folder, NoReads(), Clock(NOW), listed_mounts=LOCAL)
     other = ItemRef("acme/widget", 8)
     cache.put(other, pull_key(pull=other), stored_ready())
     cache.close()
@@ -774,7 +778,7 @@ def test_s159_11_items_show_starts_no_pr_gate_and_writes_no_verdict(
     found = json.loads(capsys.readouterr().out)["detail"]  # spec 162: the root's detail
     assert code == 0 and found["verdict"] is None  # why none is in verdict_error
     assert found["verdict_error"].startswith("not judged at ")
-    db = sqlite3.connect(folder / item_cache.NAME)
+    db = sqlite3.connect(folder / NAME)
     rows = db.execute("SELECT pull FROM verdicts").fetchall()
     db.close()
     assert rows == [("acme/widget#8",)]  # the one put above, no other written
@@ -811,9 +815,9 @@ def test_s159_12_the_merge_runs_pr_gate_fresh_with_a_stored_ready_present(repo: 
     from .test_app_gh_merge import verdict as gate_line
     from .test_merge_gate import run as merge
 
-    folder = item_cache.state_folder(repo.root)
+    folder = state_folder(repo.root)
     assert folder is not None
-    cache = Cache(folder, item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    cache = Cache(folder, NoReads(), Clock(NOW), listed_mounts=LOCAL)
     seven = ItemRef(APP_REPO, 7)
     cache.put(seven, key(pull=seven), verdict())
     cache.close()
@@ -856,17 +860,11 @@ def test_s159_14_landing_reads_a_stored_verdict_through_items_show_json() -> Non
 # -- the layers -------------------------------------------------------------------------------------
 
 
-def imports(path: Path, skip: frozenset[str] = frozenset()) -> set[str]:
-    """The modules path imports, outside the functions named in skip"""
+def imports(path: Path) -> set[str]:
+    """The modules path imports"""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    hidden: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name in skip:
-            hidden |= {id(n) for n in ast.walk(node)}
     found: set[str] = set()
     for n in ast.walk(tree):
-        if id(n) in hidden:
-            continue
         if isinstance(n, ast.ImportFrom) and n.module is not None:
             found.add(n.module)
             found |= {f"{n.module}.{a.name}" for a in n.names}
@@ -877,13 +875,21 @@ def imports(path: Path, skip: frozenset[str] = frozenset()) -> set[str]:
 
 def test_s159_15_the_store_is_a_protocol_and_the_logic_imports_no_cache() -> None:
     assert getattr(model.VerdictStore, "_is_protocol", False)
-    banned = {"sqlite3", "shipmill.item_cache"}
+    banned = {"sqlite3", "shipmill.store.cache"}
     for path in (SRC / "model.py", SRC / "verdict_row.py", SRC / "ops" / "item_answer.py"):
         assert not imports(path) & banned, path.name
-    # the gate's judgment: everything but its adapter for the store, `stored`
+    # the gate's judgment: everything but its adapter for the store, `stored`, and spec 158's writer
     pr_gate = SRC / "commands" / "script_pr__gate.py"
-    assert not imports(pr_gate, frozenset({"stored"})) & banned
-    assert "shipmill.item_cache" in imports(pr_gate)
+    writers = {"stored", "record_pull"}
+    assert not imports(pr_gate) & {"sqlite3"}
+    uses = {
+        f.name
+        for f in ast.walk(ast.parse(pr_gate.read_text(encoding="utf-8")))
+        if isinstance(f, ast.FunctionDef)
+        and any(isinstance(n, ast.Name) and n.id == "cache" for n in ast.walk(f))
+        and "cache" not in {a.arg for a in f.args.args + f.args.kwonlyargs}
+    }
+    assert uses == writers
     fake: model.VerdictStore = Kept()  # the tests above run on this fake, a VerdictStore for mypy too
     assert fake.get(ItemRef(REPO, 7), key()) is None
 
@@ -894,7 +900,7 @@ def test_s159_16_every_column_is_verdict_rows_and_a_verdict_round_trips(cache: C
     row = verdict_row.encode(ItemRef(REPO, 7), key(), found)
     assert verdict_row.decode(row) == (key(), found)
     cache.put(ItemRef(REPO, 7), key(), found)
-    db = sqlite3.connect(tmp_path / "shipmill" / item_cache.NAME)
+    db = sqlite3.connect(tmp_path / "shipmill" / NAME)
     columns = tuple(r[1] for r in db.execute("PRAGMA table_info(verdicts)"))
     db.close()
     assert columns == tuple(row)
@@ -903,7 +909,7 @@ def test_s159_16_every_column_is_verdict_rows_and_a_verdict_round_trips(cache: C
     with pytest.raises(ReleaseError):
         verdict_row.decode({**row, "judged_at": "yesterday"})
     for path in source_tree.files():
-        if path.name in ("verdict_row.py", "item_cache.py") or path == SRC / "store" / "cache.py":  # spec 166
+        if path.name == "verdict_row.py" or path == SRC / "store" / "cache.py":  # spec 166
             continue
         assert "INTO verdicts" not in source_tree.source(path), path.name
 

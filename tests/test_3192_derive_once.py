@@ -9,9 +9,10 @@ from collections.abc import Mapping
 from shipmill import model
 from shipmill.commands.items_show import start_of
 from shipmill.domain.items import item_rules
-from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import GateRecord, ItemFacts, ItemRef, PullRow, Triaged
 from shipmill.ops import item_answer
+from shipmill.store.answers import ANSWER_AGE
+from shipmill.store.cache import Cache
 
 from . import triage_rules
 from .test_s158_item_cache import ref

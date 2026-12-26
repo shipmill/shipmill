@@ -1,5 +1,5 @@
-"""Spec 158: the item cache, `model.ItemSource` over SQLite, lifted from `item_cache.py` into
-`store/` (spec 166 section 7, S-1), which imports each name back.
+"""Spec 158: the item cache, `model.ItemSource` over SQLite, lifted from the old
+`item_cache.py` into `store/` (spec 166 section 7, S-1).
 
 `items-v<N>.db` sits in the gate's state folder, `<git common dir>/shipmill`, which every worktree
 of a clone shares (`store.files`). It holds GitHub's facts per item (`model.ItemFacts`) and
@@ -35,6 +35,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import CHANGES, Change, Created, apply_change, changed, created_facts
 from shipmill.domain.items.goal import GoalFacts, KeptDirection
 from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.item_text import extracted
 from shipmill.domain.items.label import TEXT_WAIT, LabelName
 from shipmill.domain.items.listing import Listing, ListingRead
 from shipmill.domain.items.source import AS_IS, Known, Unread
@@ -76,8 +77,7 @@ type TextRead = Callable[
 ]
 """How the cache's reads extract a text, `(ref, body, author, at, app)`: whether it is shipmill's
 own, its markers and malformed lines, and the asks its question names; `app` is the App's
-login where one is set (D-62). The caller passes the reads' own extraction
-(`item_cache.Cache` passes the triage read's)"""
+login where one is set (D-62). `domain`'s `extracted` unless a caller passes another"""
 
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
 
@@ -221,12 +221,11 @@ class Cache:
         listed_mounts: str | None = None,
         login: Callable[[], str | None] = lambda: None,
         extraction: int = EXTRACTION,
-        text: TextRead | None = None,
+        text: TextRead = extracted,
     ) -> None:
         """login gives the --bot-login reads extracts facts with (D-62), asked when a row is read or
         written, as items show sets it only once its rules are (S-158-31); text is how its reads
-        extract a text, which `apply` needs, and a cache given none applies no write (S-2: the
-        caller passes it, so the store imports no read)"""
+        extract a text, which `apply` needs too (S-2: `domain`'s, so the store imports no read)"""
         self._reads = reads
         self._clock = clock
         self._login = login
@@ -459,12 +458,10 @@ class Cache:
     def extract(
         self, ref: ItemRef, body: str, author: Author, at: dt.datetime
     ) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]:
-        """`model.Extract` as this cache's reads extract a text (`item_cache.EXTRACTION`, with its
+        """`model.Extract` as this cache's reads extract a text (`codec.EXTRACTION`, with its
         --bot-login): whether it is shipmill's own, its markers and malformed lines, and the asks
         its question names"""
         app = app_of(self._login())
-        if self._text is None:
-            raise ShipmillError(f"this item cache was given no text extraction: it can't follow a write on {ref}")
         return self._text(ref, body, author, at, app)
 
     def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:

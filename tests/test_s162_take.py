@@ -16,10 +16,10 @@ from shipmill.domain.gate.start import Candidate, Facts, Room
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.items import graph_build
 from shipmill.domain.items.clause import Clause, HoldState, Kind
-from shipmill.item_cache import Cache
 from shipmill.item_list import Blocker, Source
 from shipmill.model import EdgeType, Holder, ItemGraph, ItemRef
 from shipmill.ops import item_answer
+from shipmill.store.cache import Cache
 
 from . import source_tree
 from .test_s158_item_cache import REPO as REPO_W  # the item cache fixtures' repo

@@ -26,7 +26,7 @@ from shipmill.app import (
     save_product_token,
 )
 from shipmill.errors import ReleaseError
-from shipmill.tick_read import tick_repos, tick_token
+from shipmill.forge.tick_read import tick_repos, tick_token
 
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 

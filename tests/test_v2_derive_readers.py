@@ -378,8 +378,8 @@ def test_a_stale_entry_fails(tmp_path: Path) -> None:
         "from shipmill.forge import triage_facts\nX = triage_facts.ReadItems\n",
         "from shipmill.forge.triage_facts import ReadItems as R\n",
         "def f():\n    import shipmill.forge.reads\n",
-        "from shipmill.item_cache import GitHubReads as GitHubReads\nX = GitHubReads()\n",
-        "from shipmill import item_cache\nX = item_cache.GitHubReads()\n",
+        "from shipmill.old_cache import GitHubReads as GitHubReads\nX = GitHubReads()\n",
+        "from shipmill import old_cache\nX = old_cache.GitHubReads()\n",
     ],
 )
 def test_a_module_reading_the_forge_without_itemsource_is_found(tmp_path: Path, text: str) -> None:
@@ -391,7 +391,7 @@ def test_a_module_reading_the_forge_without_itemsource_is_found(tmp_path: Path, 
         "model.py": "from shipmill.domain.items.source import ItemSource as ItemSource\n",
         "forge/triage_facts.py": "class ReadItems: ...\n",
         "forge/reads.py": "class GitHubReads: ...\n",
-        "item_cache.py": "from shipmill.forge.reads import GitHubReads as GitHubReads\n",
+        "old_cache.py": "from shipmill.forge.reads import GitHubReads as GitHubReads\n",
     }
     root = tree(tmp_path, files | {"status.py": text})
     found = violations(root, None, (), ())
@@ -415,7 +415,7 @@ def test_forge_and_store_read_the_forge_themselves(tmp_path: Path) -> None:
             "forge/triage_facts.py": "class ReadItems: ...\n",
             "forge/other.py": "from shipmill.forge.triage_facts import ReadItems\n",
             "store/cache.py": "from shipmill.forge import triage_facts\n",
-            "item_cache.py": "from shipmill.forge.triage_facts import ReadItems as ReadItems\n",
+            "old_cache.py": "from shipmill.forge.triage_facts import ReadItems as ReadItems\n",
         },
     )
     assert violations(root, None, (), ()) == []

@@ -1,5 +1,5 @@
 """Spec 158 section 11, as amended in #3187 (D-217, #3195): a real gate tick keeps its own list
-read as the item cache's listing through `item_cache.Cache.keep`, so `items show N` without
+read as the item cache's listing through `store.cache.Cache.keep`, so `items show N` without
 `--fresh` answers as of the last tick (S-158-38)"""
 
 import ast
@@ -9,13 +9,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill import cli, item_cache, item_list, model
+from shipmill import cli, item_list, model
 from shipmill.domain.items.listing import ListingRead
 from shipmill.gate import state_dir, tick_lines
 from shipmill.host.git import Git
-from shipmill.item_cache import CURSOR_OVERLAP, Cache
 from shipmill.model import AS_IS, GateRecord, ItemRef
 from shipmill.ops import item_answer
+from shipmill.store.cache import CURSOR_OVERLAP, Cache, read_listing
+from shipmill.store.files import NAME
 
 from .conftest import inited_checkout
 from .test_gate_walk import NOW, Source, tick
@@ -111,7 +112,7 @@ def test_s158_38_a_listing_whose_read_began_before_a_tombstone_is_not_kept(tmp_p
 def test_s158_38_after_a_tick_items_show_answers_from_its_listing_with_no_list_read(checkout: Git) -> None:
     forge = held_forge()
     source = Listing(forge=forge)
-    tick(checkout, source, clock=lambda: NOW, cache=item_cache.read_listing)
+    tick(checkout, source, clock=lambda: NOW, cache=read_listing)
     assert source.reads.count("list") == 1 and forge.list_reads == [REPO]
     cache = opened(state_dir(checkout), forge, at=STARTED)
     try:
@@ -147,19 +148,19 @@ def test_s158_38_a_dry_run_keeps_nothing(checkout: Git) -> None:
         clock: Callable[[], dt.datetime],
     ) -> ListingRead:
         asked.append(folder)
-        return item_cache.read_listing(folder, repo, login, read, clock)
+        return read_listing(folder, repo, login, read, clock)
 
     tick(checkout, Listing(forge=forge), dry_run=True, cache=through)
     assert asked == []
     assert forge.list_reads == [REPO]
-    assert not (state_dir(checkout) / item_cache.NAME).exists()
+    assert not (state_dir(checkout) / NAME).exists()
 
 
 def test_s158_38_a_cache_that_fails_to_write_leaves_the_tick_as_it_was(tmp_path: Path, checkout: Git) -> None:
-    kept = tick(checkout, Listing(forge=held_forge()), clock=lambda: NOW, cache=item_cache.read_listing)
+    kept = tick(checkout, Listing(forge=held_forge()), clock=lambda: NOW, cache=read_listing)
     broken = inited_checkout(tmp_path / "broken")
-    (state_dir(broken) / item_cache.NAME).mkdir(parents=True)  # a path SQLite can't open as its file
-    failed = tick(broken, Listing(forge=held_forge()), clock=lambda: NOW, cache=item_cache.read_listing)
+    (state_dir(broken) / NAME).mkdir(parents=True)  # a path SQLite can't open as its file
+    failed = tick(broken, Listing(forge=held_forge()), clock=lambda: NOW, cache=read_listing)
     assert kept.cache_error is None
     assert (failed.action, failed.work, failed.tier) == (kept.action, kept.work, kept.tier)
     assert failed.cache_error is not None and failed.cache_error.startswith("the item cache kept no listing: ")
@@ -178,4 +179,4 @@ def test_s158_38_the_cli_hands_every_real_tick_the_cache_and_the_gate_imports_no
         for k in n.keywords
         if k.arg == "cache"
     ]
-    assert [ast.unparse(v) for v in handed] == ["item_cache.read_listing"]
+    assert [ast.unparse(v) for v in handed] == ["read_listing"]

@@ -27,7 +27,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.agents import ProductConfig, app_id_of
+from shipmill.agents import app_id_of
 from shipmill.app import (
     REUSE_FOR,
     TICK_CACHE,
@@ -41,12 +41,11 @@ from shipmill.app import (
     mint_tick,
     save_product_token,
 )
-from shipmill.config import CONFIG_PATH
-from shipmill.domain.gate.gate_records import NO_APP as NO_APP
-from shipmill.domain.gate.gate_records import Reader as Reader
-from shipmill.domain.gate.gate_records import ReadsAs as ReadsAs
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.gate_records import NO_APP, Reader, ReadsAs
 from shipmill.forge.call_path import BUCKET_ENV
+from shipmill.policy.agents import ProductConfig
+from shipmill.policy.table import CONFIG_PATH
 
 # #2482: a tick reuses the cached read token while it has at least this long left: an hour's
 # token serves the ticks of its first half, and no tick starts on one that may expire under it
@@ -159,14 +158,14 @@ class TickSettle:
             if app_id is None:
                 return WITHOUT_APP, None
             product = ProductConfig.load(self.root)
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             return _host(exc), None
         load_product_token(self.state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
         try:
             path = self.key if self.key is not None else default_key(app_id, self.home)
             mint = (self.state, self.repo, product, app_id, path, self.clock(), self.signer, self.api, self.write)
             found = tick_token(*mint, reuse=reuse, margin=self.margin)
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             return _host(exc), None
         return AS_APP, found.value
 
@@ -204,7 +203,7 @@ def no_state(root: Path, why: str) -> Settle:
     def settled() -> tuple[ReadsAs, str | None]:
         try:
             app_id = app_id_of(root)
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             return _host(exc), None
         return (WITHOUT_APP if app_id is None else ReadsAs(Reader.HOST, why)), None
 
@@ -222,7 +221,7 @@ def reads_line(reads_as: ReadsAs, app_id: int | None) -> str | None:
     return f"reads as host: {reads_as.why}" if reads_as.fell_back else None
 
 
-def _host(exc: ReleaseError) -> ReadsAs:
+def _host(exc: ShipmillError) -> ReadsAs:
     """S-093-9: the host, with the error's first line as why"""
     lines = str(exc).strip().splitlines()
     return ReadsAs(Reader.HOST, lines[0] if lines else type(exc).__name__)
@@ -284,7 +283,7 @@ def tick_token(
     and it has at least margin left: a gate's tick passes TICK_REUSE_FOR (#1980, #2482), a
     person's read command REUSE_FOR. Without reuse, as for a token GitHub refused, it is minted
     anew. A product naming a repo of another owner raises OtherOwner; any
-    failure raises a ReleaseError, and a refused token is never returned or cached"""
+    failure raises a ShipmillError, and a refused token is never returned or cached"""
     base = tick_repos(repo, product)
     cache = state / TICK_CACHE
     cached = load_product_token(cache) if reuse else None
