@@ -321,7 +321,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.store.gate_snapshot",
         "shipmill.item_status",
         ("parse_issues",),
-        "the triage lines `snapshot.json` keeps, one issue each. Removed by 4.3, the gate",
+        "the triage lines `snapshot.json` keeps, one issue each. Removed by 4.3, spec 173's slice 22",
     ),
     (
         "shipmill.host.spec_tree",

@@ -75,7 +75,7 @@ DERIVES_ALONE: tuple[tuple[str, str], ...] = (
     (
         "shipmill.store.gate_snapshot",
         "`not_taken` reads the holder of each issue the gate's snapshot keeps with `held_by`, lifted from"
-        " `walk.py` as it was; removed by v2 phase 4.3, the gate and its tick",
+        " `walk.py` as it was; removed by v2 phase 4.3, spec 173's slice 22",
     ),
 )
 """`(module, reason)`: a module that derives an item's state or holder without `derive`"""
