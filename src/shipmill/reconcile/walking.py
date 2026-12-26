@@ -35,6 +35,7 @@ from shipmill.domain.gate.walked import Live, Met, Pick, Walked
 from shipmill.domain.gate.watch_row import PRS_OPEN, WatchRow
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.reference import ItemRef
+from shipmill.ops.limit_report import first_line
 from shipmill.reconcile.walk import WalkInput, walk
 
 
@@ -337,11 +338,6 @@ def swept_now(
         return SweepRead(Swept(now, (), changes.tag), None)
     noted = replace(known, upgrades=upgrades, permissions=permissions) if wrote.ran else known
     return SweepRead(noted, noted if noted != known else None)
-
-
-def first_line(exc: ShipmillError) -> str:
-    lines = str(exc).strip().splitlines()
-    return lines[0] if lines else type(exc).__name__
 
 
 @dataclass(frozen=True, slots=True)

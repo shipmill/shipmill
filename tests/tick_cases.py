@@ -98,7 +98,14 @@ type Effect = dict[str, Json]
 
 
 V2 = "@v2"  # ends the id of a test's second item
-LEFT = frozenset[str]()
+LEFT = frozenset(
+    {
+        "test_gate_claims::test_s102_3_of_two_gates_that_read_no_claim_only_the_first_to_create_the_ref_launches",
+        "test_gate_claims::test_s102_8_a_land_due_launch_claims_its_pull_request_and_a_lost_race_starts_nothing",
+        "test_gate_hands::test_s061_13_a_hand_off_no_longer_due_starts_nothing_and_writes_no_cursor",
+        "test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[commit]",
+    }
+)
 """Tests whose calls start no session and yet reach a launch, which slice 17 of spec 173 writes (S-173-23)"""
 
 
@@ -542,14 +549,34 @@ class Scrub:
 # --- The effects, watched where they leave the tick ---------------------------------------------
 
 
+OWN_FILES = frozenset({"helpers", "listing kept"})  # effects that write shipmill's own files alone (D-237)
+
+
+def outside_ops() -> str | None:
+    """The module of `reconcile` that asked for what runs now, when no operation stands between; None when one
+    does, or when no tick of `reconcile` asked"""
+    frame = inspect.currentframe()
+    while frame is not None:
+        name = str(frame.f_globals.get("__name__", ""))
+        if name.startswith("shipmill.ops."):
+            return None
+        if name.startswith("shipmill.reconcile."):
+            return f"{name}.{frame.f_code.co_name}"
+        frame = frame.f_back
+    return None
+
+
 class Effects:
     """The tick's effects in their order"""
 
     def __init__(self) -> None:
         self.seen: list[Effect] = []
+        self.v2 = False  # v2's tick decides, so each effect of it on GitHub or the machine is an operation's
 
     def did[T](self, kind: str, what: Json, act: Callable[[], T]) -> T:
         """act, written down before it runs, so one it starts comes after it, with how it failed"""
+        if self.v2 and kind not in OWN_FILES and (caller := outside_ops()) is not None:
+            raise AssertionError(f"{kind} {what} by {caller}, no operation's (S-173-22)")
         effect: Effect = {kind: what}
         self.seen.append(effect)
         try:
@@ -819,7 +846,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     given["git"] = watched_git(git, effects)
     case.decided_by_v2 = runs_v2(case)
     if case.decided_by_v2:
-        given["decide"] = tick_v2.decided
+        given["decide"], effects.v2 = tick_v2.decided, True
     seams = given.get("host_seams")
     folders = {
         "state": state_of(git),

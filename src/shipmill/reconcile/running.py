@@ -13,7 +13,8 @@ from shipmill.domain.gate.launch import Launch, Launches
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import StillRuns
-from shipmill.reconcile.claims import LimitReport, TickClaims, report_limit
+from shipmill.ops.limit_report import LimitReport, report_limit
+from shipmill.reconcile.claims import TickClaims
 
 
 class Machine(Protocol):

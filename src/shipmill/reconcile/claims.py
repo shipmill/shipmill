@@ -3,37 +3,19 @@ renewed while it works, and the lapsed ones of closed items deleted by a sweep. 
 (D-54) reads and writes none; a dry run writes none"""
 
 import datetime as dt
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
-from typing import Protocol
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Claim, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
-from shipmill.domain.gate.gate_records import End, Unpushed
+from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.launch import Launch
 from shipmill.ops.claim import ClaimRead, delete_lapsed, others, read_claims, release_held, renew_each
-from shipmill.reconcile.walking import first_line
+from shipmill.ops.limit_report import LimitReport, report_limit
 
 type Timed = Callable[[str], AbstractContextManager[None]]
 """A phase of the tick, by name, on its clock (#2484)"""
-
-
-class LimitReport(Protocol):
-    """Spec 157: what the report of a limit end reads and writes through"""
-
-    def ended(self, launch: Launch, now: dt.datetime) -> dt.datetime:
-        """When the session wrote its log last"""
-        ...
-
-    def unpushed(self, launched: dt.datetime, ended: dt.datetime) -> Sequence[Unpushed]: ...
-
-    def writer(self) -> Callable[[int, str], object] | None:
-        """What writes an item's status comment as the App, made at the first ask; None where nothing writes"""
-        ...
-
-    def warn(self, line: str) -> None: ...
 
 
 @dataclass(slots=True)
@@ -132,44 +114,3 @@ def release_ended(
     if released and report is not None:
         report_limit(report, launch, end(), released, claims.now)
     return done
-
-
-def report_limit(report: LimitReport, launch: Launch, end: End, released: Sequence[int], now: dt.datetime) -> None:
-    """S-157-6, S-157-7: a status comment on each item a session that ended on the usage limit let go. A failed
-    read or write is warned and stops nothing"""
-    if end is not End.LIMIT or not released:
-        return
-    ended = report.ended(launch, now)
-    trees: Sequence[Unpushed] | None = None
-    try:
-        trees = report.unpushed(launch.at, ended)
-    except ShipmillError as exc:
-        report.warn(f"session {launch.session}'s worktrees can't be read for its limit report: {first_line(exc)}")
-    write = report.writer()
-    if write is None:
-        return
-    for number in released:
-        text = limit_status(launch.session, number, ended, trees)
-        try:
-            write(number, text)
-        except ShipmillError as exc:
-            report.warn(f"#{number}'s status comment after session {launch.session}'s limit end: {first_line(exc)}")
-
-
-def limit_status(session: str, number: int, ended: dt.datetime, trees: Sequence[Unpushed] | None) -> str:
-    """The comment's text, with each unpushed worktree whose branch names the item (D-127); trees None: unread"""
-    when = ended.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M")
-    head = (
-        f"The gate's session `{session}` ended on Claude's usage limit at {when} UTC before its work was done. "
-        f"Its claim on #{number} was released, so the next session can take this item."
-    )
-    mine = [] if trees is None else [t for t in trees if t.names(number)]
-    if trees is None:
-        tail = "The gate couldn't read the checkout's worktrees, so unpushed commits may remain there."
-    elif mine:
-        named = (f"- branch `{t.branch}` @ `{t.head[:7]}` ({t.ahead} commits), worktree `{t.path}`" for t in mine)
-        tail = "It left commits not pushed to origin, which the next session on this item can continue from:\n"
-        tail += "\n".join(named)
-    else:
-        tail = "It left no unpushed worktree naming this item."
-    return f"{head}\n\n{tail}"

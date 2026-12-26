@@ -25,10 +25,11 @@ from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.walk_records import Questions, Snapshot, StartHeld, SweepFailed, Swept
 from shipmill.domain.items.item_rules import Roles
 from shipmill.domain.items.listing import ListingRead
+from shipmill.ops.limit_report import LimitReport
 from shipmill.policy.agents import AgentsConfig, RolesConfig
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.roles import ResolvedRole
-from shipmill.reconcile.claims import LimitReport, TickClaims
+from shipmill.reconcile.claims import TickClaims
 from shipmill.reconcile.pausing import TickPauses
 from shipmill.reconcile.precheck import Keep, Origin, Prechecked
 from shipmill.reconcile.ready import Preflights
