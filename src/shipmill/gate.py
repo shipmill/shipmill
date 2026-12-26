@@ -117,11 +117,18 @@ from shipmill.domain.gate.host_pause import HOST_CAUSES, HostHeld, HostPause
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
 from shipmill.domain.gate.launch_preflight import (
+    LaunchRefusal,
     LaunchStop,
+    LoadedPlugin,
+    PausedBy,
     as_app,
     dead_again,
+    github_answers,
     github_stops,
     hooks_stop,
+    host_version,
+    host_wide_pause,
+    login_passes,
     login_stops,
 )
 from shipmill.domain.gate.launch_preflight import headless_only as headless_auth
@@ -208,6 +215,7 @@ from shipmill.plugin import (
     save_cli,
     session_project,
 )
+from shipmill.plugin import Listed as PluginInstall
 from shipmill.policy.agents import checked, sessions_cap
 from shipmill.policy.autonomy import Levels
 from shipmill.policy.land_window import LandWindow
@@ -2328,58 +2336,44 @@ def end_step(
     return None if held is None else Decision(Action.PAUSED, held.reason, ())
 
 
-def plugin_version(git: Git, plugin: PluginHost | None) -> Callable[[], str | None]:
-    """#2492: the version of the install a session in the checkout would load when it is at user
-    or managed scope, the scopes a hooks_failed pause is written for (hooks_version), read on
-    the host alone (`claude plugin list --json`, no GitHub); None without a plugin reader, with
-    a project or local install or none applying, or when the read fails: such a gate is neither
-    held by a hooks_failed pause nor lifts it, and its launch tests its own hooks"""
+def loaded_plugin(install: PluginInstall | None, project: Path) -> LoadedPlugin | None:
+    """The install a session loads for project, as the preflights' rules read it"""
+    return None if install is None else LoadedPlugin(str(install.version), install.scope.keyed, str(project))
 
-    def read() -> str | None:
-        if plugin is None:
-            return None
-        try:
-            common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
-            installs = listed_installs(plugin.run(["claude", "plugin", "list", "--json"], git.root))
-            found = effective(installs, session_project(git.root, common))
-        except ReleaseError:
-            return None
-        return None if found is None or found.scope.keyed else str(found.version)
+
+def plugin_read_again(git: Git, plugin: PluginHost | None) -> Callable[[], LoadedPlugin | None] | None:
+    """#2492: the install a session in the checkout would load now, read on the host alone (`claude plugin
+    list --json`, no GitHub); None without a plugin reader"""
+    if plugin is None:
+        return None
+    host = plugin
+
+    def read() -> LoadedPlugin | None:
+        common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
+        installs = listed_installs(host.run(["claude", "plugin", "list", "--json"], git.root))
+        project = session_project(git.root, common)
+        return loaded_plugin(effective(installs, project), project)
 
     return read
 
 
-def auth_passes(auth: Callable[[Token | None], ClaudeAuth] | None, token: Token | None) -> Callable[[], bool] | None:
-    """#2492: whether `claude auth status` passes with the gate's credential, which lifts its
-    claude_auth pause; None without a preflight, and the pause holds"""
-    if auth is None:
-        return None
-    ask = auth
-    return lambda: ask(token).ok
-
-
-def github_answers(
+def github_asked(
     app_id: int | None, app: AppCheck | None, github: GitHubPreflight | None, repo: str
-) -> Callable[[], bool] | None:
-    """#2492: whether GitHub answers a github_auth pause's ask: with app_id the App check, whose
-    first read is GET /app, else the host login's read of the repo. An outage (a 5xx, a timeout,
-    GitHub unreachable) is no answer; anything else, a refusal included, is, and the launch's
-    own preflight then reads it. None without a check to ask with, and the pause holds"""
+) -> Callable[[], GitHubAuth] | None:
+    """#2492: the read a github_auth pause asks GitHub with: with app_id the App check, whose first read is
+    GET /app, else the host login's read of the repo; None without a check to ask with"""
     if app_id is None:
-        if github is None:
-            return None
-        host = github
-        return lambda: not host(None).outage
+        return None if github is None else partial(github, None)
     if app is None:
         return None
     check, named = app, app_id
 
-    def ask() -> bool:
+    def ask() -> GitHubAuth:
         try:
             check(named)
         except ReleaseError as exc:
-            return not GitHubAuth.app_failed(exc, named, repo).outage
-        return True
+            return GitHubAuth.app_failed(exc, named, repo)
+        return GitHubAuth(None)
 
     return ask
 
@@ -2394,42 +2388,17 @@ def host_preflight(
     now: dt.datetime,
     dry_run: bool,
 ) -> bool:
-    """#2492 (D-167): a launch a preflight refused for a cause of the host pauses it, the first
-    gate to find it writing the record (start_preflight): CLAUDE_AUTH for the credential, named
-    by its hash; GITHUB_AUTH from an outage for the gate's bucket; HOOKS_FAILED with the version
-    of the user- or managed-scope install whose self-test failed. A refusal of the gate's own
-    stays its own: a GITHUB_AUTH refusal (a 401, 403 or 404), a self-test failure that names the
-    gate's checkout (its settings or config), a project- or local-scope install's, one with no
-    install read, and a skipped or unread test. A dry run writes nothing. True when a pause was
-    written"""
+    """#2492 (D-167): a launch a preflight refused for a cause of the host pauses it (`host_wide_pause`), the
+    first gate to find it writing the record (start_preflight). A dry run writes nothing. True when a pause
+    was written"""
     if host_seams is None or dry_run:
         return False
-    pause = None
-    if decision.action is Action.CLAUDE_AUTH and decision.auth is not None and decision.auth.problem is not None:
-        found = decision.auth
-        pause = PreflightPause(Preflight.CLAUDE, credential_id(token), now, repo, found.problem or "", found.fix)
-    elif decision.action is Action.GITHUB_AUTH and decision.github is not None and decision.github.outage:
-        failed = decision.github
-        if bucket is not None and failed.problem is not None and failed.fix is not None:
-            pause = PreflightPause(Preflight.GITHUB, bucket.name, now, repo, failed.problem, failed.fix)
-    elif decision.action is Action.HOOKS_FAILED and decision.hooks is not None and decision.hooks.failed:
-        version = hooks_version(decision, git)
-        tested = decision.hooks
-        if version is not None and tested.problem is not None and tested.fix is not None:
-            pause = PreflightPause(Preflight.HOOKS, None, now, repo, tested.problem, tested.fix, version)
-    return pause is not None and start_preflight(host_seams.folder, pause)
-
-
-def hooks_version(decision: Decision, git: Git) -> str | None:
-    """#2492: the version of the install whose failed self-test is the host's, not the gate's:
-    the install a session loads at user or managed scope, the failure naming neither the gate's
-    checkout nor its project; None when the failure is the gate's own"""
     found = decision.loaded
-    if found is None or found.error is not None or found.install is None or found.install.scope.keyed:
-        return None
-    problem = "" if decision.hooks is None else decision.hooks.problem or ""
-    own = {str(git.root), str(git.root.resolve()), str(found.project)}
-    return None if any(path in problem for path in own) else str(found.install.version)
+    loaded = None if found is None or found.error is not None else loaded_plugin(found.install, found.project)
+    refused = LaunchRefusal(decision.action, decision.auth, decision.github, decision.hooks, loaded)
+    by = PausedBy(repo, credential_id(token), bucket, (str(git.root), str(git.root.resolve())))
+    pause = host_wide_pause(refused, by, now)
+    return pause is not None and start_preflight(host_seams.folder, pause)
 
 
 def naming_live(decision: Decision, running: LiveSessions | None, now: dt.datetime) -> Decision:
@@ -3470,7 +3439,9 @@ def decided(
         """#2492 (D-167): the host's hooks_failed or claude_auth pause that holds this gate, read
         after its running sessions' decision, which renews their claims (S-102-9, S-116-15), and
         after a STALLED session is stopped and the last launch's end is recorded (spec 048)"""
-        reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
+        reads = PreflightReads(
+            host_version(plugin_read_again(git, plugin)), login_passes(None if auth is None else partial(auth, token))
+        )
         headless_now = config().mode is Mode.HEADLESS
         return preflight_held(folder, credential_id(token), reads, now, dry_run, headless_now, repo)
 
@@ -3478,7 +3449,7 @@ def decided(
     if host_seams is not None and bucket is not None:
         early = bucket_held(host_seams, bucket, now, dry_run)
         if early is None:  # #2492 (D-167): GitHub's outage on the bucket, read before any GitHub read too
-            answers = github_answers(config().app_id, app, github, repo)
+            answers = github_answers(github_asked(config().app_id, app, github, repo))
             early = github_held(host_seams.folder, bucket, answers, now, dry_run)
         if early is None:  # #2499: a running session renews its claims whatever Claude Code's pause (S-102-9)
             alone, alone_read = alone_working(hub, sessions, state, started, now, config, dry_run), True

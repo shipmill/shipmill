@@ -1,15 +1,20 @@
 """What stops a launch right before its session starts (specs 004, 026, 048 and #500): Claude Code can't
 authenticate here, the identity the session writes with doesn't reach the repo, the delivery hooks' self-test
 fails, or the last session ended dead. The tick asks each probe and hands its verdict in; the answer is a
-`LaunchStop`, or None and the launch goes on. Lifted from `gate.py` (spec 173, slice 8)"""
+`LaunchStop`, or None and the launch goes on. Which of those refusals is the host's, and so pauses it for
+every gate (#2492, D-167), and what such a pause lifts on are here too; `preflight_pause` holds the pause.
+Lifted from `gate.py` (spec 173, slice 8)"""
 
-from collections.abc import Callable
+import datetime as dt
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.credential import HEADLESS_ONLY, HEADLESS_ONLY_FIX, ApiKey, ClaudeAuth
 from shipmill.domain.gate.gate_records import Action
+from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.gate.session_state import Dead
 
 
@@ -21,9 +26,24 @@ class Verdict(Protocol):
     def reason(self) -> str: ...
 
 
+class GitHubVerdict(Verdict, Protocol):
+    """What the GitHub probe found: outage, when the failure is GitHub's own on every repo"""
+
+    @property
+    def problem(self) -> str | None: ...
+    @property
+    def fix(self) -> str | None: ...
+    @property
+    def outage(self) -> bool: ...
+
+
 class HookVerdict(Protocol):
     """What the delivery hooks' self-test found: skipped, no claude on PATH; failed, one of S-026-15's"""
 
+    @property
+    def problem(self) -> str | None: ...
+    @property
+    def fix(self) -> str | None: ...
     @property
     def skipped(self) -> bool: ...
     @property
@@ -81,3 +101,96 @@ def as_app[Identity](app_id: int, app: Callable[[int], Identity] | None) -> Iden
     if app is None:
         raise ShipmillError(f"app_id {app_id} is set, but no App check was given; no session starts")
     return app(app_id)
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedPlugin:
+    """The plugin's install a session in the gate's checkout loads: its version, keyed when its scope is a
+    folder's (project or local) and not the host's (user or managed), and the project it loads for"""
+
+    version: str
+    keyed: bool
+    project: str
+
+
+@dataclass(frozen=True, slots=True)
+class LaunchRefusal:
+    """A decision as its launch's preflights left it: its action and what each probe found, None for one
+    that wasn't asked"""
+
+    action: Action
+    auth: ClaudeAuth | None
+    github: GitHubVerdict | None
+    hooks: HookVerdict | None
+    loaded: LoadedPlugin | None
+
+
+@dataclass(frozen=True, slots=True)
+class PausedBy:
+    """The gate a pause of the host is written for: its repo, its credential's name (never its value), its
+    bucket, None without one, and each path of its own checkout"""
+
+    repo: str
+    credential: str
+    bucket: Bucket | None
+    checkout: Collection[str]
+
+
+def hooks_version(found: LoadedPlugin | None, problem: str | None, checkout: Collection[str]) -> str | None:
+    """#2492: the version of the install whose failed self-test is the host's, not the gate's:
+    the install a session loads at user or managed scope, the failure naming neither the gate's
+    checkout nor its project; None when the failure is the gate's own"""
+    if found is None or found.keyed:
+        return None
+    return None if any(path in (problem or "") for path in (*checkout, found.project)) else found.version
+
+
+def host_wide_pause(refused: LaunchRefusal, by: PausedBy, now: dt.datetime) -> PreflightPause | None:
+    """#2492 (D-167): the pause a launch refused for a cause of the host writes: CLAUDE_AUTH for the
+    credential, named by its hash; GITHUB_AUTH from an outage for the gate's bucket; HOOKS_FAILED with the
+    version of the user- or managed-scope install whose self-test failed. A refusal of the gate's own stays
+    its own, None: a GITHUB_AUTH refusal (a 401, 403 or 404), a self-test failure that names the gate's
+    checkout (its settings or config), a project- or local-scope install's, one with no install read, and a
+    skipped or unread test"""
+    auth, github, hooks = refused.auth, refused.github, refused.hooks
+    if refused.action is Action.CLAUDE_AUTH and auth is not None and auth.problem is not None:
+        return PreflightPause(Preflight.CLAUDE, by.credential, now, by.repo, auth.problem, auth.fix)
+    if refused.action is Action.GITHUB_AUTH and github is not None and github.outage:
+        if by.bucket is not None and github.problem is not None and github.fix is not None:
+            return PreflightPause(Preflight.GITHUB, by.bucket.name, now, by.repo, github.problem, github.fix)
+    elif refused.action is Action.HOOKS_FAILED and hooks is not None and hooks.failed:
+        version = hooks_version(refused.loaded, hooks.problem, by.checkout)
+        if version is not None and hooks.problem is not None and hooks.fix is not None:
+            return PreflightPause(Preflight.HOOKS, None, now, by.repo, hooks.problem, hooks.fix, version)
+    return None
+
+
+def host_version(read: Callable[[], LoadedPlugin | None] | None) -> Callable[[], str | None]:
+    """#2492: the version of the install a session in the checkout would load when it is at user
+    or managed scope, the scopes a hooks_failed pause is written for (hooks_version); None without a
+    plugin reader, with a project or local install or none applying, or when the read fails: such a gate is
+    neither held by a hooks_failed pause nor lifts it, and its launch tests its own hooks"""
+
+    def version() -> str | None:
+        if read is None:
+            return None
+        try:
+            found = read()
+        except ShipmillError:
+            return None
+        return None if found is None or found.keyed else found.version
+
+    return version
+
+
+def login_passes(ask: Callable[[], Verdict] | None) -> Callable[[], bool] | None:
+    """#2492: whether `claude auth status` passes with the gate's credential, which lifts its
+    claude_auth pause; None without a preflight, and the pause holds"""
+    return None if ask is None else lambda: ask().ok
+
+
+def github_answers(ask: Callable[[], GitHubVerdict] | None) -> Callable[[], bool] | None:
+    """#2492: whether GitHub answers a github_auth pause's ask. An outage (a 5xx, a timeout, GitHub
+    unreachable) is no answer; anything else, a refusal included, is, and the launch's own preflight then
+    reads it. None without a check to ask with, and the pause holds"""
+    return None if ask is None else lambda: not ask().outage

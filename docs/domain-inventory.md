@@ -294,6 +294,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain.gate.session_state.StillRuns` | a headless session whose process runs: `running`, `stalled`, `reason` | `store.live_sessions` | `gate` |
 | `store.live_sessions.StallStop` | what came of stopping a stalled session: `said`, `first` | `store.live_sessions` | `gate` |
 | `domain.gate.launch_preflight.LaunchStop` | a launch a preflight stops: `action`, `reason` | `domain.gate.launch_preflight` | `gate` |
+| `domain.gate.launch_preflight.LaunchRefusal`, `.PausedBy`, `.LoadedPlugin` | a refused launch, the gate it was refused for, and the install its session would load, which decide whether the host pauses | `gate` | `domain.gate.launch_preflight` |
 | `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |
 | `domain/gate/session_waits.Wait`, `.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |

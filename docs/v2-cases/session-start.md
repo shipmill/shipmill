@@ -19,6 +19,7 @@ command. `tests/fixtures/launch/release.json` holds the answers of 0.417.0's pub
 | The record holds no credential | `tests/test_s173_launch.py::test_s173_10_the_record_holds_no_credential` |
 | A process that runs, is gone, or whose pid another process took; a log silent for `stall_minutes`; the sessions counted at each `max_sessions` (S-173-11) | `tests/test_s173_launch.py::test_s173_11_a_session_is_told_live_dead_or_stalled_as_the_last_release_tells_it` |
 | A pid another process took is never signalled | `tests/test_s173_launch.py::test_s173_11_a_pid_another_process_took_is_never_signalled` |
+| A refused launch pauses the host for a cause of the host alone, and what lifts the pause (#2492, D-167) | `tests/test_launch_preflight.py::test_a_refusal_of_the_gates_own_pauses_no_other_gate`, `tests/test_launch_preflight.py::test_a_cause_of_the_host_pauses_it` |
 
 One rule, a process with this pid and this recorded start time, was written out in five places. It is
 `store.launches.Process.runs` now, and each of them asks it
