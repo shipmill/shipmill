@@ -4,7 +4,6 @@ gone (S-089-1), and handed.json recording it on each hand as `ended` (S-089-2)""
 import datetime as dt
 import json
 import os
-import uuid
 from pathlib import Path
 from types import ModuleType
 
@@ -14,8 +13,9 @@ from shipmill.agents import Mode
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import RECORD, Action, Launch, Process, save_launch, session_end, session_log, state_dir
+from shipmill.gate import RECORD, Action, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.session_log import SessionLog
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
@@ -40,7 +40,7 @@ REFUSED = {"type": "result", "subtype": "success", "is_error": True, "api_error_
 def logged(state: Path, *lines: object, session: str = SESSION, seconds: int = 5) -> Path:
     """A session's log of these lines, an event as its JSON and a str as written, last written
     seconds after NOW"""
-    log = session_log(state, session)
+    log = SessionLog.of(state, session).path
     log.parent.mkdir(parents=True, exist_ok=True)
     text = "".join((line if isinstance(line, str) else json.dumps(line)) + "\n" for line in lines)
     log.write_text(text, encoding="utf-8")
@@ -53,97 +53,6 @@ def launch(stopped: dt.datetime | None = None) -> Launch:
 
 
 # -- S-089-1: the end, from the log
-
-
-@pytest.mark.parametrize("seconds", [5, 3600])
-def test_s089_1_a_last_result_without_error_ends_ok(tmp_path: Path, seconds: int) -> None:
-    logged(tmp_path, INIT, SAID, FAILED, ALLOWED, OK, seconds=seconds)
-    assert session_end(tmp_path, launch(), SESSION) is End.OK
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [
-        (INIT, SAID, LIMITED),  # api_error_status 429, its result success with is_error true
-        (INIT, REJECTED, SAID, OK),  # a rejected rate_limit_event, whatever the result says
-        (INIT, {**SAID, "api_error_status": 429}, OK),  # on any event
-        (INIT, REJECTED, REFUSED),  # a limit is read before auth
-    ],
-)
-@pytest.mark.parametrize("seconds", [5, 3600])
-def test_s089_1_a_429_or_a_rejected_rate_limit_ends_limit_however_long_it_ran(
-    tmp_path: Path, lines: tuple[object, ...], seconds: int
-) -> None:
-    logged(tmp_path, *lines, seconds=seconds)
-    assert session_end(tmp_path, launch(), SESSION) is End.LIMIT
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [
-        (INIT, REFUSED),  # api_error_status 401
-        (INIT, "Failed to authenticate. API Error: 401", FAILED),  # Claude Code's stderr (#822)
-        (INIT, {"type": "result", "subtype": "success", "is_error": True, "result": "Invalid API key"}),
-        (INIT, "Invalid API key · Please run /login", OK),  # auth is read before ok
-    ],
-)
-def test_s089_1_a_401_or_an_auth_failure_line_ends_auth(tmp_path: Path, lines: tuple[object, ...]) -> None:
-    logged(tmp_path, *lines)
-    assert session_end(tmp_path, launch(), SESSION) is End.AUTH
-
-
-def test_s089_1_an_auth_failure_a_tool_or_the_assistant_quotes_is_no_auth(tmp_path: Path) -> None:
-    quoted = {"type": "assistant", "message": {"content": [{"type": "text", "text": "it said Invalid API key"}]}}
-    logged(tmp_path, INIT, quoted, OK)
-    assert session_end(tmp_path, launch(), SESSION) is End.OK
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [
-        (INIT, SAID, FAILED),  # a result with is_error true
-        (INIT, OK, SAID, FAILED),  # the last result counts
-        (INIT, SAID),  # no result at all
-        (),  # an empty log
-        ("some text claude -p printed before spec 048",),  # a log not stream-json
-        (INIT, SAID, '{"type": "result", "subtype": "succ'),  # a result cut off mid-write
-    ],
-)
-@pytest.mark.parametrize("seconds", [5, 600])
-def test_s089_1_any_other_session_ends_error_one_without_a_result_past_60_s_included(
-    tmp_path: Path, lines: tuple[object, ...], seconds: int
-) -> None:
-    logged(tmp_path, *lines, seconds=seconds)
-    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-
-
-def test_s089_1_a_session_without_a_log_or_one_a_stalled_tick_stopped_ends_error(tmp_path: Path) -> None:
-    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-    logged(tmp_path, INIT, OK, seconds=900)
-    assert session_end(tmp_path, launch(stopped=NOW + dt.timedelta(minutes=10)), SESSION) is End.ERROR
-    # only the last launch's stop counts: another session's log is read as it is
-    assert session_end(tmp_path, launch(stopped=NOW), str(uuid.UUID(int=1))) is End.ERROR
-    other = Launch("f", str(uuid.UUID(int=1)), NOW, Process(PID, STARTED), None, None, NOW)
-    assert session_end(tmp_path, other, SESSION) is End.OK
-
-
-@pytest.mark.parametrize(
-    "event",
-    [
-        {"type": "result", "subtype": "success", "result": "Done"},  # no is_error
-        {"type": "result", "subtype": "success", "is_error": "false"},
-        {"type": "result", "subtype": "success", "is_error": None},
-        {"type": "result", "is_error": True, "api_error_status": "429"},
-        {"type": "assistant", "api_error_status": True},
-        {"type": "rate_limit_event", "rate_limit_info": "rejected"},
-        {"type": "rate_limit_event", "rate_limit_info": {"resetsAt": 1764000000}},
-    ],
-)
-def test_s089_1_a_malformed_log_fails_fast_instead_of_guessing_an_end(tmp_path: Path, event: object) -> None:
-    log = logged(tmp_path, INIT, event)
-    with pytest.raises(ReleaseError, match="malformed") as raised:
-        session_end(tmp_path, launch(), SESSION)
-    assert raised.value.fix == f"tail -n 20 {log}"
 
 
 # -- S-089-2: handed.json records the end

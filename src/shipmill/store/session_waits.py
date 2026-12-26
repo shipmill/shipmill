@@ -35,7 +35,7 @@ class Blockable(Protocol):
 
 
 class DeniedTool(Protocol):
-    """One denial of a session's log: `gate.Denial`"""
+    """One denial of a session's log: `domain.gate.session_log.Denial`"""
 
     @property
     def tool(self) -> str: ...

@@ -1,0 +1,187 @@
+"""A headless session's log, `sessions/<session id>.log` in the gate's state folder (D-17), which the
+session writes and the gate reads: its tail, its events, and when it last grew. What they say is
+`domain.gate.session_log`'s and `domain.gate.session_end`'s"""
+
+import datetime as dt
+import os
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate import session_end
+from shipmill.domain.gate.gate_records import End, Hand, SandboxRefused
+from shipmill.domain.gate.session_log import (
+    Denial,
+    checked_event,
+    denials_of,
+    has_result,
+    last_line,
+    stream_event,
+    stream_last_line,
+)
+from shipmill.domain.gate.session_state import Dead, counted
+from shipmill.store.launches import Launch
+
+SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
+LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
+STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
+
+
+@dataclass(frozen=True, slots=True)
+class SessionLog:
+    """One session's log. A read of a malformed event fails, its fix reading the log, so an end is
+    never guessed from a log shipmill can't read (spec 089)"""
+
+    path: Path
+    session: str
+
+    @classmethod
+    def of(cls, state: Path, session: str) -> SessionLog:
+        return cls(state / SESSIONS / f"{session}.log", session)
+
+    @property
+    def exists(self) -> bool:
+        return self.path.is_file()
+
+    def written(self, launched: dt.datetime) -> dt.datetime:
+        """The log's last write, its modification time; the launch itself when the log is gone, as
+        the gate creates it when it starts the session"""
+        if not self.exists:
+            return launched
+        return dt.datetime.fromtimestamp(self.path.stat().st_mtime, tz=dt.UTC)
+
+    def tail(self) -> str:
+        """The end of the log, LOG_TAIL bytes at most, as text"""
+        with self.path.open("rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - LOG_TAIL))
+            return handle.read().decode("utf-8", errors="replace")
+
+    def lines(self) -> list[str]:
+        """The log's tail as whole lines: the first is left out when the tail cut it"""
+        lines = self.tail().splitlines()
+        return lines[1:] if self.path.stat().st_size > LOG_TAIL else lines
+
+    def streams(self) -> bool:
+        """Written with --output-format stream-json (S-048-17): a line of its head is an event. One
+        written before spec 048 is the text `claude -p` prints at its end, none is"""
+        with self.path.open("rb") as handle:
+            head = handle.read(STREAM_HEAD).decode("utf-8", errors="replace")
+        return any(stream_event(line) is not None for line in head.splitlines())
+
+    def checked(self, event: Mapping[str, object]) -> Mapping[str, object]:
+        try:
+            return checked_event(event)
+        except ValueError as exc:
+            raise ShipmillError(
+                f"session {self.session}'s log {self.path} is malformed: {exc};"
+                " shipmill can't tell how the session ended",
+                f"tail -n 20 {self.path}",
+            ) from None
+
+    def events(self, lines: Sequence[str]) -> list[Mapping[str, object]]:
+        """The stream-json events of the tail's lines, each checked (checked_event)"""
+        return [self.checked(found) for line in lines if (found := stream_event(line)) is not None]
+
+    def every_event(self) -> Generator[Mapping[str, object]]:
+        """The whole log's events, unchecked, line by line, never in full into memory"""
+        with self.path.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                if (found := stream_event(line)) is not None:
+                    yield found
+
+    def end(self, stopped: bool) -> End:
+        """Spec 089 (S-089-1): how the session ended, once its process is gone: error with no log,
+        else as text_end or stream_end reads it; stopped, a STALLED tick stopped it"""
+        if not self.exists:
+            return End.ERROR
+        if not self.streams():
+            return session_end.text_end(self.tail())
+        lines = self.lines()
+        return session_end.stream_end(self.events(lines), lines, self._github_end, stopped)
+
+    def _github_end(self) -> End | None:
+        with closing(self.every_event()) as events:
+            return session_end.github_end(self.checked(e) for e in events)
+
+    def account_refused(self) -> bool:
+        """#2493: whether it reads as refused_by_claude; False for no log, or one not stream-json"""
+        if not self.exists or not self.streams():
+            return False
+        lines = self.lines()
+        return session_end.refused_by_claude(self.events(lines), lines)
+
+    def ended_with_result(self) -> bool:
+        """Spec 048: a stream-json log whose last `result` event is a successful one"""
+        return self.exists and self.streams() and has_result(self.lines())
+
+    def last_line(self) -> str:
+        """Its last line as a person reads it; "" for an empty log or none"""
+        if not self.exists:
+            return ""
+        return stream_last_line(self.lines()) if self.streams() else last_line(self.tail())
+
+    def denials(self) -> list[Denial]:
+        """The tool calls the session was denied, read from the tail (spec 095)"""
+        if not self.exists or not self.streams():
+            return []
+        return denials_of(self.events(self.lines()))
+
+    def touched(self, repo: str) -> tuple[int, ...]:
+        """Spec 138 (S-138-3): the numbers of repo's items its `shipmill gh` writes named, read from
+        the whole log; none for a log not stream-json"""
+        if not self.streams():
+            return ()
+        with closing(self.every_event()) as events:
+            return session_end.touched((self.checked(e) for e in events), repo)
+
+    def refused(self) -> SandboxRefused | None:
+        """S-087-14: what the sandbox refused, read from the whole log; None when it is gone"""
+        if not self.exists:
+            return None
+        with closing(self.every_event()) as events:
+            return session_end.refusals(events, self.session)
+
+
+def session_ended(state: Path, launch: Launch) -> End:
+    """How a launch's headless session ended, read from its log (spec 089)"""
+    return SessionLog.of(state, launch.session).end(launch.stopped is not None)
+
+
+def hand_died(state: Path, hand: Hand) -> dt.datetime:
+    """When a hand's headless session ended: its log's last write, else, its log gone, the hand
+    itself (spec 089's backoff counts from it, S-089-11)"""
+    return SessionLog.of(state, hand.session).written(hand.at)
+
+
+def hand_end(state: Path, last: Launch | None, session: str) -> End | None:
+    """A hand's session's end, as session_end reads it, save the last launch's when it was
+    interactive, as in a gate switched to headless since: that session leaves no log, so its
+    hand records no end (spec 089's Out of scope)"""
+    if last is not None and last.process is None and last.session == session:
+        return None
+    stopped = last is not None and last.session == session and last.stopped is not None
+    return SessionLog.of(state, session).end(stopped)
+
+
+def ended_dead(last: Launch | None, state: Path) -> Dead | None:
+    """#500, spec 089: the last headless launch, once still_working found its process gone,
+    when it ended dead: its end, as session_end reads it from its log, is anything but ok
+    (limit, auth, or error), however long it ran; DEAD_WITHIN decides nothing here (S-089-1).
+    A session a STALLED tick stopped ended error, and so did one whose log is gone. An
+    interactive launch has no log: listed_dead reads it. Its end is its log's modification
+    time, the log's last write, which the summary shows with the log's last line"""
+    if last is None or last.process is None:
+        return None
+    end = session_ended(state, last)
+    if end is End.OK:
+        return None
+    log = SessionLog.of(state, last.session)
+    seconds = max(0, int((log.written(last.at) - last.at).total_seconds()))
+    auth = end is End.AUTH
+    refused = auth and log.account_refused()
+    return Dead(
+        last.session, log.path, seconds, auth, log.last_line(), counted(last.deaths, last.at), end=end, refused=refused
+    )

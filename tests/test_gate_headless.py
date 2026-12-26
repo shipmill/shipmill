@@ -32,7 +32,6 @@ from shipmill.gate import (
     MAINTAINER,
     RECORD,
     SESSION_ENV,
-    SESSIONS,
     Action,
     ClaudeCli,
     Decision,
@@ -56,6 +55,7 @@ from shipmill.host.git import Git
 from shipmill.launchd import build
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
+from shipmill.store.session_log import SESSIONS
 from shipmill.worktrees import Judged
 
 from . import watch_out

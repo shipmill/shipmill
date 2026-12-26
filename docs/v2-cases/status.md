@@ -221,10 +221,10 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_gate_offline.py::test_848_a_later_tick_clears_offline` | `tests/test_gate_offline.py::test_848_a_later_tick_clears_offline` |
 | `tests/test_gate_offline.py::test_848_an_offline_exit_0_isnt_offline` | `tests/test_gate_offline.py::test_848_an_offline_exit_0_isnt_offline` |
 | `tests/test_gate_offline.py::test_848_a_machine_offline_past_two_intervals_is_still_stale` | `tests/test_gate_offline.py::test_848_a_machine_offline_past_two_intervals_is_still_stale` |
-| `tests/test_gate_outside_ends.py::test_s095_1_an_ok_session_whose_tool_calls_failed_on_an_outside_cause_records_it` | `tests/test_gate_outside_ends.py::test_s095_1_an_ok_session_whose_tool_calls_failed_on_an_outside_cause_records_it` |
-| `tests/test_gate_outside_ends.py::test_s095_1_a_session_whose_failed_tool_calls_read_no_outside_cause_ends_ok` | `tests/test_gate_outside_ends.py::test_s095_1_a_session_whose_failed_tool_calls_read_no_outside_cause_ends_ok` |
-| `tests/test_gate_outside_ends.py::test_s095_1_spec_089s_ends_come_first` | `tests/test_gate_outside_ends.py::test_s095_1_spec_089s_ends_come_first` |
-| `tests/test_gate_outside_ends.py::test_s095_1_a_malformed_tool_result_or_denial_fails_fast` | `tests/test_gate_outside_ends.py::test_s095_1_a_malformed_tool_result_or_denial_fails_fast` |
+| `tests/test_gate_outside_ends.py::test_s095_1_an_ok_session_whose_tool_calls_failed_on_an_outside_cause_records_it` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_gate_outside_ends.py::test_s095_1_a_session_whose_failed_tool_calls_read_no_outside_cause_ends_ok` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_gate_outside_ends.py::test_s095_1_spec_089s_ends_come_first` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_gate_outside_ends.py::test_s095_1_a_malformed_tool_result_or_denial_fails_fast` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `tests/test_gate_outside_ends.py::test_s095_2_handed_json_and_the_watch_read_the_new_ends` | `tests/test_gate_outside_ends.py::test_s095_2_handed_json_and_the_watch_read_the_new_ends` |
 | `tests/test_gate_outside_ends.py::test_s095_2_a_hand_that_ended_on_an_outside_cause_drops_never_idle_and_keeps_no_backoff` | `tests/test_gate_outside_ends.py::test_s095_2_a_hand_that_ended_on_an_outside_cause_drops_never_idle_and_keeps_no_backoff` |
 | `tests/test_gate_outside_ends.py::test_s095_2_a_session_that_was_denied_a_tool_keeps_its_ok_hand_and_is_not_handed_again` | `tests/test_gate_outside_ends.py::test_s095_2_a_session_that_was_denied_a_tool_keeps_its_ok_hand_and_is_not_handed_again` |
@@ -242,16 +242,16 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_gate_outside_ends.py::test_s095_7_a_denied_tool_is_recorded_once_and_the_session_keeps_its_end` | `tests/test_gate_outside_ends.py::test_s095_7_a_denied_tool_is_recorded_once_and_the_session_keeps_its_end` |
 | `tests/test_gate_outside_ends.py::test_s095_7_a_denial_read_from_a_tool_result_names_its_tool_use` | `tests/test_gate_outside_ends.py::test_s095_7_a_denial_read_from_a_tool_result_names_its_tool_use` |
 | `tests/test_gate_outside_ends.py::test_s095_7_a_dead_session_that_was_denied_a_tool_is_recorded_too` | `tests/test_gate_outside_ends.py::test_s095_7_a_dead_session_that_was_denied_a_tool_is_recorded_too` |
-| `tests/test_gate_outside_ends.py::test_s095_7_a_denied_command_shows_its_first_line_cut_at_120_characters` | `tests/test_gate_outside_ends.py::test_s095_7_a_denied_command_shows_its_first_line_cut_at_120_characters` |
+| `tests/test_gate_outside_ends.py::test_s095_7_a_denied_command_shows_its_first_line_cut_at_120_characters` | `tests/test_s173_session_logs.py::test_s095_7_a_denied_command_shows_its_first_line_alone_cut_at_120` |
 | `tests/test_gate_outside_ends.py::test_2487_a_tool_recorded_before_d158_is_not_recorded_again` | `tests/test_gate_outside_ends.py::test_2487_a_tool_recorded_before_d158_is_not_recorded_again` |
 | `tests/test_gate_outside_ends.py::test_s095_8_the_watch_prints_gate_paused_for_a_host_pause` | `tests/test_gate_outside_ends.py::test_s095_8_the_watch_prints_gate_paused_for_a_host_pause` |
 | `tests/test_gate_outside_ends.py::test_s095_8_status_names_the_hosts_pause` | `tests/test_gate_outside_ends.py::test_s095_8_status_names_the_hosts_pause` |
-| `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_every_github_call_failed_ends_no_github` | `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_every_github_call_failed_ends_no_github` |
-| `tests/test_gate_outside_ends.py::test_s095_9_a_session_with_no_github_call_or_one_that_succeeded_keeps_its_end` | `tests/test_gate_outside_ends.py::test_s095_9_a_session_with_no_github_call_or_one_that_succeeded_keeps_its_end` |
-| `tests/test_gate_outside_ends.py::test_s095_9_a_github_call_with_no_result_never_failed_and_keeps_the_s095_1_end` | `tests/test_gate_outside_ends.py::test_s095_9_a_github_call_with_no_result_never_failed_and_keeps_the_s095_1_end` |
-| `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_failed_github_calls_read_the_rate_limit_ends_github_limit` | `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_failed_github_calls_read_the_rate_limit_ends_github_limit` |
+| `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_every_github_call_failed_ends_no_github` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_gate_outside_ends.py::test_s095_9_a_session_with_no_github_call_or_one_that_succeeded_keeps_its_end` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_gate_outside_ends.py::test_s095_9_a_github_call_with_no_result_never_failed_and_keeps_the_s095_1_end` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_failed_github_calls_read_the_rate_limit_ends_github_limit` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `tests/test_gate_outside_ends.py::test_s095_9_a_rate_limit_on_failed_github_calls_pauses_the_host` | `tests/test_gate_outside_ends.py::test_s095_9_a_rate_limit_on_failed_github_calls_pauses_the_host` |
-| `tests/test_gate_outside_ends.py::test_s095_9_a_malformed_tool_result_out_of_the_tail_fails_fast` | `tests/test_gate_outside_ends.py::test_s095_9_a_malformed_tool_result_out_of_the_tail_fails_fast` |
+| `tests/test_gate_outside_ends.py::test_s095_9_a_malformed_tool_result_out_of_the_tail_fails_fast` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `tests/test_gate_outside_ends.py::test_s095_9_the_tick_and_history_name_a_no_github_end_as_a_dead_end_with_its_fix` | `tests/test_gate_outside_ends.py::test_s095_9_the_tick_and_history_name_a_no_github_end_as_a_dead_end_with_its_fix` |
 | `tests/test_gate_outside_ends.py::test_s095_9_status_and_the_watch_name_the_dead_end_with_its_fix` | `tests/test_gate_outside_ends.py::test_s095_9_status_and_the_watch_name_the_dead_end_with_its_fix` |
 | `tests/test_gate_outside_ends.py::test_s095_9_the_watch_and_status_name_an_item_whose_session_never_reached_github` | `tests/test_gate_outside_ends.py::test_s095_9_the_watch_and_status_name_an_item_whose_session_never_reached_github` |
@@ -672,16 +672,16 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` | `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` |
 | `tests/test_s169_items_show.py::test_the_hosts_login_is_a_persons` | `tests/test_s169_items_show.py::test_the_hosts_login_is_a_persons` |
 | `tests/test_s169_items_show.py::test_s169_17_the_architecture_page_states_what_4_0_and_the_first_reads_took` | `tests/test_s169_items_show.py::test_s169_17_the_architecture_page_states_what_4_0_and_the_first_reads_took` |
-| `tests/test_session_network_end.py::test_a_retried_connection_reset_before_an_ok_result_reads_ok` | `tests/test_session_network_end.py::test_a_retried_connection_reset_before_an_ok_result_reads_ok` |
-| `tests/test_session_network_end.py::test_an_error_result_or_none_after_network_failures_reads_network` | `tests/test_session_network_end.py::test_an_error_result_or_none_after_network_failures_reads_network` |
-| `tests/test_session_network_end.py::test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_error` | `tests/test_session_network_end.py::test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_error` |
-| `tests/test_session_network_end.py::test_the_projects_own_output_naming_a_network_failure_is_no_network_end` | `tests/test_session_network_end.py::test_the_projects_own_output_naming_a_network_failure_is_no_network_end` |
-| `tests/test_session_network_end.py::test_2668_a_chained_test_run_with_git_reads_error_not_network` | `tests/test_session_network_end.py::test_2668_a_chained_test_run_with_git_reads_error_not_network` |
-| `tests/test_session_network_end.py::test_2668_a_hooks_or_test_runs_output_inside_a_git_call_reads_error_not_network` | `tests/test_session_network_end.py::test_2668_a_hooks_or_test_runs_output_inside_a_git_call_reads_error_not_network` |
-| `tests/test_session_network_end.py::test_2668_a_git_remote_call_failing_on_gits_own_network_error_reads_network` | `tests/test_session_network_end.py::test_2668_a_git_remote_call_failing_on_gits_own_network_error_reads_network` |
-| `tests/test_session_network_end.py::test_2668_a_push_that_failed_on_the_network_then_went_through_reads_error` | `tests/test_session_network_end.py::test_2668_a_push_that_failed_on_the_network_then_went_through_reads_error` |
-| `tests/test_session_network_end.py::test_claudes_api_403_for_the_organization_reads_auth` | `tests/test_session_network_end.py::test_claudes_api_403_for_the_organization_reads_auth` |
-| `tests/test_session_network_end.py::test_githubs_403_in_a_tool_result_is_no_auth_end` | `tests/test_session_network_end.py::test_githubs_403_in_a_tool_result_is_no_auth_end` |
+| `tests/test_session_network_end.py::test_a_retried_connection_reset_before_an_ok_result_reads_ok` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_an_error_result_or_none_after_network_failures_reads_network` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_error` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_the_projects_own_output_naming_a_network_failure_is_no_network_end` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_2668_a_chained_test_run_with_git_reads_error_not_network` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_2668_a_hooks_or_test_runs_output_inside_a_git_call_reads_error_not_network` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_2668_a_git_remote_call_failing_on_gits_own_network_error_reads_network` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_2668_a_push_that_failed_on_the_network_then_went_through_reads_error` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_claudes_api_403_for_the_organization_reads_auth` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
+| `tests/test_session_network_end.py::test_githubs_403_in_a_tool_result_is_no_auth_end` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `tests/test_session_network_end.py::test_a_network_hand_drops_and_keeps_no_backoff` | `tests/test_session_network_end.py::test_a_network_hand_drops_and_keeps_no_backoff` |
 | `tests/test_session_network_end.py::test_the_watch_and_history_read_the_network_end` | `tests/test_session_network_end.py::test_the_watch_and_history_read_the_network_end` |
 | `tests/test_session_network_end.py::test_a_network_end_pauses_the_host_and_counts_toward_no_dead_streak` | `tests/test_session_network_end.py::test_a_network_end_pauses_the_host_and_counts_toward_no_dead_streak` |
@@ -1124,7 +1124,7 @@ The `fix:` and `Fixes #N` commits in `git log` over `status.py` and `triage_line
 | c85b3b059 (#2846), a triage line's parent as one `ItemRef` | `src/shipmill/domain/gate/triage_line.py` `Issue.parent` is an `ItemRef`, and `issue_of` parses it with `ItemRef.parse` |
 | 7d726697e (#2844), a pull request's labels compared case-blind | `src/shipmill/commands/status.py` `read_pulls` reads each label through `Labels.of` |
 | aeca174d1 (#2777), one holder | `tests/test_domain_model.py::test_s146_2_holder_has_seven_values_and_line_folds_to_the_summary_s_four` |
-| 6e0760c00 (#2668), a session's network end read from its result | `tests/test_session_network_end.py::test_2668_a_git_remote_call_failing_on_gits_own_network_error_reads_network` |
+| 6e0760c00 (#2668), a session's network end read from its result | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | 75ef99395 (#2715), an opportunity kept open on a condition is held on it | `src/shipmill/domain/gate/triage_line.py` `kept_of` reads the condition, which `issue_of` gives each issue |
 | bbe8945b6 (#2541), a preflight's pause of the host on the gate line | `tests/test_gate_host_preflight.py::test_status_and_doctor_name_the_host_pause_and_what_lifts_it` |
 | bdf436c83 (#2523), the goal plans' rows out of the gate | `tests/test_status_plan_waits.py::test_status_waits_on_you_for_an_open_plan` |

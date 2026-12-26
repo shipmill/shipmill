@@ -48,17 +48,15 @@ from shipmill.bundle import skills_dir as skills_dir
 from shipmill.catch_up import CatchUp
 from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
+from shipmill.domain.gate import session_state
 from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
 from shipmill.domain.gate.claim import Claim, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.credential import (
-    AUTH_FIX,
     ApiKey,
     ClaudeAuth,
     Credential,
     Token,
-    key_rejected_fix,
-    rejected_fix,
     session_env,
 )
 from shipmill.domain.gate.credential import CredentialKind as Kind
@@ -70,7 +68,6 @@ from shipmill.domain.gate.gate_records import ERROR as ERROR
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as HOLDS_ON_MAINTAINER
 from shipmill.domain.gate.gate_records import LIVE as LIVE
 from shipmill.domain.gate.gate_records import MAX_SESSIONS as MAX_SESSIONS
-from shipmill.domain.gate.gate_records import NO_GITHUB_SHAPE
 from shipmill.domain.gate.gate_records import PATCH_DRIFTED as PATCH_DRIFTED
 from shipmill.domain.gate.gate_records import PHASES_KEY as PHASES_KEY
 from shipmill.domain.gate.gate_records import PRECHECK_WHY as PRECHECK_WHY
@@ -108,7 +105,8 @@ from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
-from shipmill.domain.gate.sandbox_refusal import Violation, violations
+from shipmill.domain.gate.session_end import UNAUTHORIZED
+from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Working, counted
 from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
 from shipmill.domain.gate.start import Room, clauses, safe_branch
 from shipmill.domain.gate.walk_records import (
@@ -238,7 +236,6 @@ from shipmill.store.launches import RECORD as RECORD
 from shipmill.store.launches import SESSION_TREE as SESSION_TREE
 from shipmill.store.launches import SESSION_TREES as SESSION_TREES
 from shipmill.store.launches import Claimed as Claimed
-from shipmill.store.launches import Deaths as Deaths
 from shipmill.store.launches import Launch as Launch
 from shipmill.store.launches import Launches as Launches
 from shipmill.store.launches import Process as Process
@@ -253,6 +250,7 @@ from shipmill.store.launches import save_launches as save_launches
 from shipmill.store.launches import session_tree as session_tree
 from shipmill.store.launches import start_time as start_time
 from shipmill.store.launches import tree_session as tree_session
+from shipmill.store.session_log import SESSIONS, SessionLog, ended_dead, hand_died, hand_end, session_ended
 from shipmill.store.session_waits import (
     DECISIONS,
     DENIED_RECORD,
@@ -345,7 +343,6 @@ from shipmill.worktrees import unpushed as unpushed_trees
 if TYPE_CHECKING:
     pass
 
-SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 AUTH = "claude-auth.json"  # the failing Claude Code login's episode: since, and its one notification (#500)
 VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
 PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept (spec 103)
@@ -354,25 +351,6 @@ METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro
 CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
 PROPOSED = "proposed.json"  # #2503: the version and config the last upgrade proposal and permission notice ran at
 DRY_RUN_FIX = "shipmill gate --dry-run"  # an error's fix when it names none: the same tick, printing it again
-# an interactive session `claude agents` lists done this soon after its launch ran no work
-# (#500); a headless session's end is read from its log instead (spec 089, session_end)
-DEAD_WITHIN = dt.timedelta(seconds=60)
-# after this many dead sessions in a row, the same findings wait for retry_hours again (#500)
-DEAD_STREAK = 3
-# what Claude Code prints when it can't authenticate; a session whose log holds one ended dead (#500)
-AUTH_FAILURE = re.compile(
-    r"Failed to authenticate|OAuth (?:session|token) (?:has )?expired|Invalid API key|authentication_error"
-    r"|Please run /login",
-    re.IGNORECASE,
-)
-# spec 100 (S-100-13): what the API answers a Console API key whose credit ran out; a session
-# whose log holds it ended limit, as on a usage limit
-CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
-# #2493: what Claude's API answers an account it refuses, such as an organization that disabled
-# Claude Code's access, on stderr or in a failed result; the session ended auth and pauses the host
-CLAUDE_REFUSED = re.compile(r"API Error: 403\b|organization has disabled Claude", re.IGNORECASE)
-LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
-STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
 # The tools a headless session may use without a prompt (spec 005): the file tools, skills and
 # subagents, peer messages, and gh, git, and uv. Not a sandbox: the trust filter is (D-16)
@@ -840,7 +818,7 @@ def ready_times(
         hand = handed.hands.get(subject_key(item, n))
         log_end = due = None
         if hand is not None:
-            log = session_log(state, hand.session)
+            log = SessionLog.of(state, hand.session).path
             log_end = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC) if log.is_file() else None
             if n in woke:
                 due = hand.at + dt.timedelta(days=idle_days)
@@ -1888,11 +1866,6 @@ def kept_live(live: Sequence[Launch], cap: int) -> tuple[Launch, ...] | None:
     return tuple(live) if cap > 1 or live else None
 
 
-def session_log(state: Path, session: str) -> Path:
-    """A headless session's output, appended; the gate never deletes it"""
-    return state / SESSIONS / f"{session}.log"
-
-
 def clear_drafts(root: Path) -> None:
     """S-005-22 (#2221): empty the checkout's tmp/, where headless sessions leave the comment
     drafts they can't rm, before a headless launch, which comes only once no session of the
@@ -2070,17 +2043,9 @@ def trees_step(
     return found
 
 
-def log_written(log: Path, launch: Launch) -> dt.datetime:
-    """A headless session's log's last write, its modification time; the launch itself when
-    the log is gone, as the gate creates it when it starts the session"""
-    if not log.is_file():
-        return launch.at
-    return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
-
-
 def log_grew(launch: Launch, state: Path, now: dt.datetime) -> int:
     """The whole minutes since a headless session's log last grew, as of now (S-048-15)"""
-    return minutes_between(log_written(session_log(state, launch.session), launch), now)
+    return minutes_between(SessionLog.of(state, launch.session).written(launch.at), now)
 
 
 def running_of(launch: Launch, state: Path, now: dt.datetime) -> Running:
@@ -2102,17 +2067,10 @@ def still_working(
         return None
     if started(last.process.pid) != last.process.started:
         return None
-    log = session_log(state, last.session)
-    grew = log_grew(last, state, now)
-    running = Running(last.session, last.item, last.minutes(now), grew)
+    working = Working(running_of(last, state, now), last.named, SessionLog.of(state, last.session).path)
     limit = 0 if stall is None else stall()
-    if limit > 0 and grew >= limit:
-        silent = (
-            f"session {last.session} on {last.named}, running {last.minutes(now)} min, its log silent for {grew} min"
-        )
-        return Decision(Action.STALLED, silent, (), running=running)
-    ran = f"session {last.session} on {last.named}, running {last.minutes(now)} min, log grew {grew} min ago"
-    return Decision(Action.RUNNING, f"{ran}: tail -f {log}", (), running=running)
+    action = Action.STALLED if working.stalled(limit) else Action.RUNNING
+    return Decision(action, working.reason(limit), (), running=working.running)
 
 
 def stalled(
@@ -2131,7 +2089,7 @@ def stalled(
     reads it as dead (DEAD_STREAK); None when there is nothing to record"""
     if last.process is None:
         raise ValueError("an interactive session is never STALLED")
-    fix = f"fix: tail -n 20 {session_log(state, last.session)}"
+    fix = f"fix: tail -n 20 {SessionLog.of(state, last.session).path}"
     if dry_run:
         return replace(decision, reason=f"{decision.reason}; would stop it; {fix}"), None
     if stop is None:
@@ -2168,7 +2126,7 @@ def checked_live(
     """S-116-4, S-116-5: each launch in gate.json's live checked on its own, as still_working
     checks the newest: running, it stays; its log silent for stall_minutes, STALLED, its process
     group stopped as spec 048 stops one, whatever the others do, and it stays until its process is
-    gone; ended, its end read from its own log (session_end), and it leaves live"""
+    gone; ended, its end read from its own log (SessionLog.end), and it leaves live"""
     kept: list[Launch] = []
     held: Decision | None = None
     ended: list[tuple[Launch, End]] = []
@@ -2176,7 +2134,7 @@ def checked_live(
     for launch in live:
         working = still_working(launch, state, started, now, stall)
         if working is None:
-            ended.append((launch, session_end(state, launch, launch.session)))
+            ended.append((launch, session_ended(state, launch)))
             continue
         if working.action is Action.STALLED:
             working, first = stalled(working, launch, state, started, stop, now, dry_run)
@@ -2220,12 +2178,6 @@ class LimitReport:
     warn: Callable[[str], None] = field(default=lambda line: to_stderr(line))
 
 
-def session_ended_at(state: Path, session: str, now: dt.datetime) -> dt.datetime:
-    """When a session ended as sessions.jsonl reads it: its log's last write, now with no log"""
-    log = session_log(state, session)
-    return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC) if log.is_file() else now
-
-
 def limit_status(session: str, number: int, ended: dt.datetime, trees: Sequence[Unpushed] | None) -> str:
     """S-157-6: the status comment's text on item number after session ended on the usage limit:
     the limit, the end in UTC, the released claim, and each unpushed worktree whose branch names
@@ -2256,7 +2208,7 @@ def limit_reported(
     is warned and stops nothing: the other items still get theirs"""
     if report is None or end is not End.LIMIT or not released:
         return
-    ended = session_ended_at(report.state, launch.session, now)
+    ended = SessionLog.of(report.state, launch.session).written(now)
     trees: Sequence[Unpushed] | None
     try:
         trees = report.unpushed(launch.at, ended)
@@ -2296,7 +2248,7 @@ def released_last(
     last = replace(last, claims=None)
     save_launch(record, last)
     if report is not None and released:
-        limit_reported(report, ended, session_end(report.state, ended, ended.session), released, now)
+        limit_reported(report, ended, session_ended(report.state, ended), released, now)
     return last
 
 
@@ -2323,9 +2275,7 @@ def ended_live(
     handed = Handed.load(state / HANDED)
     for launch, end in checked.ended:
         fresh = [k for k, h in handed.hands.items() if h.session == launch.session and h.ended is None]
-        handed = handed.ending(partial(own_end, launch.session, end)).settled(
-            fresh, partial(session_died, state), retry()
-        )
+        handed = handed.ending(partial(own_end, launch.session, end)).settled(fresh, partial(hand_died, state), retry())
     if handed != Handed.load(state / HANDED):
         handed.save(state / HANDED)
     for launch, end in checked.ended:
@@ -2333,801 +2283,19 @@ def ended_live(
             limit_reported(report, launch, end, claims.release(launch.claims.holder, now), now)
 
 
-# what a headless session's log shows, as SESSION_DEAD names it (spec 089, spec 095)
-OUTSIDE_WHY = {
-    End.LIMIT: ", its log shows a usage limit",
-    End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
-    End.DISK: ", its tool calls found no space left on device",
-    End.NO_GITHUB: ", it never reached GitHub: each of its gh calls was refused or failed",  # S-095-9
-    End.NETWORK: ", the network failed it before it ended with an error or no result",  # #2493
-}
-AUTH_WHY = ", its log shows an authentication failure"
-REFUSED_WHY = ", Claude's API refused its account (403)"  # #2493
-LAST_LINE_SAID = "its log's last line: "
-
-
-def no_github_fix(log: Path) -> str:
-    """S-095-9 (D-147): a no_github end's fix, naming the gate's allowlist, its sandbox, and the
-    GitHub token, and the log holding the calls; NO_GITHUB_FIX reads it back"""
-    return (
-        "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
-        f" its sessions get; its calls are in {log}"
-    )
-
-
-NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
-
-
-@dataclass(frozen=True, slots=True)
-class Dead:
-    """A session that ended dead (#500); it doesn't count toward retry_hours. A headless one:
-    its end, read from its log, is limit, auth, or error (spec 089), end holding it;
-    last_line is the log's last line, cut short (a stream-json log's
-    as a person reads it, stream_last_line), the only text of it ever shown. An interactive
-    one leaves no log, so state is how `claude agents` lists it (listed_dead), log is None
-    and last_line "", and seconds is None when it can't tell"""
-
-    session: str
-    log: Path | None  # None: an interactive session
-    seconds: int | None  # from the launch to the log's last write, or to the tick that saw it done
-    auth: bool
-    last_line: str  # "" for an empty log
-    deaths: Deaths  # this session and the dead ones right before it
-    state: str | None = None  # an interactive session's state in `claude agents`: failed | done
-    token: Path | None = None  # the token or key file the gate's sessions use (spec 035, 100); None: the login
-    end: End | None = None  # a headless session's end, as session_end reads it (spec 089); None: interactive
-    credential: Kind = Kind.TOKEN_FILE  # what token names: a token file, or an API key file (spec 100)
-    refused: bool = False  # #2493: an auth end that is Claude's API 403, not a refused credential
-
-    @property
-    def fix(self) -> str:
-        if self.refused and self.log is not None:  # #2493: a new login or token can't help; its log says why
-            return f"tail -n 20 {self.log}"
-        if self.auth:  # S-035-13: with a token, logging in can't help; S-100-12: nor with a key
-            if self.token is None:
-                return AUTH_FIX
-            return key_rejected_fix(self.token) if self.credential is Kind.API_KEY else rejected_fix(self.token)
-        if self.end is End.NO_GITHUB and self.log is not None:  # S-095-9: the gate's grants or token, not the item
-            return no_github_fix(self.log)
-        return f"claude logs {self.session}" if self.log is None else f"tail -n 20 {self.log}"
-
-    def summary(self) -> str:
-        run = f", {self.deaths.count} in a row since {self.deaths.since.isoformat(timespec='minutes')}"
-        streak = run if self.deaths.count > 1 else ""
-        if self.state is not None:
-            within = "" if self.seconds is None else f", within {self.seconds} s of its launch"
-            return f"session {self.session} ended {self.state} in claude agents{within}{streak}"
-        why = (REFUSED_WHY if self.refused else AUTH_WHY) if self.auth else ""
-        why = OUTSIDE_WHY.get(self.end, why) if self.end is not None else why
-        said = f"{LAST_LINE_SAID}{self.last_line!r}" if self.last_line else "its log is empty"
-        lead = f"session {self.session} ended {self.seconds} s after its launch{why}"
-        return f"{lead}{streak}; {said}"
-
-    def line(self) -> str:
-        return f"{self.summary()}; fix: {self.fix}"
-
-    def record(self) -> dict[str, object]:
-        return {
-            "session": self.session,
-            "log": None if self.log is None else str(self.log),
-            "seconds": self.seconds,
-            "auth": self.auth,
-            "last_line": self.last_line,
-            "count": self.deaths.count,
-            "since": self.deaths.since.isoformat(),
-            "state": self.state,
-        }
-
-
-def log_tail(log: Path) -> str:
-    """The end of a session's log, LOG_TAIL bytes at most, as text"""
-    with log.open("rb") as handle:
-        size = handle.seek(0, os.SEEK_END)
-        handle.seek(max(0, size - LOG_TAIL))
-        return handle.read().decode("utf-8", errors="replace")
-
-
-LAST_LINE_CUT = 200  # a log's last line, as last_line keeps it, its ellipsis included
-
-
-def last_line(text: str) -> str:
-    """The last non-blank line, its control characters as spaces, cut to LAST_LINE_CUT characters"""
-    lines = [line for line in text.splitlines() if line.strip()]
-    if not lines:
-        return ""
-    shown = re.sub(r"[\x00-\x1f\x7f]", " ", lines[-1]).strip()
-    return shown if len(shown) <= LAST_LINE_CUT else shown[: LAST_LINE_CUT - 1] + "…"
-
-
-def stream_event(line: str) -> dict[str, object] | None:
-    """A stream-json line's event, a JSON object with a string type; None for any other line,
-    such as one Claude Code wrote to stderr, which goes to the same log"""
-    try:
-        found = json.loads(line)
-    except json.JSONDecodeError:
-        return None
-    return found if isinstance(found, dict) and isinstance(found.get("type"), str) else None
-
-
-def is_stream_json(log: Path) -> bool:
-    """A log written with --output-format stream-json (S-048-17): a line of its head is an
-    event. One written before spec 048 is the text `claude -p` prints at its end, none is"""
-    with log.open("rb") as handle:
-        head = handle.read(STREAM_HEAD).decode("utf-8", errors="replace")
-    return any(stream_event(line) is not None for line in head.splitlines())
-
-
-def tail_lines(log: Path) -> list[str]:
-    """The log's tail as whole lines: the first is left out when the tail cut it"""
-    lines = log_tail(log).splitlines()
-    return lines[1:] if log.stat().st_size > LOG_TAIL else lines
-
-
-def has_result(lines: Sequence[str]) -> bool:
-    """A stream-json log ended with a result: its last `result` event has is_error false; none,
-    or one with is_error true or missing, is no result (S-048-17)"""
-    results = [found for line in lines if (found := stream_event(line)) is not None and found["type"] == "result"]
-    return bool(results) and results[-1].get("is_error") is False
-
-
-def event_text(event: Mapping[str, object]) -> str:
-    """What a person reads of an event: a result's text, or its subtype when it carries none,
-    and an assistant message's text; "" for every other event"""
-    if event["type"] == "result":
-        for key in ("result", "subtype"):
-            text = event.get(key)
-            if isinstance(text, str) and text.strip():
-                return text
-        return ""
-    message = event.get("message")
-    if event["type"] != "assistant" or not isinstance(message, dict) or not isinstance(message.get("content"), list):
-        return ""
-    blocks = message["content"]
-    return "\n".join(b["text"] for b in blocks if isinstance(b, dict) and isinstance(b.get("text"), str))
-
-
-def stream_last_line(lines: Sequence[str]) -> str:
-    """A stream-json log's last line as a person reads it, cut as last_line cuts it: the last
-    line that isn't an event, or the last event with text to read. A line that starts as JSON
-    but doesn't parse is an event cut off mid-write, possibly a tool's output, and never shown"""
-    for line in reversed([line for line in lines if line.strip()]):
-        found = stream_event(line)
-        if found is None and line.lstrip().startswith("{"):
-            continue
-        text = line if found is None else event_text(found)
-        if text.strip():
-            return last_line(text)
-    return ""
-
-
-def stream_says(lines: Sequence[str], pattern: re.Pattern[str], failed: bool = False) -> bool:
-    """A stream-json log's tail holds pattern on a line that isn't an event, Claude Code's own
-    stderr, or in a `result` event's text; with failed, only a result whose is_error isn't
-    false, so a finished session's summary that names the error isn't it. A tool's result or
-    an assistant message that quotes it doesn't count, nor does a line that starts as JSON but
-    doesn't parse, an event cut off mid-write"""
-    for line in lines:
-        found = stream_event(line)
-        if found is None and line.lstrip().startswith("{"):
-            continue
-        if found is not None and (found["type"] != "result" or (failed and found.get("is_error") is False)):
-            continue
-        if pattern.search(line if found is None else event_text(found)) is not None:
-            return True
-    return False
-
-
-def stream_auth_failed(lines: Sequence[str]) -> bool:
-    """#822: a stream-json log's tail holds an authentication failure, as stream_says reads one"""
-    return stream_says(lines, AUTH_FAILURE)
-
-
-def ended_dead(last: Launch | None, state: Path) -> Dead | None:
-    """#500, spec 089: the last headless launch, once still_working found its process gone,
-    when it ended dead: its end, as session_end reads it from its log, is anything but ok
-    (limit, auth, or error), however long it ran; DEAD_WITHIN decides nothing here (S-089-1).
-    A session a STALLED tick stopped ended error, and so did one whose log is gone. An
-    interactive launch has no log: listed_dead reads it. Its end is its log's modification
-    time, the log's last write, which the summary shows with the log's last line"""
-    if last is None or last.process is None:
-        return None
-    end = session_end(state, last, last.session)
-    if end is End.OK:
-        return None
-    log = session_log(state, last.session)
-    seconds = max(0, int((log_written(log, last) - last.at).total_seconds()))
-    shown = ""
-    if log.is_file():
-        shown = stream_last_line(tail_lines(log)) if is_stream_json(log) else last_line(log_tail(log))
-    refused = end is End.AUTH and account_refused(state, last.session)
-    return Dead(last.session, log, seconds, end is End.AUTH, shown, counted(last), end=end, refused=refused)
-
-
-LIMITED = 429  # a stream-json event's api_error_status when a usage limit refused the request
-UNAUTHORIZED = 401  # and when the credential was refused
-FORBIDDEN = 403  # and when Claude's API refused the account, such as an organization's disabled access (#2493)
-
-
-def refused_by_claude(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
-    """#2493: Claude's API refused the session's account: an event holds an api_error_status of
-    403, or CLAUDE_REFUSED shows on stderr or in a failed result, as stream_says reads it. A
-    tool's result, GitHub's 403 among them, never counts"""
-    return any(e.get("api_error_status") == FORBIDDEN for e in events) or stream_says(lines, CLAUDE_REFUSED, True)
-
-
-def account_refused(state: Path, session: str) -> bool:
-    """#2493: whether the session's log reads as refused_by_claude; False for no log, or one not
-    stream-json"""
-    log = session_log(state, session)
-    if not log.is_file() or not is_stream_json(log):
-        return False
-    lines = tail_lines(log)
-    return refused_by_claude(log_events(log, session, lines), lines)
-
-
-def checked_event(event: Mapping[str, object]) -> Mapping[str, object]:
-    """A stream-json event whose fields session_end reads have the types Claude Code writes:
-    a `result`'s is_error a boolean, an api_error_status an integer or null, a
-    `rate_limit_event`'s rate_limit_info an object whose status is a string. Any other fails, so
-    an end is never guessed from a log shipmill can't read (spec 089)"""
-    kind = event["type"]
-    if kind == "result" and not isinstance(event.get("is_error"), bool):
-        raise ValueError(f"a result event's is_error must be true or false, got {event.get('is_error')!r}")
-    status = event.get("api_error_status")
-    if status is not None and (not isinstance(status, int) or isinstance(status, bool)):
-        raise ValueError(f"a {kind} event's api_error_status must be an integer or null, got {status!r}")
-    if kind == "result" and "permission_denials" in event:
-        denials = event["permission_denials"]
-        if not isinstance(denials, list) or not all(
-            isinstance(d, dict) and isinstance(d.get("tool_name"), str) for d in denials
-        ):
-            raise ValueError(
-                f"a result's permission_denials must be a list of objects with a tool_name, got {denials!r}"
-            )
-    if kind == "user":
-        for block in content_blocks(event):
-            if block.get("type") != "tool_result":
-                continue
-            if "is_error" in block and not isinstance(block["is_error"], bool):
-                raise ValueError(f"a tool_result's is_error must be true or false, got {block['is_error']!r}")
-            if "content" in block and not isinstance(block["content"], str | list | type(None)):
-                raise ValueError(f"a tool_result's content must be text or a list, got {block['content']!r}")
-    if kind == "rate_limit_event":
-        info = event.get("rate_limit_info")
-        if not isinstance(info, dict) or not isinstance(info.get("status"), str):
-            raise ValueError(
-                f"a rate_limit_event's rate_limit_info must be an object with a string status, got {info!r}"
-            )
-    return event
-
-
-def limited(event: Mapping[str, object]) -> bool:
-    """A usage limit stopped the session: an api_error_status of 429, or a rate_limit_event
-    whose status is rejected"""
-    if event.get("api_error_status") == LIMITED:
-        return True
-    info = event.get("rate_limit_info")
-    return event["type"] == "rate_limit_event" and isinstance(info, dict) and info["status"] == "rejected"
-
-
-def session_end(state: Path, last: Launch | None, session: str) -> End:
-    """Spec 089 (S-089-1, D-100): how a headless session ended, read from its log's tail once
-    its process is gone, in this order: limit, when an event holds an api_error_status of 429
-    or a rate_limit_event's status is rejected, or the API's `credit balance is too low` shows
-    as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
-    and however long it ran;
-    auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
-    one (#822), or Claude's API refusing the account as refused_by_claude reads it (#2493);
-    github_limit, its whole log holds a GitHub call answered by a failed result and
-    none that succeeded, and one of those failed results reads GitHub's rate limit, whatever its
-    result says; no_github, the same without the rate limit, unless a failed tool result in its
-    tail reads GitHub's rate limit, which S-095-1 reads (github_end, S-095-9, D-147); ok, the
-    last `result` event has is_error false and outside_end reads no
-    outside cause in its failed tool results, which otherwise names the end (spec 095); network,
-    a result with is_error true or none, with a network failure as network_failed reads it: in a
-    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-183);
-    error, anything else: a
-    result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
-    nothing here), no log, a log not stream-json (save an authentication failure in its text,
-    auth as ended_dead reads it), or the last launch, when a STALLED tick stopped it. A
-    stream-json event whose fields don't have the types Claude Code writes fails the tick
-    (checked_event), and its fix is reading the log; a line that starts as JSON but doesn't
-    parse is an event cut off mid-write and read as no event, as stream_auth_failed does"""
-    log = session_log(state, session)
-    if not log.is_file():
-        return End.ERROR
-    if not is_stream_json(log):
-        return End.AUTH if AUTH_FAILURE.search(log_tail(log)) is not None else End.ERROR
-    lines = tail_lines(log)
-    events = log_events(log, session, lines)
-    if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED, failed=True):
-        return End.LIMIT
-    if (
-        any(e.get("api_error_status") == UNAUTHORIZED for e in events)
-        or stream_auth_failed(lines)
-        or refused_by_claude(events, lines)
-    ):
-        return End.AUTH
-    # S-095-9 (D-147): a session whose GitHub calls all failed ends github_limit when one of them
-    # read GitHub's rate limit, in the tail or out of it, and whatever the result says; else
-    # no_github, unless a failed tool result in the tail reads the rate limit, S-095-1's github_limit
-    github = github_end(log, session)
-    if github is End.GITHUB_LIMIT:
-        return github
-    tail_limited = any(GITHUB_LIMITED.search(result_text(b)) for b in failed_results(events))
-    if github is End.NO_GITHUB and not tail_limited:
-        return github
-    if last is not None and last.session == session and last.stopped is not None:
-        return End.ERROR
-    results = [e for e in events if e["type"] == "result"]
-    if not results or results[-1]["is_error"] is not False:  # #2493: network, when the network stopped it
-        return End.NETWORK if network_failed(events, lines) else End.ERROR
-    return outside_end(events) or End.OK
-
-
-# Spec 095 (S-095-1): what a failed tool result reads when an outside cause stopped the session
-GITHUB_LIMITED = re.compile(
-    # spec 114 (S-114-5): the budget's refusal, github_budget.Refusal.line, is GitHub's limit too
-    r"API rate limit (?:already )?exceeded|secondary rate limit|budget of \S+ is at its \w+ reserve",
-    re.IGNORECASE,
-)
-DISK_FULL = re.compile(r"No space left on device")
-DENIED = re.compile(r"Permission for this tool use was denied|Permission to use \S+ has been denied")
-NETWORK = re.compile(
-    r"Could not resolve host|Temporary failure in name resolution|Connection refused|Connection reset by peer"
-    r"|Network is unreachable|error connecting to|connection timed out|TLS handshake timeout",
-    re.IGNORECASE,
-)
-
-
-def content_blocks(event: Mapping[str, object]) -> list[Mapping[str, object]]:
-    """A user or assistant event's message content blocks; none when its content is text"""
-    message = event.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
-
-
-def result_text(block: Mapping[str, object]) -> str:
-    """A tool_result's text: its content string, or the text of its content's items"""
-    content = block.get("content")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(str(i["text"]) for i in content if isinstance(i, dict) and isinstance(i.get("text"), str))
-    return ""
-
-
-def failed_results(events: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """The tool_result blocks with is_error true in the user events of a log's tail"""
-    return [
-        b
-        for e in events
-        if e["type"] == "user"
-        for b in content_blocks(e)
-        if b.get("type") == "tool_result" and b.get("is_error") is True
-    ]
-
-
-def outside_end(events: Sequence[Mapping[str, object]]) -> End | None:
-    """Spec 095 (S-095-1): an outside cause read from the failed tool results of a
-    session whose result is ok, in this order: github_limit, a result reads GitHub's rate limit;
-    disk, `No space left on device`. None for any other failure, a denied permission too, so the
-    session ends ok as spec 089 reads it, and a network failure, which the session retried on
-    its way to its result (#2493, replacing D-112's error)"""
-    texts = [result_text(b) for b in failed_results(events)]
-    if any(GITHUB_LIMITED.search(t) for t in texts):
-        return End.GITHUB_LIMIT
-    if any(DISK_FULL.search(t) for t in texts):
-        return End.DISK
-    return None
-
-
-@dataclass(frozen=True, slots=True)
-class Denial:
-    """A tool call a headless session was denied: the tool, and its command (spec 095)"""
-
-    tool: str
-    command: str
-
-
-COMMAND_SHOWN = 120  # characters of a denied command's first line a notification shows (spec 095)
-
-
-def input_command(given: object) -> str:
-    """A tool call's command as a person reads it: its input's `command`, else the input's first
-    string value, else nothing; its first line only, cut at COMMAND_SHOWN characters, so a heredoc
-    or a token further on reaches no notification, output, or record"""
-    if not isinstance(given, dict):
-        return ""
-    command = given.get("command")
-    found = command if isinstance(command, str) else next((v for v in given.values() if isinstance(v, str)), "")
-    first = found.strip().split("\n", 1)[0].rstrip()
-    return first if len(first) <= COMMAND_SHOWN else first[: COMMAND_SHOWN - 1] + "…"
-
-
-def denials_of(events: Sequence[Mapping[str, object]]) -> list[Denial]:
-    """Spec 095 (S-095-7): the tool calls a session was denied, from its last result's
-    permission_denials, else from the failed tool results that read a denied permission, each
-    named by the tool_use it answers; one per tool, in the order met"""
-    results = [e for e in events if e["type"] == "result"]
-    listed = results[-1].get("permission_denials") if results else None
-    found: list[Denial] = []
-    if isinstance(listed, list) and listed:
-        found = [Denial(str(d["tool_name"]), input_command(d.get("tool_input"))) for d in listed]
-    else:
-        uses = {
-            str(b["id"]): b
-            for e in events
-            if e["type"] == "assistant"
-            for b in content_blocks(e)
-            if b.get("type") == "tool_use" and isinstance(b.get("id"), str)
-        }
-        for block in failed_results(events):
-            if DENIED.search(result_text(block)) is None:
-                continue
-            use = uses.get(str(block.get("tool_use_id")))
-            tool = str(use["name"]) if use is not None and isinstance(use.get("name"), str) else "a tool"
-            found.append(Denial(tool, "" if use is None else input_command(use.get("input"))))
-    unique: dict[str, Denial] = {}
-    for denial in found:
-        unique.setdefault(denial.tool, denial)
-    return list(unique.values())
-
-
-def session_denials(state: Path, session: str) -> list[Denial]:
-    """The tool calls a headless session was denied, read from its log's tail (spec 095)"""
-    log = session_log(state, session)
-    if not log.is_file() or not is_stream_json(log):
-        return []
-    return denials_of(log_events(log, session, tail_lines(log)))
-
-
-def log_events(log: Path, session: str, lines: Sequence[str]) -> list[Mapping[str, object]]:
-    """The stream-json events of a log's tail lines, each checked (checked_event); a malformed
-    one fails the tick, its fix reading the log"""
-    try:
-        return [checked_event(found) for line in lines if (found := stream_event(line)) is not None]
-    except ValueError as exc:
-        raise unreadable_end(log, session, exc) from None
-
-
-def unreadable_end(log: Path, session: str, exc: ValueError) -> ReleaseError:
-    return ReleaseError(
-        f"session {session}'s log {log} is malformed: {exc}; shipmill can't tell how the session ended",
-        f"tail -n 20 {log}",
-    )
-
-
-# S-095-9: what a Bash command runs, read without a shell: a heredoc's body, and quoted text,
-# are no command (`git commit -m "fix; gh ..."`); each part between ; & | ( ` { and new lines
-# is one, and a part runs gh or shipmill gh when, after VAR=value assignments, `env` with its
-# options and assignments, and `timeout` with its options and duration, it starts with gh by its
-# name or path, shipmill gh, or uvx [its options, --from with its package] shipmill[==pin] gh
-HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1")
-QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'""", re.DOTALL)
-COMMAND_PARTS = re.compile(r"&&|\|\||[;&|\n(`{]")
-ASSIGNED = r"[A-Za-z_]\w*=\S*\s+"
-GITHUB_CALL = re.compile(
-    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
-    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
-    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:(?:\S*/)?shipmill(?:[=@]\S*)?\s+)?(?:\S*/)?gh(?:\s|$)"
-)
-
-
-def without_heredocs(command: str) -> str:
-    """A Bash command with each heredoc's body left out, its opening line kept (S-095-9)"""
-    kept: list[str] = []
-    body_end: str | None = None
-    for line in command.split("\n"):
-        if body_end is not None:
-            body_end = None if line.strip() == body_end else body_end
-            continue
-        kept.append(line)
-        if (opened := HEREDOC.search(line)) is not None:
-            body_end = opened.group(2)
-    return "\n".join(kept)
-
-
-def runs_github(command: str) -> bool:
-    """A Bash command that runs gh or shipmill gh in one of its parts (S-095-9)"""
-    bare = QUOTED.sub('""', without_heredocs(command))
-    return any(GITHUB_CALL.match(part) is not None for part in COMMAND_PARTS.split(bare))
-
-
-# Spec 138 (S-138-3): a part that runs shipmill gh, plain or through uvx, as GITHUB_CALL reads one
-SHIPMILL_GH = re.compile(
-    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
-    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
-    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?shipmill(?:[=@]\S*)?\s+gh(?:\s|$)"
-)
-WRITE_VERBS = frozenset({"comment", "edit", "close", "reopen", "merge", "review", "ready"})
-GH_NOUNS = frozenset({"issue", "pr"})
-CREATE = "create"
-HELD_QUOTE = re.compile(r"\x00(\d+)\x00")  # a quoted word set aside while a command is split
-ITEM_URL = re.compile(r"https?://github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/([1-9]\d*)", re.IGNORECASE)
-REPO_NAMED = re.compile(r"(?:https?://)?(?:github\.com/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?")
-
-
-@dataclass(frozen=True, slots=True)
-class GhWrite:
-    """Spec 138 (S-138-3): a `shipmill gh issue|pr` write a Bash command runs on the gate's repo:
-    the number it names, None for a create, whose number its result prints"""
-
-    number: int | None
-
-
-def same_repo(named: str, repo: str) -> bool:
-    """A `-R`/`--repo` value or a URL's repo names repo: OWNER/REPO, HOST/OWNER/REPO, or its URL,
-    in any case"""
-    found = REPO_NAMED.fullmatch(named)
-    return found is not None and found.group(1).lower() == repo.lower()
-
-
-def gh_write(words: Sequence[str], repo: str) -> GhWrite | None:
-    """The write a `shipmill gh` call's words (after `gh`) make on repo: an issue or pr write verb
-    with the number its first selector names (a number or the item's URL), or a create; None for a
-    read verb, a write with no number, or one whose `-R`/`--repo` or URL names another repo"""
-    named: list[str] = []
-    positional: list[str] = []
-    given = iter(words)
-    for word in given:
-        if word in ("-R", "--repo"):
-            named.append(next(given, ""))
-        elif word.startswith("--repo="):
-            named.append(word.removeprefix("--repo="))
-        elif word.startswith("-R") and not word.startswith("--"):
-            named.append(word[2:])
-        elif not word.startswith("-"):
-            positional.append(word)
-    if any(not same_repo(n, repo) for n in named):
-        return None
-    if len(positional) < 2 or positional[0] not in GH_NOUNS:
-        return None
-    verb = positional[1]
-    if verb == CREATE:
-        return GhWrite(None)
-    if verb not in WRITE_VERBS:
-        return None
-    for word in positional[2:]:
-        if word.isascii() and word.isdigit() and int(word) > 0:
-            return GhWrite(int(word))
-        url = ITEM_URL.fullmatch(word)
-        if url is not None:
-            return GhWrite(int(url.group(2))) if same_repo(url.group(1), repo) else None
-    return None
-
-
-def gh_writes(command: str, repo: str) -> list[GhWrite]:
-    """Spec 138 (S-138-3): the `shipmill gh issue|pr` writes a Bash command runs on repo, read
-    without a shell as runs_github reads one: a heredoc's body is no command, and a quoted word
-    is one word, never a command part"""
-    quoted: list[str] = []
-
-    def held(found: re.Match[str]) -> str:
-        quoted.append(found.group(0)[1:-1])
-        return f"\x00{len(quoted) - 1}\x00"
-
-    bare = QUOTED.sub(held, without_heredocs(command))
-    writes: list[GhWrite] = []
-    for part in COMMAND_PARTS.split(bare):
-        called = SHIPMILL_GH.match(part)
-        if called is None:
-            continue
-        words = [HELD_QUOTE.sub(lambda q: quoted[int(q.group(1))], w) for w in part[called.end() :].split()]
-        write = gh_write(words, repo)
-        if write is not None:
-            writes.append(write)
-    return writes
-
-
-def session_touched(log: Path, session: str, repo: str) -> tuple[int, ...]:
-    """Spec 138 (S-138-3): the numbers of repo's issues and pull requests a session's
-    `shipmill gh` writes named, read from its stream-json log whole and line by line, as
-    github_end reads it: each Bash tool use whose command writes (gh_writes) and whose tool_result
-    has is_error false adds the number it names, and a create the numbers of repo's item URLs its
-    result prints. Each number once, ascending; none for a log not stream-json. A malformed event
-    fails the step, its fix reading the log"""
-    if not is_stream_json(log):
-        return ()
-    calls: dict[str, list[GhWrite]] = {}
-    found: set[int] = set()
-    with log.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
-            event = stream_event(line)
-            if event is None:
-                continue
-            try:
-                checked_event(event)
-            except ValueError as exc:
-                raise unreadable_end(log, session, exc) from None
-            for block in content_blocks(event):
-                if event["type"] == "assistant" and (called := github_call(block)) is not None:
-                    given = block.get("input")
-                    command = given.get("command") if isinstance(given, dict) else None
-                    writes = gh_writes(command, repo) if isinstance(command, str) else []
-                    if writes:
-                        calls[called] = writes
-                elif event["type"] == "user" and block.get("type") == "tool_result" and block.get("is_error") is False:
-                    for write in calls.get(str(block.get("tool_use_id")), []):
-                        if write.number is not None:
-                            found.add(write.number)
-                            continue
-                        printed = ITEM_URL.finditer(result_text(block))
-                        found |= {int(u.group(2)) for u in printed if same_repo(u.group(1), repo)}
-    return tuple(sorted(found))
-
-
-def github_call(block: Mapping[str, object]) -> str | None:
-    """A tool_use block's id when it is a Bash call running gh or shipmill gh (S-095-9)"""
-    given, called = block.get("input"), block.get("id")
-    if block.get("type") != "tool_use" or block.get("name") != "Bash" or not isinstance(called, str):
-        return None
-    command = given.get("command") if isinstance(given, dict) else None
-    return called if isinstance(command, str) and runs_github(command) else None
-
-
-# #2493 (D-183): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
-# reads one: the calls whose network failure is the host's, never a project's own command's output;
-# a git part counts only when its subcommand talks to a remote (git_remote)
-NETWORK_CALL = re.compile(
-    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
-    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
-    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?P<program>git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
-)
-# #2668: git's global options that take the next word as their value, skipped to find its subcommand
-GIT_VALUED = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
-# #2668: the git subcommands that talk to a remote; every other one (commit, bisect, rebase, ...)
-# is local, and what it prints, a hook's or a test run's, is the project's
-GIT_REMOTE = frozenset({"fetch", "pull", "push", "clone", "ls-remote", "remote update", "submodule update"})
-# #2668: git's own remote failure, a line git or ssh prints itself (fatal:, error:, ssh:) that names
-# a network failure; a hook's output inside a push or pull prints its lines otherwise, so a refused
-# connection in its test run is the project's; the prefix is git's and ssh's own lowercase, so a
-# hook's ERROR:root: log line isn't one
-GIT_NETWORK = re.compile(
-    rf"^(?-i:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
-    re.IGNORECASE | re.MULTILINE,
-)
-# #2493 (D-183): the parts beside a network call that print none of the project's text: the
-# shell's own builtins, anywhere, and filters of the output piped into them
-SHELL_PART = frozenset({"cd", "pushd", "popd", "echo", "printf", "true", ":", "set"})
-PIPED_FILTER = frozenset(
-    {"head", "tail", "grep", "egrep", "tee", "wc", "jq", "sort", "uniq", "cut", "tr", "sed", "awk", "cat"}
-)
-PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a closing ) or }, leaves of a part
-
-
-def git_remote(words: Sequence[str]) -> bool:
-    """#2668 (D-183): a git call's words after git talk to a remote: its subcommand, found past
-    git's global options (-C <dir>, -c k=v, --git-dir=<dir>, --no-pager, ...), is one of GIT_REMOTE"""
-    at = 0
-    while at < len(words) and words[at].startswith("-"):
-        at += 2 if words[at] in GIT_VALUED else 1
-    named = words[at : at + 2]
-    return bool(named) and (named[0] in GIT_REMOTE or " ".join(named) in GIT_REMOTE)
-
-
-def network_call(command: str) -> re.Pattern[str] | None:
-    """#2493 (D-183): how a Bash call's failed output reads as the network's, None when its output
-    is not a network call's alone. One of its parts runs gh or shipmill, or git with a subcommand
-    that talks to a remote (NETWORK_CALL, git_remote), and each other part is a shell builtin of
-    SHELL_PART, a filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that
-    runs any other program, a local git call (whose hooks run the project's commands) or a test
-    run chained with a push among them, answers with that program's output too, which is the
-    project's. NETWORK reads a gh or shipmill call's output; GIT_NETWORK, git's own failure lines
-    alone, reads one with a git part, since a push's or pull's hooks print the project's text"""
-    bare = QUOTED.sub('""', without_heredocs(command))
-    found: re.Pattern[str] | None = None
-    piped, start = False, 0
-    for split in [*COMMAND_PARTS.finditer(bare), None]:
-        part = bare[start : len(bare) if split is None else split.start()]
-        words = part.split()
-        called = NETWORK_CALL.match(part)
-        if called is not None and called.group("program") != "git":
-            found = found or NETWORK
-        elif called is not None and git_remote(part[called.end() :].split()):
-            found = GIT_NETWORK
-        elif PART_RESIDUE.fullmatch(part) is None and not (
-            words[0] in SHELL_PART or (piped and words[0] in PIPED_FILTER)
-        ):
-            return None
-        if split is None:
-            break
-        piped, start = split.group() == "|", split.end()
-    return found
-
-
-def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
-    """#2493 (D-183): the network stopped a session: NETWORK in Claude Code's own error, on stderr
-    or in a failed result as stream_says reads it, or a Bash call of its tail that network_call
-    reads as a network call's alone whose last run's result failed with the network failure it
-    reads: a call run again with the same command that then went through, or failed otherwise,
-    was not stopped by the network. Any other command's output, a test run's included, is the
-    project's, never the network's"""
-    if stream_says(lines, NETWORK, failed=True):
-        return True
-    calls: dict[str, tuple[str, re.Pattern[str]]] = {}
-    stopped: set[str] = set()  # the commands whose last run failed on the network
-    for event in events:
-        for block in content_blocks(event):
-            given, called = block.get("input"), str(block.get("id"))
-            command = given.get("command") if isinstance(given, dict) else None
-            bash = event["type"] == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Bash"
-            if bash and isinstance(command, str) and (reads := network_call(command)) is not None:
-                calls[called] = (command, reads)
-            answers = calls.get(str(block.get("tool_use_id")))
-            if event["type"] != "user" or block.get("type") != "tool_result" or answers is None:
-                continue
-            ran, reads = answers
-            if block.get("is_error") is True and reads.search(result_text(block)) is not None:
-                stopped.add(ran)
-            else:
-                stopped.discard(ran)
-    return bool(stopped)
-
-
-def github_end(log: Path, session: str) -> End | None:
-    """S-095-9 (D-147): how a session whose GitHub calls all failed ends, read from its
-    stream-json log whole and line by line, never in full into memory: None when a tool_result
-    answering a GitHub call (github_call) has is_error other than true, which ends the read, or
-    when no GitHub call has a failed tool_result, since a call with no result (a session stopped
-    during it) neither failed nor succeeded; otherwise github_limit when one of those failed
-    results reads GitHub's rate limit, and no_github. A malformed event fails the tick, as
-    log_events does"""
-    calls: set[str] = set()
-    failed = limited = False
-    with log.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
-            found = stream_event(line)
-            if found is None:
-                continue
-            try:
-                event = checked_event(found)
-            except ValueError as exc:
-                raise unreadable_end(log, session, exc) from None
-            for block in content_blocks(event):
-                if event["type"] == "assistant" and (called := github_call(block)) is not None:
-                    calls.add(called)
-                elif (
-                    event["type"] == "user"
-                    and block.get("type") == "tool_result"
-                    and str(block.get("tool_use_id")) in calls
-                ):
-                    if block.get("is_error") is not True:
-                        return None
-                    failed = True
-                    limited = limited or GITHUB_LIMITED.search(result_text(block)) is not None
-    if not failed:
-        return None
-    return End.GITHUB_LIMIT if limited else End.NO_GITHUB
-
-
 def session_resets(state: Path, session: str) -> dt.datetime | None:
     """Spec 089 (S-089-5): the newest resetsAt a headless session's log carries, None when its
     log carries none or isn't stream-json"""
-    log = session_log(state, session)
-    if not log.is_file() or not is_stream_json(log):
+    log = SessionLog.of(state, session)
+    if not log.exists or not log.streams():
         return None
-    events = log_events(log, session, tail_lines(log))
+    events = log.events(log.lines())
     try:
         return newest_reset(limit_resets(events))
     except ValueError as exc:
-        raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
-
-
-def session_died(state: Path, hand: Hand) -> dt.datetime:
-    """When a hand's headless session ended: its log's last write, else, its log gone, the hand
-    itself (spec 089's backoff counts from it, S-089-11)"""
-    log = session_log(state, hand.session)
-    return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC) if log.is_file() else hand.at
-
-
-def hand_end(state: Path, last: Launch | None, session: str) -> End | None:
-    """A hand's session's end, as session_end reads it, save the last launch's when it was
-    interactive, as in a gate switched to headless since: that session leaves no log, so its
-    hand records no end (spec 089's Out of scope)"""
-    if last is not None and last.process is None and last.session == session:
-        return None
-    return session_end(state, last, session)
+        raise ReleaseError(
+            f"session {session}'s log {log.path} is malformed: {exc}", f"tail -n 20 {log.path}"
+        ) from None
 
 
 def live_end(live: frozenset[str], ends: Callable[[str], End | None], session: str) -> End | None:
@@ -3218,12 +2386,6 @@ def sessions_held(
     return live_sessions(launches, sessions, started, cap).room == 0
 
 
-def counted(last: Launch) -> Deaths:
-    """The run of dead sessions the last launch ends: one, or one more than before it"""
-    before = last.deaths
-    return Deaths(1, last.at) if before is None else Deaths(before.count + 1, before.since)
-
-
 def listed_dead(last: Launch | None, sessions: Sequence[Session], now: dt.datetime) -> Dead | None:
     """#500: the last interactive launch, when `claude agents` lists it finished and it ended
     dead: its state is failed, or done by a tick within DEAD_WITHIN of its launch. Claude Code
@@ -3234,12 +2396,7 @@ def listed_dead(last: Launch | None, sessions: Sequence[Session], now: dt.dateti
     found = next((s for s in sessions if s.id == last.session), None)
     if found is None or not found.finished:
         return None
-    seconds = max(0, int((now - last.at).total_seconds()))
-    if found.state == "failed":
-        return Dead(last.session, None, None, False, "", counted(last), found.state)
-    if seconds > DEAD_WITHIN.total_seconds():
-        return None
-    return Dead(last.session, None, seconds, False, "", counted(last), found.state)
+    return session_state.listed_dead(last.session, last.at, found.state, counted(last.deaths, last.at), now)
 
 
 def ended_with_result(
@@ -3252,10 +2409,12 @@ def ended_with_result(
     if last is None:
         return None
     if last.process is not None:
-        log = session_log(state, last.session)
-        if not log.is_file() or not is_stream_json(log) or not has_result(tail_lines(log)):
-            return None
-        return LastResult(GateSession(last.session), ItemLine(last.named), log_written(log, last))
+        log = SessionLog.of(state, last.session)
+        return (
+            LastResult(GateSession(last.session), ItemLine(last.named), log.written(last.at))
+            if log.ended_with_result()
+            else None
+        )
     found = next((s for s in sessions if s.id == last.session), None)
     if found is None or not found.finished or found.state != "done":
         return None
@@ -3271,52 +2430,6 @@ def unrecorded_end(
     if last is None or (result is not None and result.session == last.session):
         return False
     return ended_with_result(last, state, sessions, now) is not None
-
-
-FIRST_WORDS = 4  # how many words of a refused command the tick names (S-087-14)
-
-
-def first_words(command: str) -> str:
-    """A command's first FIRST_WORDS words, `…` after them when it has more"""
-    words = command.split()
-    shown = " ".join(words[:FIRST_WORDS])
-    return f"{shown} …" if len(words) > FIRST_WORDS else shown
-
-
-def sandbox_refused(log: Path, session: str) -> SandboxRefused | None:
-    """S-087-14: a sandboxed session's refusals, read from its own stream-json log, the whole
-    of it: each failed result (is_error) of a Bash call (the only tool the sandbox confines)
-    whose text holds the refusal text the probe recorded, a <sandbox_violations> block
-    (sandbox_refusal.violations); a command that succeeded only printed the text. None
-    when it holds none, when the log is gone, and for a line that isn't an event, which never
-    fails the tick: a refusal changes no decision"""
-    if not log.is_file():
-        return None
-    commands: dict[str, str] = {}  # each Bash call's id -> its command
-    refused: list[tuple[str, Violation]] = []
-    with log.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
-            event = stream_event(line)
-            kind = None if event is None else event["type"]
-            for block in [] if event is None else content_blocks(event):
-                called = block.get("id")
-                given = block.get("input")
-                if kind == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Bash":
-                    if isinstance(called, str) and isinstance(given, dict) and isinstance(given.get("command"), str):
-                        commands[called] = given["command"]
-                    continue
-                answered = block.get("tool_use_id")
-                if kind != "user" or block.get("type") != "tool_result" or not isinstance(answered, str):
-                    continue
-                if block.get("is_error") is not True:  # a refused command exits nonzero; a `cat` of the text doesn't
-                    continue
-                found = violations(result_text(block)) if answered in commands else ()
-                if found:
-                    refused.append((commands[answered], found[0]))
-    if not refused:
-        return None
-    command, first = refused[0]
-    return SandboxRefused(session, len(refused), first_words(command), first.named, first.fix())
 
 
 def unread_sandboxed(state: Path, started: StartTime) -> Launch | None:
@@ -4081,7 +3194,7 @@ def tick_walk(
         recorded_ends = handed.ending(ends)
         # only this tick's error and ok ends act; a limit or auth hand drops whenever its end was saved (#1602)
         fresh = [k for k, h in handed.hands.items() if h.ended is None]
-        handed = recorded_ends.settled(fresh, partial(session_died, state), retry)
+        handed = recorded_ends.settled(fresh, partial(hand_died, state), retry)
         # S-095-9: a no_github end is a change on the tick that records it, so the walk meets its
         # held item and the tick reads SESSION_DEAD, naming it with its fix, rather than QUIET
         never = any(recorded_ends.hands[k].ended is End.NO_GITHUB for k in fresh)
@@ -4553,16 +3666,16 @@ def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None,
     writes none, since no new token lifts it: it pauses the host (noted_by_end)"""
     if end not in CAUSES or launch is None or launch.credential is None:
         return None
-    if end is End.AUTH and account_refused(state, launch.session):
+    if end is End.AUTH and SessionLog.of(state, launch.session).account_refused():
         return None
-    log = session_log(state, launch.session)
+    log = SessionLog.of(state, launch.session)
     return note_pause(
         folder,
         launch.credential,
         launch.session,
         end,
         lambda: session_resets(state, launch.session),
-        lambda: log_written(log, launch),
+        lambda: log.written(launch.at),
         dry_run,
     )
 
@@ -4607,10 +3720,10 @@ def noted_by_end(
         probe_passed(seams.folder, credential, seams.repo, launch.session, launch.at, now, dry_run)
         return None
     if end is End.NETWORK:
-        died = log_written(session_log(state, launch.session), launch)
+        died = SessionLog.of(state, launch.session).written(launch.at)
         return noted_network(seams.folder, seams.bucket, launch.session, died, seams.repo, dry_run)
-    if end is End.AUTH and account_refused(state, launch.session):
-        died = log_written(session_log(state, launch.session), launch)
+    if end is End.AUTH and SessionLog.of(state, launch.session).account_refused():
+        died = SessionLog.of(state, launch.session).written(launch.at)
         credential = launch.credential or seams.credential
         return noted_refused(seams.folder, credential, launch.session, launch.at, died, seams.repo, now, dry_run)
     return None
@@ -4640,7 +3753,7 @@ def noted_live(
             if pause is not None:
                 credentials.append((launch.credential, pause))
         if host_seams is not None and bucket is not None:
-            died = log_written(session_log(state, launch.session), launch)
+            died = SessionLog.of(state, launch.session).written(launch.at)
             wrote = noted_host(host_seams, end, launch.session, died, dry_run, bucket)
             host = wrote if host is None else host
         if by_end is not None and now is not None:
@@ -4681,7 +3794,7 @@ def pause_step(
         if stopped_by is not None:
             return stopped_by
     if host_seams is not None and bucket is not None:
-        died = None if last is None or dead is None else log_written(session_log(state, last.session), last)
+        died = None if last is None or dead is None else SessionLog.of(state, last.session).written(last.at)
         ended_by = None if dead is None else dead.end
         last_session = None if last is None else last.session
         noted_by = noted_host(host_seams, ended_by, last_session, died or now, dry_run, bucket)
@@ -5695,7 +4808,7 @@ def gate(
         before = load_launches(tick.parent / RECORD)  # S-116-12: the sessions whose end the tick may record
         # S-087-14: read before the tick acts, beside its decision, never in it
         ended = unread_sandboxed(tick.parent, started)
-        refusal = None if ended is None else sandbox_refused(session_log(tick.parent, ended.session), ended.session)
+        refusal = None if ended is None else SessionLog.of(tick.parent, ended.session).refused()
         decision, launched, waiting = decided(
             git,
             repo,
@@ -5742,7 +4855,13 @@ def gate(
         )
         if walked_past:  # #3220: a stop after RUNNING a real tick never reaches yields to it, its listing kept
             decision, launched = replace(walked_past[0], listing=decision.listing), None
-        denied = denied_step(state_dir(git), ended_session(git, decision), session_denials, now, dry_run)
+        denied = denied_step(
+            state_dir(git),
+            ended_session(git, decision),
+            lambda state, session: SessionLog.of(state, session).denials(),
+            now,
+            dry_run,
+        )
         decision = replace(decision, denied=denied)
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
@@ -5867,26 +4986,28 @@ def session_close(
     session with no log, an interactive one's, ended at a time no one recorded. A field of a
     type Claude Code doesn't write fails, its fix reading the log. #2484: launched, and so its
     seconds, count from the session's own start where its LAUNCH line keeps it, else from that
-    tick's start, as before; end is how the gate reads it ended (session_end), stopped for a
+    tick's start, as before; end is how the gate reads it ended (SessionLog.end), stopped for a
     session the gate stopped as stalled, whatever its log says. Spec 138 (S-138-2, S-138-3):
     summary, the first line of its last result's text (result_end), and touched, the numbers of
-    repo's items its `shipmill gh` writes named (session_touched); touched is None for a session
+    repo's items its `shipmill gh` writes named (SessionLog.touched); touched is None for a session
     with no log, and with repo None, a caller that names no gate repo. Spec 157 (S-157-4,
     S-157-7): a limit end's line keeps unpushed, the worktrees unpushed reads between its launch
     and its end, empty when none; any other end, and a caller that gives no unpushed, keeps none"""
     session = launch.session
     begun = launch.at if launch.start is None else launch.start
-    log = session_log(state, session)
-    if not log.is_file():
+    log = SessionLog.of(state, session)
+    if not log.exists:
         return journal.SessionEnd(session, launch.item, begun, None, None, None, None)
-    ended = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
+    ended = log.written(begun)
     try:
-        events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
-        end = journal.STOPPED if stopped else session_end(state, None, session).value
-        touched = None if repo is None else session_touched(log, session, repo)
+        events = log.events(log.lines()) if log.streams() else []
+        end = journal.STOPPED if stopped else log.end(stopped=False).value
+        touched = None if repo is None else log.touched(repo)
         closed = journal.result_end(session, launch.item, begun, ended, events, end, touched)
     except ValueError as exc:
-        raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
+        raise ReleaseError(
+            f"session {session}'s log {log.path} is malformed: {exc}", f"tail -n 20 {log.path}"
+        ) from None
     if unpushed is None or end != End.LIMIT.value:
         return closed
     return replace(closed, unpushed=tuple(unpushed(begun, ended)))
@@ -6194,7 +5315,7 @@ def decided(
             runs = live_sessions(load_launches(record), sessions, started, cap) if cap > 1 else None
             if runs is not None and runs.own:  # S-116-14: it names the live sessions, and stops none of them
                 ahead = runs.own[0]
-                grew = minutes_between(log_written(session_log(state, ahead.session), ahead), now)
+                grew = minutes_between(SessionLog.of(state, ahead.session).written(ahead.at), now)
                 bucket_pause = replace(
                     naming_live(bucket_pause, runs, now),
                     running=Running(ahead.session, ahead.item, ahead.minutes(now), grew),
@@ -6753,7 +5874,7 @@ def decided(
             save_launch(record, record_one)
             settled(handed_now[0].handing(item, launched, now, pulls, woke))
             return one, launched
-        log = session_log(state, str(session_id))
+        log = SessionLog.of(state, str(session_id)).path
         handing = handed_now[0].handing(item, str(session_id), now, pulls, woke)
         start = partial(claude.start, workspace, name, text, session_id, log, env_one, token, maintainer=host)
         if cap > 1:  # S-116-8: claimed, then recorded in handed.json, before its session starts

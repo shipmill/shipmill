@@ -16,16 +16,17 @@ from shipmill.domain.gate.credential import Credential, Token, key_rejected_fix
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
-from shipmill.gate import RECORD, Action, Decision, load_launch, session_end, state_dir, tick_lines, tick_record
+from shipmill.gate import RECORD, Action, Decision, load_launch, state_dir, tick_lines, tick_record
 from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 from shipmill.store.credential_pauses import load_pause, pause_path, save_pause
+from shipmill.store.session_log import SessionLog
 from shipmill.walk import HANDED, End
 
 from .test_gate import checkout
 from .test_gate_api_key import KEY, key_file, key_of, leaks
-from .test_gate_ends import INIT, SAID, launch, logged
+from .test_gate_ends import INIT, SAID, logged
 from .test_gate_ends import SESSION as ENDS_SESSION
 from .test_gate_headless import headless
 from .test_gate_pause import LATER, REFUSED, SESSION, Gate, ended, token_at
@@ -125,12 +126,12 @@ def test_s100_12_watch_state_passes_the_keys_fix_on(ws: ModuleType, tmp_path: Pa
 
 def test_s100_13_a_credit_balance_too_low_ends_limit(tmp_path: Path) -> None:
     logged(tmp_path, *CREDIT)
-    assert session_end(tmp_path, launch(), ENDS_SESSION) is End.LIMIT
+    assert SessionLog.of(tmp_path, ENDS_SESSION).end(stopped=False) is End.LIMIT
     logged(tmp_path, INIT, "API Error: 400 Your credit balance is too low to access the Anthropic API")
-    assert session_end(tmp_path, launch(), ENDS_SESSION) is End.LIMIT  # Claude Code's stderr
+    assert SessionLog.of(tmp_path, ENDS_SESSION).end(stopped=False) is End.LIMIT  # Claude Code's stderr
     quoted = {"type": "assistant", "message": {"content": [{"type": "text", "text": "credit balance is too low"}]}}
     logged(tmp_path, INIT, SAID, quoted, {"type": "result", "subtype": "success", "is_error": False})
-    assert session_end(tmp_path, launch(), ENDS_SESSION) is End.OK  # a message that quotes it is no end
+    assert SessionLog.of(tmp_path, ENDS_SESSION).end(stopped=False) is End.OK  # a message that quotes it is no end
 
 
 def test_s100_13_a_finished_session_whose_summary_quotes_the_credit_error_ends_ok(tmp_path: Path) -> None:
@@ -138,7 +139,7 @@ def test_s100_13_a_finished_session_whose_summary_quotes_the_credit_error_ends_o
     built this very reading, ran out of no credit: it ends ok, not limit"""
     summary = "Read `credit balance is too low` as a limit end, as spec 100 asks"
     logged(tmp_path, INIT, SAID, {"type": "result", "subtype": "success", "is_error": False, "result": summary})
-    assert session_end(tmp_path, launch(), ENDS_SESSION) is End.OK
+    assert SessionLog.of(tmp_path, ENDS_SESSION).end(stopped=False) is End.OK
 
 
 def test_s100_13_a_key_sessions_credit_end_pauses_the_key_and_counts_no_attempt(

@@ -33,12 +33,12 @@ from shipmill.gate import (
     load_launches,
     save_launch,
     save_launches,
-    session_log,
     state_dir,
     tick_record,
 )
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
+from shipmill.store.session_log import SessionLog
 from shipmill.walk import HANDED, End, Hand, Handed
 
 from .claims_hub import FakeHub, take
@@ -106,7 +106,7 @@ def running(*alive: uuid.UUID) -> Callable[[int], str | None]:
 
 def logged(git: Git, session: uuid.UUID, *events: object, at: dt.datetime) -> None:
     """session's stream-json log of events, last written at at"""
-    log = session_log(state_dir(git), str(session))
+    log = SessionLog.of(state_dir(git), str(session)).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     os.utime(log, (at.timestamp(), at.timestamp()))

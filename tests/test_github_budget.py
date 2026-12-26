@@ -19,7 +19,6 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_run import admitted
-from shipmill.gate import session_end
 from shipmill.github_budget import (
     BUDGET_ENV,
     HOST,
@@ -58,12 +57,13 @@ from shipmill.host_pause import (
     save_host_pause,
 )
 from shipmill.policy.sandbox import SandboxConfig
+from shipmill.store.session_log import SessionLog
 from shipmill.store.watch_host import host_pauses
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.walk import End
 
 from .test_gate import checkout
-from .test_gate_ends import INIT, OK, SESSION, launch, logged
+from .test_gate_ends import INIT, OK, SESSION, logged
 from .test_gate_outside_ends import failed
 from .test_gate_precheck import Forge, Holds, at, first, tick
 from .test_gate_walk import Source
@@ -448,7 +448,7 @@ def test_s114_5_a_session_whose_gh_the_budget_refused_ends_github_limit(
     gh = FakeGh([rate_text(0, 0, reset)])
     assert through(ledger(tmp_path), gh, WRITE, FakeClock()) == REFUSED_EXIT and gh.calls == []
     logged(tmp_path, INIT, failed(capsys.readouterr().err), OK)
-    assert session_end(tmp_path, launch(), SESSION) is End.GITHUB_LIMIT
+    assert SessionLog.of(tmp_path, SESSION).end(stopped=False) is End.GITHUB_LIMIT
 
 
 # -- S-114-6: GitHub's secondary and primary limits

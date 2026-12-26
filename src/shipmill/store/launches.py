@@ -15,6 +15,7 @@ from pathlib import Path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE, minutes_between
+from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.grammar import CREDENTIAL_NAME as CREDENTIAL_NAMED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
@@ -39,19 +40,6 @@ class Process:
             raise ValueError(f"pid must be a positive integer, got {self.pid!r}")
         if self.started is not None and (not isinstance(self.started, str) or not self.started.strip()):
             raise ValueError(f"started must be a non-empty string or null, got {self.started!r}")
-
-
-@dataclass(frozen=True, slots=True)
-class Deaths:
-    """A run of sessions in a row that ended dead (#500): how many, and the launch of
-    the first"""
-
-    count: int
-    since: dt.datetime
-
-    def __post_init__(self) -> None:
-        if isinstance(self.count, bool) or not isinstance(self.count, int) or self.count < 1:
-            raise ValueError(f"dead count must be a positive integer, got {self.count!r}")
 
 
 @dataclass(frozen=True, slots=True)

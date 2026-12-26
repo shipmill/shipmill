@@ -14,20 +14,10 @@ from shipmill.cli import stamped
 from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import (
-    RECORD,
-    SESSIONS,
-    Action,
-    Decision,
-    Launch,
-    Running,
-    TickRecord,
-    history_step,
-    save_launch,
-    state_dir,
-)
+from shipmill.gate import RECORD, Action, Decision, Launch, Running, TickRecord, history_step, save_launch, state_dir
 from shipmill.launchd import label
 from shipmill.status import parse_job
+from shipmill.store.session_log import SESSIONS
 from shipmill.walk import HANDED
 
 from . import watch_out

@@ -28,9 +28,7 @@ from shipmill.gate import (
     SandboxRefused,
     load_launch,
     load_tick,
-    sandbox_refused,
     save_launch,
-    session_log,
     state_dir,
     tick_lines,
     unread_sandboxed,
@@ -38,6 +36,7 @@ from shipmill.gate import (
 from shipmill.host.git import Git
 from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
 from shipmill.policy.sandbox import SandboxConfig
+from shipmill.store.session_log import SessionLog
 from shipmill.store.session_waits import SANDBOX_READ
 from shipmill.verify import (
     NO_SRT,
@@ -92,7 +91,7 @@ PLAIN_LOG = (bash("t1", CURL), result("t1", "ok"), OK)
 
 
 def logged(state: Path, *events: object, session: str = SESSION) -> Path:
-    log = session_log(state, session)
+    log = SessionLog.of(state, session).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     os.utime(log, (NOW.timestamp() + 600, NOW.timestamp() + 600))
@@ -183,54 +182,6 @@ def test_s087_14_a_session_still_running_is_not_read(tmp_path: Path) -> None:
     state = state_dir(git)
     assert unread_sandboxed(state, lambda pid: STARTED) is None  # its pid with its start time
     assert unread_sandboxed(state, lambda pid: "another start") is not None  # the pid was reused
-
-
-def test_s087_14_counts_each_refused_call_and_names_the_first(tmp_path: Path) -> None:
-    other = "uv run python fetch.py"
-    second = "<sandbox_violations>\ndeny network-outbound registry.npmjs.org:443 (user denied)\n"
-    log = logged(tmp_path, bash("t1", CURL), result("t1", REFUSAL_TEXT), bash("t2", other), result("t2", second))
-    found = sandbox_refused(log, SESSION)
-    assert found == SandboxRefused(SESSION, 2, "curl -sS --max-time 10 …", "example.com", FIX)
-
-
-@pytest.mark.parametrize(
-    "events",
-    [
-        # a document that quotes the text, as docs/design/agent-modes.md does
-        (bash("t1", "cat notes.md"), result("t1", "`<sandbox_violations>` / `deny network-outbound x.org:443`")),
-        # the text in a tool the sandbox doesn't confine
-        (
-            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": "Read"}]}},
-            result("r1", REFUSAL_TEXT),
-        ),
-        # the text in the assistant's own words, or a result whose call isn't in the log
-        ({"type": "assistant", "message": {"content": [{"type": "text", "text": REFUSAL_TEXT}]}},),
-        (result("t9", REFUSAL_TEXT),),
-        # lines that aren't events, or an event cut off mid-write
-        ("not an event", '{"type": "user", "message": {"content": ['),
-    ],
-)
-def test_s087_14_only_a_bash_calls_result_with_the_refusal_text_counts(
-    tmp_path: Path, events: tuple[object, ...]
-) -> None:
-    log = session_log(tmp_path, SESSION)
-    log.parent.mkdir(parents=True)
-    log.write_text("".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in events), encoding="utf-8")
-    assert sandbox_refused(log, SESSION) is None
-
-
-def test_s087_14_a_bash_result_that_succeeded_reads_no_refusal(tmp_path: Path) -> None:
-    # a `cat` of a file that holds a violation block exits 0: the sandbox refused nothing
-    printed = result("t1", f"# notes\n```\n{REFUSAL_TEXT}\n```\n", is_error=False)
-    log = logged(tmp_path, bash("t1", "cat notes.md"), printed)
-    assert sandbox_refused(log, SESSION) is None
-
-
-def test_s087_14_a_result_as_text_blocks_counts_and_a_gone_log_reads_nothing(tmp_path: Path) -> None:
-    log = logged(tmp_path, bash("t1", "curl x"), result("t1", [{"type": "text", "text": REFUSAL_TEXT}]))
-    found = sandbox_refused(log, SESSION)
-    assert found is not None and (found.command, found.target) == ("curl x", "example.com")
-    assert sandbox_refused(tmp_path / "gone.log", SESSION) is None
 
 
 def test_s087_14_the_read_marker_is_a_state_file_the_session_cant_write() -> None:

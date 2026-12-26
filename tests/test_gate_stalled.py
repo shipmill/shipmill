@@ -27,7 +27,6 @@ from shipmill.gate import (
     Process,
     Running,
     busy,
-    ended_dead,
     load_launch,
     save_launch,
     state_dir,
@@ -36,6 +35,7 @@ from shipmill.gate import (
 )
 from shipmill.github_auth import GitHubAuth
 from shipmill.host.git import Git
+from shipmill.store.session_log import ended_dead
 from shipmill.store.walk_records import CURSOR
 from shipmill.walk import HANDED, End
 

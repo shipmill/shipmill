@@ -20,6 +20,7 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.config import Table
 from shipmill.domain.gate.change_check import Changes, Marker, Pull
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.walk_records import Cursor, SweepFailed, phase_point
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
@@ -27,7 +28,6 @@ from shipmill.forge.change_check import check
 from shipmill.gate import (
     RECORD,
     Action,
-    Deaths,
     Decision,
     Launch,
     Process,

@@ -12,9 +12,11 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.session_state import Deaths
 from shipmill.findings import Finding
-from shipmill.gate import RECORD, Action, Deaths, Launch, Process, save_launch, session_log, state_dir
+from shipmill.gate import RECORD, Action, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.session_log import SessionLog
 from shipmill.store.walk_records import Swept
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 
@@ -47,7 +49,7 @@ ENDS[End.ERROR] = (INIT, FAILED)
 
 
 def logged(git: Git, session: str, *events: object, at: dt.datetime = BEFORE) -> None:
-    log = session_log(state_dir(git), session)
+    log = SessionLog.of(state_dir(git), session).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     os.utime(log, (at.timestamp() + 60, at.timestamp() + 60))

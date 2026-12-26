@@ -81,7 +81,7 @@ Each commit on the two files that says `Fixes #N` (S-173-3), newest first
 | `d5a64a9ce`, #2512: a tick asked git for its common folder hundreds of times | `tests/test_gitrepo_read.py::test_2512_the_state_folder_reads_gits_common_dir_once_per_instance` |
 | `00a51adf1`, #2213: pauses and claim renewal cover every live session | `tests/test_gate_live_pauses.py::test_s116_14_under_the_cap_a_pause_decides_paused_naming_the_live_sessions_and_stops_none`, `tests/test_gate_live_pauses.py::test_s116_15_two_sessions_still_working_each_have_their_claims_renewed_then_each_released` |
 | `7474edf31`, #2200: a change was lost when its launch stopped before a session started | `tests/test_gate_precheck.py::test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_unread` |
-| `8078fa257`, #2090: a session whose every GitHub call failed read as ended well | `tests/test_gate_outside_ends.py::test_s095_9_a_session_whose_every_github_call_failed_ends_no_github` |
+| `8078fa257`, #2090: a session whose every GitHub call failed read as ended well | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `b31e3535d`, #2431: the walk reads triage states from the state table | `tests/test_state_table_readers.py::test_s127_4_walk_builds_tiers_4_and_6_from_the_table_in_place_order` |
 | `4c3e2f6bf`, #2349: the label reconcile's own write woke an idle hand | struck: #2419 removed the reconcile and `labels.json`, so no write of its own is left to tell apart |
 | `5e9a2593c`, #2340: a tick that launched two sessions journalled one end | `tests/test_gate_max_sessions.py::test_s116_8_a_tick_that_launched_two_sessions_journals_an_end_for_each` |
@@ -135,7 +135,7 @@ Each commit on the two files that says `Fixes #N` (S-173-3), newest first
 | `746080889`, #889: a branch's name could be read as an option of git | `tests/test_gate.py::test_889_refresh_passes_the_branch_to_git_only_inside_a_refspec` |
 | `5fe32a76a`, #853: a person's assigned pull request was handed as work | `tests/test_gate_in_flight.py::test_853_a_persons_pull_request_is_in_flight_as_waiting_on_them` |
 | `87dac1155`, #849: a relayed answer still read as waiting once its label was off | `tests/test_relayed_answer.py::test_the_walk_hands_a_decided_item_from_tier_6s_own_read` |
-| `95bffaa5e`, #822: a session that wrote of an auth failure read as one | `tests/test_gate_running.py::test_s048_17_an_auth_string_in_an_event_other_than_a_result_isnt_an_auth_failure` |
+| `95bffaa5e`, #822: a session that wrote of an auth failure read as one | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `09cc6765b`, #818: a quiet line says what is in flight | `tests/test_gate_in_flight.py::test_s048_23_a_quiet_tick_with_no_change_runs_no_read_beyond_the_change_check` |
 | `ad0d23a2e`, #816: a failing tick left no cause and exited 0 | `tests/test_gate_tick.py::test_s048_9_a_release_error_records_error_its_first_line_and_the_dry_run_fix`, `tests/test_gate_tick.py::test_s048_6_a_tick_a_release_error_ends_exits_2` |
 | `98d6855df`, #815: a session whose log fell silent held the gate | `tests/test_gate_stalled.py::test_s048_19_a_log_silent_for_stall_minutes_makes_the_tick_stalled`, `tests/test_gate_stalled.py::test_s048_20_a_start_time_that_changed_since_the_first_read_is_never_signalled` |
