@@ -15,7 +15,7 @@ What makes this phase risky:
 - `.github/workflows/release.yml` sets `tool: "."`, so shipmill's next release runs whatever `main` holds.
   A broken move stops the releases that would carry its repair
 - `land` writes in public and in order: `main`, the tag, the GitHub release, PyPI, `v0`. If it stops
-  after `main` and before the tag, no later run finishes the release
+  part way, no later run finishes the release
 - other repositories run the same commands from `@v0`, on lanes shipmill never uses: rc, dev, promotion,
   proposals, veto windows, hotfixes. No release of shipmill shows that those still work
 
@@ -80,7 +80,9 @@ Four steps. The first two run in CI before the merge, the last two after it.
      on the commit a release was cut from must give that release's commit. `prepare` was tried by hand for
      this spec with the published 0.417.0 on 13 releases, 0.392.0 to 0.417.0: all 13 trees were identical, in
      under 20 seconds. `plan` and `land` were tried on 0.417.0 alone: the same version, the same tag and the
-     five expected calls
+     five expected calls. Git doesn't hold which holds, blockers and milestones were open on that day, so
+     what the stand-in answers `plan` about them is made up to say that none was. The made-up repositories
+     below test those rules
    - **the lanes shipmill doesn't use.** Small made-up repositories, with what the last published release
      did recorded as golden files: rc, dev, promotion, both hotfix forms, a proposal, a hold, a blocker, a
      veto window, a breaking change, a milestone, and each way `land` can stop part way
@@ -118,20 +120,22 @@ runs `main`, and the merge gate that lands the revert is the published version.
 
 | Step | Who |
 |---|---|
-| 1. Stop: cancel the Release run if `land` hasn't started. If more merges are coming, open a `shipmill-hold` issue, which stops every release but a hotfix started by hand (D-8) | a session |
-| 2. See how far it got, by the table below | a session |
-| 3. `shipmill revert open <pull request>`, CI, merge | a session: `[autonomy] revert` is `act` |
-| 4. Close the hold and start the stable lane by hand. It skips the quiet wait, and takes about five minutes to land | a session, as the App |
-| 5. Only if the revert conflicts: a pull request that sets `tool: "shipmill==<last good version>"` in `.github/workflows/release.yml`, taken out later | a session opens it, the maintainer approves it, as for any workflow change |
+| 1. Stop: cancel the Release run if `land` hasn't started. Open a `shipmill-hold` issue, which stops every release but a hotfix started by hand (D-8). It is always needed where the table below says so, and otherwise when more merges are coming | a session |
+| 2. See how far it got, and do what the table below asks for | a session, and the maintainer where it says so |
+| 3. Open the revert and wait for its CI. `shipmill revert open <pull request> --run <failed run>` does it only while that run is a failed one on `main`'s current head. In every other case a session makes the revert by hand, opens it as an ordinary pull request, and another session reviews it | a session |
+| 4. Close the hold, then merge the revert at once. The order matters: an open hold also stops sessions from merging, the revert included (D-8, D-15). With the hold open, only the maintainer can merge it | a session |
+| 5. Start the stable lane by hand. It skips the quiet wait, and takes about five minutes to land | a session, as the App |
+| 6. Only if the revert conflicts: a pull request that sets `tool: "shipmill==<last good version>"` in `.github/workflows/release.yml`, taken out later | a session opens it, the maintainer approves it, as for any workflow change |
 
-| Where the release stopped | What is left to do |
-|---|---|
-| `settle-minutes`, `plan` or `prepare` failed | nothing was released. The next run starts again; a work branch left behind is recovered (D-18) |
-| `land` failed before its first push | the same: `cleanup` deletes the work branch |
-| The release commit is on `main`, with no tag | no later run can finish it. **The maintainer** pushes the tag on that commit by hand, or gives that version up; a session writes the exact commands for them. Then steps 3 and 4 |
-| The tag is out, and a later step failed | `land` can't run again on that version. A session starts what is left by hand, from the run's log and `land`'s error |
-| The release is out with a broken release command inside | steps 3 and 4: the next release moves `v0` forward to repaired code |
-| Other repositories fail and can't wait for that release | **the maintainer** moves `v0` back to the last good release by hand. `move-major-tag.yml` refuses to, since it takes only the newest. A repository can also set `tool:` itself |
+| Where the release stopped | Hold | What is left to do before step 3 |
+|---|---|---|
+| `settle-minutes`, `plan` or `prepare` failed | if merges are coming | nothing: no release was made. A work branch left behind is recovered (D-18) |
+| `land` failed before its first push, or `main` had moved and the tag was refused | if merges are coming | nothing: nothing is public, and the next run plans again. `cleanup` deletes the work branch |
+| The release commit is on `main`, with no tag | always | no later run can finish it, and the next one would plan the same version over a changelog that already has it. **The maintainer** pushes the tag on that commit by hand, and a session then starts what comes after the tag. Or that version is given up, and the release commit is reverted on `main` as well. A session writes the exact commands |
+| `main` had moved, the tag is out, and the sync commit was refused | always | `main` still lists the released entries as pending, so a new release would publish them twice. A session runs `sync` of the last published shipmill and lands its result by a pull request, merged as in step 4. Then it starts what comes after the tag, as in the next row |
+| The tag is out, and a later step failed | until it is finished | `land` can't run again on that version. A session makes the GitHub release and starts the publishing and the other workflows by hand, as far as the run's log shows them missing |
+| The release is out with a broken release command inside | if merges are coming | nothing: the next release moves `v0` forward to repaired code |
+| Other repositories fail and can't wait for that release | if merges are coming | **the maintainer** moves `v0` back to the last good release by hand. `move-major-tag.yml` refuses to, since it takes only the newest. A repository can also set `tool:` itself |
 
 **Only the maintainer can:** push or move a tag by hand, approve a change to a workflow file, change a rule
 of the branch, an environment, a secret or the App.
@@ -150,10 +154,10 @@ which is tests alone. "Live" means shipmill's next release runs the moved code.
 | 1 | The replayed releases | tests alone | S-174-1 to S-174-3 | 0 | 700 | no | this spec |
 | 2 | `ruleset`, and the reader of workflow files | `ruleset.py`, `workflows.py` | S-174-4 | 450 | 100 | no | #3634's frame |
 | 3 | The two scripts of the landing skill | `scripts/changelog_guard.py`, `scripts/release_ready.py` | S-174-5 | 870 | 150 | no | this spec |
-| 4 | `downstream start` and `collect` | `downstream.py` | S-174-6 | 1,100 | 250 | no | #3634's frame |
+| 4 | `downstream start` and `collect`, and the writer of section 6 | `downstream.py` | S-174-6 | 1,100 | 300 | no | #3634's frame |
 | 5 | Changelog, fragments and stamping, with `notes` and `sync` | `changelog.py`, `fragments.py`, `stamp.py` | S-174-7 | 790 | 150 | yes | 1, the switch |
-| 6 | Vetoes and milestones, with `close-milestone` | `veto.py`, `milestones.py`; `land.py`: the milestone | S-174-8 | 760 | 200 | yes | 5 |
-| 7 | `propose` and `close-proposal` | `propose.py`, `release_marks.py` | S-174-9 | 470 | 200 | yes | 5 |
+| 6 | Vetoes and milestones, with `close-milestone` | `veto.py`, `milestones.py`; `land.py`: the milestone | S-174-8 | 760 | 150 | yes | 4, 5 |
+| 7 | `propose` and `close-proposal` | `propose.py`, `release_marks.py` | S-174-9 | 470 | 200 | yes | 4, 5 |
 | 8 | What `operate` reads and writes down: probes, comparison, the texts | `operate.py` | S-174-10 | 800 | 100 | no | 7 |
 | 9 | `operate`, its approvals and rollbacks | `operate.py` | S-174-11, S-174-12 | 1,100 | 350 | no | 8 |
 | 10 | `settle-minutes`, `plan` and `milestones` | `planner.py` | S-174-13, S-174-14 | 850 | 350 | yes | 6, 7 |
@@ -178,6 +182,10 @@ and 14,000 to 20,000 lines; `upgrade`'s 1,100 lines are out of it.
   `land` each check out `main` afresh, so a merge between them would have one half of a release run old
   code and the other half new. For the same reason the work branch's name, the output keys and the
   arguments stay as they are
+- **Slices 5 and 12 can leave a release half done.** `land` writes the release notes and syncs `main` after
+  it has pushed the tag, and both functions move in slice 5; `land` itself moves in 12. A fault in the
+  others stops a release before anything is public, or comes after the release is out. So these two merge
+  on the maintainer's word (choice 2)
 
 #### What a slice may edit
 
@@ -201,7 +209,7 @@ The merge gate lets a build change each file this section names by its full path
   `src/shipmill/policy/`, `src/shipmill/forge/`, `src/shipmill/store/`, `src/shipmill/host/`,
   `src/shipmill/reconcile/`, `src/shipmill/present/`, `src/shipmill/commands/` and
   `src/shipmill/views/`
-- **Nothing under `.github/`.** The only exception is step 5 of section 3
+- **Nothing under `.github/`.** The only exception is step 6 of section 3
 
 Spec 171 section 6's rules for a shared file and section 7's list of what a move owes hold here, with the
 replay of section 2 in place of that section's own. Besides, slice 4 gives `downstream.Refusal` a name of
@@ -239,8 +247,8 @@ input, permission or line of a workflow file changes. A slice that finds it need
 maintainer.
 
 v2's writer refuses to write where a session has no App to write as. The release jobs write with the
-workflow's own token and hold no session's key, so slice 6 gives v2 a writer that takes that token as it is,
-used by the release commands alone. It adds no right: `gh` in those jobs uses the same token today.
+workflow's own token and hold no session's key, so slice 4, the first that writes, gives v2 a writer that takes that token as it is,
+used by this phase's commands alone; slices 6, 7, 9 and 12 use it too. It adds no right: `gh` in those jobs uses the same token today.
 
 **When others get a moved command.** Their workflows call `@v0` and by default run `@v0`'s shipmill, so
 they get it on their first run after the release that carries it. `v0` moves only once that release is on
@@ -259,9 +267,10 @@ The first five are the maintainer's. The rest are technical, with their reasons 
 1. **Prove each move on replayed past releases and then by the next real release, in place of a dev
    release.** Recommended: yes. Cost: the push to `main` as the release App is first tried for real, and a
    failure there may need the maintainer to push one tag by hand
-2. **`land` alone merges on the maintainer's word, on a morning.** Recommended: yes. It is the one move that
-   can leave a release half done. The others merge as reviewed green pull requests of v2 do. Cost: a wait of
-   up to a day or two
+2. **Slices 5 and 12 merge on the maintainer's word, each on a morning.** Recommended: yes. They are the two
+   that can leave a release half done: 5 moves the notes and the sync, which run after the tag is pushed, and
+   12 moves `land`. The others merge as reviewed green pull requests of v2 do. Cost: two waits of up to a day
+   or two each
 3. **The session that lands a live slice starts the stable release that proves it.** Recommended: yes, as
    the App. Without it, a busy day holds the proof and the next slice back for hours. Cost: up to seven
    releases the quiet rule would have cut later
@@ -277,8 +286,8 @@ The first five are the maintainer's. The rest are technical, with their reasons 
 ## Acceptance criteria
 
 - S-174-1: a test replays `plan` and `prepare` of at least ten past stable releases of this repository on a
-  local `origin`, and fails naming the release and the file when a tree or message differs from the real
-  release commit
+  local `origin`, with no hold, blocker or milestone in GitHub's answers, and fails naming the release and
+  the file when a version, tree or message differs from the real release commit
 - S-174-2: for each lane and stop section 2 names, a made-up repository's commits, tags, printed text, output
   keys, exit code and ordered GitHub writes equal the golden file recorded from the last published release
 - S-174-3: a replay reaches neither GitHub nor PyPI, and recording twice gives the same golden files byte for
@@ -288,7 +297,7 @@ The first five are the maintainer's. The rest are technical, with their reasons 
 - S-174-5: `script changelog-guard` and `script release-ready` run from `commands/`, and the skill's scripts
   answer each case with the same lines and exit codes
 - S-174-6: `downstream start` and `downstream collect` run from `commands/` and write the same checks and
-  start the same workflows for each case
+  start the same workflows for each case, through v2's writer with the workflow's own token
 - S-174-7: `notes` and `sync` run from `commands/`, and changelog text, fragments and the stamped files come
   from v2's modules for `prepare` and `land` too, byte for byte as before
 - S-174-8: `close-milestone` runs from `commands/` with its writes, its line and its exit 1 after a failed
