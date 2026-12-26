@@ -33,6 +33,7 @@ class StandIn:
 
     HELP: str
     run: Run
+    ERRORS_AS_LINES: bool = False
 
 
 @dataclass(frozen=True)
@@ -53,11 +54,12 @@ def moved(
     old: Callable[[list[str]], int] = no_old,
     knows: Callable[[Words], bool] = lambda words: False,
     tty: bool = False,
+    as_lines: bool = False,
 ) -> Ran:
     """argv through `entry.route` with commands the moved ones: the exit code and what was
-    printed. view is every result's, else each type's own"""
+    printed. view is every result's, else each type's own. as_lines: each prints its errors as lines"""
     names = {words: "_".join(words) for words in commands}
-    by_name = {names[words]: StandIn(f"help of {' '.join(words)}", run) for words, run in commands.items()}
+    by_name = {names[words]: StandIn(f"help of {' '.join(words)}", run, as_lines) for words, run in commands.items()}
     out, err = Terminal() if tty else io.StringIO(), io.StringIO()
     view_of = View.of if view is None else lambda answer: view
     code = entry.route(argv, old, knows, names, out, err, by_name.__getitem__, view_of)

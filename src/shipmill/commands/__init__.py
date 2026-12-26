@@ -9,6 +9,8 @@ two underscores: `commands/script_pr__gate.py` is `script pr-gate`. A command mo
 - `OWN_TEXT = True` where its `--text` takes a value, so it chooses no output
 - `PASSES_THROUGH = True` where it runs another program on that program's own words: they reach `run`
   after a `--`, and a refusal is lines on stderr, since stdout is the program's
+- `ERRORS_AS_LINES = True` where a log keeps its output and is read by line: a refusal is lines on
+  stderr, `shipmill: <reason>`, and an unexpected failure its traceback there, with nothing on stdout
 
 It prints nothing: the runner, `commands.entry`, finds the result's view and prints it. `MOVED`
 is read from the names of the folder's own files, so adding a command edits no table.
