@@ -34,7 +34,7 @@ The warnings stay as they are: `shipmill doctor`'s `app` row and the gate prefli
 
 On a tick that sweeps (spec 046, every `[agents] sweep_hours`), after its config-upgrade
 proposal (spec 047), the gate (`src/shipmill/gate.py`) runs a permission notice from a new
-module, `src/shipmill/permission_notice.py`, writing as the App. It reads the installation's
+module, `src/shipmill/ops/permission_issue.py`, writing as the App. It reads the installation's
 permissions once, as minting a token does. A permission is accepted on the installation's
 page and one installation covers many repos, so the notice files one item per installation,
 not one per repo: for each optional permission the installation lacks, one issue in one repo
@@ -195,7 +195,7 @@ no longer needs to carry the owner's steps: the item does.
 
 - S-060-1: read `OPTIONAL_PERMISSIONS` in `src/shipmill/app.py`, each entry an `OptionalPermission` whose `needed` is required (keyword-only, no default), and ran `test_s060_1_*` against a parsed config with and without `[environments]`, holds
 - S-060-2: ran a sweeping tick through `gate()` with the notice's fakes (`test_s060_2_the_carriers_sweep_files_one_issue_in_its_own_repo`), one issue whose first line is the marker, labelled `shipmill-permission` and `role:maintainer`, assigned to the maintainer role's users; read `GhCli.create_issue` passing `--assignee` per login, holds
-- S-060-3: rendered the body for a user-owned and an organization-owned App with `permission_notice.body` and read it: the permission, its `serves`, each candidate with `[environments]`, the two permissions-page links, the installation page, and `## Check` naming `shipmill doctor`'s `app` row, holds
+- S-060-3: rendered the body for a user-owned and an organization-owned App with `permission_issue.body` and read it: the permission, its `serves`, each candidate with `[environments]`, the two permissions-page links, the installation page, and `## Check` naming `shipmill doctor`'s `app` row, holds
 - S-060-4: read `notice()`: any issue with the marker in any repo of the installation, open or closed, files nothing; ran the open, closed, own-repo, and other-repo cases and a second sweep, holds
 - S-060-5: ran the notice for an installation whose repos declare no `[environments]`: nothing filed, the line says `needed by no repo`, holds
 - S-060-6: ran a granted installation with the issue open in the gate's repo, carrier and not: a comment whose first line is `<!-- shipmill:verified -->` then the close (`gh issue close`, GitHub's default reason completed); a gate whose repo doesn't hold it wrote nothing, holds

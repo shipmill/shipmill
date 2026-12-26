@@ -17,7 +17,7 @@ from shipmill.commands.marker_render import render
 from shipmill.domain.measures import thread_answers
 from shipmill.model import ItemRef, Malformed, Marker
 from shipmill.operations import Code, Refused
-from shipmill.permission_notice import verified
+from shipmill.ops.permission_issue import verified
 from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 from . import threads

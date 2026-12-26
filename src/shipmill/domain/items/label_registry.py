@@ -386,7 +386,7 @@ REGISTRY = Registry(
         Label(
             Prefix(ROLE),
             "A step for a role's people, role:maintainer or a role [agents.roles] defines.",
-            _writer([S, C], "github-issue-triage", "permission_notice.py (role:maintainer)"),
+            _writer([S, C], "github-issue-triage", "ops/permission_issue.py (role:maintainer)"),
             ("walk.py", "ops/text_write.py", "chains.py", "triage_state.py", "intake_state.py"),
             public=True,
             color=Color("0e8a16"),
@@ -446,8 +446,8 @@ REGISTRY = Registry(
         Label(
             LabelName(PERMISSION),
             "The App's owner's item for a permission a release added, to grant and accept on the installation.",
-            _writer([C], "permission_notice.py"),
-            ("permission_notice.py",),
+            _writer([C], "ops/permission_issue.py"),
+            ("ops/permission_issue.py",),
             public=True,
             color=Color("d93f0b"),
             description=Description("A permission the App's owner grants and accepts on its installation"),

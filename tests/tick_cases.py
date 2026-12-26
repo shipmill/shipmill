@@ -172,6 +172,7 @@ def again(test: str) -> str:
 
 @functools.cache
 def _read(path: Path, stamp: tuple[int, int]) -> dict[str, list[Json]]:
+    """The file's records, parsed once a process for each stamp: its modification time and size"""
     found = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(found, dict):
         raise ValueError(f"{path} is no golden file")
@@ -179,10 +180,12 @@ def _read(path: Path, stamp: tuple[int, int]) -> dict[str, list[Json]]:
 
 
 def load(path: Path) -> dict[str, list[Json]]:
-    """A golden file's records by test, {} without the file; read once a process while it doesn't change"""
+    """A golden file's records by test, {} without the file. Every call opens it, since the test map
+    (tests/testmap.py) links a file to the tests that open it; it is parsed again only once it changed"""
     if not path.is_file():
         return {}
-    at = path.stat()
+    with path.open("rb") as file:
+        at = os.fstat(file.fileno())
     return _read(path, (at.st_mtime_ns, at.st_size))
 
 

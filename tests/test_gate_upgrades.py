@@ -17,14 +17,17 @@ from shipmill.app import Identity
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.sweep_writes import Outcome, Proposals, ProposedUpgrade
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, tick_lines, upgrade_fix
+from shipmill.gate import Action, Decision, state_dir, tick_lines, upgrade_fix
 from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.host.git import Git
+from shipmill.host.landing_config import head_config
+from shipmill.ops.upgrade_issue import Upgrader
 from shipmill.store.gate_job import with_tick
 from shipmill.store.walk_records import SWEEP, Swept, load_swept, save_swept
-from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
+from shipmill.upgrades import Offer, UpgradeId, find, marker, title
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, inited_checkout
@@ -70,7 +73,7 @@ class Seams:
     reads: list[str]
     apps: list[Identity] = field(default_factory=list)
 
-    def upgrader(self) -> Upgrader:
+    def upgrader(self) -> Upgrader[Identity]:
         def config() -> Mapping[str, Any]:
             self.reads.append("config")
             return self.raw
@@ -285,7 +288,9 @@ def test_s047_9_a_gate_check_reads_an_older_sweep_json_and_refuses_a_malformed_o
 
 
 def test_s047_9_sweep_json_keeps_the_proposals_through_a_round_trip(tmp_path: Path) -> None:
-    done = Proposals((Proposed(FRAGMENTS.id, 4, Outcome.OPENED), Proposed(AUTONOMY.id, 5, Outcome.UNCHANGED)))
+    done = Proposals(
+        (ProposedUpgrade(str(FRAGMENTS.id), 4, Outcome.OPENED), ProposedUpgrade(str(AUTONOMY.id), 5, Outcome.UNCHANGED))
+    )
     for upgrades in (done, Proposals(error="upgrade x: refused"), None):
         save_swept(tmp_path / SWEEP, Swept(NOW, (), None, upgrades))
         assert load_swept(tmp_path / SWEEP) == Swept(NOW, (), None, upgrades)

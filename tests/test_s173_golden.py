@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -220,6 +221,29 @@ def test_s173_2_each_golden_file_is_as_the_recorder_writes_it_and_its_tests_exis
     for path in FILES:
         assert tick_cases.written(tick_cases.load(path)) == path.read_text(encoding="utf-8"), path.name
     assert tick_cases.gone(GOLDEN, ROOT / "tests") == []
+
+
+def test_s173_1_every_load_of_a_golden_file_opens_it_and_only_the_first_parses_it(tmp_path: Path) -> None:
+    """The test map links a file to each test that opens it, so a load of a kept parse must open it too"""
+    path = tmp_path / "test_a.json"
+    path.write_text("{}\n", encoding="utf-8")
+    opened: list[str] = []
+    watching = True
+
+    def hook(event: str, args: tuple[object, ...]) -> None:
+        if watching and event == "open" and args[0] == str(path):
+            opened.append(str(args[1]))
+
+    sys.addaudithook(hook)  # the test map's own way to see an open; a hook can't be taken off, so it goes quiet
+    try:
+        first = tick_cases.load(path)
+        before = len(opened)
+        assert tick_cases.load(path) is first  # the kept parse
+        assert len(opened) == before + 1
+        path.write_text('{"test_b": []}\n', encoding="utf-8")
+        assert tick_cases.load(path) == {"test_b": []}
+    finally:
+        watching = False
 
 
 def test_s173_3_the_page_names_each_fix_on_the_gate_once() -> None:
