@@ -9,14 +9,17 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Hold
-from shipmill.domain.gate.credential import Credential
+from shipmill.domain.gate.change_check import Pull
+from shipmill.domain.gate.credential import ClaudeAuth, Credential
 from shipmill.domain.gate.gate_records import End, Hand, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Claimed, Launches, save_launches, state_dir
+from shipmill.host.disk import free_space
 from shipmill.host.git import Git
+from shipmill.store.host_pause import HostSeams
 
 from .claims_hub import FakeHub
 from .test_gate import FakeClaude, bg
@@ -25,11 +28,12 @@ from .test_gate_catch_up import GATE, Repo, no_prune, repo
 from .test_gate_claims import claimed, swept
 from .test_gate_claims import issue as row_of
 from .test_gate_claims import run as claims_run
-from .test_gate_ended_hands import ENDS
+from .test_gate_ended_hands import ENDS, HEAD, SHA
+from .test_gate_ends import INIT, OK
 from .test_gate_fetch_once import first as first_fetch
 from .test_gate_fetch_once import tick as fetch_tick
 from .test_gate_hands import seed
-from .test_gate_limit_end_claims import folder, found
+from .test_gate_limit_end_claims import MINE, ended, folder, found
 from .test_gate_limit_end_claims import tick as limit_tick
 from .test_gate_limit_end_report import FakeProgress, limit_ended
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, logged, running, until
@@ -37,6 +41,7 @@ from .test_gate_live_pauses import WORKING, Host, agents, host, pause_of, two_li
 from .test_gate_live_pauses import tick as paused_tick
 from .test_gate_max_sessions import headless, one_live
 from .test_gate_max_sessions import tick as count_tick
+from .test_gate_outside_ends import GH_LIMIT
 from .test_gate_parked_holds import PARKED, UPSTREAM, Bodies, pr
 from .test_gate_precheck import Forge, prechecker
 from .test_gate_walk import NEEDS_PR, NOW, ONE, REPO, Source, cfg, dead_launch, handed
@@ -225,3 +230,40 @@ def test_2502_a_checkout_without_origins_branch_fetches_though_the_head_did_not_
     decision, git = fetch_tick(repo, forge, NOW + 24 * 50 * HOUR)
 
     assert decision.action is Action.HELD and git.count("fetch") == 1
+
+
+# -- a claim at a tick that starts nothing
+
+
+def test_a_session_whose_end_paused_the_host_releases_its_claims_once_the_pause_is_over(
+    checkout: Git, folder: Path, found: Credential
+) -> None:
+    """The tick that records the end is held by the pause, and keeps the claims (S-157-1)"""
+    hub = FakeHub()
+    claimed(hub, 842, MINE, minutes=600)
+    ended(checkout, found.token, (842,), INIT, GH_LIMIT, OK)
+    seams = HostSeams(folder.parent / "host", lambda bucket: None, free_space)
+    hub.calls.clear()
+
+    def tick(now: dt.datetime) -> Action:
+        flags: dict[str, Any] = {"pauses": folder, "credential": lambda: found, "host_seams": seams}
+        flags["auth"] = lambda token: ClaudeAuth(None)
+        return walk_tick(checkout, Source(), now, headless(1), claims=lambda: hub, **flags).action
+
+    assert tick(NOW) is Action.PAUSED and "update" not in hub.calls
+    assert tick(NOW + 3 * HOUR) is Action.QUIET and hub.calls.count("update") == 1
+
+
+@pytest.mark.parametrize("taken", [True, False], ids=["another holders claim", "no claim"])
+def test_a_walk_that_met_a_claim_never_says_every_hand_waits_on_the_maintainer(checkout: Git, taken: bool) -> None:
+    hub = FakeHub()
+    if taken:
+        claimed(hub, 842)
+    seed(checkout, {"PRS_OPEN #3": Hand(GateSession("s0"), NOW - 25 * HOUR, HEAD)})
+    rows = {3: [Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")], 6: [row_of(842)] if taken else []}
+    pulls = {3: Pull(HEAD, NOW - 26 * HOUR, asked=True)}
+
+    decision = walk_tick(checkout, Source(rows, pulls=pulls), agents=cfg(sweep_hours=48), claims=lambda: hub)
+
+    assert decision.action is Action.UNCHANGED
+    assert ("waits on the maintainer" in decision.reason) is not taken

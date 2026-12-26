@@ -147,6 +147,45 @@
   ]
  }
 ],
+"test_a_session_whose_end_paused_the_host_releases_its_claims_once_the_pause_is_over": [
+ {
+  "decision": {"action": "PAUSED", "reason": "github_limit: GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222 on host; no session starts and no GitHub read is made until 2026-10-27T12:59+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "Done", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: github_limit: GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222 on host; no session starts and no GitHub read is made until 2026-10-27T12:59+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its tool calls hit GitHub's rate limit; its log's last line: 'Done'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "files": {
+   "host/github_limit/host.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "bucket": "host", "cause": "github_limit", "session": "22222222-2222-4222-8222-222222222222"}},
+   "host/pauses.jsonl": {"jsonl": [{"at": "2026-10-27T11:59:00+00:00", "event": "start", "cause": "github_limit", "bucket": "host", "reason": "GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222"}]},
+   "host/pauses.lock": {"jsonl": []},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "github_limit: GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222 on host; no session starts and no GitHub read is made until 2026-10-27T12:59+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "github_limit: GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222 on host; no session starts and no GitHub read is made until 2026-10-27T12:59+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ },
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "Done", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7"],
+  "exit": 0,
+  "files": {
+   "host/github_limit/host.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "bucket": "host", "cause": "github_limit", "lifted": "2026-10-27T15:00:00+00:00", "session": "22222222-2222-4222-8222-222222222222"}},
+   "host/pauses.jsonl": {"jsonl": [{"at": "2026-10-27T11:59:00+00:00", "event": "start", "cause": "github_limit", "bucket": "host", "reason": "GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222"}, {"at": "2026-10-27T15:00:00+00:00", "event": "lift", "cause": "github_limit", "bucket": "host", "reason": "gh api rate_limit unread on host, and its lift time 2026-10-27T12:59+00:00 passed"}]},
+   "state/cursor.json": {"json": {"at": "2026-10-27T14:55:00+00:00", "base_red": false, "signature": "sig"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/handed.json": {"json": {}},
+   "state/prune.json": {"json": {"at": "2026-10-27T15:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T15:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T15:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"token": 0.0, "change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "github_limit: GitHub's rate limit stopped session 22222222-2222-4222-8222-222222222222 on host; no session starts and no GitHub read is made until 2026-10-27T12:59+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}, {"at": "2026-10-27T15:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"token": 0.0, "change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T15:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [], "rows": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T15:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
 "test_a_sweep_that_finds_no_lapsed_claim_of_a_closed_item_deletes_none": [
  {
   "decision": {"action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #12, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:30Z; read tiers 1-7", "work": ["ISSUES romamo/demo: NEW #12"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
@@ -160,6 +199,42 @@
    "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
    "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #12, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:30Z; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
    "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #12, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:30Z; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [{"kind": "ISSUES NEW", "numbers": [12]}], "rows": [{"kind": "ISSUES NEW", "numbers": [12]}]}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_a_walk_that_met_a_claim_never_says_every_hand_waits_on_the_maintainer[another holders claim]": [
+ {
+  "decision": {"action": "UNCHANGED", "reason": "every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7", "work": ["PRS_OPEN romamo/demo: #3"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": "PRS_OPEN romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["UNCHANGED: every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7", "  PRS_OPEN romamo/demo: #3"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "claims_until": "2026-10-27T12:30:00+00:00", "signature": "sig"}},
+   "state/handed.json": {"json": {"PRS_OPEN #3": {"at": "2026-10-26T11:00:00+00:00", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "idle": true, "rollup": "SUCCESS", "session": "s0"}}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [{"number": 3, "kind": "pull", "row": "PRS_OPEN", "tier": 3, "state": null, "note": null, "walk": "idle", "reason": "idle since 2026-10-26 11:00 UTC: handed again once it changes", "until": "2026-10-29T11:00:00+00:00", "session": "s0", "holder": "nobody", "own": "nobody", "chain": [], "root": "#3", "clears": "idle since 2026-10-26 11:00 UTC: handed again once it changes", "waits_on": [], "accept": null, "parent": null, "blocks": [], "answer_by": null, "since": "2026-10-26T10:00:00+00:00", "title": null, "clause": null, "read_at": "2026-10-27T12:00:00+00:00"}], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [{"kind": "PRS_OPEN", "numbers": [3]}], "rows": [{"kind": "PRS_OPEN", "numbers": [3]}, {"kind": "ISSUES NEW", "numbers": [842]}]}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_a_walk_that_met_a_claim_never_says_every_hand_waits_on_the_maintainer[no claim]": [
+ {
+  "decision": {"action": "UNCHANGED", "reason": "every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7; every handed item waits on the maintainer: #3 waits on a decision", "work": ["PRS_OPEN romamo/demo: #3"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": "PRS_OPEN romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["UNCHANGED: every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7; every handed item waits on the maintainer: #3 waits on a decision", "  PRS_OPEN romamo/demo: #3"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "signature": "sig"}},
+   "state/handed.json": {"json": {"PRS_OPEN #3": {"at": "2026-10-26T11:00:00+00:00", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "idle": true, "rollup": "SUCCESS", "session": "s0"}}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7; every handed item waits on the maintainer: #3 waits on a decision", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [{"number": 3, "kind": "pull", "row": "PRS_OPEN", "tier": 3, "state": null, "note": null, "walk": "idle", "reason": "idle since 2026-10-26 11:00 UTC: handed again once it changes", "until": "2026-10-29T11:00:00+00:00", "session": "s0", "holder": "nobody", "own": "nobody", "chain": [], "root": "#3", "clears": "idle since 2026-10-26 11:00 UTC: handed again once it changes", "waits_on": [], "accept": null, "parent": null, "blocks": [], "answer_by": null, "since": "2026-10-26T10:00:00+00:00", "title": null, "clause": null, "read_at": "2026-10-27T12:00:00+00:00"}], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was handed; the first, PRS_OPEN #3, went to session s0, which wrote nothing on it; it waits for a change; read tiers 1-7; every handed item waits on the maintainer: #3 waits on a decision", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [{"kind": "PRS_OPEN", "numbers": [3]}], "rows": [{"kind": "PRS_OPEN", "numbers": [3]}]}]}
   },
   "effects": [
    {"prune": {"dry_run": false}}
