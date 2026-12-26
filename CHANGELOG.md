@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.416.1] - 2026-12-26
+
+### Fixed
+
+- A spec pull request's answer stays standing when another merged pull request adds a row to a table of that spec the answered edit didn't touch: each table row now compares as a block of its own, as a list item does, so only a change to the same row asks again (#3617)
+- `shipmill readings show` lists the text of an author trusted by write access on the item's repo (an association that reads NONE or CONTRIBUTOR, such as a member whose membership is private), as triage reads it unread, so a session can record its reading; it asks the repo's permission read once per author, as `items show` does (#3618)
+- The release planner's veto windows now count a maintainer's veto that holds a pasted agent marker line where `[agents] app_id` is set, as `state triage` and the merge gate already do (S-171-47), so a release no longer goes out over a veto triage reads as VETOED; without the App the marker still keeps the comment out (#3619)
+
 ## [0.416.0] - 2026-12-26
 
 ### Changed
@@ -6113,7 +6121,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.416.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.416.1...HEAD
+[0.416.1]: https://github.com/shipmill/shipmill/compare/v0.416.0...v0.416.1
 [0.416.0]: https://github.com/shipmill/shipmill/compare/v0.415.1...v0.416.0
 [0.415.1]: https://github.com/shipmill/shipmill/compare/v0.415.0...v0.415.1
 [0.415.0]: https://github.com/shipmill/shipmill/compare/v0.414.0...v0.415.0
