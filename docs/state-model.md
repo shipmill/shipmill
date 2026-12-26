@@ -242,7 +242,7 @@ are no shipmill labels: they are the examples the skills give of a repo's own, s
 |---|---|---|
 | `[agents] wip` (D-32) | `triage_state.py --wip`, which reports the room; `intake_state.py --wip` through `watch_state.py` and `cli.py` (PLAN_WAITS); the gate's code parses it and reads it nowhere | prose for build work (github-issue-triage `SKILL.md`, `spec-gate.md`), script for goal plans |
 | `[agents] questions` (spec 120) | `reconcile/walk.py` holds the BUILD rows (ISSUES NEEDS_PR, UNBLOCKED) and builds the prompt's `Questions limit:` line; `gate.py` passes it to the session | code for the gate's hand; prose for a session handed for something else, which must still dispatch no build |
-| `[agents] max_sessions` (spec 116) | `gate.py` (headless only) | code |
+| `[agents] max_sessions` (spec 116) | `gate.py`, `store/live_sessions.py` (headless only) | code |
 | `[agents] retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | `gate.py`, `reconcile/walk.py`; `parked_days` through TS | code and script |
 
 ## Part 2: Duplicates

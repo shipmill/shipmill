@@ -430,12 +430,12 @@ def live(m: SimpleNamespace, root: Path) -> dict[str, object]:
 
 def current() -> SimpleNamespace:
     """The names a case calls, where v2 has them"""
-    launch, claude, prompt, live, credential, checks, start, policy, autonomy, sandbox, gate = (
+    launch, claude, prompt, live, credential, checks, start, policy, autonomy, sandbox = (
         importlib.import_module(f"shipmill.{m}")
         for m in (
-            *("domain.gate.session_launch", "host.claude_session", "domain.gate.session_prompt"),
+            *("domain.gate.session_launch", "host.claude_session", "domain.gate.prompt"),
             *("store.live_sessions", "domain.gate.credential", "domain.gate.change_check", "domain.gate.start"),
-            *("policy.agents", "policy.autonomy", "host.sandbox", "gate"),
+            *("policy.agents", "policy.autonomy", "host.sandbox"),
         )
     )
     levels = autonomy.Levels(AutonomyPolicy())
@@ -465,7 +465,7 @@ def current() -> SimpleNamespace:
         ClaudeCli=claude.ClaudeCli,
         parse_sessions=claude.parse_sessions,
         refuse_headless_args=launch.refuse_headless_args,
-        checked=gate.checked,
+        checked=policy.checked,
         sessions_cap=policy.sessions_cap,
         Levels=autonomy.Levels,
         stacked=prompt.stacked,

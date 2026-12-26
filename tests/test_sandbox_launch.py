@@ -16,8 +16,8 @@ import shipmill
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _parser
+from shipmill.domain.gate.prompt import gate_paragraph, headless_paragraph
 from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS, SANDBOX_REFUSED
-from shipmill.domain.gate.session_prompt import gate_paragraph, headless_paragraph
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.errors import ReleaseError

@@ -48,8 +48,6 @@ from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.claim import Claim, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.credential import (
-    HEADLESS_ONLY,
-    HEADLESS_ONLY_FIX,
     ApiKey,
     ClaudeAuth,
     Credential,
@@ -118,14 +116,23 @@ from shipmill.domain.gate.hands import pushed, still_found, unasked
 from shipmill.domain.gate.host_pause import HOST_CAUSES, HostHeld, HostPause
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
+from shipmill.domain.gate.launch_preflight import (
+    LaunchStop,
+    as_app,
+    dead_again,
+    github_stops,
+    hooks_stop,
+    login_stops,
+)
+from shipmill.domain.gate.launch_preflight import headless_only as headless_auth
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Transport
 from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause, PreflightReads
+from shipmill.domain.gate.prompt import StateScripts, headless_prompt, interactive_prompt, stacked
 from shipmill.domain.gate.proposed import Proposes
 from shipmill.domain.gate.row_lists import waiting_items
-from shipmill.domain.gate.session_launch import Session, refuse_headless_args, session_name
-from shipmill.domain.gate.session_prompt import StateScripts, headless_prompt, interactive_prompt, stacked
+from shipmill.domain.gate.session_launch import Session, session_name
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, StillRuns, counted
-from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
+from shipmill.domain.gate.session_waits import Asked, Waiting
 from shipmill.domain.gate.start import Room, clauses
 from shipmill.domain.gate.walk_order import LISTED_TIERS, tier_of
 from shipmill.domain.gate.walk_order import span as tier_span
@@ -201,7 +208,7 @@ from shipmill.plugin import (
     save_cli,
     session_project,
 )
-from shipmill.policy.agents import sessions_cap
+from shipmill.policy.agents import checked, sessions_cap
 from shipmill.policy.autonomy import Levels
 from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as read_window
@@ -304,10 +311,9 @@ from shipmill.store.session_waits import (
     load_decisions,
     load_last_result,
     load_sandbox_read,
-    load_waiting,
+    note_login,
     save_last_result,
     save_sandbox_read,
-    save_waiting,
 )
 from shipmill.store.tick_reads import KNOWN, ReadsFolder
 from shipmill.store.walk_records import (
@@ -2114,31 +2120,6 @@ def record_tick(
 SessionEnv = Callable[[Identity], Mapping[str, str]]  # writes the helpers; the launch's --settings env
 
 
-def as_app(app_id: int, app: AppCheck | None) -> Identity:
-    """D-14: with app_id set a session starts as the App or not at all, so a missing check
-    refuses rather than launch as the host's gh login. The check signs its JWT when it runs,
-    not at the tick's start, which the waiting step may leave minutes behind (#694)"""
-    if app is None:
-        raise ReleaseError(f"app_id {app_id} is set, but no App check was given; no session starts")
-    return app(app_id)
-
-
-def checked(
-    config: Callable[[], AgentsConfig], args: Sequence[str], sandboxed: bool = False
-) -> Callable[[], AgentsConfig]:
-    """The config as the tick reads it, refusing a headless mode's forbidden --claude-arg
-    flags at every read, before the read can lead to stopping or starting a session; with the
-    sandbox on, its forbidden flags too (S-087-12)"""
-
-    def read() -> AgentsConfig:
-        agents = config()
-        if agents.mode is Mode.HEADLESS:
-            refuse_headless_args(args, sandboxed)
-        return agents
-
-    return read
-
-
 def plugin_read(decision: Decision, git: Git, plugin: PluginHost | None) -> Decision:
     """Spec 031, D-44: a LAUNCH reads the plugin a session would load and reports, never pauses
     on, what lags the latest release (plugin.loaded); it sends no notification (D-161). The one
@@ -2152,6 +2133,13 @@ def plugin_read(decision: Decision, git: Git, plugin: PluginHost | None) -> Deci
     return replace(decision, loaded=found)
 
 
+def stopped_by(decision: Decision, stop: LaunchStop | None) -> Decision:
+    """The launch as it stands after a preflight: stopping no session and starting none when it was stopped"""
+    if stop is None:
+        return decision
+    return replace(decision, action=stop.action, reason=stop.reason, stop=(), identity=None, asks_as=None)
+
+
 def self_tested(decision: Decision, hooks: Callable[[], HookTest] | None, headless: bool) -> Decision:
     """S-026-16: a LAUNCH runs the delivery hooks' self-test once. A failure makes a headless
     tick HOOKS_FAILED, stopping no session and starting none (D-40): an unattended session is
@@ -2161,17 +2149,13 @@ def self_tested(decision: Decision, hooks: Callable[[], HookTest] | None, headle
     if hooks is None or decision.action is not Action.LAUNCH:
         return decision
     found = hooks()
-    if not headless or not (found.failed or found.skipped):
-        return replace(decision, hooks=found)
-    return replace(
-        decision, action=Action.HOOKS_FAILED, reason=found.reason(), stop=(), identity=None, asks_as=None, hooks=found
-    )
+    return stopped_by(replace(decision, hooks=found), hooks_stop(found, headless))
 
 
 def headless_only(key: ApiKey) -> Decision:
     """Spec 100 (S-100-8): an interactive gate given a key file starts no session: the credit
     covers `claude -p` only, and `claude --bg` stops to ask whether to use the key"""
-    found = ClaudeAuth(HEADLESS_ONLY, token=key.path, remedy=HEADLESS_ONLY_FIX)
+    found = headless_auth(key)
     return Decision(Action.CLAUDE_AUTH, found.reason(), (), mode=Mode.INTERACTIVE, auth=found, credential=Kind.API_KEY)
 
 
@@ -2192,16 +2176,8 @@ def preflight(
     if auth is None or decision.action is not Action.LAUNCH:
         return decision
     found = auth(token)
-    if found.ok:
-        if path.exists() and not dry_run:
-            path.unlink()
-        return replace(decision, auth=found)
-    episode = load_waiting(path).get("claude") or Wait(now, None)
-    if not dry_run:
-        save_waiting(path, {"claude": episode})
-    return replace(
-        decision, action=Action.CLAUDE_AUTH, reason=found.reason(), stop=(), identity=None, asks_as=None, auth=found
-    )
+    note_login(path, found.ok, now, dry_run)
+    return stopped_by(replace(decision, auth=found), login_stops(found))
 
 
 def reached(decision: Decision, github: GitHubPreflight | None, identity: Identity | None) -> Decision:
@@ -2212,11 +2188,7 @@ def reached(decision: Decision, github: GitHubPreflight | None, identity: Identi
     if github is None or decision.action is not Action.LAUNCH:
         return decision
     found = github(identity)
-    if found.ok:
-        return replace(decision, github=found)
-    return replace(
-        decision, action=Action.GITHUB_AUTH, reason=found.reason(), stop=(), identity=None, asks_as=None, github=found
-    )
+    return stopped_by(replace(decision, github=found), github_stops(found))
 
 
 def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | None, dry_run: bool) -> Pause | None:
@@ -2491,11 +2463,8 @@ def paused(
 def relaunching(decision: Decision) -> Decision:
     """#500: a LAUNCH after a session that ended dead reads SESSION_DEAD, naming the dead one,
     so sessions that die one after another read as one failure, not LAUNCH after LAUNCH"""
-    dead = decision.dead
-    if dead is None or decision.action is not Action.LAUNCH:
-        return decision
-    again = f"starting another for {len(decision.work)} finding(s)"
-    return replace(decision, action=Action.SESSION_DEAD, reason=f"{dead.summary()}; {again}; fix: {dead.fix}")
+    again = None if decision.action is not Action.LAUNCH else dead_again(decision.dead, len(decision.work))
+    return decision if again is None else replace(decision, action=again.action, reason=again.reason)
 
 
 def verified(

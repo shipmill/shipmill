@@ -16,11 +16,12 @@ from shipmill.commands import script_precheck, state_watch
 from shipmill.commands.script_precheck import Outcome, Prechecked, kept_at
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.precheck import KeptRead, kept_reads
+from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import DEAD_STREAK, Deaths
 from shipmill.forge import tick_read
 from shipmill.forge.precheck import paths, read_all
 from shipmill.gate import RECORD as LAUNCHES
-from shipmill.gate import GateSide, Prechecker, Session, load_launches, state_dir
+from shipmill.gate import GateSide, Prechecker, load_launches, state_dir
 from shipmill.host.git import Git
 from shipmill.reconcile.precheck import side_reason
 from shipmill.views.script_precheck import VIEWS

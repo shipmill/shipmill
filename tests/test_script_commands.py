@@ -17,7 +17,7 @@ import pytest
 
 from shipmill import cli as shipmill_cli
 from shipmill import script_commands
-from shipmill.domain.gate.session_prompt import StateScripts
+from shipmill.domain.gate.prompt import StateScripts
 from shipmill.errors import ReleaseError
 from shipmill.script_commands import COMMANDS, SCRIPT, STATE, exit_code
 

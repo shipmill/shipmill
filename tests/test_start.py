@@ -13,8 +13,8 @@ from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.gate_records import Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import stack_on, subjects
+from shipmill.domain.gate.prompt import stack_line, stacked
 from shipmill.domain.gate.row_lists import in_progress
-from shipmill.domain.gate.session_prompt import stack_line, stacked
 from shipmill.domain.gate.start import (
     Asked,
     Candidate,

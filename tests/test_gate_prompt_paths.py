@@ -18,7 +18,7 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.domain.gate.session_prompt import StateScripts, headless_paragraph
+from shipmill.domain.gate.prompt import StateScripts, headless_paragraph
 from shipmill.gate import state_dir, state_scripts
 from shipmill.host.git import Git
 from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope

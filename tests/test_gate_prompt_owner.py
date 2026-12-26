@@ -4,7 +4,7 @@ import datetime as dt
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.domain.gate.item_identity import item_key
-from shipmill.domain.gate.session_prompt import headless_paragraph
+from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import Action, Launch, decide
 from shipmill.policy.autonomy import Levels

@@ -16,7 +16,7 @@ from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_records import Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key, subjects
-from shipmill.domain.gate.session_prompt import CUT_LINE
+from shipmill.domain.gate.prompt import CUT_LINE
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError

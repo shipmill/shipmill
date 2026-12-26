@@ -285,11 +285,15 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pull_rules` | `ops.pr_open`, `ops.spec_open`, `ops.revert_open` |
-| `session_launch.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `domain.gate.session_launch` | `gate` |
+| `domain.gate.session_launch.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `host.claude_session` | `gate`, `store.live_sessions` |
 | `domain/gate/worktrees.LiveSession` | `name`, `cwd`, from the same listing | `host/worktrees` | `domain/gate/worktrees` |
 | `domain/gate/worktrees.OpenSessions`, `host/worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli`, `commands/worktrees` | `cli`, `gate`, `commands/worktrees` |
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |
-| `gate.LiveSessions` | the sessions that count toward `max_sessions` | `gate` | `gate` |
+| `store.live_sessions.LiveSessions` | the sessions that count toward `max_sessions` | `store.live_sessions` | `gate` |
+| `store.live_sessions.LiveChecked` | gate.json's other launches, each checked on its own: `live`, `held`, `ended`, `working` | `store.live_sessions` | `gate` |
+| `domain.gate.session_state.StillRuns` | a headless session whose process runs: `running`, `stalled`, `reason` | `store.live_sessions` | `gate` |
+| `store.live_sessions.StallStop` | what came of stopping a stalled session: `said`, `first` | `store.live_sessions` | `gate` |
+| `domain.gate.launch_preflight.LaunchStop` | a launch a preflight stops: `action`, `reason` | `domain.gate.launch_preflight` | `gate` |
 | `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |
 | `domain/gate/session_waits.Wait`, `.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
@@ -575,7 +579,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `Step` | `gate.PrecheckStep`, `reconcile/precheck.Prechecked` | what the pre-check needs, and what it decided |
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
-| `State` | `gate.StateScripts`, `reconcile/state_read.StateRead`, `reconcile/state_read.WatchState` | how the gate runs and reads the state scripts |
+| `State` | `domain.gate.prompt.StateScripts`, `reconcile/state_read.StateRead`, `reconcile/state_read.WatchState` | how the gate runs and reads the state scripts |
 | `GateState` | `ops/host_checks.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
 | `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |

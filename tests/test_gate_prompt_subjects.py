@@ -4,7 +4,7 @@ row knows which pull requests or issues are its own; CUT_LINE stays a cut item's
 
 import datetime as dt
 
-from shipmill.domain.gate.session_prompt import CUT_LINE
+from shipmill.domain.gate.prompt import CUT_LINE
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 
 from .prompt_text import prompt

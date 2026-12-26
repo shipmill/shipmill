@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.session_prompt import idle_line
+from shipmill.domain.gate.prompt import idle_line
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, state_dir

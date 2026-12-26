@@ -248,3 +248,16 @@ def load_sandbox_read(path: Path) -> GateSession | None:
 
 def save_sandbox_read(path: Path, session: str) -> None:
     write(path, {"session": session})
+
+
+def note_login(path: Path, passes: bool, now: dt.datetime, dry_run: bool) -> None:
+    """#500: a failing login is one episode, kept in claude-auth.json (waiting.json's shape, one entry) since
+    its first tick, and ended by a tick whose preflight passes; it sends no notification (D-161). A dry run
+    writes nothing"""
+    if passes:
+        if path.exists() and not dry_run:
+            path.unlink()
+        return
+    episode = load_waiting(path).get("claude") or Wait(now, None)
+    if not dry_run:
+        save_waiting(path, {"claude": episode})

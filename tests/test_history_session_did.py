@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import history
 from shipmill.commands import history as command
-from shipmill.domain.gate.session_prompt import headless_paragraph
+from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.errors import ReleaseError
 from shipmill.gate import history_step
 

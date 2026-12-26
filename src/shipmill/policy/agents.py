@@ -12,7 +12,7 @@ those keys' path (`refused.py`) until 4.6."""
 import datetime as dt
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -21,6 +21,7 @@ from typing import Any
 from shipmill import cli_command
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
+from shipmill.domain.gate.session_launch import refuse_headless_args
 from shipmill.domain.grammar import LOGIN, is_plain_repo
 from shipmill.policy import legacy
 from shipmill.policy.autonomy import AutonomyPolicy
@@ -720,3 +721,19 @@ def sessions_cap(agents: AgentsConfig) -> int:
     """Spec 116: the most gate sessions at once, [agents] max_sessions in headless mode, where the
     gate tracks each session by its own process (D-17); 1 in interactive mode (Q-3)"""
     return agents.max_sessions if agents.mode is Mode.HEADLESS else 1
+
+
+def checked(
+    config: Callable[[], AgentsConfig], args: Sequence[str], sandboxed: bool = False
+) -> Callable[[], AgentsConfig]:
+    """The config as the tick reads it, refusing a headless mode's forbidden --claude-arg
+    flags at every read, before the read can lead to stopping or starting a session; with the
+    sandbox on, its forbidden flags too (S-087-12)"""
+
+    def read() -> AgentsConfig:
+        agents = config()
+        if agents.mode is Mode.HEADLESS:
+            refuse_headless_args(args, sandboxed)
+        return agents
+
+    return read
