@@ -27,6 +27,7 @@ PREAMBLE = "(title)"  # the lines before the first section
 OUTLINE = "(headings and criteria)"  # what outline() finds, compared as a section of its own
 _STATUS = re.compile(r"^status:")
 _LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]")
+_TABLE_ROW = re.compile(r"^[ \t]*\|")  # a Markdown table's row, its header and delimiter rows too (#3617)
 _FENCE = re.compile(r"^[ \t]*(```|~~~)")
 _ANY_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 _UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")  # under a line of text, it makes that line a heading
@@ -75,10 +76,12 @@ checked against the default branch (beyond its tests) and the result.
 
 
 def blocks(text: str) -> dict[str, list[str]]:
-    """Each section's paragraphs and list items, whitespace folded so that a rewrapped one
-    reads the same, under PREAMBLE before the first section; the status line is left out.
-    A block keeps its first line's indent, so a list item moved in or out of a nested list
-    differs, and a fenced code block's lines are kept as they are, indent and all"""
+    """Each section's paragraphs, list items and table rows, whitespace folded so that a
+    rewrapped one reads the same, under PREAMBLE before the first section; the status line is
+    left out. A table row is a line that starts with `|` after its indent, header and delimiter
+    rows too, and is a block of its own, so a row added beside another leaves that one the same
+    (#3617). A block keeps its first line's indent, so a list item moved in or out of a nested
+    list differs, and a fenced code block's lines are kept as they are, indent and all"""
     found: dict[str, list[str]] = {PREAMBLE: []}
     current = PREAMBLE
     block: list[str] = []
@@ -107,6 +110,10 @@ def blocks(text: str) -> dict[str, list[str]]:
             current = line[3:].strip()
             found.setdefault(current, [])
         elif not line.strip() or (current == PREAMBLE and _STATUS.match(line)):
+            close()
+        elif _TABLE_ROW.match(line):
+            close()
+            block.append(line)
             close()
         else:
             if _LIST_ITEM.match(line):
