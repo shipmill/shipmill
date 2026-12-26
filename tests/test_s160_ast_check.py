@@ -35,6 +35,11 @@ READERS = (
     "reconcile/walk.py",  # spec 173: the walk and its rules of a hand, moved out of it
     "domain/gate/hands.py",
     "gate.py",
+    "domain/gate/session_launch.py",  # spec 173: a session's start, moved out of it
+    "domain/gate/prompt.py",
+    "domain/gate/launch_preflight.py",
+    "host/claude_session.py",
+    "store/live_sessions.py",
     "domain/gate/incident.py",
     "commands/script_pr__gate.py",
     "domain/items/allowed_files.py",  # spec 171 slice 5: the plan, allowed files and closing readers

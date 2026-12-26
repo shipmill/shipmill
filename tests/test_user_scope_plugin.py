@@ -83,8 +83,9 @@ def test_s039_1_no_file_names_a_project_or_local_install_or_update() -> None:
 
 
 def test_s039_1_the_gate_runs_no_plugin_install_update_or_uninstall(tmp_path: Path) -> None:
-    source = (ROOT / "src" / "shipmill" / "gate.py").read_text(encoding="utf-8")
-    assert not re.search(r"plugin\W+(?:install|update|uninstall)\b", source)
+    for name in ("gate.py", "domain/gate/launch_preflight.py", "host/claude_session.py"):  # spec 173 moved two out
+        source = (ROOT / "src" / "shipmill" / name).read_text(encoding="utf-8")
+        assert not re.search(r"plugin\W+(?:install|update|uninstall)\b", source), name
     root = tmp_path / "demo"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)

@@ -18,7 +18,7 @@ from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.gate.session_state import Dead
 
 
-class Verdict(Protocol):
+class ProbeVerdict(Protocol):
     """What the Claude Code or the GitHub probe found"""
 
     @property
@@ -26,7 +26,7 @@ class Verdict(Protocol):
     def reason(self) -> str: ...
 
 
-class GitHubVerdict(Verdict, Protocol):
+class GitHubVerdict(ProbeVerdict, Protocol):
     """What the GitHub probe found: outage, when the failure is GitHub's own on every repo"""
 
     @property
@@ -59,12 +59,12 @@ class LaunchStop:
     reason: str
 
 
-def login_stops(found: Verdict) -> LaunchStop | None:
+def login_stops(found: ProbeVerdict) -> LaunchStop | None:
     """#500: a launch, in either mode, first asks whether Claude Code can authenticate here"""
     return None if found.ok else LaunchStop(Action.CLAUDE_AUTH, found.reason())
 
 
-def github_stops(found: Verdict) -> LaunchStop | None:
+def github_stops(found: ProbeVerdict) -> LaunchStop | None:
     """Spec 048: a launch still standing after the Claude Code preflight, in either mode and dry run or not,
     asks whether the identity the session writes with reaches the repo"""
     return None if found.ok else LaunchStop(Action.GITHUB_AUTH, found.reason())
@@ -183,7 +183,7 @@ def host_version(read: Callable[[], LoadedPlugin | None] | None) -> Callable[[],
     return version
 
 
-def login_passes(ask: Callable[[], Verdict] | None) -> Callable[[], bool] | None:
+def login_passes(ask: Callable[[], ProbeVerdict] | None) -> Callable[[], bool] | None:
     """#2492: whether `claude auth status` passes with the gate's credential, which lifts its
     claude_auth pause; None without a preflight, and the pause holds"""
     return None if ask is None else lambda: ask().ok

@@ -2336,9 +2336,9 @@ def end_step(
     return None if held is None else Decision(Action.PAUSED, held.reason, ())
 
 
-def loaded_plugin(install: PluginInstall | None, project: Path) -> LoadedPlugin | None:
+def loaded_plugin(found: PluginInstall | None, project: Path) -> LoadedPlugin | None:
     """The install a session loads for project, as the preflights' rules read it"""
-    return None if install is None else LoadedPlugin(str(install.version), install.scope.keyed, str(project))
+    return None if found is None else LoadedPlugin(str(found.version), found.scope.keyed, str(project))
 
 
 def plugin_read_again(git: Git, plugin: PluginHost | None) -> Callable[[], LoadedPlugin | None] | None:

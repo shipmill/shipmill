@@ -96,7 +96,8 @@ def test_s062_14_spec_026_says_spec_062_added_the_stop_hook_under_s026_19() -> N
 
 
 def test_s026_18_a_comment_above_headless_tools_points_to_the_hooks() -> None:
-    lines = (ROOT / "src" / "shipmill" / "gate.py").read_text(encoding="utf-8").splitlines()
+    source = ROOT / "src" / "shipmill" / "domain" / "gate" / "session_launch.py"
+    lines = source.read_text(encoding="utf-8").splitlines()
     at = next(i for i, line in enumerate(lines) if line.startswith("HEADLESS_TOOLS = ("))
     above: list[str] = []
     for line in reversed(lines[:at]):
