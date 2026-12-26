@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import gate
+from shipmill.commands.gate import waits_for_window
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
@@ -42,7 +43,6 @@ from . import source_tree
 from .claims_hub import FakeHub
 from .conftest import POLICY
 from .old_cases import holds
-from .old_tick import known_queued
 from .test_gate import FakeClaude, checkout, host
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
 from .test_gate_live_pauses import WORKING, agents
@@ -116,7 +116,7 @@ def test_a_pull_request_queued_for_an_open_land_window_is_a_reason_to_walk(
     pulls = [{"number": 5, "isDraft": False, "labels": [{"name": label}]}]
     (state / KNOWN).write_text(json.dumps({"prs": pulls}), encoding="utf-8")
 
-    assert known_queued(tmp_path, state)(MONDAY + dt.timedelta(hours=hours)) is due
+    assert waits_for_window(tmp_path, state, MONDAY + dt.timedelta(hours=hours)) is due
 
 
 @pytest.mark.parametrize("alive", [True, False])

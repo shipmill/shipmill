@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import gate
+from shipmill.commands import gate
 
 from . import launch_cases
 
@@ -77,4 +77,4 @@ def test_s173_11_a_pid_another_process_took_is_never_signalled(found: dict[str, 
     ["ClaudeCli", "spawn_detached", "headless_prompt", "interactive_prompt", "live_sessions", "stop_stalled"],
 )
 def test_s173_10_the_gate_only_calls_what_moved(name: str) -> None:
-    assert not hasattr(gate, name) or getattr(gate, name).__module__ != "shipmill.gate"
+    assert not hasattr(gate, name) or getattr(gate, name).__module__ != gate.__name__

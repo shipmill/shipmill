@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 HEAVY = (
-    "shipmill.gate",
+    "shipmill.commands.gate",
     "shipmill.reconcile.walk",
     "shipmill.ops.claim",
     "shipmill.app",
@@ -31,11 +31,8 @@ def test_items_show_imports_no_gate_walk_claims_app_or_github() -> None:
 
 
 def test_the_moved_names_keep_their_old_homes() -> None:
-    """The gate and the status report's readers keep their names, the same objects"""
-    from shipmill import gate, status
+    """The status report's readers keep their names, the same objects"""
+    from shipmill import status
     from shipmill.domain.gate import triage_line  # spec 169 slice 20: the triage line's one home
-    from shipmill.store import gate_records as codec
 
-    for name in ("TICK", "TICK_KEYS", "items_of"):
-        assert getattr(gate, name) is getattr(codec, name)
     assert status.Issue is triage_line.TriageIssue

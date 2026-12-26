@@ -6,7 +6,7 @@ import functools
 from collections.abc import Callable
 
 from . import tick_reads
-from .tick_cases import again_by_v2
+from .tick_cases import calls_the_gate
 
 HELD_BY: dict[str, list[str]] = {}
 """The lasting tests by the prefix each gave"""
@@ -15,7 +15,7 @@ HELD_BY: dict[str, list[str]] = {}
 @functools.cache
 def cases() -> frozenset[str]:
     """Every old test with a whole tick, without its parameters"""
-    return frozenset(test.partition("[")[0] for test in tick_reads.load() if again_by_v2(as_node(test)))
+    return frozenset(test.partition("[")[0] for test in tick_reads.load() if calls_the_gate(as_node(test)))
 
 
 def as_node(test: str) -> str:
@@ -142,42 +142,6 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
         "test_s158_tick_keeps_listing::test_s158_38_a_cache",
         "test_s158_tick_keeps_listing::test_s158_38_a_dry_run",
         "test_s158_tick_keeps_listing::test_s158_38_after",
-    ),
-    # `gate --json`, the printed lines, and the ports as the command makes them, a dry run's writing nothing: on main
-    # with the switch or before it, never after
-    "slice 18": (
-        "test_gate_api_key_pause::test_s100_15",
-        "test_gate_reads_as::test_s093_3",
-        "test_gate_token::test_s035_14",
-        "test_gate_verify::test_s064_6_a_malformed",
-        "test_gate_verify::test_s064_7_a_dry",
-        "test_gate_api_key::test_s100_10",
-        "test_gate_app::test_s093",
-        "test_gate_config_once::test_2502_a_dry_run",
-        "test_gate_headless::test_s005_5",
-        "test_gate_in_flight::test_s048_24_a_dry_run",
-        "test_gate_plugin::test_s031_17_a_dry_run",
-        "test_gate_precheck::test_2200_a_dry_run",
-        "test_gate_precheck::test_s103_8_a_dry_run",
-        "test_gate_prompt_paths::test_2219_an_install",
-        "test_gate_prompt_paths::test_2219_the_interactive",
-        "test_gate_prompt_paths::test_2219_in_a",
-        "test_gate_prompt_paths::test_2219_with_no",
-        "test_gate_prompt_paths::test_2219_an_interactive",
-        "test_gate_prompt_paths::test_2219_outside",
-        "test_gate_prompt_paths::test_2219_a_component",
-        "test_gate_prune::test_a_dry",
-        "test_gate_refused::test_s052_10_a_",
-        "test_gate_snapshot::test_s103_12_a_dry_run",
-        "test_gate_snapshot::test_s103_23",
-        "test_gate_snapshot::test_s103_24",
-        "test_gate_stalled::test_s048_20_a_dry_run",
-        "test_gate_stalled::test_s048_20_a_real",
-        "test_gate_token::test_s035_11",
-        "test_sandbox_launch::",
-        "test_gate_app::test_s004_6_with_app_id_set_and_no_session_env_nothing_starts",
-        "test_gate_upgrades::test_s047_10_the_swept_ticks_decision_line_names_the_outcome",
-        "test_proposed_on_change::test_s047_21_s060_16_a_dry_run_records_nothing",
     ),
     # another module's behaviour that so far only a whole tick shows: held by that module's own tests
     "tests/test_gitrepo_read.py": ("test_gate_real_ticks::test_a_checkout", "test_gate_real_ticks::test_a_fetch"),

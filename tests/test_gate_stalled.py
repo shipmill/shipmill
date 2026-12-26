@@ -24,13 +24,14 @@ from shipmill.errors import ReleaseError
 from shipmill.github_auth import GitHubAuth
 from shipmill.host.claude_session import stop_group
 from shipmill.host.git import Git, state_dir
+from shipmill.reconcile.running import busy
 from shipmill.store.gate_records import HANDED
 from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.session_log import ended_dead
 from shipmill.store.walk_records import CURSOR
 
 from .gate_wiring import exit_of
-from .old_tick import busy, tick_record
+from .old_tick import tick_record
 from .test_app import REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (
@@ -314,7 +315,7 @@ def test_s048_16_json_prints_running_null_on_any_other_decision(checkout: Git, r
 
 
 def test_s048_16_a_waiting_session_prints_running_null() -> None:
-    decision = busy([bg("s1", "idle", "blocked")])
+    decision = busy([bg("s1", "idle", "blocked")], None, NOW)
     assert decision is not None and decision.action is Action.WAITING and decision.running is None
 
 

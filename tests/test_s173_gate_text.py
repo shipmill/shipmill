@@ -280,7 +280,7 @@ def test_a_launch_says_whom_it_writes_as_and_the_kind_of_its_credential(kind: Cr
     assert decided(report(dead)) == "SESSION_DEAD: it died; fix: x"  # the fix ends it
 
 
-@holds("test_gate_not_taken::test_the_printed")
+@holds("test_gate_not_taken::test_the_printed", "test_gate_upgrades::test_s047_10_the_swept")
 def test_the_first_line_says_its_parts_in_the_order_its_readers_know(tmp_path: Path) -> None:
     run = replace(WALKED, precheck=PrecheckRun(("head",), 3, 2, ("moved", "sweep due")), backoff=Backoff(NOW, 3))
     decision = TickDecision(Action.QUIET, QUIET, walk=walk(upgrades="upgrades: 1", permissions="permissions: none"))

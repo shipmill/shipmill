@@ -21,9 +21,9 @@ from shipmill.domain.gate.gate_records import Action, End, Unpushed
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.host.worktrees import unpushed
+from shipmill.ops.limit_report import limit_status
 
 from .claims_hub import FakeHub
-from .old_tick import limit_status
 from .test_gate import checkout
 from .test_gate_claims import EARLIER, OTHER, claimed, tip, until
 from .test_gate_ended_hands import ENDS

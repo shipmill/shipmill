@@ -11,7 +11,7 @@ from shipmill.domain.gate import claim
 HEAVY = (
     "shipmill.app",
     "shipmill.ops.claim",
-    "shipmill.gate",
+    "shipmill.commands.gate",
     "shipmill.domain.gate.listing",
     "shipmill.reconcile.walk",
 )

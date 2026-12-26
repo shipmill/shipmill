@@ -22,6 +22,7 @@ from shipmill.forge import gate_gh, marked, precheck
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
+from shipmill.forge.command import run_command
 from shipmill.forge.gh_run import Runs, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.forge.writer import as_app, as_person
@@ -29,7 +30,6 @@ from shipmill.github_budget import Bucket, ledger_dir
 
 from . import watch_out as watch
 from .gh_main import main
-from .old_tick import run_command
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import Host, Runner, checkout
 from .test_app_token import FAKE_GH, executable

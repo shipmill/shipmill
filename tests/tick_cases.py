@@ -23,9 +23,8 @@ To record again, on purpose only (a slice records the cases it names, spec 173 s
 
     SHIPMILL_TICK_RECORD=1 uv run pytest -q tests/test_gate_tick.py
 
-A test with a call of the whole gate has a second item, `<test>@v2` (tests/conftest.py makes it): the same
-body, each such call run by v2 (`commands.gate.tick` through tests/tick_v2.py, S-173-21 to S-173-24),
-held to the same record.
+A call of the whole gate runs `commands.gate.tick` (through tests/tick_v2.py, S-173-21 to S-173-25), held to
+what the old gate did, which wrote the records.
 
 A test recorded replaces its own record alone, and `uv run python -m tests.tick_cases` then drops the
 records of tests that are gone. Slice 22 of spec 173 deletes this file and the golden files."""
@@ -53,7 +52,6 @@ from typing import Any, TextIO
 
 import pytest
 
-from shipmill import gate as old_gate
 from shipmill import refused
 from shipmill.domain.gate.change_check import Changes, Source
 from shipmill.domain.gate.claim import Claim
@@ -62,17 +60,19 @@ from shipmill.domain.gate.gate_records import Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.listing import LISTING_VIEWS
 from shipmill.domain.gate.session_launch import Session
+from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.start import Held
 from shipmill.domain.gate.tick_answer import answer
 from shipmill.domain.gate.tick_report import TickReport
 from shipmill.domain.gate.walked import Live, Met, Pick, Sweep, Walked
+from shipmill.domain.gate.worktrees import Judged
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.host.claude import credential_id
 from shipmill.host.claude_session import Claude, ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.policy.sandbox import MACOS
 from shipmill.reconcile import walk as v2_walk
 from shipmill.reconcile.walk import WalkInput
@@ -80,8 +80,7 @@ from shipmill.requires import running as running_version
 from shipmill.version import Version
 from shipmill.views.gate import tick_lines
 
-from . import tick_reads, tick_v2
-from .gate_wiring import exit_of
+from . import old_tick, tick_reads, tick_v2
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
@@ -100,9 +99,6 @@ type Effect = dict[str, Json]
 # --- One test's calls ---------------------------------------------------------------------------
 
 
-V2 = "@v2"  # ends the id of a test's second item
-
-
 @dataclasses.dataclass
 class Case:
     """One test: its id, the folder pytest gives its temporary paths under, and its calls so far"""
@@ -115,11 +111,6 @@ class Case:
     commits: dict[str, str] = dataclasses.field(default_factory=dict)  # a commit -> its placeholder
     sessions: int = 0  # the session ids given out
     reads: list[tick_reads.Record | None] = dataclasses.field(default_factory=list)  # of GitHub, by call
-    decided_by_v2: bool = False  # the call that runs, or ran last
-
-    @property
-    def v2(self) -> bool:
-        return self.id.endswith(V2)
 
     @property
     def file(self) -> Path:
@@ -136,19 +127,16 @@ class Case:
         return f"{self.file.stem}::{self.name}"
 
     def read(self, counts: Mapping[str, int]) -> None:
-        """What the last call read of GitHub, held to its record"""
+        """What the last call read of GitHub, no more than its record holds"""
         self.reads[-1] = dict(sorted(counts.items()))
         if self.record or self.golden != GOLDEN:
             return
         kept = tick_reads.load().get(self.test, [])
         number = len(self.reads)
-        if self.decided_by_v2 and number <= len(kept):
-            if above := list(tick_reads.more(kept[number - 1] or {}, counts)):
-                raise AssertionError(f"{self.id}, tick {number} read more of GitHub: {'; '.join(above)}")
-            return
-        if number > len(kept) or kept[number - 1] != self.reads[-1]:
-            said = kept[number - 1] if number <= len(kept) else "no record"
-            raise AssertionError(f"{self.id}, tick {number} read {self.reads[-1]} of GitHub, not {said}")
+        if number > len(kept):
+            raise AssertionError(f"{self.id}, tick {number} read {self.reads[-1]} of GitHub, not no record")
+        if above := list(tick_reads.more(kept[number - 1] or {}, counts)):
+            raise AssertionError(f"{self.id}, tick {number} read more of GitHub: {'; '.join(above)}")
 
     def session(self) -> uuid.UUID:
         """The next session id: the test's calls count on, as two ticks never share one"""
@@ -206,19 +194,14 @@ def _version() -> re.Pattern[str]:
 
 def record_name(test: str) -> str:
     """A test's name in its golden file; a parameter may hold the running version"""
-    return unversioned(test.partition("::")[2].removesuffix(V2))
+    return unversioned(test.partition("::")[2])
 
 
-def again_by_v2(test: str) -> bool:
-    """Whether a test has a call of the whole gate, for v2 to run"""
+def calls_the_gate(test: str) -> bool:
+    """Whether a test has a call of the whole gate"""
     case = Case(test, Path())
     whole = tick_reads.load().get(case.test, [])  # None for a call of the walk alone
     return any(reads is not None for reads in whole)
-
-
-def runs_v2(case: Case) -> bool:
-    """Whether v2's gate runs the case's next call: each of a test's second item"""
-    return case.v2
 
 
 def again(test: str) -> str:
@@ -729,10 +712,12 @@ class Tee(io.TextIOBase):
 
 def bound(old: Callable[..., object], args: Sequence[Any], kwargs: Mapping[str, Any]) -> dict[str, Any]:
     """A call's arguments by name, the ones it leaves to their defaults left out"""
-    return dict(inspect.signature(old).bind(*args, **kwargs).arguments)
+    found = dict(inspect.signature(old).bind(*args, **kwargs).arguments)
+    more: dict[str, Any] = found.pop("given", {})
+    return found | more
 
 
-def recorded[**P, R](old: Callable[P, R], how: Callable[[Case, dict[str, Any]], R]) -> Callable[P, R]:
+def recorded[**P, R](old: Callable[P, object], how: Callable[[Case, dict[str, Any]], R]) -> Callable[P, R]:
     """old's signature, run by how"""
 
     @functools.wraps(old)
@@ -742,7 +727,9 @@ def recorded[**P, R](old: Callable[P, R], how: Callable[[Case, dict[str, Any]], 
     return run
 
 
-def _gate(case: Case, given: dict[str, Any]) -> Any:
+def _gate(
+    case: Case, given: dict[str, Any]
+) -> tuple[old_tick.Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     effects = Effects()
     counts = tick_reads.watched(given)
     git: Git = given["git"]
@@ -824,9 +811,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     given.setdefault("version", lambda: VERSION)
     given.setdefault("started", lambda pid: None)  # a fake's pid may be a real process here
     given["git"] = watched_git(git, effects)
-    case.decided_by_v2 = runs_v2(case)
-    if case.decided_by_v2:
-        effects.v2 = True
+    effects.v2 = True
     seams = given.get("host_seams")
     folders = {
         "state": state_of(git),
@@ -834,19 +819,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
         "host": None if seams is None else seams.folder,
     }
 
-    def told(found: Any) -> Json:
-        decision, launched, waiting, removed = found
-        shown = functools.partial(old_gate.tick_lines, decision, launched, waiting, removed, dry_run)
-        record: Json = {
-            "decision": plain(old_gate.tick_record(decision, launched, waiting, removed, dry_run)),
-            "lines": shown(),
-            "exit": exit_of(decision),
-        }
-        if decision.listing is not None:
-            record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
-        return record
-
-    def told_by_v2(report: TickReport) -> Json:
+    def told(report: TickReport) -> Json:
         record: Json = {
             "decision": plain(answer(report, dry_run)),
             "lines": tick_lines(report, dry_run),
@@ -857,26 +830,25 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
         return record
 
     case_of = Given(git.root, now, secrets)
-    if case.decided_by_v2:
-        report = call(case, folders, case_of, effects, lambda: tick_v2.gate(**given), told_by_v2, counts)
-        return tick_v2.as_old(report)
-    return call(case, folders, case_of, effects, lambda: old_gate.gate(**given), told, counts)
+    report = call(case, folders, case_of, effects, lambda: tick_v2.gate(**given), told, counts)
+    return old_tick.of_report(report)
 
 
 def state_of(git: Git) -> Path | None:
     """The gate's state folder, None where the checkout is no repository, which the tick then refuses"""
     try:
-        return old_gate.state_dir(git)
+        return state_dir(git)
     except ReleaseError:
         return None
 
 
-def _tick_walk(case: Case, given: dict[str, Any]) -> Any:
+def _tick_walk(case: Case, given: dict[str, Any]) -> old_tick.Ticked:
     def told(found: Any) -> Json:
         return {"decision": plain(found)}
 
-    run = functools.partial(old_gate.tick_walk, **given)
-    return call(case, {"state": given["state"]}, Given(given["state"]), Effects(), run, told)
+    run = functools.partial(old_tick.tick_walk, **given)
+    found: old_tick.Ticked = call(case, {"state": given["state"]}, Given(given["state"]), Effects(), run, told)
+    return found
 
 
 def old_walk_call(
@@ -925,15 +897,16 @@ def old_walk_call(
     return v2_walk.walk(given, trace)
 
 
-def _walk(case: Case, given: dict[str, Any]) -> Any:
+def _walk(case: Case, given: dict[str, Any]) -> Walked:
     def told(found: Any) -> Json:
         return {"decision": plain(found)}
 
-    return call(case, {}, Given(), Effects(), functools.partial(old_walk_call, **given), told)
+    found: Walked = call(case, {}, Given(), Effects(), functools.partial(old_walk_call, **given), told)
+    return found
 
 
-gate = recorded(old_gate.gate, _gate)
-tick_walk = recorded(old_gate.tick_walk, _tick_walk)
+gate = recorded(tick_v2.gate, _gate)
+tick_walk = recorded(old_tick.tick_walk, _tick_walk)
 walk = recorded(old_walk_call, _walk)
 
 

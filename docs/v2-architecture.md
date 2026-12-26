@@ -371,8 +371,8 @@ stays: `commands.state_watch` still imports `scripts.specs`, which checks a repo
 
 `reconcile.tick`: read the cache (refreshing what its age bound requires), derive, decide what to
 start, start it through operations, record its own state (`tick.json`, `handed.json`). There is
-no shadow period: one pull request routes `shipmill gate` to v2's tick and deletes the walk
-(`walk.py`) and `gate.py`. The launchd job runs one tick, v2's.
+no shadow period: one pull request routes `shipmill gate` to v2's tick and deletes the old one
+(`gate.py`; the walk moved before it). The launchd job runs one tick, v2's.
 
 Spec 173 ([173-v2-gate.md](specs/173-v2-gate.md)) lists the slices. Their parts move first and the
 old gate calls them, v2's tick lands unused, and the switch follows alone.

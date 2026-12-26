@@ -82,7 +82,7 @@ def reads(**sections: Sequence[dict[str, object]] | Exception) -> Reads:
 
 def test_s169_33_factory_is_a_moved_command_that_loads_neither_the_gate_nor_the_cli() -> None:
     assert commands.MOVED[("factory",)] == "factory"
-    loaded = "sorted(m for m in ('shipmill.gate', 'shipmill.cli') if m in sys.modules)"
+    loaded = "sorted(m for m in ('shipmill.commands.gate', 'shipmill.cli') if m in sys.modules)"
     code = f"import sys; from shipmill.commands import factory; print({loaded})"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert done.stdout.strip() == "[]"

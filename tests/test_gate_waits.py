@@ -15,13 +15,13 @@ from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.launch import Launch, Process
+from shipmill.domain.gate.launched import SessionBegun, waits
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listing
 from shipmill.store.gate_records import HANDED, save_handed
 
-from .old_tick import SessionStart, tick_waits
 from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, THIRD, ids, tick
 from .test_gate_walk import INCIDENT, NEEDS_PR, NOW, REPO, Source, cfg
 from .test_history import journal, launch_line, write_log
@@ -199,15 +199,16 @@ def test_s136_6_a_wait_counts_whole_seconds_and_a_ready_time_after_the_start_rea
 
 def test_s136_6_a_launch_without_a_process_start_counts_to_its_ticks_end() -> None:
     ready = [history.Ready(s, None, NOW, history.WaitFrom.SEEN) for s in ("run", "gone", "attached")]
-    starts = [SessionStart(s, NOW + dt.timedelta(seconds=10)) for s in ("run", "gone", "attached")]
+    starts = [SessionBegun(s, NOW + dt.timedelta(seconds=10)) for s in ("run", "gone", "attached")]
     item = "ISSUES NEW romamo/demo"
     launches = [
         Launch(item, "run", NOW, Process(1, "Tue Oct  6 10:09:01 2026")),
         Launch(item, "gone", NOW, Process(2, None)),  # gone before its start was read
         Launch(item, "attached", NOW, None),  # an interactive launch
     ]
-    found = tick_waits(ready, starts, launches, NOW + dt.timedelta(seconds=40))
-    assert [w["seconds"] for w in found] == [10, 40, 40]
+    timed = {one.session for one in launches if one.process is not None and one.process.started is not None}
+    found = waits(ready, starts, timed, NOW + dt.timedelta(seconds=40))
+    assert [w.seconds for w in found] == [10, 40, 40]
 
 
 # -- S-136-7: the journal reads waits strictly

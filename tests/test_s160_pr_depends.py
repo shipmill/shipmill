@@ -178,7 +178,15 @@ def test_s160_23_the_change_check_passes_what_each_pull_request_depends_on() -> 
 def known(**depends: list[str]) -> Changes:
     numbers = {n: int(n.removeprefix("n")) for n in depends}
     prs = [
-        {"number": numbers[n], "isDraft": False, "isCrossRepository": False, "depends": on} for n, on in depends.items()
+        {
+            "number": numbers[n],
+            "isDraft": False,
+            "isCrossRepository": False,
+            "depends": on,
+            "labels": [],
+            "assignees": [],
+        }
+        for n, on in depends.items()
     ]
     return Changes("sig", known={"prs": prs}, pulls={k: Pull(HEAD, BEFORE) for k in numbers.values()})
 
@@ -187,8 +195,8 @@ def test_s160_23_the_gate_holds_and_wakes_a_pull_request_by_what_it_depends_on()
     changes = known(n7=[], n8=["x/y#3"], n9=["o/r#12"])
     assert held_items(changes, REPO) == [ItemRef(REPO, 12), ItemRef("x/y", 3)]
     seen = {ItemRef("x/y", 3): WaitedItem(BEFORE, True, BEFORE), ItemRef(REPO, 12): WaitedItem(BEFORE, False)}
-    assert pull_waits(changes, REPO, seen) == {9: (ItemRef(REPO, 12),)}
-    assert cleared_pulls(changes, REPO, seen) == {8: BEFORE}
+    assert pull_waits(changes, seen) == {9: (ItemRef(REPO, 12),)}
+    assert cleared_pulls(changes, seen) == {8: BEFORE}
 
 
 # -- the watch's WAITS_ON part

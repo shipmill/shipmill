@@ -1,6 +1,5 @@
-"""A machine of its own for `shipmill gate` run as a command (S-173-25, S-173-27, S-173-28): a home, a state
+"""A machine of its own for `shipmill gate` run as a command (S-173-25): a home, a state
 folder, a checkout whose origin is a folder here though its URL is GitHub's, and a `gh` and a `claude` on `PATH`.
-It runs this checkout's gate or a released wheel's the same way, so each can read what the other wrote.
 
 `gh` answers from `answers.json` by its arguments, a call the file lacks fails and is noted in `unknown`, and
 nothing reaches GitHub. `claude agents` lists the sessions of `sessions.json`; a headless session is a process
@@ -207,6 +206,7 @@ def answers(head: str, held: bool = False) -> dict[str, Any]:
         f"api --include repos/{REPO}": {"full_name": REPO, "permissions": {"push": True}, "private": False},
         f"api --include {raw}/.claude-plugin/marketplace.json": marketplace,
         "api --include user -q .login": LOGIN,
+        f"api --include 'repos/{{owner}}/{{repo}}/issues/{NEW}'": {"number": NEW, "labels": []},
         "api user -q .login": LOGIN,
         "issue list --label shipmill-hold*": [{"number": 3, "title": "Hold"}] if held else [],
         f"issue list -R {REPO} --state open --label shipmill-upgrade*": [],

@@ -61,7 +61,7 @@ Who reads which forms:
 | `script chains show` | yes | yes | no | yes | yes | no | seen when run |
 | `upstream_state.py` | yes | no | no | yes | yes | no | seen on every read |
 | The list read (spec 123: the pick, `gate --dry-run --walk`) | no | no | no | yes | no | no | seen only through W4 |
-| The change check (`gate.py`, D-135, spec 092) | no | yes | no | no | no | yes | seen through W2 and W13 |
+| The change check (`domain/gate/change_check.py`, D-135, spec 092) | no | yes | no | no | no | yes | seen through W2 and W13 |
 
 ### 1.2 State vocabularies (F2)
 
@@ -241,9 +241,9 @@ are no shipmill labels: they are the examples the skills give of a repo's own, s
 | Key | Read by | Rule in |
 |---|---|---|
 | `[agents] wip` (D-32) | `triage_state.py --wip`, which reports the room; `intake_state.py --wip` through `watch_state.py` and `cli.py` (PLAN_WAITS); the gate's code parses it and reads it nowhere | prose for build work (github-issue-triage `SKILL.md`, `spec-gate.md`), script for goal plans |
-| `[agents] questions` (spec 120) | `reconcile/walk.py` holds the BUILD rows (ISSUES NEEDS_PR, UNBLOCKED) and builds the prompt's `Questions limit:` line; `gate.py` passes it to the session | code for the gate's hand; prose for a session handed for something else, which must still dispatch no build |
-| `[agents] max_sessions` (spec 116) | `gate.py`, `store/live_sessions.py` (headless only) | code |
-| `[agents] retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | `gate.py`, `reconcile/walk.py`; `parked_days` through TS | code and script |
+| `[agents] questions` (spec 120) | `reconcile/walk.py` holds the BUILD rows (ISSUES NEEDS_PR, UNBLOCKED) and builds the prompt's `Questions limit:` line; `commands/gate.py` passes it to the session | code for the gate's hand; prose for a session handed for something else, which must still dispatch no build |
+| `[agents] max_sessions` (spec 116) | `commands/gate.py`, `store/live_sessions.py` (headless only) | code |
+| `[agents] retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | `commands/gate.py`, `reconcile/walk.py`; `parked_days` through TS | code and script |
 
 ## Part 2: Duplicates
 
@@ -351,7 +351,7 @@ idle test reads a heuristic, not what the session found.
 ### 2.5 Something changed: the idle test and the due test disagree (F5)
 
 **Status: closed in part** by spec 131: no tick writes or reads a state label or `labels.json`
-(D-154, `src/shipmill/gate.py:7559`), so a label write no longer moves an item past its hand, and
+(D-154, `src/shipmill/reconcile/`), so a label write no longer moves an item past its hand, and
 the idle test reads the raw `updatedAt` by rule (S-131-2, `domain/gate/hands.py`). **Open:** a W1 blocker
 closing in another repo is still a change no reader sees (2.1).
 

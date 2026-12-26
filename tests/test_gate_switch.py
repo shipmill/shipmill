@@ -33,6 +33,7 @@ from shipmill.domain.gate.gate_records import (
     Action,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.command import run_command
 from shipmill.hooks import run_hook, self_test
 from shipmill.host.git import Git, state_dir
 from shipmill.planner import Planner
@@ -45,7 +46,7 @@ from shipmill.version import Version
 
 from .conftest import FakeGitHub
 from .gate_wiring import wiring
-from .old_tick import load_tick, run_command, tick_lines, tick_record
+from .old_tick import load_tick, tick_lines, tick_record
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .tick_cases import gate
 

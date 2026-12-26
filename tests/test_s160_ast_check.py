@@ -35,7 +35,7 @@ READERS = (
     "domain/gate/tick_items.py",
     "reconcile/walk.py",  # spec 173: the walk and its rules of a hand, moved out of it
     "domain/gate/hands.py",
-    "gate.py",
+    "commands/gate.py",  # spec 173: the tick, moved out of gate.py
     "domain/gate/session_launch.py",  # spec 173: a session's start, moved out of it
     "domain/gate/prompt.py",
     "domain/gate/launch_preflight.py",

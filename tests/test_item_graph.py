@@ -500,7 +500,7 @@ FORBIDDEN = {
     "shipmill.items_show",
     "shipmill.domain.gate.start",
     "shipmill.ops.claim",
-    "shipmill.gate",
+    "shipmill.commands.gate",
     "shipmill.domain.gate.listing",
     "shipmill.reconcile.walk",
 }

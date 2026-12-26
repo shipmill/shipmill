@@ -3,13 +3,14 @@
 import argparse
 from pathlib import Path
 
-from shipmill import gate as old
 from shipmill.commands import ahead
 from shipmill.commands.gate import NAME, Machine, Wiring, parser
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.tick_report import FAILING
 from shipmill.forge.tick_read import TickReads
 from shipmill.host.claude import HOST, TokenFs, inspect, named_source
+
+from .old_tick import Decision
 
 
 def asked(words: list[str]) -> argparse.Namespace:
@@ -32,6 +33,6 @@ def credential(given: Path | None, home: Path, key: Path | None = None, fs: Toke
     return inspect(named_source(given, key, home), fs)
 
 
-def exit_of(decision: old.Decision) -> int:
+def exit_of(decision: Decision) -> int:
     """The exit the gate's view gives a tick that decided so (spec 048, Q-1)"""
     return 2 if decision.action in FAILING else 0

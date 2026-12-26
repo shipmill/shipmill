@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands.gate import STATE_FILES
 from shipmill.host.sandbox_grant import granted
 from shipmill.policy.sandbox import GrantKind, SandboxConfig
 
 from . import sandbox_cases
-from .old_tick import STATE_FILES
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 RELEASE = Path(__file__).parent / "fixtures" / "sandbox"

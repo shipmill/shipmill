@@ -780,8 +780,8 @@ RUNNER = "shipmill.commands.entry"
 FRAME = "shipmill.commands.frame"
 """The frame of a write (spec 171 section 2), no command: every command that writes imports it"""
 
-NEVER_IN_COMMANDS = ("shipmill.cli", "shipmill.gate")
-"""The old modules no command imports, not even through an `ALLOWED` entry (S-169-1)"""
+NEVER_IN_COMMANDS = ("shipmill.cli",)
+"""The old module no command imports, not even through an `ALLOWED` entry (S-169-1)"""
 
 PRESENT_NAMES = frozenset({"View"})
 """The one name `present` may import from `views`"""
@@ -1637,7 +1637,6 @@ def test_s166_6_present_is_on_neither_list() -> None:
     [
         ("commands/a.py", "from shipmill import views\n", "imports shipmill.views (views)"),
         ("commands/a.py", "from shipmill.present import render\n", "imports shipmill.present (present)"),
-        ("commands/a.py", "from shipmill import gate\n", "imports shipmill.gate, which no command may"),
         (
             "commands/a.py",
             "def f():\n    from shipmill.cli import main\n",
@@ -1651,13 +1650,13 @@ def test_s166_6_present_is_on_neither_list() -> None:
         ("commands/a.py", "from shipmill.commands.entry import execute\n", "taking the runner"),
         ("views/a.py", "from shipmill.commands.b import read\n", "taking read"),
         ("views/a.py", "from shipmill.commands import b\n", "taking more than a result type"),
-        ("commands/entry.py", "from shipmill import gate\n", "imports the old module shipmill.gate"),
+        ("commands/entry.py", "from shipmill import launchd\n", "imports the old module shipmill.launchd"),
     ],
 )
 def test_s169_8_a_command_or_a_view_importing_outside_its_rule_fails(
     tmp_path: Path, name: str, text: str, reason: str
 ) -> None:
-    """S-169-8 (D-224 (1), (4)): a command imports no `views`, `present`, `cli` or `gate`, an
+    """S-169-8 (D-224 (1), (4)): a command imports no `views`, `present` or `cli`, an
     `ALLOWED` entry or not, and of another command its `read` and result types alone; a view
     imports a command's result types alone"""
     layers = {f"{layer}/__init__.py": "" for layer in LAYERS}

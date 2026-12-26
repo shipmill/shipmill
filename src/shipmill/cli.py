@@ -114,6 +114,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 import webbrowser
@@ -219,6 +220,8 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge import gh_call
+from shipmill.forge.command import run_command
 from shipmill.forge.gh_call import Execute
 from shipmill.forge.gh_product import coordinator
 from shipmill.forge.writer import (
@@ -228,14 +231,6 @@ from shipmill.forge.writer import (
     owners_choice,
 )
 from shipmill.forge.writer import Writer as ForgeWriter
-from shipmill.gate import (
-    NEEDS_SANDBOX,
-    host_login,
-    run_command,
-    run_state,
-    to_stderr,
-    utc_now,
-)
 from shipmill.github import (
     UPGRADE_LABEL,
     GhCli,
@@ -323,7 +318,7 @@ from shipmill.store import files
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
 from shipmill.store.gate_job import gate_cli_of
-from shipmill.store.gates import job_credential
+from shipmill.store.gates import NEEDS_SANDBOX, job_credential
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.version import Version
 
@@ -980,7 +975,7 @@ def main(
     if args.command == "milestones":
         return _milestones(root, args, github)
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
-        reads = deprecation_reads or deprecations_report.GhReads(state or run_state)
+        reads = deprecation_reads or deprecations_report.GhReads(state or _run_gh)
         return _deprecations(args, reads, user_home, today or dt.datetime.now(dt.UTC).date())
     if args.command == "upgrade":
         written = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
@@ -1062,7 +1057,7 @@ def main(
         people = (
             None
             if slug is None
-            else (lambda app_id: agent_as_person.read(slug, state or run_state, dt.datetime.now(dt.UTC), app_id))
+            else (lambda app_id: agent_as_person.read(slug, state or _run_gh, dt.datetime.now(dt.UTC), app_id))
         )
         hooks = _hook_test(root, env, user_home)
         has_gh = shutil.which("gh") is not None
@@ -1559,8 +1554,15 @@ def _follow(
 # WRITER_BY_OPERATION passes on that route alone; the status comment's is `--status`'s own
 
 
+def _run_gh(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """A report's own gh reads, run once more on a transient error (#2117)"""
+    return gh_call.run(cmd, env=env)
+
+
 def _login_or_none(root: Path) -> str | None:
     """The host's gh login, None when gh can't tell it (D-223's doctor row then checks nothing)"""
+    from shipmill.commands.gate import host_login  # noqa: PLC0415 - doctor's alone, off the CLI's start-up
+
     try:
         return host_login(root)
     except ReleaseError:
@@ -2205,7 +2207,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         sys.stdout.write(job.document.decode())
         return 0
     # a dedicated checkout, at the default branch's head; strict: one on a branch is refused
-    refresh(GitCheckout(git), utc_now, to_stderr)
+    refresh(GitCheckout(git), lambda: dt.datetime.now(dt.UTC), partial(print, file=sys.stderr))
     agents = AgentsConfig.load(root)  # the job would fail on every run without it
     if key is not None:  # as would a key for no App, or one the gate refuses
         if agents.app_id is None:

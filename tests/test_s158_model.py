@@ -129,8 +129,11 @@ def imports(path: Path) -> set[str]:
 
 
 def test_s158_24_item_source_is_a_protocol_and_the_model_walk_and_gate_import_no_cache() -> None:
+    """The gate is what decides a tick, all of `reconcile`; its command wires the cache in, as cli.py did"""
     assert model.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(model.ItemSource, "_is_protocol", False)
-    for name in ("model", "domain/gate/listing", "domain/gate/tick_items", "gate"):
+    decides = [f"reconcile/{path.stem}" for path in sorted((SRC / "reconcile").glob("*.py"))]
+    assert "reconcile/tick" in decides
+    for name in ("model", "domain/gate/listing", "domain/gate/tick_items", *decides):
         found = imports(SRC / f"{name}.py")
         assert not found & {"sqlite3", "shipmill.store.cache"}, (name, found & {"sqlite3", "shipmill.store.cache"})
 

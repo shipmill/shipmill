@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.commands.gate import STATE_FILES
 from shipmill.doctor import verify_checks
 from shipmill.domain.gate.gate_records import Action, Hand, Handed, SandboxRefused
 from shipmill.domain.gate.gate_session import GateSession
@@ -46,7 +47,7 @@ from shipmill.verify import (
     srt_settings,
 )
 
-from .old_tick import STATE_FILES, Decision, load_tick, tick_lines
+from .old_tick import Decision, load_tick, tick_lines
 from .test_gate import FakeClaude
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import BOT_FAILED, INCIDENT, LATER, NOW, Source, cfg, tick

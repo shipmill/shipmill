@@ -25,12 +25,13 @@ from shipmill.hooks import HookTest
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import require_dedicated
+from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.launches import RECORD
 
 from .gate_wiring import exit_of
-from .old_tick import DRY_RUN_FIX, Decision, decision_fix, load_tick
+from .old_tick import Decision, decision_fix, load_tick
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold
 from .tick_cases import gate
 

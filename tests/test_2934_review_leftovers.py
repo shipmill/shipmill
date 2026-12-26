@@ -11,12 +11,12 @@ from shipmill import (
     agents,
     app_login,
     command_marks,
-    gate,
     item_facts,
     question_family,
     status,
 )
 from shipmill.agent_marker import marked
+from shipmill.commands.gate import host_login
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import assignee_logins
@@ -63,7 +63,7 @@ def test_a_bare_mention_of_any_login_github_serves_is_caught(login: str) -> None
 
 @pytest.mark.parametrize("login", SERVED)
 def test_the_gates_host_may_be_any_login_github_serves(login: str, tmp_path: Path) -> None:
-    assert gate.host_login(tmp_path, lambda cmd, cwd: f"{login}\n") == login
+    assert host_login(tmp_path, lambda cmd, cwd: f"{login}\n") == login
 
 
 @pytest.mark.parametrize("login", SERVED)

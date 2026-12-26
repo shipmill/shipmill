@@ -418,6 +418,17 @@ def once(login: Callable[[], str] | None) -> LoginReader:
     return host
 
 
+def host_login(root: Path, run: Callable[[list[str], Path], str] = run_command) -> str:
+    """The host's gh login, whom a session's needs-decision comment mentions (spec 005, D-21)"""
+    try:
+        found = run(["gh", "api", "user", "-q", ".login"], root).strip()
+    except FileNotFoundError:
+        raise ShipmillError("gh is not on PATH; the gate reads your login with it", GH_MISSING_FIX) from None
+    if LOGIN.fullmatch(found) is None or found.endswith("[bot]"):
+        raise ShipmillError(f"gh api user -q .login printed {found[:100]!r}, not a GitHub login")
+    return found
+
+
 def to_stderr(line: str) -> None:
     print(line, file=sys.stderr)
 
@@ -1564,14 +1575,7 @@ class Wiring:
         return env
 
     def login(self) -> str:
-        """Whom a session's needs-decision comment mentions (spec 005, D-21)"""
-        try:
-            found = run_command(["gh", "api", "user", "-q", ".login"], self.root, self.here.environ).strip()
-        except FileNotFoundError:
-            raise ShipmillError("gh is not on PATH; the gate reads your login with it", GH_MISSING_FIX) from None
-        if LOGIN.fullmatch(found) is None or found.endswith("[bot]"):
-            raise ShipmillError(f"gh api user -q .login printed {found[:100]!r}, not a GitHub login")
-        return found
+        return host_login(self.root, partial(run_command, env=self.here.environ))
 
     # -- the checks before a launch
 

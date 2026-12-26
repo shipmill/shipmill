@@ -6,7 +6,7 @@ works on and why it leaves every other open item alone. The rule itself is sprea
 and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127, 137);
 the code that holds all of it is `src/shipmill/reconcile/walk.py` (`walk`),
 `src/shipmill/domain/gate/walk_order.py` (`KINDS`, `order`) and
-`src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`), with the change check in
+`src/shipmill/commands/gate.py` (`tick`), whose decision `src/shipmill/reconcile/deciding.py` makes, with the change check in
 `src/shipmill/forge/change_check.py` (`check`) and the read of each tier in
 `src/shipmill/reconcile/state_read.py` (`WatchState`). When this page and the code
 disagree, the code wins: open an issue.
@@ -32,7 +32,7 @@ runs inside the session the tick starts.
 
 ## 1. Before the walk
 
-`decided()` in `gate.py` runs these steps in this order. Each one that holds ends the tick with
+A tick's decision (`reconcile/deciding.py`) runs these steps in this order. Each one that holds ends the tick with
 the action shown, printed first on the decision line and in `--json`'s `action`.
 
 | # | Step | Action when it holds |

@@ -19,10 +19,11 @@ from shipmill.domain.gate.watch_row import GateRead
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead, drifted, watch_words
+from shipmill.store.gate_records import save_tick
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 
 from . import watch_out
-from .old_tick import load_tick, record_tick, watch_state
+from .old_tick import load_tick, watch_state
 from .test_gate import checkout
 from .test_gate_precheck import Forge, tick
 from .test_gate_snapshot import OBSERVING, source
@@ -107,8 +108,7 @@ def test_s103_21_a_tick_without_drift_writes_no_key(checkout: Git) -> None:
 @pytest.mark.parametrize("drift", [[], ["13"], [0], "13"])
 def test_s103_21_a_malformed_patch_drift_is_refused(tmp_path: Path, drift: object) -> None:
     path = tmp_path / "tick.json"
-    record = record_tick(path, None, NOW, "QUIET", "quiet", None, False, None)
-    assert record == TickRecord(NOW, "QUIET", "quiet", None, None)
+    save_tick(path, TickRecord(NOW, "QUIET", "quiet", None, None))
     data = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**data, "patch_drift": drift}), encoding="utf-8")
     with pytest.raises(ReleaseError, match="patch_drift"):

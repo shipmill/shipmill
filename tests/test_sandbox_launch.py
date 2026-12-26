@@ -16,6 +16,7 @@ import shipmill
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _parser
+from shipmill.commands.gate import STATE_FILES
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.prompt import gate_paragraph, headless_paragraph
 from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS, SANDBOX_REFUSED
@@ -33,7 +34,6 @@ from shipmill.store.launches import RECORD
 
 from . import source_tree
 from .gate_wiring import asked
-from .old_tick import STATE_FILES
 from .prompt_text import prompt
 from .test_app import APP_ID, REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg

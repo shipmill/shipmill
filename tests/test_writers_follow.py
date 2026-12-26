@@ -35,10 +35,12 @@ from .write_world import CACHED_AT, NUMBER, REPO, World
 
 NOT_ON_ITEMS = {
     "claim": "writes a claim's ref, which is no row's fact (spec 158 section 11)",
+    "gate": "a tick runs in no `World`: a limit end's status comment is `progress`'s own write, which has its run "
+    "here, and what a sweep files follows by `test_s173_command.py`'s test for S-158-23",
     "marker_render": "prints a pair, and writes nothing",
     "readings_show": "reads",
 }
-"""The commands that hold a part a write needs, and write on no item"""
+"""The commands that hold a part a write needs, and write on no item or are held by another test"""
 
 
 def writes(name: str) -> bool:

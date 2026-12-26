@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import _parser, main
-from shipmill.commands.gate import Machine
+from shipmill.commands.gate import STATE_FILES, Machine
 from shipmill.commands.gate import run as gate_command
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
@@ -24,7 +24,6 @@ from shipmill.store.launches import RECORD
 
 from .conftest import POLICY, Repo
 from .gate_wiring import asked
-from .old_tick import STATE_FILES
 from .test_app import REPO
 from .test_gate import FakeClaude, bg, write_config
 from .test_gate_headless import headless
