@@ -115,7 +115,7 @@ def gate_folder(repo_dir: Path, workdir: str | None, outside: Path | None, envir
 
 def gate_state(folder: Path, environ: Environ) -> Path | None:
     """The gate's state directory for its folder, `<git rev-parse --git-common-dir>/shipmill`
-    as shipmill's gate.state_dir reads it; None for a missing folder or one outside git, where
+    as `host.git.state_dir` reads it; None for a missing folder or one outside git, where
     no gate keeps one"""
     if not folder.is_dir():
         return None

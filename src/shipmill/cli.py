@@ -237,6 +237,7 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge.claim_refs import ClaimRefs
+from shipmill.forge.gh_call import Execute
 from shipmill.forge.gh_product import coordinator
 from shipmill.forge.host_rate import rate_probe
 from shipmill.forge.installation_reads import api_reads
@@ -257,7 +258,6 @@ from shipmill.gate import (
     STATE_FILES,
     Decision,
     Every,
-    StateRunner,
     StatusWriter,
     check_checkout,
     failing,
@@ -268,7 +268,6 @@ from shipmill.gate import (
     pruner,
     run_command,
     run_state,
-    state_dir,
     tick_hold,
     tick_lines,
     tick_record,
@@ -309,7 +308,7 @@ from shipmill.host.claude import (
 from shipmill.host.claude_session import ClaudeCli, stop_group
 from shipmill.host.disk import free_space
 from shipmill.host.gate_checkout import GitCheckout
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
 from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
@@ -1071,7 +1070,7 @@ def main(
     api: Api | None = None,
     signer: Signer | None = None,
     stdin: TextIO | None = None,
-    state: StateRunner | None = None,
+    state: Execute | None = None,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
     library: Library | None = None,

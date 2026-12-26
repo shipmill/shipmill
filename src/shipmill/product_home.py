@@ -33,8 +33,8 @@ from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.session_log import last_line
 from shipmill.domain.items.item_links import cleaned
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRunner, state_dir
-from shipmill.host.git import Git
+from shipmill.forge.gh_call import Execute
+from shipmill.host.git import Git, state_dir
 from shipmill.product import Fetch, Inherited, read_home
 from shipmill.product import home_refusal as _refused
 
@@ -102,7 +102,7 @@ def _fetcher(root: Path, home: str, component: str | None, reach: HomeReach, now
     return fetch
 
 
-def home_config(home: str, run: StateRunner) -> str | None:
+def home_config(home: str, run: Execute) -> str | None:
     """The home's config on its default branch, one read through run; None when GitHub has none
     (404), any other failure raising its first line"""
     cmd = [

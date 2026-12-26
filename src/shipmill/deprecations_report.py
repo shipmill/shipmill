@@ -30,8 +30,8 @@ from shipmill.domain.grammar import OWNER_NAME
 from shipmill.domain.grammar import RepoName as RepoName  # R-7: moved into domain.grammar
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_call import Execute
 from shipmill.forge.worktree_pulls import open_pulls_command, parse_open_pulls
-from shipmill.gate import StateRunner
 from shipmill.github import (
     UPGRADE_LABEL,
     UPGRADE_LATER_LABEL,
@@ -175,7 +175,7 @@ class Reads(Protocol):
 class GhReads:
     """Reads through gh, each naming the repo with -R or its path; a transient failure is run once more"""
 
-    def __init__(self, run: StateRunner, pause: Callable[[float], None] = time.sleep) -> None:
+    def __init__(self, run: Execute, pause: Callable[[float], None] = time.sleep) -> None:
         self._run, self._pause = run, pause
 
     def config(self, repo: RepoName) -> str:
