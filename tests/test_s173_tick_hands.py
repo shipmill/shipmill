@@ -375,3 +375,20 @@ def test_a_session_that_ended_and_didnt_die_holds_its_item(mode: Mode) -> None:
     world.launches.kept = Launches(launched("s1", minutes=5))
     found = decided(world)
     assert found.action is Action.UNCHANGED and "ended" not in found.reason
+
+
+def test_an_item_whose_every_hand_is_idle_names_the_session_that_had_it_last() -> None:
+    """#2602"""
+    world = moved(calm())
+    world.state.tiers[6] = [WatchRow("ISSUES", REPO, "NEW #3 #4", True)]
+    world.state.updated = dict.fromkeys((3, 4), NOW - 90 * HOUR)
+    idle = {"idle": True, "ended": End.OK}
+    world.hands.kept = Handed({ISSUE: hand("s0", 50, **idle), "ISSUES NEW #4": hand("s9", 30, **idle)})
+    assert "ISSUES NEW #4, went to session s9, which wrote nothing on it" in decided(world).reason
+
+
+def test_a_quiet_tick_says_how_many_pull_requests_wait_while_landing_is_off() -> None:
+    world = moved(calm())
+    world.agents = replace(config(), autonomy=replace(config().autonomy, land=Autonomy.OBSERVE))
+    world.state.tiers[3] = [pull_row()]
+    assert "1 pull request(s) wait to land, landing off" in decided(world).reason

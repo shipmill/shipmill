@@ -5,6 +5,7 @@ goes on beside, and their claims. `holds` names the old whole-tick cases each te
 import datetime as dt
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,7 @@ from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head, U
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.launch import Launch, Launches
 from shipmill.domain.gate.live_sessions import StallStop
+from shipmill.domain.gate.session_state import Dead, Deaths
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.policy.agents import Mode
 from shipmill.reconcile.claims import TickClaims
@@ -21,6 +23,7 @@ from shipmill.reconcile.tick import tick
 
 from .old_cases import holds
 from .tick_world import (
+    HOUR,
     MINUTE,
     NOW,
     REPO,
@@ -484,3 +487,21 @@ def test_a_listing_hands_nothing_while_a_session_holds_the_repo(running: bool, w
     assert found.walk is not None and found.walk.listing is not None
     (reading,) = found.walk.listing.readings
     assert reading.walk == walks
+
+
+def test_a_hand_whose_end_is_on_record_is_not_settled_again_by_its_live_launchs_end() -> None:
+    """S-089-11: a second count would double its back-off"""
+    world = beside()
+    del world.machine.runs["s2"]
+    world.machine.ends["s2"] = End.ERROR
+    backs_off = Hand(GateSession("s2"), NOW - HOUR, ended=End.ERROR, errors=1, until=NOW + MINUTE)
+    world.hands.kept = Handed({"ISSUES NEW #4": backs_off})
+    tick(world.ports(), world.given())
+    assert world.hands.kept.hands["ISSUES NEW #4"] == backs_off and world.launches.kept == Launches(FIRST, ())
+
+
+def test_the_newests_end_is_not_read_while_it_runs_under_the_cap() -> None:
+    world = beside(max_sessions=3)
+    world.sessions.dead = Dead("s1", Path("/log"), 40, False, "boom", Deaths(1, NOW), end=End.ERROR)
+    found = ended(tick(world.ports(), world.given())).decision
+    assert (found.action, found.facts.dead) == (Action.QUIET, None)

@@ -38,6 +38,7 @@ from .tick_world import (
     ended,
     issue,
     launched,
+    listed,
     prechecked,
     ready,
     runs,
@@ -148,6 +149,18 @@ def test_a_change_check_that_went_through_settles_the_pre_check(waits: str | Non
     ended(tick(world.ports(), world.given()))
     kept = world.prechecks[-1]
     assert (kept.checked, kept.outside, [r.digest for r in kept.reads]) == (NOW, outside, ["new"])
+
+
+@pytest.mark.parametrize(("repo", "outside"), [("acme/lib", True), (REPO, False)])
+def test_a_hand_that_waits_on_another_repos_item_keeps_that_floor_too(repo: str, outside: bool) -> None:
+    """#2483"""
+    world = due(3)
+    world.state.updated[3] = NOW - 40 * HOUR
+    prechecked(world)
+    waits = Hand(GateSession("s0"), NOW - 2 * HOUR, idle=True, ended=End.OK, waits=ItemRef(repo, 4))
+    world.hands.kept = Handed({ISSUE: waits})
+    ended(tick(world.ports(), world.given()))
+    assert world.prechecks[-1].outside is outside
 
 
 ASKS = WatchRow("NEEDS_DECISION", REPO, "#5 #6", False)
@@ -513,3 +526,45 @@ def test_a_hand_off_cut_before_its_launch_keeps_the_idle_days_of_what_is_still_d
     found = ended(tick(world.ports(), world.given(dry_run=True))).decision
     assert found.handing is not None
     assert (found.handing.subjects, found.handing.idle) == ((4,), ((4, days),))
+
+
+def test_a_dry_run_sees_the_claims_the_last_session_still_has_as_the_gates_own() -> None:
+    world, last = due(3), claimed(launched("s1"), 3)
+    world.launches.kept = Launches(last)
+    hub = claims(world, last, dry_run=True)
+    assert ended(tick(world.ports(), world.given(dry_run=True))).decision.action is Action.LAUNCH
+    assert standing(hub) == {3: ("gate s1", 60)}
+
+
+def test_an_issue_a_live_session_claimed_is_not_said_to_be_another_holders() -> None:
+    """S-116-7"""
+    last, live = launched("s1"), claimed(launched("s2", pid=8), 4)
+    world = due(4)
+    world.agents = config(max_sessions=3)
+    world.launches.kept = Launches(last, (live,))
+    world.machine.runs["s2"] = runs(live)
+    claims(world, live)
+    found = tick(world.ports(), world.given()).decision
+    assert "claimed by" not in found.reason, found.reason
+
+
+def test_a_launch_a_check_stopped_stops_no_finished_session() -> None:
+    world = due(3)
+    world.sessions.found = (listed("d", "done"),)
+    found = ready(tick(world.ports(), world.given())).decision
+    assert found.handing is not None and found.handing.finished == ("d",)
+    world.checks.auth = ClaudeAuth("logged out")
+    stopped = ended(tick(world.ports(), world.given())).decision
+    assert stopped.handing is not None and stopped.handing.finished == ()
+
+
+def test_a_hand_that_waits_on_nobody_keeps_the_maintainer_out_of_the_line() -> None:
+    """#2602"""
+    world, old = due(), Head("a" * 40, "SUCCESS")
+    read = Pull(old, NOW - 40 * HOUR)
+    world.state.found = Changes("sig", updated=(8,), pulls={8: replace(read, asked=True), 9: read})
+    world.state.tiers[3] = [WatchRow("PRS_OPEN", REPO, "#8 #9", True, ((8, old.sha), (9, old.sha)))]
+    given = Hand(GateSession("s0"), NOW - 2 * HOUR, old, ended=End.OK)
+    world.hands.kept = Handed({"PRS_OPEN #8": given, "PRS_OPEN #9": given})
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.UNCHANGED and "maintainer" not in found.reason

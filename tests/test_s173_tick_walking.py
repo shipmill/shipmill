@@ -458,3 +458,50 @@ def test_a_lapsed_claim_has_tiers_4_and_6_read_whatever_the_list_shows(until: dt
     world.lists(an_issue(4, NOW - 2 * HOUR))
     tick(world.ports(), world.given())
     assert ("tier 6" in world.seen) is reads
+
+
+def test_a_question_on_a_pull_request_leaves_the_hand_of_a_session_that_died() -> None:
+    held = hand("s1", head=OLD, ended=End.ERROR, errors=1, until=NOW + HOUR)
+    world = after((PULL, held), end=End.ERROR, dead=died())
+    asked_pull(world)
+    world.state.tiers[3] = [WatchRow("PRS_OPEN", REPO, "#8", False, ((8, OLD.sha),), "land")]
+    tick(world.ports(), world.given())
+    assert PULL in walk_of(world).handed.hands
+
+
+def test_a_sweep_asked_for_says_no_back_off() -> None:
+    """S-112-15"""
+    world = calm()
+    world.files.swept_kept = Swept(NOW - 48 * HOUR, (), None)
+    world.files.failed = SweepFailed(NOW - MINUTE, 3, "HTTP 502")
+    found = ended(tick(world.ports(), world.given(sweep=True))).decision
+    assert found.walk is not None and "sweep" in world.seen
+    assert (found.walk.said.run.sweep, found.walk.said.run.backoff) == (True, None)
+
+
+@pytest.mark.parametrize("last", [True, False, None])
+def test_a_walk_that_stopped_before_tier_2_keeps_the_last_reading_of_the_default_branch(last: bool | None) -> None:
+    world = moved(calm())
+    world.files.cursor_kept = Cursor(NOW - HOUR, "sig", base_red=last)
+    world.state.tiers[1] = [WatchRow("INCIDENT_OPEN", "#9", "down", True)]
+    cursor = ready(tick(world.ports(), world.given())).walked.cursor
+    assert cursor is not None and cursor.base_red is last and "tier 2" not in world.seen
+
+
+def test_a_walk_that_read_one_listed_tier_alone_leaves_the_list_mark_as_it_was() -> None:
+    world = moved(calm())
+    world.lists(an_issue(3, NOW))
+    world.state.swept = [WatchRow("UPSTREAM_DUE", REPO, "due", True)]
+    found = ready(tick(world.ports(), world.given(sweep=True))).walked
+    assert "tier 4" in world.seen and "tier 6" not in world.seen
+    assert (found.listed, found.unlisted) == (None, False)
+
+
+def test_an_open_pull_request_of_the_repo_is_read_once_though_another_depends_on_it() -> None:
+    """S-092-17: the change check read it"""
+    world, asked = calm(), list[tuple[ItemRef, ...]]()
+    world.state.found = replace(world.state.found, pulls={8: Pull(OLD, NOW), 9: Pull(NEW, NOW)})
+    world.github.source = Asking(world.state, asked)
+    world.github.pulled = (ListedPull(8, (ItemRef(REPO, 9), ItemRef(REPO, 12)), Labels(), ()),)
+    tick(world.ports(), world.given())
+    assert asked == [(ItemRef(REPO, 12),)]

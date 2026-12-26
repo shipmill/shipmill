@@ -469,3 +469,29 @@ def test_the_sweeps_writes_are_made_for_the_maintainers_alone() -> None:
     )
     tick(world.ports(), world.given())
     assert world.github.maintainers == ("amy",)
+
+
+def test_a_pause_read_after_the_sessions_are_settled_still_says_the_last_one_died() -> None:
+    world = host_after(LAST, End.ERROR)
+    world.agents = config(max_sessions=3)
+    world.launches.kept = Launches(LAST, ())
+    world.host.late = "claude_auth: logged out"
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.PAUSED and found.facts.dead == world.sessions.dead is not None
+
+
+def test_of_two_live_ends_that_pause_the_host_the_first_holds() -> None:
+    world, first = host_after(LAST), HostPause(End.DISK, "s2", NOW)
+    world.agents = config(max_sessions=3)
+    world.launches.kept = Launches(LAST, (launched("s2", pid=8), launched("s3", pid=9)))
+    world.host.notes = {"s2": first, "s3": replace(first, session="s3")}
+    tick(world.ports(), world.given())
+    assert world.host.noted == [first]
+
+
+def test_an_end_that_would_pause_the_host_releases_its_claims_once_no_pause_holds_the_tick() -> None:
+    last = claimed(LAST, 3)
+    world = host_after(last, End.NETWORK)
+    hub = claims(world, last)
+    assert ended(tick(world.ports(), world.given())).decision.action is not Action.PAUSED
+    assert (standing(hub), world.launches.kept) == ({}, Launches(LAST))
