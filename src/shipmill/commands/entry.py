@@ -56,8 +56,8 @@ def execute(found: Found, out: TextIO, err: TextIO, load: Load = load_module, vi
     code: its result printed by its view, whose `exits` give the code; a `Refused` it raises as
     the refusal object, exit 2; any other exception as the same object with the one refusal
     `INTERNAL`, its traceback on `err`, exit 1. A command with
-    `ERRORS_AS_LINES` has both on `err` alone, as lines. A `ShipmillError` is the refusal `ops.reported` makes
-    of it. An operation that failed after a write, printing its result included, also names what it
+    `ERRORS_AS_LINES` has both on `err` alone, as lines. A `ShipmillError` is the refusal
+    `ops.reported` makes of it. An operation that failed after a write, printing its result included, also names what it
     wrote, on `err` where `out` takes nothing, and exits 2"""
     name = " ".join(found.words)
     done = ops.NOTHING

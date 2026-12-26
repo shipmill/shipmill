@@ -3,6 +3,7 @@ keeps `gate`'s for `status`, `factory` and the watch: its own record for `--json
 everywhere else, and its errors as the lines those readers look for"""
 
 import datetime as dt
+import io
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill import ops
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import Result
 from shipmill.policy.gate_job import JobFiles
 from shipmill.store.gate_job import parse_job
@@ -84,12 +86,32 @@ def test_s173_25_an_unexpected_failure_is_its_traceback_and_exit_1() -> None:
     assert ran.err.startswith("Traceback ") and ran.err.endswith("KeyError: 'lost'\n")
 
 
+class Closed(io.StringIO):
+    """A stdout whose reader is gone"""
+
+    def write(self, text: str) -> int:
+        raise BrokenPipeError("the reader is gone")
+
+
+def test_s173_25_a_stdout_that_takes_nothing_after_a_write_is_its_traceback_and_exit_1() -> None:
+    """Never the JSON object other commands name their writes in: no reader of the log knows it"""
+    done = ops.Done(touched=(ItemRef.parse("acme/web#7"),))
+    effect = ops.Effect(Tick("gate", False, ("LAUNCH: #7",), {}), done)
+    ran = moved({("gate",): lambda rest: effect}, ["gate"], VIEW, as_lines=True, out=Closed())
+    assert ran.code == 1
+    assert ran.err.startswith("Traceback ") and ran.err.endswith("BrokenPipeError: the reader is gone\n")
+
+
 @pytest.mark.parametrize(
     ("declared", "reason"),
     [
         ({"text": ("lines",), "record": "record"}, "an exception's lines"),
         ({"text": ("lines",), "exception": lambda tick, asked: [], "record": "lost"}, "none of its fields"),
         ({"bare": "failing", "record": "record"}, "an exception's lines"),
+        (
+            {"text": ("lines",), "exception": lambda tick, asked: [], "record": "record", "stream": True},
+            "an exception's lines",
+        ),
     ],
 )
 def test_s173_25_a_record_needs_its_lines_and_a_field_of_the_result(declared: Any, reason: str) -> None:

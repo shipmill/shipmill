@@ -17,7 +17,7 @@ from shipmill import cli, ops
 from shipmill.commands import Words, entry, product_ids, product_show
 from shipmill.views import View
 
-type Run = Callable[[Sequence[str]], ops.Result | Iterable[ops.Result]]
+type Run = Callable[[Sequence[str]], ops.Result | ops.Effect[Any] | Iterable[ops.Result]]
 
 
 class Terminal(io.StringIO):
@@ -55,12 +55,14 @@ def moved(
     knows: Callable[[Words], bool] = lambda words: False,
     tty: bool = False,
     as_lines: bool = False,
+    out: io.StringIO | None = None,
 ) -> Ran:
     """argv through `entry.route` with commands the moved ones: the exit code and what was
-    printed. view is every result's, else each type's own. as_lines: each prints its errors as lines"""
+    printed. view is every result's, else each type's own. as_lines: each prints its errors as lines.
+    out: the stdout they write to, in place of a terminal's or a plain one"""
     names = {words: "_".join(words) for words in commands}
     by_name = {names[words]: StandIn(f"help of {' '.join(words)}", run, as_lines) for words, run in commands.items()}
-    out, err = Terminal() if tty else io.StringIO(), io.StringIO()
+    out, err = out or (Terminal() if tty else io.StringIO()), io.StringIO()
     view_of = View.of if view is None else lambda answer: view
     code = entry.route(argv, old, knows, names, out, err, by_name.__getitem__, view_of)
     return Ran(code, out.getvalue(), err.getvalue())
