@@ -36,6 +36,8 @@ from shipmill.host.git import Git
 
 from .conftest import inited_checkout
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, write_config
+from .test_gate_switch import Host as SwitchHost
+from .test_gate_switch import execute
 from .tick_cases import gate
 
 
@@ -154,7 +156,8 @@ def test_s004_2_the_cli_passes_app_key_to_the_gate(tmp_path: Path) -> None:
     write_config(tmp_path, '[agents]\nprompt = "/t"\n')
     inited_checkout(tmp_path, "https://github.com/x/y.git")
     with pytest.raises(ReleaseError, match="not romamo/demo"):
-        main(["--repo", str(tmp_path), "gate", REPO, "--app-key", str(tmp_path / "k.pem")])
+        argv = ["--repo", str(tmp_path), "gate", REPO, "--app-key", str(tmp_path / "k.pem")]
+        main(argv, claude=SwitchHost(plugin=None), execute=execute)  # never the machine's plugin (#3677)
 
 
 def _git(*args: str, cwd: Path) -> None:
