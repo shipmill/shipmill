@@ -13,12 +13,15 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.findings import Finding
+from shipmill.domain.gate.gate_records import Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import Action, held_items, state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.model import ItemRef, Kind
 from shipmill.reconcile.state_read import StateRead
-from shipmill.walk import CURSOR_OVERLAP, Hand, Handed, Head, WaitedItem
+from shipmill.store.gate_records import save_handed
 
 from .test_gate import checkout
 from .test_gate_walk import LATER, NOW, REPO, Source, cfg, handed, tick
@@ -94,8 +97,8 @@ def test_s092_17_no_such_query_without_waits_or_a_pull_request_naming_an_item(ch
 
 def test_s092_17_one_read_for_both_the_waits_and_the_depends_on_items(checkout: Git) -> None:
     waits = ItemRef("o/r", 5)
-    idle = {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=waits)}
-    Handed(idle).save(state_dir(checkout) / "handed.json")
+    idle = {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, idle=True, waits=waits)}
+    save_handed(state_dir(checkout) / "handed.json", Handed(idle))
     prs = [pr(3), pr(4, ("o/lib#12",))]
     source = Bodies({3: [Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land"), PARKED]}, prs=prs)
     source.named[3] = waits

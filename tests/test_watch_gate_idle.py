@@ -14,8 +14,10 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.gate.gate_records import Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.model import ItemRef
-from shipmill.walk import HANDED, Hand, Handed, Head
+from shipmill.store.gate_records import HANDED, save_handed
 
 from . import watch_out
 from .watch_out import watch_run
@@ -159,10 +161,10 @@ def test_s061_20_the_rows_read_handed_json_as_the_gate_writes_it(ws: ModuleType,
     # the gate's own writer, at another offset than UTC: the row's time is in UTC
     at = dt.datetime(2026, 10, 2, 17, 5, tzinfo=dt.timezone(dt.timedelta(hours=3)))
     hands = {
-        "ISSUES VERIFY_DUE #842": Hand("5c1e9a7b", at, idle=True),
-        "PRS_OPEN #12": Hand("9d2f4c1a", NOW, Head("a" * 40, None)),
+        "ISSUES VERIFY_DUE #842": Hand(GateSession("5c1e9a7b"), at, idle=True),
+        "PRS_OPEN #12": Hand(GateSession("9d2f4c1a"), NOW, Head("a" * 40, None)),
     }
-    Handed(hands).save(tmp_path / HANDED)
+    save_handed(tmp_path / HANDED, Handed(hands))
     (row,) = ws.idle_rows(tmp_path / HANDED, NOW)
     assert (row.subject, row.detail.split(" (")[0]) == ("ISSUES VERIFY_DUE #842", "idle since 2026-10-02 14:05 UTC")
 
@@ -286,10 +288,12 @@ def test_1981_an_idle_hand_with_waits_names_the_item_it_waits_on(ws: ModuleType,
     # the gate's own writer: a hand whose subject's newest waits-on marker by the bot named an item (D-111)
     at = dt.datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
     hands = {
-        "PRS_OPEN #1666": Hand("9d2f4c1a", at, Head("a" * 40, None), idle=True, waits=ItemRef("o/r", 1664)),
-        "PRS_OPEN #1902": Hand("5c1e9a7b", at, Head("b" * 40, None), idle=True),
+        "PRS_OPEN #1666": Hand(
+            GateSession("9d2f4c1a"), at, Head("a" * 40, None), idle=True, waits=ItemRef("o/r", 1664)
+        ),
+        "PRS_OPEN #1902": Hand(GateSession("5c1e9a7b"), at, Head("b" * 40, None), idle=True),
     }
-    Handed(hands).save(tmp_path / HANDED)
+    save_handed(tmp_path / HANDED, Handed(hands))
     found = {r.subject: r.detail for r in ws.idle_rows(tmp_path / HANDED, NOW)}
     # S-092-14: the row ends `waits on <owner/repo>#<N>`, which queue and status --item read
     assert (

@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import ERROR, TICK, Finding, parse_findings, state_dir, watch_state
+from shipmill.gate import ERROR, TICK, state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.reconcile.state_read import StateRead, WatchState
 
@@ -24,6 +25,7 @@ from .test_sweep_reads import printed, upgrade_host
 from .test_watch_tiers import FAKE_GH, HEAD, NOW, known, pr
 from .test_watch_tiers import checkout as tier_checkout
 from .test_watch_tiers import tier as child_tier
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

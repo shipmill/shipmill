@@ -11,13 +11,15 @@ from typing import Any
 
 from shipmill.agents import Login, RoleName
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.findings import Finding
+from shipmill.domain.gate.gate_records import Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import Action, Decision, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.roles import ResolvedRole
 from shipmill.status import gate_check
-from shipmill.walk import HANDED, Hand, Handed, Head, WaitedItem
+from shipmill.store.gate_records import HANDED, save_handed
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
@@ -40,7 +42,7 @@ def opened(*numbers: int) -> Finding:
 
 
 def seed(git: Git, hands: Mapping[str, Hand]) -> None:
-    Handed(hands).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed(hands))
 
 
 def unchanged_since(at: dt.datetime) -> Pull:
@@ -85,7 +87,10 @@ def gate_ok(decision: Decision) -> bool:
 def test_2602_a_walk_whose_pull_requests_wait_on_a_decision_reads_as_a_quiet_tick(checkout: Git) -> None:
     """The issue's Check: open pull requests that all hold on one unanswered needs-decision issue
     give the same gate.ok on the sweep's UNCHANGED walk as on a QUIET tick"""
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD), "PRS_OPEN #5": Hand("s0", BEFORE, HEAD)})
+    seed(
+        checkout,
+        {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD), "PRS_OPEN #5": Hand(GateSession("s0"), BEFORE, HEAD)},
+    )
     source = Source(
         {3: [opened(3, 5)]},
         pulls={3: unchanged_since(BEFORE), 5: unchanged_since(BEFORE)},
@@ -106,7 +111,7 @@ def test_2602_a_walk_whose_pull_requests_wait_on_a_decision_reads_as_a_quiet_tic
 
 
 def test_2602_a_pull_request_labelled_needs_decision_holds_on_the_maintainer(checkout: Git) -> None:
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)})
+    seed(checkout, {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)})
     asked = Pull(HEAD, BEFORE - dt.timedelta(hours=1), asked=True)
     decision = unchanged_tick(checkout, Source({3: [opened(3)]}, pulls={3: asked}))
     assert decision.reason.endswith("; every handed item waits on the maintainer: #3 waits on a decision")
@@ -114,7 +119,7 @@ def test_2602_a_pull_request_labelled_needs_decision_holds_on_the_maintainer(che
 
 
 def test_2602_a_merge_only_the_maintainer_makes_holds_on_the_maintainer(checkout: Git) -> None:
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)})
+    seed(checkout, {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)})
     source = Labelled({3: [opened(3)]}, pulls={3: unchanged_since(BEFORE)}, prs=[parked_for_amy(3)])
     decision = unchanged_tick(checkout, source, roles=lambda config, login: MAINTAINERS)
     assert decision.reason.endswith("; every handed item waits on the maintainer: #3 waits on its merge by @amy")
@@ -122,7 +127,7 @@ def test_2602_a_merge_only_the_maintainer_makes_holds_on_the_maintainer(checkout
 
 
 def test_2602_a_merge_assigned_to_someone_else_holds_on_nobody(checkout: Git) -> None:
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)})
+    seed(checkout, {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)})
     bob = {**parked_for_amy(3), "assignees": [{"login": "bob"}]}
     source = Labelled({3: [opened(3)]}, pulls={3: unchanged_since(BEFORE)}, prs=[bob])
     decision = unchanged_tick(checkout, source, roles=lambda config, login: MAINTAINERS)
@@ -131,7 +136,7 @@ def test_2602_a_merge_assigned_to_someone_else_holds_on_nobody(checkout: Git) ->
 
 
 def test_2602_an_idle_session_on_an_item_that_holds_on_nobody_still_reads_not_ok(checkout: Git) -> None:
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)})
+    seed(checkout, {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)})
     decision = unchanged_tick(checkout, Source({3: [opened(3)]}, pulls={3: unchanged_since(BEFORE)}))
     assert "which wrote nothing on it; it waits for a change" in decision.reason
     assert "waits on the maintainer" not in decision.reason
@@ -142,7 +147,10 @@ def test_2602_an_idle_session_on_an_item_that_holds_on_nobody_still_reads_not_ok
 
 
 def test_2602_one_item_that_holds_on_nobody_keeps_the_walk_a_cooldown(checkout: Git) -> None:
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD), "PRS_OPEN #5": Hand("s0", BEFORE, HEAD)})
+    seed(
+        checkout,
+        {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD), "PRS_OPEN #5": Hand(GateSession("s0"), BEFORE, HEAD)},
+    )
     source = Source(
         {3: [opened(3, 5)]},
         pulls={3: unchanged_since(BEFORE), 5: unchanged_since(BEFORE)},
@@ -156,7 +164,10 @@ def test_2602_one_item_that_holds_on_nobody_keeps_the_walk_a_cooldown(checkout: 
 
 def test_2602_the_idle_line_names_the_newest_hand_of_the_first_item(checkout: Git) -> None:
     older, newer = NOW - dt.timedelta(hours=40), BEFORE
-    seed(checkout, {"PRS_OPEN #3": Hand("s0", older, HEAD), "PRS_OPEN #5": Hand("s7", newer, HEAD)})
+    seed(
+        checkout,
+        {"PRS_OPEN #3": Hand(GateSession("s0"), older, HEAD), "PRS_OPEN #5": Hand(GateSession("s7"), newer, HEAD)},
+    )
     source = Source({3: [opened(3, 5)]}, pulls={3: unchanged_since(older), 5: unchanged_since(older)})
     decision = unchanged_tick(checkout, source)
     assert decision.reason.startswith(

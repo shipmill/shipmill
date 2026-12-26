@@ -11,14 +11,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import walk as gate_walk
-from shipmill.findings import Finding
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.forge import watch_reads
-from shipmill.gate import parse_findings
 
 from . import configs, watch_out
 from .test_watch_feedback import calls, feedback_host
 from .test_watch_gate_idle import Host
+from .watch_lines import parse_findings
 
 BOT = "shipmill-app[bot]"
 MARKER = configs.upgrade("land-window", "1.2.3")  # its pair, as GhCli posts it
@@ -111,8 +110,8 @@ def fresh_log(host: Host) -> None:
 
 
 def test_2494_every_swept_state_has_its_one_read(ws: ModuleType) -> None:
-    """A state added to SWEPT without its read fails here, and walk.py's SWEPT stays equal"""
-    assert set(ws.SWEPT_READS) == set(ws.SWEPT) == gate_walk.SWEPT
+    """A state added to SWEPT without its read fails here"""
+    assert set(ws.SWEPT_READS) == set(ws.SWEPT)
     assert set(ws.SWEPT_READS.values()) == set(ws.SWEEP_READERS)
     assert ws.SWEPT_READS["SPEC_DUE"] == ws.SWEPT_READS["FEEDBACK_DUE"] == "intake"  # one intake run
 
@@ -130,7 +129,7 @@ def test_2494_a_sweeps_rows_match_the_full_reports_swept_rows(ws: ModuleType, tm
     assert sorted(swept, key=key) == sorted(full, key=key)  # every key and value, so sweep.json keeps its format
     # the gate parses and stores them as it did
     found = parse_findings("\n".join(json.dumps(r, sort_keys=True) for r in swept))
-    assert all(isinstance(f, Finding) and f.state in gate_walk.SWEPT for f in found)
+    assert all(isinstance(f, Finding) and f.state in ws.SWEPT for f in found)
 
 
 def test_2494_tier_5_and_7_read_as_the_sweep_does(ws: ModuleType, tmp_path: Path) -> None:

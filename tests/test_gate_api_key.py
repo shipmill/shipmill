@@ -46,7 +46,7 @@ from shipmill.hooks import HookTest
 from shipmill.host.claude import COMMAND, KEY_METHOD, inspect, key_source, preflight_auth, read_key, usage_probe
 from shipmill.host.git import Git
 from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
-from shipmill.walk import HANDED
+from shipmill.store.gate_records import HANDED
 
 from .test_app import REPO
 from .test_gate import NO_PRUNE, NOW, FakeClaude

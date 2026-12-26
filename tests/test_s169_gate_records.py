@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import catch_up, gate, history, plugin, tick_read, walk, worktrees
+from shipmill import catch_up, gate, history, plugin, tick_read, worktrees
 from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
@@ -72,14 +72,12 @@ def test_s169_21_the_sessions_read_and_write_as_the_previous_release_did() -> No
 
 
 def test_s169_21_the_handed_list_reads_and_writes_as_the_previous_release_did(tmp_path: Path) -> None:
-    """The handed list: a hand of each shape, read as the domain's list and as the walk's"""
-    found = codec.load_hands(FILES / codec.HANDED)
-    assert [f"{key}: {hand!r}" for key, hand in found.items()] == read_by_0_385("Hand")
-    assert found == fixture.hands().hands and walk.Handed.load(FILES / codec.HANDED) == fixture.hands()
-    codec.save_hands(tmp_path / "core.json", found)
-    walk.Handed(found).save(tmp_path / "walk.json")
-    for name in ("core.json", "walk.json"):
-        assert (tmp_path / name).read_text(encoding="utf-8") == text(codec.HANDED)
+    """The handed list: a hand of each shape, read and written back"""
+    found = codec.load_handed(FILES / codec.HANDED)
+    assert [f"{key}: {hand!r}" for key, hand in found.hands.items()] == read_by_0_385("Hand")
+    assert found == fixture.hands()
+    codec.save_handed(tmp_path / "handed.json", found)
+    assert (tmp_path / "handed.json").read_text(encoding="utf-8") == text(codec.HANDED)
 
 
 def test_s169_21_a_gate_writes_the_files_the_previous_release_wrote(tmp_path: Path) -> None:
@@ -89,13 +87,6 @@ def test_s169_21_a_gate_writes_the_files_the_previous_release_wrote(tmp_path: Pa
     written = {p.name: p.read_text(encoding="utf-8") for p in tmp_path.iterdir()}
     assert written == {name: text(name) for name in written} and len(written) == 6
     assert fixture.read(tmp_path).splitlines() == READ
-
-
-def test_s169_21_the_handed_list_keeps_its_class() -> None:
-    """The walk's list judges the walk's items, so a rule of the domain's list hands it back whole"""
-    for hands in (fixture.hands(), records.Handed(fixture.hands().hands)):
-        assert type(hands.without(fixture.FIRST)) is type(hands)
-    assert issubclass(walk.Handed, records.Handed)
 
 
 def test_s169_21_a_tick_with_a_key_of_a_later_release_reads_without_it(tmp_path: Path) -> None:
@@ -121,7 +112,6 @@ def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
         (gate, "TickRecord Running LiveRunning LiveRecord LastResult HandedPull HandWhy InFlight Action"),
         (gate, "PruneRun SandboxRefused PrecheckRun Failing SweepMark After"),
         (history, "TickLine SessionEnd Launched Phases Ready Wait WaitFrom"),
-        (walk, "Hand Head End WaitedItem Landed Flight Backoff NotTaken Waits"),
         (tick_read, "ReadsAs Reader"),
         (plugin, "Switch"),
         (catch_up, "CatchUp How"),

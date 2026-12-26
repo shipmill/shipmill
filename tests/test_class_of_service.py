@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.findings import Finding
-from shipmill.gate import Action, parse_findings
+from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.gate import Action
 from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 
@@ -22,6 +22,7 @@ from .test_gate import checkout
 from .test_gate_walk import Source, cfg, tick
 from .test_status_picture import URL, facts, lines
 from .test_watch_gate_idle import FAKE_GH, Host
+from .watch_lines import parse_findings
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

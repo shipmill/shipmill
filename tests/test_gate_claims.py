@@ -16,15 +16,17 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import RefTip
+from shipmill.domain.gate.gate_records import End, Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import Cursor
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.host.git import Git
 from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import CURSOR, SWEEP, Swept, load_cursor, load_swept, save_cursor, save_swept
-from shipmill.walk import HANDED, End, Hand, Handed
 
 from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
@@ -421,8 +423,14 @@ def test_s102_4_a_subject_a_claim_takes_loses_its_past_retry_hand(checkout: Git)
     hub = FakeHub()
     claimed(hub, 842)
     key = "ISSUES NEW #842"
-    old = Hand(str(EARLIER), NOW - dt.timedelta(days=3), ended=End.ERROR, errors=1, until=NOW - dt.timedelta(days=1))
-    Handed({key: old}).save(state_dir(checkout) / HANDED)
+    old = Hand(
+        GateSession(str(EARLIER)),
+        NOW - dt.timedelta(days=3),
+        ended=End.ERROR,
+        errors=1,
+        until=NOW - dt.timedelta(days=1),
+    )
+    save_handed(state_dir(checkout) / HANDED, Handed({key: old}))
 
     decision = run(checkout, Source({6: [issue(842)]}), hub)
 

@@ -62,6 +62,16 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import CAUSES, UsageProbe, newest_reset
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import (
+    CAUSED,
+    NOT_TAKEN,
+    Backoff,
+    End,
+    Hand,
+    Handed,
+    NotTaken,
+    WaitedItem,
+)
 
 # S-169-21: the gate's records are the core's, kept here under their old names
 from shipmill.domain.gate.gate_records import ERROR as ERROR
@@ -103,32 +113,37 @@ from shipmill.domain.gate.gate_records import minutes_between as minutes_between
 from shipmill.domain.gate.gate_records import refused_suffix as refused_suffix
 from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.hands import handing as hands_with
+from shipmill.domain.gate.hands import pushed, still_found, unasked
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
+from shipmill.domain.gate.row_lists import waiting_items
 from shipmill.domain.gate.session_end import UNAUTHORIZED
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Working, counted
 from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
 from shipmill.domain.gate.start import Room, clauses, safe_branch
+from shipmill.domain.gate.walk_order import LISTED_TIERS, tier_of
+from shipmill.domain.gate.walk_order import span as tier_span
 from shipmill.domain.gate.walk_records import (
+    CURSOR_OVERLAP,
     WAITING_TIER,
     Cursor,
     ListedMark,
     Questions,
     StartHeld,
     SweepFailed,
+    sweep_due,
 )
-from shipmill.domain.gate.watch_row import GateRead
+from shipmill.domain.gate.walked import Live, Met, Pick, Picked, Walked
+from shipmill.domain.gate.watch_row import ISSUES, NEEDS_DECISION, PRS_OPEN, GateRead
+from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.grammar import WAITED_REPO
 from shipmill.domain.grammar import zoned as moment
+from shipmill.domain.items.label import HUMAN as HUMAN_LABEL
+from shipmill.domain.items.label import ROLE as ROLE_PREFIX
 from shipmill.domain.items.listing import ListingRead
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
-from shipmill.findings import HEAD_SHA as HEAD_SHA
-from shipmill.findings import ISSUES
-from shipmill.findings import NEEDS_DECISION as NEEDS_DECISION
-from shipmill.findings import PRS_OPEN as PRS_OPEN
-from shipmill.findings import Finding as Finding
-from shipmill.findings import parse_findings as parse_findings
-from shipmill.findings import waiting_items as waiting_items
 from shipmill.forge.change_check import ChangeReads, through_gh
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
@@ -197,6 +212,7 @@ from shipmill.reconcile.state_read import (
     TimedSource,
     WatchState,
 )
+from shipmill.reconcile.walk import Rows, WalkInput, walk
 from shipmill.refused import CATALOGUE, Refusal
 from shipmill.requires import running as running_version
 from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole
@@ -204,6 +220,7 @@ from shipmill.scripts import precheck
 from shipmill.store import gate_records
 from shipmill.store.credential_pauses import held_pause, note_pause
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
+from shipmill.store.gate_records import HANDED, ITEMS, NEXT, load_handed, malformed, save_handed, write
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
 from shipmill.store.gate_records import LIVE_KEYS as LIVE_KEYS
 from shipmill.store.gate_records import PRUNE as PRUNE
@@ -297,46 +314,17 @@ from shipmill.upgrades import pending as pending_upgrades
 from shipmill.verify import Planner, Verified
 from shipmill.version import Version
 from shipmill.walk import (
-    CAUSED,
-    CURSOR_OVERLAP,
-    HANDED,
-    HUMAN_LABEL,
-    ITEMS,
-    LISTED_TIERS,
     LISTING_ROOM,
-    NEXT,
-    NOT_TAKEN,
-    ROLE_PREFIX,
     VIEWS,
-    WAITED_REPO,
-    Backoff,
-    End,
     GateVerdict,
-    Hand,
-    Handed,
     Listed,
     ListingReads,
-    Live,
-    Met,
-    NotTaken,
-    Pick,
-    Picked,
-    Rows,
     TickItems,
     Verdicts,
-    WaitedItem,
-    Walked,
-    malformed,
-    pushed,
     still_items,
-    sweep_due,
     tick_items,
-    tier_of,
-    walk,
-    write,
 )
 from shipmill.walk import listing as listing_of
-from shipmill.walk import span as tier_span
 from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse_worktrees, prune
 from shipmill.worktrees import unpushed as unpushed_trees
 
@@ -925,11 +913,11 @@ def decide(
     pending = busy(sessions, last, now)
     if pending is not None:
         return pending
-    handed = Handed() if last is None else Handed({last.fingerprint: Hand(last.session, last.at)})
+    handed = Handed() if last is None else Handed({last.fingerprint: Hand(GateSession(last.session), last.at)})
     rows = Rows(tuple(findings))
     changes = rows.changes(None)
     swept = Swept(now, tuple(rows.sweep(changes)), None)
-    found = walk(rows, changes, swept, handed, now, retry, lands(land), questions=questions)
+    found = walk(WalkInput(rows, changes, swept, handed, now, retry, lands(land), questions=questions))
     return walked_decision(found, sessions, retry, land)
 
 
@@ -2272,12 +2260,12 @@ def ended_live(
     report on each item it released (limit_reported, S-157-6)"""
     if not checked.ended:
         return
-    handed = Handed.load(state / HANDED)
+    handed = load_handed(state / HANDED)
     for launch, end in checked.ended:
         fresh = [k for k, h in handed.hands.items() if h.session == launch.session and h.ended is None]
         handed = handed.ending(partial(own_end, launch.session, end)).settled(fresh, partial(hand_died, state), retry())
-    if handed != Handed.load(state / HANDED):
-        handed.save(state / HANDED)
+    if handed != load_handed(state / HANDED):
+        save_handed(state / HANDED, handed)
     for launch, end in checked.ended:
         if claims is not None and launch.claims is not None:
             limit_reported(report, launch, end, claims.release(launch.claims.holder, now), now)
@@ -2338,9 +2326,9 @@ class LiveSessions:
     def live(self) -> Live:
         """The walk's view of the gate's own live sessions (S-116-7)"""
         return Live(
-            {o.session: o.at for o in self.own},
-            {o.fingerprint: o.session for o in self.own},
-            {n: o.session for o in self.own if o.claims is not None for n in o.claims.numbers},
+            {GateSession(o.session): o.at for o in self.own},
+            {o.fingerprint: GateSession(o.session) for o in self.own},
+            {n: GateSession(o.session) for o in self.own if o.claims is not None for n in o.claims.numbers},
         )
 
 
@@ -3174,7 +3162,7 @@ def tick_walk(
         ends = partial(live_end, frozenset(alive.at), ends)
     cursor = load_cursor(state / CURSOR)
     recorded = (state / HANDED).is_file()
-    handed = Handed.load(state / HANDED)
+    handed = load_handed(state / HANDED)
     # a dead session is a change until a walk drops its hand from handed.json, not on every
     # tick while gate.json still names it: with its item gone, every tick would walk
     # a headless gate's dead session's hands are held by their backoff instead (S-089-11)
@@ -3185,7 +3173,7 @@ def tick_walk(
         and any(h.session == dead.session for h in handed.hands.values())
     )
     if not recorded and last is not None and now - last.at < retry:
-        handed = Handed({**handed.hands, last.fingerprint: Hand(last.session, last.at)})
+        handed = Handed({**handed.hands, last.fingerprint: Hand(GateSession(last.session), last.at)})
     ended = False  # spec 089: a hand whose session ended limit or auth drops, a change
     fresh: list[str] = []  # the hands whose session's end this tick records
     if ends is not None:
@@ -3208,7 +3196,7 @@ def tick_walk(
     # #1447: the last session ended (busy and still_working let the tick on): a pull request it
     # was handed and wrote on, now labelled needs-decision, loses its hand, a change once, since
     # a dropped hand is gone the next tick; a dead session's hands are all gone already
-    asked = handed if last is None or dead is not None else handed.unasked(last.session, changes.pulls)
+    asked = handed if last is None or dead is not None else unasked(handed, GateSession(last.session), changes.pulls)
     dropped = len(asked.hands) < len(handed.hands)
     handed = asked
     # spec 092 (S-092-3, S-092-4): the items idle hands wait on, read only when one names one; an
@@ -3235,7 +3223,7 @@ def tick_walk(
     # so the walk reads that issue again; snapshot.json is read only when the change check lists one
     freed = bool(changes.closed) and not kept_links(state / SNAPSHOT).isdisjoint(changes.closed)
     failed = load_sweep_failed(state / SWEEP_FAILED)
-    due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
+    due, backoff = sweep_due(None if known is None else known.at, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
     backoff = None if sweeping else backoff
     change = (
@@ -3296,8 +3284,8 @@ def tick_walk(
         # S-092-19: a wake by a linked issue's close reads tier 6, whatever the list read names due
         always = sweeping or changes.forced or lapsed or freed
         pick = Pick(listing, load_listed(state / LISTED), always)
-    own_trace: dict[int, Met] = {}
-    found: Walked = walk(
+    own_trace: dict[int, Met] = {}  # S-149-10: what the tick's own walk met, for tick.json's items
+    given = WalkInput(
         source,
         changes,
         swept,
@@ -3305,7 +3293,7 @@ def tick_walk(
         now,
         retry,
         lands(land),
-        None if dead is None else dead.session,
+        None if dead is None else GateSession(dead.session),
         idle_days,
         waited,
         claimed,
@@ -3316,15 +3304,15 @@ def tick_walk(
         live=alive,
         cleared=cleared,
         wip=wip,
-        trace=own_trace,  # S-149-10: what the tick's own walk met, for tick.json's items
     )
+    found = walk(given, own_trace)
     decision = replace(
         walked_decision(found, sessions, retry, land),
         walk=WalkRun(change, found.tiers, sweeping, backoff=backoff),
         upgrades=proposed_line,
         permissions=noticed_line,
     )
-    stored = found.swept if sweeping or (known is not None and found.swept != known) else None
+    stored = swept if sweeping or (known is not None and swept != known) else None
     after = Cursor(
         now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, last_red), found.claims_until
     )
@@ -3332,7 +3320,8 @@ def tick_walk(
     # a subject's past retry_hours too (spec 061); one that read every tier keeps the idle ones
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
     if found.item is None:  # spec 123: a skipped tier's hands stay as they are (S-123-5)
-        hands = Handed({**{k: h for k, h in hands.hands.items() if k in found.kept}, **hands.found(found.rows).hands})
+        skipped = {k: h for k, h in hands.hands.items() if k in found.kept}
+        hands = Handed({**skipped, **still_found(hands, found.rows).hands})
     if alive.at:  # spec 116: a live session's hands mark its work taken until it ends
         hands = alive.kept(found.handed, hands)
     # S-123-6: a walk that handed an item of tier 4 or 6 leaves the rows after it unhanded, so
@@ -3348,28 +3337,9 @@ def tick_walk(
     listed_walk = None
     if listing_walk:
         trace: dict[int, Met] = {}
-        listing_found = walk(
-            source,
-            changes,
-            swept,
-            handed,
-            now,
-            retry,
-            lands(land),
-            None if dead is None else dead.session,
-            idle_days,
-            waited,
-            claimed,
-            questions,
-            # the tick's list read, so its blockers hold the same subjects; always: every tier read
-            None if listing is None else Pick(listing, None, always=True, whole=True),
-            room=LISTING_ROOM,
-            one_each=one_each,
-            live=alive,
-            cleared=cleared,
-            wip=wip,
-            trace=trace,
-        )
+        # the tick's list read, so its blockers hold the same subjects; always: every tier read
+        every_tier = None if listing is None else Pick(listing, None, always=True, whole=True)
+        listing_found = walk(replace(given, pick=every_tier, room=LISTING_ROOM), trace)
         waits = pull_waits(changes, repo, waited)
         listed_walk = ListingWalk(found, listing_found, trace, changes, waits, lands(land), retry, idle_days)
     own_waits = pull_waits(changes, repo, waited)
@@ -3382,7 +3352,7 @@ def tick_walk(
         hands,
         found.rows,
         found.hand,
-        found.swept.rows,
+        swept.rows,
         listed,
         unlisted,
         listed_walk,
@@ -4360,7 +4330,7 @@ def gate_side(
         return WHY_CLAIM
     agents = settings()
     alive = Live() if live is None else live(agents)
-    handed = Handed.load(state / HANDED)
+    handed = load_handed(state / HANDED)
     held = alive.without(handed)
     if held.expired(now, dt.timedelta(hours=agents.retry_hours)):
         return WHY_RETRY
@@ -4371,8 +4341,9 @@ def gate_side(
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
     if dead is not None and not capped and any(h.session == dead.session for h in handed.hands.values()):
         return WHY_SESSION
+    known = load_swept(state / SWEEP)
     due, _ = sweep_due(
-        load_swept(state / SWEEP), load_sweep_failed(state / SWEEP_FAILED), now, agents.sweep_hours, repo
+        None if known is None else known.at, load_sweep_failed(state / SWEEP_FAILED), now, agents.sweep_hours, repo
     )
     if due:
         return WHY_SWEEP
@@ -5107,7 +5078,7 @@ def history_step(
                     journal.append(ends_path, closed.record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
-        named = {h.session for h in Handed.load(state / HANDED).hands.values()}
+        named: set[str] = {h.session for h in load_handed(state / HANDED).hands.values()}
         named |= {o.session for o in every}  # D-122, S-116-18: the newest launch's, and each one live holds
         journal.prune_logs(state / SESSIONS, ended, named)
     except ReleaseError as exc:
@@ -5449,7 +5420,7 @@ def decided(
                 return flight
             agents_now = config()
             retry_now = dt.timedelta(hours=agents_now.retry_hours)
-            return flight.holding(Handed.load(state / HANDED), live_ids, now, retry_now, agents_now.idle_days)
+            return flight.holding(load_handed(state / HANDED), live_ids, now, retry_now, agents_now.idle_days)
 
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
         load_held(state / HELD)  # S-130-14: a malformed held.json fails the tick here too, kept as it is
@@ -5693,13 +5664,13 @@ def decided(
             return
         if ticked.cursor is not None:
             save_cursor(state / CURSOR, ticked.cursor)
-            handed.save(state / HANDED)
+            save_handed(state / HANDED, handed)
             if ticked.listed is not None:  # S-123-6
                 save_listed(state / LISTED, ticked.listed)
             elif ticked.unlisted:
                 (state / LISTED).unlink(missing_ok=True)
-        elif handed != Handed.load(state / HANDED):
-            handed.save(state / HANDED)
+        elif handed != load_handed(state / HANDED):
+            save_handed(state / HANDED, handed)
 
     # #2484: the preflights run only before a launch, so only a launch times them
     with timing.timed("preflights") if decision.action is Action.LAUNCH else contextlib.nullcontext():
@@ -5872,10 +5843,10 @@ def decided(
                 item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now
             )
             save_launch(record, record_one)
-            settled(handed_now[0].handing(item, launched, now, pulls, woke))
+            settled(hands_with(handed_now[0], item, GateSession(launched), now, pulls, woke))
             return one, launched
         log = SessionLog.of(state, str(session_id)).path
-        handing = handed_now[0].handing(item, str(session_id), now, pulls, woke)
+        handing = hands_with(handed_now[0], item, GateSession(str(session_id)), now, pulls, woke)
         start = partial(claude.start, workspace, name, text, session_id, log, env_one, token, maintainer=host)
         if cap > 1:  # S-116-8: claimed, then recorded in handed.json, before its session starts
             kept_files = {f: (state / f).read_bytes() for f in (CURSOR, HANDED, LISTED) if (state / f).is_file()}

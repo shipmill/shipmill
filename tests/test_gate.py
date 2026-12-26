@@ -17,17 +17,16 @@ from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
     Action,
     Detached,
-    Finding,
     Launch,
     Levels,
     Session,
     decide,
-    parse_findings,
     parse_launched,
     parse_sessions,
     prompt,
@@ -45,6 +44,7 @@ from shipmill.worktrees import Judged
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
 from .tick_cases import gate
+from .watch_lines import parse_findings
 
 NOW = dt.datetime(2026, 10, 4, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)

@@ -13,11 +13,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_queries
 from shipmill.state import triage as triage_state
-from shipmill.walk import TIERS
 
 from . import threads, verdicts, watch_out
 from .conftest import guarded_home

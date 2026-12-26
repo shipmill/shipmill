@@ -22,6 +22,7 @@ from typing import Protocol, Self
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.grammar import FULL_OID, SUBJECT_KEY, names_number
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.state import StateName
 from shipmill.domain.items.step import Step
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
@@ -96,7 +97,7 @@ class Hand:
     marked it idle (spec 092); wake, the hand of a subject handed once more because its idle
     hand was due (S-092-5), which is never due again, idle or not (S-092-7)"""
 
-    session: str
+    session: GateSession
     at: dt.datetime
     head: Head | None = None
     idle: bool = False
@@ -459,7 +460,7 @@ class Waits:
     triage_state.py's one rule gives it (#2485, S-094-4), and its state's step"""
 
     number: int
-    state: str
+    state: StateName
     holder: Holder
     step: Step | None
 
@@ -1332,7 +1333,7 @@ class SessionEnd:
     subtype (Claude Code's field) and total_cost_usd. ended is None for a session that left no
     log, an interactive one's; seconds, subtype, and cost_usd are None when the log holds no
     result saying so. #2484: on a line written since, launched is the session's own start and
-    seconds its own run; end is how the session ended as the gate reads it (walk.End's value,
+    seconds its own run; end is how the session ended as the gate reads it (End's value,
     or stopped for one a STALLED tick stopped) and is_error its last result's, each None on a
     line written before, for a session with no log, and is_error for a log with no result.
     Spec 138: summary, the first line of its last result's text (summary_of), None with no

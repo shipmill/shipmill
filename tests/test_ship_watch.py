@@ -21,12 +21,12 @@ from shipmill.config import Table
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.items.upstream_reports import ReportRow, ReportState
 from shipmill.domain.measures.drift import Drift, Series, Tier, reported
-from shipmill.gate import parse_findings
 from shipmill.script_commands import child
 
 from . import chains_out, configs, questions, releases, triage_rules, watch_out
 from . import threads as thread_texts
 from .conftest import at_origin_head
+from .watch_lines import parse_findings
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 WATCH_SOURCE = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "forge" / "watch_reads.py"  # its gh calls

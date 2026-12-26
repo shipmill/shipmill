@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_list, milestones, model, status, walk
-from shipmill.domain.gate import pull_change
+from shipmill.domain.gate import gate_records, pull_change
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.triage_line import waits_on
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
@@ -24,6 +25,7 @@ from shipmill.errors import ReleaseError
 from shipmill.forge import change_check
 from shipmill.model import ItemFacts, ItemRef, Kind
 from shipmill.status import parse_issues
+from shipmill.store import gate_records as record_files
 
 from . import source_tree
 from .in_process import cli_run
@@ -202,11 +204,11 @@ def checkout(root: Path, origin: str) -> Path:
 
 def test_s153_8_the_walk_refuses_a_waits_it_refused_an_underscore_owner_among_them() -> None:
     entry = {"session": "s1", "at": "2026-12-01T10:00:00+00:00", "idle": True}
-    good = walk.hand_of("ISSUES NEW #5", entry | {"waits": "o/lib#12"})
+    good = record_files.hand_of("ISSUES NEW #5", entry | {"waits": "o/lib#12"})
     assert good.waits == ItemRef("o/lib", 12) and good.record()["waits"] == "o/lib#12"
     for bad in ("my_org/lib#12", "-o/lib#12", "o/lib#0", "o lib#12", "#12"):
         with pytest.raises(ValueError, match="waits must be <owner/repo>#<N>"):
-            walk.hand_of("ISSUES NEW #5", entry | {"waits": bad})
+            record_files.hand_of("ISSUES NEW #5", entry | {"waits": bad})
 
 
 def test_s153_8_the_walk_ignores_a_marker_it_ignored_an_underscore_owner_among_them() -> None:
@@ -254,7 +256,9 @@ def test_s153_8_the_pool_lowercases_a_reference_as_it_did() -> None:
 
 
 def test_s153_8_a_handed_hand_round_trips_its_waits_text() -> None:
-    hand = walk.Hand("s1", dt.datetime(2026, 12, 1, 10, tzinfo=dt.UTC), idle=True, waits=ItemRef("Other/Lib", 7))
+    hand = gate_records.Hand(
+        GateSession("s1"), dt.datetime(2026, 12, 1, 10, tzinfo=dt.UTC), idle=True, waits=ItemRef("Other/Lib", 7)
+    )
     assert hand.record()["waits"] == "Other/Lib#7"
     assert dataclasses.replace(hand).waits == ItemRef("other/lib", 7)
 

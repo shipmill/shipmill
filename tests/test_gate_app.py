@@ -30,6 +30,7 @@ from shipmill.app import (
 )
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
@@ -37,7 +38,6 @@ from shipmill.gate import (
     Claude,
     ClaudeCli,
     Decision,
-    Finding,
     interactive_prompt,
     state_dir,
     tick_lines,

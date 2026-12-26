@@ -62,6 +62,13 @@ def landing_number(item: WatchRow) -> int | None:
     return None if own is None else int(own[1])
 
 
+def whole_number(item: WatchRow) -> tuple[int, ...]:
+    """S-141-2: the open item a whole item (one subjects() splits into none) names, when its
+    subject is `#N`, such as LAND_DUE's or INCIDENT_OPEN's; none otherwise"""
+    own = NAMED_NUMBER.fullmatch(item.subject)
+    return () if own is None else (int(own[1]),)
+
+
 def claimable(item: WatchRow) -> tuple[int, ...]:
     """The issues and pull requests a launch of the item claims (S-102-8): its subjects, or the
     pull request a LAND_DUE row names; none for any other whole item"""

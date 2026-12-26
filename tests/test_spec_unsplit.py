@@ -16,11 +16,16 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
-from shipmill.findings import Finding
+from shipmill.domain.gate.gate_records import Handed
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.hands import handing
+from shipmill.domain.gate.walk_order import KINDS as TIERS
+from shipmill.domain.gate.walk_order import tier_of
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import prompt
+from shipmill.reconcile.walk import Rows
 from shipmill.status import SPEC_UNSPLIT, Row, report
 from shipmill.store.walk_records import Swept
-from shipmill.walk import TIERS, Handed, Rows, tier_of
 
 from . import watch_out
 from .gh_fakes import ARGS
@@ -333,7 +338,7 @@ def test_s053_13_the_gate_takes_spec_unsplit_up_in_tier_6_after_the_states_befor
     walked = walk(source, Changes("sig"), Swept(NOW, (), None), Handed(), NOW, dt.timedelta(hours=24), False)
     assert (walked.item, walked.tier) == (unblocked, 6)
     # with UNBLOCKED handed, the spec comes next, before NEEDS_PR
-    handed = Handed().handing(unblocked, "s1", NOW)
+    handed = handing(Handed(), unblocked, GateSession("s1"), NOW)
     walked = walk(source, Changes("sig"), Swept(NOW, (), None), handed, NOW, dt.timedelta(hours=24), False)
     assert (walked.item, walked.tier) == (found, 6)
 

@@ -22,7 +22,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.commands import state_watch
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.forge import triage_queries
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 from shipmill.state import triage as triage_state
 from tests import questions
 from tests import test_pr_gate as pg
@@ -30,6 +30,7 @@ from tests import test_watch_tiers as tiers
 
 from . import threads, triage_rules, verdicts, watch_out
 from .given import some
+from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"

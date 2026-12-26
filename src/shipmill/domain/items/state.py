@@ -280,3 +280,10 @@ def legacy_rule(texts: Sequence[TextFacts], lift: str | None, lifted: Sequence[d
     if any(at > newest for at in (*lifted, *marked)):
         return None
     return Triaged(LEGACY, "legacy: " + "; ".join(text.named for text in old), Holder.AGENT)
+
+
+class StateName(str):
+    """The name of a triage state, one of `item_rules.STATES`' rows (spec 166, row 8). A `str`, so a record
+    prints, compares and is written as it always was"""
+
+    __slots__ = ()

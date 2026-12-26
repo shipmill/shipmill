@@ -8,13 +8,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.findings import Finding
+from shipmill.domain.gate.gate_records import End, Hand
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.tick_reads import KNOWN
-from shipmill.walk import End, GateVerdict, Hand, Verdicts
+from shipmill.walk import GateVerdict, Verdicts
 
 from .test_gate import NOW
 from .test_gate import checkout as checkout
@@ -94,7 +96,7 @@ def test_s141_13_2407s_evidence_reads_handed_on_the_agent_in_the_listing(tmp_pat
         "  behind: origin/main moved 2 commits past the head",
     )
     source = Source({3: [Finding("PRS_OPEN", REPO, "#9", False, ((9, SHA),), None)]}, pulls={9: pull()})
-    handed = {"PRS_OPEN #9": Hand("s1", AT, ended=End.OK)}
+    handed = {"PRS_OPEN #9": Hand(GateSession("s1"), AT, ended=End.OK)}
     found = listed(walked(tmp_path / "state", source, handed), {}, Verdicts({9: GateVerdict("BLOCKED", SHA, verdict)}))
     printed = json.loads(json.dumps(found.record()))
     record = next(i for i in printed["items"] if i["number"] == 9)

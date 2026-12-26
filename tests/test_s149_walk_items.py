@@ -12,8 +12,12 @@ from typing import Any
 
 from shipmill import model
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.gate_records import End, Hand
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_order import KINDS as TIERS
+from shipmill.domain.gate.walk_order import PLAN_ROWS
 from shipmill.domain.gate.walk_records import ListedMark, Snapshot
-from shipmill.findings import Finding
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import Action, tick_lines
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
@@ -21,7 +25,7 @@ from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Holder, Kind, Labels, Reading, Walk
 from shipmill.store.gate_snapshot import snapshot_of
 from shipmill.store.walk_records import LISTED, save_listed
-from shipmill.walk import NO_WALK, PLAN_ROWS, TIERS, End, Hand, Verdicts, still_items, tick_items
+from shipmill.walk import NO_WALK, Verdicts, still_items, tick_items
 
 from .test_gate_not_taken import FLAGS as TICK_FLAGS
 from .test_gate_not_taken import LISTED_ISSUES, WAITING, keep, tick_json
@@ -200,7 +204,7 @@ def two_blockers(with_root: bool) -> tuple[Source, dict[int, dict[str, Any]]]:
 
 
 def test_s149_9_an_issue_with_a_second_blocker_moves_to_the_agent_once_the_root_moves(tmp_path: Path) -> None:
-    hands = {f"PRS_OPEN #{AGENTS_PULL}": Hand("s1", AT, ended=End.OK)}
+    hands = {f"PRS_OPEN #{AGENTS_PULL}": Hand(GateSession("s1"), AT, ended=End.OK)}
     source, triage = two_blockers(with_root=True)
     found = listed(walked(tmp_path / "before", source, hands), triage)
     assert by_number(found)[AGENTS_PULL]["walk"] == "handed"

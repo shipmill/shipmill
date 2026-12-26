@@ -11,7 +11,8 @@ import pytest
 
 from shipmill.autonomy import Hold
 from shipmill.commands.state_intake import Intake
-from shipmill.gate import CONFIG_COPY, Action, Finding, Prechecker, state_dir
+from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.gate import CONFIG_COPY, Action, Prechecker, state_dir
 from shipmill.reconcile.state_read import StateRead, watch_words
 
 from . import watch_out

@@ -13,15 +13,17 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Changes, Pull
+from shipmill.domain.gate.gate_records import Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key, subjects
 from shipmill.domain.gate.session_state import Deaths
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.forge.change_check import PAGE, change_query, issue_query, issue_updates
 from shipmill.gate import CUT_LINE, RECORD, TICK, Action, Decision, Launch, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.walk_records import CURSOR
-from shipmill.walk import HANDED, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import (
@@ -49,11 +51,11 @@ BEFORE = NOW - dt.timedelta(hours=25)  # a hand past retry_hours (24)
 
 
 def seed(git: Git, hands: Mapping[str, Hand]) -> None:
-    Handed(hands).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed(hands))
 
 
 def hand(at: dt.datetime = BEFORE, session: str = "s0", head: Head | None = None, idle: bool = False) -> Hand:
-    return Hand(session, at, head, idle)
+    return Hand(GateSession(session), at, head, idle)
 
 
 # -- handing by subject
@@ -97,7 +99,7 @@ def test_s061_1_handed_json_round_trips_and_refuses_a_malformed_hand(checkout: G
         item_key(INCIDENT): hand(NOW),
     }
     seed(checkout, hands)
-    assert Handed.load(path) == Handed(hands)
+    assert load_handed(path) == Handed(hands)
     assert json.loads(path.read_text())["PRS_OPEN #3"] == {
         "session": "s0",
         "at": BEFORE.isoformat(),
@@ -113,7 +115,7 @@ def test_s061_1_handed_json_round_trips_and_refuses_a_malformed_hand(checkout: G
     ):
         path.write_text(json.dumps(bad), encoding="utf-8")
         with pytest.raises(ReleaseError, match="malformed"):
-            Handed.load(path)
+            load_handed(path)
 
 
 def test_s061_2_an_item_is_cut_to_its_subjects_not_taken(checkout: Git) -> None:

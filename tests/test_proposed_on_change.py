@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import (
     PROPOSED,
     RECORD,

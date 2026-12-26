@@ -1,27 +1,19 @@
-"""What the gate makes of the watch's rows: the items they name, and
-`parse_findings`, watch_state.py --json's lines read back. The row's type is the watch's own,
-`domain.gate.watch_row.WatchRow` (S-169-28); old code imports it from here as `Finding`"""
+"""The lines `state watch --json` prints, read back as rows: how a test that runs the command compares what it
+printed. No code of the package reads them back since spec 148, so the reader lives here (spec 173, slice 14)"""
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 
 from shipmill.domain.gate.start_record import parse_start
-from shipmill.domain.gate.watch_row import HELD_ISSUES as HELD_ISSUES
-from shipmill.domain.gate.watch_row import IN_PROGRESS_ISSUES as IN_PROGRESS_ISSUES
-from shipmill.domain.gate.watch_row import ISSUES as ISSUES
-from shipmill.domain.gate.watch_row import NEEDS_DECISION as NEEDS_DECISION
-from shipmill.domain.gate.watch_row import PRS_OPEN as PRS_OPEN
-from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.domain.grammar import TRIAGE_STATE as TRIAGE_STATE
+from shipmill.domain.gate.watch_row import HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, PRS_OPEN, WatchRow
 from shipmill.errors import ReleaseError
 
-Finding = WatchRow  # the gate's name for the row, which its callers and the walk still use
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
 LISTED = re.compile(r"(?:#[1-9][0-9]*(?: #[1-9][0-9]*)*)?")
 
 
-def parse_findings(text: str) -> list[Finding]:
+def parse_findings(text: str) -> list[WatchRow]:
     """watch_state.py --json's rows; a row without a boolean agent is refused, never guessed"""
     findings = []
     for line in text.splitlines():
@@ -55,7 +47,7 @@ def parse_findings(text: str) -> list[Finding]:
                 f"watch_state.py printed {line[:200]!r}: an {IN_PROGRESS_ISSUES} row lists #N only and needs no agent"
             )
         state, subject, detail, weighed = row["state"], row["subject"], row["detail"], "impact" in row
-        findings.append(Finding(state, subject, detail, row["agent"], heads, fix, expedite, impact, start, weighed))
+        findings.append(WatchRow(state, subject, detail, row["agent"], heads, fix, expedite, impact, start, weighed))
     return findings
 
 
@@ -95,29 +87,3 @@ def parse_heads(row: Mapping[str, object], line: str) -> tuple[tuple[int, str], 
     if numbers != {number for number, _ in heads}:
         raise ReleaseError(f"{shown}: heads must name exactly the pull requests its detail lists")
     return tuple(sorted(heads))
-
-
-def waiting_items(findings: Iterable[Finding]) -> list[int]:
-    """The items watch_state.py's NEEDS_DECISION row lists as `#N`; any other token is refused"""
-    items: set[int] = set()
-    for f in findings:
-        if f.state != NEEDS_DECISION:
-            continue
-        for token in f.detail.split():
-            if not re.fullmatch(r"#[1-9][0-9]*", token):
-                raise ReleaseError(f"watch_state.py's {NEEDS_DECISION} row lists {token[:50]!r}, not #N")
-            items.add(int(token[1:]))
-    return sorted(items)
-
-
-def in_progress(findings: Iterable[Finding]) -> tuple[int, ...] | None:
-    """S-130-9: the agents' issues in progress the tier 6 read's ISSUES_IN_PROGRESS row lists, as
-    triage_state.py --wip counts them; None without the row (no [agents] wip, or another tier)"""
-    rows = [f for f in findings if f.state == IN_PROGRESS_ISSUES]
-    if not rows:
-        return None
-    if len(rows) > 1:
-        raise ReleaseError(f"watch_state.py printed {len(rows)} {IN_PROGRESS_ISSUES} rows, not one")
-    if LISTED.fullmatch(rows[0].detail) is None:
-        raise ReleaseError(f"watch_state.py's {IN_PROGRESS_ISSUES} row lists {rows[0].detail[:100]!r}, not #N only")
-    return tuple(int(token[1:]) for token in rows[0].detail.split())

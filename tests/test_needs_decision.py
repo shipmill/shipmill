@@ -16,11 +16,12 @@ from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_text
-from shipmill.gate import Action, Launch, decide, parse_findings
+from shipmill.gate import Action, Launch, decide
 from shipmill.state import triage as triage_state
 
 from . import configs, questions, threads, triage_rules, verdicts, watch_out
 from .given import some
+from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"

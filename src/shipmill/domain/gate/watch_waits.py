@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.gate.gate_records import End, Hand, age
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_host import NO_GITHUB_WORDS
 from shipmill.domain.gate.watch_row import WatchRow, made
@@ -39,9 +40,6 @@ def idle_ending(hand: Hand, idle_days: int) -> str:
     return f"session {hand.session} wrote nothing on it; {waits}"
 
 
-CURSOR_OVERLAP = dt.timedelta(minutes=5)  # shipmill's walk.CURSOR_OVERLAP: an update GitHub indexed late
-
-
 @dataclass(frozen=True)
 class Subject:
     """A handed subject as GitHub has it now (#2085): when it was last updated, and a pull
@@ -66,7 +64,7 @@ def ended_subjects(hands: Mapping[str, Hand]) -> list[int]:
 
 
 def unchanged(hand: Hand, subject: Subject | None) -> bool:
-    """#2085: nothing changed on a hand's subject since the hand, as shipmill's walk.idle reads
+    """#2085: nothing changed on a hand's subject since the hand, as `hands.idle` reads
     it (D-87): its updatedAt earlier than the hand's at less CURSOR_OVERLAP, and a pull
     request's head and check rollup the hand's. One GitHub didn't answer for reads changed"""
     if subject is None or subject.updated >= hand.at - CURSOR_OVERLAP:

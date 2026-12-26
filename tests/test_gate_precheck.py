@@ -20,10 +20,12 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import End, Flight, Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
-from shipmill.domain.gate.walk_records import SweepFailed
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, SweepFailed
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import (
     PRECHECK,
     TICK,
@@ -40,8 +42,8 @@ from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
 from shipmill.model import ItemRef
 from shipmill.store.credential_pauses import save_pause
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, Swept, save_sweep_failed, save_swept
-from shipmill.walk import CURSOR_OVERLAP, HANDED, End, Flight, Hand, Handed, WaitedItem
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
@@ -291,7 +293,9 @@ def test_s103_3_gh_api_i_output_reads_as_its_status_etag_and_body() -> None:
 
 
 def hand_past_retry(git: Git) -> None:
-    Handed({item_key(INCIDENT): Hand("s0", NOW - dt.timedelta(hours=25))}).save(state_dir(git) / HANDED)
+    save_handed(
+        state_dir(git) / HANDED, Handed({item_key(INCIDENT): Hand(GateSession("s0"), NOW - dt.timedelta(hours=25))})
+    )
 
 
 def sweep_due(git: Git) -> None:
@@ -301,7 +305,7 @@ def sweep_due(git: Git) -> None:
 def idle_hand_due(git: Git) -> None:
     """Spec 092 (S-092-5): an idle hand naming nothing to wait on, idle_days old, is due"""
     old = NOW - dt.timedelta(days=cfg().idle_days + 1)
-    Handed({"PRS_OPEN #5": Hand("s0", old, idle=True)}).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed({"PRS_OPEN #5": Hand(GateSession("s0"), old, idle=True)}))
 
 
 GATE_SIDE: dict[str, Callable[[Git], None]] = {
@@ -366,7 +370,9 @@ def outside_hold(git: Git) -> Bodies:
 def outside_wait(git: Git) -> Bodies:
     """An idle hand waiting on another repo's item (S-092-2), as a walk keeps it"""
     waits = ItemRef("o/r", 5)
-    Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=waits)}).save(state_dir(git) / HANDED)
+    save_handed(
+        state_dir(git) / HANDED, Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, idle=True, waits=waits)})
+    )
     source = Bodies({3: [Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")]}, prs=[parked_pr(3)])
     source.named[3] = waits
     source.items[waits] = WaitedItem(BEFORE, False)

@@ -8,13 +8,13 @@ from typing import Any
 
 import pytest
 
-from shipmill.findings import parse_findings
-from shipmill.walk import tier_of
+from shipmill.domain.gate.walk_order import tier_of
 
 from . import verdicts, watch_out
 from .test_spec_unsplit import native, origin, tier_6
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import MAINTAINER, comment, first_page, forward, open_issue, ref_node
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

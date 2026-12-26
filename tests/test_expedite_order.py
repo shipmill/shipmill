@@ -15,18 +15,23 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Handed
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.walk_order import order
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import triage_context, triage_rows
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, parse_findings
 from shipmill.forge import triage_reads
+from shipmill.reconcile.walk import Rows
 from shipmill.state import triage as triage_state
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Handed, Rows, order
 
 from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr
 from .tick_cases import walk
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -306,7 +311,7 @@ def test_s070_4_the_walk_hands_the_expedite_row_of_tier_6_first() -> None:
     source = Rows((unblocked, fast))
     walked = walk(source, Changes("sig"), Swept(NOW, (), None), Handed(), NOW, dt.timedelta(hours=24), False)
     assert (walked.item, walked.tier) == (fast, 6)
-    handed = Handed().handing(fast, "s1", NOW)
+    handed = handing(Handed(), fast, GateSession("s1"), NOW)
     walked = walk(source, Changes("sig"), Swept(NOW, (), None), handed, NOW, dt.timedelta(hours=24), False)
     assert walked.item == unblocked
 

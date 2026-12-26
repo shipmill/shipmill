@@ -13,15 +13,18 @@ import pytest
 
 from shipmill import item_list
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.walk_records import ListedMark
+from shipmill.domain.gate.gate_records import End, Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, ListedMark
+from shipmill.domain.gate.walked import Pick, due_items
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import ItemRef, Kind, Labels
+from shipmill.store.gate_records import HANDED
 from shipmill.store.walk_records import LISTED, Swept, load_listed, save_listed
-from shipmill.walk import CURSOR_OVERLAP, HANDED, End, Hand, Handed, Pick, WaitedItem, due_items
 
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick
@@ -221,25 +224,35 @@ def test_s123_3_the_list_is_read_once_and_only_by_a_walk_that_reaches_tier_4() -
         ("written on since", {}, [item(7, updated=T0)], {}),
         ("a new pull request", {}, [item(3, pull=True, updated=AFTER)], {}),
         ("a blocker closed since", {}, [item(7, blockers=(Blocker(REPO, 2, True, AFTER),))], {}),
-        ("a hand past retry", {}, [item(7)], {"ISSUES NEEDS_PR #7": Hand("s", NOW - RETRY - dt.timedelta(minutes=1))}),
+        (
+            "a hand past retry",
+            {},
+            [item(7)],
+            {"ISSUES NEEDS_PR #7": Hand(GateSession("s"), NOW - RETRY - dt.timedelta(minutes=1))},
+        ),
         (
             "an error end past its hold",
             {},
             [item(7)],
-            {"VETOED #7": Hand("s", T0, ended=End.ERROR, errors=1, until=AFTER)},
+            {"VETOED #7": Hand(GateSession("s"), T0, ended=End.ERROR, errors=1, until=AFTER)},
         ),
-        ("an idle hand due", {}, [item(7)], {"ISSUES NEEDS_PR #7": Hand("s", NOW - dt.timedelta(days=4), idle=True)}),
+        (
+            "an idle hand due",
+            {},
+            [item(7)],
+            {"ISSUES NEEDS_PR #7": Hand(GateSession("s"), NOW - dt.timedelta(days=4), idle=True)},
+        ),
         (
             "an idle hand on an unread item",
             {},
             [item(7)],
-            {"ISSUES DECIDED #7": Hand("s", T0, idle=True, waits=ItemRef(REPO, 99))},
+            {"ISSUES DECIDED #7": Hand(GateSession("s"), T0, idle=True, waits=ItemRef(REPO, 99))},
         ),
         (
             "an idle hand on an updated item",
             {},
             [item(7)],
-            {"ISSUES DECIDED #7": Hand("s", T0, idle=True, waits=ItemRef(REPO, 98))},
+            {"ISSUES DECIDED #7": Hand(GateSession("s"), T0, idle=True, waits=ItemRef(REPO, 98))},
         ),
     ],
 )
@@ -264,14 +277,14 @@ def test_s123_4_an_item_is_due(why: str, pick: dict[str, Any], items: list[Liste
             [item(7, blockers=(Blocker(REPO, 2, True, BEFORE), Blocker(REPO, 3, False, None)))],
             {},
         ),
-        ("a hand within retry", [item(7)], {"ISSUES NEEDS_PR #7": Hand("s", NOW - dt.timedelta(hours=1))}),
+        ("a hand within retry", [item(7)], {"ISSUES NEEDS_PR #7": Hand(GateSession("s"), NOW - dt.timedelta(hours=1))}),
         (
             "an idle hand not due",
             [item(7)],
-            {"ISSUES NEEDS_PR #7": Hand("s", NOW - dt.timedelta(days=1), idle=True)},
+            {"ISSUES NEEDS_PR #7": Hand(GateSession("s"), NOW - dt.timedelta(days=1), idle=True)},
         ),
-        ("a tier 3 hand", [item(7)], {"PRS_OPEN #7": Hand("s", NOW - RETRY * 2)}),
-        ("a closed item's hand", [item(7)], {"ISSUES NEEDS_PR #8": Hand("s", NOW - RETRY * 2)}),
+        ("a tier 3 hand", [item(7)], {"PRS_OPEN #7": Hand(GateSession("s"), NOW - RETRY * 2)}),
+        ("a closed item's hand", [item(7)], {"ISSUES NEEDS_PR #8": Hand(GateSession("s"), NOW - RETRY * 2)}),
     ],
 )
 def test_s123_4_an_item_is_not_due(why: str, items: list[Listed], hands: dict[str, Hand]) -> None:
@@ -290,16 +303,18 @@ def test_s123_4_an_item_closed_since_the_last_read_is_due() -> None:
 
 def test_s123_4_a_hand_by_fingerprint_past_retry_makes_the_walk_read_both_tiers() -> None:
     source = Listed4({}, listed=listing(item(7)))
-    walked(source, pick_of(source), Handed({"f" * 16: Hand("s", NOW - RETRY * 2)}))
+    walked(source, pick_of(source), Handed({"f" * 16: Hand(GateSession("s"), NOW - RETRY * 2)}))
     assert "tier 4" in source.reads and "tier 6" in source.reads
     within = Listed4({}, listed=listing(item(7)))
-    walked(within, pick_of(within), Handed({"f" * 16: Hand("s", NOW - dt.timedelta(hours=1))}))
+    walked(within, pick_of(within), Handed({"f" * 16: Hand(GateSession("s"), NOW - dt.timedelta(hours=1))}))
     assert "tier 6" not in within.reads
 
 
 def test_s123_5_a_skip_keeps_the_hands_of_open_items_and_their_idle_marks() -> None:
-    idle = Hand("s", NOW - dt.timedelta(days=1), idle=True)
-    hands = Handed({"ISSUES NEEDS_PR #7": idle, "ISSUES NEW #8": Hand("s", NOW - dt.timedelta(hours=1), idle=True)})
+    idle = Hand(GateSession("s"), NOW - dt.timedelta(days=1), idle=True)
+    hands = Handed(
+        {"ISSUES NEEDS_PR #7": idle, "ISSUES NEW #8": Hand(GateSession("s"), NOW - dt.timedelta(hours=1), idle=True)}
+    )
     source = Listed4({}, listed=listing(item(7)))  # #8 is no longer open
     found = walked(source, pick_of(source), hands)
     assert found.kept == frozenset({"ISSUES NEEDS_PR #7"})

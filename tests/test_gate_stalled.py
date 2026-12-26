@@ -17,12 +17,13 @@ from shipmill.app import Identity
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import ClaudeAuth, Token
+from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
     Action,
-    Finding,
     Launch,
     Process,
     Running,
@@ -35,9 +36,9 @@ from shipmill.gate import (
 )
 from shipmill.github_auth import GitHubAuth
 from shipmill.host.git import Git
+from shipmill.store.gate_records import HANDED
 from shipmill.store.session_log import ended_dead
 from shipmill.store.walk_records import CURSOR
-from shipmill.walk import HANDED, End
 
 from .test_app import REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg

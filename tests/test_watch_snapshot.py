@@ -20,12 +20,12 @@ from shipmill import script_commands
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.gate.watch_snapshot import snapshot_rows
 from shipmill.domain.items.clause import HoldState, Kind
-from shipmill.findings import parse_findings
 from shipmill.scripts import precheck
 from shipmill.store.gate_snapshot import save_snapshot
 
 from . import watch_out
 from .test_watch_tiers import BOT, QUESTION, checkout, known, pr, tier
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

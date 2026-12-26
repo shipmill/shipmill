@@ -10,12 +10,14 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, idle_line, prompt, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
-from shipmill.walk import HANDED, Hand, Handed, WaitedItem
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
@@ -38,7 +40,7 @@ WAKE_LINE = (
 
 
 def seed(git: Git, hands: dict[str, Hand]) -> None:
-    Handed(hands).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed(hands))
 
 
 def source(at: dt.datetime, *found: Finding) -> Source:
@@ -52,7 +54,7 @@ def parked(
 ) -> Source:
     """A first tick at NOW (no cursor yet: it walks) that finds #5 idle and not due, so the
     next tick finds only what changed by then; extra, other hands to seed"""
-    seed(git, {"ISSUES NEW #5": Hand("s0", at, idle=True), **(extra or {})})
+    seed(git, {"ISSUES NEW #5": Hand(GateSession("s0"), at, idle=True), **(extra or {})})
     state = source(at, *found)
     assert tick(git, state, NOW, cfg(sweep_hours=48, idle_days=idle_days)).action is Action.UNCHANGED
     assert "wake" not in handed(git)["ISSUES NEW #5"]
@@ -65,7 +67,7 @@ def parked(
 
 def test_s092_5_an_idle_hand_3_days_old_is_a_change_and_its_subject_is_handed_with_wake(checkout: Git) -> None:
     at = LATER - 3 * DAY  # 3 days old at LATER, 2 days 23 h 45 min at NOW
-    within = Hand("s1", NOW - dt.timedelta(hours=1))  # #6, handed within retry_hours: taken
+    within = Hand(GateSession("s1"), NOW - dt.timedelta(hours=1))  # #6, handed within retry_hours: taken
     state = parked(checkout, at, PAIR, extra={"ISSUES NEW #6": within})
     claude = FakeClaude()
     decision = tick(checkout, state, LATER, cfg(sweep_hours=48), claude)
@@ -87,7 +89,7 @@ def test_s092_5_at_2_days_it_is_no_change_and_stays_idle(checkout: Git) -> None:
 
 def test_s092_5_a_hand_found_idle_already_past_idle_days_is_handed_on_that_walk(checkout: Git) -> None:
     at = NOW - 4 * DAY  # never marked idle: the gate was off
-    seed(checkout, {"ISSUES NEW #5": Hand("s0", at)})
+    seed(checkout, {"ISSUES NEW #5": Hand(GateSession("s0"), at)})
     decision = tick(checkout, source(at), NOW, cfg())
     assert decision.action is Action.LAUNCH and decision.idle == ((5, 4),)
     assert handed(checkout)["ISSUES NEW #5"]["wake"] == "idle"
@@ -100,7 +102,7 @@ def test_s092_5_the_idle_days_key_sets_the_age(checkout: Git) -> None:
 
 def test_s092_5_a_hand_whose_waits_names_a_closed_item_read_by_the_change_check_is_due(checkout: Git) -> None:
     at = NOW - 4 * DAY
-    seed(checkout, {"ISSUES NEW #5": Hand("s0", at, idle=True, waits=UPSTREAM)})
+    seed(checkout, {"ISSUES NEW #5": Hand(GateSession("s0"), at, idle=True, waits=UPSTREAM)})
     state = source(at)
     state.items[UPSTREAM] = WaitedItem(at - DAY, True)  # closed before the hand: no stir
     decision = tick(checkout, state, NOW, cfg())
@@ -110,11 +112,11 @@ def test_s092_5_a_hand_whose_waits_names_a_closed_item_read_by_the_change_check_
 
 def test_s092_5_wake_round_trips_and_a_handed_json_without_it_loads_as_before(tmp_path: Path) -> None:
     path = tmp_path / HANDED
-    Handed({"ISSUES NEW #5": Hand("s0", NOW, idle=True, wake=True)}).save(path)
+    save_handed(path, Handed({"ISSUES NEW #5": Hand(GateSession("s0"), NOW, idle=True, wake=True)}))
     assert json.loads(path.read_text())["ISSUES NEW #5"]["wake"] == "idle"
-    assert Handed.load(path).hands["ISSUES NEW #5"].wake is True
+    assert load_handed(path).hands["ISSUES NEW #5"].wake is True
     path.write_text(json.dumps({"ISSUES NEW #5": {"session": "s0", "at": NOW.isoformat(), "idle": True}}))
-    assert Handed.load(path).hands["ISSUES NEW #5"] == Hand("s0", NOW, idle=True)
+    assert load_handed(path).hands["ISSUES NEW #5"] == Hand(GateSession("s0"), NOW, idle=True)
 
 
 @pytest.mark.parametrize(
@@ -131,12 +133,12 @@ def test_s092_5_a_malformed_wake_fails_to_load_naming_the_path(
     path = tmp_path / HANDED
     path.write_text(json.dumps({key: {"session": "s0", "at": NOW.isoformat(), "wake": wake}}), encoding="utf-8")
     with pytest.raises(ReleaseError, match=re.escape(f"{path} is malformed") + ".*" + re.escape(refused)):
-        Handed.load(path)
+        load_handed(path)
 
 
 def test_s092_5_the_watch_reads_a_hand_with_wake_and_refuses_a_malformed_one(ws: ModuleType, tmp_path: Path) -> None:
     path = tmp_path / HANDED
-    Handed({"ISSUES NEW #5": Hand("s0", NOW - DAY, idle=True, wake=True)}).save(path)
+    save_handed(path, Handed({"ISSUES NEW #5": Hand(GateSession("s0"), NOW - DAY, idle=True, wake=True)}))
     (row,) = ws.idle_rows(path, NOW)
     assert row.subject == "ISSUES NEW #5"
     path.write_text(json.dumps({"ISSUES NEW #5": {"session": "s0", "at": NOW.isoformat(), "wake": "x"}}))
@@ -149,7 +151,7 @@ def test_s092_5_the_watch_reads_a_hand_with_wake_and_refuses_a_malformed_one(ws:
 
 def test_s092_7_a_hand_with_wake_that_turns_idle_is_never_due_again(checkout: Git) -> None:
     at = NOW - 4 * DAY
-    seed(checkout, {"ISSUES NEW #5": Hand("s0", at)})
+    seed(checkout, {"ISSUES NEW #5": Hand(GateSession("s0"), at)})
     state = source(at)
     assert tick(checkout, state, NOW, cfg()).action is Action.LAUNCH
     (state_dir(checkout) / RECORD).unlink()  # the woken session ended; its hand stays in handed.json
@@ -161,11 +163,11 @@ def test_s092_7_a_hand_with_wake_that_turns_idle_is_never_due_again(checkout: Gi
     for later in (after + dt.timedelta(minutes=15), NOW + 30 * DAY):
         assert tick(checkout, state, later, cfg(sweep_hours=24 * 90)).action is Action.QUIET
     assert state.reads == ["changes", "changes"]
-    assert not Hand("s1", NOW - 30 * DAY, idle=True, wake=True).due(NOW, 3, {})
+    assert not Hand(GateSession("s1"), NOW - 30 * DAY, idle=True, wake=True).due(NOW, 3, {})
 
 
 def test_s092_7_a_change_on_its_subject_replaces_it_with_a_hand_without_wake(checkout: Git) -> None:
-    seed(checkout, {"ISSUES NEW #5": Hand("s0", NOW - 2 * DAY, idle=True, wake=True)})
+    seed(checkout, {"ISSUES NEW #5": Hand(GateSession("s0"), NOW - 2 * DAY, idle=True, wake=True)})
     state = source(NOW - 2 * DAY)
     state.issued[5] = NOW - dt.timedelta(hours=1)  # someone wrote on #5 since the hand
     state.updated = (5,)
@@ -182,12 +184,12 @@ def test_s092_8_with_idle_days_0_no_idle_hand_is_ever_due(checkout: Git) -> None
     assert tick(checkout, state, LATER, cfg(sweep_hours=48, idle_days=0)).action is Action.QUIET
     assert state.reads == ["changes"]
     assert handed(checkout)["ISSUES NEW #5"] == {"session": "s0", "at": (NOW - 400 * DAY).isoformat(), "idle": True}
-    assert not Hand("s0", NOW - 400 * DAY, idle=True).due(NOW, 0, {})
+    assert not Hand(GateSession("s0"), NOW - 400 * DAY, idle=True).due(NOW, 0, {})
 
 
 def test_s092_8_with_idle_days_0_a_walk_marks_an_old_hand_idle_as_spec_061_says(checkout: Git) -> None:
     at = NOW - 10 * DAY
-    seed(checkout, {"ISSUES NEW #5": Hand("s0", at)})
+    seed(checkout, {"ISSUES NEW #5": Hand(GateSession("s0"), at)})
     decision = tick(checkout, source(at), NOW, cfg(idle_days=0))
     assert decision.action is Action.UNCHANGED
     assert "which wrote nothing on it; it waits for a change" in decision.reason
@@ -199,7 +201,7 @@ def test_s092_8_with_idle_days_0_a_walk_marks_an_old_hand_idle_as_spec_061_says(
 
 def test_s092_9_the_prompt_names_a_due_subject_and_carries_its_line(checkout: Git) -> None:
     at = LATER - 3 * DAY
-    within = Hand("s1", NOW - dt.timedelta(hours=1))
+    within = Hand(GateSession("s1"), NOW - dt.timedelta(hours=1))
     state = parked(checkout, at, PAIR, extra={"ISSUES NEW #6": within})
     claude = FakeClaude()
     tick(checkout, state, LATER, cfg(sweep_hours=48), claude)
@@ -231,7 +233,7 @@ def test_s092_10_a_tick_that_hands_a_due_subject_or_a_parked_issue_writes_only_t
     checkout: Git, item: Finding, key: str
 ) -> None:
     at = NOW - 4 * DAY
-    seed(checkout, {key: Hand("s0", at)})
+    seed(checkout, {key: Hand(GateSession("s0"), at)})
     state = source(at, item)
     claude = FakeClaude()
     decision = tick(checkout, state, NOW, cfg(sweep_hours=48), claude)

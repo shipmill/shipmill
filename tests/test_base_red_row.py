@@ -19,18 +19,19 @@ from shipmill.commands import state_watch
 from shipmill.commands.script_base__red import BaseRed, RunOf
 from shipmill.domain.gate.change_check import BASE_READ, Changes, base_read, base_reading
 from shipmill.domain.gate.red_base import BaseState, BlamedMerge
+from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_records import Cursor
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, parse_findings
 from shipmill.forge.change_check import change_query, check
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.store.walk_records import CURSOR, load_cursor, save_cursor
-from shipmill.walk import TIERS
 
 from . import watch_out
 from .test_gate import checkout
 from .test_gate_walk import LATER, NOW, REPO, Gh, Source, cfg, graphql_answer, runs, tick
+from .watch_lines import parse_findings
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

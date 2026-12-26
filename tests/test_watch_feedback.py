@@ -13,11 +13,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import walk as gate_walk
 from shipmill.commands.state_intake import Asked
+from shipmill.domain.gate import gate_records, walk_order
 from shipmill.domain.gate.change_check import Changes
-from shipmill.findings import Finding
-from shipmill.gate import parse_findings
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.hands import handing
+from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.reconcile import walk as v2_walk
 from shipmill.status import Row as StatusRow
 from shipmill.status import report
 from shipmill.store.walk_records import Swept
@@ -28,6 +30,7 @@ from .test_status_picture import REPO as STATUS_REPO
 from .test_status_picture import facts
 from .test_watch_gate_idle import Host
 from .tick_cases import walk
+from .watch_lines import parse_findings
 from .watch_out import watch_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -337,14 +340,13 @@ def test_s074_7_the_full_report_lists_an_outsiders_request_in_untrusted(tmp_path
     assert rows["SPEC_DUE"]["detail"] == "ACCEPTED #30"
 
 
-# -- S-074-8: tier 7 and the sweep, in both files ------------------------------------------
+# -- S-074-8: tier 7 and the sweep ------------------------------------------
 
 
 def test_s074_8_tier_7_and_the_swept_sections_match_in_both_files(ws: ModuleType) -> None:
     tier = ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE")  # D-165: DIRECTION_DUE left
-    assert ws.TIERS[7] == gate_walk.TIERS[7] == tier
-    assert {"SPEC_DUE", "FEEDBACK_DUE"} <= set(ws.SWEPT) and {"SPEC_DUE", "FEEDBACK_DUE"} <= gate_walk.SWEPT
-    assert set(ws.SWEPT) == gate_walk.SWEPT
+    assert ws.TIERS[7] == walk_order.KINDS[7] == tier
+    assert {"SPEC_DUE", "FEEDBACK_DUE"} <= set(ws.SWEPT)
     assert {"SPEC_DUE", "FEEDBACK_DUE"} <= ws.AGENT <= ws.ACTION
 
 
@@ -353,11 +355,11 @@ def test_s074_8_a_tick_takes_them_from_the_sweep_and_hands_the_first_not_handed(
     printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in ws.feedback_rows(text, "o/r", NOW).rows)
     spec_due, feedback_due = parse_findings(printed)
     swept = Swept(NOW, (feedback_due, spec_due), None)
-    source = gate_walk.Rows(())
+    source = v2_walk.Rows(())
     retry = dt.timedelta(hours=6)
-    found = walk(source, Changes("sig"), swept, gate_walk.Handed(), NOW, retry, False)
+    found = walk(source, Changes("sig"), swept, gate_records.Handed(), NOW, retry, False)
     assert (found.item, found.tier) == (spec_due, 7)
-    handed = gate_walk.Handed().handing(spec_due, "s1", NOW)
+    handed = handing(gate_records.Handed(), spec_due, GateSession("s1"), NOW)
     found = walk(source, Changes("sig"), swept, handed, NOW, retry, False)
     assert (found.item, found.tier) == (feedback_due, 7)
     # past retry_hours the first is handed again

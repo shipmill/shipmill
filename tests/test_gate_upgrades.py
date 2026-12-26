@@ -17,8 +17,8 @@ from shipmill.app import Identity
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, tick_lines, upgrade_fix
 from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.host.git import Git

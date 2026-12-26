@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import walk
+from shipmill.domain.gate import walk_order
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import item_rules, triage_rows
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.state import triage as triage_state
 
 from . import watch_out
@@ -135,12 +135,12 @@ def test_s127_4_walk_builds_tiers_4_and_6_from_the_table_in_place_order() -> Non
         rows = sorted(
             (r for r in item_rules.STATES if r.tier == tier and r.row == "ISSUES"), key=lambda r: some(r.place)
         )
-        assert [s for s in issues(walk.TIERS[tier]) if s != "SPEC_UNSPLIT"] == [r.name for r in rows]
-    assert walk.TIERS[4] == ("VETOED", "ISSUES DECIDED")
+        assert [s for s in issues(walk_order.KINDS[tier]) if s != "SPEC_UNSPLIT"] == [r.name for r in rows]
+    assert walk_order.KINDS[4] == ("VETOED", "ISSUES DECIDED")
 
 
 def test_s127_4_the_states_tier_6_named_keep_their_order() -> None:
-    assert [s for s in issues(walk.TIERS[6]) if s not in PLACED] == list(HAND_TIER_6)
+    assert [s for s in issues(walk_order.KINDS[6]) if s not in PLACED] == list(HAND_TIER_6)
 
 
 def test_s127_4_no_triage_states_kind_reads_unplaced() -> None:
@@ -148,13 +148,13 @@ def test_s127_4_no_triage_states_kind_reads_unplaced() -> None:
         if r.tier is None:
             continue
         kind = f"ISSUES {r.name}" if r.row == "ISSUES" else r.row
-        assert kind in walk.TIERS[r.tier], f"{r.name}'s kind {kind} is in no tier: UNPLACED"
+        assert kind in walk_order.KINDS[r.tier], f"{r.name}'s kind {kind} is in no tier: UNPLACED"
         found = (
             Finding("ISSUES", "o/r", f"{r.name} #3", True)
             if r.row == "ISSUES"
             else Finding(some(r.row), "#3", "", True)
         )
-        assert walk.tier_of(found) == r.tier
+        assert walk_order.tier_of(found) == r.tier
 
 
 @pytest.mark.parametrize(
@@ -169,11 +169,11 @@ def test_s127_4_a_table_the_walk_cant_place_is_refused(broken: Any, match: str) 
     tier_6 = [r for r in item_rules.STATES if r.tier == 6 and r.row == "ISSUES"]
     others = [r for r in item_rules.STATES if r not in tier_6]
     with pytest.raises(ReleaseError, match=match):
-        walk.tiers_from([*broken(tier_6), *others])
+        walk_order.tiers_from([*broken(tier_6), *others])
 
 
 def test_s127_5_the_three_states_are_handed_at_their_places() -> None:
-    kinds = issues(walk.TIERS[6])
+    kinds = issues(walk_order.KINDS[6])
     assert kinds.index("DECLINE_RECHECK") == kinds.index("VERIFY_CLOSED") + 1
     assert kinds.index("OPPORTUNITY_CLOSED") == kinds.index("DONE_NOT_CLOSED") + 1
     assert kinds.index("PARKED_DUE") == kinds.index("REVISIT") + 1 == len(kinds) - 1
@@ -192,7 +192,7 @@ def test_s127_5_a_walk_hands_them_in_that_order_not_last_by_number() -> None:
         row("DECLINE_RECHECK", 6),
         row("VERIFY_CLOSED", 7),
     ]
-    assert [f.detail.split()[0] for f in walk.order(found)] == [
+    assert [f.detail.split()[0] for f in walk_order.order(found)] == [
         "VERIFY_CLOSED",
         "DECLINE_RECHECK",
         "DONE_NOT_CLOSED",

@@ -6,12 +6,13 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 
 from . import watch_out
 from .test_gate import DAY, NOW, OBSERVE
 from .test_status_plan_waits import BOT
 from .test_watch_goal_states import spec106_lines
+from .watch_lines import parse_findings
 
 ACTIONS = (
     "GOAL_OVERDUE",

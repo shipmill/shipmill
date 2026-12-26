@@ -13,10 +13,12 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Flight, Landed
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.forge.change_check import check
 from shipmill.gate import (
     RECORD,
@@ -37,7 +39,6 @@ from shipmill.gate import (
 )
 from shipmill.host.git import Git
 from shipmill.store.session_waits import LAST_RESULT
-from shipmill.walk import CURSOR_OVERLAP, Flight, Landed
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED, log_of

@@ -108,7 +108,7 @@ GitHub's outage, or a session's `network` end wrote, which asks GitHub again at 
 
 Claude Code runs the model's API calls and retries them itself; shipmill neither sets nor
 counts those retries. shipmill reads only how a headless session ended, from its stream-json
-log, once the session is gone (`SessionLog.end` of `store/session_log.py`, `walk.End`), and what follows is by that end:
+log, once the session is gone (`SessionLog.end` of `store/session_log.py`, `domain/gate/gate_records.py` `End`), and what follows is by that end:
 
 | End | Read from the log | What follows |
 |---|---|---|
@@ -171,8 +171,8 @@ rebuild with the release's error).
 | the credential's pause and how it lifts | `domain/gate/credential_pause.py` `writes`, `holding`; `store/credential_pauses.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
 | a session end's pause of the host: `network` lifted once GitHub answers, at most every 5 min; Claude's 403 lifted by one probe gate's session, a probe at most every 30 min | `host_pause.py` `noted_network`, `noted_refused`, `refused_held`, `probe_passed`, `REFUSED_EVERY`; `gate.py` `noted_by_end`, `end_step` (D-183) | `network`, `auth` on Claude's 403 |
-| a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `domain/gate/walk_records.py` `FIRST_WAIT`, `SweepFailed.until`; `walk.py` `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
-| the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `domain/gate/session_state.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
+| a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `domain/gate/walk_records.py` `FIRST_WAIT`, `SweepFailed.until`, `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
+| the error backoff and `DEAD_STREAK` | `domain/gate/gate_records.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `domain/gate/session_state.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
 
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:
 

@@ -13,9 +13,9 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.start_record import Start
 from shipmill.domain.gate.walk_records import ListedMark, StartHeld
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.clause import Clause, Kind
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.roles import resolve

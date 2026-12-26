@@ -13,6 +13,8 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.commands import history as command
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.session_state import DEAD_STREAK
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
@@ -31,10 +33,10 @@ from shipmill.host_pause import (
     save_host_pause,
 )
 from shipmill.status import Pull, Row, Verdict, report
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.session_log import LOG_TAIL
 from shipmill.store.session_waits import DENIED_RECORD
 from shipmill.store.watch_host import host_pauses
-from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, OK, SAID, logged
@@ -87,9 +89,9 @@ DENIALS = {
 
 def test_s095_2_handed_json_and_the_watch_read_the_new_ends(ws: ModuleType, tmp_path: Path) -> None:
     path = tmp_path / HANDED
-    hands = {f"ISSUES VERIFY_DUE #{n}": Hand("s", NOW, ended=e) for n, e in enumerate(End, start=1)}
-    Handed(hands).save(path)
-    assert Handed.load(path) == Handed(hands)
+    hands = {f"ISSUES VERIFY_DUE #{n}": Hand(GateSession("s"), NOW, ended=e) for n, e in enumerate(End, start=1)}
+    save_handed(path, Handed(hands))
+    assert load_handed(path) == Handed(hands)
     assert ws.End is End
     assert ws.idle_rows(path, NOW + dt.timedelta(days=2)) == []
 
@@ -97,11 +99,11 @@ def test_s095_2_handed_json_and_the_watch_read_the_new_ends(ws: ModuleType, tmp_
 @pytest.mark.parametrize("end", [End.GITHUB_LIMIT, End.DISK])
 def test_s095_2_a_hand_that_ended_on_an_outside_cause_drops_never_idle_and_keeps_no_backoff(end: End) -> None:
     hands = {
-        "ISSUES VERIFY_DUE #1": Hand("a", NOW, ended=end, errors=2),
-        "ISSUES VERIFY_DUE #2": Hand("b", NOW, ended=End.OK),
+        "ISSUES VERIFY_DUE #1": Hand(GateSession("a"), NOW, ended=end, errors=2),
+        "ISSUES VERIFY_DUE #2": Hand(GateSession("b"), NOW, ended=End.OK),
     }
     found = Handed(hands).settled(["ISSUES VERIFY_DUE #1"], lambda h: NOW, dt.timedelta(hours=24))
-    assert found == Handed({"ISSUES VERIFY_DUE #2": Hand("b", NOW, ended=End.OK)})
+    assert found == Handed({"ISSUES VERIFY_DUE #2": Hand(GateSession("b"), NOW, ended=End.OK)})
 
 
 class HostGate:
@@ -478,12 +480,15 @@ def test_s095_9_the_watch_and_status_name_an_item_whose_session_never_reached_gi
     ws: ModuleType, tmp_path: Path
 ) -> None:
     path = tmp_path / HANDED
-    Handed(
-        {
-            "PRS_OPEN #9": Hand("0b8f", NOW, Head("abc", "SUCCESS"), ended=End.NO_GITHUB),
-            "ISSUES VERIFY_DUE #3": Hand("1c9d", NOW, ended=End.OK),
-        }
-    ).save(path)
+    save_handed(
+        path,
+        Handed(
+            {
+                "PRS_OPEN #9": Hand(GateSession("0b8f"), NOW, Head("abc", "SUCCESS"), ended=End.NO_GITHUB),
+                "ISSUES VERIFY_DUE #3": Hand(GateSession("1c9d"), NOW, ended=End.OK),
+            }
+        ),
+    )
     (row,) = ws.no_github_rows(path, tmp_path / RECORD)
     log = tmp_path / "sessions" / "0b8f.log"
     assert (row.state, row.subject) == ("GATE_NO_GITHUB", "PRS_OPEN #9")

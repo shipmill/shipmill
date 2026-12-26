@@ -24,6 +24,7 @@ from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.watch_row import GateRead
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     ERROR,
@@ -31,7 +32,6 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Decision,
-    Finding,
     KeptRead,
     Prechecker,
     PrecheckReads,

@@ -15,6 +15,8 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.doctor import verify_checks
+from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.sandbox_refusal import Violation, violations
 from shipmill.gate import (
@@ -36,6 +38,7 @@ from shipmill.gate import (
 from shipmill.host.git import Git
 from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
 from shipmill.policy.sandbox import SandboxConfig
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.session_log import SessionLog
 from shipmill.store.session_waits import SANDBOX_READ
 from shipmill.verify import (
@@ -56,7 +59,6 @@ from shipmill.verify import (
     plan,
     srt_settings,
 )
-from shipmill.walk import HANDED, Hand, Handed
 
 from .test_gate import FakeClaude
 from .test_gate_headless import PID, STARTED
@@ -103,8 +105,11 @@ def ended(git: Git, *events: object, sandboxed: bool = True) -> Path:
     its log these events, and an older hand of BOT_FAILED, as test_gate_ends sets them"""
     state = state_dir(git)
     save_launch(state / RECORD, Launch(item_key(INCIDENT), SESSION, NOW, Process(PID, STARTED), sandboxed=sandboxed))
-    hands = {item_key(INCIDENT): Hand(SESSION, NOW), item_key(BOT_FAILED): Hand("s0", NOW - dt.timedelta(hours=1))}
-    Handed(hands).save(state / HANDED)
+    hands = {
+        item_key(INCIDENT): Hand(GateSession(SESSION), NOW),
+        item_key(BOT_FAILED): Hand(GateSession("s0"), NOW - dt.timedelta(hours=1)),
+    }
+    save_handed(state / HANDED, Handed(hands))
     return logged(state, *events)
 
 

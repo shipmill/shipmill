@@ -13,25 +13,16 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.domain.gate.walk_records import Cursor
-from shipmill.findings import Finding
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor
+from shipmill.domain.gate.walked import Live
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
+from shipmill.store.gate_records import HAND_EXTRA, HAND_KEYS, HANDED, PULL_KEYS, save_handed
 from shipmill.store.walk_records import CURSOR, Swept, save_cursor
-from shipmill.walk import (
-    CURSOR_OVERLAP,
-    HAND_EXTRA,
-    HAND_KEYS,
-    HANDED,
-    PULL_KEYS,
-    End,
-    Hand,
-    Handed,
-    Head,
-    Live,
-    WaitedItem,
-)
 
 from .test_gate import checkout
 from .test_gate_parked_holds import pr
@@ -67,7 +58,7 @@ class Bodies(Source):
 
 
 def seed(git: Git, hand: Hand) -> None:
-    Handed({"PRS_OPEN #4": hand}).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed({"PRS_OPEN #4": hand}))
 
 
 def closed(at: dt.datetime) -> WaitedItem:
@@ -86,7 +77,7 @@ def run(git: Git, hand: Hand, found: Bodies) -> Decision:
 
 
 def ok(at: dt.datetime, head: str = OLD) -> Hand:
-    return Hand("s0", at, Head(head, "SUCCESS"), ended=End.OK)
+    return Hand(GateSession("s0"), at, Head(head, "SUCCESS"), ended=End.OK)
 
 
 def again(at: dt.datetime) -> str:
@@ -139,7 +130,7 @@ def test_s137_8_a_hand_past_retry_hours_reading_idle_is_handed_once_its_items_cl
     checkout: Git, idle: bool
 ) -> None:
     items = {UPSTREAM: closed(BEFORE + dt.timedelta(hours=1)), OWN: closed(BEFORE - dt.timedelta(hours=1))}
-    hand = Hand("s0", BEFORE, Head(OLD, "SUCCESS"), idle=idle, ended=End.OK)
+    hand = Hand(GateSession("s0"), BEFORE, Head(OLD, "SUCCESS"), idle=idle, ended=End.OK)
     decision = run(checkout, hand, source(items=items))
     assert decision.action is Action.LAUNCH
     assert handed(checkout)["PRS_OPEN #4"] == {"session": "s1", "at": NOW.isoformat(), "head": OLD, "rollup": "SUCCESS"}
@@ -183,7 +174,7 @@ def test_s137_10_a_new_head_whose_checks_finished_after_an_ok_end_is_handed(chec
 def test_s137_10_the_tick_recording_its_ok_end_is_a_change_once(tmp_path: Path) -> None:
     """At max_sessions above 1 the checks' own change may be read while the session still ran:
     the tick that records its ok end walks, and hands it"""
-    Handed({"PRS_OPEN #4": Hand("s0", WITHIN, Head(OLD, "SUCCESS"))}).save(tmp_path / HANDED)
+    save_handed(tmp_path / HANDED, Handed({"PRS_OPEN #4": Hand(GateSession("s0"), WITHIN, Head(OLD, "SUCCESS"))}))
     save_cursor(tmp_path / CURSOR, Cursor(NOW - CURSOR_OVERLAP, "sig"))
 
     def ticked(ended: End | None) -> Decision:
@@ -225,9 +216,19 @@ def test_s137_11_a_new_head_whose_checks_run_holds_and_the_line_names_it(checkou
 @pytest.mark.parametrize(
     "hand",
     [
-        Hand("s0", WITHIN, Head(OLD, "SUCCESS")),  # still running, or an end not read
-        Hand("s0", WITHIN, Head(OLD, "SUCCESS"), ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=10)),
-        *(Hand("s0", WITHIN, Head(OLD, "SUCCESS"), ended=e) for e in (End.LIMIT, End.AUTH, End.GITHUB_LIMIT, End.DISK)),
+        Hand(GateSession("s0"), WITHIN, Head(OLD, "SUCCESS")),  # still running, or an end not read
+        Hand(
+            GateSession("s0"),
+            WITHIN,
+            Head(OLD, "SUCCESS"),
+            ended=End.ERROR,
+            errors=1,
+            until=NOW + dt.timedelta(minutes=10),
+        ),
+        *(
+            Hand(GateSession("s0"), WITHIN, Head(OLD, "SUCCESS"), ended=e)
+            for e in (End.LIMIT, End.AUTH, End.GITHUB_LIMIT, End.DISK)
+        ),
     ],
     ids=["running", "error", "limit", "auth", "github_limit", "disk"],
 )
@@ -249,7 +250,7 @@ def test_s137_12_a_live_sessions_subject_is_not_handed_by_its_new_head() -> None
         NOW,
         RETRY,
         True,
-        live=Live({"s0": WITHIN}, numbers={4: "s0"}),
+        live=Live({GateSession("s0"): WITHIN}, numbers={4: GateSession("s0")}),
         cleared={4: NOW - dt.timedelta(minutes=5)},
     )
     assert found.item is None and found.taken == OPENED

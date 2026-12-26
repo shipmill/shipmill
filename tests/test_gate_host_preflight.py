@@ -23,6 +23,7 @@ from shipmill.doctor import host_pause_check
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.gate.credential_pause import LOGIN
+from shipmill.domain.gate.gate_records import End
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Claimed, Decision, state_dir
 from shipmill.github_auth import host_reach
@@ -34,7 +35,6 @@ from shipmill.reconcile.state_read import StateRead
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.session_waits import LAST_RESULT, load_last_result
 from shipmill.store.walk_records import CURSOR
-from shipmill.walk import End
 
 from .claims_hub import FakeHub, take
 from .test_app import APP_ID, FakeSigner, key_file

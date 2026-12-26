@@ -16,6 +16,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.stage import StageKind
+from shipmill.domain.items.state import StateName
 from shipmill.domain.items.step import Step
 
 HOLDERS = frozenset(h.value for h in Holder)
@@ -28,7 +29,7 @@ class State:
     place, the watch row that hands it, who holds it and the kind of its next step, whether its
     note or verdict may change the holder, and the fact on GitHub that produces it and its writer"""
 
-    name: str
+    name: StateName
     tier: int | None
     place: int | None
     row: str | None
@@ -68,7 +69,7 @@ def parse(rows: Sequence[object]) -> tuple[State, ...]:
         place_row = getattr(row, "row", None)
         found.append(
             State(
-                _text(name, "name", name),
+                StateName(_text(name, "name", name)),
                 _int(getattr(row, "tier", None), "tier", name),
                 _int(getattr(row, "place", None), "place", name),
                 None if place_row is None else _text(place_row, "row", name),

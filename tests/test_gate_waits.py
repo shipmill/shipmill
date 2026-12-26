@@ -12,12 +12,14 @@ import pytest
 from shipmill import history
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.domain.gate.change_check import Pull
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import Action, Launch, Process, SessionStart, state_dir, tick_waits
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
-from shipmill.walk import HANDED, End, Hand, Handed, Head
+from shipmill.store.gate_records import HANDED, save_handed
 
 from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, THIRD, ids, tick
 from .test_gate_walk import INCIDENT, NEEDS_PR, NOW, REPO, Source, cfg
@@ -53,7 +55,7 @@ def wait(session: object, subject: int | None, ready: dt.datetime, source: str) 
 
 def handing(git: Git, hand: Hand) -> None:
     """handed.json with one hand of PRS_OPEN #3, as an earlier tick left it"""
-    Handed({"PRS_OPEN #3": hand}).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed({"PRS_OPEN #3": hand}))
 
 
 # -- S-136-1: the waits of a LAUNCH tick's line, and no other read
@@ -107,7 +109,7 @@ HANDED_AT = NOW - 25 * HOUR  # past retry_hours (24) by 1 h
 def test_s136_2_a_pull_request_is_ready_at_the_latest_of_updated_session_end_and_due(
     checkout: Git, log_at: dt.datetime | None, updated: dt.datetime, ready: dt.datetime, expected: str
 ) -> None:
-    handing(checkout, Hand("s0", HANDED_AT, Head("b" * 40, "SUCCESS")))  # its head moved since
+    handing(checkout, Hand(GateSession("s0"), HANDED_AT, Head("b" * 40, "SUCCESS")))  # its head moved since
     if log_at is not None:
         write_log(state_dir(checkout), "s0", OK, written=log_at)
     source = Source({3: [PRS]}, pulls={3: Pull(Head(SHA, "SUCCESS"), updated)})
@@ -132,8 +134,8 @@ def test_s136_3_a_listed_issue_is_ready_at_the_latest_of_updated_and_its_blocker
 
 
 def test_s136_3_a_listed_issue_whose_replaced_hand_fell_due_reads_due(checkout: Git) -> None:
-    hand = Hand("s0", NOW - 25 * HOUR, ended=End.NO_GITHUB)  # no idle hand: handed again past retry_hours
-    Handed({"ISSUES NEEDS_PR #7": hand}).save(state_dir(checkout) / HANDED)
+    hand = Hand(GateSession("s0"), NOW - 25 * HOUR, ended=End.NO_GITHUB)  # no idle hand: handed again past retry_hours
+    save_handed(state_dir(checkout) / HANDED, Handed({"ISSUES NEEDS_PR #7": hand}))
     write_log(state_dir(checkout), "s0", OK, written=NOW - 24.5 * HOUR)
     source = Listed4({6: [NEEDS_PR]}, listed=Listing({7: item(7, updated=NOW - 26 * HOUR)}))
     line = launched(checkout, source, headless(state_labels=True))
@@ -149,7 +151,7 @@ def test_s136_3_a_listed_issue_whose_replaced_hand_fell_due_reads_due(checkout: 
         # its error backoff's until passed
         (
             Hand(
-                "s0",
+                GateSession("s0"),
                 NOW - HOUR,
                 Head(SHA, "SUCCESS"),
                 ended=End.ERROR,
@@ -159,9 +161,9 @@ def test_s136_3_a_listed_issue_whose_replaced_hand_fell_due_reads_due(checkout: 
             NOW - 5 * dt.timedelta(minutes=1),
         ),
         # retry_hours passed on a hand that can't read idle
-        (Hand("s0", NOW - 25 * HOUR, Head(SHA, "SUCCESS"), ended=End.NO_GITHUB), NOW - HOUR),
+        (Hand(GateSession("s0"), NOW - 25 * HOUR, Head(SHA, "SUCCESS"), ended=End.NO_GITHUB), NOW - HOUR),
         # its idle hand's wake after idle_days (7)
-        (Hand("s0", NOW - 8 * 24 * HOUR, Head(SHA, "SUCCESS"), idle=True, ended=End.OK), NOW - 24 * HOUR),
+        (Hand(GateSession("s0"), NOW - 8 * 24 * HOUR, Head(SHA, "SUCCESS"), idle=True, ended=End.OK), NOW - 24 * HOUR),
     ],
     ids=["backoff", "retry_hours", "idle_days"],
 )

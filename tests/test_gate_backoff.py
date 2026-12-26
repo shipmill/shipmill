@@ -14,12 +14,14 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Pull
+from shipmill.domain.gate.gate_records import BACKOFF, End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
-from shipmill.findings import Finding
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import RECORD, Action, Decision, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.session_log import SessionLog
-from shipmill.walk import BACKOFF, HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED
@@ -76,7 +78,7 @@ def test_s089_11_error_ends_back_off_15_minutes_1_hour_4_hours_then_retry_hours(
 
 
 def test_s089_11_the_hold_after_the_backoff_reads_session_dead_naming_when_it_ends(checkout: Git) -> None:
-    Handed({KEY: Hand(SESSION, NOW, errors=len(BACKOFF))}).save(state_dir(checkout) / HANDED)
+    save_handed(state_dir(checkout) / HANDED, Handed({KEY: Hand(GateSession(SESSION), NOW, errors=len(BACKOFF))}))
     gate = Gate(checkout)
     save_launch(state_dir(checkout) / RECORD, Launch(KEY, SESSION, NOW, Process(PID, STARTED)))
     death = NOW + dt.timedelta(minutes=2)
@@ -91,8 +93,8 @@ def test_s089_11_an_error_hand_never_turns_idle(checkout: Git) -> None:
     head = Head("a" * 40, "SUCCESS")
     row = Finding("PRS_OPEN", REPO, "#3", False, ((3, "a" * 40),), "land")
     gone = NOW - dt.timedelta(hours=30)
-    hands = {"PRS_OPEN #3": Hand("s0", gone, head, ended=End.ERROR, errors=4, until=gone + DAY)}
-    Handed(hands).save(state_dir(checkout) / HANDED)
+    hands = {"PRS_OPEN #3": Hand(GateSession("s0"), gone, head, ended=End.ERROR, errors=4, until=gone + DAY)}
+    save_handed(state_dir(checkout) / HANDED, Handed(hands))
     source = Source({3: [row]}, pulls={3: Pull(head, gone - dt.timedelta(hours=1))})
     decision = tick(checkout, source, NOW, cfg(Mode.HEADLESS), FakeClaude())
     assert decision.action is Action.LAUNCH  # past its hold, unchanged, and still handed again, never idle
@@ -103,8 +105,8 @@ def test_s089_11_an_error_hand_past_its_hold_that_no_walk_hands_walks_once_not_e
     head = Head("a" * 40, "SUCCESS")
     row = Finding("PRS_OPEN", REPO, "#3", False, ((3, "a" * 40),), "land")  # under observe: a row, no item
     gone = NOW - dt.timedelta(hours=30)
-    hand = Hand("s0", gone, head, ended=End.ERROR, errors=1, until=gone + dt.timedelta(minutes=15))
-    Handed({"PRS_OPEN #3": hand}).save(state_dir(checkout) / HANDED)
+    hand = Hand(GateSession("s0"), gone, head, ended=End.ERROR, errors=1, until=gone + dt.timedelta(minutes=15))
+    save_handed(state_dir(checkout) / HANDED, Handed({"PRS_OPEN #3": hand}))
     source = Source({3: [row]}, pulls={3: Pull(head, gone - dt.timedelta(hours=1))}, signature="same")
     walks = []
     for minutes in (0, 10, 20):
@@ -141,8 +143,10 @@ def test_s089_11_the_run_survives_another_items_launch_in_between(checkout: Git)
 
 
 def test_s089_11_the_watch_reads_a_backed_off_hand(ws: ModuleType, tmp_path: Path) -> None:
-    hands = {"PRS_OPEN #3": Hand("s0", NOW, Head("a" * 40, None), ended=End.ERROR, errors=2, until=NOW + DAY)}
-    Handed(hands).save(tmp_path / HANDED)
+    hands = {
+        "PRS_OPEN #3": Hand(GateSession("s0"), NOW, Head("a" * 40, None), ended=End.ERROR, errors=2, until=NOW + DAY)
+    }
+    save_handed(tmp_path / HANDED, Handed(hands))
     assert ws.idle_rows(tmp_path / HANDED, NOW) == []
     for bad in (
         {"errors": 0},

@@ -14,6 +14,8 @@ from shipmill import history
 from shipmill.agents import Mode
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.credential_pause import LOGIN
+from shipmill.domain.gate.gate_records import CAUSED, End, Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Deaths
 from shipmill.gate import (
@@ -47,8 +49,8 @@ from shipmill.host_pause import (
 )
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.credential_pauses import load_pause
+from shipmill.store.gate_records import write
 from shipmill.store.session_log import SessionLog
-from shipmill.walk import CAUSED, End, Hand, Handed, write
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, OK
@@ -122,7 +124,7 @@ PRE_PUSH_LOGGED = (
 
 def test_a_network_hand_drops_and_keeps_no_backoff() -> None:
     assert End.NETWORK in CAUSED
-    hands = {"ISSUES VERIFY_DUE #1": Hand("a", NOW, ended=End.NETWORK, errors=2)}
+    hands = {"ISSUES VERIFY_DUE #1": Hand(GateSession("a"), NOW, ended=End.NETWORK, errors=2)}
     assert Handed(hands).settled(["ISSUES VERIFY_DUE #1"], lambda h: NOW, dt.timedelta(hours=24)) == Handed({})
 
 

@@ -16,13 +16,14 @@ from shipmill.domain.gate.credential import Credential, Token, key_rejected_fix
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import End
 from shipmill.gate import RECORD, Action, Decision, load_launch, state_dir, tick_lines, tick_record
 from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 from shipmill.store.credential_pauses import load_pause, pause_path, save_pause
+from shipmill.store.gate_records import HANDED
 from shipmill.store.session_log import SessionLog
-from shipmill.walk import HANDED, End
 
 from .test_gate import checkout
 from .test_gate_api_key import KEY, key_file, key_of, leaks

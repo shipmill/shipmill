@@ -12,6 +12,7 @@ from typing import Any
 from shipmill import command_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.gate.change_check import Changes, Pull
+from shipmill.domain.gate.gate_records import WaitedItem
 from shipmill.domain.items import item_rules
 from shipmill.forge import item_facts
 from shipmill.forge.chain_reads import item_of
@@ -19,7 +20,6 @@ from shipmill.forge.change_check import CONNECTIONS, change_query, changes_of, w
 from shipmill.gate import cleared_pulls, held_items, pull_waits
 from shipmill.model import ItemRef
 from shipmill.state import triage
-from shipmill.walk import WaitedItem
 
 from . import items, threads
 from . import watch_out as watch

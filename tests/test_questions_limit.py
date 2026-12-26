@@ -12,15 +12,17 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy
-from shipmill.domain.gate.walk_records import Questions
+from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Questions
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import Action, prompt, state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import QUESTIONS, load_questions
-from shipmill.walk import CURSOR_OVERLAP, HANDED, Hand, Handed
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_precheck import Forge, at
@@ -88,7 +90,7 @@ def test_s120_2_a_held_subjects_due_idle_hand_is_no_change_on_every_tick(checkou
     limit holds it: its hand drops, as a claimed subject's does, so the ticks at the limit
     read no tier for it, and the subject is handed once the questions are answered"""
     at = NOW - dt.timedelta(days=4)
-    Handed({"ISSUES NEEDS_PR #7": Hand("s0", at, idle=True)}).save(state_dir(checkout) / HANDED)
+    save_handed(state_dir(checkout) / HANDED, Handed({"ISSUES NEEDS_PR #7": Hand(GateSession("s0"), at, idle=True)}))
     source = Source({4: [WAITING], 6: [NEEDS_PR]}, signature="same", issued={7: at - dt.timedelta(hours=1)})
     agents = cfg(questions=2, sweep_hours=48)
     assert tick(checkout, source, agents=agents).questions == Questions(2, (8, 12), (7,))
@@ -104,7 +106,7 @@ def test_s120_2_a_held_subjects_due_idle_hand_is_no_change_on_every_tick(checkou
 
 def test_s120_2_a_held_subjects_idle_hand_not_yet_due_keeps_its_mark(checkout: Git) -> None:
     at = NOW - dt.timedelta(days=2)
-    Handed({"ISSUES NEEDS_PR #7": Hand("s0", at, idle=True)}).save(state_dir(checkout) / HANDED)
+    save_handed(state_dir(checkout) / HANDED, Handed({"ISSUES NEEDS_PR #7": Hand(GateSession("s0"), at, idle=True)}))
     source = Source({4: [WAITING], 6: [NEEDS_PR]}, issued={7: at - dt.timedelta(hours=1)})
     tick(checkout, source, agents=cfg(questions=2, sweep_hours=48))
     kept = json.loads((state_dir(checkout) / HANDED).read_text(encoding="utf-8"))

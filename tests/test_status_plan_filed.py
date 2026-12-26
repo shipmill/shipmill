@@ -11,12 +11,13 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import plan_rows
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 from shipmill.status import Row
 
 from . import watch_out
 from .test_status_picture import REPO
 from .test_status_plan_waits import BOT, intake_lines
+from .watch_lines import parse_findings
 
 NOW = dt.datetime(2026, 10, 20, 12, tzinfo=dt.UTC)
 UNANSWERED = "triaged as plan: waits on the maintainer's answer to the plan"

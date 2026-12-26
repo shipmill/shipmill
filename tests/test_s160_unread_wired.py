@@ -8,7 +8,8 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import item_facts, item_rules, model, walk
+from shipmill import item_facts, item_rules, model
+from shipmill.domain.gate import walk_order
 from shipmill.domain.items import readings, triage_rows
 from shipmill.domain.items.clause import UNHELD
 from shipmill.model import CommentRef
@@ -116,7 +117,7 @@ def test_s160_13_a_trusted_persons_body_is_owed_a_reading() -> None:
 
 
 def test_s160_13_the_walk_hands_marker_malformed_and_unread_first_in_tier_6() -> None:
-    kinds = walk.tiers_from(item_rules.STATES)[6]
+    kinds = walk_order.tiers_from(item_rules.STATES)[6]
     assert kinds[:2] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD")
     for state in (model.MARKER_MALFORMED, model.UNREAD):
         row = item_rules.STATE_ROWS[state]
