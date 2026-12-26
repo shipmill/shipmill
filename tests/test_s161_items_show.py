@@ -23,9 +23,10 @@ from shipmill.domain.items import item_rules, item_text
 from shipmill.domain.items.clause import Clause
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
-from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer
+from shipmill.store.answers import ANSWER_AGE
+from shipmill.store.cache import Cache, Mode
 
 from . import item_commands, source_tree, threads, triage_rules
 from . import test_s158_triage_context as context

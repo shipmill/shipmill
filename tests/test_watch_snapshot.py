@@ -20,7 +20,7 @@ from shipmill import script_commands
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.gate.watch_snapshot import snapshot_rows
 from shipmill.domain.items.clause import HoldState, Kind
-from shipmill.scripts import precheck
+from shipmill.forge import precheck
 from shipmill.store.gate_snapshot import save_snapshot
 
 from . import watch_out

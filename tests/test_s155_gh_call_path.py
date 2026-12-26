@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import gh_call
 from shipmill.call_ledger import CALLS_DAYS, CallLedger, CallLine, CostFrom, Result, Why
+from shipmill.forge.tick_read import AS_APP, TickReads
 from shipmill.forge.writer import as_app
 from shipmill.gh_kind import Kind, kind
 from shipmill.github_budget import (
@@ -33,7 +34,6 @@ from shipmill.github_budget import (
     rate_budget,
     spawn,
 )
-from shipmill.tick_read import AS_APP, TickReads
 
 from .test_github_budget import APP, LIMIT, NOW, FakeClock, rate_text
 

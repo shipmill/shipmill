@@ -243,7 +243,7 @@ The readers:
 The layers:
 
 - S-159-15: `model.VerdictStore` is a Protocol in `model.py`; an import check, as spec 146's,
-  finds no import of `shipmill.item_cache` or `sqlite3` in `model`, `verdict_row`, `pr_gate`'s
+  finds no import of `shipmill.store.cache` or `sqlite3` in `model`, `verdict_row`, `pr_gate`'s
   judgment or `items show`'s logic, and their tests run on a fake `model.VerdictStore`;
   `pr_gate.py`'s `stored()`, the entry point that builds the adapter, and spec 158's
   `record_pull` writer are not its judgment

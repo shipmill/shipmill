@@ -251,7 +251,7 @@ CHANGES: tuple[type, ...] = (
 )
 
 # What a read extracts from a text of an item (`item_facts.text_marks` with the reader's
-# --bot-login, `item_cache.EXTRACTION`): whether it is shipmill's own, its markers, its malformed
+# --bot-login, `store.codec.EXTRACTION`): whether it is shipmill's own, its markers, its malformed
 # lines and the asks its question names, from its item, its text, its author and when it was written
 type Extracted = tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]
 type Extract = Callable[[ItemRef, str, Author, dt.datetime], Extracted]

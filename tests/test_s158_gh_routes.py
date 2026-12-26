@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, item_list, model
+from shipmill import item_list, model
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import TextRecord, Went
 from shipmill.domain.items.thread import Thread
@@ -22,6 +22,9 @@ from shipmill.forge.item_hub import read_thread
 from shipmill.label_registry import TEXT_WAIT
 from shipmill.model import ItemFacts, ItemRef, Kind, Labelled, LabelName
 from shipmill.ops.text_write import text_write
+from shipmill.store import cache as store_cache
+from shipmill.store.cache import Cache, Reads
+from shipmill.store.files import state_folder
 
 from . import test_s158_settle as settle
 from . import threads
@@ -55,10 +58,10 @@ class RouteGh(settle.Gh):
 def warm(root: Path, labels: Sequence[str] = ("focus",), login: str | None = None) -> Path:
     """The checkout's cache holding rows of 7 (labelled labels in the listing) and 8 that login
     extracted (None: no App's, as the host's settle opens it), and the repo's listing of both just kept"""
-    folder = item_cache.state_folder(root)
+    folder = state_folder(root)
     assert folder is not None
     reads = settle_reads(labels)
-    cache = item_cache.Cache(folder, reads, lambda: READ_AT, login=lambda: login)
+    cache = Cache(folder, reads, lambda: READ_AT, login=lambda: login)
     try:
         cache.refresh(REPO)
         for ref, labels in ((SEVEN, ("focus",)), (EIGHT, ())):
@@ -76,7 +79,7 @@ def warm(root: Path, labels: Sequence[str] = ("focus",), login: str | None = Non
     return folder
 
 
-def settle_reads(labels: Sequence[str]) -> item_cache.Reads:
+def settle_reads(labels: Sequence[str]) -> Reads:
     from .test_s158_write_through import NoReads
 
     reads = NoReads()
@@ -90,7 +93,7 @@ def settle_reads(labels: Sequence[str]) -> item_cache.Reads:
 
 
 def rows(folder: Path, login: str | None = None) -> dict[ItemRef, ItemFacts]:
-    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
+    cache = Cache(folder, store_cache.NoReads(), login=lambda: login)
     try:
         return {ref: known.facts for ref in (SEVEN, EIGHT) if (known := cache.known(ref)) is not None}
     finally:
@@ -98,7 +101,7 @@ def rows(folder: Path, login: str | None = None) -> dict[ItemRef, ItemFacts]:
 
 
 def kept(folder: Path, login: str | None = None) -> item_list.Listing | None:
-    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
+    cache = Cache(folder, store_cache.NoReads(), login=lambda: login)
     try:
         found = cache.kept_listing(REPO)
     finally:
@@ -277,7 +280,7 @@ def test_s158_37_a_route_in_a_checkout_with_no_item_cache_makes_none(tmp_path: P
     root = checkout(tmp_path, settle.HOST_CONFIG)
     gh = RouteGh()
     assert run(root, host, gh, ["issue", "close", "7"]) == 0
-    folder = item_cache.state_folder(root)
+    folder = state_folder(root)
     assert folder is not None and not list(folder.glob("items-v*.db"))
 
 
@@ -380,7 +383,7 @@ def test_s158_37_a_list_read_begun_before_an_unlist_keeps_no_listing(tmp_path: P
     folder = tmp_path / "cache"
     folder.mkdir()
     later = READ_AT + dt.timedelta(minutes=5)
-    cache = item_cache.Cache(folder, item_cache.NoReads(), lambda: later)
+    cache = Cache(folder, store_cache.NoReads(), lambda: later)
     try:
         cache.unlist([REPO])
         listing = item_list.Listing({8: item_list.Listed(8, Kind.ISSUE, "issue 8", READ_AT, model.Labels.of([]))})

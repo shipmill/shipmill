@@ -53,7 +53,7 @@ def test_s169_14_what_the_rules_read_of_a_text_is_domains() -> None:
     and `item_facts` give the same object"""
     ours = names("domain/items/item_text.py")
     assert ours and not ours & names("forge/item_facts.py")
-    for one in ours:
+    for one in ours - {"extracted"}:  # the item cache's own, read from here alone (spec 173)
         assert getattr(codec, one) is getattr(item_text, one), one
         if hasattr(item_facts, one):
             assert getattr(item_facts, one) is getattr(item_text, one), one

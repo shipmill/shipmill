@@ -15,10 +15,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, model
+from shipmill import item_facts, model
 from shipmill.domain.items import item_rules, item_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
+from shipmill.store.codec import decode, encode
 
 from . import questions, threads, triage_rules, verdicts
 from . import test_s158_item_cache as cached
@@ -399,29 +400,29 @@ def test_s158_22_the_round_trip_gives_equal_facts_and_the_same_readings(tmp_path
     ],
 )
 def test_s158_22_a_value_its_type_refuses_is_refused_on_read(column: str, value: str, refused: str) -> None:
-    encoded = item_cache.encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
+    encoded = encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
     row, links = encoded.row, encoded.links
     rows = [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
-    assert item_cache.decode(row, rows).facts.waits_on == (cached.ref(9),)
+    assert decode(row, rows).facts.waits_on == (cached.ref(9),)
     with pytest.raises((ReleaseError, ValueError), match=refused):
-        item_cache.decode({**row, column: value}, rows)
+        decode({**row, column: value}, rows)
 
 
 @pytest.mark.parametrize(("key", "value"), [("kind", "blocks"), ("dst", "acme/widget"), ("dst_ref", "#9")])
 def test_s158_22_a_link_its_type_refuses_is_refused_on_read(key: str, value: str) -> None:
-    encoded = item_cache.encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
+    encoded = encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
     row, links = encoded.row, encoded.links
     rows = [{**dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)), key: value} for link in links]
     with pytest.raises((ReleaseError, ValueError)):
-        item_cache.decode(row, rows)
+        decode(row, rows)
 
 
 @pytest.mark.parametrize("label", ["", None, 7])
 def test_s158_22_a_label_its_type_refuses_is_refused_on_read(label: object) -> None:
-    row = item_cache.encode(cached.issue(7, labels=model.Labels.of(["bug"])), T0).row
+    row = encode(cached.issue(7, labels=model.Labels.of(["bug"])), T0).row
     facts = str(row["facts"]).replace('"bug"', json.dumps(label), 1)
     with pytest.raises((ReleaseError, ValueError)):
-        item_cache.decode({**row, "facts": facts}, [])
+        decode({**row, "facts": facts}, [])
 
 
 class Recorded:

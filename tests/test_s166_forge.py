@@ -8,7 +8,7 @@ import ast
 import inspect
 from pathlib import Path
 
-from shipmill import item_cache, item_facts, item_list, label_registry
+from shipmill import item_facts, item_list, label_registry
 from shipmill.domain.items import label, listing, pool_text
 from shipmill.forge import item_facts as forge_facts
 from shipmill.forge import item_list as forge_list
@@ -25,15 +25,10 @@ def declared(path: Path) -> set[str]:
 
 
 def test_s166_24_the_github_reads_are_in_forge() -> None:
-    """S-166-24 (S-1): `GitHubReads` and `GitHubDirection` are declared in `forge.reads`, and
-    `item_cache` imports each back as the same object, declaring neither"""
+    """S-166-24 (S-1): `GitHubReads` and `GitHubDirection` are declared in `forge.reads`"""
     for name in ("GitHubReads", "GitHubDirection"):
         found = getattr(reads, name)
         assert found.__module__ == "shipmill.forge.reads", name
-        assert getattr(item_cache, name) is found, name
-    for name in ("REPOSITORY", "BATCH", "DIRECTION_TREE", "DIRECTION_TEXT", "words"):
-        assert getattr(item_cache, name) is getattr(reads, name), name
-    assert not declared(SRC / "item_cache.py") & {"GitHubReads", "GitHubDirection", "words"}
 
 
 def test_s166_24_item_list_and_item_facts_are_in_forge() -> None:

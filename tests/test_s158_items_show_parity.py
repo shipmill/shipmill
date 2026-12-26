@@ -14,9 +14,9 @@ import pytest
 from shipmill import model, status
 from shipmill.domain.gate.triage_line import note_waits, waits_on
 from shipmill.domain.items import item_rules
-from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, ItemFacts, ItemRef
 from shipmill.ops import item_answer
+from shipmill.store.cache import Cache
 
 from . import answer_shown, threads, triage_rules, verdicts
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, ref

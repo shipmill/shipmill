@@ -104,7 +104,7 @@ def test_s161_26_no_command_but_gate_starts_the_dry_run_walk() -> None:
         str(path.relative_to(ROOT)) for path in source_tree.files() for _, text in strings(path) if text == "--walk"
     ]
     # the gate's flag in the parser, and the gate's own name for why it walked
-    assert found == ["src/shipmill/cli.py", "src/shipmill/gate.py"]
+    assert found == ["src/shipmill/cli.py", "src/shipmill/domain/gate/precheck.py"]
     parser = cli._parser()
     gate = parser.parse_args(["gate", "acme/app", "--dry-run", "--walk"])
     assert (gate.command, gate.dry_run, gate.walk) == ("gate", True, True)

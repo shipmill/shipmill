@@ -106,7 +106,25 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         for old, names in (
             ("agents", ("app_id_of",)),
             ("app", ("APP_KEY", "Api", "Openssl", "Signer", "UrllibApi")),
-            ("tick_read", ("TickReads", "no_state", "reads_line", "settle")),
+        )
+    ),
+    *(
+        (
+            "shipmill.forge.tick_read",
+            f"shipmill.{old}",
+            names,
+            "the read token of the gate's App (spec 093): the App's id, its key, its API and the minting, shared"
+            " with a session's own token. Removed when the App's module moves, 4.4 and 4.5",
+        )
+        for old, names in (
+            ("agents", ("app_id_of",)),
+            (
+                "app",
+                (
+                    *("Api", "OtherOwner", "ProductToken", "REUSE_FOR", "Signer", "TICK_CACHE", "contents"),
+                    *("default_key", "load_product_token", "mint_tick", "save_product_token"),
+                ),
+            ),
         )
     ),
     (
@@ -255,13 +273,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.commands.items_show",
-        "shipmill.item_cache",
-        (),
-        "the item cache with the triage read's extraction of a text and its runners' kept answers, which the gate's"
-        " tick and the settling writes open too. Removed by 4.3, the gate",
-    ),
-    (
-        "shipmill.commands.items_show",
         "shipmill.state.triage",
         ("LiveWork", "roles_table"),
         "the reads that tell accepted work (spec 165) and the roles as the triage rules take them, imported inside the"
@@ -278,13 +289,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.workflows",
         ("events",),
         "a workflow's events, as the release workflows' reader has them. Removed by 4.4, the releases",
-    ),
-    (
-        "shipmill.commands.script_pr__gate",
-        "shipmill.item_cache",
-        ("source_checkout",),
-        "whether this shipmill runs from a source checkout, which keeps no verdict (S-159-3), imported inside the"
-        " function that keeps one. Removed by 4.3, the gate",
     ),
     (
         "shipmill.host.session_sandbox",
@@ -634,9 +638,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.commands.state_watch",
         "shipmill.scripts",
-        ("precheck", "specs"),
-        "the pre-check that tells whether a snapshot is fresh, and `script specs`. Removed as each moves: `precheck`"
-        " by 4.3, with the tick, and `specs` by 4.5, with the checks of a repo's own files",
+        ("specs",),
+        "`script specs`. Removed by 4.5, with the checks of a repo's own files",
     ),
     (
         "shipmill.forge.fleet_reads",
@@ -1967,7 +1970,7 @@ def test_s171_44_no_entry_waits_on_the_operations_and_the_page_names_the_one_tha
     assert [entry[:2] for entry in ALLOWED if re.search(r"\b4\.2\b", entry[3])] == []
     page = (Path(__file__).resolve().parent.parent / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
     section = page.split("### 4.2 Operations", 1)[1].split("### 4.3", 1)[0]
-    assert "`commands.state_watch` still imports `scripts.precheck` and `scripts.specs`" in section
+    assert "`commands.state_watch` still imports `scripts.specs`" in section
     size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
     assert "| 4.2 operations, spec 171 | 28 | 67,627 | 50,049 | 31,670 and 32,285 |" in size
 

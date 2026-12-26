@@ -28,7 +28,7 @@ from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.state import Rules
 from shipmill.forge import gh_call
 from shipmill.forge.item_list import GraphQL, checkout_graphql
-from shipmill.item_cache import Cache
+from shipmill.store.cache import Cache
 
 from .moved_commands import StandIn
 

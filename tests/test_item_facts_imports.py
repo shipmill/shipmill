@@ -14,7 +14,7 @@ from shipmill.errors import ReleaseError
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 
 
-@pytest.mark.parametrize("module", ["shipmill.item_cache", "shipmill.item_list", "shipmill.item_facts"])
+@pytest.mark.parametrize("module", ["shipmill.store.cache", "shipmill.item_list", "shipmill.item_facts"])
 def test_3113_the_cache_path_imports_no_triage_read(module: str) -> None:
     """In a fresh interpreter, importing the module leaves shipmill.state.triage unloaded"""
     probe = f"import sys, {module}; print('shipmill.state.triage' in sys.modules)"

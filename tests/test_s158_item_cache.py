@@ -15,15 +15,21 @@ from typing import Any
 
 import pytest
 
-from shipmill import doctor, item_cache, item_facts, item_list, item_marks, model
+from shipmill import doctor, item_facts, item_list, item_marks, model
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import Cache, Mode
+from shipmill.forge.reads import GitHubReads
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
 from shipmill.question_family import relay_pair
+from shipmill.store import cache as store_cache
+from shipmill.store import files
+from shipmill.store.cache import BUSY_MS, CURSOR_OVERLAP, Cache, Mode, Reads
+from shipmill.store.codec import EXTRACTION, SCHEMA, Encoded, decode, encode, stamp
+from shipmill.store.files import NAME, mount_type, state_folder
 
 from . import items, questions, threads, verdicts
 from . import test_s158_triage_facts as nodes
+from .cache_shape import fingerprint
 from .in_process import keep_facts
 
 REPO = "acme/widget"
@@ -71,9 +77,9 @@ TEXT_COLUMNS = ("item", "seq", "text", "login", "association", "bot", "at", "edi
 MARK_COLUMNS = ("item", "seq", "line", "kind", "keys", "author", "at", "head")
 
 
-def decoded(encoded: item_cache.Encoded, row: dict[str, object] | None = None) -> Known:
+def decoded(encoded: Encoded, row: dict[str, object] | None = None) -> Known:
     """An item's rows decoded as the cache reads them back, its items row replaced by row"""
-    return item_cache.decode(
+    return decode(
         encoded.row if row is None else row,
         [dict(zip(LINK_COLUMNS, link, strict=True)) for link in encoded.links],
         [dict(zip(TEXT_COLUMNS, text, strict=True)) for text in encoded.texts],
@@ -180,7 +186,7 @@ def cache(tmp_path: Path, forge: Forge, clock: Clock) -> Iterator[Cache]:
 
 
 def rows(folder: Path) -> dict[str, sqlite3.Row]:
-    db = sqlite3.connect(folder / item_cache.NAME)
+    db = sqlite3.connect(folder / NAME)
     db.row_factory = sqlite3.Row
     found = {r["key"]: r for r in db.execute("SELECT * FROM items")}
     db.close()
@@ -192,11 +198,11 @@ def test_s158_1_the_cache_opens_wal_with_its_tables_and_two_worktrees_share_it(t
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
     subprocess.run(["git", "-C", str(clone), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=GIT_ENV)
     subprocess.run(["git", "-C", str(clone), "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "w"], check=True)
-    one, two = item_cache.state_folder(clone), item_cache.state_folder(tmp_path / "wt")
+    one, two = state_folder(clone), state_folder(tmp_path / "wt")
     assert one is not None and one == two and one == (clone / ".git" / "shipmill").resolve()
     found = Cache(one, forge, Clock(), listed_mounts=LOCAL)
-    assert (one / item_cache.NAME).exists() and found.journal == "WAL" and found.mode is Mode.WRITE
-    db = sqlite3.connect(one / item_cache.NAME)
+    assert (one / NAME).exists() and found.journal == "WAL" and found.mode is Mode.WRITE
+    db = sqlite3.connect(one / NAME)
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables >= {"items", "links", "lists", "forgotten", "meta"}
@@ -204,9 +210,9 @@ def test_s158_1_the_cache_opens_wal_with_its_tables_and_two_worktrees_share_it(t
         r[0]: r[1] for r in db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL")
     }
     assert "(src, kind)" in indexes["links_src"] and "(dst, kind)" in indexes["links_dst"]
-    assert item_cache.BUSY_MS == 5000 and found._opened.db is not None
+    assert BUSY_MS == 5000 and found._opened.db is not None
     assert found._opened.db.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
-    assert item_cache.state_folder(tmp_path) is None  # outside a checkout there is no cache
+    assert state_folder(tmp_path) is None  # outside a checkout there is no cache
     found.close()
     db.close()
 
@@ -240,7 +246,7 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     }
     assert not (columns | set(rest)) & DERIVED
     assert "comments" not in rest and "check" not in rest and "depends" not in rest  # S-160-18: no field per kind
-    db = sqlite3.connect(tmp_path / "shipmill" / item_cache.NAME)
+    db = sqlite3.connect(tmp_path / "shipmill" / NAME)
     marks = [tuple(r) for r in db.execute("SELECT seq, kind, keys FROM marks ORDER BY seq, line")]
     db.close()
     assert marks[0][:2] == (0, "item") and json.loads(marks[0][2]) == {"serves": "G-15"}
@@ -255,14 +261,14 @@ def test_s158_3_the_list_read_deletes_exactly_the_three_stale_rows(cache: Cache,
     forge.put(issue(4))  # unchanged: kept
     cache.read([ref(n) for n in (1, 2, 3, 4)], max_age=DAY)
     listed = cache.listed_at(REPO)
-    assert listed == T0 - item_cache.CURSOR_OVERLAP
+    assert listed == T0 - CURSOR_OVERLAP
     clock.at = T0 + 2 * DAY
     forge.put(issue(1, T0 + DAY))
     forge.put(issue(2, open=False, closed_at=iso(T0 + DAY)))
     forge.put(issue(3), blockers=(item_list.Blocker(REPO, 9, True, blocker_closes),))
     cache.refresh(REPO)
     assert {n for n in (1, 2, 3, 4) if cache.known(ref(n)) is not None} == {4}
-    assert cache.listed_at(REPO) == clock.at - item_cache.CURSOR_OVERLAP
+    assert cache.listed_at(REPO) == clock.at - CURSOR_OVERLAP
 
 
 def test_s158_4_another_schema_is_deleted_and_created_empty(tmp_path: Path, forge: Forge, clock: Clock) -> None:
@@ -271,7 +277,7 @@ def test_s158_4_another_schema_is_deleted_and_created_empty(tmp_path: Path, forg
     forge.put(issue(1))
     first.read([ref(1)], max_age=DAY)
     first.close()
-    db = sqlite3.connect(folder / item_cache.NAME)
+    db = sqlite3.connect(folder / NAME)
     db.execute("UPDATE meta SET value = '0' WHERE key = 'schema'")
     db.commit()
     db.close()
@@ -281,9 +287,9 @@ def test_s158_4_another_schema_is_deleted_and_created_empty(tmp_path: Path, forg
 
 
 def test_s158_4_a_change_to_the_facts_shape_fails_until_the_schema_is_raised() -> None:
-    shape = item_cache.fingerprint()
+    shape = fingerprint()
     digest = hashlib.sha256("\n".join(shape).encode()).hexdigest()
-    assert digest == FINGERPRINT[item_cache.SCHEMA], "model.ItemFacts changed: raise item_cache.SCHEMA"
+    assert digest == FINGERPRINT[SCHEMA], "model.ItemFacts changed: raise item_cache.SCHEMA"
     assert "ItemFacts.comments: tuple[Remark, ...]" in shape
     assert "ItemFacts.body: TextFacts | None" in shape and "Remark.marks: tuple[Marker, ...]" in shape
 
@@ -343,7 +349,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "parent": None,
     }
     facts = item_facts.issue_facts(node, ("acme", "widget"))
-    encoded = item_cache.encode(facts, T0)
+    encoded = encode(facts, T0)
     row, links = encoded.row, encoded.links
     assert json.loads(str(row["facts"])) == {
         "ref": "acme/widget#7",
@@ -437,8 +443,8 @@ def test_s158_10_another_schemas_old_file_is_deleted_and_a_recent_one_kept(
 ) -> None:
     folder = tmp_path / "shipmill"
     folder.mkdir()
-    stale = [folder / f"items-v{item_cache.SCHEMA + 1}.db{s}" for s in ("", "-wal", "-shm")]
-    recent = folder / f"items-v{item_cache.SCHEMA - 1}.db"  # other schemas than this one
+    stale = [folder / f"items-v{SCHEMA + 1}.db{s}" for s in ("", "-wal", "-shm")]
+    recent = folder / f"items-v{SCHEMA - 1}.db"  # other schemas than this one
     for path in (*stale, recent):
         path.write_bytes(b"")
     old = (T0 - 8 * DAY).timestamp()
@@ -483,17 +489,17 @@ NFS = "fileserver:/home on /Volumes/home (nfs, nodev, nosuid)\n/dev/disk3s5 on /
 def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_warns(
     tmp_path: Path, forge: Forge, clock: Clock
 ) -> None:
-    assert item_cache.mount_type(Path("/Volumes/home/repo/.git"), NFS) == "nfs"
+    assert mount_type(Path("/Volumes/home/repo/.git"), NFS) == "nfs"
     assert (
-        item_cache.synced(Path("/Volumes/home/repo/.git"), NFS)
+        files.synced(Path("/Volumes/home/repo/.git"), NFS)
         == "/Volumes/home/repo/.git is on a network file system (nfs)"
     )
     synced = tmp_path / "Library" / "Mobile Documents" / "repo" / ".git"
-    assert item_cache.synced(synced, LOCAL) is not None
-    assert item_cache.synced(tmp_path, LOCAL) is None
+    assert files.synced(synced, LOCAL) is not None
+    assert files.synced(tmp_path, LOCAL) is None
     found = Cache(synced / "shipmill", forge, clock, listed_mounts=LOCAL)
     assert found.journal == "DELETE"
-    db = sqlite3.connect(synced / "shipmill" / item_cache.NAME)
+    db = sqlite3.connect(synced / "shipmill" / NAME)
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
     db.close()
     found.close()
@@ -505,7 +511,7 @@ def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_wa
 def test_s158_13_the_host_mounts_are_read_without_sbin_on_path(tmp_path: Path) -> None:
     """proves: S-158-13. A launchd PATH of /usr/bin:/bin lacks macOS's /sbin/mount: the mount
     check still reads the host's mounts there, rather than failing the reader's cache write"""
-    code = "from pathlib import Path; from shipmill import item_cache; print(item_cache.synced(Path('.')))"
+    code = "from pathlib import Path; from shipmill.store import files; print(files.synced(Path('.')))"
     proc = subprocess.run(
         [sys.executable, "-c", code],
         cwd=tmp_path,
@@ -541,7 +547,7 @@ def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(
     cache.read([ref(7), ref(20)], max_age=DAY)
     assert cache.known(ref(7)) == Known(facts, T0)
     assert cache.known(ref(20)) == Known(forge.facts[ref(20)], T0)
-    encoded = item_cache.encode(facts, T0)
+    encoded = encode(facts, T0)
     bad = {**encoded.row, "facts": str(encoded.row["facts"]).replace('"acme/widget#7"', '"acme/widget#seven"')}
     with pytest.raises(ReleaseError):
         decoded(encoded, bad)
@@ -560,7 +566,7 @@ def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge
     forge.put(facts)
     cache.read([ref(8)], max_age=DAY)
     assert cache.known(ref(8)) == Known(facts, T0)
-    assert decoded(item_cache.encode(facts, T0)) == Known(facts, T0)
+    assert decoded(encode(facts, T0)) == Known(facts, T0)
 
 
 def test_3041_a_row_missing_its_last_comments_texts_row_fails_its_read() -> None:
@@ -568,7 +574,7 @@ def test_3041_a_row_missing_its_last_comments_texts_row_fails_its_read() -> None
     the places in order, still fails the read rather than reading a shorter thread"""
     author = model.Author("jane", model.Association.MEMBER)
     said = tuple(threads.remark(questions.note(f"note {n}", by="jane"), author, T0, repo=REPO) for n in (1, 2))
-    encoded = item_cache.encode(issue(8, author=author, comments=said), T0)
+    encoded = encode(issue(8, author=author, comments=said), T0)
     last = max(int(str(t[1])) for t in encoded.texts)
     assert decoded(encoded).facts.comments == said
     with pytest.raises(ReleaseError, match="holds 1 comments' texts rows, its facts say 2"):
@@ -578,7 +584,7 @@ def test_3041_a_row_missing_its_last_comments_texts_row_fails_its_read() -> None
 
 def test_s158_25_each_link_row_comes_from_a_relation_field(cache: Cache, forge: Forge) -> None:
     facts = issue(1, waits_on=(ref(2),), parent=ref(3), children=(ref(4),), closes=(ref(5),))
-    links = item_cache.encode(facts, T0).links
+    links = encode(facts, T0).links
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [
         ("acme/widget#2", "waits_on"),
         ("acme/widget#3", "parent"),
@@ -651,7 +657,7 @@ def test_s158_29_an_older_write_or_one_after_a_tombstone_is_refused(cache: Cache
     clock.at = T0 + 2 * DAY
     cache.refresh(REPO)  # the next list read drops the tombstone, keeping only those it leaves itself (#3097)
     db = sqlite3.connect(Path(cache._opened.db.execute("PRAGMA database_list").fetchone()[2]))  # type: ignore[union-attr]
-    assert db.execute("SELECT count(*) FROM forgotten WHERE at < ?", (item_cache.stamp(clock.at),)).fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM forgotten WHERE at < ?", (stamp(clock.at),)).fetchone()[0] == 0
     db.close()
 
 
@@ -795,8 +801,8 @@ class Runner:
         return [(repo, [int(n) for _, n in ALIASED.findall(q)]) for repo, q in self.queries if ALIASED.search(q)]
 
 
-def github_reads(runner: Runner) -> item_cache.GitHubReads:
-    return item_cache.GitHubReads(runner, bot_login=lambda: nodes.BOT)
+def github_reads(runner: Runner) -> GitHubReads:
+    return GitHubReads(runner, bot_login=lambda: nodes.BOT)
 
 
 def test_s161_18_sixty_missing_refs_make_three_item_queries_with_the_single_reads_facts() -> None:
@@ -909,7 +915,7 @@ def test_3173_a_relation_cursor_that_does_not_advance_fails_the_item() -> None:
 
 def test_3173_the_extraction_version_moved_past_the_capped_read() -> None:
     """D-210: rows a read that kept the first 50 sub-issues and blockers extracted are read again"""
-    assert item_cache.EXTRACTION >= 2
+    assert EXTRACTION >= 2
 
 
 def linking(numbers: range, cursor: str | None, closes: bool = False) -> dict[str, Any]:
@@ -951,7 +957,7 @@ def test_3344_a_timeline_cursor_that_does_not_advance_fails_the_item() -> None:
 
 def test_3344_the_extraction_version_moved_past_the_capped_timeline() -> None:
     """D-210: rows a read that kept the first 50 timeline events extracted are read again"""
-    assert item_cache.EXTRACTION >= 3
+    assert EXTRACTION >= 3
 
 
 def test_3095_refs_of_two_repos_go_in_separate_queries_and_no_refs_make_no_call() -> None:
@@ -981,9 +987,9 @@ def test_s161_18_a_cache_read_hands_its_missing_refs_to_one_batched_read(
     assert forge.batches == [refs, [ref(7)]]
 
 
-def with_login(folder: Path, reads: item_cache.Reads, clock: Clock, login: str | None, **more: int) -> Cache:
+def with_login(folder: Path, reads: Reads, clock: Clock, login: str | None, extraction: int = EXTRACTION) -> Cache:
     """A cache whose reads extract with the --bot-login login (S-158-31)"""
-    return Cache(folder, reads, clock, listed_mounts=LOCAL, login=lambda: login, **more)
+    return Cache(folder, reads, clock, listed_mounts=LOCAL, login=lambda: login, extraction=extraction)
 
 
 def test_s158_31_a_row_of_another_login_is_read_again(tmp_path: Path, forge: Forge, clock: Clock) -> None:
@@ -1013,7 +1019,7 @@ def test_s158_31_a_row_of_another_extraction_version_is_read_again(tmp_path: Pat
     with_login(folder, forge, clock, None).read([ref(1)], max_age=DAY)
     with_login(folder, forge, clock, None).read([ref(1)], max_age=DAY)
     assert forge.item_reads == [ref(1)]
-    later = with_login(folder, forge, clock, None, extraction=item_cache.EXTRACTION + 1)
+    later = with_login(folder, forge, clock, None, extraction=EXTRACTION + 1)
     later.read([ref(1)], max_age=DAY)
     assert forge.item_reads == [ref(1), ref(1)]
     later.close()
@@ -1088,11 +1094,11 @@ def test_s158_31_the_writers_record_the_login_they_extracted_with(tmp_path: Path
     they extracted with, so a reader of that login serves it and a reader of none reads it again"""
     clone = tmp_path / "clone"
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
-    folder = item_cache.state_folder(clone)
+    folder = state_folder(clone)
     assert folder is not None
     forge.put(issue(1))
     forge.put(issue(7))
-    assert item_cache.record(folder, [issue(1)], T0, login=APP.login) is None
+    assert store_cache.record(folder, [issue(1)], T0, login=APP.login) is None
     keep_facts([outsider_node()], ("acme", "widget"), T0, clone, APP.login)
     app = with_login(folder, forge, clock, APP.login)
     found = app.read([ref(1), ref(7)], max_age=DAY)[ref(7)]

@@ -11,9 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, item_rules, model
+from shipmill import item_facts, item_rules, model
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
+from shipmill.store.codec import encode
 
 from . import questions, threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
@@ -199,7 +200,7 @@ def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
 
 def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
     node = held(said(wait("o/r#5"), minute=1), body="Depends on #5 once the parser ships")
-    row = item_cache.encode(item_facts.issue_facts(node, REPO), T0).row
+    row = encode(item_facts.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("parser", "lands", "Depends on", "On hold"):
         assert text not in stored

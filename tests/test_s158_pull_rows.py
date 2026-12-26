@@ -1,6 +1,6 @@
 """#2939, spec 158: the production rules (`item_rules.TriageRules`) give a pull request its waiting row from
 its facts, as `status --item` reads the watch row that names it, and a warm reader of the item
-cache reads no GitHub for the rules' repo reads (`item_cache.StoredReads`): S-158-14 and S-158-11
+cache reads no GitHub for the rules' repo reads (`store.answers.StoredReads`): S-158-14 and S-158-11
 on this version's rules, not on fixture rules"""
 
 import datetime as dt
@@ -19,10 +19,11 @@ from shipmill.agent_marker import marked
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts
-from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.ops.label_move import WITHDRAWN
 from shipmill.state import triage
+from shipmill.store.answers import ANSWER_AGE, StoredReads
+from shipmill.store.cache import Cache, Mode
 
 from . import answer_shown, questions, threads, triage_rules, verdicts
 from . import watch_out as watch
@@ -106,8 +107,7 @@ def cache(tmp_path: Path, forge: Forge, clock: Clock) -> Iterator[Cache]:
 
 
 def production(cache: Cache, top: Path, github: GitHub) -> item_rules.TriageRules:
-    stored = StoredReads(cache, run=github, execute=no_process)
-    return triage_rules.rules(top, RETRY, stored.run, stored.execute)
+    return triage_rules.rules(top, RETRY, StoredReads(cache).through(github), no_process)
 
 
 # -- S-158-14
@@ -156,44 +156,20 @@ def test_s158_11_a_warm_items_show_reads_no_github_on_the_production_rules(
 
 def test_stored_reads_keep_whole_answers_for_an_hour(cache: Cache, clock: Clock) -> None:
     github = GitHub()
-    ran: list[list[str]] = []
-
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 1 if "no" in cmd else 0, f"out {cmd[-1]}", "")
-
-    stored = StoredReads(cache, run=github, execute=execute)
-    first = stored.run("query tags", {"owner": "acme", "name": "widget"})
-    assert stored.run("query tags", {"name": "widget", "owner": "acme"}) == first  # one answer, however ordered
+    run = StoredReads(cache).through(github)
+    first = run("query tags", {"owner": "acme", "name": "widget"})
+    assert run("query tags", {"name": "widget", "owner": "acme"}) == first  # one answer, however ordered
     assert len(github.asked) == 1
-    for _ in range(2):
-        assert stored.execute(["gh", "api", "ok"]).stdout == "out ok"
-        assert stored.execute(["gh", "api", "no"]).returncode == 1
-    assert ran == [["gh", "api", "ok"], ["gh", "api", "no"], ["gh", "api", "no"]]  # a failed command is read again
     clock.at = T0 + ANSWER_AGE + dt.timedelta(minutes=1)
-    stored.run("query tags", {"owner": "acme", "name": "widget"})
+    run("query tags", {"owner": "acme", "name": "widget"})
     assert len(github.asked) == 2  # older than an hour: read again
-
-
-def test_d196_the_direction_is_read_each_time_and_never_kept(cache: Cache) -> None:
-    ran: list[list[str]] = []
-
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, '{"goals": [], "non_goals": []}', "")
-
-    stored = StoredReads(cache, run=GitHub(), execute=execute)
-    show = ["uvx", "shipmill==0.332.0", "product", "show", "--json", "--local"]
-    stored.execute(show)
-    stored.execute(show)
-    assert ran == [show, show]
 
 
 @pytest.mark.parametrize("age", [ANSWER_AGE + dt.timedelta(seconds=1), DAY, -dt.timedelta(seconds=1)])
 def test_d196_an_answer_is_served_for_at_most_an_hour(cache: Cache, age: dt.timedelta) -> None:
     with pytest.raises(ValueError, match="D-196"):
-        StoredReads(cache, age, GitHub(), no_process)
-    assert StoredReads(cache, dt.timedelta(0), GitHub(), no_process) is not None  # --fresh reads every answer
+        StoredReads(cache, age)
+    assert StoredReads(cache, dt.timedelta(0)) is not None  # --fresh reads every answer
 
 
 def test_stored_reads_keep_no_answer_with_errors(cache: Cache) -> None:
@@ -203,9 +179,9 @@ def test_stored_reads_keep_no_answer_with_errors(cache: Cache) -> None:
         calls.append(query)
         return {"errors": [{"type": "RESOURCE_LIMITS_EXCEEDED"}]}
 
-    stored = StoredReads(cache, run=limited, execute=no_process)
-    stored.run("query", {})
-    stored.run("query", {})
+    run = StoredReads(cache).through(limited)
+    run("query", {})
+    run("query", {})
     assert len(calls) == 2
 
 
@@ -217,9 +193,9 @@ def test_stored_reads_keep_nothing_in_a_read_only_cache(tmp_path: Path, forge: F
         cache = Cache(folder, forge, clock, listed_mounts=LOCAL)
         assert cache.mode in (Mode.READ_ONLY, Mode.NONE)  # mode=ro, or none where WAL can't open it
         github = GitHub()
-        stored = StoredReads(cache, run=github, execute=no_process)
-        stored.run("query", {})
-        stored.run("query", {})
+        run = StoredReads(cache).through(github)
+        run("query", {})
+        run("query", {})
         assert len(github.asked) == 2
         cache.close()
     finally:

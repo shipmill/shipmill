@@ -19,6 +19,7 @@ from shipmill.domain.gate.gate_records import Backoff, End, Hand, Handed, Head, 
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.state import StateName
+from shipmill.forge.tick_read import AS_APP, WITHOUT_APP
 from shipmill.gate import (
     RECORD,
     TICK,
@@ -56,7 +57,6 @@ from shipmill.plugin import Switch
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.session_log import SESSIONS
-from shipmill.tick_read import AS_APP, WITHOUT_APP
 from shipmill.version import Version
 
 LOGIN = "login"  # the credential of a gate with no token file

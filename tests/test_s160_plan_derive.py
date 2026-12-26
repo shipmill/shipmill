@@ -17,8 +17,8 @@ from shipmill import item_facts, model, plan_rule, question_family
 from shipmill.agent_marker import marked
 from shipmill.domain.items import item_rules, plan_rows, readings
 from shipmill.forge import plan_reads
-from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, Marker, Walk, WalkReading
+from shipmill.store.cache import Cache
 
 from . import answer_shown, plans, triage_rules, verdicts
 from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, ref

@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks, item_cache, item_facts, model
+from shipmill import command_marks, item_facts, model
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import Cache
+from shipmill.store.cache import Cache, NoReads
+from shipmill.store.codec import encode
+from shipmill.store.files import state_folder
 
 from . import items, threads, triage_rules, verdicts
 from .test_s158_triage_checks import read_check
@@ -260,11 +262,11 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
 
 def test_the_facts_hold_no_text_of_a_pull_request(tmp_path: Path) -> None:
     node = linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7: the secret plan", title="Ship the secret")))
-    row = item_cache.encode(item_facts.issue_facts(node, REPO), T0).row
+    row = encode(item_facts.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("secret", "Spec for", "Part of", "Reopened"):
         assert text not in stored
-    reverted = item_cache.encode(item_facts.issue_facts(NODES["a standing revert"], REPO), T0).row
+    reverted = encode(item_facts.issue_facts(NODES["a standing revert"], REPO), T0).row
     assert "Reopened" not in json.dumps(reverted)
 
 
@@ -295,9 +297,9 @@ def test_the_triage_read_prints_the_states_its_rows_pull_requests_give(tmp_path:
     assert proc.returncode in (0, 1), proc.stderr
     printed = {line["number"]: line["state"] for line in map(json.loads, proc.stdout.splitlines())}
     assert printed == {1: "IN_PROGRESS", 2: "AGENT_DRAFT", 3: "AGENT_DRAFT_HELD", 4: "DONE_NOT_CLOSED", 5: "NEEDS_PR"}
-    folder = item_cache.state_folder(top)
+    folder = state_folder(top)
     assert folder is not None
-    cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
+    cache = Cache(folder, NoReads(), lambda: T0, listed_mounts=LOCAL)
     try:
         for node in nodes:
             known = cache.known(model.ItemRef("o/r", node["number"]))

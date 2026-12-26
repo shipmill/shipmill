@@ -18,7 +18,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import Reader, ReadsAs
 from shipmill.forge.budget import SHIMS, Priority, write_shim
-from shipmill.tick_read import TickReads, no_state, reads_line, settle
+from shipmill.forge.tick_read import TickReads, no_state, reads_line, settle
 
 
 @dataclass(frozen=True, slots=True)

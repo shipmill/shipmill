@@ -495,7 +495,7 @@ FORBIDDEN = {
     "shipmill.gh",
     "shipmill.gh_call",
     "shipmill.app",
-    "shipmill.item_cache",
+    "shipmill.store.cache",
     "shipmill.item_list",
     "shipmill.items_show",
     "shipmill.domain.gate.start",

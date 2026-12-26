@@ -48,6 +48,8 @@ from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.ops.gate_lines import polls
 from shipmill.policy import Policy
 from shipmill.policy.change_base import ChangeBase
+from shipmill.store.cache import Cache, NoReads
+from shipmill.store.files import NAME
 
 from . import gate_command as gate
 from . import items, questions, releases, reviews
@@ -5824,13 +5826,12 @@ def test_3166_a_ready_verdict_beside_an_open_forks_pr_is_not_kept(
 ) -> None:
     """S-159-3, D-218: with a fork's PR open into the base, the open PRs are an input no key names;
     with none (a draft fork is never read), #7's READY is kept as before"""
-    from shipmill import item_cache
 
     from . import test_s159_verdict_store as s159  # here, not at the top: it imports this module
     from .test_s158_item_cache import LOCAL, Clock
     from .test_s158_items_show import NOW
 
-    store = item_cache.Cache(tmp_path / "shipmill", item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    store = Cache(tmp_path / "shipmill", NoReads(), Clock(NOW), listed_mounts=LOCAL)
     fake: dict[str, Any] = {
         "7": s159.person(),
         "5": fork_pr(statusCheckRollup=[]),  # #5 holds nothing: no checks
@@ -5852,7 +5853,7 @@ def test_3166_a_ready_verdict_beside_an_open_forks_pr_is_not_kept(
             code = gate.main(
                 ["7"], execute=in_process(fake, run / "gh-calls", env, run), cwd=str(run), out=out, err=err, store=store
             )
-        db = sqlite3.connect(tmp_path / "shipmill" / item_cache.NAME)
+        db = sqlite3.connect(tmp_path / "shipmill" / NAME)
         rows = db.execute("SELECT pull, word FROM verdicts ORDER BY pull").fetchall()
         db.close()
     finally:

@@ -2,8 +2,8 @@
 (`GitHubReads`, `store.cache.Reads`) and the direction's (`GitHubDirection`,
 `domain.items.goal.DirectionReads`), over GitHub's GraphQL API through the runner the caller passes in.
 
-Spec 166 (S-1, build 8) lifted them from `item_cache.py` as they were; `item_cache.py` imports
-each name back. `DirectionTree` is `domain.items.goal`'s since build 4.
+Spec 166 (S-1, build 8) lifted them from the old `item_cache.py` as they were.
+`DirectionTree` is `domain.items.goal`'s since build 4.
 """
 
 import json

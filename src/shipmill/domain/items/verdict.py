@@ -119,9 +119,9 @@ class StoredVerdict:
 
 
 class VerdictStore(Protocol):
-    """S-159-15, section 6: where verdicts are kept for reuse. `item_cache.Cache` implements it
+    """S-159-15, section 6: where verdicts are kept for reuse. `store.cache.Cache` implements it
     over the cache's `verdicts` table; tests hand a fake. A reader or writer takes a
-    `VerdictStore` and never imports `item_cache` or `sqlite3`"""
+    `VerdictStore` and never imports `store.cache` or `sqlite3`"""
 
     def get(self, pull: ItemRef, key: VerdictKey) -> StoredVerdict | None:
         """The stored verdict of pull when its key equals key part for part; None otherwise, a

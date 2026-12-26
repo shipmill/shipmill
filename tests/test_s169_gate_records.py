@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import gate, history, plugin, tick_read
+from shipmill import gate, history, plugin
 from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
@@ -112,7 +112,6 @@ def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
         (gate, "TickRecord Running LiveRunning LiveRecord LastResult HandedPull HandWhy InFlight Action"),
         (gate, "PruneRun SandboxRefused PrecheckRun Failing SweepMark After"),
         (history, "TickLine SessionEnd Launched Phases Ready Wait WaitFrom"),
-        (tick_read, "ReadsAs Reader"),
         (plugin, "Switch"),
     ):
         found = names(module, moved.split())

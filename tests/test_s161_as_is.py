@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, item_list, model
+from shipmill import item_list, model
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import Cache
 from shipmill.model import AS_IS, GateRecord
 from shipmill.ops import item_answer
+from shipmill.store.answers import ANSWER_AGE, StoredReads
+from shipmill.store.cache import Cache
+from shipmill.store.codec import listing_of, listing_record
 
 from . import item_commands
 from .conftest import at_origin_head
@@ -66,7 +68,7 @@ def fresh(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
         NOW,
         dt.timedelta(0),
         listed=lambda repo: cache.listing(repo, dt.timedelta(0)),
-        later=item_cache.ANSWER_AGE,
+        later=ANSWER_AGE,
         open_age=dt.timedelta(days=7),
         **({"start_of": never} | fields),  # type: ignore[arg-type]
     )
@@ -108,9 +110,9 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
     at_origin_head(checkout)
     cache.listing(REPO, AS_IS)  # an empty open set, kept
     old = NOW - MONTH
-    stored = item_cache.StoredReads(cache, AS_IS, run=lambda q, v: pytest.fail("no read"))
+    run = StoredReads(cache, AS_IS).through(lambda q, v: pytest.fail("no read"))
     cache.keep_answer(json.dumps({"graphql": "q", "variables": {}}, sort_keys=True), json.dumps({"data": 1}), old)
-    assert stored.run("q", {}) == {"data": 1}
+    assert run("q", {}) == {"data": 1}
     asked: list[list[str]] = []
 
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -142,7 +144,7 @@ def test_s161_34_the_rules_hold_and_the_answer_share_one_list_read(checkout: Pat
 
 def test_s161_32_stored_reads_still_refuse_an_age_past_the_hour_other_than_as_is(cache: Cache) -> None:
     with pytest.raises(ValueError, match="at most"):
-        item_cache.StoredReads(cache, dt.timedelta(days=1))
+        StoredReads(cache, dt.timedelta(days=1))
 
 
 # -- S-161-33: a row the cache doesn't have is read, alone
@@ -200,16 +202,16 @@ def test_s161_34_a_kept_listing_reads_back_as_it_was_listed(tmp_path: Path, cloc
 def test_s161_34_a_kept_listing_that_doesnt_parse_is_refused(change: object) -> None:
     forge = Forge()
     forge.put(issue(ISSUE))
-    record = json.loads(item_cache.listing_record(forge.listing(REPO)))
+    record = json.loads(listing_record(forge.listing(REPO)))
     change(record)  # type: ignore[operator]
     with pytest.raises(ReleaseError, match="kept listing doesn't parse"):
-        item_cache.listing_of(json.dumps(record))
+        listing_of(json.dumps(record))
 
 
 def test_s161_34_a_listing_older_than_its_bound_is_read_again(cache: Cache, forge: Forge, clock: Clock) -> None:
     cache.listing(REPO, AS_IS)
     clock.at += dt.timedelta(hours=2)
-    cache.listing(REPO, item_cache.ANSWER_AGE)
+    cache.listing(REPO, ANSWER_AGE)
     cache.listing(REPO, dt.timedelta(0))
     assert forge.list_reads == [REPO, REPO, REPO]
 

@@ -1,9 +1,8 @@
 """#2939, S-158-11, D-196, spec 166 section 7 (S-2): GitHub's answers to the triage rules' repo
-reads, kept in the item cache's `answers` table, lifted from `item_cache.StoredReads`.
+reads, kept in the item cache's `answers` table, lifted from the old `item_cache.StoredReads`.
 
 The store keeps an answer under the key its caller gives and reads it through the runner its
-caller passes, so it knows no query, no command and no read of its own: the triage rules' runners
-and the keys they keep their answers under are the caller's (`item_cache.StoredReads`).
+caller passes, so it makes no query and no read of its own.
 
 Spec 169 slice 5 (S-169-15): `KeptRepoReads` is `domain.RepoReads` over another one, which reads
 live: each of GitHub's answers kept whole, once per question, for the `max_age` it is asked with.
@@ -12,11 +11,15 @@ live: each of GitHub's answers kept whole, once per question, for the `max_age` 
 import datetime as dt
 import json
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from shipmill.domain.items.repo_reads import Answer, RepoReads
 from shipmill.domain.items.source import AS_IS
 from shipmill.store.cache import Cache
 from shipmill.store.codec import moment
+
+type Query = Callable[[str, dict[str, str | int]], dict[str, Any]]
+"""Runs one GraphQL query with its variables"""
 
 ANSWER_AGE = dt.timedelta(hours=1)  # D-196: the longest an answer to a repo read is served
 
@@ -54,6 +57,38 @@ class StoredReads:
         if whole is not None:
             self._cache.keep_answer(asked, whole, read_at)
         return said
+
+    def kept(self, name: str, read: Callable[[], str]) -> str:
+        """#2913, S-158-11: a GitHub read made outside a query, named name (the host's login, `gh api
+        user`; the App's bot login, GET /app); a read that raises keeps nothing and raises as it came"""
+        if not name:
+            raise ValueError("a kept read is named")
+
+        def back(text: str) -> str:
+            said: object = json.loads(text)
+            if not isinstance(said, str):
+                raise ValueError(f"the kept read {name!r} is no text: {text[:80]!r}")
+            return said
+
+        return self.answer(json.dumps({"read": name}), read, lambda said: json.dumps(said), back)
+
+    def through(self, run: Query) -> Query:
+        """#2939, S-158-11: run, each of its answers kept under its query and variables, and served from the
+        cache after. An answer with errors isn't whole, so it is returned as it came and read again"""
+
+        def asked(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+            key = json.dumps({"graphql": query, "variables": variables}, sort_keys=True)
+
+            def whole(answer: dict[str, Any]) -> str | None:
+                return None if answer.get("errors") else json.dumps(answer, sort_keys=True)
+
+            def back(text: str) -> dict[str, Any]:
+                found: dict[str, Any] = json.loads(text)
+                return found
+
+            return self.answer(key, lambda: run(query, variables), whole, back)
+
+        return asked
 
 
 def _refused(asked: str, text: str) -> ValueError:

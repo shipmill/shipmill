@@ -23,6 +23,7 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.budget import BudgetRecord
 from shipmill.forge.gh_run import admitted
 from shipmill.forge.host_rate import rate_of, rate_probe
+from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.gate import bucket_held
 from shipmill.github_budget import (
     BUDGET_ENV,
@@ -53,7 +54,6 @@ from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.host_pause import HostSeams, host_paused, load_host_pause, noted_host, save_host_pause
 from shipmill.store.session_log import SessionLog
 from shipmill.store.watch_host import host_pauses
-from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 
 from .test_gate import checkout
 from .test_gate_ends import INIT, OK, SESSION, logged

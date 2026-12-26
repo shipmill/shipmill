@@ -10,8 +10,8 @@ import pytest
 
 from shipmill import present
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import Cache
 from shipmill.model import ItemRef
+from shipmill.store.cache import Cache
 
 from .test_s158_item_cache import DAY, LOCAL, MINUTE, REPO, T0, Clock, Forge, issue, ref
 

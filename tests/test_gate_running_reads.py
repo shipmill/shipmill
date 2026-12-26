@@ -4,7 +4,7 @@ no token unless a claim renewal is due (S-102-9), which reads the claims with th
 token, the cached one while it has 30 minutes left (#2482, D-169), before writing them; a
 stalled session still goes through the hold check; and the first tick after the session ended
 runs the change check. A fake forge counts the pre-check's reads, each behind the tick's
-TickReads as gh_precheck reads them, the claims hub is made behind the same TickReads as the
+TickReads as the pre-check reads them, the claims hub is made behind the same TickReads as the
 CLI's _gate_claims makes it, and a settle counts the tick's settles"""
 
 import datetime as dt
@@ -20,13 +20,13 @@ from shipmill.agents import AgentsConfig
 from shipmill.app import TICK_CACHE, ProductToken, save_product_token
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import End, Reader, ReadsAs
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.forge.tick_read import Settle, TickReads, settle
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Prechecker, Process, save_launch, tick_record
 from shipmill.gate import state_dir as gate_state
 from shipmill.host.git import Git
 from shipmill.store.gate_snapshot import SNAPSHOT
-from shipmill.tick_read import Reader, ReadsAs, Settle, TickReads, settle
 
 from .claims_hub import FakeHub
 from .test_app import APP_ID, FakeSigner, key_file
@@ -84,7 +84,7 @@ def tick(
     reads = mints.tick()
 
     def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
-        reads.env()  # as gh_precheck does: the first read mints the tick's token
+        reads.env()  # as the pre-check does: the first read mints the tick's token
         return forge(path, etag)
 
     def claims() -> ClaimsHub:
@@ -127,6 +127,7 @@ def started_at_now(git: Git, source: Source, forge: Forge, holds: Holds, hub: Fa
     holds.calls = 0
 
 
+# proves: S-173-17
 def test_s103_31_a_running_tick_at_max_sessions_1_makes_no_github_request_and_mints_no_token(checkout: Git) -> None:
     source, forge, holds, mints, hub = Source(), Forge(), Holds(), Mints(), FakeHub()
     started_at_now(checkout, source, forge, holds, hub)
@@ -138,6 +139,7 @@ def test_s103_31_a_running_tick_at_max_sessions_1_makes_no_github_request_and_mi
     assert (forge.requests, holds.calls, source.reads, hub.calls, mints.count) == ([], 0, [], [], 0)
 
 
+# proves: S-173-17
 @pytest.mark.parametrize(("left", "minted"), [(50, []), (25, [["demo"]])])
 def test_s103_32_a_running_tick_with_a_claim_due_renews_it_with_the_cached_read_token(
     checkout: Git, tmp_path: Path, left: int, minted: list[list[str]]

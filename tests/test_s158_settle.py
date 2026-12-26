@@ -11,9 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, operations
+from shipmill import operations
 from shipmill.errors import ReleaseError
 from shipmill.model import Change, ItemRef, Known, Unread
+from shipmill.store.cache import Cache, NoReads
 
 from . import writes as wt
 from .gh_main import main
@@ -94,7 +95,7 @@ class Gh:
 
 def cached(folder: Path, refs: Iterable[ItemRef]) -> set[ItemRef]:
     """Which of refs the cache in folder holds a row of"""
-    cache = item_cache.Cache(folder, item_cache.NoReads())
+    cache = Cache(folder, NoReads())
     try:
         return {ref for ref in refs if cache.known(ref) is not None}
     finally:

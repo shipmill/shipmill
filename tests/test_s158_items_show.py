@@ -13,13 +13,15 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_cache, item_list
+from shipmill import item_list
 from shipmill.app import Openssl, UrllibApi
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
-from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
 from shipmill.ops import item_answer
+from shipmill.store.cache import Cache
+from shipmill.store.codec import DRILL, EXTRACTION
+from shipmill.store.files import NAME, state_folder
 from shipmill.store.gate_records import gate_record, walk_reading
 
 from . import answer_shown, item_commands, triage_rules
@@ -142,7 +144,7 @@ def test_s158_14_the_drill_is_one_recursive_query_over_links_to_depth_20(cache: 
         forge.put(issue(n, waits_on=() if n == 129 else (ref(n + 1),)))
     forge.put(issue(99, waits_on=(ref(100),)))  # what waits on #100, one level up
     cache.read([ref(n) for n in range(99, 130)], max_age=DAY)
-    assert "WITH RECURSIVE" in item_cache.DRILL
+    assert "WITH RECURSIVE" in DRILL
     found = cache.drill(ref(100), item_answer.DEPTH)
     assert set(found) == {ref(n) for n in range(101, 121)} | {ref(99)}  # 20 levels down, and one up
     assert found[0] == ref(101) and found[-1] == ref(120)  # nearest first
@@ -179,7 +181,7 @@ def test_s158_11_the_logic_starts_no_process_and_no_merge_gate() -> None:
     imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     named = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert not {"subprocess", "os"} & imported
-    assert not {"pr_gate", "gh_call", "item_cache", "cli"} & named
+    assert not {"pr_gate", "gh_call", "cache", "cli"} & named
 
 
 # -- S-158-15
@@ -291,11 +293,11 @@ def test_s158_31_items_show_records_the_login_its_rules_read_with(checkout: Path
         item_rules=lambda settings, top, repo, cache, fresh: rules,
         now=NOW,
     )
-    folder = item_cache.state_folder(checkout)
+    folder = state_folder(checkout)
     assert code == 0 and folder is not None
-    with closing(sqlite3.connect(folder / item_cache.NAME)) as db:
+    with closing(sqlite3.connect(folder / NAME)) as db:
         rows = db.execute("SELECT key, login, extraction FROM items").fetchall()
-    assert rows == [(f"{REPO.casefold()}#{ISSUE}", "shipmill-acme[bot]", item_cache.EXTRACTION)]
+    assert rows == [(f"{REPO.casefold()}#{ISSUE}", "shipmill-acme[bot]", EXTRACTION)]
 
 
 # -- S-158-24, S-158-26
@@ -306,7 +308,7 @@ def test_s158_24_items_show_imports_no_cache_and_runs_on_a_fake_source() -> None
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     imported |= {f"shipmill.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
-    assert not {"sqlite3", "shipmill.item_cache"} & imported
+    assert not {"sqlite3", "shipmill.store.cache"} & imported
     store = Store([issue(1)])
     assert answer_shown.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY).placement is not None
 

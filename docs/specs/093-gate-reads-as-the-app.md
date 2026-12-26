@@ -188,10 +188,10 @@ folder held no `app-token-tick.json` after it.
 - S-093-5: by #1653's build (`tick_repos`); the other owner's `why` reaching `reads_as` by `test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it`, passing; holds
 - S-093-6: by #1653's build; the token kept out of `tick.json` and `repr` by `test_s093_10_*`, passing; holds
   - Amended by #1980: a tick mints its own token (`tick_token` without `reuse`), and only a person's read command reuses the cache; `test_s093_6_a_ticks_reads_run_with_a_fresh_token_though_the_cached_one_has_20_minutes_left` and `test_s093_6_a_tick_mints_a_fresh_token_though_the_cached_one_has_20_minutes_left`, passing
-  - Amended by #2482: a tick reuses the cache with 30 minutes left (`TICK_REUSE_FOR`, `TickSettle`), and a pre-check read refused with 401 mints anew once (`TickReads.refused`, `gh_precheck`); `test_2482_*` in `tests/test_gate_reads_as.py`, and the #1980 tests above (20 minutes left still mints), passing
+  - Amended by #2482: a tick reuses the cache with 30 minutes left (`TICK_REUSE_FOR`, `TickSettle`), and a pre-check read refused with 401 mints anew once (`TickReads.refused`, `forge.precheck.through_tick`); `test_2482_*` in `tests/test_gate_reads_as.py`, and the #1980 tests above (20 minutes left still mints), passing
 - S-093-7: by #1653's build, and the dry run above wrote no cache; holds
   - Amended by #1980: `test_s093_7_a_dry_run_tick_mints_and_leaves_the_cached_token_as_it_is`, passing
-- S-093-8: `settle` in `src/shipmill/tick_read.py` returns no token without `app_id`, so each read's env is the gate's own; `test_s093_8_*`, passing; holds
+- S-093-8: `settle` in `src/shipmill/forge/tick_read.py` returns no token without `app_id`, so each read's env is the gate's own; `test_s093_8_*`, passing; holds
 - S-093-9: a shipmill error reading the config or minting in `settle` reads as the host with its first line (a malformed `app-token-tick.json` is no failed mint: it ends the tick `ERROR`, exit 2, Q-1), and `tick_lines` appends `; reads as host: <why>` only when an App's reads fell back; `test_s093_9_*`, passing; holds
 - S-093-10: `tick_record` and `TickRecord.record` write `reads_as`; the dry run above printed it as the App; `test_s093_10_*`, passing; holds
 - S-093-11: a failed read raises its `ReleaseError` as before, `gate()` records ERROR with the reads' `reads_as`, and `run` exits 2; nothing retries it; `test_s093_11_*`, passing; holds

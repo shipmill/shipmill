@@ -11,11 +11,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, marker_text, model, plan_marks
+from shipmill import marker_text, model, plan_marks
 from shipmill.commands.items_show import GoalReads
-from shipmill.item_cache import ANSWER_AGE, Cache
+from shipmill.forge.reads import GitHubDirection
 from shipmill.model import EdgeType, Holder, ItemFacts, ItemGraph, ItemRef, Node, Triaged
 from shipmill.ops import item_answer
+from shipmill.store.answers import ANSWER_AGE
+from shipmill.store.cache import Cache
 
 from . import item_commands, pairs
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, issue, ref
@@ -399,7 +401,7 @@ def test_s161_28_the_github_reads_take_the_tree_in_one_query_and_a_file_at_its_c
         repository = {"commit": {"oid": "c9"}, "direction": {"oid": "b1"}, "sections": {"entries": entries}}
         return {"data": {"repository": repository}}
 
-    reads = item_cache.GitHubDirection(graphql)
+    reads = GitHubDirection(graphql)
     tree = reads.tree(REPO)
     assert tree == model.DirectionTree(
         "c9", {"docs/product.md": "b1", "docs/product/goals.md": "b2", "docs/product/more/users.md": "b3"}

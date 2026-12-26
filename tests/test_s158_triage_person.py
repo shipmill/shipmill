@@ -10,12 +10,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, item_rules, model, question_family
+from shipmill import item_facts, item_rules, model, question_family
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import item_text, readings, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.ops.relay import relay_body
+from shipmill.store.codec import encode
 
 from . import questions, threads, triage_rules, verdicts
 from .test_s158_pull_facts import OWN_PART, cross, pr
@@ -268,7 +269,7 @@ def test_a_relay_is_bound_to_every_question_before_it_and_keeps_no_words(tmp_pat
     refused = built(asked(OTHER_QUESTION, 1), asked(minute=2), said(REFUSED, BOT, "NONE", 3))
     reason = relay_of(item_facts.issue_facts(refused, REPO).comments[-2])
     assert reason is not None and (reason.by, reason.refused) == ("amy", "format")
-    stored = json.dumps(item_cache.encode(item_facts.issue_facts(node, REPO), T0).row)
+    stored = json.dumps(encode(item_facts.issue_facts(node, REPO), T0).row)
     for words in ("fast", "safe", "--x", "--y", "Decision needed", "migration"):
         assert words not in stored
     before = relay_of(item_facts.issue_facts(NODES["a relay before any question"], REPO).comments[-2])

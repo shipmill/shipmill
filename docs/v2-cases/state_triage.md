@@ -163,7 +163,7 @@ a JSON line per issue does so through `as_lines` of `tests/triage_out.py`.
 | `tests/test_triage_upstream.py::test_s038_14_a_malformed_home_exits_2` | `tests/test_triage_upstream.py::test_s038_14_a_malformed_home_exits_2` |
 | `tests/test_triage_upstream.py::test_s038_15_the_watch_passes_the_product_home_as_home` | `tests/test_triage_upstream.py::test_s038_15_the_watch_passes_the_product_home_as_home` |
 | `tests/test_watch_precheck_in_package.py::test_s148_7_a_triage_read_that_crashes_exits_1_with_its_traceback_as_the_child_did` | struck: the watch reads triage in its own process, so a crash is its command's own INTERNAL, exit 1 (`tests/test_s166_ops.py`); the reading of a child's answer went with its last reader (#3487) |
-| `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim` | `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim` |
+| `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim` | `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_command` |
 | `tests/test_watch_state_start.py::test_s130_9_triage_marks_the_agents_issues_in_progress_under_wip_and_the_read_lists_them` | `tests/test_watch_state_start.py::test_s130_9_triage_marks_the_agents_issues_in_progress_under_wip_and_the_read_lists_them` |
 
 ## Lost fixes

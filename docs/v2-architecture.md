@@ -361,8 +361,8 @@ merge gate, `script pr-gate`, with the merge that reads its verdict.
 Built by spec 171 ([171-v2-operations.md](specs/171-v2-operations.md)). `shipmill gh` is routing: it names
 the command that owns a record, runs a plain text write and a merge as operations, and passes any other
 call to gh, all of them sent by `forge.writer`. One import of an old module that was marked for this phase
-stays: `commands.state_watch` still imports `scripts.precheck` and `scripts.specs`. The pre-check is the
-tick's own work, so it moves in 4.3, and `script specs` checks a repo's own files, so it moves in 4.5.
+stays: `commands.state_watch` still imports `scripts.specs`, which checks a repo's own files, so it moves in
+4.5. The pre-check it also imported was the tick's own work and moved in 4.3 (spec 173).
 
 ### 4.3 The gate and its tick
 
