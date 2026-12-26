@@ -684,8 +684,8 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
 def pytest_pycollect_makeitem(
     collector: pytest.Module | pytest.Class,
 ) -> Generator[None, MadeItems, MadeItems]:
-    """Beside each gate case with a tick that starts no session, a second item in which v2's tick decides it
-    (spec 173, S-173-21)"""
+    """Beside each case with a call of the whole gate, a second item in which v2 runs it (spec 173, S-173-21,
+    S-173-23)"""
     made = yield
     cases = sys.modules.get(f"{__package__}.tick_cases")
     if cases is None or os.environ.get(cases.RECORD) or not isinstance(made, list):

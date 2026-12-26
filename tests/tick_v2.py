@@ -67,16 +67,15 @@ from shipmill.ops.permission_issue import sweep_permissions
 from shipmill.ops.session_stop import attend, stop_stalled
 from shipmill.ops.upgrade_issue import config_digest, sweep_upgrades
 from shipmill.plugin import CLI_RECORD, Loaded, save_cli
-from shipmill.policy.agents import AgentsConfig, Mode, RolesConfig, checked
+from shipmill.policy.agents import AgentsConfig, Mode, RolesConfig
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.roles import ResolvedRole
 from shipmill.reconcile.claims import TickClaims
-from shipmill.reconcile.deciding import NO_WALK, Ready
+from shipmill.reconcile.deciding import NO_WALK
 from shipmill.reconcile.pausing import CredentialPauses, HostPauses
 from shipmill.reconcile.precheck import Prechecked
 from shipmill.reconcile.state_read import Lister, Snapshotted, StateRead
-from shipmill.reconcile.tick import tick
-from shipmill.reconcile.tick_ports import Ended, Given, Identity, Ports
+from shipmill.reconcile.tick_ports import Identity, Ports
 from shipmill.reconcile.walking import Proposal, WalkedTick, WalkMet
 from shipmill.store import gate_snapshot, proposed, session_waits, walk_records
 from shipmill.store.credential_pauses import held_pause
@@ -143,8 +142,8 @@ class Call:
     progress: Any = None
     unpushed: Any = None
     cache: Any = None
-    running: list[old.Decision] | None = None
     token: Token | None = None
+    env: Any = None  # the session's, once its helpers are written
     loaded: Any = None
 
     @property
@@ -568,7 +567,7 @@ class Preflights:
         if self.call.app_env is None:
             app_id = self.call.config().app_id
             raise ReleaseError(f"app_id {app_id} is set, but no session env was given; no session starts")
-        self.call.app_env(identity)
+        self.call.env = self.call.app_env(identity)
 
     def pause_host(self, refused: LaunchRefusal) -> None:
         c = self.call
@@ -596,7 +595,7 @@ def prechecked(call: Call, step: old.PrecheckStep, sessions: Sequence[Session], 
     return found
 
 
-def ports(call: Call) -> Ports:
+def ports(call: Call, host: Callable[[], str]) -> Ports:
     timed: Callable[[str], AbstractContextManager[None]] = call.phases.timed
     pauses = Pauses(call)
     report = None
@@ -617,34 +616,14 @@ def ports(call: Call) -> Ports:
         pauses=pauses,
         precheck=None if call.precheck is None else partial(prechecked, call, call.precheck),
         keep_precheck=keep,
-        github=GitHub(call, old.once(call.login)),
+        github=GitHub(call, host),
         preflights=Preflights(call, pauses),
         timed=timed,
     )
 
 
-class LaunchDue(AssertionError):
-    """v2 is ready to start a session where the golden record names none"""
-
-
-def decided(*args: Any, **kwargs: Any) -> tuple[old.Decision, str | None, tuple[Waiting, ...]]:
-    """`shipmill.gate.decided` by v2's tick, for a tick that starts no session"""
-    call = Call(*args, **kwargs)
-    call.config = checked(call.config, call.claude.args, call.sandbox is not None)
-    given = Given(call.repo, call.now, call.dry_run, call.walk_now, call.sweep_now, call.app_key_named)
-    found = tick(ports(call), given)
-    if isinstance(found, Ready):
-        raise LaunchDue(found.decision.reason)
-    assert isinstance(found, Ended)
-    decision = as_old(found.decision)
-    walk = found.decision.walk
-    if call.running is not None and walk is not None and walk.said.run is NO_WALK:
-        call.running.append(decision)  # a stop a real tick makes before its walk, which `gate` prints
-    return decision, None, found.waiting
-
-
 def as_old(found: TickDecision) -> old.Decision:
-    """The old gate's record of v2's decision, for `--json` and the lines until slice 17 has v2's"""
+    """The old gate's record of v2's decision, for `--json` and the lines until slice 18 has v2's"""
     facts, handing, walk, checks = found.facts, found.handing, found.walk, found.checks
     said = None if walk is None else walk.said
     work = () if walk is None or walk.taken is None else (walk.taken,)

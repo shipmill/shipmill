@@ -23,9 +23,9 @@ To record again, on purpose only (a slice records the cases it names, spec 173 s
 
     SHIPMILL_TICK_RECORD=1 uv run pytest -q tests/test_gate_tick.py
 
-A test with a call that starts no session has a second item, `<test>@v2` (tests/conftest.py makes it): the
-same body, each such call decided by v2's tick (tests/tick_v2.py, S-173-21) and any other by the old gate, on
-the same state files, all held to the same record. `runs_v2` picks the calls.
+A test with a call of the whole gate has a second item, `<test>@v2` (tests/conftest.py makes it): the same
+body, each such call run by v2 (tests/tick_v2.py and tests/tick_v2_launch.py, S-173-21, S-173-23, S-173-24),
+held to the same record.
 
 A test recorded replaces its own record alone, and `uv run python -m tests.tick_cases` then drops the
 records of tests that are gone. Slice 22 of spec 173 deletes this file and the golden files."""
@@ -78,7 +78,7 @@ from shipmill.requires import running as running_version
 from shipmill.version import Version
 from shipmill.views.gate import LISTING_VIEWS
 
-from . import tick_reads, tick_v2
+from . import tick_reads, tick_v2_launch
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
@@ -98,22 +98,6 @@ type Effect = dict[str, Json]
 
 
 V2 = "@v2"  # ends the id of a test's second item
-LEFT = frozenset(
-    {
-        "test_gate_claims::test_s102_3_of_two_gates_that_read_no_claim_only_the_first_to_create_the_ref_launches",
-        "test_gate_claims::test_s102_8_a_land_due_launch_claims_its_pull_request_and_a_lost_race_starts_nothing",
-        "test_gate_hands::test_s061_13_a_hand_off_no_longer_due_starts_nothing_and_writes_no_cursor",
-        "test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[commit]",
-        "test_gate_headless::test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix",
-        "test_gate_verify::test_s064_6_a_malformed_verify_json_fails_the_tick_before_any_session",
-        "test_sandbox_grant_labels::test_a_labels_read_that_fails_fails_the_tick",
-        "test_sandbox_preflight::test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session",
-        "test_sandbox_preflight::test_s087_13_a_widening_settings_file_fails_the_tick_and_starts_no_session",
-        "test_sandbox_preflight::test_s087_13_the_checkouts_sandbox_key_fails_the_tick",
-        "test_sandbox_preflight::test_s087_17_a_host_that_cant_confine_fails_the_tick_and_starts_no_session",
-    }
-)
-"""Tests whose calls start no session and yet reach a launch, which slice 17 of spec 173 writes (S-173-23)"""
 
 
 @dataclasses.dataclass
@@ -222,30 +206,16 @@ def record_name(test: str) -> str:
     return unversioned(test.partition("::")[2].removesuffix(V2))
 
 
-def starts_none(record: Json) -> bool:
-    """Whether a whole-tick call's record names no session, a start that failed included"""
-    decision = record.get("decision")
-    if decision is not None and decision["launched"] is not None:
-        return False
-    return not any("start" in effect for effect in record.get("effects", []))
-
-
 def again_by_v2(test: str) -> bool:
-    """Whether a test has a call for v2's tick to decide"""
+    """Whether a test has a call of the whole gate, for v2 to run"""
     case = Case(test, Path())
-    if case.test in LEFT:
-        return False
-    calls = load(case.file).get(case.name, [])
     whole = tick_reads.load().get(case.test, [])  # None for a call of the walk alone
-    return any(reads is not None and starts_none(call) for call, reads in zip(calls, whole, strict=False))
+    return any(reads is not None for reads in whole)
 
 
 def runs_v2(case: Case) -> bool:
-    """Whether v2's tick decides the case's next call: one whose record names no session"""
-    if not case.v2:
-        return False
-    kept, number = load(case.file).get(case.name, []), len(case.calls)
-    return number < len(kept) and starts_none(kept[number])
+    """Whether v2's gate runs the case's next call: each of a test's second item"""
+    return case.v2
 
 
 def again(test: str) -> str:
@@ -853,7 +823,8 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     given["git"] = watched_git(git, effects)
     case.decided_by_v2 = runs_v2(case)
     if case.decided_by_v2:
-        given["decide"], effects.v2 = tick_v2.decided, True
+        effects.v2 = True
+    run = tick_v2_launch.gate if case.decided_by_v2 else old_gate.gate
     seams = given.get("host_seams")
     folders = {
         "state": state_of(git),
@@ -873,7 +844,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
             record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
         return record
 
-    return call(case, folders, Given(git.root, now, secrets), effects, lambda: old_gate.gate(**given), told, counts)
+    return call(case, folders, Given(git.root, now, secrets), effects, lambda: run(**given), told, counts)
 
 
 def state_of(git: Git) -> Path | None:

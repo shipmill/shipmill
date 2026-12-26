@@ -4,9 +4,9 @@ without: a clause's own repo, a walk that read every tier, the land window's que
 import ast
 import datetime as dt
 import json
+import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -14,7 +14,6 @@ from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.gate_records import Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.listing import clause_of
-from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.start import Held
 from shipmill.domain.gate.tick_items import unreached_by
 from shipmill.domain.gate.walk_order import PLAN_TIER
@@ -25,22 +24,23 @@ from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Decision, GateSide, Launches, known_queued, save_launches, state_dir
-from shipmill.gate import gate as whole_gate
+from shipmill.gate import RECORD, Action, GateSide, Launches, known_queued, save_launches, state_dir
 from shipmill.host.git import Git
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.autonomy import Hold
+from shipmill.reconcile.recording import PhaseClock
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.tick_reads import KNOWN
 from shipmill.store.walk_records import HELD
+from shipmill.version import Version
 
 from . import source_tree, tick_v2
 from .claims_hub import FakeHub
 from .conftest import POLICY
 from .old_cases import holds
-from .test_gate import NO_PRUNE, FakeClaude, checkout, host
+from .test_gate import FakeClaude, checkout, host
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
 from .test_gate_live_pauses import WORKING, agents
 from .test_gate_walk import NOW, REPO, Source
@@ -131,6 +131,27 @@ def test_a_hand_whose_session_still_runs_is_not_due_for_a_retry(alive: bool, tmp
 # -- R-3
 
 
+@dataclass(frozen=True, slots=True)
+class Refreshed(tick_v2.Checkout):
+    """Notes its refresh in place of doing it"""
+
+    seen: list[str]
+
+    def refresh(self) -> None:
+        self.seen.append("refresh")
+
+
+def tick_call(checkout: Git, *live: uuid.UUID) -> tick_v2.Call:
+    return tick_v2.Call(
+        *(checkout, REPO, lambda: agents(3), FakeClaude(), lambda _: Source(), NOW, Hold, PhaseClock()),
+        started=running(*live),
+        version=lambda: Version(0, 417, 0),
+        clock=lambda: NOW,
+        new_session=uuid.uuid4,
+        claims=FakeHub,
+    )
+
+
 def test_the_settings_are_read_once_before_the_refresh_and_once_after_it(checkout: Git) -> None:
     """Several steps ask for them on each side; the refresh between may move the config"""
     save_launches(state_dir(checkout) / RECORD, Launches(launch(NEWEST, "NEW #842"), (launch(OTHER, "NEW #900"),)))
@@ -142,23 +163,9 @@ def test_the_settings_are_read_once_before_the_refresh_and_once_after_it(checkou
         seen.append("settings")
         return agents(3)
 
-    @dataclass(frozen=True, slots=True)
-    class Moved(tick_v2.Checkout):
-        def refresh(self) -> None:
-            seen.append("refresh")
-
-    def decide(*args: Any, **kwargs: Any) -> tuple[Decision, None, tuple[Waiting, ...]]:
-        call = tick_v2.Call(*args, **kwargs)
-        found = tick(replace(tick_v2.ports(call), settings=settings, checkout=Moved(call)), Given(call.repo, call.now))
-        return tick_v2.as_old(found.decision), None, found.waiting
-
-    decision, *_ = whole_gate(
-        *(checkout, REPO, lambda: agents(3), FakeClaude(), lambda _: Source(), NOW, Hold, NO_PRUNE),
-        login=host,
-        started=running(NEWEST, OTHER),
-        claims=FakeHub,
-        decide=decide,
-    )
+    call = tick_call(checkout, NEWEST, OTHER)
+    ports = replace(tick_v2.ports(call, host), settings=settings, checkout=Refreshed(call, seen))
+    decision = tick(ports, Given(REPO, NOW)).decision
 
     assert decision.reason.count("session ") == 2 and decision.action is Action.QUIET
     assert seen == ["settings", "refresh", "settings"]
@@ -170,22 +177,9 @@ def test_a_malformed_held_json_fails_the_tick_before_the_refresh(checkout: Git) 
     state.mkdir(parents=True, exist_ok=True)
     (state / HELD).write_text("{", encoding="utf-8")
     seen: list[str] = []
-
-    @dataclass(frozen=True, slots=True)
-    class Moved(tick_v2.Checkout):
-        def refresh(self) -> None:
-            seen.append("refresh")
-
-    def decide(*args: Any, **kwargs: Any) -> tuple[Decision, None, tuple[Waiting, ...]]:
-        call = tick_v2.Call(*args, **kwargs)
-        found = tick(replace(tick_v2.ports(call), checkout=Moved(call)), Given(call.repo, call.now))
-        return tick_v2.as_old(found.decision), None, found.waiting
+    call = tick_call(checkout)
 
     with pytest.raises(ReleaseError, match="held.json"):
-        whole_gate(
-            *(checkout, REPO, lambda: agents(3), FakeClaude(), lambda _: Source(), NOW, Hold, NO_PRUNE),
-            login=host,
-            decide=decide,
-        )
+        tick(replace(tick_v2.ports(call, host), checkout=Refreshed(call, seen)), Given(REPO, NOW))
 
     assert seen == []
