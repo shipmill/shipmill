@@ -606,6 +606,10 @@ def test_3654_a_headless_session_lands_while_its_reviewers_run_and_keeps_its_tur
     found = re.findall(r"(?:--wait --timeout |time\.sleep\()(\d+)", rule)
     assert len(found) == 2 and all(int(seconds) < 600 for seconds in found)
     assert "`timeout: 600000`" in rule
+    # What stalled or ended a literal reader's pass: a review's branch still held, a check that never runs
+    assert "`review-<N>-<session8>-2` as the branch in its brief" in rule
+    assert "a `no checks: none ran` line never clears by waiting" in rule
+    assert "skipping one under review" in rule and "start another wait when one did" in rule
 
 
 def test_s075_9_landing_records_the_counts_and_the_retro_reads_them() -> None:
