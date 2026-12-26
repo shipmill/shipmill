@@ -32,11 +32,11 @@ from shipmill.app import (
 )
 from shipmill.autonomy import Hold
 from shipmill.cli import _product_repos
+from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.gh_run import run_gh
-from shipmill.gate import Action, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 
 from .conftest import guarded_home
 from .gh_main import main

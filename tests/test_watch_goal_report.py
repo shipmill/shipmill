@@ -12,13 +12,14 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate import walk_order
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import goal_state_rows, plan_rows
 from shipmill.domain.items.intake_shown import GoalReportShown
-from shipmill.gate import Action, decide
 from shipmill.host.git import Git
 
 from . import watch_out
+from .old_tick import decide
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
 from .test_status_plan_waits import BOT, intake_lines
 from .watch_lines import parse_findings

@@ -17,8 +17,7 @@ from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, ProductReads, doctor, product_on_host
 from shipmill.downstream import GhReader
 from shipmill.errors import ReleaseError
-from shipmill.gate import state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP

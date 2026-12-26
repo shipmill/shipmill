@@ -30,14 +30,16 @@ from shipmill.app import (
 )
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Decision, state_dir, tick_lines, tick_record
 from shipmill.host.claude_session import Claude, ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.launchd import build
 from shipmill.reconcile.state_read import StateRead
+from shipmill.store.launches import RECORD
 
+from .old_tick import Decision, tick_lines, tick_record
 from .prompt_text import interactive_prompt
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, CHECKS, REPO, FakeApi, FakeSigner, app_cfg, key_file
 from .test_gate import HOST, ISSUES, NO_PRUNE, NOW, FakeClaude, bg

@@ -19,7 +19,7 @@ from shipmill.commands.script_pr__gate import NAME, Asked, Exit, Place, PrGate, 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
-from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.listing import LISTING_SCHEMA, GateVerdict, Listed, ListingReads, Verdicts, listing
@@ -28,8 +28,7 @@ from shipmill.domain.gate.walked import Live
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
-from shipmill.gate import Action, Ticked, state_dir, tick_lines, tick_record
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Kind, Labels, Walk
@@ -40,6 +39,7 @@ from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
 
+from .old_tick import Ticked, tick_lines, tick_record
 from .test_gate_switch import Host as SwitchHost
 from .test_gate_switch import execute
 from .test_gate_walk import NOW, REPO, Source, tick

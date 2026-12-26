@@ -22,8 +22,7 @@ from shipmill.app import CACHE, cache_outside, load_token
 from shipmill.domain.errors import ShipmillError
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import named_repo
-from shipmill.gate import state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.operations import Code, Refused
 
 from . import questions, threads

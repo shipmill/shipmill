@@ -16,25 +16,17 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.host_pause import DISK_FLOOR, HostPause, Rate
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Claimed,
-    Decision,
-    Launch,
-    Launches,
-    load_launches,
-    save_launches,
-    state_dir,
-)
+from shipmill.domain.gate.launch import Claimed, Launch, Launches
 from shipmill.github_budget import HOST
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.store.credential_pauses import load_pause, save_pause
 from shipmill.store.host_pause import HostSeams, load_host_pause, save_host_pause
+from shipmill.store.launches import RECORD, load_launches, save_launches
 
 from .claims_hub import FakeHub, take
+from .old_tick import Decision
 from .test_gate import NO_PRUNE, FakeClaude, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_ends import INIT, OK

@@ -13,12 +13,13 @@ import pytest
 
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate import walk_order
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.gate import Action, decide
 from shipmill.state import triage as triage_state
 
 from . import plans, triage_rules, verdicts, watch_out
+from .old_tick import decide
 from .test_intake_plans import Fake, issue, plan
 from .watch_lines import parse_findings
 

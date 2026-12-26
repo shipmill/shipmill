@@ -12,7 +12,7 @@ from typing import Any
 
 from shipmill import model
 from shipmill.autonomy import Autonomy
-from shipmill.domain.gate.gate_records import End, Hand
+from shipmill.domain.gate.gate_records import Action, End, Hand
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.listing import Verdicts
 from shipmill.domain.gate.tick_items import NO_WALK, still_items, tick_items
@@ -20,7 +20,6 @@ from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import PLAN_ROWS
 from shipmill.domain.gate.walk_records import ListedMark, Snapshot
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import Action, tick_lines
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
@@ -29,6 +28,7 @@ from shipmill.store.gate_snapshot import snapshot_of, snapshot_roles
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
 
+from .old_tick import tick_lines
 from .test_gate_not_taken import FLAGS as TICK_FLAGS
 from .test_gate_not_taken import LISTED_ISSUES, WAITING, keep, tick_json
 from .test_gate_walk import LATER, NOW, REPO, Source, cfg, tick

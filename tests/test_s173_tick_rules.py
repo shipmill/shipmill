@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Launches
 from shipmill.domain.gate.listing import clause_of
 from shipmill.domain.gate.start import Held
 from shipmill.domain.gate.tick_items import unreached_by
@@ -24,14 +25,14 @@ from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Launches, known_queued, save_launches, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.autonomy import Hold
 from shipmill.reconcile.recording import PhaseClock
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.precheck_side import GateSide
 from shipmill.store.tick_reads import KNOWN
 from shipmill.store.walk_records import HELD
@@ -41,6 +42,7 @@ from . import source_tree, tick_v2
 from .claims_hub import FakeHub
 from .conftest import POLICY
 from .old_cases import holds
+from .old_tick import known_queued
 from .test_gate import FakeClaude, checkout, host
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
 from .test_gate_live_pauses import WORKING, agents

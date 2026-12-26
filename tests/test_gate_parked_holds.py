@@ -13,16 +13,16 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.domain.gate.gate_records import Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import Action, held_items, state_dir, watch_state
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef, Kind
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import save_handed
 
+from .old_tick import held_items, watch_state
 from .test_gate import checkout
 from .test_gate_walk import LATER, NOW, REPO, Source, cfg, handed, tick
 from .test_shipmill_link import no_comments

@@ -21,7 +21,6 @@ from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV, SessionId
 from shipmill.errors import ReleaseError
-from shipmill.gate import run_command
 from shipmill.verify import (
     PREFIX,
     TIMEOUT,
@@ -43,6 +42,7 @@ from shipmill.verify import (
 )
 
 from .conftest import Repo
+from .old_tick import run_command
 
 ROOT = Path(__file__).resolve().parents[1]  # this repo is a plugin install's folder: hooks/ and .claude-plugin/
 

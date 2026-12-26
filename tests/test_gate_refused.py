@@ -14,25 +14,16 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import ERROR, Action, InFlight, LastResult, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    ERROR,
-    TICK,
-    Action,
-    Decision,
-    InFlight,
-    LastResult,
-    TickRecord,
-    load_tick,
-    state_dir,
-    tick_lines,
-)
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.refused import PLUGIN_UPDATE
+from shipmill.store.gate_records import TICK
 from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 from tests.test_gate_tick_report import AT, SINCE, gate_line, ticked
 
+from .old_tick import Decision, load_tick, tick_lines
 from .tick_cases import gate
 
 REPO = "romamo/demo"

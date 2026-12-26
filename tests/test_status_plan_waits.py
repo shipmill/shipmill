@@ -13,14 +13,15 @@ from typing import Any
 import pytest
 
 from shipmill import status
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.errors import ReleaseError
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.gate import Action, decide
 from shipmill.status import Row, Verdict, report
 
 from . import fleet_out, watch_out
 from .given import some
+from .old_tick import decide
 from .test_intake_plans import PLANS_NOW, Fake, full_plan, open_plan
 from .test_status_picture import REPO, facts, lines
 from .watch_lines import parse_findings

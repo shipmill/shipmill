@@ -16,16 +16,19 @@ from shipmill.app import CACHE, Answer, Identity, app_check, install_fix
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import ClaudeAuth, Token
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Decision, Launch, save_launch, state_dir
 from shipmill.github_auth import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, github_auth, host_reach
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.walk_records import CURSOR
 
+from .old_tick import Decision
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path

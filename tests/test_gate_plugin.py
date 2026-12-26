@@ -16,12 +16,12 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, state_dir, tick_lines, tick_record
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.plugin import (
     CLI_RECORD,
     INSTALLED,
@@ -39,6 +39,7 @@ from shipmill.requires import Requires, running
 from shipmill.version import Version
 
 from .conftest import TEMPLATES, inited_checkout, no_auto_maintenance
+from .old_tick import Decision, tick_lines, tick_record
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 from .tick_cases import gate
 

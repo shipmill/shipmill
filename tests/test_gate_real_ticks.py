@@ -13,17 +13,17 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy, Hold
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.domain.gate.gate_records import End, Head, Reader, ReadsAs, Switch
+from shipmill.domain.gate.gate_records import Action, End, Head, Reader, ReadsAs, Switch
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.tick_read import AS_APP, TickReads
-from shipmill.gate import Action, Decision
 from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.version import Version
 
 from .claims_hub import FakeHub
+from .old_tick import Decision
 from .test_gate import FakeClaude
 from .test_gate import host as host_login
 from .test_gate_catch_up import GATE, Repo, no_prune, repo

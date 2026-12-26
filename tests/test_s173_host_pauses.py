@@ -18,7 +18,6 @@ from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.host_pause import DISK_FLOOR, HostHeld, HostPause, Rate, still_held
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause, PreflightReads, check_key, network_pause
-from shipmill.gate import bucket_held
 from shipmill.host.disk import free_space
 from shipmill.ops.host_checks import HOST_PREFLIGHT
 from shipmill.policy.agents import AgentsConfig, Mode
@@ -40,6 +39,7 @@ from shipmill.store.preflight_pauses import (
 )
 
 from .old_cases import holds
+from .old_tick import bucket_held
 
 FIXTURES = Path(__file__).parent / "fixtures" / "host_pauses"
 FILES = FIXTURES / "files"

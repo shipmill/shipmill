@@ -19,13 +19,13 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.prompt import StateScripts, headless_paragraph
-from shipmill.gate import state_dir, state_scripts
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.version import Version
 
+from .old_tick import state_scripts
 from .prompt_text import bot_line, details_line, role_line
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_plugin import marketplace

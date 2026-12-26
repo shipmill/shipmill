@@ -13,14 +13,17 @@ from shipmill.agents import AgentsConfig
 from shipmill.cli import main
 from shipmill.config import Table
 from shipmill.doctor import REFUSED, Check, doctor
+from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, load_tick, state_dir, tick_lines
+from shipmill.host.git import state_dir
 from shipmill.policy.sandbox import Domain, LocalPort, RemoteAddress, SandboxConfig, SandboxPath, SshDestination, Tunnel
 from shipmill.refused import Refusal
+from shipmill.store.gate_records import TICK
 from tests.test_gate import FakeClaude
 from tests.test_gate_refused import checkout, run, tick_json
 
 from .conftest import POLICY, Repo
+from .old_tick import load_tick, tick_lines
 
 AGENTS = '[agents]\nprompt = "/t"\n'
 DECLARED = """\

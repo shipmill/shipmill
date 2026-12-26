@@ -34,25 +34,27 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.gate.credential import TOKEN_DEFAULT as DEFAULT
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import Action, End
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, Session, headless_env
 from shipmill.domain.gate.session_waits import Wait
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.grammar import TOKEN_REJECTED
-from shipmill.gate import RECORD, Action, Decision, Launch, save_launch, state_dir, tick_lines, tick_record
 from shipmill.hooks import HookTest
 from shipmill.host.claude import COMMAND, inspect, key_source, preflight_auth, read_token, token_auth, token_source
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.launchd import build, cli_fix
 from shipmill.store.credential_pauses import save_pause
 from shipmill.store.gate_records import HANDED
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_waits import WAITING, save_waiting
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
 from tests.test_status_picture import checked, facts, gate_at, job, lines
 from tests.test_status_picture import gate as status_gate
 
+from .old_tick import Decision, tick_lines, tick_record
 from .test_app import REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_auth import FakeAuth, died, launched_at

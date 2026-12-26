@@ -10,7 +10,7 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import freed_issue
 from shipmill.domain.gate.start import Candidate, IssueTake, clauses, gather, holds, take
@@ -19,8 +19,7 @@ from shipmill.domain.gate.walk_records import ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, Walked, due_items
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.clause import Clause, HoldState, Kind
-from shipmill.gate import Action, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import Action as TakeAction
 from shipmill.model import Answer, ItemRef, Take

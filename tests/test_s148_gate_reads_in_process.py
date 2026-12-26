@@ -12,13 +12,15 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import ERROR
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import ERROR, TICK, state_dir, watch_state
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead, WatchState
+from shipmill.store.gate_records import TICK
 
 from . import watch_out as watch
+from .old_tick import watch_state
 from .test_gate import checkout
 from .test_gate_tick import tick
 from .test_sweep_reads import printed, upgrade_host

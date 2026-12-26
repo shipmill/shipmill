@@ -18,32 +18,18 @@ from shipmill.autonomy import Hold
 from shipmill.config import Table
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.credential import Token
-from shipmill.domain.gate.gate_records import End, Hand, Handed
+from shipmill.domain.gate.gate_records import LIVE, Action, End, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    LIVE,
-    RECORD,
-    TICK,
-    Action,
-    Claimed,
-    Decision,
-    Launch,
-    Launches,
-    Process,
-    load_launch,
-    load_launches,
-    save_launch,
-    save_launches,
-    state_dir,
-    tick_record,
-)
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import Sandbox
-from shipmill.store.gate_records import HANDED, load_handed, save_handed
+from shipmill.store.gate_records import HANDED, TICK, load_handed, save_handed
+from shipmill.store.launches import RECORD, load_launch, load_launches, save_launch, save_launches
 from shipmill.store.session_log import SessionLog
 
 from .claims_hub import FakeHub, take
+from .old_tick import Decision, tick_record
 from .test_gate import NO_PRUNE, FakeClaude, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_headless import STARTED, Reads

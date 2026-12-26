@@ -18,10 +18,10 @@ import pytest
 from shipmill.agents import Mode, RolesConfig
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.credential import Token
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.watch_snapshot import printed, snapshot_rows
-from shipmill.gate import Action, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import Sandbox
 from shipmill.requires import running
 from shipmill.roles import resolve

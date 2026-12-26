@@ -14,12 +14,13 @@ from typing import Any
 import pytest
 
 from shipmill import config
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import closed_rules, triage_rows, triage_text
-from shipmill.gate import Action, decide
 from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 from .in_process import gh_answering, triage_run
+from .old_tick import decide
 from .test_triage_state import comment, depends_read, first_page, forward, open_issue
 from .watch_lines import parse_findings
 

@@ -22,10 +22,10 @@ from shipmill.domain.gate.walked import Walked
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.chain import ChainScope
 from shipmill.errors import ReleaseError
-from shipmill.gate import walked_decision
 from shipmill.reconcile.walk import Rows
 
 from . import chains_out, watch_out
+from .old_tick import walked_decision
 from .prompt_text import prompt
 from .test_chains_show import GATED, failing, trusted_only
 from .test_chains_show import Forge as ShowForge

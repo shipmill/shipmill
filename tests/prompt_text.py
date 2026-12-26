@@ -7,8 +7,9 @@ from pathlib import Path
 
 from shipmill.domain.gate import prompt as gate_prompt
 from shipmill.domain.gate.prompt import RoleFlag, StateScripts
-from shipmill.gate import state_scripts
 from shipmill.policy.autonomy import AutonomyPolicy, Levels
+
+from .old_tick import state_scripts
 
 LEVELS = Levels(AutonomyPolicy())
 SCRIPTS = state_scripts(None)

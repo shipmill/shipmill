@@ -12,13 +12,15 @@ import pytest
 from shipmill.cli import _parser, main
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, STATE_FILES, TICK, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
 from shipmill.host.session_sandbox import sandbox_for
 from shipmill.policy.sandbox import LINUX_PROBE, SandboxConfig
+from shipmill.store.gate_records import TICK
+from shipmill.store.launches import RECORD
 
 from .conftest import POLICY, Repo
+from .old_tick import STATE_FILES
 from .test_app import REPO
 from .test_gate import FakeClaude, bg, write_config
 from .test_gate_headless import headless

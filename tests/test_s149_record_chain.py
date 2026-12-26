@@ -13,11 +13,11 @@ import pytest
 from shipmill import model
 from shipmill.domain.gate.listing import Verdicts
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import state_dir, tick_record
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
 from shipmill.store.gate_snapshot import SNAPSHOT
 
+from .old_tick import tick_record
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
 from .test_s141_listing import FLAGS, listed, pull, reading, walked

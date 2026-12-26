@@ -11,14 +11,14 @@ from pathlib import Path
 
 from shipmill import cli, item_list, model
 from shipmill.domain.items.listing import ListingRead
-from shipmill.gate import state_dir, tick_lines
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import AS_IS, GateRecord, ItemRef
 from shipmill.ops import item_answer
 from shipmill.store.cache import CURSOR_OVERLAP, Cache, read_listing
 from shipmill.store.files import NAME
 
 from .conftest import inited_checkout
+from .old_tick import tick_lines
 from .test_gate_walk import NOW, Source, tick
 from .test_gate_walk import checkout as checkout  # noqa: F401  (a fixture)
 from .test_s158_item_cache import LOCAL, T0, Clock, Forge, issue

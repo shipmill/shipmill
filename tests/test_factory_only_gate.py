@@ -18,8 +18,8 @@ from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.status import LoginOf
+from shipmill.domain.gate.gate_records import PruneRecord
 from shipmill.domain.gate.worktrees import Judged
-from shipmill.gate import PruneRecord
 from shipmill.host.git import Git
 from shipmill.launchd import label
 from shipmill.plugin import GateCli

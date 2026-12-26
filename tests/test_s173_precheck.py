@@ -20,13 +20,14 @@ from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import DEAD_STREAK, Deaths
 from shipmill.forge import tick_read
 from shipmill.forge.precheck import paths, read_all
-from shipmill.gate import RECORD as LAUNCHES
-from shipmill.gate import Prechecker, load_launches, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.precheck import side_reason
+from shipmill.store.launches import RECORD as LAUNCHES
+from shipmill.store.launches import load_launches
 from shipmill.store.precheck_side import GateSide
 from shipmill.views.script_precheck import VIEWS
 
+from .old_tick import Prechecker, prechecked
 from .precheck_cases import (
     NOW,
     RECORD,
@@ -59,7 +60,7 @@ def decided(asked: Asked) -> dict[str, Any]:
     sessions = [Session("s1", f"shipmill gate {REPO}", "busy", "working")] if asked.working else []
     config = agents.AgentsConfig(prompt="/t", prs=False, retry_hours=24)
     given = (asked.state, lambda: config, sessions, lambda pid: None, NOW, asked.forced)
-    return answered(gate.prechecked(prechecker, REPO, *given))
+    return answered(prechecked(prechecker, REPO, *given))
 
 
 def test_s173_16_each_case_is_recorded_once() -> None:

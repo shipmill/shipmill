@@ -14,11 +14,11 @@ import pytest
 
 from shipmill.commands.state_intake import Asked
 from shipmill.domain.gate.watch_row import GateRead
-from shipmill.gate import watch_state
 from shipmill.reconcile.state_read import StateRead
 from tests.test_intake_plans import BOT
 
 from . import watch_out
+from .old_tick import watch_state
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the scripts' spelling)

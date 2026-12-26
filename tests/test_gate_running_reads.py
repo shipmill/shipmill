@@ -20,15 +20,17 @@ from shipmill.agents import AgentsConfig
 from shipmill.app import TICK_CACHE, ProductToken, save_product_token
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
-from shipmill.domain.gate.gate_records import End, Reader, ReadsAs
+from shipmill.domain.gate.gate_records import Action, End, Reader, ReadsAs
+from shipmill.domain.gate.launch import Claimed, Launch, Process
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.forge.tick_read import Settle, TickReads, settle
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Prechecker, Process, save_launch, tick_record
-from shipmill.gate import state_dir as gate_state
 from shipmill.host.git import Git
+from shipmill.host.git import state_dir as gate_state
 from shipmill.store.gate_snapshot import SNAPSHOT
+from shipmill.store.launches import RECORD, save_launch
 
 from .claims_hub import FakeHub
+from .old_tick import Decision, Prechecker, tick_record
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_claims import EARLIER, claimed, headless, replace_claims, tip, until

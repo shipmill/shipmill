@@ -9,14 +9,17 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_state import DEAD_WITHIN
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Launch, Process, busy, load_launch, save_launch, state_dir, still_working
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
+from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.session_log import SessionLog
 
+from .old_tick import busy, still_working
 from .test_gate import ISSUES, NOW, FakeClaude, bg
 from .test_gate_headless import (
     PID,

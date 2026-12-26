@@ -17,26 +17,18 @@ from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.doctor import auth_check
 from shipmill.domain.gate.credential import ClaudeAuth, Token
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    AUTH,
-    RECORD,
-    Action,
-    Launch,
-    Process,
-    load_launch,
-    save_launch,
-    state_dir,
-    tick_lines,
-    tick_record,
-)
 from shipmill.host.claude import COMMAND, claude_auth
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.store.gate_records import HANDED
+from shipmill.store.launches import RECORD, load_launch, save_launch
 
+from .old_tick import AUTH, tick_lines, tick_record
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import LOGIN, PID, STARTED, Reads, checkout, headless, interactive, log_of
 from .tick_cases import gate
