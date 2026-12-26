@@ -161,8 +161,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("plugin", ("GateCli",), "the version the gate last ran as, with its fix (S-031-17)", "4.4, the gate"),
             (
                 "upgrades",
-                ("Offer", "Proposals", "offers", "pending"),
-                "spec 014's pending config upgrades and the last sweep's proposal",
+                ("Offer", "offers", "pending"),
+                "spec 014's pending config upgrades",
                 "4.5, with `upgrade`",
             ),
             (
@@ -178,7 +178,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         for module, old, names, why, phase in (
             ("policy.gate_job", "app", ("Identity",), "the App check's identity (spec 005)", "4.5"),
             ("policy.gate_job", "plugin", ("GateCli",), "the version the gate last ran as (S-031-17)", "4.4, the gate"),
-            ("policy.gate_job", "upgrades", ("Proposals",), "the last sweep's config-upgrade proposal", "4.5"),
             ("ops.host_checks", "launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5"),
             ("ops.host_checks", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
             (
@@ -214,20 +213,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("default_key",),
         "where the App's key lives when the gate's job names none, imported inside the function that needs it."
         " Removed by 4.5, with setup's App commands",
-    ),
-    (
-        "shipmill.store.walk_records",
-        "shipmill.upgrades",
-        ("Proposals",),
-        "what `sweep.json` keeps of the weekly config upgrade (spec 047). Removed by 4.3, spec 173's slice 13,"
-        " which moves the proposal",
-    ),
-    (
-        "shipmill.store.walk_records",
-        "shipmill.permission_notice",
-        ("Notice",),
-        "what `sweep.json` keeps of the permission notice (spec 060). Removed by 4.3, spec 173's slice 13, which"
-        " moves the notice",
     ),
     (
         "shipmill.store.gate_snapshot",
@@ -330,6 +315,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
         for module in (
             "shipmill.ops.effect",
+            "shipmill.ops.permission_issue",
             "shipmill.ops.relay",
             "shipmill.ops.decision_answer",
             "shipmill.ops.decision_ask",
@@ -482,6 +468,58 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.workflows",
         ("is_workflow",),
         "which paths are workflows, as the release workflows' reader has it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.ops.upgrade_issue",
+        "shipmill.upgrades",
+        (
+            "CATALOGUE",
+            "WITHDRAWN",
+            "UpgradeId",
+            "ahead",
+            "body",
+            "issues_of",
+            "marked",
+            "offers",
+            "pending",
+            "renewed",
+            "title",
+        ),
+        "the config upgrades and what their issues say, which `upgrade` lists and applies (spec 014). Removed by 4.5,"
+        " with `upgrade`",
+    ),
+    (
+        "shipmill.ops.upgrade_issue",
+        "shipmill.github",
+        ("Issue",),
+        "the upgrade issues as `GhCli` returns them. Removed by 4.5, with `upgrade`",
+    ),
+    (
+        "shipmill.ops.permission_issue",
+        "shipmill.app",
+        ("OPTIONAL_PERMISSIONS", "AppRecord", "Installation", "OptionalPermission", "missing"),
+        "the App's optional permissions and its installation (spec 060). Removed by 4.5, with setup's App commands",
+    ),
+    (
+        "shipmill.forge.installation_reads",
+        "shipmill.app",
+        (
+            "Api",
+            "AppRecord",
+            "Clock",
+            "Identity",
+            "Installation",
+            "Signer",
+            "app_record",
+            "check_key",
+            "contents",
+            "installed",
+            "jwt",
+            "mint_installation",
+            "utc_now",
+        ),
+        "the App's key, its installation and the token the permission notice reads it with (S-060-14). Removed by"
+        " 4.5, with setup's App commands",
     ),
     (
         "shipmill.ops.area_record",

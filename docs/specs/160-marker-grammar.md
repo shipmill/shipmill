@@ -42,7 +42,7 @@ Adds: `model.Marker`, `model.MarkKind`, `model.MARKS`, `src/shipmill/marker_text
 It touches the marker writers (`src/shipmill/asking.py`, `src/shipmill/decision_label.py`,
 `src/shipmill/app_gh.py`, `src/shipmill/wait.py`, `src/shipmill/revert.py`,
 `src/shipmill/review_record.py`, `src/shipmill/operate.py`, `src/shipmill/pool.py`,
-`src/shipmill/upgrades.py`, `src/shipmill/app.py`, `src/shipmill/permission_notice.py`,
+`src/shipmill/upgrades.py`, `src/shipmill/app.py`, `src/shipmill/ops/permission_issue.py`,
 `src/shipmill/milestones.py`, `src/shipmill/decision_note.py`, `src/shipmill/propose.py`,
 `src/shipmill/item_links.py`, `src/shipmill/answer.py`, `src/shipmill/scripts/base_red.py`,
 `src/shipmill/state/intake.py`), the readers (`src/shipmill/model.py`,

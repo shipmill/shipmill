@@ -13,9 +13,10 @@ import pytest
 
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.gate_records import CatchUp, How
-from shipmill.gate import Action, Decision, Prechecker, head_config
+from shipmill.gate import Action, Decision, Prechecker
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
+from shipmill.host.landing_config import head_config
 from shipmill.host.session_sandbox import trusted_sandbox
 from shipmill.ops.checkout import catch_up as fast_forward
 from shipmill.reconcile.state_read import StateRead, watch_words

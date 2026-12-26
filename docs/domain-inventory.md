@@ -114,7 +114,7 @@ The item as read:
 | `domain.items.credit.FiledIssue` | `number`, author, `labels`, `parent` of an issue a merge closes | `forge.credit_reads` | `domain.items.credit`, `cli` |
 | `label_waits.TextWait` | `number`, `body`, `recorded` blocked-by items of a `text-wait` issue | `label_waits` | `label_waits` |
 | `label_waits.LabelWaits` | the repo's `text-wait` and `blocked` items | `label_waits` | `github` |
-| `permission_notice.Filed` | `repo`, `number`, `marker`, `open` of a permission notice | `permission_notice` | `permission_notice` |
+| `domain.items.permission_item.PermissionItem` | `repo`, `number`, `mark`, `open` of a permission notice | `forge.installation_reads` | `ops.permission_issue` |
 | `gate.OpenIssues`, `autonomy._Issues` | Protocols: what their module reads of open issues | none | `gate`, `autonomy` |
 | `domain/items/relations.Linkable` | an item as a link reads it: `ref` (`ItemRef`), `kind: Kind`, `open`, `plan`, its own `pair` and `waits` | `forge/relation` | `ops/link`, `ops/wait`, `ops/project_check` |
 | `domain/items/chain.ChainItem` | `ref` (`ItemRef`), `kind` (`Kind`, None when unreadable), `trusted` (the read's trust, spec 153), `state`, `holds` | `forge/chain_reads` | `domain/items/chain` |
@@ -567,7 +567,6 @@ any text, since an interactive session's id is no UUID (spec 173).
 |---|---|---|
 | `Holder` | `claim_lease.Holder` (moved from `claims.Holder`) | the writer of a claim (`gate <session id>`), not `model.Holder`, who takes an item's next step (1.3) |
 | `Listed` | `plugin.Listed` | an install of the plugin, not an open item |
-| `Listed` | `permission_notice.Listed` | a repo of the installation |
 | `ListedRepo` | `domain.leaks.ListedRepo` | a repo the private file lists |
 | `Item` | `domain.items.area_history`'s `Revert`, `SettledDecision`, `Incident`, `OpenPullRequest` | one history item a reviewer reads |
 | `PlanItem` | `goal_plan.PlanItem` | an item of a goal's plan (1.12), not an issue until it is filed |
@@ -615,7 +614,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 
 | Field | Types today |
 |---|---|
-| The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`github.IssueParent`, `permission_notice.Filed`), `int` alone |
+| The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`github.IssueParent`, `permission_item.PermissionItem`), `int` alone |
 | The kind | `model.Kind` (spec 153); what remains: `intake_rows.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
 | A head | `gate_records.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
@@ -884,7 +883,7 @@ the issue that splits it.
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |
 | `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
-| `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
+| `ops.permission_issue` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
 | `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair; declared in `domain/marks/plan_marks.py` since spec 169, which the flat module imports back |
 | `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts; declared in `domain/items/plan_rule.py` since spec 169, which the flat module imports back |
 | `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |

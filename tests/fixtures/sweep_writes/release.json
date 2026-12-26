@@ -1,0 +1,516 @@
+{
+ "permissions": {
+  "closes a granted one": {
+   "calls": [
+    [
+     "close",
+     9,
+     "Verified.\n<!-- shipmill:verified -->\nThe App's installation grants Deployments: read now, so this item's check holds."
+    ]
+   ],
+   "line": "permissions: closed #9",
+   "record": {
+    "parts": [
+     "closed #9"
+    ]
+   }
+  },
+  "closes nothing on a dry run": {
+   "calls": [],
+   "line": "permissions: would close #9",
+   "record": {
+    "parts": [
+     "would close #9"
+    ]
+   }
+  },
+  "files none beside a closed one": {
+   "calls": [],
+   "line": "permissions: Deployments: read in acme/demo#9 (closed)",
+   "record": {
+    "parts": [
+     "Deployments: read in acme/demo#9 (closed)"
+    ]
+   }
+  },
+  "files none beside an open one": {
+   "calls": [],
+   "line": "permissions: Deployments: read in acme/demo#9",
+   "record": {
+    "parts": [
+     "Deployments: read in acme/demo#9"
+    ]
+   }
+  },
+  "files none beside an unread one": {
+   "calls": [],
+   "line": "permissions: Deployments: read in acme/demo#9 (unread)",
+   "record": {
+    "parts": [
+     "Deployments: read in acme/demo#9 (unread)"
+    ]
+   }
+  },
+  "files none beside another repo's": {
+   "calls": [],
+   "line": "permissions: Deployments: read in acme/zeta#9",
+   "record": {
+    "parts": [
+     "Deployments: read in acme/zeta#9"
+    ]
+   }
+  },
+  "files none that no repo needs": {
+   "calls": [],
+   "line": "permissions: Deployments: read needed by no repo",
+   "record": {
+    "parts": [
+     "Deployments: read needed by no repo"
+    ]
+   }
+  },
+  "files one": {
+   "calls": [
+    [
+     "create",
+     "Grant the App Deployments: read and accept it on its installation",
+     "Filed by shipmill; has a check.\n<!-- shipmill:item check=yes -->\nPermission deployments: read.\n<!-- shipmill:permission key=deployments access=read -->\nThe App `demo-agent` asks for **Deployments: read** as an optional permission, and its installation doesn't grant it yet: the report reads the environments' deployments with it. These repos of the installation turn it on:\n\n- `acme/demo`: its `[environments]`\n\nOne accept covers every repo of the installation.\n\n1. In the App's settings, set Deployments to read: https://github.com/settings/apps/demo-agent/permissions\n2. Accept the new permission on the installation's page: https://github.com/i/77\n\n## Check\n\n`uvx shipmill==0.415.1 doctor` in `acme/demo` shows the `app` row as PASS for Deployments: read, not WARN.\n",
+     [
+      "shipmill-permission",
+      "role:maintainer"
+     ],
+     [
+      "amy",
+      "bob"
+     ]
+    ]
+   ],
+   "line": "permissions: filed #101 Deployments: read",
+   "record": {
+    "parts": [
+     "filed #101 Deployments: read"
+    ]
+   }
+  },
+  "files one for an organization's App": {
+   "calls": [
+    [
+     "create",
+     "Grant the App Deployments: read and accept it on its installation",
+     "Filed by shipmill; has a check.\n<!-- shipmill:item check=yes -->\nPermission deployments: read.\n<!-- shipmill:permission key=deployments access=read -->\nThe App `demo-agent` asks for **Deployments: read** as an optional permission, and its installation doesn't grant it yet: the report reads the environments' deployments with it. These repos of the installation turn it on:\n\n- `acme/demo`: its `[environments]`\n\nOne accept covers every repo of the installation.\n\n1. In the App's settings, set Deployments to read: https://github.com/organizations/acme/settings/apps/demo-agent/permissions\n2. Accept the new permission on the installation's page: https://github.com/i/77\n\n## Check\n\n`uvx shipmill==0.415.1 doctor` in `acme/demo` shows the `app` row as PASS for Deployments: read, not WARN.\n",
+     [
+      "shipmill-permission",
+      "role:maintainer"
+     ],
+     [
+      "amy",
+      "bob"
+     ]
+    ]
+   ],
+   "line": "permissions: filed #101 Deployments: read",
+   "record": {
+    "parts": [
+     "filed #101 Deployments: read"
+    ]
+   }
+  },
+  "files one from the product's home": {
+   "calls": [
+    [
+     "create",
+     "Grant the App Deployments: read and accept it on its installation",
+     "Filed by shipmill; has a check.\n<!-- shipmill:item check=yes -->\nPermission deployments: read.\n<!-- shipmill:permission key=deployments access=read -->\nThe App `demo-agent` asks for **Deployments: read** as an optional permission, and its installation doesn't grant it yet: the report reads the environments' deployments with it. These repos of the installation turn it on:\n\n- `acme/alpha`: its `[environments]`\n- `acme/demo`: its `[environments]`\n\nOne accept covers every repo of the installation.\n\n1. In the App's settings, set Deployments to read: https://github.com/settings/apps/demo-agent/permissions\n2. Accept the new permission on the installation's page: https://github.com/i/77\n\n## Check\n\n`uvx shipmill==0.415.1 doctor` in `acme/demo` shows the `app` row as PASS for Deployments: read, not WARN.\n",
+     [
+      "shipmill-permission",
+      "role:maintainer"
+     ],
+     [
+      "amy",
+      "bob"
+     ]
+    ]
+   ],
+   "line": "permissions: filed #101 Deployments: read",
+   "record": {
+    "parts": [
+     "filed #101 Deployments: read"
+    ]
+   }
+  },
+  "gives up on a refused write": {
+   "calls": [],
+   "error": "Resource not accessible by integration (HTTP 403)"
+  },
+  "leaves an unread one on a grant": {
+   "calls": [],
+   "line": "permissions: none missing",
+   "record": {
+    "parts": []
+   }
+  },
+  "leaves it to the first by name": {
+   "calls": [],
+   "line": "permissions: carried by acme/alpha",
+   "record": {
+    "parts": [
+     "carried by acme/alpha"
+    ]
+   }
+  },
+  "leaves it to the home": {
+   "calls": [],
+   "line": "permissions: carried by acme/zeta",
+   "record": {
+    "parts": [
+     "carried by acme/zeta"
+    ]
+   }
+  },
+  "names each repo that needs it": {
+   "calls": [
+    [
+     "create",
+     "Grant the App Deployments: read and accept it on its installation",
+     "Filed by shipmill; has a check.\n<!-- shipmill:item check=yes -->\nPermission deployments: read.\n<!-- shipmill:permission key=deployments access=read -->\nThe App `demo-agent` asks for **Deployments: read** as an optional permission, and its installation doesn't grant it yet: the report reads the environments' deployments with it. These repos of the installation turn it on:\n\n- `acme/demo`: its `[environments]`\n- `acme/zeta`: its `[environments]`\n\nOne accept covers every repo of the installation.\n\n1. In the App's settings, set Deployments to read: https://github.com/settings/apps/demo-agent/permissions\n2. Accept the new permission on the installation's page: https://github.com/i/77\n\n## Check\n\n`uvx shipmill==0.415.1 doctor` in `acme/demo` shows the `app` row as PASS for Deployments: read, not WARN.\n",
+     [
+      "shipmill-permission",
+      "role:maintainer"
+     ],
+     [
+      "amy",
+      "bob"
+     ]
+    ]
+   ],
+   "line": "permissions: filed #101 Deployments: read",
+   "record": {
+    "parts": [
+     "filed #101 Deployments: read"
+    ]
+   }
+  },
+  "passes over an archived repo": {
+   "calls": [
+    [
+     "create",
+     "Grant the App Deployments: read and accept it on its installation",
+     "Filed by shipmill; has a check.\n<!-- shipmill:item check=yes -->\nPermission deployments: read.\n<!-- shipmill:permission key=deployments access=read -->\nThe App `demo-agent` asks for **Deployments: read** as an optional permission, and its installation doesn't grant it yet: the report reads the environments' deployments with it. These repos of the installation turn it on:\n\n- `acme/demo`: its `[environments]`\n\nOne accept covers every repo of the installation.\n\n1. In the App's settings, set Deployments to read: https://github.com/settings/apps/demo-agent/permissions\n2. Accept the new permission on the installation's page: https://github.com/i/77\n\n## Check\n\n`uvx shipmill==0.415.1 doctor` in `acme/demo` shows the `app` row as PASS for Deployments: read, not WARN.\n",
+     [
+      "shipmill-permission",
+      "role:maintainer"
+     ],
+     [
+      "amy",
+      "bob"
+     ]
+    ]
+   ],
+   "line": "permissions: filed #101 Deployments: read",
+   "record": {
+    "parts": [
+     "filed #101 Deployments: read"
+    ]
+   }
+  },
+  "writes nothing on a dry run": {
+   "calls": [],
+   "line": "permissions: would file Deployments: read",
+   "record": {
+    "parts": [
+     "would file Deployments: read"
+    ]
+   }
+  }
+ },
+ "upgrades": {
+  "asks again at a newer version": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "unlabel",
+     4,
+     "shipmill-upgrade-later"
+    ],
+    [
+     "update",
+     4,
+     "shipmill upgrade: turn on changelog-fragments",
+     "Upgrade changelog-fragments from 0.37.0.\n<!-- shipmill:upgrade id=changelog-fragments version=0.37.0 -->\nshipmill 0.37.0 offers **changelog-fragments**, which needs an opt-in in `.github/shipmill.toml`. shipmill never turns it on by itself.\n\n- What it changes: each pull request adds its changelog entry as a file in changelog.d/ instead of editing CHANGELOG.md\n- Why: pull requests stop conflicting on CHANGELOG.md; a stable release writes the fragments into its section\n- To turn it off later: delete fragments from [changelog] once no fragment is pending\n\nIt adds this line under `[changelog]` in `.github/shipmill.toml` and creates `changelog.d/README.md`:\n\n```toml\n[changelog]\nfragments = \"changelog.d\"\n```\n\n### Accept\n\n- Answer the question shipmill's agent asks on this issue, or\n- Make the change yourself and open a pull request with it:\n\n```\nuvx shipmill==0.415.1 upgrade --apply changelog-fragments\n```\n\n### Decline\n\nSay so here, or close this issue: shipmill won't propose changelog-fragments again.\n\nEach release shipmill cuts updates this issue while the upgrade is pending, and closes it once `[changelog]` sets `fragments`, to any value.\n",
+     []
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "renewed"
+    }
+   ]
+  },
+  "closes a decided one": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "close",
+     4,
+     "`[changelog]` in `.github/shipmill.toml` sets `fragments`: changelog-fragments is decided, so this issue is done."
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "closed"
+    }
+   ]
+  },
+  "closes a withdrawn one": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "close",
+     5,
+     "shipmill no longer offers plugin-update: gate sessions load the installed plugin and report its lag (spec 031), so `[agents] plugin_update` was removed and the gate changes no install."
+    ]
+   ],
+   "done": [
+    {
+     "id": "plugin-update",
+     "issue": 5,
+     "outcome": "withdrawn"
+    }
+   ]
+  },
+  "closes one whose key is gone": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "close",
+     6,
+     "`.github/shipmill.toml` has no `[roadmap]` table: drop-roadmap is decided, so this issue is done."
+    ]
+   ],
+   "done": [
+    {
+     "id": "drop-roadmap",
+     "issue": 6,
+     "outcome": "closed"
+    }
+   ]
+  },
+  "closes under observe": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "close",
+     4,
+     "`[changelog]` in `.github/shipmill.toml` sets `fragments`: changelog-fragments is decided, so this issue is done."
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "closed"
+    }
+   ]
+  },
+  "is held back by an unread one": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "done": []
+  },
+  "keeps a decline": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "done": []
+  },
+  "keeps not now at the same version": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "update",
+     4,
+     "shipmill upgrade: turn on changelog-fragments",
+     "Upgrade changelog-fragments from 0.37.0.\n<!-- shipmill:upgrade id=changelog-fragments version=0.37.0 -->\nshipmill 0.37.0 offers **changelog-fragments**, which needs an opt-in in `.github/shipmill.toml`. shipmill never turns it on by itself.\n\n- What it changes: each pull request adds its changelog entry as a file in changelog.d/ instead of editing CHANGELOG.md\n- Why: pull requests stop conflicting on CHANGELOG.md; a stable release writes the fragments into its section\n- To turn it off later: delete fragments from [changelog] once no fragment is pending\n\nIt adds this line under `[changelog]` in `.github/shipmill.toml` and creates `changelog.d/README.md`:\n\n```toml\n[changelog]\nfragments = \"changelog.d\"\n```\n\n### Accept\n\n- Answer the question shipmill's agent asks on this issue, or\n- Make the change yourself and open a pull request with it:\n\n```\nuvx shipmill==0.415.1 upgrade --apply changelog-fragments\n```\n\n### Decline\n\nSay so here, or close this issue: shipmill won't propose changelog-fragments again.\n\nEach release shipmill cuts updates this issue while the upgrade is pending, and closes it once `[changelog]` sets `fragments`, to any value.\n",
+     []
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "updated"
+    }
+   ]
+  },
+  "leaves a newer shipmill's": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "unchanged"
+    }
+   ]
+  },
+  "leaves an equal one": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "unchanged"
+    }
+   ]
+  },
+  "leaves an unknown id's": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "done": []
+  },
+  "names a refused write": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "error": "upgrade changelog-fragments: Resource not accessible by integration (HTTP 403); if GitHub refused it (403): FIX"
+  },
+  "opens none under observe": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ]
+   ],
+   "done": []
+  },
+  "opens one": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "create",
+     "shipmill upgrade: turn on changelog-fragments",
+     "Upgrade changelog-fragments from 0.37.0.\n<!-- shipmill:upgrade id=changelog-fragments version=0.37.0 -->\nshipmill 0.37.0 offers **changelog-fragments**, which needs an opt-in in `.github/shipmill.toml`. shipmill never turns it on by itself.\n\n- What it changes: each pull request adds its changelog entry as a file in changelog.d/ instead of editing CHANGELOG.md\n- Why: pull requests stop conflicting on CHANGELOG.md; a stable release writes the fragments into its section\n- To turn it off later: delete fragments from [changelog] once no fragment is pending\n\nIt adds this line under `[changelog]` in `.github/shipmill.toml` and creates `changelog.d/README.md`:\n\n```toml\n[changelog]\nfragments = \"changelog.d\"\n```\n\n### Accept\n\n- Answer the question shipmill's agent asks on this issue, or\n- Make the change yourself and open a pull request with it:\n\n```\nuvx shipmill==0.415.1 upgrade --apply changelog-fragments\n```\n\n### Decline\n\nSay so here, or close this issue: shipmill won't propose changelog-fragments again.\n\nEach release shipmill cuts updates this issue while the upgrade is pending, and closes it once `[changelog]` sets `fragments`, to any value.\n",
+     [
+      "shipmill-upgrade"
+     ],
+     []
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 102,
+     "outcome": "opened"
+    }
+   ]
+  },
+  "opens one per retired key": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "create",
+     "shipmill upgrade: turn on drop-agents-prs",
+     "Upgrade drop-agents-prs from 0.113.0.\n<!-- shipmill:upgrade id=drop-agents-prs version=0.113.0 -->\nshipmill 0.113.0 offers **drop-agents-prs**, which needs an opt-in in `.github/shipmill.toml`. shipmill never turns it on by itself.\n\n- What it changes: [agents] prs goes, which the gate ignores since spec 040: [autonomy] land decides whether open pull requests are its work, so no session changes what it does\n- Why: doctor stops warning, and the repo no longer relies on a deprecated key (D-63, spec 047)\n- To turn it off later: none: nothing reads prs; set it again and doctor warns again\n\nIt deletes the `prs` line from `[agents]` in `.github/shipmill.toml`, a trailing comment with it, keeps every other line, and adds none.\n\n```diff\n [agents]\n-prs = true\n```\n\n### Accept\n\n- Answer the question shipmill's agent asks on this issue, or\n- Make the change yourself and open a pull request with it:\n\n```\nuvx shipmill==0.415.1 upgrade --apply drop-agents-prs\n```\n\n### Decline\n\nSay so here, or close this issue: shipmill won't propose drop-agents-prs again. `[agents] prs` stays, doctor keeps warning, and `uvx shipmill==0.415.1 deprecations` keeps listing this repo under `agents-prs` (D-63).\n\nEach release shipmill cuts updates this issue while the upgrade is pending, and closes it once `[agents]` no longer sets `prs`.\n",
+     [
+      "shipmill-upgrade"
+     ],
+     []
+    ],
+    [
+     "create",
+     "shipmill upgrade: turn on drop-roadmap",
+     "Upgrade drop-roadmap from 0.113.0.\n<!-- shipmill:upgrade id=drop-roadmap version=0.113.0 -->\nshipmill 0.113.0 offers **drop-roadmap**, which needs an opt-in in `.github/shipmill.toml`. shipmill never turns it on by itself.\n\n- What it changes: the [roadmap] table goes, which nothing reads since D-32; a wip it sets moves to [agents], where triage reads it, when [agents] sets none\n- Why: doctor stops warning, and the repo no longer relies on a deprecated table (D-63, spec 047)\n- To turn it off later: delete wip from [agents] to turn the limit off; nothing reads [roadmap]\n\nIt deletes the `[roadmap]` table from `.github/shipmill.toml` (its header, its keys, and its lines up to the next table's header) and keeps every other line. It moves `wip = 3` into `[agents]`, which turns it on, since nothing reads `[roadmap]`'s `wip` today: triage keeps at most 3 issues in progress at once.\n\n```diff\n-[roadmap]\n-wip = 3\n [agents]\n+wip = 3\n```\n\n### Accept\n\n- Answer the question shipmill's agent asks on this issue, or\n- Make the change yourself and open a pull request with it:\n\n```\nuvx shipmill==0.415.1 upgrade --apply drop-roadmap\n```\n\n### Decline\n\nSay so here, or close this issue: shipmill won't propose drop-roadmap again. `[roadmap]` stays, read by nothing, doctor keeps warning, and `uvx shipmill==0.415.1 deprecations` keeps listing this repo under `roadmap` (D-63).\n\nEach release shipmill cuts updates this issue while the upgrade is pending, and closes it once `.github/shipmill.toml` has no `[roadmap]` table.\n",
+     [
+      "shipmill-upgrade"
+     ],
+     []
+    ]
+   ],
+   "done": [
+    {
+     "id": "drop-agents-prs",
+     "issue": 102,
+     "outcome": "opened"
+    },
+    {
+     "id": "drop-roadmap",
+     "issue": 103,
+     "outcome": "opened"
+    }
+   ]
+  },
+  "updates a stale one": {
+   "calls": [
+    [
+     "read",
+     "shipmill-upgrade"
+    ],
+    [
+     "update",
+     4,
+     "shipmill upgrade: turn on changelog-fragments",
+     "Upgrade changelog-fragments from 0.37.0.\n<!-- shipmill:upgrade id=changelog-fragments version=0.37.0 -->\nshipmill 0.37.0 offers **changelog-fragments**, which needs an opt-in in `.github/shipmill.toml`. shipmill never turns it on by itself.\n\n- What it changes: each pull request adds its changelog entry as a file in changelog.d/ instead of editing CHANGELOG.md\n- Why: pull requests stop conflicting on CHANGELOG.md; a stable release writes the fragments into its section\n- To turn it off later: delete fragments from [changelog] once no fragment is pending\n\nIt adds this line under `[changelog]` in `.github/shipmill.toml` and creates `changelog.d/README.md`:\n\n```toml\n[changelog]\nfragments = \"changelog.d\"\n```\n\n### Accept\n\n- Answer the question shipmill's agent asks on this issue, or\n- Make the change yourself and open a pull request with it:\n\n```\nuvx shipmill==0.415.1 upgrade --apply changelog-fragments\n```\n\n### Decline\n\nSay so here, or close this issue: shipmill won't propose changelog-fragments again.\n\nEach release shipmill cuts updates this issue while the upgrade is pending, and closes it once `[changelog]` sets `fragments`, to any value.\n",
+     []
+    ]
+   ],
+   "done": [
+    {
+     "id": "changelog-fragments",
+     "issue": 4,
+     "outcome": "updated"
+    }
+   ]
+  }
+ }
+}

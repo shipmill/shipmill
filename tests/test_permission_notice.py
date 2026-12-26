@@ -24,23 +24,21 @@ from shipmill.app import (
     Identity,
     Installation,
 )
+from shipmill.domain.gate.sweep_writes import Notice
+from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.errors import ReleaseError
+from shipmill.forge.installation_reads import ApiReads, open_reads
 from shipmill.gate import Action, Decision, state_dir, tick_lines
 from shipmill.github import PROPOSAL_LABEL, Forbidden
 from shipmill.host.git import Git
-from shipmill.permission_notice import (
+from shipmill.ops.permission_issue import (
     LABEL,
     NO_APP,
     ROLE_LABEL,
-    ApiReads,
     Candidate,
-    Filed,
-    Listed,
-    Notice,
     Seams,
     carrier,
     notice,
-    open_reads,
     sweep_permissions,
 )
 from shipmill.roles import ResolvedRole
@@ -81,7 +79,7 @@ class FakeReads:
     """The installation as the notice reads it: each repo's config and its marked issues"""
 
     configs: dict[str, str | None]
-    filed: dict[str, list[Filed]] = field(default_factory=dict)
+    filed: dict[str, list[PermissionItem]] = field(default_factory=dict)
     granted: Mapping[str, Access] = field(default_factory=lambda: dict(SESSION))
     app: AppRecord = USER_APP
     log: list[str] = field(default_factory=list)
@@ -91,11 +89,11 @@ class FakeReads:
     def installation(self) -> Installation:
         return Installation("demo-agent", 77, self.granted, PAGE)
 
-    def repos(self) -> tuple[Listed, ...]:
+    def repos(self) -> tuple[InstalledRepo, ...]:
         self.log.append("repos")
-        return tuple(Listed(name, name in self.archived) for name in self.configs)
+        return tuple(InstalledRepo(name, name in self.archived) for name in self.configs)
 
-    def issues(self, repo: str) -> tuple[Filed, ...]:
+    def issues(self, repo: str) -> tuple[PermissionItem, ...]:
         self.log.append(f"issues {repo}")
         return tuple(self.filed.get(repo, []))
 
@@ -117,14 +115,14 @@ class FakeWriter:
         number = 100 + len(self.created)
         self.created.append((title, body, tuple(labels), tuple(assignees)))
         self.reads.filed.setdefault(self.repo, []).append(
-            Filed(self.repo, number, config_marks.permission(marked(body)), True)  # as GhCli marks it
+            PermissionItem(self.repo, number, config_marks.permission(marked(body)), True)  # as GhCli marks it
         )
         return number
 
     def close_issue(self, number: int, comment: str) -> None:
         self.closed.append((number, comment))
         found = self.reads.filed[self.repo]
-        found[:] = [Filed(f.repo, f.number, f.mark, False) if f.number == number else f for f in found]
+        found[:] = [PermissionItem(f.repo, f.number, f.mark, False) if f.number == number else f for f in found]
 
 
 class Refusing(FakeWriter):
@@ -145,7 +143,7 @@ class Opened:
     writer: FakeWriter
     opened: list[str] = field(default_factory=list)
 
-    def seams(self) -> Seams:
+    def seams(self) -> Seams[Identity]:
         def reads(identity: Identity) -> FakeReads:
             self.opened.append("reads")
             return self.reads
@@ -225,7 +223,7 @@ def test_s060_4_an_issue_with_the_marker_anywhere_in_the_installation_files_no_s
     where: str, still_open: bool
 ) -> None:
     """Closed as completed or as not planned reads the same: closed, so never filed again"""
-    reads = FakeReads({REPO: NEEDING, "romamo/other": NEEDING}, {where: [Filed(where, 5, MARK, still_open)]})
+    reads = FakeReads({REPO: NEEDING, "romamo/other": NEEDING}, {where: [PermissionItem(where, 5, MARK, still_open)]})
     done, writer = run(reads)
     assert writer.created == [] and writer.closed == []
     assert done.parts == (f"Deployments: read in {where}#5{'' if still_open else ' (closed)'}",)
@@ -253,7 +251,7 @@ def test_s060_5_no_repo_needing_the_permission_files_nothing() -> None:
 
 @pytest.mark.parametrize("config", [NEEDING, GATE], ids=["carrier", "no-longer-carrier"])
 def test_s060_6_a_granted_permission_closes_its_open_issue_in_the_gates_repo(config: str) -> None:
-    reads = FakeReads({REPO: config}, {REPO: [Filed(REPO, 5, MARK, True)]}, GRANTING)
+    reads = FakeReads({REPO: config}, {REPO: [PermissionItem(REPO, 5, MARK, True)]}, GRANTING)
     done, writer = run(reads)
     [(number, comment)] = writer.closed
     assert number == 5 and comment.startswith(thread_marks.pair(thread_marks.VERIFIED) + "\n")  # spec 160 part 3d
@@ -265,7 +263,7 @@ def test_s060_6_a_granted_permission_closes_its_open_issue_in_the_gates_repo(con
 
 def test_s060_6_a_gate_whose_repo_doesnt_hold_the_issue_writes_nothing() -> None:
     reads = FakeReads(
-        {REPO: NEEDING, "romamo/other": NEEDING}, {"romamo/other": [Filed("romamo/other", 5, MARK, True)]}
+        {REPO: NEEDING, "romamo/other": NEEDING}, {"romamo/other": [PermissionItem("romamo/other", 5, MARK, True)]}
     )
     reads.granted = GRANTING
     done, writer = run(reads)
@@ -274,10 +272,10 @@ def test_s060_6_a_gate_whose_repo_doesnt_hold_the_issue_writes_nothing() -> None
 
 
 def test_s060_6_a_closed_issue_or_a_granted_one_still_missing_is_left_as_it_is() -> None:
-    reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARK, False)]}, GRANTING)
+    reads = FakeReads({REPO: NEEDING}, {REPO: [PermissionItem(REPO, 5, MARK, False)]}, GRANTING)
     done, writer = run(reads)
     assert writer.closed == [] and done.line() == "permissions: none missing"
-    still = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARK, True)]})
+    still = FakeReads({REPO: NEEDING}, {REPO: [PermissionItem(REPO, 5, MARK, True)]})
     done, writer = run(still)
     assert writer.closed == [] and writer.created == []  # open and still missing: nothing written
 
@@ -311,14 +309,16 @@ def test_s060_16_a_gate_without_app_id_reads_and_writes_nothing_and_says_so(chec
 
 
 def test_s060_16_a_dry_run_writes_nothing_and_names_what_it_would_file(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 3, config_marks.PermissionMark("x", "read"), True)]})
+    reads = FakeReads(
+        {REPO: NEEDING}, {REPO: [PermissionItem(REPO, 3, config_marks.PermissionMark("x", "read"), True)]}
+    )
     opened = Opened(reads, FakeWriter(reads, REPO))
     decision = swept(checkout, opened, dry_run=True, sweep_now=True)
     assert "writer" not in opened.opened and opened.writer.created == []
     assert decision.permissions == "permissions: would file Deployments: read"
     assert tick_lines(decision, None, (), (), True)[0].endswith("; permissions: would file Deployments: read")
     assert not (state_dir(checkout) / SWEEP).exists()
-    granted = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 5, MARK, True)]}, GRANTING)
+    granted = FakeReads({REPO: NEEDING}, {REPO: [PermissionItem(REPO, 5, MARK, True)]}, GRANTING)
     done, writer = run(granted, dry_run=True)
     assert writer.closed == [] and done.line() == "permissions: would close #5"
 
@@ -409,7 +409,7 @@ def test_s060_13_an_archived_repo_is_no_candidate_but_its_item_still_counts() ->
     assert "romamo/aaa" not in body
     held = FakeReads(
         {"romamo/aaa": NEEDING, REPO: NEEDING},
-        {"romamo/aaa": [Filed("romamo/aaa", 5, MARK, False)]},
+        {"romamo/aaa": [PermissionItem("romamo/aaa", 5, MARK, False)]},
         archived=frozenset({"romamo/aaa"}),
     )
     done, writer = run(held)
@@ -474,9 +474,9 @@ def test_s060_14_the_installation_wide_token_asks_only_metadata_contents_and_iss
     assert body == {"permissions": {"metadata": "read", "contents": "read", "issues": "read"}}  # no repositories
     assert {p.key: str(p.access) for p in NOTICE_PERMISSIONS} == body["permissions"]
     assert "ghs_installation-wide" not in repr(reads)
-    assert reads.repos() == (Listed(REPO, False), Listed("romamo/old", True))
+    assert reads.repos() == (InstalledRepo(REPO, False), InstalledRepo("romamo/old", True))
     # the pull request is no issue, and a person's issue is not the App's
-    assert reads.issues(REPO) == (Filed(REPO, 4, MARK, False), Filed(REPO, 7, None, True))
+    assert reads.issues(REPO) == (PermissionItem(REPO, 4, MARK, False), PermissionItem(REPO, 7, None, True))
     assert all(call.startswith("GET") or call == "POST /app/installations/77/access_tokens" for call in api.calls)
 
 
@@ -557,12 +557,12 @@ def test_s060_15_a_refused_token_files_nothing_names_the_failure_and_the_tick_go
 def test_s060_15_a_refused_read_files_nothing() -> None:
     @dataclass
     class Unreadable(FakeReads):
-        def repos(self) -> tuple[Listed, ...]:
+        def repos(self) -> tuple[InstalledRepo, ...]:
             raise ReleaseError("GET /installation/repositories?per_page=100&page=1 answered 403: refused")
 
     reads = Unreadable({REPO: NEEDING})
     writer = FakeWriter(reads, REPO)
-    seams = Seams(lambda who: reads, lambda who: writer)
+    seams: Seams[Identity] = Seams(lambda who: reads, lambda who: writer)
     done = sweep_permissions(seams, APP, REPO, (), False)
     assert writer.created == [] and done.line.startswith("permissions failed: GET /installation/repositories")
     assert done.stored == Notice(error=done.line.removeprefix("permissions failed: "))

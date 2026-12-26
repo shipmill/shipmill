@@ -1,10 +1,8 @@
 """Spec 060: the gate's sweep files one item per installation for the App's owner when an
 optional permission (D-77) a repo of the installation needs is one the installation lacks.
 
-The notice reads the installation with a token of its own, over every repo of it and asking
-only metadata, contents, and issues read (S-060-14): it lists the repos, reads each one's
-`.github/shipmill.toml` and its `shipmill-permission` issues. That token is held here alone,
-cached nowhere, handed to no session and used to write nothing. Every write goes through the
+The notice reads the installation through `forge.installation_reads`: it lists the repos, reads
+each one's `.github/shipmill.toml` and its `shipmill-permission` issues. Every write goes through the
 gate's own token, limited to its repo (D-14): the issue it files in its own repo when that repo
 is the carrier, and the verified comment and close of an issue its own repo holds once the
 installation grants the permission.
@@ -22,67 +20,26 @@ it asks for, so the App's owner closes it.
 A failure of the notice is its line's, never the tick's, as an upgrade proposal's is (S-060-8,
 S-060-15)."""
 
-import json
-import urllib.parse
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Protocol
+from dataclasses import dataclass
+from typing import Protocol
 
-from shipmill import cli_command, config_marks, item_marks, label_registry, thread_marks
-from shipmill.agents import MAINTAINER
-from shipmill.app import (
-    OPTIONAL_PERMISSIONS,
-    Api,
-    AppRecord,
-    Clock,
-    Identity,
-    Installation,
-    OptionalPermission,
-    Signer,
-    app_record,
-    check_key,
-    contents,
-    installed,
-    jwt,
-    mint_installation,
-    missing,
-    utc_now,
-)
-from shipmill.config import CONFIG_PATH, loads
-from shipmill.errors import ReleaseError
+from shipmill import cli_command
+from shipmill.app import OPTIONAL_PERMISSIONS, AppRecord, Installation, OptionalPermission, missing
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.sweep_writes import Notice
+from shipmill.domain.items import item_marks
+from shipmill.domain.items.label import ROLE
+from shipmill.domain.items.label_registry import PERMISSION
+from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
+from shipmill.domain.marks import config_marks, thread_marks
 from shipmill.policy import Policy
+from shipmill.policy.agents import MAINTAINER
+from shipmill.policy.gate_job import first_line
+from shipmill.policy.table import CONFIG_PATH, loads
 
-LABEL = label_registry.PERMISSION  # the label the gate finds the item by
-ROLE_LABEL = label_registry.ROLE + MAINTAINER  # a person's item, the maintainer role's (spec 036)
-PAGE = 100  # GitHub's largest page
-
-
-@dataclass(frozen=True, slots=True)
-class Filed:
-    """An issue of the installation by the App labelled shipmill-permission: the permission its
-    pair asks for, None for an unread one with no pair (spec 160 D3)"""
-
-    repo: str
-    number: int
-    mark: config_marks.PermissionMark | None
-    open: bool
-
-    def asks(self, permission: OptionalPermission) -> bool:
-        """Whether its pair asks for the permission"""
-        return self.mark == mark(permission)
-
-    @property
-    def name(self) -> str:
-        return f"{self.repo}#{self.number}"
-
-
-@dataclass(frozen=True, slots=True)
-class Listed:
-    """A repo of the installation, as owner/name, and whether it is archived: read-only, so no
-    gate of it can file the item (S-060-13)"""
-
-    name: str
-    archived: bool
+LABEL = PERMISSION  # the label the gate finds the item by
+ROLE_LABEL = ROLE + MAINTAINER  # a person's item, the maintainer role's (spec 036)
 
 
 class Reads(Protocol):
@@ -98,11 +55,11 @@ class Reads(Protocol):
         """The installation on the gate's repo: its permissions and page"""
         ...
 
-    def repos(self) -> tuple[Listed, ...]:
+    def repos(self) -> tuple[InstalledRepo, ...]:
         """Every repo of the installation"""
         ...
 
-    def issues(self, repo: str) -> tuple[Filed, ...]:
+    def issues(self, repo: str) -> tuple[PermissionItem, ...]:
         """The repo's issues by the App labelled shipmill-permission, any state"""
         ...
 
@@ -119,108 +76,23 @@ class Writer(Protocol):
     def close_issue(self, number: int, comment: str) -> None: ...
 
 
-def _answer(api: Api, path: str, token: str) -> Any:
-    answer = api.get(path, token)
-    if answer.status != 200:
-        raise ReleaseError(f"GET {path} answered {answer.status}: {answer.body.strip()[:300]}")
-    try:
-        return json.loads(answer.body)
-    except json.JSONDecodeError:
-        raise ReleaseError(f"GET {path} answered {answer.status} without JSON") from None
+class AppIdentity(Protocol):
+    @property
+    def app_id(self) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Seams[I]:
+    """What the notice reads and writes with, as tests pass fakes: the installation's reads,
+    opened with the App's key, and GitHub as the App with the gate's repo-limited token"""
+
+    reads: Callable[[I], Reads]
+    writer: Callable[[I], Writer]
 
 
 def mark(permission: OptionalPermission) -> config_marks.PermissionMark:
     """What the permission pair of the notice's item for permission says"""
     return config_marks.PermissionMark(permission.key, str(permission.access))
-
-
-def _filed(repo: str, number: int, body: str, open_: bool) -> Filed | None:
-    """The App's labelled issue as the notice reads it: its permission pair, or unread when it
-    is the App's own text (the agent marker, D-62) with none; None for neither"""
-    found = config_marks.permission(body)
-    if found is None and not config_marks.unread(body, config_marks.PERMISSION):
-        return None
-    return Filed(repo, number, found, open_)
-
-
-@dataclass(frozen=True, slots=True)
-class ApiReads:
-    """Reads over GitHub's API with the installation-wide token; repr leaves the token out"""
-
-    app: AppRecord
-    installation: Installation
-    token: str = field(repr=False)
-    api: Api = field(repr=False)
-
-    def repos(self) -> tuple[Listed, ...]:
-        found: list[Listed] = []
-        page = 1
-        while True:
-            path = f"/installation/repositories?per_page={PAGE}&page={page}"
-            data = _answer(self.api, path, self.token)
-            listed = data.get("repositories") if isinstance(data, dict) else None
-            if not isinstance(listed, list):
-                raise ReleaseError(f"GET {path} gave no repositories list")
-            for each in listed:
-                full = each.get("full_name") if isinstance(each, dict) else None
-                if not isinstance(full, str) or "/" not in full:
-                    raise ReleaseError(f"GET {path} gave a repository with no full_name")
-                archived = each.get("archived")
-                if not isinstance(archived, bool):
-                    raise ReleaseError(f"GET {path} gave {full} without its archived flag")
-                found.append(Listed(full, archived))
-            if len(listed) < PAGE:
-                return tuple(found)
-            page += 1
-
-    def issues(self, repo: str) -> tuple[Filed, ...]:
-        found: list[Filed] = []
-        page = 1
-        while True:
-            query = urllib.parse.urlencode({"labels": LABEL, "state": "all", "per_page": PAGE, "page": page})
-            path = f"/repos/{repo}/issues?{query}"
-            data = _answer(self.api, path, self.token)
-            if not isinstance(data, list):
-                raise ReleaseError(f"GET {path} gave no list of issues")
-            for each in data:
-                if not isinstance(each, dict) or "pull_request" in each:
-                    continue
-                number, state, user = each.get("number"), each.get("state"), each.get("user")
-                if not isinstance(number, int) or isinstance(number, bool) or state not in ("open", "closed"):
-                    raise ReleaseError(f"GET {path} gave an issue without its number and state")
-                login = user.get("login") if isinstance(user, dict) else None
-                if not isinstance(login, str):
-                    raise ReleaseError(f"GET {path} gave issue #{number} without its author's login")
-                if not _same(login, f"{self.app.slug}[bot]"):  # D-62: the App's issue alone is shipmill's own
-                    continue
-                body = each.get("body")
-                filed = _filed(repo, number, body if isinstance(body, str) else "", state == "open")
-                if filed is not None:
-                    found.append(filed)
-            if len(data) < PAGE:
-                return tuple(found)
-            page += 1
-
-    def config(self, repo: str) -> str | None:
-        return contents(repo, CONFIG_PATH.as_posix(), self.token, self.api)
-
-
-def open_reads(identity: Identity, repo: str, signer: Signer, api: Api, clock: Clock) -> ApiReads:
-    """The App's JWT, its record, its installation on repo (read alone: nothing is required of
-    it), then the installation-wide token asking NOTICE_PERMISSIONS (S-060-14)"""
-    bearer = jwt(identity.app_id, check_key(identity.key), clock(), signer)
-    record = app_record(identity.app_id, bearer, api)
-    found = installed(identity.app_id, record.slug, repo, bearer, api, ())
-    return ApiReads(record, found, mint_installation(identity.app_id, found.id, bearer, api), api)
-
-
-@dataclass(frozen=True, slots=True)
-class Seams:
-    """What the notice reads and writes with, as tests pass fakes: the installation's reads,
-    opened with the App's key, and GitHub as the App with the gate's repo-limited token"""
-
-    reads: Callable[[Identity], Reads]
-    writer: Callable[[Identity], Writer]
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,7 +118,7 @@ def configured(text: str | None, repo: str, app_id: int) -> Policy | None:
         return None
     try:
         policy = Policy.parse(loads(text, f"{repo}:{CONFIG_PATH}"), str(CONFIG_PATH))
-    except ReleaseError:  # a config that doesn't parse runs no gate: no candidate
+    except ShipmillError:  # a config that doesn't parse runs no gate: no candidate
         return None
     return policy if policy.agents is not None and policy.agents.app_id == app_id else None
 
@@ -285,38 +157,6 @@ def _same(one: str, other: str) -> bool:
     return one.lower() == other.lower()
 
 
-@dataclass(frozen=True, slots=True)
-class Notice:
-    """What a sweep's notice did (spec 060), as sweep.json's permissions keeps it: each part of
-    its line, or the first line of the error that stopped it"""
-
-    parts: tuple[str, ...] = ()
-    error: str | None = None
-
-    def line(self) -> str:
-        """The swept tick's decision line's part"""
-        if self.error is not None:
-            return f"permissions failed: {self.error}"
-        return f"permissions: {', '.join(self.parts) or 'none missing'}"
-
-    def record(self) -> dict[str, object]:
-        return {"error": self.error} if self.error is not None else {"parts": list(self.parts)}
-
-    @classmethod
-    def of(cls, data: object) -> Notice:
-        """sweep.json's permissions; anything but one of the two shapes raises ValueError"""
-        if not isinstance(data, dict) or set(data) not in ({"error"}, {"parts"}):
-            raise ValueError(f"permissions needs exactly error or parts, got {data!r}")
-        if "error" in data:
-            if not isinstance(data["error"], str) or not data["error"]:
-                raise ValueError(f"permissions' error must be a non-empty string: {data!r}")
-            return cls(error=data["error"])
-        parts = data["parts"]
-        if not isinstance(parts, list) or not all(isinstance(p, str) and p for p in parts):
-            raise ValueError(f"permissions' parts must be a list of non-empty strings: {data!r}")
-        return cls(tuple(parts))
-
-
 def notice(
     reads: Reads,
     writer: Callable[[], Writer],
@@ -336,7 +176,7 @@ def notice(
         if permission in lacking:
             continue
         for item in own:  # S-060-6: granted now, and its item open here
-            if item.open and item.asks(permission):
+            if item.open and item.asks(mark(permission)):
                 if not dry_run:
                     writer().close_issue(item.number, verified(permission))
                 parts.append(f"{'would close' if dry_run else 'closed'} #{item.number}")
@@ -353,7 +193,7 @@ def notice(
         return policies[name]
 
     for permission in lacking:
-        counted = (f for f in filed if f.asks(permission) or f.mark is None)
+        counted = (f for f in filed if f.asks(mark(permission)) or f.mark is None)
         existing = sorted(counted, key=lambda f: (f.mark is None, f.repo.lower(), f.number))
         if existing:  # S-060-4: open or closed, here or in another repo; spec 160 D3: an unread one too
             first = existing[0]
@@ -398,14 +238,8 @@ class SweptPermissions:
 NO_APP = "permissions: none read, [agents] sets no app_id"
 
 
-def _first(exc: ReleaseError) -> str:
-    """The error's first line, as the gate's error_line gives it"""
-    lines = str(exc).strip().splitlines()
-    return lines[0] if lines else type(exc).__name__
-
-
-def sweep_permissions(
-    seams: Seams, identity: Identity | None, repo: str, maintainers: Sequence[str], dry_run: bool
+def sweep_permissions[I: AppIdentity](
+    seams: Seams[I], identity: I | None, repo: str, maintainers: Sequence[str], dry_run: bool
 ) -> SweptPermissions:
     """Spec 060 on the first tick after the gate's version changed (D-171): without the App it
     reads and writes nothing (D-54); a shipmill error, a refused token, read, or write, is the
@@ -415,16 +249,7 @@ def sweep_permissions(
     try:
         reads = seams.reads(identity)
         done = notice(reads, lambda: seams.writer(identity), repo, identity.app_id, maintainers, dry_run)
-    except ReleaseError as exc:
-        failed = Notice(error=_first(exc))
+    except ShipmillError as exc:
+        failed = Notice(error=first_line(exc))
         return SweptPermissions(failed.line(), None if dry_run else failed)
     return SweptPermissions(done.line(), None if dry_run else done)
-
-
-def api_reads(repo: str, signer: Signer, api: Api, clock: Clock = utc_now) -> Callable[[Identity], Reads]:
-    """The CLI's reads: opened with the App's key on each sweep, as open_reads does"""
-
-    def opened(identity: Identity) -> Reads:
-        return open_reads(identity, repo, signer, api, clock)
-
-    return opened

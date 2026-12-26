@@ -1,8 +1,7 @@
 """Spec 173, slice 9 (S-173-12): the codec of the files a gate's walk leaves for the next tick, whose types are
 `domain.gate.walk_records`: `cursor.json`, `sweep.json`, `sweep-failed.json`, `listed.json`,
 `questions.json` and `held.json`, their names, the keys each holds, and reading and writing them. `Swept`,
-`sweep.json`'s type, sits here with its codec, since what the sweep's two proposals did is their old
-modules' type still. Lifted from `walk.py`.
+`sweep.json`'s type, sits here with its codec. Lifted from `walk.py`.
 
 Each file keeps the form it had, byte for byte: another release's gate may read it next (D-164), and it
 refuses a key it doesn't know. A malformed file fails, naming its path and the fix, and stays as it is.
@@ -13,6 +12,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+from shipmill.domain.gate.sweep_writes import Notice, Proposals
 from shipmill.domain.gate.walk_records import (
     HELD_TIER,
     WAITING_TIER,
@@ -26,9 +26,7 @@ from shipmill.domain.gate.walk_records import (
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.clause import Clause
-from shipmill.permission_notice import Notice
 from shipmill.store.gate_records import read, write
-from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
 SWEEP = "sweep.json"  # the last sweep's rows
