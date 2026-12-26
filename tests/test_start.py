@@ -24,6 +24,7 @@ from shipmill.domain.gate.start import (
     holds,
 )
 from shipmill.domain.gate.start_record import Hold, Start, parse_start
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.walked import Pick, Walked
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.watch_snapshot import printed
@@ -34,7 +35,6 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import head_branch
 from shipmill.gate import walked_decision
 from shipmill.item_list import Blocker, Listing, Source
-from shipmill.store.walk_records import Swept
 
 from .prompt_text import prompt
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING

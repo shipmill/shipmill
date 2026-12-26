@@ -175,7 +175,12 @@ def labelled(answer: Result, asked: Iterable[str] = (), view: View[Any] | None =
 def render(answer: Result, how: Format, asked: Iterable[str] = (), view: View[Any] | None = None) -> str:
     """The result as the command prints it: its JSON on one line, or its text by its view (its
     type's own when none is given), asked naming the tree headings the graph's text prints even
-    when empty"""
+    when empty. A view with a `record` has forms of its own: that field's JSON alone, indented, or
+    its lines as they are"""
+    if view is not None and view.record is not None and view.exception is not None:
+        if how is Format.JSON:
+            return json.dumps(plain(getattr(answer, view.record)), allow_nan=False, indent=2) + "\n"
+        return "".join(f"{line}\n" for line in view.exception(answer, tuple(asked)))
     if how is Format.JSON:
         return json.dumps(json_of(answer), allow_nan=False) + "\n"
     return labelled(answer, asked, view)

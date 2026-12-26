@@ -18,7 +18,7 @@ from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import RefTip
 from shipmill.domain.gate.gate_records import End, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.walk_records import Cursor
+from shipmill.domain.gate.walk_records import Cursor, Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
@@ -26,7 +26,7 @@ from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, lo
 from shipmill.host.git import Git
 from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
 from shipmill.store.gate_records import HANDED, save_handed
-from shipmill.store.walk_records import CURSOR, SWEEP, Swept, load_cursor, load_swept, save_cursor, save_swept
+from shipmill.store.walk_records import CURSOR, SWEEP, load_cursor, load_swept, save_cursor, save_swept
 
 from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host

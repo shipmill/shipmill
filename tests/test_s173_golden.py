@@ -22,7 +22,7 @@ from shipmill.gate import state_dir
 from shipmill.host.git import Git
 from shipmill.requires import running
 
-from . import tick_cases
+from . import tick_cases, tick_reads
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .tick_cases import GOLDEN, ROOT, Case, gate
 from .tick_cases import running as case_running
@@ -244,6 +244,31 @@ def test_s173_1_every_load_of_a_golden_file_opens_it_and_only_the_first_parses_i
         assert tick_cases.load(path) == {"test_b": []}
     finally:
         watching = False
+
+
+def test_s173_21_the_record_of_reads_is_as_the_recorder_writes_it_and_its_calls_exist() -> None:
+    kept = tick_reads.load()
+    assert tick_reads.READS.read_text(encoding="utf-8") == tick_reads.written(kept)
+    calls = {
+        f"{path.stem}::{name}": len(found)
+        for path in GOLDEN.glob("*.json")
+        for name, found in tick_cases.load(path).items()
+    }
+    assert {test: len(counts) for test, counts in kept.items()} == {test: calls.get(test) for test in kept}
+
+
+@pytest.mark.parametrize(
+    ("kept", "now", "said"),
+    [
+        ({"tier 4": 2, "hold": 1}, {"tier 4": 1}, []),
+        ({"tier 4": 1}, {"tier 4": 2}, ["tier 4: 2, where the old tick made 1"]),
+        ({}, {"hold": 1}, ["hold: 1, where the old tick made 0"]),
+    ],
+)
+def test_s173_21_fewer_reads_pass_and_more_or_new_ones_are_named(
+    kept: dict[str, int], now: dict[str, int], said: list[str]
+) -> None:
+    assert list(tick_reads.more(kept, now)) == said
 
 
 def test_s173_3_the_page_names_each_fix_on_the_gate_once() -> None:

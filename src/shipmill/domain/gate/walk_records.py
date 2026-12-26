@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.gate.gate_records import Backoff
+from shipmill.domain.gate.sweep_writes import Notice, Proposals
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.clause import Clause
 
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
@@ -196,3 +198,24 @@ class Snapshot:
     triage: Mapping[int, Mapping[str, Any]]
     flags: tuple[str, ...]
     at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Swept:
+    """sweep.json: when the last sweep started, its rows, the newest release tag the change
+    check read then (kept for the file's form; D-69 retired the UNANNOUNCED it once covered),
+    and what its config-upgrade proposal did (spec 047), None when it ran none, and its
+    permission notice (spec 060), None when it ran none; a file written before spec 047 has no
+    upgrades, one before spec 060 no permissions. claims: the line of its delete of the lapsed
+    claims of closed items (S-102-18), None when it deleted none and none failed"""
+
+    at: dt.datetime
+    rows: tuple[WatchRow, ...]
+    tag: str | None
+    upgrades: Proposals | None = None
+    permissions: Notice | None = None
+    claims: str | None = None
+
+    def due(self, now: dt.datetime, hours: int, repo: str) -> bool:
+        """S-112-12: the repo's latest phase point at or before now is later than this sweep"""
+        return phase_point(repo, now, hours) > self.at

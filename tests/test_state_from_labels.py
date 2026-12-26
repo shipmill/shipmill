@@ -15,7 +15,7 @@ from shipmill import item_list
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import End, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, ListedMark
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, due_items
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
@@ -24,7 +24,7 @@ from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.store.gate_records import HANDED
-from shipmill.store.walk_records import LISTED, Swept, load_listed, save_listed
+from shipmill.store.walk_records import LISTED, load_listed, save_listed
 
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick

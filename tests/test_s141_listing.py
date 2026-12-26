@@ -40,6 +40,8 @@ from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
 
+from .test_gate_switch import Host as SwitchHost
+from .test_gate_switch import execute
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
 from .tick_cases import tick_walk
@@ -398,7 +400,8 @@ def test_s141_6_json_is_the_same_under_both_views_and_view_needs_dry_run_walk(ch
     from shipmill.cli import main
 
     with pytest.raises(ReleaseError, match="--view"):
-        main(["--repo", str(checkout.root), "gate", REPO, "--view", "tier"])
+        argv = ["--repo", str(checkout.root), "gate", REPO, "--view", "tier"]
+        main(argv, claude=SwitchHost(plugin=None), execute=execute)  # never the machine's plugin (#3677)
 
 
 def test_s141_listing_waits_on_and_blocks_come_from_the_readings(tmp_path: Path) -> None:

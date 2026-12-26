@@ -15,11 +15,11 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.host_pause import DISK_FLOOR, HostHeld, HostPause, Rate, still_held
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause, PreflightReads, check_key, network_pause
 from shipmill.gate import bucket_held
 from shipmill.host.disk import free_space
 from shipmill.store.host_pause import HostSeams, host_paused, lift_host_pause, load_host_pause, noted_host
-from shipmill.store.launches import Launch
 from shipmill.store.preflight_pauses import (
     PREFLIGHT_LOCK,
     EndReads,

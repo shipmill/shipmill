@@ -18,11 +18,11 @@ from shipmill.domain.gate import gate_records, walk_order
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.reconcile import walk as v2_walk
 from shipmill.status import Row as StatusRow
 from shipmill.status import report
-from shipmill.store.walk_records import Swept
 
 from . import verdicts, watch_out
 from .conftest import at_origin_head

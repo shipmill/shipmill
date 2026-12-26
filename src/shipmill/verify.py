@@ -52,6 +52,7 @@ from shipmill.host.sandbox import Sandbox
 from shipmill.plugin import PLUGIN, effective, listed_installs, session_project
 from shipmill.store.gate_records import malformed, write
 
+VERIFY = "verify.json"  # in the gate's state folder: the last check's fingerprint, time, and entries
 TIMEOUT = 30 * 60.0  # seconds a command may run before the check stops it
 POLL = 0.05  # seconds between looks at whether a command exited
 TAIL = 64 * 1024  # bytes of a command's stderr kept, its end, which holds the line a result names

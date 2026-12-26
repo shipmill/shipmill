@@ -1,169 +1,42 @@
-"""The gate's launch record, `gate.json` in its state folder (specs 102 and 116): the launches' types,
-reading and writing them, and which of them still run. Lifted from `gate.py`, which imports each name
-back, for `factory`'s worktrees check (spec 169, slice 22). The types sit with their codec and not in
-`domain`, since a launch's mode is `policy`'s. It imports no gate"""
+"""The gate's launch record, `gate.json` in its state folder (specs 102 and 116): reading and
+writing the launches, whose types are `domain.gate.launch`, and which of them still run. Lifted from
+`gate.py`, which imports each name back, for `factory`'s worktrees check (spec 169, slice 22). It imports
+no gate"""
 
 import datetime as dt
 import json
 import os
 import subprocess
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
-from shipmill.domain.gate.gate_records import LIVE, minutes_between
+from shipmill.domain.gate.gate_records import LIVE
+from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process, StartTime
 from shipmill.domain.gate.session_state import Deaths
-from shipmill.domain.grammar import CREDENTIAL_NAME as CREDENTIAL_NAMED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
 from shipmill.store.gate_records import text, write
 
 RECORD = "gate.json"
-StartTime = Callable[[int], str | None]  # pid -> its process's start time; None when no such process
 
 
-@dataclass(frozen=True, slots=True)
-class Process:
-    """A headless session's process: its pid and its start time as `ps -o lstart=` prints it,
-    None when the process was gone before it could be read. A pid alone could be reused"""
-
-    pid: int
-    started: str | None
-
-    def __post_init__(self) -> None:
-        if isinstance(self.pid, bool) or not isinstance(self.pid, int) or self.pid < 1:
-            raise ValueError(f"pid must be a positive integer, got {self.pid!r}")
-        if self.started is not None and (not isinstance(self.started, str) or not self.started.strip()):
-            raise ValueError(f"started must be a non-empty string or null, got {self.started!r}")
-
-    def runs(self, started: StartTime) -> bool:
-        """D-17: whether the process still runs, one with its pid and recorded start time; another start
-        time means the pid was reused, and one never recorded can't be told from it"""
-        return self.started is not None and started(self.pid) == self.started
+def claims_of(data: object) -> Claimed:
+    """A launch's claims, exactly holder, numbers and until"""
+    if not isinstance(data, dict) or set(data) != {"holder", "numbers", "until"}:
+        raise ValueError("claims: expected exactly holder, numbers, and until")
+    if not isinstance(data["holder"], str) or not isinstance(data["numbers"], list):
+        raise ValueError("claims: holder must be a string and numbers a list")
+    try:
+        holder = Holder(data["holder"])
+    except ShipmillError as exc:
+        raise ValueError(f"claims: {exc}") from None
+    return Claimed(holder, tuple(data["numbers"]), moment(data["until"], "claims.until"))
 
 
-@dataclass(frozen=True, slots=True)
-class Claimed:
-    """Spec 102: the claims a launch wrote, gate.json's claims: their holder, `gate <session
-    id>`, the numbers, and the until they were last written with, which tells a still-working
-    tick when a renewal is due without reading GitHub"""
-
-    holder: Holder
-    numbers: tuple[int, ...]
-    until: dt.datetime
-
-    def __post_init__(self) -> None:
-        if not self.numbers or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in self.numbers):
-            raise ValueError(f"claims.numbers must be issue or pull request numbers, got {self.numbers!r}")
-        moment = self.until
-        if moment.utcoffset() != dt.timedelta(0) or moment.second or moment.microsecond:
-            raise ValueError(f"claims.until must be a UTC time to the minute, got {moment.isoformat()}")
-
-    def record(self) -> dict[str, object]:
-        return {"holder": str(self.holder), "numbers": list(self.numbers), "until": self.until.isoformat()}
-
-    @classmethod
-    def of(cls, data: object) -> Claimed:
-        if not isinstance(data, dict) or set(data) != {"holder", "numbers", "until"}:
-            raise ValueError("claims: expected exactly holder, numbers, and until")
-        if not isinstance(data["holder"], str) or not isinstance(data["numbers"], list):
-            raise ValueError("claims: holder must be a string and numbers a list")
-        try:
-            holder = Holder(data["holder"])
-        except ShipmillError as exc:
-            raise ValueError(f"claims: {exc}") from None
-        return cls(holder, tuple(data["numbers"]), moment(data["until"], "claims.until"))
-
-    def due(self, now: dt.datetime, minutes: int) -> bool:
-        """S-102-9: the claims are less than half of claim_minutes from their until"""
-        return self.until - now < dt.timedelta(minutes=minutes) / 2
-
-
-@dataclass(frozen=True, slots=True)
-class Launch:
-    """The last session the gate started, and the findings it started it for; process is set
-    for a headless launch (D-17) and None for an interactive one; deaths, the dead sessions in
-    a row right before it (#500), None when the one before it ran; item, the item's brief()
-    line (`NEW #774`), None in a gate.json written before spec 048 (S-048-14); stopped, when a
-    STALLED tick first sent its process group SIGTERM (spec 048), None while the gate never did;
-    credential, the credential it ran with as its pause names it (spec 089), never the token;
-    sandboxed, a headless launch that ran in spec 087's sandbox, whose log the first tick after
-    its end reads for the sandbox's refusals (S-087-14); claims, the claims it wrote before it
-    started the session (spec 102), None when it wrote none or once the tick after its end
-    released them; worktree, the directory its session started in, recorded only with
-    [agents] max_sessions above 1 (spec 116), None otherwise"""
-
-    fingerprint: str
-    session: str
-    at: dt.datetime
-    process: Process | None = None
-    deaths: Deaths | None = None
-    item: str | None = None
-    stopped: dt.datetime | None = None
-    credential: str | None = None  # spec 089: credential_id of what it ran with; None before spec 089
-    sandboxed: bool = False  # spec 087: absent, false, in one written before it or launched without --sandbox
-    claims: Claimed | None = None  # spec 102: absent in one written before it, or with no claim left
-    worktree: Path | None = None  # spec 116: absent at max_sessions 1, and in one written before it
-
-    def __post_init__(self) -> None:
-        if self.worktree is not None and (not isinstance(self.worktree, Path) or not self.worktree.is_absolute()):
-            raise ValueError(f"worktree must be an absolute path, got {self.worktree!r}")
-        if not isinstance(self.sandboxed, bool):
-            raise ValueError(f"sandboxed must be true or false, got {self.sandboxed!r}")
-        if self.sandboxed and self.process is None:
-            raise ValueError("sandboxed needs a headless launch's process; an interactive session is never sandboxed")
-        if self.credential is not None and (
-            not isinstance(self.credential, str) or CREDENTIAL_NAMED.fullmatch(self.credential) is None
-        ):
-            raise ValueError(f"credential must be login or 16 hex digits, got {self.credential!r}")
-        if self.item is not None and (not isinstance(self.item, str) or not self.item.strip()):
-            raise ValueError(f"item must be a non-empty string, got {self.item!r}")
-        if self.stopped is not None and self.process is None:
-            raise ValueError("stopped needs a headless launch's process; an interactive session is never STALLED")
-
-    @property
-    def mode(self) -> Mode:
-        return Mode.INTERACTIVE if self.process is None else Mode.HEADLESS
-
-    def runs(self, started: StartTime) -> bool:
-        """Whether its headless session's process still runs; never known of an interactive one"""
-        return self.process is not None and self.process.runs(started)
-
-    @property
-    def named(self) -> str:
-        """The item as a RUNNING line names it"""
-        return "item not recorded" if self.item is None else self.item
-
-    def minutes(self, now: dt.datetime) -> int:
-        """Whole minutes since the launch, as of now"""
-        return minutes_between(self.at, now)
-
-
-@dataclass(frozen=True, slots=True)
-class Launches:
-    """gate.json (spec 116): newest, the newest launch, today's object, and live, every other
-    launch whose session's end isn't recorded yet, each a headless one, tracked by its own
-    process (D-17); live is None for a gate.json without the key, as written at max_sessions 1
-    or before spec 116, which reads as its one launch and no other (S-116-3)"""
-
-    newest: Launch
-    live: tuple[Launch, ...] | None = None
-
-    def __post_init__(self) -> None:
-        others = () if self.live is None else self.live
-        if any(launch.process is None for launch in others):
-            raise ValueError("live: every launch in it must be a headless one, with its pid and start time")
-        sessions = [self.newest.session, *(launch.session for launch in others)]
-        if len(set(sessions)) != len(sessions):
-            raise ValueError("live: a session must appear once in gate.json, its newest launch included")
-
-    @property
-    def others(self) -> tuple[Launch, ...]:
-        """The launches besides the newest whose end isn't recorded: none without live"""
-        return () if self.live is None else self.live
+def claims_record(claims: Claimed) -> dict[str, object]:
+    return {"holder": str(claims.holder), "numbers": list(claims.numbers), "until": claims.until.isoformat()}
 
 
 def launch_of(data: object) -> Launch:
@@ -190,7 +63,7 @@ def launch_of(data: object) -> Launch:
     stopped = moment(data["stopped"], "stopped") if "stopped" in data else None
     credential = data.get("credential")  # spec 089: absent in one written before it
     sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
-    claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
+    claims = claims_of(data["claims"]) if "claims" in data else None  # spec 102
     worktree = None
     if "worktree" in data:  # spec 116: absent at max_sessions 1, and in one written before it
         if not isinstance(data["worktree"], str) or not data["worktree"]:
@@ -272,7 +145,11 @@ def launch_record(launch: Launch) -> dict[str, object]:
         record["item"] = launch.item
     record["at"] = launch.at.isoformat()
     if launch.process is not None:
-        record |= {"mode": launch.mode.value, "pid": launch.process.pid, "started": launch.process.started}
+        record |= {
+            "mode": Mode.HEADLESS.value,
+            "pid": launch.process.pid,
+            "started": launch.process.started,
+        }
     if launch.deaths is not None:
         record["dead"] = {"count": launch.deaths.count, "since": launch.deaths.since.isoformat()}
     if launch.stopped is not None:
@@ -282,7 +159,7 @@ def launch_record(launch: Launch) -> dict[str, object]:
     if launch.sandboxed:  # spec 087: an unsandboxed launch's record is the one before it
         record["sandboxed"] = True
     if launch.claims is not None:  # spec 102: a launch that claimed nothing has the record before it
-        record["claims"] = launch.claims.record()
+        record["claims"] = claims_record(launch.claims)
     if launch.worktree is not None:  # spec 116: written only with max_sessions above 1
         record["worktree"] = str(launch.worktree)
     return record

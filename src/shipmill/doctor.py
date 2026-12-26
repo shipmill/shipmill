@@ -80,6 +80,7 @@ from shipmill.domain.gate.credential import (
 )
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.downstream import (
@@ -95,12 +96,11 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, VERIFY, Launch, for_mode, load_launch, state_dir
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id
-from shipmill.host.git import REMOTE, Git
+from shipmill.host.git import REMOTE, Git, state_dir
 from shipmill.host.sandbox import (
     DEFAULT_DOMAINS,
     EXPERIMENTAL,
@@ -133,9 +133,11 @@ from shipmill.requires import check as check_requires
 from shipmill.stamp import project_version
 from shipmill.store.credential_pauses import load_pause, pauses_dir
 from shipmill.store.files import synced
+from shipmill.store.gates import for_mode
+from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.preflight_pauses import preflight_pauses
 from shipmill.upgrades import offers, pending
-from shipmill.verify import Result, Verified
+from shipmill.verify import VERIFY, Result, Verified
 from shipmill.verify import fix as verify_fix
 from shipmill.version import Part, Version
 from shipmill.workflows import SUFFIXES, WORKFLOWS_DIR, events

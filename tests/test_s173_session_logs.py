@@ -15,10 +15,10 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import AUTH_FIX, CredentialKind, key_rejected_fix, rejected_fix
 from shipmill.domain.gate.gate_records import End, Running, SandboxRefused
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_command import gh_writes
 from shipmill.domain.gate.session_log import input_command, last_line
 from shipmill.domain.gate.session_state import Dead, Deaths, Working, listed_dead, no_github_fix
-from shipmill.store.launches import Launch, Process
 from shipmill.store.session_log import LOG_TAIL, SessionLog, ended_dead, hand_end
 
 RECORDED = json.loads((Path(__file__).parent / "fixtures" / "session_logs" / "ends.json").read_text(encoding="utf-8"))

@@ -12,6 +12,7 @@ from pathlib import Path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import session_end
 from shipmill.domain.gate.gate_records import End, Hand, SandboxRefused
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_log import (
     Denial,
     checked_event,
@@ -22,7 +23,6 @@ from shipmill.domain.gate.session_log import (
     stream_last_line,
 )
 from shipmill.domain.gate.session_state import Dead, counted
-from shipmill.store.launches import Launch
 
 SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end

@@ -4,16 +4,15 @@ tick that keeps each, `last-result.json` and `sandbox-read.json`. Lifted from `g
 the form it had, byte for byte, as `store.walk_records` says of its own"""
 
 import datetime as dt
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import LastResult
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.session_waits import Asked, Denied, Wait, Waiting, denied_body
+from shipmill.domain.gate.session_waits import Asked, Denied, Wait, denied_body
 from shipmill.domain.grammar import zoned as moment
-from shipmill.policy.agents import AgentsConfig
 from shipmill.store.gate_records import LAST_RESULT_KEYS, last_result_of, malformed, read, write
 
 WAITING = "waiting.json"  # one entry per blocked gate session (spec 003)
@@ -21,17 +20,6 @@ DECISIONS = "needs-decision.json"  # one entry per item that waits on a decision
 DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
 LAST_RESULT = "last-result.json"  # the last session that ended with a result: its id, item, and end (spec 048)
 SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tick read for refusals (S-087-14)
-
-
-class Blockable(Protocol):
-    """A session as its wait is kept: `domain.gate.session_launch.Session`"""
-
-    @property
-    def id(self) -> str: ...
-    @property
-    def name(self) -> str: ...
-    @property
-    def blocked(self) -> bool: ...
 
 
 class DeniedTool(Protocol):
@@ -74,45 +62,20 @@ def save_waiting(path: Path, waits: Mapping[str, Wait]) -> None:
     write(path, record, ordered=False)
 
 
-def attend(
-    path: Path,
-    sessions: Iterable[Blockable],
-    config: Callable[[], AgentsConfig],
-    now: dt.datetime,
-    dry_run: bool,
-    stop: Callable[[str], None],
-) -> tuple[Waiting, ...]:
-    """Spec 003's waiting step: record each blocked session's wait, and stop one that waited
-    max_wait_minutes (> 0). It sends no notification (D-161). With none blocked it only drops
-    the record and reads nothing. A failed stop raises after saving the record with that
-    session's entry kept, so the next tick tries again"""
-    blocked = [s for s in sessions if s.blocked]
-    if not blocked:
-        if path.exists() and not dry_run:
-            path.unlink()
-        return ()
-    agents = config()  # the checkout as it stands: a busy tick never moves it
-    limit = dt.timedelta(minutes=agents.max_wait_minutes)
-    known = load_waiting(path)
-    waits: dict[str, Wait] = {}  # only the blocked sessions: any other entry is dropped
-    report = []
-    for index, s in enumerate(blocked):
-        wait = known.get(s.id) or Wait(now, None)
-        minutes = max(0, int((now - wait.since).total_seconds() // 60))
-        expired = agents.max_wait_minutes > 0 and now - wait.since >= limit
-        if expired and not dry_run:
-            try:
-                stop(s.id)
-            except ShipmillError:
-                rest = {b.id: known.get(b.id) or Wait(now, None) for b in blocked[index:]}
-                save_waiting(path, waits | rest)
-                raise
-        if not expired:  # a stopped session's entry is dropped
-            waits[s.id] = wait
-        report.append(Waiting(GateSession(s.id), s.name, wait.since, minutes, expired))
-    if not dry_run:
-        save_waiting(path, waits)
-    return tuple(report)
+@dataclass(frozen=True, slots=True)
+class WaitingFile:
+    """waiting.json at path, as `ops.session_stop.attend` keeps it"""
+
+    path: Path
+
+    def load(self) -> dict[str, Wait]:
+        return load_waiting(self.path)
+
+    def save(self, waits: Mapping[str, Wait]) -> None:
+        save_waiting(self.path, waits)
+
+    def drop(self) -> None:
+        self.path.unlink(missing_ok=True)
 
 
 # -- needs-decision.json ----------------------------------------------------------------------------

@@ -85,6 +85,12 @@ The item as read:
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
 | `domain/gate/change_check.Marker`, `domain/gate/walked.Picked`, `domain/gate/walked.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `domain/gate/listing.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
+| `domain.gate.depends.ListedPull` | an open pull request as the change check listed it: `number`, `depends`, `labels`, `assignees` | `forge.open_pulls` | `reconcile.walking`, `domain.gate.decision` |
+| `domain.gate.decision.TickDecision` | what v2's tick decided: `action`, `reason` and its parts, `TickFacts`, `TickWalk`, `Handing`, `Checks`, each there as a whole or not at all | `reconcile` | none until spec 173's slice 18 |
+| `domain.gate.launched.TickLaunch` | what a tick's launches came to, as one: the session begun for each item, each `OneLaunch` and `SessionBegun`, and when what each was handed became ready | `reconcile.launching` | `reconcile` |
+| `domain.gate.tick_report.TickReport` | the tick whole, as it is recorded and printed: its decision and launches, `TickTold`, `TickBeside`, and what ran after it | `reconcile.recording` | `reconcile.journal`, `domain.gate.tick_journal`; the printed lines from spec 173's slice 18 |
+| `domain.gate.tick_journal.TickEntry` | a tick's line in `ticks.jsonl`, with `Noted`, a row's kind and numbers and never its text | `reconcile.journal` | `store.tick_journal` |
+| `domain.gate.tick_journal.LogResult` | what a session's log says of its last result | `store.tick_journal` | `domain.gate.tick_journal` |
 | `domain/gate/tick_items.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `cli` |
 | `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules` |
@@ -163,7 +169,7 @@ Writes to an item:
 | `ops.merge._Record` | `number`, the `domain.items.credit.Pull` record, its reads | `ops.merge` | `ops.merge` |
 | `classify.Pulls` | Protocol: what classify reads of a pull request | none | `ops.merge`, `cli` |
 | `domain/gate/gate_records.Flight` | the open pull requests in flight by number: `ci`, `landing`, `failing`, `with_person`, `drafts`, `decision`, `conflicting`, and `landed` (spec 048) | `walk` | `gate` |
-| `domain/gate/gate_records.InFlight` | the same fields as `tick.json` keeps them, plus `result` and `handed` | `gate` | `gate` |
+| `domain/gate/gate_records.InFlight` | a `Flight` as `tick.json` keeps it, plus `result` and `handed` | `gate` | `gate` |
 | `status.Parked` | the parked pull requests, the people each waits on, and the merges | `status` | `status` |
 | `domain/gate/gate_records.HandedPull` | `number`, `until`, `why`, `waits` of a handed pull request (spec 138) | `gate` | `gate` |
 | `domain/gate/merge_verdict.Gate` | `number`, `state`, `mergeable`, `base`, `head`, `checks`, `draft`, `own`, `files`, `questions`, `parked` | `script pr-gate` | `script pr-gate` |
@@ -281,8 +287,9 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `ops/claim.ClaimList` | the `claims` of `shipmill claim --list`, and why the items' states are `unread` | `ops/claim` | `views/claim` |
 | `domain/gate/claim_hub.ClaimsHub` | Protocol: the git reads and writes claims need | `forge/claim_refs` | `ops/claim`, `cli`, `gate` |
 | `domain/gate/host.SessionTree` | Protocol: what git says of one gate session's worktree, for the rule that keeps or removes it (S-116-12, D-237) | `host/session_tree.GitSessionTree` | `domain/gate/host` |
-| `store/launches.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
+| `domain/gate/launch.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
 | `gate.ClaimsOnce` | a tick's claims, read at most once | `gate` | `gate` |
+| `reconcile.claims.TickClaims` | the same in v2's tick | `reconcile.tick` | `reconcile` |
 
 ### 1.9 Session
 
@@ -293,10 +300,10 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/worktrees.LiveSession` | `name`, `cwd`, from the same listing | `host/worktrees` | `domain/gate/worktrees` |
 | `domain/gate/worktrees.OpenSessions`, `host/worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli`, `commands/worktrees` | `cli`, `gate`, `commands/worktrees` |
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |
-| `store.live_sessions.LiveSessions` | the sessions that count toward `max_sessions` | `store.live_sessions` | `gate` |
-| `store.live_sessions.LiveChecked` | gate.json's other launches, each checked on its own: `live`, `held`, `ended`, `working` | `store.live_sessions` | `gate` |
+| `domain.gate.live_sessions.LiveSessions` | the sessions that count toward `max_sessions` | `store.live_sessions` | `gate` |
+| `domain.gate.live_sessions.LiveChecked` | gate.json's other launches, each checked on its own: `live`, `held`, `ended`, `working` | `store.live_sessions` | `gate` |
 | `domain.gate.session_state.StillRuns` | a headless session whose process runs: `running`, `stalled`, `reason` | `store.live_sessions` | `gate` |
-| `store.live_sessions.StallStop` | what came of stopping a stalled session: `said`, `first` | `store.live_sessions` | `gate` |
+| `domain.gate.live_sessions.StallStop` | what came of stopping a stalled session: `said`, `first` | `ops.session_stop` | `gate` |
 | `domain.gate.launch_preflight.LaunchStop` | a launch a preflight stops: `action`, `reason` | `domain.gate.launch_preflight` | `gate` |
 | `domain.gate.launch_preflight.LaunchRefusal`, `.PausedBy`, `.LoadedPlugin` | a refused launch, the gate it was refused for, and the install its session would load, which decide whether the host pauses | `gate` | `domain.gate.launch_preflight` |
 | `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |
@@ -534,8 +541,8 @@ that item closes.
 
 **Status: partly closed.** The gate's `findings.Finding` is gone: it walks the watch's own row,
 `domain/gate/watch_row.WatchRow` (S-169-28), and the fleet's report asks a `WatchRow` whether a row needs action
-(S-169-32). `status.Row` (`status.py:293`) still parses its subset of the line, and `walk.Flight` and
-`gate.InFlight` (both in `domain/gate/gate_records.py`) still carry the same flight facts. The project head's pair closed with spec 171: the
+(S-169-32). `status.Row` (`status.py:293`) still parses its subset of the line, and `InFlight` extends
+`Flight` (both in `domain/gate/gate_records.py`) since spec 173's slice 16, so the flight facts have one type. The project head's pair closed with spec 171: the
 project commands take `domain/items/intake_shown.HeadShown` as an object, and no JSON line is parsed.
 
 As inventoried before: `WatchRow.json()` writes a row; `status.Row` and `fleet.Row` each
@@ -543,9 +550,8 @@ parse a different subset of it, and `fleet.Row` derives `report_only` from `agen
 JSON doesn't carry it. They agree today: no case shows a disagreement. A field added to the row
 reaches a reader only when that reader changes. The same held for `moves.Head` (gone with
 spec 171) and `item_status.HeadState` (gone with `status --item`, spec 161), which both read
-`state intake --projects`, and holds for `walk.Flight` and
-`gate.InFlight`, the pull requests in flight as the change check reads them and as `tick.json`
-keeps them: the change check's `Pull.asked` and `.conflicting` carry the same two facts per pull request.
+`state intake --projects`, and for `Flight` and
+`InFlight` until spec 173's slice 16. The change check's `Pull.asked` and `.conflicting` carry the same two facts per pull request.
 
 ### 2.9 A start record's hold, parsed twice
 
@@ -670,8 +676,7 @@ nothing.
 7. **Watch row** (2.8), **project head**: one parser per JSON line. **Partly done**: the project
    head is read as `HeadShown`, with no JSON line (spec 171); the gate walks the watch's own
    row (S-169-28), and `status` reads it in its process (spec 169 slice 20; `status.Row` is
-   `WatchRow`), as `factory` does (slice 22); `walk.Flight` and `gate.InFlight` still carry the same
-   flight facts
+   `WatchRow`), as `factory` does (slice 22); `InFlight` extends `Flight` (spec 173, slice 16)
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
    in `status.Issue` and `walk.Waits`. **Partly done**: `gate_records.Waits.state` and
    `triage_states.State.name` are a `StateName` (#3629). **Left**: `triage_line.Issue.state` (moved from

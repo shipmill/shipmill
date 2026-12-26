@@ -25,6 +25,7 @@ from shipmill.app import (
     Installation,
 )
 from shipmill.domain.gate.sweep_writes import Notice
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.errors import ReleaseError
 from shipmill.forge.installation_reads import ApiReads, open_reads
@@ -42,7 +43,7 @@ from shipmill.ops.permission_issue import (
     sweep_permissions,
 )
 from shipmill.roles import ResolvedRole
-from shipmill.store.walk_records import SWEEP, Swept, load_swept, save_swept
+from shipmill.store.walk_records import SWEEP, load_swept, save_swept
 from shipmill.version import Version
 
 from . import (

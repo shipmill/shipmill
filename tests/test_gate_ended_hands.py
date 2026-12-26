@@ -15,12 +15,12 @@ from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.session_state import Deaths
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import RECORD, Action, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.session_log import SessionLog
-from shipmill.store.walk_records import Swept
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED

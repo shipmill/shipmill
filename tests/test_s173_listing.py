@@ -14,6 +14,7 @@ from shipmill.domain.gate import claim, gate_records, item_identity, listing, ti
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.start import Held
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
@@ -21,7 +22,6 @@ from shipmill.domain.items.walk import Walk
 from shipmill.domain.reference import ItemRef
 from shipmill.policy.role_table import parsed
 from shipmill.store.gate_snapshot import role_values
-from shipmill.store.walk_records import Swept
 from shipmill.views import gate as view
 
 from . import source_tree

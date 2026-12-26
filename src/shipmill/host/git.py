@@ -275,3 +275,8 @@ class Git:
 
     def dirty(self) -> bool:
         return bool(self.run("status", "--porcelain").strip())
+
+
+def state_dir(git: Git) -> Path:
+    """The gate's state folder: shared by every worktree of the checkout, and never committed"""
+    return git.common_dir() / "shipmill"
