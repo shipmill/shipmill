@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.420.0] - 2026-12-26
+
+### Changed
+
+- Spec 173: for the switch to v2's gate, every gate on the Mac stops, the running sessions end, and the gates start again after it, so no two versions work at once, and the way back is the same with the plugin's update. The dry runs of both gates on real repositories are dropped (#3634)
+
+### Fixed
+
+- Tests: the tests that run `shipmill gate` through the CLI no longer read the machine's installed plugin, whose other version replaced pytest's worker process (#3677)
+
 ## [0.419.0] - 2026-12-26
 
 ### Changed
@@ -6161,7 +6171,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.419.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.420.0...HEAD
+[0.420.0]: https://github.com/shipmill/shipmill/compare/v0.419.0...v0.420.0
 [0.419.0]: https://github.com/shipmill/shipmill/compare/v0.418.0...v0.419.0
 [0.418.0]: https://github.com/shipmill/shipmill/compare/v0.417.0...v0.418.0
 [0.417.0]: https://github.com/shipmill/shipmill/compare/v0.416.1...v0.417.0
