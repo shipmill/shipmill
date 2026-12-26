@@ -1,12 +1,12 @@
-"""Which old whole-tick cases v2's lasting tests hold (spec 173, S-173-21). `holds` names them on the test that does,
-each as `<file>::<the start of its name>`, so a name no old test has fails the import. Slice 22 writes the table of
-`docs/v2-cases/gate.md` from it and deletes it with the golden files"""
+"""Which old whole-tick cases v2's lasting tests hold (spec 173, S-173-21, S-173-23). `holds` names them on the test
+that does, each as `<file>::<the start of its name>`, so a name no old test has fails the import. Slice 22 writes the
+table of `docs/v2-cases/gate.md` from it and deletes it with the golden files"""
 
 import functools
 from collections.abc import Callable
 
 from . import tick_reads
-from .tick_cases import LEFT, again_by_v2
+from .tick_cases import again_by_v2
 
 HELD_BY: dict[str, list[str]] = {}
 """The lasting tests by the prefix each gave"""
@@ -14,8 +14,8 @@ HELD_BY: dict[str, list[str]] = {}
 
 @functools.cache
 def cases() -> frozenset[str]:
-    """Every old test with a whole tick that starts no session, without its parameters"""
-    return frozenset(test.partition("[")[0] for test in tick_reads.load() if test in LEFT or again_by_v2(as_node(test)))
+    """Every old test with a whole tick, without its parameters"""
+    return frozenset(test.partition("[")[0] for test in tick_reads.load() if again_by_v2(as_node(test)))
 
 
 def as_node(test: str) -> str:
@@ -170,6 +170,97 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
         "test_sandbox_grant_labels::",
         "test_sandbox_preflight::",
         "test_sandbox_refusals::",
+    ),
+    # a tick that starts a session, whatever its test is about (S-173-23)
+    "slice 17, launches": (
+        "test_app::test_s004_2",
+        "test_app::test_with",
+        "test_contributors::",
+        "test_gate::test_3490",
+        "test_gate::test_s040",
+        "test_gate_api_key::",
+        "test_gate_api_key_pause::test_s100_12_a_dead",
+        "test_gate_api_key_pause::test_s100_16",
+        "test_gate_api_key_sandbox::",
+        "test_gate_app::test_s004_7",
+        "test_gate_app::test_s093",
+        "test_gate_auth::",
+        "test_gate_claims::test_s102_6",
+        "test_gate_decisions::test_s005_12",
+        "test_gate_ends::",
+        "test_gate_hands::test_s061_1_a",
+        "test_gate_hands::test_s061_2",
+        "test_gate_hands::test_s061_6",
+        "test_gate_headless::test_246",
+        "test_gate_headless::test_329",
+        "test_gate_headless::test_d21",
+        "test_gate_headless::test_d82",
+        "test_gate_headless::test_s005_3",
+        "test_gate_headless::test_s062",
+        "test_gate_journal_gaps::",
+        "test_gate_launch_gaps::",
+        "test_gate_live_launches::",
+        "test_gate_live_pauses::test_s116_13",
+        "test_gate_max_sessions::test_s116_6",
+        "test_gate_max_sessions::test_s116_7",
+        "test_gate_max_sessions::test_s116_8_a_launch",
+        "test_gate_max_sessions::test_s116_8_one",
+        "test_gate_max_sessions::test_s116_8_the",
+        "test_gate_max_sessions::test_s116_8_with",
+        "test_gate_max_sessions::test_s116_9",
+        "test_gate_patch::",
+        "test_gate_pause::test_s089_5_a_gate",
+        "test_gate_pause::test_s089_6",
+        "test_gate_plugin::test_2487",
+        "test_gate_plugin::test_2497",
+        "test_gate_plugin::test_597",
+        "test_gate_plugin::test_a",
+        "test_gate_plugin::test_s031_13",
+        "test_gate_plugin::test_s031_16",
+        "test_gate_plugin::test_s031_19",
+        "test_gate_plugin::test_with",
+        "test_gate_prompt_paths::",
+        "test_gate_prune::test_a_refresh",
+        "test_gate_prune::test_s045_2",
+        "test_gate_real_ticks::test_a_switch",
+        "test_gate_real_ticks::test_each",
+        "test_gate_real_ticks::test_with",
+        "test_gate_running::",
+        "test_gate_snapshot::test_s103_12_a_later",
+        "test_gate_snapshot::test_s103_12_a_launch",
+        "test_gate_snapshot::test_s103_12_the",
+        "test_gate_snapshot::test_s103_13",
+        "test_gate_snapshot::test_s103_23",
+        "test_gate_snapshot::test_s103_24",
+        "test_gate_switch::",
+        "test_gate_token::test_s035_11",
+        "test_gate_token::test_s035_13",
+        "test_gate_token::test_s035_18",
+        "test_gate_token::test_s035_1_without",
+        "test_gate_token::test_s035_2",
+        "test_gate_token::test_s035_3",
+        "test_gate_uncovered::test_an",
+        "test_gate_waiting::test_s003_10",
+        "test_gate_walk::test_s046",
+        "test_hooks_selftest::",
+        "test_idle_wake::",
+        "test_optional_permissions::",
+        "test_permission_notice::test_s060_14",
+        "test_permission_notice::test_s060_15",
+        "test_pr_waits_wake::",
+        "test_proposed_on_change::test_s047_21_s060_16_a_gates",
+        "test_proposed_on_change::test_s047_21_the",
+        "test_questions_limit::test_s120_2",
+        "test_questions_limit::test_s120_3",
+        "test_questions_limit::test_s120_5",
+        "test_questions_limit::test_s120_8",
+        "test_remove_state_labels::",
+        "test_retire_key_upgrades::",
+        "test_roles_wiring::test_s036_5_the",
+        "test_s169_upgrades::",
+        "test_sandbox_config::",
+        "test_sandbox_grant::",
+        "test_user_scope_plugin::",
     ),
     # `gate --json`, the printed lines, and the ports as the command makes them, a dry run's writing nothing: on main
     # with the switch or before it, never after
