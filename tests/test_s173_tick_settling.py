@@ -217,6 +217,7 @@ def test_a_pre_check_that_saw_origins_head_spares_the_state_read_its_fetch() -> 
         world.seen.clear()
         tick(world.ports(), world.given())
         assert ("settled main" in world.seen) is settled
+        assert world.github.reads[-1].fetched == ("main" if settled else None)
 
 
 # -- the pauses an end writes
