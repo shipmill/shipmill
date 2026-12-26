@@ -44,9 +44,14 @@ records from before spec 160 (C-9, R-17).
 owns its last caller, and it moves in a pull request of its own first.
 
 **How a deletion is known to be safe.** CI is green, and that says two things: `mypy` in strict mode finds every
-import of a missing module, inside functions too, and the tests pass. What `mypy` can't see is a module named in a
-string. One such is live today: `src/shipmill/forge/budget.py` starts `python -m shipmill.github_budget`, a module
-that only imports names back. Without it the wait for GitHub's limit would fail in every session, with CI green.
+import of a missing module in `src/`, `tests/` and `hooks/`, inside functions too, and the tests pass. `mypy` doesn't
+read `skills/`, and nowhere sees a module named in a string. Three such names today:
+
+- `src/shipmill/forge/budget.py` starts `python -m shipmill.github_budget`, a module that only imports names back.
+  Without it the wait for GitHub's limit would fail in every session, with CI green
+- `python -m shipmill.label_registry docs` is the command that writes the docs' label tables
+- `src/shipmill/state/setup.py` imports `shipmill.state.watch` by its name, until spec 175 moves it
+
 So slices 2 and 3 also search for each deleted module's name, dotted and as a path, in `src/`, `skills/`, `hooks/`,
 `.github/`, `hatch_build.py` and `pyproject.toml`, and a test holds that every `shipmill.<module>` named in a string
 there exists.
@@ -69,9 +74,10 @@ That is 4 pull requests and three to four sessions, one after another.
 - **Slice 2 is made by a script** that finds where each name is declared, since 532 of the 810 test files import a
   module this phase deletes, nearly all of them the import-back ones. It is run again on a fresh `main` rather than
   rebased, and merges with no other build in flight
-- **Slices 1 to 3 release as any change does**, under `### Removed`. Slice 3 has its real run in the next stable
-  release of shipmill, one tick of its gate, and one session's comment and push
-- **Last:** slice 4 and the release of 1.0.0, with nothing merged between them
+- **Slices 1 to 3 release as any change does**, slice 3 under `### Removed`. Slices 2 and 3 each have a real run: the
+  next stable release of shipmill, then, on that version, one tick of its gate and one session's comment and push.
+  Slice 3 merges only after slice 2's run
+- **Last:** slice 4 and the release of 1.0.0, with a hold between them so that nothing else merges (section 3)
 
 **What slice 3 does to the docs.** 181 of the 237 "Applies to" lines in `docs/decisions.md` name a file that is gone
 or goes, so the check of a change against the decisions it touches misses them. Each such path becomes the path the
@@ -110,19 +116,26 @@ workflow starts on a tag, so it publishes nothing. This was run against today's 
 The first two rows are the traps. The tag must come after slice 4's `### Breaking` entry is on `main`, and the start
 after the tag.
 
-**The steps.** From slice 4's merge to the end no stable release can go out, and nothing else merges:
+**The steps.** The stable lane releases `main`'s head as it is when the lane starts, and the gate goes on merging
+by itself. So an open `shipmill-hold` issue keeps `main` still while the checks run: under it no session merges and
+no lane releases (D-8, D-15), a hand start and its dry run included.
 
 1. **The maintainer gives the word for 1.0.0.** Approving this spec isn't that word
 2. Slice 4 merges, with his approval of its workflow files. The Release run it starts proposes 0.(N+1).0 and
    releases nothing
-3. A session checks what section 4 lists, and says so on the slice's issue
-4. The maintainer pushes the tag on `main`'s head: `git tag v1.0.0rc1 origin/main && git push origin v1.0.0rc1`
-5. The maintainer starts the Release workflow with lane `stable` and `dry-run: true`, and a session reads the lane,
-   the version and the diff it shows
-6. The maintainer starts it again with `dry-run: false`. It cuts 1.0.0, runs CI on that commit, tags it, publishes
-   to PyPI, and then `move-major-tag.yml` creates `v1` and points the marketplace at `v1.0.0`
+3. A session opens the hold at once, and not before, since it would stop slice 4 too. Then it checks `main`'s head
+   by section 4, and writes the commit and the result on the slice's issue
+4. The maintainer pushes the tag on that commit: `git tag v1.0.0rc1 <commit> && git push origin v1.0.0rc1`
+5. The session closes the hold, and the maintainer starts the Release workflow with lane `stable` and
+   `dry-run: true`. The session reads the lane, the version, the base commit and the diff it shows
+6. If `main`'s head is still the checked commit, the maintainer starts the workflow again with `dry-run: false`. It
+   cuts 1.0.0, runs CI on that commit, tags it, publishes to PyPI, and then `move-major-tag.yml` creates `v1` and
+   points the marketplace at `v1.0.0`. While its CI runs, the session reads the base commit once more, and the run is
+   cancelled if it isn't the checked one
 
-Only a person can do 4 to 6: the App can't start a breaking release (D-39).
+If anything else reached `main` after slice 4, the release waits: delete the tag, revert slice 4, let an ordinary 0.x
+release carry the rest, and begin again at step 2. Only a person can do 4 to 6: the App can't start a breaking
+release (D-39).
 
 **What the version changes in the policy.** Nothing in `.github/shipmill.toml`. But from 1.0.0 on a `### Breaking`
 entry gives 2.0.0 and a new tag `v2`, and every caller has to move again. Until now it cost a minor version. A
@@ -135,6 +148,7 @@ hotfix is a patch on its series, as before.
 | Uses the plugin, a gate or both | the plugin updates itself to 1.0.0, or by hand where `autoUpdate` is off; its skills, hooks and gate run 1.0.0 | nothing |
 | Workflows pin `@v0` | nothing. `v0` stays on the last 0.x release for good, a later hotfix of 0.x included, since `move-major-tag.yml` moves nothing for an older series | change `@v0` to `@v1`. The gate offers it as the upgrade issue `workflows-major`, and `doctor` names it (spec 175). With neither, the release's notes are all they get: their own release run stays on 0.x and can't know |
 | Has a local copy of `land.yml` (spec 121) | the same; the copy's `tool` default names `@v0` too | refresh the copy together with the pins, which `workflows-major` does. With the pins alone, `prepare` would run 1.x and `land` 0.x |
+| Has a gate's launchd job installed long ago to run from `@v0` | the job starts from the last 0.x for good, and each tick still switches to the plugin's version (D-164) | nothing at once; `doctor` names the job, and `shipmill launchd` writes it anew |
 | Sets `tool:` to a version | nothing | raise it together with the pins |
 | Still has a removed config key | nothing new: it is an error since the 0.x release that moved the command (spec 175, section 3), with the key and its upgrade named | `shipmill upgrade --apply <id>`, or delete the key |
 | Runs `shipmill deprecations` or `script gh-call` | an unknown command since slice 3's release | nothing: no key is deprecated any more |
@@ -150,19 +164,19 @@ section 3 applies to its release.
 
 ### 4. What is checked before 1.0.0, and the way back
 
-After step 6's tag is pushed nothing can be taken back whole, and `publish.yml` tries the wheel only after that. So
-step 3 checks, on slice 4's merge commit:
+Once step 6 has pushed the tag `v1.0.0` nothing can be taken back whole, and `publish.yml` tries the wheel only after
+that. So step 3 checks, on `main`'s head under the hold:
 
 - CI is green on it, and slice 3's release has held for two days: a stable release after it, the gates ticking, and
-  no open `release-blocker` or `shipmill-hold` issue
+  no open `release-blocker` or `shipmill-hold` issue but the one of step 3
 - the wheel built from it, installed in an empty environment, answers `--version` and `--help`, loads every command,
   and runs `status` and `items show` on shipmill/shipmill
-- `src/` differs from the last release only in the lines slice 4 changed
+- the commit differs from the last release only in what slice 4 changed and the marketplace's `ref`
 - PyPI has no 1.0.0 (it had none of 1.x on 2026-12-26), and there is no tag `v1.0.0` or `v1`
 
 | What goes wrong | The way back |
 |---|---|
-| Before step 6 | delete the tag `v1.0.0rc1` and revert slice 4. The lane is at 0.x again |
+| Before step 6 | **first** delete the tag `v1.0.0rc1`, then revert slice 4 and close the hold. In the other order the revert takes the `### Breaking` entry away, and the next merge releases 1.0.0 at once |
 | The release stops part way | spec 174 section 3 |
 | 1.0.0 is out and has a fault | fix it and release 1.0.1, which `v1` and the marketplace follow. There is no going back to 0.x on the lane, since the next version counts from 1.0.0 |
 | The fault can't wait for 1.0.1 | the marketplace's `ref` goes back to the last 0.x tag by a pull request, and the maintainer updates the plugin, with all gates stopped meanwhile. A repository on `@v1` pins `@v0` again. The maintainer may yank 1.0.0 on PyPI, which hides it from new installs and leaves the exact pin working |
