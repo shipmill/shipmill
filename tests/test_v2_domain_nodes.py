@@ -462,6 +462,11 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "live_keys",
     ),
     "gate.host_pauses": ("PauseLine.record",),
+    "gate.session_waits": (
+        "Asked.record",
+        "Denied.record",
+        "Waiting.record",
+    ),
     "items.item": (
         "Item.placing",
         "Item.record",
@@ -482,8 +487,11 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
     ),
     "gate.watch_snapshot": (
         "Snapshot.ordered",
+        "printed",
         "snapshot_row",
+        "snapshot_rows",
     ),
+    "gate.walk_records": ("Questions.record",),
     "items.triage_shown": ("TriageRow.of",),
 }
 """Today's exceptions, by module under `shipmill.domain` and qualified function name (#3430)"""
