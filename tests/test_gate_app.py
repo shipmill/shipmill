@@ -38,7 +38,6 @@ from shipmill.gate import (
     ClaudeCli,
     Decision,
     Finding,
-    StateRead,
     interactive_prompt,
     state_dir,
     tick_lines,
@@ -46,6 +45,7 @@ from shipmill.gate import (
 )
 from shipmill.host.git import Git
 from shipmill.launchd import build
+from shipmill.reconcile.state_read import StateRead
 
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, CHECKS, REPO, FakeApi, FakeSigner, app_cfg, key_file
 from .test_gate import HOST, ISSUES, NO_PRUNE, NOW, FakeClaude, bg

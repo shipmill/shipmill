@@ -40,7 +40,6 @@ from shipmill.gate import (
     Launch,
     Process,
     SessionEnv,
-    StateRead,
     gate_paragraph,
     headless_paragraph,
     host_login,
@@ -52,10 +51,10 @@ from shipmill.gate import (
     start_time,
     state_dir,
     tick_lines,
-    watch_command,
 )
 from shipmill.host.git import Git
 from shipmill.launchd import build
+from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
 from shipmill.worktrees import Judged
 
@@ -269,9 +268,8 @@ def test_s005_2_interactive_launches_as_it_did_before(checkout: Git, config: Age
 
 
 def test_s005_2_interactive_reads_the_state_without_the_trust_filter(checkout: Git) -> None:
-    script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-    cmd = watch_command(REPO, checkout.root, StateRead())
-    assert cmd == [sys.executable, str(script), REPO, "--repo-dir", str(checkout.root), "--json"]
+    cmd = watch_words(REPO, checkout.root, StateRead())
+    assert cmd == [REPO, "--repo-dir", str(checkout.root), "--json", "--sweep"]
 
 
 def test_s005_2_interactive_with_an_app_reads_the_state_with_its_bot_login(checkout: Git, tmp_path: Path) -> None:
@@ -707,8 +705,8 @@ def test_s005_11_headless_reads_the_state_with_the_trust_filter(checkout: Git) -
     decision, *_ = tick(checkout, headless(), FakeClaude(), reads)
     assert decision.action is Action.QUIET
     assert reads.seen == [StateRead(trusted_only=True)]
-    cmd = watch_command(REPO, checkout.root, reads.seen[0])
-    assert cmd[-2:] == ["--json", "--trusted-only"] and "--bot-login" not in cmd
+    cmd = watch_words(REPO, checkout.root, reads.seen[0])
+    assert cmd[-3:] == ["--json", "--sweep", "--trusted-only"] and "--bot-login" not in cmd
 
 
 def test_s005_11_headless_with_an_app_passes_its_bot_login(checkout: Git, tmp_path: Path) -> None:
@@ -716,13 +714,13 @@ def test_s005_11_headless_with_an_app_passes_its_bot_login(checkout: Git, tmp_pa
     decision, *_ = tick(checkout, headless(APP_ID), FakeClaude(), reads, app=app_check_for(tmp_path))
     assert decision.action is Action.QUIET
     assert reads.seen == [StateRead(trusted_only=True, bot_login=BOT)]
-    cmd = watch_command(REPO, checkout.root, reads.seen[0])
-    assert cmd[-4:] == ["--json", "--trusted-only", "--bot-login", BOT]
+    cmd = watch_words(REPO, checkout.root, reads.seen[0])
+    assert cmd[-5:] == ["--json", "--sweep", "--trusted-only", "--bot-login", BOT]
 
 
 def test_s005_11_watch_state_takes_the_flags_the_gate_passes(checkout: Git) -> None:
     ws = watch_out
-    args = ws.arguments().parse_args(watch_command(REPO, checkout.root, StateRead(True, BOT))[2:])
+    args = ws.arguments().parse_args(watch_words(REPO, checkout.root, StateRead(True, BOT)))
     assert (args.trusted_only, args.bot_login, args.json) == (True, BOT, True)
 
 

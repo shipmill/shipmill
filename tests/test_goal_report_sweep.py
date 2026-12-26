@@ -13,8 +13,9 @@ from typing import Any
 import pytest
 
 from shipmill.commands.state_intake import Asked
-from shipmill.commands.state_watch import GateRead
-from shipmill.gate import StateRead, WatchState
+from shipmill.domain.gate.watch_row import GateRead
+from shipmill.gate import watch_state
+from shipmill.reconcile.state_read import StateRead
 from tests.test_intake_plans import BOT
 
 from . import watch_out
@@ -92,6 +93,6 @@ def test_2488_the_gate_passes_on_no_stale_line(tmp_path: Path, capsys: pytest.Ca
         return GateRead([], f"other\n{STALE}\n")
 
     now = dt.datetime(2026, 12, 2, tzinfo=UTC)
-    source = WatchState("o/r", tmp_path, StateRead(), tmp_path / "state", now, reader=read)
+    source = watch_state("o/r", tmp_path, StateRead(), tmp_path / "state", now, reader=read)
     assert source.sweep(None) == []  # type: ignore[arg-type]  # the sweep reads no change
     assert capsys.readouterr().err == ""

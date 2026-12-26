@@ -76,7 +76,7 @@ The item as read:
 | `domain.items.thread.Thread` | an item and its comments as a write reads them: `ref`, `kind: Kind`, `open`, `labels`, `title`, `body`, `turns` | `forge.item_hub` | the relays' operations (`ops/`) |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues` | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
-| `walk.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
+| `domain/gate/change_check.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `walk.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `cli` |
@@ -138,7 +138,7 @@ Writes to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `walk.Pull` | `head` (a `gate_records.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`) | `walk` | `gate`, `history` |
+| `domain/gate/change_check.Pull` | `head` (a `gate_records.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`, a `Mergeable`) | `forge/change_check` | `gate`, `history` |
 | `domain/gate/gate_records.Landed` | `number`, `at` of a merge into the default branch | `gate`, `walk` | `gate` |
 | `status.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `status` | `cli` |
 | `github.PullRequest` | `number`, `head` | `github` | `deprecations_report`, `worktrees` |
@@ -302,7 +302,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| The `needs-decision` label and its marker comment | an open question (W9) | sessions, by `needs-decision.md` | `item_list.Listed`, `walk.Pull.asked`, `triage_state.py`, `pr_gate.py`, `ops.text_write` |
+| The `needs-decision` label and its marker comment | an open question (W9) | sessions, by `needs-decision.md` | `item_list.Listed`, the change check's `Pull.asked`, `triage_state.py`, `pr_gate.py`, `ops.text_write` |
 | `ops.relay.Relay` | who a relay names and how it is written: every relay command's one part | the relay commands | `ops/` |
 | `domain/gate/session_waits.Asked` | an item waiting on a decision, `since` and `waited_hours` | `gate` | `gate` |
 | `domain/gate/walk_records.Questions`, `status.QuestionsRoom` | the `[agents] questions` limit and the items waiting under it (spec 120) | `walk`, `status` | `gate` |
@@ -356,19 +356,19 @@ record.
 
 **Status: closed** by spec 151 (`status: built`) and spec 148's move of the scripts into the
 package: `model.LabelName` (`model.py:642`) and `model.Labels` (`model.py:676`) are the one
-comparison, and the moved scripts and `script pr-gate` read labels through them too. The case below no longer reproduces: `status.Pull`'s two labels and `walk.Pull.asked`
+comparison, and the moved scripts and `script pr-gate` read labels through them too. The case below no longer reproduces: `status.Pull`'s two labels and the change check's `Pull.asked`
 compare through `model.Labels`. No item label's name is lowercased by hand in `src/shipmill/`
 (`deploy_runner.py:31` lowercases a runner's labels, another concept).
 
 `status.Pull.maintainer`, `walk.py` (`HUMAN_LABEL`, `ROLE_PREFIX`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
-`item_list.Listed` (`needs-decision`, `text-wait`), `walk.Pull.asked` and `triage_state.py`
+`item_list.Listed` (`needs-decision`, `text-wait`), the change check's `Pull.asked` and `triage_state.py`
 (`needs-decision`) compare it as GitHub spells it. `github.PullChange.labels` keeps GitHub's
 spelling on purpose (S-030-23).
 
 Case: `status.read_pulls` given a `gh pr list` answer whose pull request carries the labels
 `Role:Maintainer` and `Shipmill-Ready` builds a `status.Pull` with `maintainer` True and `ready`
-False. The same pull request labelled `Needs-Decision` reads `asked` False in `walk.Pull`, so the
+False. The same pull request labelled `Needs-Decision` reads `asked` False in the change check's `Pull`, so the
 change check sees no question on it. GitHub keeps the spelling a label was created with, so a
 repo whose label was made by hand before setup reads this way.
 
@@ -535,7 +535,7 @@ reaches a reader only when that reader changes. The same held for `moves.Head` (
 spec 171) and `item_status.HeadState` (gone with `status --item`, spec 161), which both read
 `state intake --projects`, and holds for `walk.Flight` and
 `gate.InFlight`, the pull requests in flight as the change check reads them and as `tick.json`
-keeps them: `walk.Pull.asked` and `.conflicting` carry the same two facts per pull request.
+keeps them: the change check's `Pull.asked` and `.conflicting` carry the same two facts per pull request.
 
 ### 2.9 A start record's hold, parsed twice
 
@@ -575,7 +575,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `Step` | `gate.PrecheckStep` | what the pre-check needs |
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
-| `State` | `gate.StateScripts`, `gate.StateRead`, `gate.WatchState` | how the gate runs and reads the state scripts |
+| `State` | `gate.StateScripts`, `reconcile/state_read.StateRead`, `reconcile/state_read.WatchState` | how the gate runs and reads the state scripts |
 | `GateState` | `ops/host_checks.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
 | `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
@@ -672,10 +672,11 @@ nothing.
    `sandbox-read.json` since spec 173; `gate_records.Hand.session`,
    `start.Hand.session`, `model.Detail.session` and the history's records are `str`
 10. **Pull request**: one read of an open pull request's draft, merge state and conflict, in place
-    of `walk.Pull`'s and `status.Pull`'s two. **Partly done**: spec 158's `model.PullFacts`
+    of the change check's `Pull` and `status.Pull`'s two. **Partly done**: spec 158's `model.PullFacts`
     holds a pull request's draft, merge state (`model.MergeState`) and check rollup as the cache
-    reads them; `status.Pull` takes the same `MergeState` (spec 169 slice 20), and `walk.Pull` and
-    `status.Pull` keep their own reads
+    reads them; `status.Pull` takes the same `MergeState` (spec 169 slice 20), and `Pull` of
+    `domain/gate/change_check.py` and `status.Pull` keep their own reads, of GitHub's `mergeable` and
+    of its `mergeStateStatus`: a draft that conflicts reads DRAFT in the second
 11. **Claim, decision, opportunity, plan**: one declaration each today (or one per side of a
     script boundary); moved as they are. **Partly done**: the claim's types moved into
     `claim_lease` (#3178); the decision's, opportunity's and plan's are where Part 1 finds them

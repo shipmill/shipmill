@@ -5,7 +5,9 @@ session per free slot. This page explains, in one place, how a tick decides what
 works on and why it leaves every other open item alone. The rule itself is spread over spec 046
 and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127, 137);
 the code that holds all of it is `src/shipmill/walk.py` (`TIERS`, `order`, `walk`) and
-`src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`). When this page and the code
+`src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`), with the change check in
+`src/shipmill/forge/change_check.py` (`check`) and the read of each tier in
+`src/shipmill/reconcile/state_read.py` (`WatchState`). When this page and the code
 disagree, the code wins: open an issue.
 
 The commands below are written as `shipmill <command>`: run each as `uvx shipmill==<plugin version>

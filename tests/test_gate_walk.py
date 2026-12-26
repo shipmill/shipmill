@@ -18,10 +18,12 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.config import Table
+from shipmill.domain.gate.change_check import Changes, Marker, Pull
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import Cursor, SweepFailed, phase_point
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
+from shipmill.forge.change_check import check
 from shipmill.gate import (
     RECORD,
     Action,
@@ -29,17 +31,17 @@ from shipmill.gate import (
     Decision,
     Launch,
     Process,
-    StateRead,
-    WatchState,
     save_launch,
     state_dir,
     tick_lines,
     tick_record,
+    watch_state,
 )
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
-from shipmill.policy.land_window import LandWindow
+from shipmill.policy.land_window import LandWindow, window_change
 from shipmill.policy.land_window import read as read_window
+from shipmill.reconcile.state_read import StateRead
 from shipmill.store.session_waits import DECISIONS
 from shipmill.store.walk_records import (
     CURSOR,
@@ -52,19 +54,7 @@ from shipmill.store.walk_records import (
     save_sweep_failed,
     save_swept,
 )
-from shipmill.walk import (
-    CURSOR_OVERLAP,
-    HANDED,
-    Changes,
-    Hand,
-    Handed,
-    Marker,
-    Pull,
-    WaitedItem,
-    check,
-    sweep_due,
-    window_change,
-)
+from shipmill.walk import CURSOR_OVERLAP, HANDED, Hand, Handed, WaitedItem, sweep_due
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_headless import PID, STARTED, log_of
@@ -459,7 +449,7 @@ def worst_case_nodes(query: str) -> int:
 def test_s046_3_the_change_check_costs_under_100_by_100_nodes() -> None:
     # #1458: pages of 100 with their nested labels, assignees, and links cost 18,420 nodes, 6
     # points a tick, even on a repo with 3 open pull requests
-    from shipmill.walk import CONNECTIONS, change_query
+    from shipmill.forge.change_check import CONNECTIONS, change_query
 
     assert worst_case_nodes("a(first: 2) { nodes { b(last: 3) { n } c(first: 4) { n } } }") == 2 + 2 * 3 + 2 * 4
     assert worst_case_nodes(change_query(tuple(CONNECTIONS))) < 100 * 100
@@ -485,7 +475,7 @@ def worst_case_points(query: str) -> int:
 def test_s046_3_the_change_check_costs_2_points() -> None:
     # #1458: GitHub charges a query by its worst-case requests, not its nodes; a page of 50 is
     # 9,220 nodes, under 100 x 100, and still 3 points
-    from shipmill.walk import CHANGE_PAGE, CONNECTIONS, change_query
+    from shipmill.forge.change_check import CHANGE_PAGE, CONNECTIONS, change_query
 
     sample = " ".join(["a(first: 2) { nodes { b(last: 3) { n } c(first: 4) { n } } }"] * 30)
     assert worst_case_points(sample) == 2  # 30 x (1 + 2 + 2) requests
@@ -543,8 +533,9 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
     # WatchState hands a tier the change check's data as a value (S-148-10), so the watch reads
     # none of it again (tests/test_watch_tiers.py runs tiers 1 and 3 against a gh that logs);
     # known.json is still written, for the next tick's pre-check
-    from shipmill.commands.state_watch import GateRead
-    from shipmill.gate import StateRead, WatchState
+    from shipmill.domain.gate.watch_row import GateRead
+    from shipmill.gate import watch_state
+    from shipmill.reconcile.state_read import StateRead
 
     seen: list[tuple[list[str], Any]] = []
 
@@ -553,7 +544,7 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
         return GateRead([], "")
 
     known = {"default_branch": "main", "held": False, "prs": [], "incidents": [], "runs": []}
-    source = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, reader=read)
+    source = watch_state(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, reader=read)
     for number in (1, 3):
         assert source.tier(number, Changes("sig", known=known)) == []
     assert all(w[-2:] == ["--tier", str(n)] and g == known for (w, g), n in zip(seen, (1, 3), strict=True))
@@ -751,7 +742,7 @@ def test_s046_2_a_handed_item_past_retry_hours_is_one_change_not_one_every_tick(
 
 
 def test_s046_3_a_later_page_declares_only_the_variables_it_uses() -> None:
-    from shipmill.walk import change_query
+    from shipmill.forge.change_check import change_query
 
     page = change_query(("pulls",), {"pulls": "c1"}, first=False)
     assert "$since" not in page and "$label" not in page  # GitHub refuses a variable declared and unused
@@ -993,7 +984,7 @@ def test_s056_11_the_gates_change_check_reads_the_window_and_the_queue(
         queries.append(query)
         return json.dumps(graphql_answer(pulls=pulls))
 
-    source = WatchState(REPO, tmp_path, StateRead(), tmp_path / "state", utc(8, 5), gh=gh)
+    source = watch_state(REPO, tmp_path, StateRead(), tmp_path / "state", utc(8, 5), gh=gh)
     found = source.changes(utc(7, 50) - CURSOR_OVERLAP)
     assert found.window is change
     assert len(queries) == 1  # the opening reads no last held merge

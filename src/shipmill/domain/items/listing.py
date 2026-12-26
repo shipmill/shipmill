@@ -82,3 +82,12 @@ class Listing:
 
     items: Mapping[int, Listed]
     default: BaseHead | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ListingRead:
+    """A list read made through the item cache (spec 166, S-4): the listing this read gave, never one another
+    process kept, and why the cache kept nothing of it, None when the keep ran"""
+
+    listing: Listing
+    unkept: str | None

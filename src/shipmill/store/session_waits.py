@@ -12,8 +12,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import LastResult
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.session_waits import Asked, Denied, Wait, Waiting, denied_body
+from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import AgentsConfig
-from shipmill.store.gate_records import LAST_RESULT_KEYS, last_result_of, malformed, moment, read, write
+from shipmill.store.gate_records import LAST_RESULT_KEYS, last_result_of, malformed, read, write
 
 WAITING = "waiting.json"  # one entry per blocked gate session (spec 003)
 DECISIONS = "needs-decision.json"  # one entry per item that waits on a decision (spec 005)

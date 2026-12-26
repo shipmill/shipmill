@@ -94,6 +94,12 @@ LABEL_PLACEHOLDER = re.compile(r"\{[^}]*\}")
 SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
 WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"
 WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")
+WAITED_NAME = re.compile(WAITED_REPO)
+# #914: a pull request's author as GraphQL prints it, an Enterprise Managed User's login with its
+# _shortcode too (octocat_acme); never a "/", so only a Bot's reads as app/<slug>
+AUTHOR = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
+# The line a tier 6 read prints for an issue its reconciliation found patched wrong (S-103-21)
+PATCH_DRIFT = re.compile(r"^tier 6 patch drift: #(\d+) ")
 FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REFUSAL_KEY = re.compile(r"(\[[^\]\s]+\]) (\S+)")
 # A GitHub budget's bucket (spec 114, `domain.gate.bucket`), and the reads of the gate's journals (specs 113
@@ -395,6 +401,16 @@ def names_number(branch: str, number: int) -> bool:
     """Whether a branch names an item's number as a whole number, `#<n>` or `<n>` between its
     separators (`-`, `/`, `_`, `.`) or its ends: `feat/2882-x` names 2882, never 28 (S-157-6)"""
     return re.search(rf"(?:^|[#/_.\-]){number}(?:$|[/_.\-])", branch) is not None
+
+
+def zoned(value: object, what: str) -> dt.datetime:
+    """A timestamp of GitHub's or of a state file, which names its time zone; ValueError for anything else"""
+    if not isinstance(value, str):
+        raise ValueError(f"{what} must be a timestamp string")
+    found = dt.datetime.fromisoformat(value)
+    if found.tzinfo is None:
+        raise ValueError(f"{what} has no time zone")
+    return found
 
 
 def moment(value: object, what: str) -> None:

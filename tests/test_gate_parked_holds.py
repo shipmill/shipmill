@@ -12,11 +12,13 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.findings import Finding
-from shipmill.gate import Action, StateRead, WatchState, held_items, state_dir
+from shipmill.gate import Action, held_items, state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.model import ItemRef, Kind
-from shipmill.walk import CURSOR_OVERLAP, Changes, Hand, Handed, Head, Pull, WaitedItem
+from shipmill.reconcile.state_read import StateRead
+from shipmill.walk import CURSOR_OVERLAP, Hand, Handed, Head, WaitedItem
 
 from .test_gate import checkout
 from .test_gate_walk import LATER, NOW, REPO, Source, cfg, handed, tick
@@ -110,7 +112,7 @@ def test_s092_17_the_gate_reads_100_items_in_one_query_and_101_in_two(checkout: 
         calls.append(cmd)
         return json.dumps({"data": {}})
 
-    read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh)
+    read = watch_state(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh)
     items = [ItemRef("o/r", n) for n in range(1, 61)] + [ItemRef("o/lib", n) for n in range(1, 41)]
     read.waited_items(items)
     assert len(calls) == 1

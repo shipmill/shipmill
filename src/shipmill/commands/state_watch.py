@@ -73,7 +73,15 @@ from shipmill.domain.gate.watch_plans import IntakeShown, Plans
 from shipmill.domain.gate.watch_plugin import PathCli
 from shipmill.domain.gate.watch_questions import DIRECTION, UPGRADE_LABEL, Direction, Upgrades
 from shipmill.domain.gate.watch_release import PlanFailed, pypi_wait_row
-from shipmill.domain.gate.watch_row import EXPEDITABLE, IN_PROGRESS_ISSUES, ISSUES, WatchRow, made
+from shipmill.domain.gate.watch_row import (
+    EXPEDITABLE,
+    IN_PROGRESS_ISSUES,
+    ISSUES,
+    GateRead,
+    GateReadFailed,
+    WatchRow,
+    made,
+)
 from shipmill.domain.gate.watch_snapshot import SNAPSHOT_FRESH, SNAPSHOT_KEYS, Snapshot, snapshot_row
 from shipmill.domain.gate.watch_tiers import TIERS, BaseReading, Due
 from shipmill.domain.gate.watch_waits import Subject
@@ -2027,31 +2035,11 @@ def run(argv: Sequence[str], home: Path | None = None) -> Watched:
 # -- the gate's read ----------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class GateRead:
-    """A --tier or --sweep read the gate made in this process (S-148-10): its rows in the order
-    the report prints them, and what the read had to say beside them, a line each, tier 6's patch
-    drift lines among it (S-103-21)"""
-
-    rows: list[WatchRow]
-    stderr: str
-
-
-class GateReadFailed(Exception):
-    """A gate read that raised (S-148-11): the exit code its process would have exited with, and
-    why, its traceback last for an uncaught error, as a failed child left them"""
-
-    def __init__(self, code: int, stderr: str) -> None:
-        super().__init__(f"exit {code}: {stderr.strip()[-500:]}")
-        self.code = code
-        self.stderr = stderr
-
-
 def gate_read(
     argv: Sequence[str], env: Mapping[str, str] | None = None, known: Mapping[str, object] | None = None
 ) -> GateRead:
     """S-148-10, S-148-12: the gate's --tier or --sweep read, made in this process with no child
-    for the watch: argv the command's words after `state watch`, as the gate's watch_command builds them,
+    for the watch: argv the command's words after `state watch`, as the gate's watch_words builds them,
     known what its change check read, given as a value rather than --known's file and checked as
     --known's file is (known_of; None for the sweep, and for a tier read none was given). Every command
     the read starts runs with env (the tick's read token; None: this process's own), and

@@ -16,6 +16,7 @@ import pytest
 from shipmill.app import Identity
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.gate.change_check import Changes
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, tick_lines, upgrade_fix
@@ -24,7 +25,6 @@ from shipmill.host.git import Git
 from shipmill.store.gate_job import with_tick
 from shipmill.store.walk_records import SWEEP, Swept, load_swept, save_swept
 from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
-from shipmill.walk import Changes
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, inited_checkout

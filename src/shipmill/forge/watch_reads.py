@@ -495,7 +495,7 @@ def declined_prs(read: Read, repo: str, name: str) -> list[int]:
 # -- the gate's handed subjects --------------------------------------------------------------
 
 
-SUBJECTS_CHUNK = 50  # subjects one query of their updatedAt reads, as shipmill's walk.PAGE
+SUBJECTS_CHUNK = 50  # subjects one query of their updatedAt reads, as change_check.PAGE
 
 
 def subject_answer(answer: Answer, checked: Checked, cmd: list[str]) -> str:

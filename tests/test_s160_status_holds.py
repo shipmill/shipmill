@@ -12,11 +12,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks, item_rules, marker_text, model, walk
+from shipmill import command_marks, item_rules, marker_text, model
 from shipmill.agent_marker import marked
 from shipmill.command_marks import RevertMark, Said, WaitMark
 from shipmill.domain.items import readings
 from shipmill.forge import item_facts
+from shipmill.forge.change_check import waits_on
 from shipmill.model import CommentRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
 
@@ -138,7 +139,7 @@ def test_s160_7_walk_reads_the_newest_waits_on_pair_by_the_bot_a_turn_included()
             }
         }
 
-    found = walk.waits_on(REPO, [3, 4, 5, 6], BOT, graphql)
+    found = waits_on(REPO, [3, 4, 5, 6], BOT, graphql)
     assert found == {3: ItemRef("acme/api", 4), 4: ItemRef(REPO, 12)}
 
 

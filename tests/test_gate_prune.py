@@ -25,7 +25,6 @@ from shipmill.gate import (
     PruneDue,
     PruneRecord,
     PruneRun,
-    StateRead,
     load_prune,
     prune_step,
     pruner,
@@ -34,6 +33,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
+from shipmill.reconcile.state_read import StateRead
 from shipmill.status import Verdict as StatusVerdict
 from shipmill.status import host_checks, report
 from shipmill.worktrees import Judged, LiveSession, Verdict

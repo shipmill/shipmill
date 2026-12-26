@@ -672,7 +672,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_status.py::test_s008_5_the_scripts_answer_is_the_exit_code` | `tests/test_status.py::test_s008_5_a_row_that_needs_action_is_the_exit_code` |
 | `tests/test_status.py::test_a_gate_without_an_app_makes_status_exit_1` | `tests/test_status.py::test_a_gate_without_an_app_makes_status_exit_1` |
 | `tests/test_status.py::test_s008_6_a_failed_script_exits_2_with_its_stderr` | `tests/test_status.py::test_s008_6_a_watch_that_fails_is_a_refusal_with_exit_2` |
-| `tests/test_status.py::test_s008_7_the_gate_and_status_share_watch_command` | `tests/test_status.py::test_s008_7_the_gate_reads_the_watch_by_watch_command` |
+| `tests/test_status.py::test_s008_7_the_gate_and_status_share_watch_command` | `tests/test_status.py::test_s008_7_the_gate_reads_the_watch_by_watch_words` |
 | `tests/test_status.py::test_s008_9_outside_a_checkout_status_says_to_run_it_in_one` | `tests/test_status.py::test_s008_9_outside_a_checkout_status_says_to_run_it_in_one` |
 | `tests/test_status.py::test_s008_10_stderr_passes_through_on_0_and_1_and_whole_on_a_failure` | `tests/test_status.py::test_s008_10_the_watchs_notes_print_with_the_report_and_a_crash_its_traceback` |
 | `tests/test_status.py::test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr` | `tests/test_status.py::test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr` |

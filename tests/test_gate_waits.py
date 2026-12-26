@@ -11,12 +11,13 @@ import pytest
 
 from shipmill import history
 from shipmill.agents import AgentsConfig, Mode
+from shipmill.domain.gate.change_check import Pull
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, Launch, Process, SessionStart, state_dir, tick_waits
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
-from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull
+from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, THIRD, ids, tick
 from .test_gate_walk import INCIDENT, NEEDS_PR, NOW, REPO, Source, cfg

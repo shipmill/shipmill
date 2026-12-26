@@ -705,6 +705,19 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
 
         return run
 
+    def listing(through: Callable[..., Any]) -> Callable[..., Any]:
+        """The list read a tick makes through the item cache, which keeps what it gave"""
+
+        def run(folder: Path, repo: str, login: str | None, read: Callable[[], Any], clock: Any) -> Any:
+            def kept() -> Any:
+                found = read()
+                effects.did("listing kept", plain(found), lambda: None)
+                return found
+
+            return through(folder, repo, login, kept, clock)
+
+        return run
+
     given["claude"] = WatchedClaude(given["claude"], effects)
     given["worktrees"] = pruned(given["worktrees"])
     when("stop", lambda real: lambda pid: effects.did("signal", pid, lambda: real(pid)))
@@ -714,7 +727,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     when("progress", progress)
     when("upgrades", lambda u: dataclasses.replace(u, as_app=lambda who: github("upgrade")(u.as_app(who))))
     when("permissions", lambda s: dataclasses.replace(s, writer=lambda who: github("permission")(s.writer(who))))
-    when("cache", lambda keep: lambda *a: effects.did("listing kept", plain(a[3]), lambda: keep(*a)))
+    when("cache", listing)
     given.setdefault("clock", lambda: now)
     given.setdefault("timer", lambda: 0.0)
     given.setdefault("new_session", case.session)

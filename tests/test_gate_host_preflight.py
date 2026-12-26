@@ -25,11 +25,12 @@ from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.doctor import host_pause_check
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Claimed, Decision, StateRead, state_dir
+from shipmill.gate import Action, Claimed, Decision, state_dir
 from shipmill.github_auth import host_reach
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
 from shipmill.host_pause import HostSeams, Preflight, PreflightPause, start_preflight
+from shipmill.reconcile.state_read import StateRead
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.session_waits import LAST_RESULT, load_last_result
 from shipmill.store.walk_records import CURSOR

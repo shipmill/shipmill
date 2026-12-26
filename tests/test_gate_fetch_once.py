@@ -14,8 +14,9 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.catch_up import CatchUp, How
 from shipmill.catch_up import catch_up as fast_forward
-from shipmill.gate import Action, Decision, Prechecker, StateRead, head_config, trusted_sandbox, watch_command
+from shipmill.gate import Action, Decision, Prechecker, head_config, trusted_sandbox
 from shipmill.host.git import Git
+from shipmill.reconcile.state_read import StateRead, watch_words
 
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
@@ -159,9 +160,9 @@ def test_2502_the_sweeps_git_reads_run_one_ls_remote_and_one_fetch(repo: Repo) -
 
 def test_2502_the_walk_passes_the_branch_it_fetched_and_no_snapshot_flag_names_it() -> None:
     read = StateRead(bot_login="b[bot]", fetched="main")
-    assert watch_command(REPO, Path("w"), read, tier=6)[-2:] == ["--fetched", "main"]
+    assert watch_words(REPO, Path("w"), read, tier=6)[-2:] == ["--fetched", "main"]
     assert "--fetched" not in read.flags()
-    assert "--fetched" not in watch_command(REPO, Path("w"), StateRead(), tier=6)
+    assert "--fetched" not in watch_words(REPO, Path("w"), StateRead(), tier=6)
 
 
 def test_2502_watch_state_fetches_no_branch_the_gate_fetched(ws: ModuleType, tmp_path: Path) -> None:

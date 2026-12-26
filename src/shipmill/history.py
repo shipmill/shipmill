@@ -33,6 +33,7 @@ from pathlib import Path
 
 # S-169-21: the journals' types and codec are the core's, kept here under their old names
 from shipmill.domain import grammar
+from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.gate_records import PHASES as PHASES
 from shipmill.domain.gate.gate_records import RETENTION as RETENTION
 from shipmill.domain.gate.gate_records import SESSION_ENDS as SESSION_ENDS
@@ -63,7 +64,6 @@ from shipmill.store.gate_records import load_sessions as load_sessions
 from shipmill.store.gate_records import load_ticks as load_ticks
 from shipmill.store.gate_records import malformed_line as _malformed
 from shipmill.store.host_pauses import PAUSES as PAUSES
-from shipmill.walk import Pull
 
 moment = journal_moment  # a journal's time, under the name old code reads it by
 

@@ -13,22 +13,13 @@ from types import ModuleType
 import pytest
 
 from shipmill.commands import state_watch
-from shipmill.commands.state_watch import GateRead
+from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.watch_row import GateRead
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    Action,
-    StateRead,
-    TickRecord,
-    WatchState,
-    drifted,
-    load_tick,
-    record_tick,
-    state_dir,
-    watch_command,
-)
+from shipmill.gate import Action, TickRecord, load_tick, record_tick, state_dir, watch_state
 from shipmill.host.git import Git
+from shipmill.reconcile.state_read import StateRead, drifted, watch_words
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
-from shipmill.walk import Changes
 
 from . import watch_out
 from .test_gate import checkout
@@ -60,7 +51,7 @@ def test_s103_21_a_walks_tier_6_read_is_patched_and_keeps_its_drift(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runs = Runs()
-    state = WatchState(REPO, tmp_path, StateRead(), tmp_path / "state", NOW, reader=runs)
+    state = watch_state(REPO, tmp_path, StateRead(), tmp_path / "state", NOW, reader=runs)
     changes = Changes("sig", known={"default_branch": "main"})
     state.tier(3, changes)
     state.tier(6, changes)
@@ -81,9 +72,9 @@ def test_s103_21_drift_lines_name_their_issues(capsys: pytest.CaptureFixture[str
 
 
 def test_s103_17_the_tier_6_command_carries_the_patch() -> None:
-    cmd = watch_command(REPO, Path("/w"), StateRead(), tier=6, known=Path("/k"), patch=Path("/s/snapshot.json"))
+    cmd = watch_words(REPO, Path("/w"), StateRead(), tier=6, patch=Path("/s/snapshot.json"))
     assert cmd[cmd.index("--patch") + 1] == "/s/snapshot.json"
-    assert "--patch" not in watch_command(REPO, Path("/w"), StateRead(), tier=6, known=Path("/k"))
+    assert "--patch" not in watch_words(REPO, Path("/w"), StateRead(), tier=6)
 
 
 @dataclass

@@ -15,6 +15,7 @@ from shipmill import script_commands
 from shipmill.commands import state_watch
 from shipmill.commands.state_watch import gate_read
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.watch_row import GateReadFailed
 from shipmill.forge import product_gh
 
 from .conftest import at_origin_head
@@ -135,7 +136,7 @@ def test_s169_30_a_gate_read_of_a_bad_config_fails_before_any_github_call(tmp_pa
     (tmp_path / ".github" / "shipmill.toml").write_text('mode = "off"\ncolour = "red"\n', encoding="utf-8")
     at_origin_head(tmp_path)
     env = {"PATH": str(tmp_path)}  # no gh to run
-    with pytest.raises(state_watch.GateReadFailed, match="colour") as failed:
+    with pytest.raises(GateReadFailed, match="colour") as failed:
         gate_read(["o/r", "--repo", str(tmp_path), "--tier", "3"], env)
     assert failed.value.code == 2
 

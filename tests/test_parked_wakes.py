@@ -11,12 +11,15 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.change_check import Pull
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import Action, StateRead, WatchState, state_dir
+from shipmill.forge.change_check import waited_items
+from shipmill.gate import Action, state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
-from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, WaitedItem, waited_items
+from shipmill.reconcile.state_read import StateRead
+from shipmill.walk import HANDED, End, Hand, Handed, Head, WaitedItem
 
 from .test_config import agents, refusal
 from .test_gate import checkout
@@ -239,7 +242,7 @@ def test_s092_4_the_gates_read_is_one_gh_api_graphql_call(checkout: Git) -> None
         closed = {"updatedAt": "2026-10-27T12:00:00Z", "closed": True, "closedAt": "2026-10-27T12:00:00Z"}
         return json.dumps({"data": {"w0": closed}})
 
-    read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited_items([UPSTREAM])
+    read = watch_state(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited_items([UPSTREAM])
     at = dt.datetime(2026, 10, 27, 12, tzinfo=dt.UTC)
     assert read == {UPSTREAM: WaitedItem(at, True, at)}
     assert len(calls) == 1 and calls[0][:3] == ["gh", "api", "graphql"]

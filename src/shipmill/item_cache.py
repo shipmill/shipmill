@@ -43,9 +43,9 @@ from shipmill.store.cache import Opened as Opened
 from shipmill.store.cache import Reads as Reads
 from shipmill.store.cache import TextRead as TextRead
 from shipmill.store.cache import connect as connect
-from shipmill.store.cache import keep_listing as keep_listing
 from shipmill.store.cache import now as now
 from shipmill.store.cache import open_cache as open_cache
+from shipmill.store.cache import read_listing as read_listing
 from shipmill.store.cache import record as record
 from shipmill.store.cache import schema_of as schema_of
 from shipmill.store.cache import verdict_store as verdict_store

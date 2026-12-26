@@ -24,9 +24,10 @@ from shipmill.domain.gate.walk_records import (
     phase_point,
 )
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.clause import Clause
 from shipmill.permission_notice import Notice
-from shipmill.store.gate_records import moment, read, write
+from shipmill.store.gate_records import read, write
 from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature

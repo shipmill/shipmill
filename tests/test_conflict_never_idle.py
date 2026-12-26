@@ -8,11 +8,12 @@ import datetime as dt
 
 import pytest
 
+from shipmill.domain.gate.change_check import Pull
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.store.walk_records import Swept
-from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull
+from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick

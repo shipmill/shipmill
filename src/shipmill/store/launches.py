@@ -16,8 +16,9 @@ from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE, minutes_between
+from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
-from shipmill.store.gate_records import moment, text, write
+from shipmill.store.gate_records import text, write
 
 RECORD = "gate.json"
 StartTime = Callable[[int], str | None]  # pid -> its process's start time; None when no such process

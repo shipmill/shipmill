@@ -15,12 +15,15 @@ import pytest
 from shipmill import command_marks
 from shipmill.agent_marker import marked
 from shipmill.agents import Mode
+from shipmill.domain.gate.change_check import Marker, Pull
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import Action, StateRead, WatchState, state_dir
+from shipmill.forge.change_check import waited_items, waits, waits_on
+from shipmill.gate import Action, state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
-from shipmill.walk import HANDED, Hand, Handed, Head, Marker, Pull, WaitedItem, waited_items, waits, waits_on
+from shipmill.reconcile.state_read import StateRead
+from shipmill.walk import HANDED, Hand, Handed, Head, WaitedItem
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
@@ -152,7 +155,7 @@ def test_s089_12_a_gate_without_an_apps_bot_reads_no_marker(checkout: Git) -> No
     def gh(cmd: list[str], workspace: Path) -> str:
         raise AssertionError("no bot: no marker counts, so nothing is read")
 
-    assert WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited([3]) == {}
+    assert watch_state(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited([3]) == {}
 
 
 def test_s089_12_a_marker_naming_an_item_the_token_cant_read_wakes_nothing_and_fails_no_tick(checkout: Git) -> None:
@@ -169,5 +172,5 @@ def test_s089_12_a_marker_naming_an_item_the_token_cant_read_wakes_nothing_and_f
         return json.dumps({"data": {"w0": None}})
 
     read = StateRead(bot_login=BOT)
-    found = WatchState(REPO, checkout.root, read, state_dir(checkout), NOW, gh).waited([3])
+    found = watch_state(REPO, checkout.root, read, state_dir(checkout), NOW, gh).waited([3])
     assert found == {3: Marker(ItemRef("other/private", 12), None)}  # named, but nothing read: no wake

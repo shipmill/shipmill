@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.change_check import Changes
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
@@ -29,7 +30,6 @@ from shipmill.gate import (
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
 from shipmill.version import Version
-from shipmill.walk import Changes
 
 from .conftest import FakeGitHub
 from .test_gate import checkout

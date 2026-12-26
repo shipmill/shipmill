@@ -17,14 +17,16 @@ import pytest
 
 from shipmill.commands import state_watch
 from shipmill.commands.script_base__red import BaseRed, RunOf
+from shipmill.domain.gate.change_check import BASE_READ, Changes, base_read, base_reading
 from shipmill.domain.gate.red_base import BaseState, BlamedMerge
 from shipmill.domain.gate.walk_records import Cursor
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, parse_findings
+from shipmill.forge.change_check import change_query, check
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.store.walk_records import CURSOR, load_cursor, save_cursor
-from shipmill.walk import BASE_READ, TIERS, Changes, base_read, base_reading, change_query, check
+from shipmill.walk import TIERS
 
 from . import watch_out
 from .test_gate import checkout
@@ -274,14 +276,14 @@ def test_s079_7_the_last_reading_asks_for_another(tmp_path: Path) -> None:
     quiet = Changes("s", known={BASE_READ: False})
     at = NOW
     assert base_read(quiet, None).known[BASE_READ] is True  # no cursor: unknown
-    assert base_read(quiet, Cursor(at, "s")).known[BASE_READ] is True  # a cursor from before spec 079
-    assert base_read(quiet, Cursor(at, "s", True)).known[BASE_READ] is True  # the last reading wasn't GREEN
-    assert base_read(quiet, Cursor(at, "s", False)) == quiet
+    assert base_read(quiet, Cursor(at, "s").base_red).known[BASE_READ] is True  # a cursor from before spec 079
+    assert base_read(quiet, True).known[BASE_READ] is True  # the last reading wasn't GREEN
+    assert base_read(quiet, False) == quiet
     assert base_read(Changes("rows", forced=True), None) == Changes("rows", forced=True)  # no key, as rows a test hands
     red = Finding("BASE_RED", "main@ccccccc", "rerun due", False, (), "gh run rerun 5")
     assert base_reading((1, 2, 3), [red], None) is True
-    assert base_reading((1, 2, 3), [], Cursor(at, "s", True)) is False
-    assert base_reading((1,), [], Cursor(at, "s", True)) is True  # tier 2 unread: the last reading stands
+    assert base_reading((1, 2, 3), [], True) is False
+    assert base_reading((1,), [], True) is True  # tier 2 unread: the last reading stands
     assert base_reading((1,), [], None) is None
 
 

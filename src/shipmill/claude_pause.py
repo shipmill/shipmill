@@ -17,8 +17,9 @@ from pathlib import Path
 
 from shipmill.claude_auth import EnvAuthRunner, run_auth_in
 from shipmill.claude_token import Kind, Token, session_env
+from shipmill.domain.grammar import zoned as moment
 from shipmill.errors import ReleaseError
-from shipmill.walk import End, malformed, moment, write
+from shipmill.walk import End, malformed, write
 
 LOGIN = "login"  # the credential of a gate with no token file: the host's Claude Code login
 CAUSES = (End.LIMIT, End.AUTH)

@@ -15,6 +15,7 @@ import pytest
 
 from shipmill import walk as gate_walk
 from shipmill.commands.state_intake import Asked
+from shipmill.domain.gate.change_check import Changes
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
 from shipmill.status import Row as StatusRow
@@ -354,18 +355,18 @@ def test_s074_8_a_tick_takes_them_from_the_sweep_and_hands_the_first_not_handed(
     swept = Swept(NOW, (feedback_due, spec_due), None)
     source = gate_walk.Rows(())
     retry = dt.timedelta(hours=6)
-    found = walk(source, gate_walk.Changes("sig"), swept, gate_walk.Handed(), NOW, retry, False)
+    found = walk(source, Changes("sig"), swept, gate_walk.Handed(), NOW, retry, False)
     assert (found.item, found.tier) == (spec_due, 7)
     handed = gate_walk.Handed().handing(spec_due, "s1", NOW)
-    found = walk(source, gate_walk.Changes("sig"), swept, handed, NOW, retry, False)
+    found = walk(source, Changes("sig"), swept, handed, NOW, retry, False)
     assert (found.item, found.tier) == (feedback_due, 7)
     # past retry_hours the first is handed again
     later = NOW + retry + dt.timedelta(minutes=1)
-    found = walk(source, gate_walk.Changes("sig"), swept, handed, later, retry, False)
+    found = walk(source, Changes("sig"), swept, handed, later, retry, False)
     assert found.item == spec_due
     # a sweep row read under observe is no agent's, so never an item
     quiet = replace_agent(feedback_due)
-    found = walk(source, gate_walk.Changes("sig"), Swept(NOW, (quiet,), None), handed, NOW, retry, False)
+    found = walk(source, Changes("sig"), Swept(NOW, (quiet,), None), handed, NOW, retry, False)
     assert found.item is None
 
 

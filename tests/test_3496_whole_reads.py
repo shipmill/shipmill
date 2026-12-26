@@ -13,8 +13,8 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.plan_answers import Hold
 from shipmill.domain.items.project_rows import Product
 from shipmill.forge import item_list, plan_reads, product_counts
+from shipmill.forge.change_check import check
 from shipmill.forge.graphql_pages import Variables
-from shipmill.walk import check
 
 from .test_list_read_line_waits import GitHub, node, page, records, relation, state
 

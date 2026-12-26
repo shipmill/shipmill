@@ -26,7 +26,6 @@ from shipmill.gate import (
     Launch,
     Levels,
     Session,
-    StateRead,
     decide,
     parse_findings,
     parse_launched,
@@ -39,6 +38,7 @@ from shipmill.gate import (
 )
 from shipmill.host.git import Git
 from shipmill.policy import Policy
+from shipmill.reconcile.state_read import StateRead
 from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged
 

@@ -144,8 +144,8 @@ def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
 
 
 def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
-    """precheck.py's path is built by no module but the command table; watch_state.py's only by the
-    gate, whose reads still run it as a process until S-148-10"""
+    """precheck.py's and watch_state.py's paths are built by no module but the command table, since the gate
+    reads in process (S-148-10)"""
     naming: dict[str, list[str]] = {}
     for path in sorted(SRC.rglob("*.py")):
         if path.name == "script_commands.py":
@@ -155,7 +155,7 @@ def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
             if re.search(rf'"{re.escape(name)}"\)?$', text, re.MULTILINE) or f'"scripts", "{name}"' in text:
                 naming.setdefault(name, []).append(path.relative_to(SRC).as_posix())
     # the fleet's steps name one in a REPO_ERROR, which is no path
-    assert naming == {"watch_state.py": ["commands/_script_fleet/steps.py", "gate.py"]}
+    assert naming == {"watch_state.py": ["commands/_script_fleet/steps.py"]}
     assert not [p for p in SRC.rglob("*.py") if 'spec_from_file_location("shipmill_watch_state"' in p.read_text()]
 
 

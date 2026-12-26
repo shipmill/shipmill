@@ -12,10 +12,12 @@ from typing import Any
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
+from shipmill.forge.change_check import check
 from shipmill.gate import (
     RECORD,
     TICK,
@@ -35,7 +37,7 @@ from shipmill.gate import (
 )
 from shipmill.host.git import Git
 from shipmill.store.session_waits import LAST_RESULT
-from shipmill.walk import CURSOR_OVERLAP, Changes, Flight, Landed, check
+from shipmill.walk import CURSOR_OVERLAP, Flight, Landed
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED, log_of
@@ -113,7 +115,7 @@ def test_s048_21_a_change_to_the_commits_alone_leaves_the_signature_as_it_was() 
 
 
 def test_s048_21_a_later_page_asks_for_no_history() -> None:
-    from shipmill.walk import change_query
+    from shipmill.forge.change_check import change_query
 
     assert "history" not in change_query(("pulls",), {"pulls": "c1"}, first=False)
 

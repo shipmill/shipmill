@@ -28,7 +28,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -37,9 +36,9 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol
 
-from shipmill import gh_call, item_list, script_commands
+from shipmill import gh_call, item_list
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
@@ -70,6 +69,7 @@ from shipmill.claude_token import (
     session_env,
 )
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
+from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
 from shipmill.domain.gate.claim import Claim, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 
@@ -126,6 +126,9 @@ from shipmill.domain.gate.walk_records import (
     StartHeld,
     SweepFailed,
 )
+from shipmill.domain.gate.watch_row import GateRead
+from shipmill.domain.grammar import zoned as moment
+from shipmill.domain.items.listing import ListingRead
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
 from shipmill.findings import HEAD_SHA as HEAD_SHA
@@ -135,7 +138,7 @@ from shipmill.findings import PRS_OPEN as PRS_OPEN
 from shipmill.findings import Finding as Finding
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.findings import waiting_items as waiting_items
-from shipmill.forge.held_merges import last_held_merge
+from shipmill.forge.change_check import ChangeReads, through_gh
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
@@ -143,6 +146,7 @@ from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
 from shipmill.host.session_tree import tree_kept as tree_kept
+from shipmill.host.watch_checkout import watched
 from shipmill.host_pause import CAUSES as HOST_CAUSES
 from shipmill.host_pause import (
     HostHeld,
@@ -188,9 +192,19 @@ from shipmill.plugin import (
 )
 from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as read_window
+from shipmill.reconcile.state_read import (
+    PATCHED_TIER,
+    Drifting,
+    Lister,
+    Reader,
+    Snapshotted,
+    StateRead,
+    TimedSource,
+    WatchState,
+)
 from shipmill.refused import CATALOGUE, Refusal
 from shipmill.requires import running as running_version
-from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, arguments
+from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole
 from shipmill.sandbox import (
     GrantKind,
     Sandbox,
@@ -219,7 +233,6 @@ from shipmill.store.gate_records import in_flight_of as in_flight_of
 from shipmill.store.gate_records import items_of as items_of
 from shipmill.store.gate_records import last_result_of as last_result_of
 from shipmill.store.gate_records import load_prune as load_prune
-from shipmill.store.gate_records import moment
 from shipmill.store.gate_records import save_prune as save_prune
 from shipmill.store.gate_records import save_tick as save_tick
 from shipmill.store.gate_records import text as _text
@@ -274,6 +287,7 @@ from shipmill.store.session_waits import (
     save_sandbox_read,
     save_waiting,
 )
+from shipmill.store.tick_reads import KNOWN, ReadsFolder
 from shipmill.store.walk_records import (
     CURSOR,
     HELD,
@@ -307,7 +321,6 @@ from shipmill.walk import (
     HANDED,
     HUMAN_LABEL,
     ITEMS,
-    KNOWN,
     LISTED_TIERS,
     LISTING_ROOM,
     NEXT,
@@ -316,7 +329,6 @@ from shipmill.walk import (
     VIEWS,
     WAITED_REPO,
     Backoff,
-    Changes,
     End,
     GateVerdict,
     Hand,
@@ -324,34 +336,22 @@ from shipmill.walk import (
     Listed,
     ListingReads,
     Live,
-    Marker,
     Met,
     NotTaken,
     Pick,
     Picked,
-    Pull,
     Rows,
-    Source,
     TickItems,
     Verdicts,
     WaitedItem,
     Walked,
-    base_read,
-    base_reading,
-    check,
-    issue_updates,
     malformed,
     pushed,
-    queued,
     still_items,
     sweep_due,
     tick_items,
     tier_of,
-    waited_items,
-    waits,
     walk,
-    watched,
-    window_change,
     write,
 )
 from shipmill.walk import listing as listing_of
@@ -360,7 +360,7 @@ from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse
 from shipmill.worktrees import unpushed as unpushed_trees
 
 if TYPE_CHECKING:
-    from shipmill.commands import state_watch as watch
+    pass
 
 SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 AUTH = "claude-auth.json"  # the failing Claude Code login's episode: since, and its one notification (#500)
@@ -868,25 +868,24 @@ def ready_times(
     return tuple(found)
 
 
-def kept_listing(
-    lister: Lister,
-    kept: list[item_list.Listing],
-    cached: Callable[[item_list.Listing, dt.datetime], None],
-    clock: Callable[[], dt.datetime],
+# (state folder, repo, the bot login the list read uses, the read, the clock it began by) -> the listing
+# and why the item cache kept nothing of it; the CLI hands item_cache.read_listing, as the gate imports
+# no cache (S-158-24, S-158-38)
+type ListingReader = Callable[
+    [Path, str, str | None, Callable[[], item_list.Listing], Callable[[], dt.datetime]], ListingRead
+]
+
+
+def tick_listing(
+    read: Callable[[], ListingRead], kept: list[item_list.Listing], unkept: list[str]
 ) -> item_list.Listing:
-    """Spec 123's list read, kept for the ready times of what the walk hands (spec 136), and
-    handed to cached with when it began, read from clock before it (S-158-38)"""
-    started = clock()
-    found = lister.listing()
-    kept.append(found)
-    cached(found, started)
-    return found
-
-
-# S-158-38: (state folder, repo, the bot login the list read used, the listing, when it began) -> why
-# the item cache kept nothing, None when the keep ran; the CLI hands item_cache.keep_listing, as the
-# gate imports no cache (S-158-24)
-ListingKeep = Callable[[Path, str, str | None, item_list.Listing, dt.datetime], str | None]
+    """Spec 123's list read, kept for the ready times of what the walk hands (spec 136); unkept gains
+    why the item cache kept nothing of it, which fails no tick (S-158-38)"""
+    found = read()
+    kept.append(found.listing)
+    if found.unkept is not None:
+        unkept.append(found.unkept)
+    return found.listing
 
 
 def tick_waits(
@@ -1760,71 +1759,6 @@ class ClaudeCli:
         self._run(["claude", "stop", session], Path.cwd())
 
 
-@dataclass(frozen=True, slots=True)
-class StateRead:
-    """How the gate reads the state: a headless gate passes the trust filter (D-16), with an
-    App its bot's login, so its questions tell from the maintainer's replies (spec 005), and
-    the resolved roles, one --role flag each, maintainer first (spec 036)"""
-
-    trusted_only: bool = False
-    bot_login: str | None = None
-    roles: tuple[ResolvedRole, ...] = ()
-    # D-158: the landing branch the tick has current in origin/<branch>, which watch_state.py then
-    # fetches no more; never one of flags(), which the snapshot and a session's prompt name
-    fetched: str | None = None
-    # #2502: the config the tick read at that branch, written to its state directory, which
-    # watch_state.py then reads instead of the checkout's; never one of flags() either
-    config: Path | None = None
-
-    def flags(self) -> list[str]:
-        trusted = ["--trusted-only"] if self.trusted_only else []
-        bot = [] if self.bot_login is None else ["--bot-login", self.bot_login]
-        return arguments(self.roles) + trusted + bot
-
-
-def watch_command(
-    repo: str,
-    workspace: Path,
-    read: StateRead,
-    json: bool = True,
-    host: bool = True,
-    tier: int | None = None,
-    sweep: bool = False,
-    known: Path | None = None,
-    patch: Path | None = None,
-) -> list[str]:
-    """The gate reads JSON; `shipmill status` prints the table unless asked (S-008-7).
-    Without host the host's sessions and shipmill rows are left out, for status's picture to
-    read each on its own (#745). The gate's walk reads one tier, given what its change check
-    read as known, or the sweep (spec 046), and tier 6 patched by snapshot.json (patch, spec
-    103); status passes neither and reads every section"""
-    script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-    return [
-        sys.executable,
-        str(script),
-        repo,
-        "--repo-dir",
-        str(workspace),
-        "--json" if json else "--text",
-        *([] if host or tier is not None or sweep else ["--no-host"]),
-        *([] if tier is None else ["--tier", str(tier)]),
-        *(["--known", str(known)] if known is not None else []),
-        *(["--patch", str(patch)] if patch is not None else []),
-        *(["--sweep"] if sweep else []),
-        *read.flags(),
-        *([] if read.fetched is None else ["--fetched", read.fetched]),
-        *([] if read.config is None else ["--config", str(read.config)]),
-    ]
-
-
-def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
-    """watch_state.py prints its rows only once all are read, so exit 1 with none is an
-    uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers. `state watch` in
-    `commands/` prints one there too, exit 1 with an object whose `ok` is false (S-169-30)"""
-    unread = proc.returncode == 1 and not proc.stdout.strip()
-    return proc.returncode not in (0, 1) or unread or script_commands.gave_no_result(proc)
-
-
 def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """watch_state.py in the gate's own environment, or in env when given (the tick's read
     token, S-093-2), which every script it runs in turn inherits: status's, queue's and
@@ -1834,14 +1768,13 @@ def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subproces
 
 
 StateRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
-# (words after the program, env, what the change check read) -> the read's rows and stderr; env None: the gate's own
-StateReader = Callable[[list[str], Mapping[str, str] | None, Mapping[str, object]], "watch.GateRead"]
+StateReader = Reader
 
 
-def read_in_process(words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> watch.GateRead:
+def read_in_process(words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
     """S-148-10, S-148-12: a --tier or --sweep read made in this process, watch_state.py's logic
     called on the words after its program with no child, every command it starts in env, known the
-    change check's data as a value rather than known.json; watch.GateReadFailed when it raised"""
+    change check's data as a value rather than known.json; GateReadFailed when it raised"""
     from shipmill.commands import state_watch as watch  # noqa: PLC0415 - its import stays off the CLI's start-up
 
     return watch.gate_read(words, env, known if "--tier" in words else None)
@@ -1864,172 +1797,47 @@ def land_window_of(root: Path) -> LandWindow | None:
 
 
 @dataclass(frozen=True, slots=True)
-class Repository:
-    """GitHub's GraphQL for the repository, with $owner and $name set, as held_merges reads it"""
+class CheckoutReads:
+    """What the change check reads of the gate's checkout (`reconcile.state_read.Checkout`)"""
 
-    ask: Callable[[str], dict[str, object]]
+    root: Path
 
-    def graphql(self, query: str) -> Any:
-        return self.ask(query)
+    def incident_label(self) -> str:
+        return incident_label(self.root)
 
+    def workflows(self) -> tuple[str, ...]:
+        return watched(self.root)
 
-PATCHED_TIER = 6  # spec 103, Part 3: the tier a walk reads patched by snapshot.json
-PATCH_DRIFT = re.compile(r"^tier 6 patch drift: #(\d+) ")  # triage_state.py's line, through watch_state.py
-
-
-@runtime_checkable
-class Drifting(Protocol):
-    """A state read whose tier 6 read keeps the issues its reconciliation found patched wrong
-    (spec 103, S-103-21), as WatchState does"""
-
-    drift: list[int]
+    def land_window(self) -> LandWindow | None:
+        return land_window_of(self.root)
 
 
-class WatchState:
-    """The gate's state read (spec 046): the change check through gh, and each tier and the
-    sweep through watch_state.py, a tier given what the change check read (known.json in the
-    state directory) so it reads none of it again. The tick's first tier 6 read, the walk's,
-    is patched by snapshot.json in the state directory (spec 103, Part 3), and drift holds the
-    issues its reconciliation found patched wrong (S-103-21); a later one, as spec 061's read
-    before a hand-off, reads every open issue"""
-
-    def __init__(
-        self,
-        repo: str,
-        workspace: Path,
-        read: StateRead,
-        state: Path,
-        now: dt.datetime,
-        gh: GhRunner = run_command,
-        reader: StateReader = read_in_process,
-        env: Callable[[], Mapping[str, str] | None] = lambda: None,
-        dry_run: bool = False,
-    ) -> None:
-        self._repo, self._workspace, self._read, self._state, self._now = repo, workspace, read, state, now
-        self._gh, self._reader, self._env = gh, reader, env
-        self._patched = False
-        self.drift: list[int] = []
-        self._dry_run = dry_run
-        self._scratch: tempfile.TemporaryDirectory[str] | None = None
-
-    def snapshot_at(self) -> Path:
-        """S-141-8: the folder whose snapshot.json the tier 6 read patched: the state directory,
-        or on a dry run a scratch folder holding a copy, removed with this read, so a dry run
-        writes nothing in the state directory"""
-        if not self._dry_run:
-            return self._state
-        if self._scratch is None:
-            self._scratch = tempfile.TemporaryDirectory(prefix="shipmill-dry-run-")
-            if (self._state / SNAPSHOT).is_file():
-                shutil.copy2(self._state / SNAPSHOT, Path(self._scratch.name) / SNAPSHOT)
-        return Path(self._scratch.name)
-
-    def _graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, object]:
-        fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
-        found = json.loads(self._gh(["gh", "api", "graphql", "-f", f"query={query}", *fields], self._workspace))
-        if not isinstance(found, dict):
-            raise ReleaseError(f"gh api graphql printed {str(found)[:200]}, not an object")
-        return found
-
-    def _rest(self, path: str) -> object:
-        return json.loads(self._gh(["gh", "api", path], self._workspace))
-
-    def changes(self, since: dt.datetime | None) -> Changes:
-        label = incident_label(self._workspace)
-        workflows = watched(self._workspace)
-        read = self._read
-        found = check(
-            self._repo, since, label, workflows, self._graphql, self._rest, self._now, read.bot_login, read.trusted_only
-        )
-        window = land_window_of(self._workspace)
-        if window is None or since is None:
-            return found
-        owner, _, name = self._repo.partition("/")
-        github = Repository(lambda q: self._graphql(q, {"owner": owner, "name": name}))
-        held = queued(found, window.queued_label)
-        last = partial(last_held_merge, github, window.labels)
-        return replace(found, window=window_change(window, held, since + CURSOR_OVERLAP, self._now, last))
-
-    def tier(self, number: int, changes: Changes) -> list[Finding]:
-        """S-148-10: the tier read in this process, the change check's data passed as a value;
-        known.json is still written, for the next tick's pre-check (known_queued). S-141-8: a dry
-        run writes known.json and snapshot.json in its scratch"""
-        folder = self.snapshot_at()
-        known = folder / KNOWN
-        known.parent.mkdir(parents=True, exist_ok=True)
-        known.write_text(json.dumps(changes.known, indent=2) + "\n", encoding="utf-8")
-        patch = None
-        if number == PATCHED_TIER and not self._patched:
-            self._patched = True
-            patch = folder.absolute() / SNAPSHOT
-        words = watch_command(self._repo, self._workspace, self._read, tier=number, patch=patch)[2:]
-        read = self._gate_read(words, changes.known, f"--tier {number}")
-        if patch is not None:
-            self.drift += drifted(read.stderr)
-        return read.rows
-
-    def sweep(self, changes: Changes) -> list[Finding]:
-        words = watch_command(self._repo, self._workspace, self._read, sweep=True)[2:]
-        return self._gate_read(words, {}, "--sweep").rows
-
-    def _gate_read(self, words: list[str], known: Mapping[str, object], what: str) -> watch.GateRead:
-        """S-148-11: a read that raised fails the tick as a failed child did, a ReleaseError naming
-        the read, with its exit code and the tail of its stderr, which the tick record keeps"""
-        from shipmill.commands import state_watch as watch  # noqa: PLC0415 - its import stays off the CLI's start-up
-
-        try:
-            return self._reader(words, self._env(), known)
-        except watch.GateReadFailed as failed:
-            said = failed.stderr.strip()[-500:]
-            raise ReleaseError(f"watch_state.py {what} failed (exit {failed.code}): {said}") from None
-
-    def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
-        """The issue subjects' updatedAt (spec 061): one GraphQL query per 100 of them"""
-        return issue_updates(self._repo, numbers, self._graphql)
-
-    def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
-        """Spec 089 (S-089-12): for each subject whose newest waits-on marker is by the bot, the
-        item it names and what GitHub says of it; none without an App's bot, since only its
-        marker counts"""
-        bot = self._read.bot_login
-        return {} if bot is None else waits(self._repo, numbers, bot, self._graphql)
-
-    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
-        """Spec 092 (S-092-4, S-092-17): the updatedAt and closed of the items idle hands wait
-        on and open pull requests depend on (S-160-23), one GraphQL query per 100 of them by URL"""
-        return waited_items(items, self._graphql)
-
-    def listing(self) -> item_list.Listing:
-        """Spec 123 (S-123-1): the open items with their labels, updatedAt and blockers, in one
-        paged GraphQL query"""
-        return item_list.read(self._repo, self._graphql, self._read.bot_login)
-
-
-@runtime_checkable
-class Snapshotted(Protocol):
-    """A state read that keeps tier 6's snapshot.json in a folder of its own, as WatchState does"""
-
-    def snapshot_at(self) -> Path: ...
-
-
-@runtime_checkable
-class Lister(Protocol):
-    """A state read that can list the open items (spec 123), as WatchState does"""
-
-    def listing(self) -> item_list.Listing: ...
-
-
-def drifted(stderr: str) -> list[int]:
-    """S-103-21: the issues a tier 6 read's reconciliation found patched wrong, from its
-    `tier 6 patch drift: #<N> <patched> != <read>` lines, each printed again on the tick's
-    own stderr"""
-    found = []
-    for line in stderr.splitlines():
-        matched = PATCH_DRIFT.match(line)
-        if matched is not None:
-            sys.stderr.write(f"{line}\n")
-            found.append(int(matched.group(1)))
-    return found
+def watch_state(
+    repo: str,
+    workspace: Path,
+    read: StateRead,
+    state: Path,
+    now: dt.datetime,
+    gh: GhRunner = run_command,
+    reader: StateReader = read_in_process,
+    env: Callable[[], Mapping[str, str] | None] = lambda: None,
+    dry_run: bool = False,
+) -> WatchState:
+    """The gate's state read over its adapters: GitHub through gh, the checkout, the state folder"""
+    graphql, rest = through_gh(lambda cmd: gh(cmd, workspace))
+    return WatchState(
+        repo,
+        workspace,
+        read,
+        now,
+        ChangeReads(repo, graphql, rest, now, read.bot_login, read.trusted_only),
+        CheckoutReads(workspace),
+        ReadsFolder(state, dry_run=dry_run, copied=(SNAPSHOT,)),
+        SNAPSHOT,
+        reader,
+        env,
+        CURSOR_OVERLAP,
+    )
 
 
 def tick_state(
@@ -2049,7 +1857,7 @@ def tick_state(
     host"""
 
     def source(read: StateRead) -> WatchState:
-        return WatchState(
+        return watch_state(
             repo,
             workspace,
             read,
@@ -2084,38 +1892,6 @@ def tick_hold(
 def as_source(found: Source | Sequence[Finding]) -> Source:
     """A state read's source; rows read whole, as a test hands them, read as Rows"""
     return Rows(tuple(found)) if isinstance(found, Sequence) else found
-
-
-class TimedSource:
-    """#2484: a state read whose change check (with the items idle hands and open pull
-    requests wait on), each tier, and the sweep are timed on the tick's phase clock; the subjects' reads of
-    a walk go untimed. The walk reads through it; what checks the source's kind (Lister,
-    Drifting) reads the source itself"""
-
-    def __init__(self, source: Source, clock: journal.PhaseClock) -> None:
-        self._source, self._clock = source, clock
-
-    def changes(self, since: dt.datetime | None) -> Changes:
-        with self._clock.timed("change_check"):
-            return self._source.changes(since)
-
-    def tier(self, number: int, changes: Changes) -> list[Finding]:
-        with self._clock.timed(f"tier{number}"):
-            return self._source.tier(number, changes)
-
-    def sweep(self, changes: Changes) -> list[Finding]:
-        with self._clock.timed("sweep"):
-            return self._source.sweep(changes)
-
-    def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
-        return self._source.issues(numbers)
-
-    def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
-        return self._source.waited(numbers)
-
-    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
-        with self._clock.timed("change_check"):
-            return self._source.waited_items(items)
 
 
 def state_dir(git: Git) -> Path:
@@ -4431,7 +4207,8 @@ def tick_walk(
         handed = handed.without(dead.session)
     known = load_swept(state / SWEEP)
     # spec 079: tier 2 reads base_red.py on a failing default head, or after a reading not GREEN
-    changes = base_read(source.changes(None if cursor is None else cursor.at), cursor)
+    last_red = None if cursor is None else cursor.base_red
+    changes = base_read(source.changes(None if cursor is None else cursor.at), last_red)
     # #1447: the last session ended (busy and still_working let the tick on): a pull request it
     # was handed and wrote on, now labelled needs-decision, loses its hand, a change once, since
     # a dropped hand is gone the next tick; a dead session's hands are all gone already
@@ -4553,7 +4330,7 @@ def tick_walk(
     )
     stored = found.swept if sweeping or (known is not None and found.swept != known) else None
     after = Cursor(
-        now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, cursor), found.claims_until
+        now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, last_red), found.claims_until
     )
     # a walk that stopped at an item didn't read the tiers below it, so it keeps their hands,
     # a subject's past retry_hours too (spec 061); one that read every tier keeps the idle ones
@@ -5823,7 +5600,7 @@ def gate(
     verdicts: VerdictRun | None = None,
     progress: ProgressWriter | None = None,
     unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
-    cache: ListingKeep | None = None,
+    cache: ListingReader | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -6491,7 +6268,7 @@ def decided(
     verdicts: VerdictRun | None = None,
     progress: ProgressWriter | None = None,
     unpushed: UnpushedRead | None = None,
-    cache: ListingKeep | None = None,
+    cache: ListingReader | None = None,
     running: list[Decision] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
@@ -6828,13 +6605,12 @@ def decided(
     listings: list[item_list.Listing] = []  # spec 136: the walk's list read, once it made it, for the ready times
     cache_said: list[str] = []  # S-158-38: why the item cache kept no listing of it
 
-    def cached(found: item_list.Listing, began: dt.datetime) -> None:
-        """S-158-38: a real tick's list read kept as the item cache's listing; a dry run keeps nothing"""
+    def list_read(lister: Lister) -> ListingRead:
+        """S-158-38: a real tick's list read goes through the item cache, which keeps it; a dry run's keeps
+        nothing"""
         if dry_run or cache is None:
-            return
-        why = cache(state, repo, read.bot_login, found, began)
-        if why is not None:
-            cache_said.append(why)
+            return ListingRead(lister.listing(), None)
+        return cache(state, repo, read.bot_login, lister.listing, clock)
 
     try:
         ticked = tick_walk(
@@ -6857,7 +6633,7 @@ def decided(
             repo=repo,
             claimed=claimed,
             questions=agents.questions,
-            listing=None if lister is None else partial(kept_listing, lister, listings, cached, clock),
+            listing=None if lister is None else partial(tick_listing, partial(list_read, lister), listings, cache_said),
             live=alive,
             room=max(room, 1),  # #3220: a dry run with --walk past RUNNING lists with no room left
             one_each=cap > 1,

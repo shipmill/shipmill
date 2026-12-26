@@ -7,13 +7,14 @@ from typing import Any
 import pytest
 
 from shipmill import item_list
+from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed
 from shipmill.model import ItemRef
 from shipmill.store.walk_records import LISTED, SWEEP, Swept, load_listed, save_listed, save_swept
-from shipmill.walk import CURSOR_OVERLAP, End, Hand, Handed, Head, Pick, Pull, WaitedItem, due_items
+from shipmill.walk import CURSOR_OVERLAP, End, Hand, Handed, Head, Pick, WaitedItem, due_items
 
 from .test_gate import FakeClaude
 from .test_gate_walk import DECIDED, LATER, NEEDS_PR, NOW, PLANS, Source, cfg, changed, graphql_answer, pull, tick

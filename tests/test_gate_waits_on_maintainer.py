@@ -10,13 +10,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from shipmill.agents import Login, RoleName
+from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.roles import ResolvedRole
 from shipmill.status import gate_check
-from shipmill.walk import HANDED, Changes, Hand, Handed, Head, Pull, WaitedItem
+from shipmill.walk import HANDED, Hand, Handed, Head, WaitedItem
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick

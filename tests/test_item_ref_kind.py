@@ -21,6 +21,7 @@ from shipmill.domain.items.pool_item import PoolItem
 from shipmill.domain.items.pool_proposal import ProposalKind, proposal_id, ref_of
 from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.errors import ReleaseError
+from shipmill.forge import change_check
 from shipmill.model import ItemFacts, ItemRef, Kind
 from shipmill.status import parse_issues
 
@@ -214,7 +215,7 @@ def test_s153_8_the_walk_ignores_a_marker_it_ignored_an_underscore_owner_among_t
         4: [{"author": APP, "body": marker("o/lib#0")}],
         5: [{"author": APP, "body": marker("Other/Lib#7")}],
     }
-    found = walk.waits_on("romamo/demo", [3, 4, 5], BOT, GraphQL(comments, {}))
+    found = change_check.waits_on("romamo/demo", [3, 4, 5], BOT, GraphQL(comments, {}))
     assert found == {5: ItemRef("other/lib", 7)} and str(found[5]) == "Other/Lib#7"
 
 

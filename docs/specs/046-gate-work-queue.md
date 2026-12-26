@@ -295,4 +295,4 @@ Checked on the default branch plus #756's change, by the tests named, all passin
 - S-046-17: `test_s046_17_a_walk_above_tier_4_reads_it_only_for_an_updated_needs_decision_item`, `test_s046_17_an_answered_item_is_read_again_when_it_is_updated`
 - S-046-18: `test_s046_18_json_prints_walk_and_item_and_the_line_names_how_far`
 - S-046-19: `test_s046_19_a_dry_run_writes_no_record_and_walk_and_sweep_force_them`
-- S-046-20: `test_s046_20_status_reads_every_section_without_a_tier_or_sweep`, `test_s046_20_the_full_report_still_reads_the_host_rows`
+- S-046-20: `test_s046_20_the_full_report_still_reads_the_host_rows`

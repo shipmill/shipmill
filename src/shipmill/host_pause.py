@@ -38,9 +38,10 @@ from pathlib import Path
 from typing import TextIO
 
 from shipmill.claude_pause import NAMED, pauses_dir
+from shipmill.domain.grammar import zoned as moment
 from shipmill.github_budget import Bucket, Budget, Ledger, Priority, graphql_probe
 from shipmill.history import PAUSES, PauseLine, append, prune_journal
-from shipmill.walk import End, malformed, moment, write
+from shipmill.walk import End, malformed, write
 
 CAUSES = (End.GITHUB_LIMIT, End.DISK)
 PAUSES_LOCK = "pauses.lock"  # the flock every write of the pause journal takes (S-115-9)

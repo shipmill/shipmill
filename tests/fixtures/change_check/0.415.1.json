@@ -1,0 +1,4034 @@
+[
+ {
+  "case": "no cursor",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:20:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "nothing changed",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "no release yet",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "be471013b97eba12",
+   "updated": [],
+   "asked": false,
+   "tag": null,
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "updated items",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [
+    1,
+    2,
+    4
+   ],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T09:10:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {
+    "4": "2026-11-16T09:10:00+00:00",
+    "2": "2026-11-16T09:10:00+00:00",
+    "1": "2026-11-16T09:10:00+00:00"
+   },
+   "closed": []
+  }
+ },
+ {
+  "case": "an updated question",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "aa12f2b8d198140c",
+   "updated": [
+    4
+   ],
+   "asked": true,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {
+    "4": "2026-11-16T09:10:00+00:00"
+   },
+   "closed": []
+  }
+ },
+ {
+  "case": "closed issues",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "aa12f2b8d198140c",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": [
+    8,
+    9
+   ]
+  }
+ },
+ {
+  "case": "a head's checks SUCCESS",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a head's checks PENDING",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "fbae1b8acab3f19a",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [
+     1
+    ],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "PENDING"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a head's checks EXPECTED",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1f5eca8abe25e094",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [
+     1
+    ],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "EXPECTED"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a head's checks FAILURE",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "ef5cf58c9bb57c9c",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [
+     1
+    ],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "FAILURE"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a head's checks ERROR",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "b2413c28c2faffb3",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [
+     1
+    ],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "ERROR"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a head's checks None",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "877d311236453265",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [
+     1
+    ],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": null
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the default head's checks SUCCESS",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "aa12f2b8d198140c",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the default head's checks PENDING",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "e2aa3ffe27b510e7",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the default head's checks EXPECTED",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "cefc9bad979ce435",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the default head's checks FAILURE",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "41452b50ccbae054",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": true
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the default head's checks ERROR",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "fc3445527d64bb68",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": true
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the default head's checks None",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "aa12f2b8d198140c",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a pull request CONFLICTING",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "877d311236453265",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [
+     1
+    ],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": null
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": true,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a pull request UNKNOWN",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "877d311236453265",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [
+     1
+    ],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": null
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a draft that conflicts",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "3e106cd74a9b3f65",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": true,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [
+     1
+    ],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "ODD"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": true,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a fork's pull request",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "8d3699c5914fcb6b",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": true,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "ODD"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": true,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a person's",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "999bd10246df0d2e",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [
+       {
+        "name": "Human"
+       }
+      ],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [
+       {
+        "login": "amy"
+       }
+      ],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [
+     [
+      1,
+      [
+       "amy"
+      ]
+     ]
+    ],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a person's, unassigned",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "554eaf14512870c4",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [
+       {
+        "name": "role:legal"
+       }
+      ],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a question",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "a6c54f9e5db86d01",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [
+       {
+        "name": "needs-decision"
+       }
+      ],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [
+     1
+    ],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "FAILURE"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": true,
+     "conflicting": true,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a question answered",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": "2026-11-16T09:10:00+00:00"
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "no author",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": null,
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "an App's",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "app/shipmill-demo",
+       "is_bot": true
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "landed",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "aa12f2b8d198140c",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": {
+     "number": 4,
+     "at": "2026-11-16T09:10:00+00:00"
+    },
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "incidents",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "be53e6076e80a61d",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [
+     {
+      "number": 6,
+      "title": "demo is down",
+      "createdAt": "2026-11-16T08:00:00Z",
+      "author": "amy",
+      "labels": [
+       "bug",
+       "incident"
+      ],
+      "closing_prs": []
+     },
+     {
+      "number": 7,
+      "title": "demo is down",
+      "createdAt": "2026-11-16T08:00:00Z",
+      "author": "ghost",
+      "labels": [
+       "bug",
+       "incident"
+      ],
+      "closing_prs": [
+       3
+      ]
+     }
+    ],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a failed run",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "repos/romamo/demo/actions/workflows/release.yml/runs?per_page=10"
+   ]
+  ],
+  "gave": {
+   "signature": "bb19114a2378c83d",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [
+     {
+      "workflow": "release.yml",
+      "status": "completed",
+      "conclusion": "failure",
+      "createdAt": "2026-11-16T08:00:00Z",
+      "url": "https://github.com/romamo/demo/actions/runs/5"
+     },
+     {
+      "workflow": "release.yml",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "createdAt": "2026-11-16T08:00:00Z",
+      "url": "https://github.com/romamo/demo/actions/runs/6"
+     },
+     {
+      "workflow": "release.yml",
+      "status": "in_progress",
+      "conclusion": null,
+      "createdAt": "2026-11-16T08:00:00Z",
+      "url": "https://github.com/romamo/demo/actions/runs/7"
+     }
+    ],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a green run",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "repos/romamo/demo/actions/workflows/release.yml/runs?per_page=10"
+   ],
+   [
+    "gh",
+    "api",
+    "repos/romamo/demo/actions/workflows/operate.yml/runs?per_page=10"
+   ]
+  ],
+  "gave": {
+   "signature": "7cc3c63012721c4f",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [],
+    "incidents": [],
+    "runs": [
+     {
+      "workflow": "release.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-11-16T08:00:00Z",
+      "url": "https://github.com/romamo/demo/actions/runs/5"
+     }
+    ],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {},
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a second page",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pulls: pullRequests(states: OPEN, first: 20, after: \"c1\", orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pulls: pullRequests(states: OPEN, first: 20, after: \"c2\", orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {
+   "signature": "29272b4855443d9a",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     },
+     {
+      "number": 2,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000002",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     },
+     {
+      "number": 3,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000003",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1,
+     2,
+     3
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    },
+    "2": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000002",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/2",
+     "fork": false,
+     "answered": null
+    },
+    "3": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000003",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/3",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "two connections with more",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!) { repository(owner: $owner, name: $name) { updated: issues(states: OPEN, first: 20, after: \"u1\", filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, after: \"c1\", orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z"
+   ]
+  ],
+  "gave": {
+   "signature": "babf98def3f91861",
+   "updated": [
+    4,
+    5
+   ],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 2,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000002",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     },
+     {
+      "number": 3,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000003",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     2,
+     3
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "2": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000002",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/2",
+     "fork": false,
+     "answered": null
+    },
+    "3": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000003",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/3",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {
+    "4": "2026-11-16T09:10:00+00:00",
+    "5": "2026-11-16T09:10:00+00:00"
+   },
+   "closed": []
+  }
+ },
+ {
+  "case": "a cursor that stands",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pulls: pullRequests(states: OPEN, first: 20, after: \"c1\", orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "refused": "GitHub reported more pulls, but the page cursor did not advance ('c1')"
+ },
+ {
+  "case": "waits, an interactive gate",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "29272b4855443d9a",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": [
+       "o/r#7"
+      ]
+     },
+     {
+      "number": 2,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000002",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": [
+       "o/r#8"
+      ]
+     },
+     {
+      "number": 3,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000003",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": [
+       "romamo/demo#9"
+      ]
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1,
+     2,
+     3
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    },
+    "2": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000002",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/2",
+     "fork": false,
+     "answered": null
+    },
+    "3": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000003",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/3",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "waits, its App",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "29272b4855443d9a",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": [
+       "o/r#7"
+      ]
+     },
+     {
+      "number": 2,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000002",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     },
+     {
+      "number": 3,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000003",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1,
+     2,
+     3
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    },
+    "2": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000002",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/2",
+     "fork": false,
+     "answered": null
+    },
+    "3": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000003",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/3",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "waits, headless",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "29272b4855443d9a",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": [
+       "o/r#7"
+      ]
+     },
+     {
+      "number": 2,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000002",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     },
+     {
+      "number": 3,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000003",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1,
+     2,
+     3
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    },
+    "2": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000002",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/2",
+     "fork": false,
+     "answered": null
+    },
+    "3": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000003",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/3",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "a long thread",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueOrPullRequest(number: 1) { ... on Issue { comments(last: 100, before: \"s1\") { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } } ... on PullRequest { comments(last: 100, before: \"s1\") { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": [
+       "o/r#7"
+      ]
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "no repository",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed no repository for the change check: {'data': {'repository': None}}"
+ },
+ {
+  "case": "no connection",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed no updated connection: None"
+ },
+ {
+  "case": "an odd conflict state",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed mergeable state 'ODD' for #1"
+ },
+ {
+  "case": "an odd rollup",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed check rollup 'ODD' for #1"
+ },
+ {
+  "case": "an odd author",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed #1's author as something other than a login"
+ },
+ {
+  "case": "an odd assignee",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed #1's assignees as something other than logins"
+ },
+ {
+  "case": "an odd branch",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed headRefName '' for #1"
+ },
+ {
+  "case": "the default head unread",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "refused": "gh api graphql printed no check rollup for the default head: {'target': {}}"
+ },
+ {
+  "case": "runs unread",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "repos/romamo/demo/actions/workflows/release.yml/runs?per_page=10"
+   ]
+  ],
+  "refused": "gh api .../runs printed no workflow_runs: {'workflow_runs': None}"
+ },
+ {
+  "case": "the window, no queue",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "1e82ae7c1ff08681",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [
+     1
+    ],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": "SUCCESS"
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the window, a queued draft",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ]
+  ],
+  "gave": {
+   "signature": "084e6c804c8cd5c8",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": true,
+      "isCrossRepository": false,
+      "labels": [
+       {
+        "name": "rollout:queued"
+       }
+      ],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [
+     1
+    ],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": null
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the window, the spacing passed",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name } l0: pullRequests(states: MERGED, labels: [\"rollout:normal\"], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { mergedAt updatedAt baseRefName } } l1: pullRequests(states: MERGED, labels: [\"rollout:high\"], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { mergedAt updatedAt baseRefName } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {
+   "signature": "387aee48c59ef9a3",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [
+       {
+        "name": "rollout:queued"
+       }
+      ],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [
+     1
+    ],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": true,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": null
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "the window, the spacing stands",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!, $since: DateTime!, $label: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { oid ... on Commit { statusCheckRollup { state } } ... on Commit { history(first: 10) { nodes { associatedPullRequests(first: 1) { nodes { number mergedAt } } } } } } } latestRelease { tagName } updated: issues(states: OPEN, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt labels(first: 50) { nodes { name } } } } pulls: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName labels(first: 50) { nodes { name } } assignees(first: 10) { nodes { login } } unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) { nodes { ... on UnlabeledEvent { createdAt label { name } } } } number body createdAt lastEditedAt author { __typename login } authorAssociation comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } incidents: issues(states: OPEN, labels: [$label], first: 20) { pageInfo { hasNextPage endCursor } nodes { number title createdAt author { login } labels(first: 50) { nodes { name } } closedByPullRequestsReferences(first: 20) { nodes { number } } } } closed: issues(states: CLOSED, first: 20, filterBy: {since: $since}) { pageInfo { hasNextPage endCursor } nodes { number } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo",
+    "-f",
+    "since=2026-11-16T09:05:00Z",
+    "-f",
+    "label=incident"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name } l0: pullRequests(states: MERGED, labels: [\"rollout:normal\"], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { mergedAt updatedAt baseRefName } } l1: pullRequests(states: MERGED, labels: [\"rollout:high\"], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { mergedAt updatedAt baseRefName } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {
+   "signature": "387aee48c59ef9a3",
+   "updated": [],
+   "asked": false,
+   "tag": "v1.0.0",
+   "known": {
+    "default_branch": "main",
+    "held": false,
+    "prs": [
+     {
+      "number": 1,
+      "isDraft": false,
+      "isCrossRepository": false,
+      "labels": [
+       {
+        "name": "rollout:queued"
+       }
+      ],
+      "headRefOid": "0000000000000000000000000000000000000001",
+      "assignees": [],
+      "author": {
+       "login": "amy",
+       "is_bot": false
+      },
+      "depends": []
+     }
+    ],
+    "incidents": [],
+    "runs": [],
+    "base_read": false
+   },
+   "forced": false,
+   "flight": {
+    "ci": [
+     1
+    ],
+    "landing": [],
+    "failing": [],
+    "landed": null,
+    "with_person": [],
+    "drafts": [],
+    "decision": [],
+    "conflicting": [],
+    "default_branch": "main"
+   },
+   "window": false,
+   "pulls": {
+    "1": {
+     "head": {
+      "sha": "0000000000000000000000000000000000000001",
+      "rollup": null
+     },
+     "updated": "2026-11-16T08:00:00+00:00",
+     "asked": false,
+     "conflicting": false,
+     "branch": "fix/1",
+     "fork": false,
+     "answered": null
+    }
+   },
+   "stamps": {},
+   "closed": []
+  }
+ },
+ {
+  "case": "no subject",
+  "commands": [],
+  "gave": {}
+ },
+ {
+  "case": "subjects past a page",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { i1: issueOrPullRequest(number: 1) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i2: issueOrPullRequest(number: 2) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i3: issueOrPullRequest(number: 3) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i4: issueOrPullRequest(number: 4) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i5: issueOrPullRequest(number: 5) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i6: issueOrPullRequest(number: 6) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i7: issueOrPullRequest(number: 7) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i8: issueOrPullRequest(number: 8) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i9: issueOrPullRequest(number: 9) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i10: issueOrPullRequest(number: 10) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i11: issueOrPullRequest(number: 11) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i12: issueOrPullRequest(number: 12) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i13: issueOrPullRequest(number: 13) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i14: issueOrPullRequest(number: 14) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i15: issueOrPullRequest(number: 15) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i16: issueOrPullRequest(number: 16) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i17: issueOrPullRequest(number: 17) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i18: issueOrPullRequest(number: 18) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i19: issueOrPullRequest(number: 19) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i20: issueOrPullRequest(number: 20) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i21: issueOrPullRequest(number: 21) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i22: issueOrPullRequest(number: 22) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i23: issueOrPullRequest(number: 23) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i24: issueOrPullRequest(number: 24) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i25: issueOrPullRequest(number: 25) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i26: issueOrPullRequest(number: 26) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i27: issueOrPullRequest(number: 27) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i28: issueOrPullRequest(number: 28) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i29: issueOrPullRequest(number: 29) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i30: issueOrPullRequest(number: 30) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i31: issueOrPullRequest(number: 31) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i32: issueOrPullRequest(number: 32) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i33: issueOrPullRequest(number: 33) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i34: issueOrPullRequest(number: 34) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i35: issueOrPullRequest(number: 35) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i36: issueOrPullRequest(number: 36) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i37: issueOrPullRequest(number: 37) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i38: issueOrPullRequest(number: 38) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i39: issueOrPullRequest(number: 39) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i40: issueOrPullRequest(number: 40) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i41: issueOrPullRequest(number: 41) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i42: issueOrPullRequest(number: 42) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i43: issueOrPullRequest(number: 43) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i44: issueOrPullRequest(number: 44) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i45: issueOrPullRequest(number: 45) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i46: issueOrPullRequest(number: 46) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i47: issueOrPullRequest(number: 47) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i48: issueOrPullRequest(number: 48) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i49: issueOrPullRequest(number: 49) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i50: issueOrPullRequest(number: 50) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i51: issueOrPullRequest(number: 51) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i52: issueOrPullRequest(number: 52) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i53: issueOrPullRequest(number: 53) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i54: issueOrPullRequest(number: 54) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i55: issueOrPullRequest(number: 55) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i56: issueOrPullRequest(number: 56) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i57: issueOrPullRequest(number: 57) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i58: issueOrPullRequest(number: 58) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i59: issueOrPullRequest(number: 59) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i60: issueOrPullRequest(number: 60) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i61: issueOrPullRequest(number: 61) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i62: issueOrPullRequest(number: 62) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i63: issueOrPullRequest(number: 63) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i64: issueOrPullRequest(number: 64) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i65: issueOrPullRequest(number: 65) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i66: issueOrPullRequest(number: 66) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i67: issueOrPullRequest(number: 67) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i68: issueOrPullRequest(number: 68) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i69: issueOrPullRequest(number: 69) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i70: issueOrPullRequest(number: 70) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i71: issueOrPullRequest(number: 71) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i72: issueOrPullRequest(number: 72) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i73: issueOrPullRequest(number: 73) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i74: issueOrPullRequest(number: 74) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i75: issueOrPullRequest(number: 75) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i76: issueOrPullRequest(number: 76) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i77: issueOrPullRequest(number: 77) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i78: issueOrPullRequest(number: 78) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i79: issueOrPullRequest(number: 79) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i80: issueOrPullRequest(number: 80) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i81: issueOrPullRequest(number: 81) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i82: issueOrPullRequest(number: 82) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i83: issueOrPullRequest(number: 83) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i84: issueOrPullRequest(number: 84) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i85: issueOrPullRequest(number: 85) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i86: issueOrPullRequest(number: 86) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i87: issueOrPullRequest(number: 87) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i88: issueOrPullRequest(number: 88) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i89: issueOrPullRequest(number: 89) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i90: issueOrPullRequest(number: 90) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i91: issueOrPullRequest(number: 91) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i92: issueOrPullRequest(number: 92) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i93: issueOrPullRequest(number: 93) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i94: issueOrPullRequest(number: 94) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i95: issueOrPullRequest(number: 95) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i96: issueOrPullRequest(number: 96) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i97: issueOrPullRequest(number: 97) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i98: issueOrPullRequest(number: 98) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i99: issueOrPullRequest(number: 99) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } i100: issueOrPullRequest(number: 100) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { i101: issueOrPullRequest(number: 101) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {
+   "1": "2026-11-16T08:00:00+00:00",
+   "2": "2026-11-16T08:00:00+00:00",
+   "3": "2026-11-16T08:00:00+00:00",
+   "4": "2026-11-16T08:00:00+00:00",
+   "5": "2026-11-16T08:00:00+00:00",
+   "6": "2026-11-16T08:00:00+00:00",
+   "7": "2026-11-16T08:00:00+00:00",
+   "8": "2026-11-16T08:00:00+00:00",
+   "9": "2026-11-16T08:00:00+00:00",
+   "10": "2026-11-16T08:00:00+00:00",
+   "11": "2026-11-16T08:00:00+00:00",
+   "12": "2026-11-16T08:00:00+00:00",
+   "13": "2026-11-16T08:00:00+00:00",
+   "14": "2026-11-16T08:00:00+00:00",
+   "15": "2026-11-16T08:00:00+00:00",
+   "16": "2026-11-16T08:00:00+00:00",
+   "17": "2026-11-16T08:00:00+00:00",
+   "18": "2026-11-16T08:00:00+00:00",
+   "19": "2026-11-16T08:00:00+00:00",
+   "20": "2026-11-16T08:00:00+00:00",
+   "21": "2026-11-16T08:00:00+00:00",
+   "22": "2026-11-16T08:00:00+00:00",
+   "23": "2026-11-16T08:00:00+00:00",
+   "24": "2026-11-16T08:00:00+00:00",
+   "25": "2026-11-16T08:00:00+00:00",
+   "26": "2026-11-16T08:00:00+00:00",
+   "27": "2026-11-16T08:00:00+00:00",
+   "28": "2026-11-16T08:00:00+00:00",
+   "29": "2026-11-16T08:00:00+00:00",
+   "30": "2026-11-16T08:00:00+00:00",
+   "31": "2026-11-16T08:00:00+00:00",
+   "32": "2026-11-16T08:00:00+00:00",
+   "33": "2026-11-16T08:00:00+00:00",
+   "34": "2026-11-16T08:00:00+00:00",
+   "35": "2026-11-16T08:00:00+00:00",
+   "36": "2026-11-16T08:00:00+00:00",
+   "37": "2026-11-16T08:00:00+00:00",
+   "38": "2026-11-16T08:00:00+00:00",
+   "39": "2026-11-16T08:00:00+00:00",
+   "40": "2026-11-16T08:00:00+00:00",
+   "41": "2026-11-16T08:00:00+00:00",
+   "42": "2026-11-16T08:00:00+00:00",
+   "43": "2026-11-16T08:00:00+00:00",
+   "44": "2026-11-16T08:00:00+00:00",
+   "45": "2026-11-16T08:00:00+00:00",
+   "46": "2026-11-16T08:00:00+00:00",
+   "47": "2026-11-16T08:00:00+00:00",
+   "48": "2026-11-16T08:00:00+00:00",
+   "49": "2026-11-16T08:00:00+00:00",
+   "50": "2026-11-16T08:00:00+00:00",
+   "51": "2026-11-16T08:00:00+00:00",
+   "52": "2026-11-16T08:00:00+00:00",
+   "53": "2026-11-16T08:00:00+00:00",
+   "54": "2026-11-16T08:00:00+00:00",
+   "55": "2026-11-16T08:00:00+00:00",
+   "56": "2026-11-16T08:00:00+00:00",
+   "57": "2026-11-16T08:00:00+00:00",
+   "58": "2026-11-16T08:00:00+00:00",
+   "59": "2026-11-16T08:00:00+00:00",
+   "60": "2026-11-16T08:00:00+00:00",
+   "61": "2026-11-16T08:00:00+00:00",
+   "62": "2026-11-16T08:00:00+00:00",
+   "63": "2026-11-16T08:00:00+00:00",
+   "64": "2026-11-16T08:00:00+00:00",
+   "65": "2026-11-16T08:00:00+00:00",
+   "66": "2026-11-16T08:00:00+00:00",
+   "67": "2026-11-16T08:00:00+00:00",
+   "68": "2026-11-16T08:00:00+00:00",
+   "69": "2026-11-16T08:00:00+00:00",
+   "70": "2026-11-16T08:00:00+00:00",
+   "71": "2026-11-16T08:00:00+00:00",
+   "72": "2026-11-16T08:00:00+00:00",
+   "73": "2026-11-16T08:00:00+00:00",
+   "74": "2026-11-16T08:00:00+00:00",
+   "75": "2026-11-16T08:00:00+00:00",
+   "76": "2026-11-16T08:00:00+00:00",
+   "77": "2026-11-16T08:00:00+00:00",
+   "78": "2026-11-16T08:00:00+00:00",
+   "79": "2026-11-16T08:00:00+00:00",
+   "80": "2026-11-16T08:00:00+00:00",
+   "81": "2026-11-16T08:00:00+00:00",
+   "82": "2026-11-16T08:00:00+00:00",
+   "83": "2026-11-16T08:00:00+00:00",
+   "84": "2026-11-16T08:00:00+00:00",
+   "85": "2026-11-16T08:00:00+00:00",
+   "86": "2026-11-16T08:00:00+00:00",
+   "87": "2026-11-16T08:00:00+00:00",
+   "88": "2026-11-16T08:00:00+00:00",
+   "89": "2026-11-16T08:00:00+00:00",
+   "90": "2026-11-16T08:00:00+00:00",
+   "91": "2026-11-16T08:00:00+00:00",
+   "92": "2026-11-16T08:00:00+00:00",
+   "93": "2026-11-16T08:00:00+00:00",
+   "94": "2026-11-16T08:00:00+00:00",
+   "95": "2026-11-16T08:00:00+00:00",
+   "96": "2026-11-16T08:00:00+00:00",
+   "97": "2026-11-16T08:00:00+00:00",
+   "98": "2026-11-16T08:00:00+00:00",
+   "99": "2026-11-16T08:00:00+00:00",
+   "100": "2026-11-16T08:00:00+00:00"
+  }
+ },
+ {
+  "case": "a subject unread",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { i3: issueOrPullRequest(number: 3) { ... on Issue { updatedAt } ... on PullRequest { updatedAt } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "refused": "gh api graphql printed {'title': 'x'} for #3, not its updatedAt"
+ },
+ {
+  "case": "markers without an App",
+  "commands": [],
+  "gave": {}
+ },
+ {
+  "case": "markers",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { i3: issueOrPullRequest(number: 3) { ... on Issue { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } ... on PullRequest { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } } i4: issueOrPullRequest(number: 4) { ... on Issue { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } ... on PullRequest { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } } i5: issueOrPullRequest(number: 5) { ... on Issue { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } ... on PullRequest { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } } i6: issueOrPullRequest(number: 6) { ... on Issue { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } ... on PullRequest { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query { w0: resource(url: \"https://github.com/o/r/issues/7\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } w1: resource(url: \"https://github.com/o/r/issues/9\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } }"
+   ]
+  ],
+  "gave": {
+   "3": {
+    "item": {
+     "repo": "o/r",
+     "item": 7
+    },
+    "read": {
+     "updated": "2026-11-16T09:10:00+00:00",
+     "closed": false,
+     "closed_at": null
+    }
+   },
+   "5": {
+    "item": {
+     "repo": "o/r",
+     "item": 9
+    },
+    "read": null
+   }
+  }
+ },
+ {
+  "case": "no marker",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { i6: issueOrPullRequest(number: 6) { ... on Issue { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } ... on PullRequest { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {}
+ },
+ {
+  "case": "a long thread's marker",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { i3: issueOrPullRequest(number: 3) { ... on Issue { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } ... on PullRequest { comments(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { author { __typename login } body } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueOrPullRequest(number: 3) { ... on Issue { comments(last: 100, before: \"s1\") { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } } ... on PullRequest { comments(last: 100, before: \"s1\") { pageInfo { hasPreviousPage startCursor } nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query { w0: resource(url: \"https://github.com/o/r/issues/7\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } }"
+   ]
+  ],
+  "gave": {
+   "3": {
+    "item": {
+     "repo": "o/r",
+     "item": 7
+    },
+    "read": {
+     "updated": "2026-11-16T09:10:00+00:00",
+     "closed": false,
+     "closed_at": null
+    }
+   }
+  }
+ },
+ {
+  "case": "the open items",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } } issues: issues(states: OPEN, first: 100) { pageInfo { hasNextPage endCursor } nodes { number title updatedAt labels(first: 50) { nodes { name } } blockedBy(first: 20) { pageInfo { hasNextPage endCursor } nodes { number state closedAt repository { nameWithOwner } } } } } pulls: pullRequests(states: OPEN, first: 100) { pageInfo { hasNextPage endCursor } nodes { number title updatedAt labels(first: 50) { nodes { name } } headRefOid headRefName isCrossRepository commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ],
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } } issues: issues(states: OPEN, first: 100, after: \"c1\") { pageInfo { hasNextPage endCursor } nodes { number title updatedAt labels(first: 50) { nodes { name } } blockedBy(first: 20) { pageInfo { hasNextPage endCursor } nodes { number state closedAt repository { nameWithOwner } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "gave": {
+   "items": {
+    "4": {
+     "number": 4,
+     "kind": "issue",
+     "title": "item 4",
+     "updated": "2026-11-16T08:00:00+00:00",
+     "labels": {
+      "items": [
+       {
+        "value": "bug"
+       }
+      ]
+     },
+     "blockers": [
+      {
+       "repo": "romamo/demo",
+       "number": 2,
+       "closed": false,
+       "closed_at": null,
+       "source": "relation"
+      }
+     ],
+     "head": null,
+     "rollup": null,
+     "branch": null,
+     "fork": false
+    },
+    "3": {
+     "number": 3,
+     "kind": "pull",
+     "title": "item 3",
+     "updated": "2026-11-16T08:00:00+00:00",
+     "labels": {
+      "items": [
+       {
+        "value": "bug"
+       }
+      ]
+     },
+     "blockers": [],
+     "head": "0000000000000000000000000000000000000003",
+     "rollup": null,
+     "branch": "fix/3",
+     "fork": false
+    },
+    "5": {
+     "number": 5,
+     "kind": "issue",
+     "title": "item 5",
+     "updated": "2026-11-16T08:00:00+00:00",
+     "labels": {
+      "items": [
+       {
+        "value": "bug"
+       }
+      ]
+     },
+     "blockers": [],
+     "head": null,
+     "rollup": null,
+     "branch": null,
+     "fork": false
+    }
+   },
+   "default": null
+  }
+ },
+ {
+  "case": "the open items unread",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } } issues: issues(states: OPEN, first: 100) { pageInfo { hasNextPage endCursor } nodes { number title updatedAt labels(first: 50) { nodes { name } } blockedBy(first: 20) { pageInfo { hasNextPage endCursor } nodes { number state closedAt repository { nameWithOwner } } } } } pulls: pullRequests(states: OPEN, first: 100) { pageInfo { hasNextPage endCursor } nodes { number title updatedAt labels(first: 50) { nodes { name } } headRefOid headRefName isCrossRepository commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }",
+    "-f",
+    "owner=romamo",
+    "-f",
+    "name=demo"
+   ]
+  ],
+  "refused": "the open items' list can't be read: the answer holds no repository, got {\"data\": {\"repository\": null}}"
+ },
+ {
+  "case": "no waited item",
+  "commands": [],
+  "gave": {}
+ },
+ {
+  "case": "waited items",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query { w0: resource(url: \"https://github.com/o/r/issues/7\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } w1: resource(url: \"https://github.com/o/r/issues/9\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } w2: resource(url: \"https://github.com/other/lib/issues/12\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } }"
+   ]
+  ],
+  "gave": {
+   "o/r#7": {
+    "updated": "2026-11-16T09:10:00+00:00",
+    "closed": false,
+    "closed_at": null
+   },
+   "other/lib#12": {
+    "updated": "2026-11-16T09:10:00+00:00",
+    "closed": true,
+    "closed_at": "2026-11-16T09:10:00+00:00"
+   }
+  }
+ },
+ {
+  "case": "a closed one with no time",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query { w0: resource(url: \"https://github.com/o/r/issues/7\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } }"
+   ]
+  ],
+  "refused": "gh api graphql printed o/r#7 closed with no closedAt: {'updatedAt': '2026-11-16T09:10:00Z', 'closed': True, 'closedAt': None}"
+ },
+ {
+  "case": "waited items unread",
+  "commands": [
+   [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    "query=query { w0: resource(url: \"https://github.com/o/r/issues/7\") { ... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt } } }"
+   ]
+  ],
+  "refused": "gh api graphql printed no data for the items subjects wait on: {'data': None}"
+ }
+]
