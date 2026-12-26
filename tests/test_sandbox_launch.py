@@ -480,9 +480,16 @@ def _imported(module: object, node: ast.expr) -> object:
     return getattr(_imported(module, node.value), node.attr)
 
 
-def _module_value(stem: str, node: ast.expr) -> object:
-    """node as shipmill.<stem> has it, the module imported only when a name is read"""
-    return _imported(importlib.import_module(f"shipmill.{stem}"), node)
+def _module_value(name: str, node: ast.expr) -> object:
+    """node as shipmill.<name> has it, the module imported only when a name is read"""
+    module = importlib.import_module(f"shipmill.{name}")
+    if isinstance(node, ast.Name) and not hasattr(module, node.id):  # imported inside a function
+        assert module.__file__ is not None
+        for found in source_tree.nodes(Path(module.__file__)):
+            if isinstance(found, ast.ImportFrom) and node.id in {a.asname or a.name for a in found.names}:
+                [real] = [a.name for a in found.names if (a.asname or a.name) == node.id]
+                return getattr(importlib.import_module(str(found.module)), real)
+    return _imported(module, node)
 
 
 def _literal_value(literals: dict[str, str], node: ast.expr) -> object:
@@ -496,9 +503,11 @@ def test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir() 
     writes it; the token caches and gh-config stay the session's, as S-087-6 says"""
     found: set[str] = set()
     for path in source_tree.files():
-        if path.parent != SRC:  # the package's own modules, not its subpackages'
+        # the package's own modules, and `store`'s, where v2 keeps the state files (spec 173)
+        if path.parent not in (SRC, SRC / "store"):
             continue
-        found |= _state_entries(path, functools.partial(_module_value, path.stem))
+        module = ".".join(path.relative_to(SRC).with_suffix("").parts)
+        found |= _state_entries(path, functools.partial(_module_value, module))
     for path in sorted(SKILLS.glob("*/scripts/*.py")):
         found |= _state_entries(path, functools.partial(_literal_value, _literals(path)))
     sessions = {n for n in found if n == GH_CONFIG or n.startswith(TOKEN_CACHES)}
