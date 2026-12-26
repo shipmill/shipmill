@@ -4,6 +4,7 @@
   "decision": {"action": "LAUNCH", "reason": "ISSUES NEW romamo/demo needs an agent (tier 6); read tiers 1-6", "work": ["ISSUES romamo/demo: NEW #12 #14; NEEDS_PR #9"], "stopped": [], "launched": "s1", "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
   "lines": ["LAUNCH: ISSUES NEW romamo/demo needs an agent (tier 6); read tiers 1-6; refused: [agents.sandbox] local_ports (spec 087)", "  ISSUES romamo/demo: NEW #12 #14; NEEDS_PR #9", "  launched s1: claude attach s1"],
   "exit": 0,
+  "printed": {"err": ["shipmill: refused: [agents.sandbox] local_ports is dropped on linux: local ports wait for the Linux probe (S-087-29) (spec 087); a macOS gate opens it; on this host, leave it for the probe or delete it; local ports is off", ""]},
   "files": {
    "state/cursor.json": {"json": {"at": "2026-10-04T11:55:00+00:00", "base_red": false, "signature": "rows"}},
    "state/gate.json": {"json": {"fingerprint": "4b0a0682e34a2974", "session": "s1", "item": "ISSUES NEW romamo/demo", "at": "2026-10-04T12:00:00+00:00"}},

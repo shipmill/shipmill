@@ -39,6 +39,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import uuid
@@ -49,12 +50,14 @@ from typing import Any, TextIO
 import pytest
 
 from shipmill import gate as old_gate
+from shipmill import refused
 from shipmill import walk as old_walk
 from shipmill.claude_pause import credential_id
 from shipmill.claude_token import ApiKey, Token
 from shipmill.cli import _gate_exit
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
+from shipmill.policy.sandbox import MACOS
 from shipmill.requires import running as running_version
 from shipmill.version import Version
 
@@ -102,7 +105,7 @@ class Case:
         self.calls.append(call)
         if self.record:
             return
-        kept = load(self.file).get(self.name, [])
+        kept = [hosted(call) for call in load(self.file).get(self.name, [])]
         number = len(self.calls)
         if number > len(kept):
             raise AssertionError(f"{self.id}, tick {number}: no such record in {self.file}; {again(self.id)}")
@@ -122,9 +125,25 @@ class Case:
             raise AssertionError(f"{self.id}: {len(self.calls)} tick(s) where {self.file} holds {kept}")
 
 
+def hosted(kept: Json, platform: str = sys.platform) -> Json:
+    """A record as this platform's tick gives it: `allowLocalBinding`, which a launch opens on macOS
+    alone (S-087-26), is left out off it, so a tick there that opens it still differs. Record on macOS"""
+    if platform == MACOS:
+        return kept
+    if isinstance(kept, dict):
+        return {k: hosted(v, platform) for k, v in kept.items() if k != "allowLocalBinding"}
+    return [hosted(v, platform) for v in kept] if isinstance(kept, list) else kept
+
+
 def unversioned(text: str) -> str:
     """The running version as a placeholder, since each release changes it"""
-    return re.sub(rf"(?<![\w.]){re.escape(str(running_version()))}(?![\w.])", "<version>", text)
+    return _version().sub("<version>", text)
+
+
+@functools.cache
+def _version() -> re.Pattern[str]:
+    """Read from the package's metadata once a process, since every text of a record is searched"""
+    return re.compile(rf"(?<![\w.]){re.escape(str(running_version()))}(?![\w.])")
 
 
 def record_name(test: str) -> str:
@@ -224,6 +243,7 @@ _CASE: list[Case] = []  # the test that runs, set by tests/conftest.py around it
 def running(case: Case) -> Iterator[None]:
     """A test's body: its calls are the case's, and once it passed the case has ended"""
     _CASE.append(case)
+    refused.begin()  # a refused key is told once a command: a test is a new one, whatever ran before it
     try:
         yield
         case.ended()
@@ -288,6 +308,8 @@ def lines(text: str) -> Json:
 def content(data: bytes) -> Json:
     """A state file: as JSON, or JSON by line, when a form the gate writes gives the same bytes back, else its
     lines, so no byte of a file goes unrecorded"""
+    if data.startswith(SQLITE):
+        return {"sqlite": tables(data)}
     text = data.decode("utf-8")
     for form, (read, write) in FORMS.items():
         try:
@@ -297,6 +319,18 @@ def content(data: bytes) -> Json:
         if write(found) == text:
             return {form: found}
     return {"lines": text.split("\n")}
+
+
+SQLITE = b"SQLite format 3\0"
+
+
+def tables(data: bytes) -> list[str]:
+    """A database as the SQL that makes it: its pages differ from one SQLite to the next"""
+    whole = bytearray(data)
+    whole[18:20] = b"\1\1"  # a file in WAL mode can't be read from memory
+    with contextlib.closing(sqlite3.connect(":memory:")) as held:
+        held.deserialize(bytes(whole))
+        return list(held.iterdump())
 
 
 def rows_of(text: str) -> Json:
@@ -352,6 +386,7 @@ def owned(base: Path, root: Path | None) -> list[str]:
 SLUG = re.compile(r"[^A-Za-z0-9]")  # what Claude Code writes as - in a project folder's name
 TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?P<seconds>:\d\d(?:\.\d+)?)?(?:\+00:00|Z)?")
 REAL = 30 * 24 * 60  # minutes: a time further from the real clock is one the test names
+USER = re.compile(r"\b(uid|chown) (\d+)\b")
 COMMIT = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
 
 
@@ -382,6 +417,7 @@ class Scrub:
             text = text.replace(slug, "<tmp>")
         for value, name in sorted(self.fixed.items(), key=lambda pair: -len(pair[0])):
             text = text.replace(value, name)
+        text = USER.sub(self.user, text)
         text = COMMIT.sub(self.commit, text)
         if self.now is not None:
             text = TIME.sub(self.time, text)
@@ -395,6 +431,11 @@ class Scrub:
         step = 1 if found["seconds"] else 5
         away = round(((at if at.tzinfo else at.replace(tzinfo=dt.UTC)) - self.now).total_seconds() / 60 / step) * step
         return found[0] if abs(away) > REAL else f"<now {away:+} min>" if away else "<now>"
+
+    def user(self, found: re.Match[str]) -> str:
+        """This process's user, and the next one, which a test takes for another"""
+        away = int(found[2]) - os.getuid()
+        return f"{found[1]} <uid{'' if away == 0 else '+1'}>" if away in (0, 1) else found[0]
 
     def commit(self, found: re.Match[str]) -> str:
         sha = found[0]

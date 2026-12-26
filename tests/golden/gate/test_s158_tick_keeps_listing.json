@@ -1,0 +1,72 @@
+{
+"test_s158_38_a_cache_that_fails_to_write_leaves_the_tick_as_it_was": [
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "signature": "sig"}},
+   "state/handed.json": {"json": {}},
+   "state/items-v28.db": {"sqlite": ["BEGIN TRANSACTION;", "CREATE TABLE answers (key TEXT PRIMARY KEY, read_at TEXT NOT NULL, answer TEXT NOT NULL);", "INSERT INTO \"answers\" VALUES('{\"listing\": \"romamo/demo\", \"v\": 1}','2026-10-27T12:00:00+00:00','{\"default\": null, \"items\": [{\"blockers\": [], \"branch\": null, \"fork\": false, \"head\": null, \"kind\": \"issue\", \"labels\": [], \"number\": 4, \"rollup\": null, \"title\": \"issue 4\", \"updated\": \"2026-12-15T09:00:00+00:00\"}, {\"blockers\": [], \"branch\": null, \"fork\": false, \"head\": null, \"kind\": \"issue\", \"labels\": [\"shipmill-hold\"], \"number\": 77, \"rollup\": null, \"title\": \"issue 77\", \"updated\": \"2026-12-15T09:00:00+00:00\"}]}');", "CREATE TABLE direction (repo TEXT NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY (repo, path));", "CREATE TABLE forgotten (key TEXT PRIMARY KEY, repo TEXT NOT NULL, at TEXT NOT NULL);", "CREATE TABLE goals (key TEXT PRIMARY KEY, repo TEXT NOT NULL, read_at TEXT NOT NULL, facts TEXT NOT NULL);", "CREATE TABLE items (key TEXT PRIMARY KEY, repo TEXT NOT NULL, kind TEXT NOT NULL, open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, project TEXT, read_at TEXT NOT NULL, facts TEXT NOT NULL, login TEXT, extraction INTEGER NOT NULL);", "CREATE TABLE links (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL, seq INTEGER NOT NULL, dst_ref TEXT NOT NULL, PRIMARY KEY (src, kind, seq));", "CREATE TABLE lists (repo TEXT PRIMARY KEY, listed_at TEXT NOT NULL);", "INSERT INTO \"lists\" VALUES('romamo/demo','2026-10-27T11:55:00+00:00');", "CREATE TABLE marks (item TEXT NOT NULL, seq INTEGER NOT NULL, line INTEGER NOT NULL, kind TEXT NOT NULL, keys TEXT NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, head INTEGER NOT NULL, PRIMARY KEY (item, seq, line));", "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);", "INSERT INTO \"meta\" VALUES('schema','28');", "CREATE TABLE texts (item TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT, login TEXT NOT NULL, association TEXT NOT NULL, bot INTEGER NOT NULL, at TEXT NOT NULL, edited TEXT, shipmill INTEGER NOT NULL, asks TEXT NOT NULL, PRIMARY KEY (item, seq));", "CREATE TABLE verdicts (pull TEXT PRIMARY KEY, repo TEXT NOT NULL, key TEXT NOT NULL, word TEXT NOT NULL, lines TEXT NOT NULL, refusals TEXT NOT NULL, held TEXT NOT NULL, last_held_merge TEXT, judged_at TEXT NOT NULL);", "CREATE INDEX items_repo ON items (repo, open);", "CREATE INDEX links_src ON links (src, kind);", "CREATE INDEX links_dst ON links (dst, kind);", "CREATE INDEX marks_kind ON marks (kind);", "CREATE INDEX goals_repo ON goals (repo);", "COMMIT;"]},
+   "state/listed.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "open": [4, 77]}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [], "rows": []}]}
+  },
+  "effects": [
+   {"listing kept": {"items": {"4": {"number": 4, "kind": "issue", "title": "issue 4", "updated": "2026-12-15T09:00:00+00:00"}, "77": {"number": 77, "kind": "issue", "title": "issue 77", "updated": "2026-12-15T09:00:00+00:00", "labels": ["shipmill-hold"]}}}},
+   {"prune": {"dry_run": false}}
+  ]
+ },
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7", "  the item cache kept no listing: the item cache <tmp>/broken/.git/shipmill/items-v28.db failed: unable to open database file"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "signature": "sig"}},
+   "state/handed.json": {"json": {}},
+   "state/listed.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "open": [4, 77]}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [], "cache_error": "the item cache kept no listing: the item cache <tmp>/broken/.git/shipmill/items-v28.db failed: unable to open database file", "rows": []}]}
+  },
+  "effects": [
+   {"listing kept": {"items": {"4": {"number": 4, "kind": "issue", "title": "issue 4", "updated": "2026-12-15T09:00:00+00:00"}, "77": {"number": 77, "kind": "issue", "title": "issue 77", "updated": "2026-12-15T09:00:00+00:00", "labels": ["shipmill-hold"]}}}},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s158_38_a_dry_run_keeps_nothing": [
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null, "due": true, "at": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7"],
+  "exit": 0,
+  "effects": [
+   {"prune": {"dry_run": true}}
+  ]
+ }
+],
+"test_s158_38_after_a_tick_items_show_answers_from_its_listing_with_no_list_read": [
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "signature": "sig"}},
+   "state/handed.json": {"json": {}},
+   "state/items-v28.db": {"sqlite": ["BEGIN TRANSACTION;", "CREATE TABLE answers (key TEXT PRIMARY KEY, read_at TEXT NOT NULL, answer TEXT NOT NULL);", "INSERT INTO \"answers\" VALUES('{\"listing\": \"romamo/demo\", \"v\": 1}','2026-10-27T12:00:00+00:00','{\"default\": null, \"items\": [{\"blockers\": [], \"branch\": null, \"fork\": false, \"head\": null, \"kind\": \"issue\", \"labels\": [], \"number\": 4, \"rollup\": null, \"title\": \"issue 4\", \"updated\": \"2026-12-15T09:00:00+00:00\"}, {\"blockers\": [], \"branch\": null, \"fork\": false, \"head\": null, \"kind\": \"issue\", \"labels\": [\"shipmill-hold\"], \"number\": 77, \"rollup\": null, \"title\": \"issue 77\", \"updated\": \"2026-12-15T09:00:00+00:00\"}]}');", "CREATE TABLE direction (repo TEXT NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY (repo, path));", "CREATE TABLE forgotten (key TEXT PRIMARY KEY, repo TEXT NOT NULL, at TEXT NOT NULL);", "CREATE TABLE goals (key TEXT PRIMARY KEY, repo TEXT NOT NULL, read_at TEXT NOT NULL, facts TEXT NOT NULL);", "CREATE TABLE items (key TEXT PRIMARY KEY, repo TEXT NOT NULL, kind TEXT NOT NULL, open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, project TEXT, read_at TEXT NOT NULL, facts TEXT NOT NULL, login TEXT, extraction INTEGER NOT NULL);", "CREATE TABLE links (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL, seq INTEGER NOT NULL, dst_ref TEXT NOT NULL, PRIMARY KEY (src, kind, seq));", "CREATE TABLE lists (repo TEXT PRIMARY KEY, listed_at TEXT NOT NULL);", "INSERT INTO \"lists\" VALUES('romamo/demo','2026-10-27T11:55:00+00:00');", "CREATE TABLE marks (item TEXT NOT NULL, seq INTEGER NOT NULL, line INTEGER NOT NULL, kind TEXT NOT NULL, keys TEXT NOT NULL, author TEXT NOT NULL, at TEXT NOT NULL, head INTEGER NOT NULL, PRIMARY KEY (item, seq, line));", "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);", "INSERT INTO \"meta\" VALUES('schema','28');", "CREATE TABLE texts (item TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT, login TEXT NOT NULL, association TEXT NOT NULL, bot INTEGER NOT NULL, at TEXT NOT NULL, edited TEXT, shipmill INTEGER NOT NULL, asks TEXT NOT NULL, PRIMARY KEY (item, seq));", "CREATE TABLE verdicts (pull TEXT PRIMARY KEY, repo TEXT NOT NULL, key TEXT NOT NULL, word TEXT NOT NULL, lines TEXT NOT NULL, refusals TEXT NOT NULL, held TEXT NOT NULL, last_held_merge TEXT, judged_at TEXT NOT NULL);", "CREATE INDEX items_repo ON items (repo, open);", "CREATE INDEX links_src ON links (src, kind);", "CREATE INDEX links_dst ON links (dst, kind);", "CREATE INDEX marks_kind ON marks (kind);", "CREATE INDEX goals_repo ON goals (repo);", "COMMIT;"]},
+   "state/listed.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "open": [4, 77]}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [], "rows": []}]}
+  },
+  "effects": [
+   {"listing kept": {"items": {"4": {"number": 4, "kind": "issue", "title": "issue 4", "updated": "2026-12-15T09:00:00+00:00"}, "77": {"number": 77, "kind": "issue", "title": "issue 77", "updated": "2026-12-15T09:00:00+00:00", "labels": ["shipmill-hold"]}}}},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+]
+}

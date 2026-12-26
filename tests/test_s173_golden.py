@@ -1,11 +1,14 @@
 """Spec 173 section 2: the recorder of the gate's whole-tick cases, tests/tick_cases.py, and its golden
 files. The cases themselves are the tests that import `gate`, `tick_walk` or `walk` from it"""
 
+import contextlib
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import socket
+import sqlite3
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -176,6 +179,32 @@ def test_s173_2_a_parameter_that_holds_the_running_version_keeps_its_record_at_a
     now = Case(f"{NAME}[shipmill=={running()}-x]", tmp_path)
     assert now.name == "test_a_tick[shipmill==<version>-x]"
     assert Case(f"{NAME}[shipmill==1{running()}]", tmp_path).name == f"test_a_tick[shipmill==1{running()}]"
+
+
+def test_s173_1_local_ports_open_in_a_record_are_held_shut_off_macos() -> None:
+    kept = {"start": [{"network": {"allowLocalBinding": True, "allowedDomains": ["a"]}}]}
+    shut = {"start": [{"network": {"allowedDomains": ["a"]}}]}
+    assert tick_cases.hosted(kept, "darwin") == kept and tick_cases.hosted(kept, "linux") == shut
+    assert list(tick_cases.differences(shut, kept)) == ["start[0].network.allowLocalBinding: true is new"]
+
+
+def test_s173_2_a_records_user_is_a_placeholder(tmp_path: Path) -> None:
+    scrub = tick_cases.Scrub(Case(NAME, tmp_path), tick_cases.Given())
+    me = os.getuid()
+    assert scrub(f"owned by uid {me}, not (uid {me + 1}): chown {me + 1} x") == (
+        "owned by uid <uid>, not (uid <uid+1>): chown <uid+1> x"
+    )
+    assert scrub(f"uid {me + 7} and #{me}") == f"uid {me + 7} and #{me}"
+
+
+def test_s173_2_a_database_is_recorded_as_its_sql(tmp_path: Path) -> None:
+    path = tmp_path / "items.db"
+    with contextlib.closing(sqlite3.connect(path)) as made:
+        made.execute("PRAGMA journal_mode=WAL")
+        made.execute("CREATE TABLE t (n INTEGER)")
+        made.execute("INSERT INTO t VALUES (7)")
+        made.commit()
+    assert 'INSERT INTO "t" VALUES(7);' in tick_cases.content(path.read_bytes())["sqlite"]
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.stem)

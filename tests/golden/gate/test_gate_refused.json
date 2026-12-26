@@ -4,6 +4,7 @@
   "decision": {"action": "WAITING", "reason": "session a waits on you: claude attach a", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [{"session": "a", "name": "shipmill romamo/demo a", "since": "2026-10-04T12:00:00+00:00", "waited_minutes": 0, "stopped": false}], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": null, "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
   "lines": ["WAITING: session a waits on you: claude attach a; refused: [agents] plugin_update (spec 031)", "  a waiting 0m"],
   "exit": 0,
+  "printed": {"err": ["shipmill: refused: [agents] plugin_update was removed (spec 031); delete it", ""]},
   "files": {
    "state/prune.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
    "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "WAITING", "reason": "session a waits on you: claude attach a", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "refused": [{"key": "[agents] plugin_update", "spec": "031", "off": "nothing: gate sessions load the installed plugin", "fix": "delete it"}], "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
@@ -104,6 +105,7 @@
 "test_s052_10_an_error_tick_after_the_config_read_records_its_refusals": [
  {
   "refused": {"kind": "ShipmillError", "message": "--app-key names an App's key, but [agents] in .github/shipmill.toml sets no app_id", "fix": "set [agents] app_id in .github/shipmill.toml, or drop --app-key"},
+  "printed": {"err": ["shipmill: refused: [agents] plugin_update was removed (spec 031); delete it", ""]},
   "files": {
    "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "--app-key names an App's key, but [agents] in .github/shipmill.toml sets no app_id", "fix": "set [agents] app_id in .github/shipmill.toml, or drop --app-key", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "refused": [{"key": "[agents] plugin_update", "spec": "031", "off": "nothing: gate sessions load the installed plugin", "fix": "delete it"}]}},
    "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "--app-key names an App's key, but [agents] in .github/shipmill.toml sets no app_id", "fix": "set [agents] app_id in .github/shipmill.toml, or drop --app-key", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "refused": [{"key": "[agents] plugin_update", "spec": "031", "off": "nothing: gate sessions load the installed plugin", "fix": "delete it"}], "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}

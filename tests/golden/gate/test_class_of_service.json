@@ -1,0 +1,20 @@
+{
+"test_s070_13_a_gate_tick_with_only_the_class_rows_launches_no_session": [
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "signature": "sig"}},
+   "state/handed.json": {"json": {}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [{"agent": false, "detail": "labelled both expedite and fixed-date: reads as standard", "fix": "remove one of `expedite` and `fixed-date` from #21", "state": "CLASS_CONFLICT", "subject": "#21"}, {"agent": false, "detail": "due 2026-11-19, 1 build issues open", "fix": "expedite #22 or move its milestone's due date", "state": "FIXED_DATE_AT_RISK", "subject": "#22"}, {"agent": false, "detail": "it is in no milestone", "fix": "set the due date of #23's milestone", "state": "FIXED_DATE_NO_DATE", "subject": "#23"}], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [], "rows": [{"kind": "CLASS_CONFLICT", "numbers": [21]}, {"kind": "FIXED_DATE_AT_RISK", "numbers": [22]}, {"kind": "FIXED_DATE_NO_DATE", "numbers": [23]}, {"kind": "CLASS_CONFLICT", "numbers": [21]}, {"kind": "FIXED_DATE_AT_RISK", "numbers": [22]}, {"kind": "FIXED_DATE_NO_DATE", "numbers": [23]}, {"kind": "CLASS_CONFLICT", "numbers": [21]}, {"kind": "FIXED_DATE_AT_RISK", "numbers": [22]}, {"kind": "FIXED_DATE_NO_DATE", "numbers": [23]}, {"kind": "CLASS_CONFLICT", "numbers": [21]}, {"kind": "FIXED_DATE_AT_RISK", "numbers": [22]}, {"kind": "FIXED_DATE_NO_DATE", "numbers": [23]}, {"kind": "CLASS_CONFLICT", "numbers": [21]}, {"kind": "FIXED_DATE_AT_RISK", "numbers": [22]}, {"kind": "FIXED_DATE_NO_DATE", "numbers": [23]}]}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+]
+}
