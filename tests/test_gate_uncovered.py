@@ -3,6 +3,7 @@ sessions max_sessions no longer has room for, and reads that fail or give nothin
 record was made by the gate of v0.417.0, never by the new tick"""
 
 import datetime as dt
+import json
 from pathlib import Path
 from typing import Any
 
@@ -361,3 +362,16 @@ def test_a_live_launchs_network_end_keeps_the_newests_claims_for_the_tick_its_pa
 
     assert decision.action is Action.PAUSED and "network" in decision.reason
     assert not {"commit", "update"} & set(hub.calls)
+
+
+def test_a_live_sessions_claim_is_the_gates_own_not_a_lease_to_wait_for(checkout: Git) -> None:
+    """S-116-7: cursor.json's claims_until names another holder's claim alone"""
+    hub = FakeHub()
+    claimed(hub, 842, holder(NEWEST), minutes=50)
+    one_live(checkout, checkout.root.absolute(), claims=Claimed(holder(NEWEST), (842,), until(50).value))
+    logged(checkout, NEWEST, *WORKING, at=NOW - MINUTE)
+
+    decision, _ = count_tick(checkout, Source({6: [row_of(842)]}), headless(2), started=running(NEWEST), hub=hub)
+
+    assert decision.action in (Action.QUIET, Action.UNCHANGED)
+    assert "claims_until" not in json.loads((state_dir(checkout) / "cursor.json").read_text(encoding="utf-8"))
