@@ -3,16 +3,20 @@ through commands, which hand out ids the file's git history never held, write on
 leave every other line byte for byte as it was"""
 
 import difflib
+import json
 import subprocess
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
 
-from shipmill import product, review
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.lineedit import Document, LineText
+from shipmill.host.line_files import direction_files
+from shipmill.ops.line_edit import LineText
 
+from . import moved_commands
+from .line_files import check, review_problems
+from .line_files import read as direction_of
+from .moved_commands import refuses
 from .test_product import GOALS, MOVED, WELL_FORMED, write
 
 DIRECTION = "docs/product.md"
@@ -42,7 +46,8 @@ def commit(root: Path, files: dict[str, str], message: str) -> None:
 
 
 def run(root: Path, *args: str) -> int:
-    return main(["--repo", str(root), *args])
+    area, *rest = args
+    return {"product": moved_commands.product, "review": moved_commands.review}[area](root, *rest)
 
 
 def read(root: Path, name: str) -> bytes:
@@ -95,11 +100,11 @@ def test_s024_15_product_add_skips_an_id_retired_in_an_earlier_commit(
     root = repo(tmp_path, {DIRECTION: WELL_FORMED.replace("- G-3: Buyers can track a widget\n", "")})
     commit(root, {DIRECTION: WELL_FORMED}, "add G-3")
     commit(root, {DIRECTION: WELL_FORMED.replace("- G-3: Buyers can track a widget\n", "")}, "retire G-3")
-    assert [str(i.id) for i in product.read(root).goals] == ["G-1"]
+    assert [str(i.id) for i in direction_of(root).goals] == ["G-1"]
     assert run(root, "product", "add", "goals", "Widgets ship worldwide") == 0
     assert capsys.readouterr().out == "- G-4: Widgets ship worldwide\n"
     assert "- G-1: Widgets reach buyers in a day\n- G-4: Widgets ship worldwide\n" in (root / DIRECTION).read_text()
-    assert product.check(root) == ()
+    assert check(root) == ()
 
 
 def test_s024_15_product_add_reads_the_history_of_a_moved_section(
@@ -124,7 +129,7 @@ def test_s024_15_each_prefix_counts_its_own_ids_and_a_repo_without_commits_count
     ):
         assert run(root, "product", "add", section, "x") == 0
         assert capsys.readouterr().out == f"{line}\n"
-    assert product.check(root) == ()
+    assert check(root) == ()
 
 
 def test_s024_15_review_add_rule_skips_an_id_retired_in_an_earlier_commit(
@@ -137,7 +142,7 @@ def test_s024_15_review_add_rule_skips_an_id_retired_in_an_earlier_commit(
     assert (
         "- I-3: No network call in tests\n- I-6: Every script stays Python 3.10\n" in (root / "REVIEW.md").read_text()
     )
-    assert review.check(root) == []
+    assert review_problems(root) == []
 
 
 def test_s024_15_a_subdirectory_review_counts_only_its_own_history(
@@ -162,9 +167,9 @@ def test_s024_16_product_edits_leave_every_other_line_byte_for_byte(tmp_path: Pa
     root = repo(tmp_path, {DIRECTION: text})
     end = eol.encode()
     before = read(root, DIRECTION)
-    product.add(root, product.Section.USERS, LineText("A widget seller"))
+    assert run(root, "product", "add", "users", "A widget seller") == 0
     assert diff(before, before := read(root, DIRECTION)) == ([], [b"- U-2: A widget seller" + end])
-    product.add(root, product.Section.QUALITY, LineText("Every widget is boxed"))  # after the file's last line
+    assert run(root, "product", "add", "quality", "Every widget is boxed") == 0  # after the file's last line
     after = read(root, DIRECTION)
     q1, q2 = b"- Q-1: Every widget is tested", b"- Q-2: Every widget is boxed"
     if final:
@@ -173,14 +178,14 @@ def test_s024_16_product_edits_leave_every_other_line_byte_for_byte(tmp_path: Pa
         assert diff(before, after) == ([q1], [q1 + end, q2])
     assert after.endswith(end) is final
     before = after
-    product.edit(root, product.ItemId.parse("G-3"), LineText("Buyers can track every widget"))
+    assert run(root, "product", "edit", "G-3", "Buyers can track every widget") == 0
     assert diff(before, before := read(root, DIRECTION)) == (
         [b"- G-3: Buyers can track a widget" + end],
         [b"- G-3: Buyers can track every widget" + end],
     )
-    product.retire(root, product.ItemId.parse("U-2"))
+    assert run(root, "product", "retire", "U-2") == 0
     assert diff(before, read(root, DIRECTION)) == ([b"- U-2: A widget seller" + end], [])
-    assert product.check(root) == ()
+    assert check(root) == ()
 
 
 def test_s024_16_product_add_writes_into_an_empty_section(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -190,22 +195,25 @@ def test_s024_16_product_add_writes_into_an_empty_section(tmp_path: Path, capsys
     assert (root / DIRECTION).read_text() == WELL_FORMED.replace(
         "## Non-goals\n\n", "## Non-goals\n\n- N-1: Widgets for pets\n\n"
     )
-    assert product.check(root) == ()
+    assert check(root) == ()
 
 
-def test_s024_16_product_edits_change_the_file_a_moved_section_points_to(tmp_path: Path) -> None:
+def test_s024_16_product_edits_change_the_file_a_moved_section_points_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     root = repo(tmp_path, {DIRECTION: MOVED, "docs/product/goals.md": GOALS})
-    edited = product.add(root, product.Section.GOALS, LineText("Widgets ship worldwide"))
-    assert (edited.path, edited.line) == (PurePosixPath("docs/product/goals.md"), 5)
+    assert run(root, "product", "add", "goals", "Widgets ship worldwide", "--json") == 0
+    edited = json.loads(capsys.readouterr().out)
+    assert (edited["act"], edited["file"], edited["line"]) == ("written", "docs/product/goals.md", 5)
     assert read(root, DIRECTION) == MOVED.encode()
     assert (root / "docs/product/goals.md").read_text() == GOALS + "- G-4: Widgets ship worldwide\n"
-    product.edit(root, product.ItemId.parse("G-1"), LineText("Widgets reach buyers in an hour"))
-    product.retire(root, product.ItemId.parse("G-3"))
+    assert run(root, "product", "edit", "G-1", "Widgets reach buyers in an hour") == 0
+    assert run(root, "product", "retire", "G-3") == 0
     assert (root / "docs/product/goals.md").read_text() == (
         "## Goals\n\n- G-1: Widgets reach buyers in an hour\n- G-4: Widgets ship worldwide\n"
     )
     assert read(root, DIRECTION) == MOVED.encode()
-    assert product.check(root) == ()
+    assert check(root) == ()
 
 
 @pytest.mark.parametrize(
@@ -221,8 +229,7 @@ def test_s024_16_product_edits_exit_2_without_writing_on_a_direction_check_refus
 ) -> None:
     broken = WELL_FORMED.replace("- G-3:", "- G-1:")
     root = repo(tmp_path, {DIRECTION: broken})
-    with pytest.raises(ReleaseError, match=r"doesn't pass `.*product check`, so nothing was written(.|\n)*G-1 again"):
-        run(root, *argv)
+    refuses(r"doesn't pass `.*product check`, so nothing was written(.|\n)*G-1 again", run, root, *argv)
     assert read(root, DIRECTION) == broken.encode()
 
 
@@ -238,30 +245,33 @@ def test_s024_16_product_edits_exit_2_without_writing_on_a_direction_check_refus
 def test_s024_16_review_edits_exit_2_without_writing_on_a_file_check_refuses(tmp_path: Path, argv: list[str]) -> None:
     broken = REVIEW.replace("cap: 3\n", "cap: 3\ncap: 4\n")
     root = repo(tmp_path, {"REVIEW.md": broken})
-    with pytest.raises(ReleaseError, match=r"REVIEW.md doesn't pass `.*review check`, so nothing was written"):
-        run(root, *argv)
+    refuses(r"REVIEW.md doesn't pass `.*review check`, so nothing was written", run, root, *argv)
     assert read(root, "REVIEW.md") == broken.encode()
 
 
-def test_s024_16_review_edits_leave_every_other_line_byte_for_byte(tmp_path: Path) -> None:
+def test_s024_16_review_edits_leave_every_other_line_byte_for_byte(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     text = REVIEW.replace("\n", "\r\n")
     root = repo(tmp_path, {"REVIEW.md": text})
-    file = review.review_file(root, None)
     before = read(root, "REVIEW.md")
-    assert review.add_rule(root, file, LineText("Rule")).text == "- I-4: Rule"
+    assert run(root, "review", "add-rule", "Rule") == 0
+    assert capsys.readouterr().out == "- I-4: Rule\n"
     assert diff(before, before := read(root, "REVIEW.md")) == ([], [b"- I-4: Rule\r\n"])
-    review.protect(root, file, review.Glob("skills/**"), LineText("agents run them"))
+    assert run(root, "review", "protect", "skills/**", "--why", "agents run them") == 0
     assert diff(before, before := read(root, "REVIEW.md")) == ([], [b"- `skills/**`: agents run them\r\n"])
-    review.set_cap(root, file, 1)
+    assert run(root, "review", "set-cap", "1") == 0
     assert diff(before, before := read(root, "REVIEW.md")) == ([b"cap: 3\r\n"], [b"cap: 1\r\n"])
-    assert review.retire(root, file, "I-1").text == "- I-1: A change to the planner has a test per lane"
+    capsys.readouterr()
+    assert run(root, "review", "retire", "I-1") == 0
+    assert capsys.readouterr().out == "- I-1: A change to the planner has a test per lane\n"
     assert diff(before, before := read(root, "REVIEW.md")) == (
         [b"- I-1: A change to the planner has a test per lane\r\n"],
         [],
     )
-    review.retire(root, file, "src/shipmill/land.py")
+    assert run(root, "review", "retire", "src/shipmill/land.py") == 0
     assert diff(before, read(root, "REVIEW.md")) == ([b"- `src/shipmill/land.py`: it pushes tags\r\n"], [])
-    assert review.check(root) == []
+    assert review_problems(root) == []
 
 
 @pytest.mark.parametrize(
@@ -325,15 +335,14 @@ def test_s024_16_review_edits_write_a_missing_section_in_its_fixed_place(
     root = repo(tmp_path, {"REVIEW.md": text})
     assert run(root, "review", *argv) == 0
     assert (root / "REVIEW.md").read_text() == expected
-    assert review.check(root) == []
+    assert review_problems(root) == []
 
 
 def test_s024_16_review_without_a_file_creates_it_holding_only_the_section(tmp_path: Path) -> None:
     root = repo(tmp_path, {"skills/x.md": "x\n"})
     assert run(root, "review", "add-rule", "Rule") == 0
     assert (root / "REVIEW.md").read_text() == "## Important\n\n- I-1: Rule\n"
-    with pytest.raises(ReleaseError, match="no skills/REVIEW.md"):
-        run(root, "review", "retire", "--dir", "skills", "I-1")
+    refuses("no skills/REVIEW.md", run, root, "review", "retire", "--dir", "skills", "I-1")
     assert not (root / "skills/REVIEW.md").exists()
 
 
@@ -352,13 +361,10 @@ def test_s024_16_unknown_items_and_bad_text_exit_2_without_writing(tmp_path: Pat
         (["review", "add-rule", "--dir", "../x", "x"], "--dir is a directory in the repository"),
         (["review", "add-rule", "--dir", "nowhere", "x"], "--dir nowhere: no such directory"),
     ):
-        with pytest.raises(ReleaseError, match=message):
-            run(root, *argv)
+        refuses(message, run, root, *argv)
     assert read(root, DIRECTION) == WELL_FORMED.encode()
     assert read(root, "REVIEW.md") == REVIEW.encode()
-    with pytest.raises(SystemExit) as exc:
-        run(root, "product", "add", "mission", "x")
-    assert exc.value.code == 2
+    refuses("invalid choice: 'mission'", run, root, "product", "add", "mission", "x")
 
 
 # S-024-17: protect refuses a listed glob; --dir creates a REVIEW.md with only the touched section
@@ -366,8 +372,16 @@ def test_s024_16_unknown_items_and_bad_text_exit_2_without_writing(tmp_path: Pat
 
 def test_s024_17_protect_refuses_a_glob_already_listed(tmp_path: Path) -> None:
     root = repo(tmp_path, {"REVIEW.md": REVIEW})
-    with pytest.raises(ReleaseError, match=r"`src/shipmill/land\.py` is already in REVIEW\.md's Protected areas"):
-        run(root, "review", "protect", "src/shipmill/land.py", "--why", "again")
+    refuses(
+        r"`src/shipmill/land\.py` is already in REVIEW\.md's Protected areas",
+        run,
+        root,
+        "review",
+        "protect",
+        "src/shipmill/land.py",
+        "--why",
+        "again",
+    )
     assert read(root, "REVIEW.md") == REVIEW.encode()
 
 
@@ -379,12 +393,22 @@ def test_s024_17_dir_creates_a_subdirectory_review_holding_only_the_touched_sect
     assert capsys.readouterr().out == "- `github-pr-triage/**`: it merges\n"
     assert (root / "skills/REVIEW.md").read_text() == "## Protected areas\n\n- `github-pr-triage/**`: it merges\n"
     assert read(root, "REVIEW.md") == REVIEW.encode()
-    with pytest.raises(ReleaseError, match="already in skills/REVIEW.md's Protected areas"):
-        run(root, "review", "protect", "--dir", "skills", "github-pr-triage/**", "--why", "again")
+    refuses(
+        "already in skills/REVIEW.md's Protected areas",
+        run,
+        root,
+        "review",
+        "protect",
+        "--dir",
+        "skills",
+        "github-pr-triage/**",
+        "--why",
+        "again",
+    )
     other = repo(tmp_path / "other", {"src/x.py": ""})
     assert run(other, "review", "set-cap", "--dir", "src", "2") == 0
     assert (other / "src/REVIEW.md").read_text() == "## Nits\n\ncap: 2\n"
-    assert review.check(root) == [] and review.check(other) == []
+    assert review_problems(root) == [] and review_problems(other) == []
 
 
 def test_s024_15_a_shallow_clone_is_refused_rather_than_reusing_a_retired_id(tmp_path: Path) -> None:
@@ -393,15 +417,13 @@ def test_s024_15_a_shallow_clone_is_refused_rather_than_reusing_a_retired_id(tmp
     shallow = tmp_path / "shallow"
     git(tmp_path, "clone", "-q", "--depth", "1", f"file://{origin}", str(shallow))
     before = read(shallow, "REVIEW.md")
-    with pytest.raises(ReleaseError, match="shallow clone"):
-        run(shallow, "review", "add-rule", "new")
+    refuses("shallow clone", run, shallow, "review", "add-rule", "new")
     assert read(shallow, "REVIEW.md") == before
 
 
 def test_s024_16_protect_refuses_a_glob_spanning_lines(tmp_path: Path) -> None:
     root = repo(tmp_path, {"REVIEW.md": REVIEW})
-    with pytest.raises(ReleaseError, match="path pattern on one line"):
-        run(root, "review", "protect", "docs\n## Important\n- I-x", "--why", "w")
+    refuses("path pattern on one line", run, root, "review", "protect", "docs\n## Important\n- I-x", "--why", "w")
     assert read(root, "REVIEW.md") == REVIEW.encode()
 
 
@@ -409,8 +431,7 @@ def test_s024_17_a_review_symlinked_out_of_the_repo_is_never_written_through(tmp
     root = repo(tmp_path / "repo", {"skills/x.md": "x\n"})
     outside = tmp_path / "outside.md"
     (root / "REVIEW.md").symlink_to(outside)  # dangling: the target doesn't exist yet
-    with pytest.raises(ReleaseError, match="outside the repository"):
-        run(root, "review", "add-rule", "x")
+    refuses("outside the repository", run, root, "review", "add-rule", "x")
     assert not outside.exists()
 
 
@@ -418,7 +439,7 @@ def test_line_text_and_documents_refuse_what_they_cannot_write(tmp_path: Path) -
     for bad in ("", " x", "x ", "a\nb", "a\rb"):
         with pytest.raises(ReleaseError, match="the text is one line"):
             LineText(bad)
-    path = tmp_path / "f.md"
-    path.write_bytes(b"\xff\n")
+    root = repo(tmp_path, {DIRECTION: WELL_FORMED})
+    (root / DIRECTION).write_bytes(b"\xff\n")
     with pytest.raises(ReleaseError, match="not UTF-8 text"):
-        Document.read(path)
+        direction_files(root).text(DIRECTION)

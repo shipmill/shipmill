@@ -15,10 +15,6 @@
   notes           print a release's notes
   operate         check environment health, promote after the bake, roll back; approve a proposal
   doctor          check that the repository is ready for the bot
-  review          REVIEW.md, the review rubric (spec 024): check exits 1 naming the file, line, and rule
-                  a structured section breaks; show prints the rubric for the files given with --path,
-                  the root's and their directories' merged, as Markdown or --json; add-rule, protect,
-                  set-cap, and retire edit one line (--dir DIR: DIR/REVIEW.md) and print it
   milestones      read-only: with a lane that sets milestone = true, print MILESTONE_WAITING for a goal's
                   milestone waiting on its specs or holds, MILESTONE_OVERTAKEN for an open milestone a
                   stable tag took, with the version to rename it to and the `gh api` rename,
@@ -75,10 +71,6 @@
                   ~/.config/shipmill/user-<app_id>-<login>.json with mode 0600; prints the login
   app-logout      delete a login's stored user token and revoke it (with SHIPMILL_APP_CLIENT_SECRET
                   set), else say where to revoke the App in GitHub's settings; exit 1 unrevoked
-  product         read the product's direction, docs/product.md (spec 024): check its grammar; add,
-                  edit, and retire an item, printing its line, an added one with an id its history
-                  never held; write, replace, or clear a goal's measure line (measure, spec 027);
-                  plans prints the goals' plan rows (spec 112)
   goal-plan       relay the maintainer's answer to a goal's plan issue (spec 107); not a release's plan
                   (`plan`) nor the plan rows (`product plans`)
   spec            open a spec's pull request (spec 053): `spec open docs/specs/NNN-<slug>.md --issue N`
@@ -92,10 +84,9 @@
 
 Exit codes: 0 done (a plan may skip); 1 doctor found a failure, status found a row that needs
 action, factory found a problem or a check that failed to run, app-create or app-install left
-a repo without the App, app-logout deleted a token it couldn't revoke, deprecations found a
-repo relying on a deprecation, product check found a
-broken rule, or review check found a malformed REVIEW.md; 2 bad input or a refused state, such as an
-edit of a file its check refuses, or a repo deprecations can't read.
+a repo without the App, app-logout deleted a token it couldn't revoke, or deprecations found a
+repo relying on a deprecation; 2 bad input or a refused state, such as an edit of a file its
+check refuses, or a repo deprecations can't read.
 """
 
 import argparse
@@ -128,9 +119,7 @@ from shipmill import (
     model,
     operations,
     plugin_clean,
-    product,
     refused,
-    review,
     script_commands,
     status,
 )
@@ -270,7 +259,6 @@ from shipmill.leaks import (
     LeakRefused,
     account_home,
 )
-from shipmill.lineedit import LineText
 from shipmill.operate import (
     Http,
     RollbackNotStarted,
@@ -288,10 +276,6 @@ from shipmill.plugin import (
     Runner,
 )
 from shipmill.policy import Lane, Policy
-from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
-from shipmill.product import check as check_product
-from shipmill.product import read as read_product
-from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.stamp import notes, sync
@@ -475,38 +459,6 @@ def _parser() -> argparse.ArgumentParser:
         " level, never the one a hold lowers it to)",
     )
     p.add_argument("--json", action="store_true", help="print the reading as one JSON object")
-
-    p = sub.add_parser("review", help="check, show, or edit REVIEW.md, the review rubric (spec 024)")
-    reviews = p.add_subparsers(dest="review_command", required=True)
-    for name, about in (
-        ("check", "exit 1 naming the file, line, and rule when a REVIEW.md's structured sections break"),
-        ("show", "print the rubric that applies to the changed files: the root's and their directories' merged"),
-        ("add-rule", "append `- I-n: <text>` to Important, n one above any id the file's history held"),
-        ("protect", "append a Protected areas item, ``- `<glob>`: <why>``; refuses a glob already listed"),
-        ("set-cap", "set Nits' `cap: N` line, the most nits a review raises"),
-        ("retire", "remove an Important rule by its id (I-n) or a Protected areas item by its glob"),
-    ):
-        q = reviews.add_parser(name, help=about)
-        q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-        if name == "show":
-            q.add_argument("--path", action="append", default=[], metavar="FILE", help="a changed file (repeatable)")
-            q.add_argument("--json", action="store_true", help="print the rubric as JSON")
-        if name in ("check", "show"):
-            continue
-        q.add_argument(
-            "--dir",
-            metavar="DIR",
-            help="edit DIR/REVIEW.md instead of the root's, creating it with only the touched section",
-        )
-        if name == "add-rule":
-            q.add_argument("text", help="the rule, one line")
-        elif name == "protect":
-            q.add_argument("glob", help="the path pattern, such as src/shipmill/land.py or skills/**")
-            q.add_argument("--why", required=True, help="why a change to it needs the maintainer, one line")
-        elif name == "set-cap":
-            q.add_argument("cap", type=int, metavar="N", help="the cap, a whole number from 0")
-        else:
-            q.add_argument("target", metavar="I-n|GLOB", help="the rule's id or the protected glob")
 
     p = sub.add_parser(
         "milestones",
@@ -720,88 +672,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("login", help="the GitHub login app-login stored, such as octocat")
 
-    p = sub.add_parser("product", help=f"read or edit the product's direction, {DIRECTION} (spec 024)")
-    acting = p.add_subparsers(dest="product", required=True)
-    checking = acting.add_parser("check", help=f"exit 1 naming the file, line, and rule {DIRECTION} breaks")
-    checking.add_argument(
-        "--ref",
-        help=f"read {DIRECTION} and its moved sections' files as committed at this git ref, not the working tree "
-        "(spec 034); exit 2 when git can't resolve it",
-    )
-    adding = acting.add_parser(
-        "add", help="append an item with the next id, one above any the direction's history held; print it"
-    )
-    adding.add_argument("section", choices=[s.option for s in Section if s.prefix is not None])
-    adding.add_argument("text", help="the item's text, one line")
-    editing = acting.add_parser("edit", help="rewrite one item's text; its id stays")
-    editing.add_argument("id", help="the item's id, such as G-3")
-    editing.add_argument("text", help="the item's new text, one line")
-    retiring = acting.add_parser("retire", help="remove one item; its id is never handed out again")
-    retiring.add_argument("id", help="the item's id, such as G-3")
-    measuring = acting.add_parser(
-        "measure", help="write or replace a goal's measure line, or remove it with --clear (spec 027); print it"
-    )
-    measuring.add_argument("id", help="the goal's id, such as G-3")
-    measured = measuring.add_mutually_exclusive_group(required=True)
-    measured.add_argument("measure", nargs="?", help='"<metric> <comparison> <target>", such as "human_touch <= 20%%"')
-    measured.add_argument("--clear", action="store_true", help="remove the goal's measure line")
-    goaling = acting.add_parser(
-        "goal",
-        help="rewrite a goal as `<outcome>. Check: <check>. By: <horizon>`, keeping its outcome (spec 105); print it",
-    )
-    goaling.add_argument("id", help="the goal's id, such as G-3")
-    goaling.add_argument("--check", required=True, help="what shows the goal is met, one line")
-    goaling.add_argument("--by", required=True, help="the horizon: a date, YYYY-MM-DD, or a release, X.Y.Z")
-    holding = acting.add_parser(
-        "held",
-        help="rewrite a goal as a standing measure, `Held: <statement>. Threshold: <threshold>. Source: <source>`, "
-        "keeping its statement and measure line (spec 105); print it",
-    )
-    holding.add_argument("id", help="the goal's id, such as G-3")
-    holding.add_argument("--threshold", required=True, help="the level it is held at, one line")
-    holding.add_argument("--source", required=True, help="where its value is read, one line")
-    serving = acting.add_parser(
-        "serves",
-        help="in a component, write or replace the line naming the product goals a goal serves, or remove it with "
-        "--clear (spec 071); print it",
-    )
-    serving.add_argument("id", help="the component goal's id, such as G-3")
-    served = serving.add_mutually_exclusive_group(required=True)
-    served.add_argument(
-        "goals", nargs="*", default=[], help="the ids of the product home's goals it serves, such as G-2"
-    )
-    served.add_argument("--clear", action="store_true", help="remove the goal's serves line")
-    meeting = acting.add_parser(
-        "met", help="record a goal of kind goal as met: append `. Met: <date>` to its text (spec 106); print it"
-    )
-    meeting.add_argument("id", help="the goal's id, such as G-3")
-    meeting.add_argument("--on", metavar="YYYY-MM-DD", help="the date it was met (default: today in UTC)")
-    dropping = acting.add_parser(
-        "drop",
-        help="record a goal of kind goal as dropped: append `. Dropped: <today>: <reason>` to its text (spec 106); "
-        "print it",
-    )
-    dropping.add_argument("id", help="the goal's id, such as G-3")
-    dropping.add_argument("--reason", required=True, help="why it was dropped, one line")
-    checking.add_argument(
-        "--local",
-        action="store_true",
-        help=f"read only this checkout's {DIRECTION}, never the product home's (spec 071)",
-    )
-    for each in (
-        checking,
-        adding,
-        editing,
-        retiring,
-        measuring,
-        goaling,
-        holding,
-        serving,
-        meeting,
-        dropping,
-    ):  # also after it: `product check --repo DIR`
-        each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-
     p = sub.add_parser("launchd", help="run the gate for a dedicated checkout every few minutes (macOS)")
     p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its gate checkout")
     p.add_argument(
@@ -929,10 +799,6 @@ def main(
     if args.command == "upgrade":
         written = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
         return _upgrade(root, args, github or GhCli(root, through=written))
-    if args.command == "product":
-        return _product(root, args, HomeReach(api or UrllibApi(), signer or Openssl(), env, user_home))
-    if args.command == "review":
-        return _review(root, args)
     if args.command == "merge-checks":
         return _merge_checks(root, args, rules_reader or (GhRules(root) if shutil.which("gh") is not None else None))
     if args.command == "init":
@@ -1849,29 +1715,6 @@ def _merge_checks(root: Path, args: argparse.Namespace, reader: RulesReader | No
     return 0
 
 
-def _review(root: Path, args: argparse.Namespace) -> int:
-    if args.review_command == "check":
-        problems = review.check(root)
-        for problem in problems:
-            print(problem)
-        return 1 if problems else 0
-    if args.review_command != "show":
-        file = review.review_file(root, args.dir)
-        if args.review_command == "add-rule":
-            edited = review.add_rule(root, file, LineText(args.text))
-        elif args.review_command == "protect":
-            edited = review.protect(root, file, review.Glob(args.glob), LineText(args.why))
-        elif args.review_command == "set-cap":
-            edited = review.set_cap(root, file, args.cap)
-        else:
-            edited = review.retire(root, file, args.target)
-        print(edited.text)  # the line written, or removed
-        return 0
-    rubric = review.show(root, args.path)
-    sys.stdout.write(json.dumps(rubric.to_json(), indent=2) + "\n" if args.json else rubric.render())
-    return 0
-
-
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -1979,76 +1822,6 @@ def _upgrade(root: Path, args: argparse.Namespace, github: GitHub) -> int:
         if offer.issue is not None:
             print(f"  proposed: #{offer.issue}")
         print(f"  apply: `{cli_command()} upgrade --apply {upgrade.id}`")
-    return 0
-
-
-def _home_of(root: Path, args: argparse.Namespace, reach: HomeReach) -> Callable[[], Inherited] | None:
-    """Spec 071: in a component ([product] home), without --local, what reads its product's
-    direction when called; None elsewhere, so a repo in no product, and the home itself, read
-    only their own direction, as before (S-071-8)"""
-    if args.local:
-        return None
-    config = ProductConfig.load(root)
-    home = None if config is None else config.home
-    if home is None:
-        return None
-
-    def read() -> Inherited:
-        git = Git(root)
-        top = Path(git.run("rev-parse", "--show-toplevel").strip()) if git.ok("rev-parse", "--show-toplevel") else root
-        return inherited(root, home, _known_origin(top), reach, dt.datetime.now(dt.UTC))
-
-    return read
-
-
-def _product(root: Path, args: argparse.Namespace, reach: HomeReach) -> int:
-    """Spec 024: check exits 1 naming each broken rule, and the edits refuse a broken direction.
-    Spec 071: in a component, check reads its product's direction for its serves lines' ids, and
-    exits 2, printing nothing, when it can't be read"""
-    if args.product == "check":
-        at = None if args.ref is None else GitRef.resolve(root, args.ref)  # S-034-1: an unknown ref exits 2
-        problems = check_product(root, at, _home_of(root, args, reach))
-        for problem in problems:
-            print(problem)
-        if problems:
-            return 1
-        direction = read_product(root, at)
-        where = "" if at is None else f" at {at}"
-        print(f"{DIRECTION}{where}: well formed, {len(direction.all_items())} items")
-        return 0
-    if args.product in ("add", "edit", "retire"):
-        if args.product == "add":
-            edited = product.add(root, Section.named(args.section), LineText(args.text))
-        elif args.product == "edit":
-            edited = product.edit(root, ItemId.parse(args.id), LineText(args.text))
-        else:
-            edited = product.retire(root, ItemId.parse(args.id))
-        print(edited.text)  # the line written, or removed
-        return 0
-    if args.product == "measure":
-        goal = ItemId.parse(args.id)
-        written = None if args.clear else Measure.parse(str(LineText(args.measure)))
-        measured = product.measure(root, goal, written)
-        print(f"{goal} has no measure line; nothing written" if measured is None else measured.text)
-        return 0
-    if args.product == "goal":  # S-105-6
-        horizon = Horizon.parse(str(LineText(args.by)))
-        print(product.goal(root, ItemId.parse(args.id), LineText(args.check), horizon).text)
-        return 0
-    if args.product == "held":  # S-105-7
-        threshold, source = LineText(args.threshold), LineText(args.source)
-        print(product.held(root, ItemId.parse(args.id), threshold, source).text)
-        return 0
-    if args.product in ("met", "drop"):  # S-106-2: the maintainer's record that a goal ended
-        today = dt.datetime.now(dt.UTC).date()
-        on = today if getattr(args, "on", None) is None else product.end_day(args.on)
-        reason = str(LineText(args.reason)) if args.product == "drop" else None
-        print(product.end(root, ItemId.parse(args.id), GoalEnd(on, reason)).text)
-        return 0
-    goal = ItemId.parse(args.id)  # serves, the last of them
-    serving = None if args.clear else Serves.of(args.goals)
-    served = product.serves(root, goal, serving)
-    print(f"{goal} has no serves line; nothing written" if served is None else served.text)
     return 0
 
 

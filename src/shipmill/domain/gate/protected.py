@@ -28,10 +28,10 @@ class Protected:
 
 
 def protected_areas(text: str, file: str) -> list[Protected]:
-    """A REVIEW.md's Protected areas items, with review.py's line rule; a line that breaks
+    """A REVIEW.md's Protected areas items, with `policy.rubric`'s line rule; a line that breaks
     it stops the gate, since a glob it can't read could guard anything"""
     found: list[Protected] = []
-    for section in sections(text):  # a level-one heading counts too, as in review.py
+    for section in sections(text):  # a level-one heading counts too, as in `policy.rubric`
         if section.title != AREAS:
             continue
         for number, line in section.lines:

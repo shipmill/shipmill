@@ -670,10 +670,10 @@ def direction_check_command(root: Path, branch: str, tool: str | None) -> list[s
 
 
 def direction_problems(root: Path, branch: str, tool: str | None, execute: Spawn = spawn) -> list[str]:
-    """The problems `shipmill product check --ref origin/<branch> --local` names, one per line; none
-    for a well-formed direction (exit 0). An exit 1 that names none, or any other exit, stops
-    the watch, never read as a direction; PyPI's wait for the pinned CLI raises
-    PypiWait (#597)"""
+    """The problems `shipmill product check --ref origin/<branch> --local` names in its JSON; none
+    for a well-formed direction (exit 0). An exit 1 whose answer names none, a crash's included, or
+    any other exit, stops the watch, never read as a direction; PyPI's wait for the pinned CLI
+    raises PypiWait (#597)"""
     cmd = direction_check_command(root, branch, tool)
     proc = pinned(cmd, lambda c: execute(c, root, None))
     version = unserved(cmd, proc)
@@ -681,10 +681,22 @@ def direction_problems(root: Path, branch: str, tool: str | None, execute: Spawn
         raise PypiWait(version)
     if proc.returncode == 0:
         return []
-    problems = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    if proc.returncode == 1 and problems:
+    problems = broken_rules(proc.stdout) if proc.returncode == 1 else []
+    if problems:
         return problems
-    raise WatchRefused(f"{' '.join(cmd)}: exit {proc.returncode}: {(proc.stderr or proc.stdout).strip()}")
+    raise WatchRefused(f"{' '.join(cmd)}: exit {proc.returncode}: {child_failure(proc) or proc.stdout.strip()}")
+
+
+def broken_rules(printed: str) -> list[str]:
+    """The problems of the check's answer; none for a refusal, a crash, or what is no answer of it"""
+    try:
+        answer = json.loads(printed)
+    except ValueError:
+        return []
+    if not isinstance(answer, dict) or answer.get("ok") is not True:
+        return []
+    problems = answer.get("problems")
+    return [str(problem) for problem in problems] if isinstance(problems, list) else []
 
 
 def direction_state(w: Watch, branch: str, execute: Spawn = spawn, read: watch_reads.Read = output) -> Direction:

@@ -2,9 +2,7 @@
 through spec 065's read token (D-84): an installation token of the App over the home repo alone, for
 reads alone. A token is minted only while the home's config lists the component (S-065-3), and is
 reused from, and saved to, the component's cache. Whatever keeps a file from being read is refused
-naming the home and the fix (S-071-7)
-
-The old tree's `product_home.py` holds the same read for `product check`, until that moves in 4.5"""
+naming the home and the fix (S-071-7)"""
 
 import datetime as dt
 import functools
@@ -30,9 +28,12 @@ from shipmill.app import (
     session_key,
 )
 from shipmill.domain.errors import ShipmillError
+from shipmill.host import checkout
+from shipmill.host.origin_head import state_folder
 from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import DIRECTION, Direction, Problem
+from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH
 
 type Texts = Callable[[str], str | None]
@@ -158,3 +159,16 @@ def home_direction(home: str, texts: Texts) -> Direction:
             f"ask the maintainer to fix it (`{cli_command()} product check` in {home}'s checkout names each line)",
         )
     return reading.direction
+
+
+def inherited(
+    root: Path, settings: Settings | None, reach: HomeReach, now: dt.datetime
+) -> tuple[str, Direction] | None:
+    """The home repo and the product's direction, for the component checked out at root with these
+    settings; None in a repo whose config names no home"""
+    if settings is None or settings.product is None or settings.product.home is None:
+        return None
+    home = settings.product.home
+    app_id = None if settings.agents is None else settings.agents.app_id
+    component = Component(checkout.origin(root), app_id, state_folder(root))
+    return home, home_direction(home, home_texts(home, component, reach, now))

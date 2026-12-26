@@ -173,12 +173,27 @@ def test_s034_2_git_tells_whether_the_default_branch_holds_the_file(ws: ModuleTy
         ws.direction_present(tmp_path, "nothere")  # a ref git can't resolve stops the watch
 
 
+def checked(*problems: str) -> str:
+    """What `product check` prints off a terminal"""
+    found = {"well_formed": not problems, "ref": "origin/main", "items": None, "problems": problems}
+    return json.dumps({"ok": True, "command": "product check", **found}) + "\n"
+
+
+def refused(code: str) -> str:
+    return json.dumps({"ok": False, "command": "product check", "refusals": [{"code": code, "message": "x"}]}) + "\n"
+
+
+def test_s034_2_the_checks_problems_are_read_from_its_answer(ws: ModuleType, tmp_path: Path) -> None:
+    broken = ["docs/product.md:3: one", "docs/product.md:9: two"]
+    assert ws.direction_problems(tmp_path, "main", None, lambda cmd, cwd, env: proc(1, checked(*broken))) == broken
+
+
 def test_s034_2_the_check_runs_the_pinned_cli_at_the_default_branch(ws: ModuleType, tmp_path: Path) -> None:
     calls: list[tuple[list[str], Path | None]] = []
 
     def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
         calls.append((cmd, cwd))
-        return proc(0, "docs/product.md at origin/main: well formed, 9 items\n")
+        return proc(0, checked())
 
     assert ws.direction_problems(tmp_path, "main", None, execute) == []
     pinned = f"shipmill=={ws.plugin_version()}"
@@ -190,8 +205,24 @@ def test_s034_2_the_check_runs_the_pinned_cli_at_the_default_branch(ws: ModuleTy
 
 @pytest.mark.parametrize(
     "result",
-    [proc(1), proc(1, "", "error: uv failed"), proc(2, "", "shipmill: unknown ref"), proc(127, "", "no uvx")],
-    ids=["exit-1-naming-nothing", "exit-1-uv", "exit-2", "exit-127"],
+    [
+        proc(1),
+        proc(1, refused("INTERNAL")),
+        proc(1, "docs/product.md:3: x\n"),
+        proc(1, checked()),
+        proc(1, "", "error: uv failed"),
+        proc(2, "", "shipmill: unknown ref"),
+        proc(127, "", "no uvx"),
+    ],
+    ids=[
+        "exit-1-naming-nothing",
+        "exit-1-crash",
+        "exit-1-no-json",
+        "exit-1-no-problem",
+        "exit-1-uv",
+        "exit-2",
+        "exit-127",
+    ],
 )
 def test_s034_2_any_other_result_of_the_check_stops_the_watch(
     ws: ModuleType, tmp_path: Path, result: subprocess.CompletedProcess[str]
@@ -431,7 +462,7 @@ def test_s034_7_the_issues_are_read_open_and_closed_in_one_call(ws: ModuleType) 
 
 def test_s034_7_with_the_file_present_no_issue_is_read(ws: ModuleType, tmp_path: Path) -> None:
     def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return proc(0, "docs/product.md at origin/main: well formed, 9 items\n")
+        return proc(0, checked())
 
     direction = ws.direction_state(agents_watch(ws, tmp_path), "main", execute, never)
     assert direction.rows == []

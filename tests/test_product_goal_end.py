@@ -9,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
-from shipmill.product import DIRECTION, GoalEnd, GoalForm, check, read_goal
+from shipmill.domain.items.goal import GoalEnd
+from shipmill.policy.direction import DIRECTION, GoalForm, read_goal
 
+from .line_files import check
+from .moved_commands import refuses
 from .test_product_kinds import GOALS, direction, run, write
 
 MET = "- G-1: Widgets reach buyers in a day. Check: the p90 is under a day. By: 2026-12-31. Met: 2026-12-20"
@@ -118,18 +120,15 @@ def test_s106_2_met_and_drop_refuse_a_measure_and_an_unknown_goal(
 ) -> None:
     root = write(tmp_path, direction(GOALS))
     before = (root / DIRECTION).read_text(encoding="utf-8")
-    with pytest.raises(ReleaseError, match=refusal):
-        run(root, *args)
+    refuses(refusal, run, root, *args)
     assert (root / DIRECTION).read_text(encoding="utf-8") == before
 
 
 def test_s106_2_a_goal_already_ended_is_refused(tmp_path: Path) -> None:
     root = write(tmp_path, direction(f"{MET}\n{DROPPED}\n"))
     before = (root / DIRECTION).read_text(encoding="utf-8")
-    with pytest.raises(ReleaseError, match="G-1 is already met on 2026-12-20; nothing was written"):
-        run(root, "drop", "G-1", "--reason", "late")
-    with pytest.raises(ReleaseError, match="G-2 is already dropped on 2026-12-01"):
-        run(root, "met", "G-2")
+    refuses("G-1 is already met on 2026-12-20; nothing was written", run, root, "drop", "G-1", "--reason", "late")
+    refuses("G-2 is already dropped on 2026-12-01", run, root, "met", "G-2")
     assert (root / DIRECTION).read_text(encoding="utf-8") == before
 
 
@@ -138,8 +137,17 @@ def test_s106_2_product_goal_keeps_an_ended_goals_record(tmp_path: Path) -> None
     drop the maintainer's record, so it is refused"""
     root = write(tmp_path, direction(f"{MET}\n"))
     before = (root / DIRECTION).read_text(encoding="utf-8")
-    with pytest.raises(ReleaseError, match="G-1 is met on 2026-12-20, the maintainer's record"):
-        run(root, "goal", "G-1", "--check", "faster", "--by", "2027-01-31")
+    refuses(
+        "G-1 is met on 2026-12-20, the maintainer's record",
+        run,
+        root,
+        "goal",
+        "G-1",
+        "--check",
+        "faster",
+        "--by",
+        "2027-01-31",
+    )
     assert (root / DIRECTION).read_text(encoding="utf-8") == before
 
 

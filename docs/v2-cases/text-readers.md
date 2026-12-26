@@ -37,6 +37,15 @@ level-two heading, and two plans are none. A field in a fence inside the plan is
 | Two `## Plan` sections | `state intake` and `script test-proof` read both | None | 4.1 slice 15, 4.5 | `tests/test_s169_plan_section.py::test_s169_12_changed_two_plans_for_intake_and_test_proof` |
 | A line of code spans written with three backticks, or a fence's line with text after it inside a fence | Every reader takes the first as a fence's start and the second as its end, so a plan GitHub shows is missed and one it shows as quoted is read | As CommonMark reads both, since no plan is read in a fence (S-169-12) | 4.1 slices 12, 13 and 15; the gate in 4.2; `script test-proof` in 4.5 | `tests/test_s169_plan_section.py::test_s169_12_changed_a_fence_is_commonmarks` |
 
+## A REVIEW.md's sections: `policy.rubric`
+
+`review check`, `review show` and the edits split the file with `domain.items.plan_section.sections`, as
+the merge gate does for its Protected areas since 4.2 (#3541)
+
+| Text | Before | New | Switched in | Test |
+|---|---|---|---|---|
+| `## Protected areas ##`, a line of code spans written with three backticks, a fence's line with text after it, or a fence in a longer one | `review check` split it by a rule of its own | As CommonMark, and as the gate, reads it | 4.5 slice 1 | `tests/test_s175_line_files.py::test_s175_2_check_and_the_merge_gate_read_the_same_areas` |
+
 ## The direction: `policy.direction`
 
 The rule is `product check`'s, every break named by its file, its line and the rule. Slice 3 held the

@@ -48,6 +48,12 @@ def settings(root: Path) -> policy.Settings | None:
     return policy.load(_utf8(path.read_bytes(), str(path))) if path.is_file() else None
 
 
+def product(root: Path) -> ProductConfig | None:
+    """The working tree's [product] section; None without one"""
+    found = settings(root)
+    return None if found is None else found.product
+
+
 def required(root: Path) -> policy.Settings:
     """The working tree's settings; refused when it has no config file"""
     found = settings(root)
@@ -179,10 +185,10 @@ def own_direction(root: Path, product: Callable[[], ProductConfig | None], head:
     """The working tree's direction, or head's, moved sections followed; refused with every rule it
     breaks when it isn't well formed. product, the config's [product] section, is read only when a goal
     carries a serves line"""
-    reading = direction.read(working_tree(root)) if head is None else direction.read(head.text, "origin/HEAD")
-    problems = (*reading.problems, *direction.misplaced(reading, product))
-    if problems or reading.direction is None:
-        listed = "\n".join(f"  {problem}" for problem in problems)
+    text, at = (working_tree(root), None) if head is None else (head.text, "origin/HEAD")
+    reading = direction.read_own(text, product, at)
+    if reading.direction is None:
+        listed = "\n".join(f"  {problem}" for problem in reading.problems)
         where = "" if head is None else " at origin/HEAD"
         raise ShipmillError(
             f"{DIRECTION}{where} is not well formed:\n{listed}", f"fix it, then run `{cli_command()} product check`"

@@ -229,7 +229,7 @@ The state of a goal, a project head and a plan (product intake):
 | `model.GoalState` | `state`, `holder: Holder \| None`, `needs` of a goal, derived from its cached facts (spec 161) | `model` (`goal_state`) | `ops/item_answer` |
 | `domain.items.project_rows.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `domain.items.project_rows` | `domain/items/intake_shown.HeadShown` |
 | `item_rules.Project`, `item_rules.Part` | an open issue as a project's head or check issue (`number`, `labels`, `parts`, `pulls`), and one of its sub-issues (`number`, `own`, `open`, `check`, `closed_at`), #2923 | `item_rules` | `item_rules` |
-| `policy.direction.DirectionItem`, `ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `product` | `policy.direction`, for `product show`, `product ids` and `product check` |
+| `policy.direction.DirectionItem`, `ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `policy.direction` | `policy.direction`, for `product show`, `product ids` and `product check` |
 | `domain.items.plan_rows.Goal` | `id`, `text`, `kind`, `state`, `by`, taken from the direction: the intake read's copy of a goal | `commands.state_intake` | `domain.items.plan_rows`, `domain.items.goal_state_rows` |
 
 ### 1.5 Step
@@ -884,7 +884,6 @@ the issue that splits it.
 | `lanes` | Model | the release lanes |
 | `launchd` | Adapter | setup: the host's launchd job for the gate |
 | `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
-| `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, one operation, `ops/link` (spec 041, S-171-27) |
 | `commands/marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
@@ -902,15 +901,12 @@ the issue that splits it.
 | `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
 | `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |
 | `policy` | Policy | the release policy: lanes, triggers, gates, what a release rewrites |
-| `product` | Model | `docs/product.md`'s direction, with its edits |
-| `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
 | `ops.readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/items/readings.py` since spec 169, and the flat module is gone since spec 171 slice 11 |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
 | `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
 | `ops.revert_open` | Operations | `revert open`: every check before the first write (spec 079) |
-| `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |
 | `commands.review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
 | `ops.review_record` | Operations | records a review of a pull request's head as the App (spec 055) |
 | `roadmap` | Adapter | the deprecated `[roadmap]` section (D-32) |

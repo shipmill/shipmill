@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser
 from shipmill.commands import goals_report, script_retro_gather
 from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_retro_gather import Asked
@@ -38,11 +37,6 @@ from .test_retro_gather import (
     sources,
 )
 from .test_tick_read import TICK
-
-
-def test_product_plans_leaves_the_other_product_commands() -> None:
-    assert _parser().parse_args(["product", "check"]).product == "check"
-
 
 # -- goals report (spec 169, slice 13) -----------------------------------------------------------
 

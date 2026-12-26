@@ -10,20 +10,19 @@ import pytest
 
 from shipmill.commands.product_show import goal_of, home_of
 from shipmill.errors import ReleaseError
-from shipmill.product import (
+from shipmill.forge.product_home import home_direction
+from shipmill.policy.direction import (
     DIRECTION,
     GoalForm,
     GoalKind,
     Horizon,
     MeasureForm,
     Section,
-    check,
-    read,
     read_goal,
-    read_home,
 )
 
 from .conftest import inited_checkout
+from .line_files import check, read
 from .moved_commands import asked
 from .moved_commands import product as product_command
 
@@ -313,13 +312,13 @@ def test_s105_4_other_items_and_the_text_output_are_as_before(
 
 def test_s105_4_a_components_product_goals_read_the_same_way() -> None:
     """Spec 071: the home's direction is read by the same grammar, its goals' kinds included"""
-    home = read_home("acme/home", lambda path: direction(GOALS) if path == str(DIRECTION) else None)
-    shown = home_of("acme/home", home.direction, [Section.GOALS], dt.date(2027, 1, 1))
+    home = home_direction("acme/home", lambda path: direction(GOALS) if path == str(DIRECTION) else None)
+    shown = home_of("acme/home", home, [Section.GOALS], dt.date(2027, 1, 1))
     assert shown.goals is not None and shown.non_goals is None
     assert [goal.kind for goal in shown.goals] == ["goal", "goal", "measure", "measure", None]
     assert shown.goals[0].past is True
     with pytest.raises(ReleaseError, match=r"acme/home:docs/product.md:13: G-1: a horizon is a date"):
-        read_home("acme/home", lambda path: direction("- G-1: Fast. Check: p90. By: Q4\n"))
+        home_direction("acme/home", lambda path: direction("- G-1: Fast. Check: p90. By: Q4\n"))
 
 
 @pytest.mark.parametrize(

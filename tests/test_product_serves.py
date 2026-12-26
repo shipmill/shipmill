@@ -8,10 +8,12 @@ from pathlib import Path, PurePath
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.product import DIRECTION, Serves, check, read
+from shipmill.policy.direction import DIRECTION, Serves
 
 from .conftest import inited_checkout
+from .line_files import check, read
 from .moved_commands import product as product_command
+from .moved_commands import refuses
 from .test_direction_edit import repo
 
 TOP = 'name = "demo"\nmode = "off"\n\n'  # what every config names (spec 166, R-2)
@@ -310,17 +312,14 @@ def test_s071_10_serves_exits_2_without_writing_on_a_file_check_refuses(
 ) -> None:
     root = write(tmp_path, text, config)
     before = (root / DIRECTION).read_bytes()
-    with pytest.raises(ReleaseError):
-        run(root, "serves", *args)
+    refuses("", run, root, "serves", *args)
     assert (root / DIRECTION).read_bytes() == before
 
 
 @pytest.mark.parametrize("args", [["G-3"], ["G-3", "G-2", "--clear"]])
 def test_s071_10_serves_takes_goal_ids_or_clear_never_both_nor_neither(tmp_path: Path, args: list[str]) -> None:
     root = write(tmp_path, SERVED)
-    with pytest.raises(SystemExit) as stopped:
-        run(root, "serves", *args)
-    assert stopped.value.code == 2
+    refuses("argument", run, root, "serves", *args)
     assert (root / DIRECTION).read_text(encoding="utf-8") == SERVED
 
 

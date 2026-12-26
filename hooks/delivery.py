@@ -5,10 +5,11 @@ forbid, in a repo whose .github/shipmill.toml has an [agents] section: exit 2 wi
 on stderr, the refused command, the rule, and the command to run instead. `delivery.py post`
 reads a PostToolUse input for Edit, Write, and MultiEdit, and after an edit of the direction
 (docs/product.md, docs/product/) or a REVIEW.md runs `shipmill product check --local` (spec
-071: never the product home's direction) or `shipmill review check`: exit 2 shows a failed
-check's output to the model. Exit 0 allows; exit 1 means the input wasn't the hook JSON, or a
-check couldn't run. hooks/hooks.json runs it with a Python 3.11+ that uv finds or installs, and
-exits 1 itself, letting the command run, when it can't start it (D-40).
+071: never the product home's direction) or `shipmill review check`: exit 2 shows each problem
+the check's JSON names to the model. Exit 0 allows; exit 1 means the input wasn't the hook JSON,
+or a check didn't run to an answer, a crash included. hooks/hooks.json runs it with a Python
+3.11+ that uv finds or installs, and exits 1 itself, letting the command run, when it can't
+start it (D-40).
 
 `delivery.py stop` reads a Stop input (spec 062): in a headless gate session (SHIPMILL_GATE=1)
 of a repo with [agents], a final message that addresses the maintainer (@SHIPMILL_MAINTAINER, or
@@ -2557,10 +2558,24 @@ def check_for(path: Path) -> tuple[Path, str] | None:
     return None
 
 
+def problems_of(printed: str) -> list[str]:
+    """The problems the JSON a check prints names; none when it is a refusal (`ok` false), a crash's,
+    or no answer of a check at all"""
+    try:
+        answer = json.loads(printed)
+    except ValueError:
+        return []
+    if not isinstance(answer, dict) or answer.get("ok") is not True:
+        return []
+    problems = answer.get("problems")
+    return [str(problem) for problem in problems] if isinstance(problems, list) else []
+
+
 def post(hook: HookInput, stderr: TextIO, ctx: Context) -> int:
     """After an Edit, Write, or MultiEdit of the direction or a REVIEW.md in a repo with
-    [agents]: its check exiting 1 gives exit 2 with the check's output, so the model fixes the
-    line; a check exiting 2, or one that can't start, gives exit 1, a non-blocking error"""
+    [agents]: its check exiting 1 with problems gives exit 2 with a line for each, so the model
+    fixes them (S-175-3); a check that refused, crashed, or can't start gives exit 1, a
+    non-blocking error"""
     if hook.tool not in EDITS:
         return 0
     path = Path(os.path.normpath(os.path.join(hook.cwd, hook.text("file_path"))))
@@ -2584,12 +2599,14 @@ def post(hook: HookInput, stderr: TextIO, ctx: Context) -> int:
         return 1
     if result.returncode == 0:
         return 0
+    # uvx that can't fetch shipmill (offline) and a crash exit 1 too, the crash with its refusal's
+    # JSON on stdout, so only an answer that names problems is a finding
+    problems = problems_of(result.stdout) if result.returncode == 1 else []
+    if problems:
+        stderr.write("".join(f"{problem}\n" for problem in problems))
+        return 2
     output = f"{result.stdout}{result.stderr}"
     stderr.write(output if not output or output.endswith("\n") else f"{output}\n")
-    # A check that fails prints a line per problem to stdout; uvx that can't fetch shipmill
-    # (offline) and a traceback exit 1 with stdout empty, so they didn't run, not a finding
-    if result.returncode == 1 and result.stdout.strip():
-        return 2
     stderr.write(f"shipmill hook: {shlex.join(command)} exited {result.returncode}\n")
     return 1
 

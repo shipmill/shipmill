@@ -7,12 +7,13 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill import product
 from shipmill.errors import ReleaseError
-from shipmill.product import DIRECTION, Comparison, ItemId, Measure, Metric, Unit, check, read
+from shipmill.policy.direction import DIRECTION, Comparison, Measure, Metric, Unit
 
 from .conftest import inited_checkout
+from .line_files import check, read
 from .moved_commands import product as product_command
+from .moved_commands import refuses
 from .test_direction_edit import repo
 
 WELL_FORMED = """\
@@ -511,27 +512,22 @@ def test_s027_4_measure_writes_atomically_keeping_a_symlink_and_permissions(tmp_
 )
 def test_s027_4_measure_exits_2_without_writing(tmp_path: Path, args: tuple[str, str], error: str) -> None:
     root = write(tmp_path, WELL_FORMED)
-    with pytest.raises(ReleaseError, match=re.escape(error)):  # the CLI's entry point exits 2 on it
-        run(root, "measure", *args)
+    refuses(re.escape(error), run, root, "measure", *args)
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
 def test_s027_4_measure_refuses_a_direction_check_refuses(tmp_path: Path) -> None:
     broken = WELL_FORMED.replace(G1_MEASURE, "  measure: uptime < 1d\n")
     root = write(tmp_path, broken)
-    with pytest.raises(ReleaseError, match="doesn't pass"):
-        product.measure(root, ItemId.parse("G-2"), Measure.parse("human_touch < 10%"))
-    with pytest.raises(ReleaseError, match="doesn't pass"):
-        run(root, "measure", "G-1", "--clear")
+    refuses("doesn't pass", run, root, "measure", "G-2", "human_touch < 10%")
+    refuses("doesn't pass", run, root, "measure", "G-1", "--clear")
     assert (root / DIRECTION).read_text() == broken
 
 
 def test_s027_4_measure_takes_a_measure_or_clear_not_both(tmp_path: Path) -> None:
     root = write(tmp_path, WELL_FORMED)
     for args in (("G-1",), ("G-1", "human_touch < 10%", "--clear")):
-        with pytest.raises(SystemExit) as exited:
-            run(root, "measure", *args)
-        assert exited.value.code == 2
+        refuses("argument", run, root, "measure", *args)
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 

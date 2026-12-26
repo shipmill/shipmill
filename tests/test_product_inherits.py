@@ -15,12 +15,11 @@ from pathlib import Path
 import pytest
 
 from shipmill.app import Answer
-from shipmill.cli import main
 from shipmill.doctor import Check, direction_check
-from shipmill.errors import ReleaseError
 from shipmill.forge.product_home import HomeReach
-from shipmill.product import DIRECTION, read
+from shipmill.policy.direction import DIRECTION
 
+from .line_files import read
 from .moved_commands import Ran, asked, refused_by
 from .moved_commands import product as product_command
 from .test_app import APP_ID, FakeSigner, key_file
@@ -137,18 +136,10 @@ def run(root: Path, tmp_path: Path, api: object, *args: str, key: bool = True) -
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     environ = {"SHIPMILL_APP_KEY": str(key_file(tmp_path))} if key else {}
-    if args[0] == "show":
+    if args[0] in ("show", "check"):
         reach = HomeReach(environ, home, api, FakeSigner())  # type: ignore[arg-type]
         return product_command(root, *args, reach=reach)
-    if args[0] == "ids":
-        return product_command(root, *args)
-    return main(
-        ["--repo", str(root), "product", *args],
-        api=api,  # type: ignore[arg-type]
-        signer=FakeSigner(),
-        environ=environ,
-        home=home,
-    )
+    return product_command(root, *args)
 
 
 def part(text: str, heading: str) -> str:
@@ -412,14 +403,8 @@ def test_s071_7_show_and_check_exit_2_naming_the_home_and_the_fix_printing_nothi
     command: list[str],
 ) -> None:
     root, api, key = setup(tmp_path)
-    if command[0] == "show":
-        assert run(root, tmp_path, api, *command, key=key) == 2
-        message = refused_by(Ran(2, out(capsys), ""))  # the refusal alone: nothing of the component's direction
-    else:
-        with pytest.raises(ReleaseError) as refused:  # shipmill's run() exits 2 on it
-            run(root, tmp_path, api, *command, key=key)
-        message = str(refused.value)
-        assert out(capsys) == ""
+    assert run(root, tmp_path, api, *command, key=key) == 2
+    message = refused_by(Ran(2, out(capsys), ""))  # the refusal alone: nothing of the component's direction
     assert message.startswith(HOME), message
     assert why in message and fix in message, message
     assert "or pass --local to read only this checkout's docs/product.md" in message

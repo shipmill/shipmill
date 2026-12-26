@@ -91,6 +91,7 @@ from shipmill.forge.downstream_setup import SECRET, Reader, Unreadable
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest
+from shipmill.host.checkout import working_tree
 from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git, state_dir
 from shipmill.host.sandbox import (
@@ -114,12 +115,11 @@ from shipmill.model import ItemRef, LabelName, Labels
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
+from shipmill.policy import direction as grammar
 from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
+from shipmill.policy.direction import DIRECTION, DirectionReading
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 from shipmill.policy.sandbox import GrantKind, SandboxConfig, Tunnel
-from shipmill.product import DIRECTION
-from shipmill.product import check as check_product
-from shipmill.product import read as read_product
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
@@ -608,6 +608,11 @@ def cache_check(common: Path, mounts: str | None = None) -> Check | None:
     )
 
 
+def _direction(root: Path) -> DirectionReading:
+    """The checkout's own direction, never its product home's (S-071-13)"""
+    return grammar.read_own(working_tree(root), lambda: ProductConfig.load(root))
+
+
 def direction_check(root: Path) -> Check:
     """S-024-5: a repo whose agents implement ([agents]) works toward docs/product.md (D-34), so
     a missing direction, or one `product check` refuses, is a FAIL naming the fix. Only the
@@ -621,7 +626,7 @@ def direction_check(root: Path) -> Check:
         )
         return Check("FAIL", "direction", detail)
     try:
-        problems = check_product(root)
+        problems = _direction(root).problems
     except (ReleaseError, OSError) as exc:  # a file that isn't UTF-8 text, or one it can't read
         return Check("FAIL", "direction", f"{exc}: fix it, then run {check_command}")
     if problems:
@@ -648,11 +653,12 @@ def goals_checks(root: Path) -> list[Check]:
     Direction proposals and plan proposals moved, the weekly retro; none without goals or with a
     direction the direction line already fails"""
     try:
-        goals = read_product(root).goals
+        found = _direction(root).direction
     except ReleaseError, OSError:  # the direction line names the fix
         return []
-    if not goals:
+    if found is None or not found.goals:
         return []
+    goals = found.goals
     listed = "1 goal" if len(goals) == 1 else f"{len(goals)} goals"
     return [Check("PASS", GOALS_ROW, f"{listed}; {GOALS_MOVED}")]
 

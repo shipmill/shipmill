@@ -6,12 +6,12 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill import product
-from shipmill.errors import ReleaseError
-from shipmill.lineedit import LineText
-from shipmill.product import DIRECTION, Horizon, ItemId, check
+from shipmill.policy.direction import DIRECTION, GoalForm
 
+from .conftest import inited_checkout
+from .line_files import check, read
 from .moved_commands import product as product_command
+from .moved_commands import refuses
 from .test_direction_edit import repo
 
 GOALS = """\
@@ -36,6 +36,8 @@ MOVED_GOALS = f"## Goals\n\n{GOALS}"  # docs/product/goals.md
 
 def write(root: Path, text: str = WELL_FORMED, path: PurePath = DIRECTION) -> Path:
     target = root / path
+    if not (root / ".git").exists():  # the command runs in a checkout alone
+        inited_checkout(root)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     return root
@@ -75,8 +77,8 @@ def test_s105_6_goal_takes_a_release_horizon_and_a_check_holding_a_period(
     root = write(tmp_path)
     assert run(root, "goal", "G-3", "--check", "a. b", "--by", "v1.2.0") == 0
     assert capsys.readouterr().out == "- G-3: Widgets are cheap. Check: a. b. By: v1.2.0\n"
-    record = product.read(root).goals[2].form
-    assert isinstance(record, product.GoalForm) and record.check == "a. b" and record.by.release == "v1.2.0"
+    record = read(root).goals[2].form
+    assert isinstance(record, GoalForm) and record.check == "a. b" and record.by.release == "v1.2.0"
 
 
 def test_s105_6_goal_edits_a_goals_section_moved_to_docs_product(tmp_path: Path) -> None:
@@ -104,22 +106,29 @@ def test_s105_6_goal_edits_a_goals_section_moved_to_docs_product(tmp_path: Path)
 )
 def test_s105_6_goal_exits_2_without_writing(tmp_path: Path, args: tuple[str, ...], error: str) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match=re.escape(error)):  # the CLI's entry point exits 2 on it
-        run(root, "goal", *args, "--check", "ci")
+    refuses(re.escape(error), run, root, "goal", *args, "--check", "ci")
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
 def test_s105_6_goal_on_a_measure_line_names_a_held_command_that_runs(tmp_path: Path) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match=r"product held G-4 --threshold <threshold> --source <source>`"):
-        product.goal(root, ItemId.parse("G-4"), LineText("ci"), Horizon.parse("0.7.0"))
+    refuses(
+        r"product held G-4 --threshold <threshold> --source <source>`",
+        run,
+        root,
+        "goal",
+        "G-4",
+        "--check",
+        "ci",
+        "--by",
+        "0.7.0",
+    )
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
 def test_s105_6_goal_on_a_measure_names_product_edit(tmp_path: Path) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match=r"product edit G-2 "):
-        product.goal(root, ItemId.parse("G-2"), LineText("ci"), Horizon.parse("0.7.0"))
+    refuses(r"product edit G-2 ", run, root, "goal", "G-2", "--check", "ci", "--by", "0.7.0")
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
@@ -170,8 +179,9 @@ def test_s105_7_held_edits_a_goals_section_moved_to_docs_product(tmp_path: Path)
 
 def test_s105_8_edit_in_a_moved_goals_section_names_that_file(tmp_path: Path) -> None:
     root = write(write(tmp_path, MOVED), MOVED_GOALS, Path("docs/product/goals.md"))
-    with pytest.raises(ReleaseError, match=r"\n  docs/product/goals\.md:6: G-3: a horizon is a date"):
-        run(root, "edit", "G-3", "Cheap. Check: ci. By: Q4")
+    refuses(
+        r"\n  docs/product/goals\.md:6: G-3: a horizon is a date", run, root, "edit", "G-3", "Cheap. Check: ci. By: Q4"
+    )
     assert (root / "docs/product/goals.md").read_text() == MOVED_GOALS
 
 
@@ -185,21 +195,18 @@ def test_s105_8_edit_in_a_moved_goals_section_names_that_file(tmp_path: Path) ->
 )
 def test_s105_7_held_exits_2_without_writing(tmp_path: Path, args: tuple[str, ...], error: str) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match=re.escape(error)):
-        run(root, "held", *args, "--threshold", "t", "--source", "s")
+    refuses(re.escape(error), run, root, "held", *args, "--threshold", "t", "--source", "s")
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
 def test_s105_7_held_on_a_goal_names_product_edit(tmp_path: Path) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match=r"product edit G-1 "):
-        product.held(root, ItemId.parse("G-1"), LineText("t"), LineText("s"))
+    refuses(r"product edit G-1 ", run, root, "held", "G-1", "--threshold", "t", "--source", "s")
 
 
 def test_s105_7_held_refuses_a_threshold_holding_a_goals_label(tmp_path: Path) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match="both a goal's labels"):
-        run(root, "held", "G-3", "--threshold", "a. Check: b", "--source", "s")
+    refuses("both a goal's labels", run, root, "held", "G-3", "--threshold", "a. Check: b", "--source", "s")
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
@@ -224,27 +231,29 @@ def check_says(tmp_path: Path, text: str, line: int) -> str:
 def test_s105_8_edit_refuses_a_malformed_goal_with_checks_message(tmp_path: Path, text: str) -> None:
     root = write(tmp_path / "repo")
     said = check_says(tmp_path, text, 16)
-    with pytest.raises(ReleaseError) as refused:
-        run(root, "edit", "G-3", text)
-    assert f"\n  {said}" in str(refused.value) and "nothing was written" in str(refused.value)
+    message = refuses("nothing was written", run, root, "edit", "G-3", text)
+    assert f"\n  {said}" in message
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
 @pytest.mark.parametrize("text", MALFORMED)
 def test_s105_8_add_goals_refuses_a_malformed_goal_with_checks_message(tmp_path: Path, text: str) -> None:
     root = repo(tmp_path / "repo", {str(DIRECTION): WELL_FORMED})
-    with pytest.raises(ReleaseError) as refused:
-        run(root, "add", "goals", text)
-    message = str(refused.value)
+    message = refuses("nothing was written", run, root, "add", "goals", text)
     assert f"\n  docs/product.md:19: G-5: {check_says(tmp_path, text, 16).split(': G-3: ', 1)[1]}" in message
-    assert "nothing was written" in message
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
 def test_s105_8_edit_refuses_a_goal_form_over_a_measure_line(tmp_path: Path) -> None:
     root = write(tmp_path)
-    with pytest.raises(ReleaseError, match=r"docs/product.md:18: G-4 is a goal, which ends on its check"):
-        run(root, "edit", "G-4", "Buyers come back. Check: half do. By: 2026-12-31")
+    refuses(
+        r"docs/product.md:18: G-4 is a goal, which ends on its check",
+        run,
+        root,
+        "edit",
+        "G-4",
+        "Buyers come back. Check: half do. By: 2026-12-31",
+    )
     assert (root / DIRECTION).read_text() == WELL_FORMED
 
 
@@ -252,19 +261,16 @@ def test_s105_8_measure_refuses_a_measure_line_under_a_goal_of_kind_goal(tmp_pat
     """#1759: `product measure` checks the direction it would leave, as `add` and `edit` do"""
     root = write(tmp_path)
     before = (root / DIRECTION).read_bytes()
-    with pytest.raises(ReleaseError) as refused:  # the CLI's entry point exits 2 on it
-        run(root, "measure", "G-1", "human_touch <= 20%")
-    message = str(refused.value)
+    message = refuses("nothing was written", run, root, "measure", "G-1", "human_touch <= 20%")
     assert "\n  docs/product.md:14: G-1 is a goal, which ends on its check" in message, message
-    assert "nothing was written" in message
     assert (root / DIRECTION).read_bytes() == before
     assert check(root) == ()
 
 
 def test_s105_8_measure_in_a_moved_goals_section_names_that_file(tmp_path: Path) -> None:
     root = write(write(tmp_path, MOVED), MOVED_GOALS, Path("docs/product/goals.md"))
-    with pytest.raises(ReleaseError, match=r"\n  docs/product/goals\.md:4: G-1 is a goal, which ends on its check"):
-        product.measure(root, ItemId.parse("G-1"), product.Measure.parse("human_touch <= 20%"))
+    said = r"\n  docs/product/goals\.md:4: G-1 is a goal, which ends on its check"
+    refuses(said, run, root, "measure", "G-1", "human_touch <= 20%")
     assert (root / "docs/product/goals.md").read_text() == MOVED_GOALS
 
 
@@ -279,7 +285,7 @@ def test_s105_8_measure_still_writes_and_clears_a_measure_or_a_goal_of_no_kind(t
         .replace("  measure: human_touch <= 20%\n", "")
     )
     assert (root / DIRECTION).read_text() == written
-    assert product.measure(root, ItemId.parse("G-1"), None) is None  # nothing to remove: nothing written
+    assert run(root, "measure", "G-1", "--clear") == 0  # nothing to remove: nothing written
     assert (root / DIRECTION).read_text() == written
     assert check(root) == ()
 

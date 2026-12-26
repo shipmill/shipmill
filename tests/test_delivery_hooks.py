@@ -1742,6 +1742,14 @@ def stub(tmp_path: Path) -> Stub:
     return stub_on_path(tmp_path, "uvx")  # the hooks run `uvx shipmill==<version>` (spec 031)
 
 
+def checked(*problems: str) -> str:
+    """What `product check` and `review check` print off a terminal"""
+    return json.dumps({"ok": True, "command": "x check", "well_formed": not problems, "problems": problems}) + "\n"
+
+
+CRASHED = json.dumps(
+    {"ok": False, "command": "x check", "refusals": [{"code": "INTERNAL", "message": "KeyError", "problems": ["x"]}]}
+)
 EDIT_FIXTURES = ["post-edit.json", "post-write.json", "post-multiedit.json"]
 CHECKED = [
     ("docs/product.md", "product"),
@@ -1770,9 +1778,10 @@ def test_s026_13_edit_runs_its_check_and_a_pass_is_silent(
 
 @pytest.mark.parametrize(("rel", "check"), CHECKED)
 def test_s026_13_a_failed_check_exits_2_with_its_output(box: Sandbox, stub: Stub, rel: str, check: str) -> None:
-    report = f"{rel}:5: a line the {check} check refuses\n"
-    result = stub.run(edit("post-edit.json", box.agents, rel), 1, out=report, err="1 problem\n")
-    assert (result.returncode, result.stdout, result.stderr) == (2, "", f"{report}1 problem\n")
+    """S-175-3: each problem of the check's answer on a line"""
+    broken = (f"{rel}:5: a line the {check} check refuses", f"{rel}:7: another")
+    result = stub.run(edit("post-edit.json", box.agents, rel), 1, out=checked(*broken), err="a note\n")
+    assert (result.returncode, result.stdout, result.stderr) == (2, "", "".join(f"{p}\n" for p in broken))
 
 
 @pytest.mark.parametrize(("rel", "check"), CHECKED)
@@ -1799,7 +1808,7 @@ def test_s031_4_the_check_runs_the_pinned_cli_even_with_shipmill_on_path(box: Sa
     shipped = uvx.bin / "shipmill"
     shipped.write_text((uvx.bin / "uvx").read_text(encoding="utf-8"), encoding="utf-8")
     shipped.chmod(0o755)
-    result = uvx.run(edit("post-review-check.json", box.agents, "REVIEW.md"), 1, out="REVIEW.md:3: no rule\n")
+    result = uvx.run(edit("post-review-check.json", box.agents, "REVIEW.md"), 1, out=checked("REVIEW.md:3: no rule"))
     assert (result.returncode, result.stderr) == (2, "REVIEW.md:3: no rule\n")
     assert uvx.calls() == [[*SHIPMILL[1:], "review", "check", "--repo", str(box.agents)]]
     assert (
@@ -1810,12 +1819,27 @@ def test_s031_4_the_check_runs_the_pinned_cli_even_with_shipmill_on_path(box: Sa
 
 def test_s026_13_exit_1_with_no_report_is_a_check_that_didnt_run(box: Sandbox, tmp_path: Path) -> None:
     """uvx exits 1 when it can't fetch shipmill (offline), and a traceback exits 1; the checks
-    print a line per problem to stdout, so exit 1 with no stdout is an error, not a finding"""
+    name each problem in their JSON, so exit 1 with none is an error, not a finding"""
     failing = stub_on_path(tmp_path, "uvx")
     err = "error: Failed to resolve `--with` requirement\n"
     result = failing.run(edit("post-review-check.json", box.agents, "REVIEW.md"), 1, err=err)
     assert result.returncode == 1
     assert result.stderr.startswith(err) and "exited 1" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "out",
+    [CRASHED, "Traceback: x\n", checked(), "[]", '{"ok": true, "problems": "x"}'],
+    ids=["crash", "no json", "no problem", "a list", "problems of another shape"],
+)
+@pytest.mark.parametrize(("rel", "check"), CHECKED)
+def test_s175_3_an_exit_1_that_names_no_problem_is_no_finding(
+    box: Sandbox, stub: Stub, rel: str, check: str, out: str
+) -> None:
+    """S-175-3: a check that crashed answers `ok` false on stdout and exits 1: the hook exits 1"""
+    result = stub.run(edit("post-edit.json", box.agents, rel), 1, out=out)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert out.strip() in result.stderr and "exited 1" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -1871,7 +1895,7 @@ def test_s026_17_post_fixtures_hold_a_case_for_each_check(box: Sandbox, stub: St
 
 
 @pytest.mark.parametrize(
-    ("code", "out", "err"), [(0, "ok\n", ""), (1, "REVIEW.md:3: no rule\n", "1 problem\n"), (2, "", "bad")]
+    ("code", "out", "err"), [(0, "ok\n", ""), (1, checked("REVIEW.md:3: no rule"), "1 problem\n"), (2, "", "bad")]
 )
 def test_the_post_hook_as_a_process_answers_as_main(
     box: Sandbox, tmp_path: Path, code: int, out: str, err: str
