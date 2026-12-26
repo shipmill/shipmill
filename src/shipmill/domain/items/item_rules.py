@@ -1410,6 +1410,15 @@ def relay_left(
     return None if found is None else (kept[found[0]], found[1], found[2])
 
 
+def comment_relay(
+    said: Sequence[answers.Turn], comments: int, bot_login: str | None, maintainers: answers.Maintainers
+) -> tuple[int, str, str | None] | None:
+    """relay_left over an item's turns, its body's question among them (item_turns, text_turns), the
+    relay's place among its ``comments`` comments: a relay is a comment, never the body (#3612)"""
+    found = relay_left(said, bot_login, maintainers)
+    return None if found is None else (found[0] - (len(said) - comments), found[1], found[2])
+
+
 def by_person(author: str, association: str, body: str, bot_login: str | None) -> bool:
     """Whether a comment can be a person's decision (D-62): by an OWNER, MEMBER, or
     COLLABORATOR other than the --bot-login, with a readable author (a deleted account's
@@ -1784,7 +1793,7 @@ def decisions_text(issue: dict[str, Any], bot_login: str | None, maintainers: an
         goal_proposal(issue, bot_login),
         pool_record(issue, bot_login),
         apps(issue, bot_login),
-        relay_left(turns(comment_tuples(issue, bot_login), bot_login), bot_login, maintainers),
+        comment_relay(text_turns(issue, bot_login), len(issue["comments"]["nodes"]), bot_login, maintainers),
     )
 
 
@@ -1798,7 +1807,7 @@ def decisions_facts(facts: ItemFacts, bot_login: str | None, maintainers: answer
         GOAL_PROPOSAL_LABEL in facts.labels and opened_by,
         POOL_REVIEW_LABEL in facts.labels and opened_by,
         bot_login is not None and same_login(author.login, bot_login),
-        relay_left(remark_turns(facts.comments, bot_login), bot_login, maintainers),
+        comment_relay(item_turns(facts, bot_login), len(facts.comments), bot_login, maintainers),
     )
 
 
@@ -2301,14 +2310,36 @@ def body_turn(facts: ItemFacts, bot_login: str | None) -> answers.Turn | None:
     if facts.kind is not Kind.ISSUE or facts.body is None:
         return None
     body = readings.checked(facts.body, authors.app_of(bot_login), readings.person_of(bot_login))
-    mark = opening(body.marks)
-    who = body.author.login
+    return body_question(body.author.login, body.author.association.value, opening(body.marks), bot_login)
+
+
+def node_body_turn(issue: Mapping[str, Any], bot_login: str | None) -> answers.Turn | None:
+    """body_turn from an issue's node, its text, for the readers that hold no facts: the pair that
+    opens a body shipmill's own (`readings.own_body`, D-62's App check applied)"""
+    body = issue.get("body")
+    if not isinstance(body, str) or not readings.own_body(issue, bot_login):
+        return None
+    who, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+    return body_question(who, association, answers.opening(body), bot_login)
+
+
+def body_question(who: str, association: str, mark: Marker | None, bot_login: str | None) -> answers.Turn | None:
+    """The one rule of body_turn and node_body_turn over a body that is shipmill's own, its author
+    and its opening pair: a question turn when the needs-decision pair opens it and a trusted author
+    wrote it, as remark_turn and comment_turn read a question comment; None otherwise"""
     if mark is None or mark.kind != question_family.QUESTION_KIND:
         return None
-    if not trusted(who, body.author.association.value, bot_login):
+    if not trusted(who, association, bot_login):
         return None
     app = bot_login is not None and same_login(who, bot_login)
     return answers.Turn(who, None, mark, own=app or bot_login is None, app=app, asks=None)
+
+
+def text_turns(issue: Mapping[str, Any], bot_login: str | None) -> list[answers.Turn]:
+    """item_turns from an issue's node, its text: its body's question first (node_body_turn), then
+    its comments' (turns over comment_tuples)"""
+    asked = node_body_turn(issue, bot_login)
+    return [*(() if asked is None else (asked,)), *turns(comment_tuples(issue, bot_login), bot_login)]
 
 
 def item_turns(facts: ItemFacts, bot_login: str | None) -> list[answers.Turn]:

@@ -11,7 +11,7 @@ from typing import Any
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SPEC_FILE, SPEC_STATUS, SPEC_TITLE
 from shipmill.domain.items import item_marks
-from shipmill.domain.items.answers import Maintainers
+from shipmill.domain.items.answers import Maintainers, Turn, open_question, standing
 from shipmill.domain.items.item import Remark
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
@@ -28,11 +28,10 @@ from shipmill.domain.items.item_rules import (
     comment_tuples,
     comment_turn,
     hold_refs,
-    live,
     native_holds,
+    node_body_turn,
     person_item,
     proposal,
-    question,
     settled,
     timestamp,
     turns,
@@ -137,17 +136,25 @@ def replies(comment: Comment, bot_login: str | None) -> bool:
     return comment_turn(comment, bot_login).reading is not None
 
 
-def answered(comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None) -> str | None:
+def answered(
+    comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None, *, body: Turn | None = None
+) -> str | None:
     """Who answered an item's open question, or None while it waits (settled); comments are oldest
-    first"""
-    return settled(turns(comments, bot_login), bot_login, maintainers)
+    first, after its body's question when ``body`` gives it (node_body_turn, #3612)"""
+    return settled(_with_body(body, turns(comments, bot_login)), bot_login, maintainers)
 
 
-def waits_on_decision(comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None) -> bool:
+def _with_body(body: Turn | None, said: list[Turn]) -> list[Turn]:
+    return said if body is None else [body, *said]
+
+
+def waits_on_decision(
+    comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None, *, body: Turn | None = None
+) -> bool:
     """Whether a needs-decision item still waits; comments are oldest first. It waits until its
     open question is answered (answered); with no question at all, a person parked it, so it
     waits too"""
-    return answered(comments, bot_login, maintainers) is None
+    return answered(comments, bot_login, maintainers, body=body) is None
 
 
 def closed_vetoed(
@@ -348,24 +355,29 @@ def gated(
     labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue, bot_login)
+        body = node_body_turn(issue, bot_login)
         if UPSTREAM_LABEL in labels:
-            asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers)
+            asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers, body=body)
             return "UPSTREAM", upstream_note(home, asks)
         if DECISION_LABEL in labels:
-            return decision(comments, bot_login, maintainers)
+            return decision(comments, bot_login, maintainers, body=body)
         who = vetoed(comments, bot_login, maintainers)
         if who is not None:
             return "VETOED", f"vetoed by @{who}"
     return None
 
 
-def decision(comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None) -> tuple[str, str]:
+def decision(
+    comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None, *, body: Turn | None = None
+) -> tuple[str, str]:
     """An item labelled needs-decision, open or closed (#2455): NEEDS_DECISION while its
-    question waits on a reply (or it has no question), else DECIDED, by who answered it"""
-    by = answered(comments, bot_login, maintainers)
+    question waits on a reply (or it has no question), else DECIDED, by who answered it. Its body's
+    question, when ``body`` gives it (node_body_turn), is asked before its comments (#3612)"""
+    by = answered(comments, bot_login, maintainers, body=body)
     if by is not None:
         return "DECIDED", f"answered by @{by}"
-    asked = question(live(comments, bot_login), bot_login)
+    said = _with_body(body, turns(comments, bot_login))
+    asked = open_question([said[i] for i in standing(said)], bot_login)
     return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
 
 

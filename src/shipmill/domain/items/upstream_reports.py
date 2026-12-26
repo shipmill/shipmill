@@ -20,6 +20,7 @@ from shipmill.domain.items.item_rules import (
     comment_tuples,
     has_check,
     native_holds,
+    node_body_turn,
     parent_check,
 )
 from shipmill.domain.items.item_text import Ref, fold, issue_labels, item_depends, login, trusted
@@ -144,7 +145,8 @@ def decision(
     if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
     comments = comment_tuples(issue, bot_login)
-    state, note = triage_text.decision(comments, bot_login, maintainers)
+    body = node_body_turn(issue, bot_login)  # #3612: a body question is asked before the comments
+    state, note = triage_text.decision(comments, bot_login, maintainers, body=body)
     return (ReportState.ANSWERED if state == "DECIDED" else ReportState.ASKED), note
 
 
