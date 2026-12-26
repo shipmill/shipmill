@@ -706,26 +706,13 @@ def handed_pulls(
 
 
 @dataclass(frozen=True, slots=True)
-class InFlight:
-    """What a QUIET tick says is in flight (spec 048), from the change check and the state
-    directory alone: the open pull requests waiting on CI, waiting to land, and failing CI, the
-    last landed pull request, and the last session that ended with a result. with_person: a
-    person's pull requests, each with the logins it waits on (#853). drafts: the open drafts
-    (#914). decision: those labelled needs-decision, conflicting: those that conflict with
-    default_branch, the default branch's name, which a tick.json written before #2131 lacks.
-    handed: those failing CI, conflicting, or waiting to land that handed.json holds a hand for,
-    with when each falls due (spec 138, S-138-10), which a tick.json written before it lacks"""
+class InFlight(Flight):
+    """What a QUIET tick says is in flight (spec 048): the change check's flight, whose default_branch a
+    tick.json written before #2131 lacks, with result, the last session that ended with one, and handed:
+    those failing CI, conflicting, or waiting to land that handed.json holds a hand for, with when each
+    falls due (spec 138, S-138-10), which a tick.json written before it lacks"""
 
-    ci: tuple[int, ...]
-    landing: tuple[int, ...]
-    failing: tuple[int, ...]
-    landed: Landed | None
-    result: LastResult | None
-    with_person: tuple[tuple[int, tuple[str, ...]], ...] = ()
-    drafts: tuple[int, ...] = ()
-    decision: tuple[int, ...] = ()
-    conflicting: tuple[int, ...] = ()
-    default_branch: str | None = None
+    result: LastResult | None = None
     handed: tuple[HandedPull, ...] = ()
 
     def __post_init__(self) -> None:
@@ -760,12 +747,12 @@ class InFlight:
             flight.landing,
             flight.failing,
             flight.landed,
-            result,
             flight.with_person,
             flight.drafts,
             flight.decision,
             flight.conflicting,
             flight.default_branch,
+            result,
         )
 
     def line(self, now: dt.datetime) -> str:

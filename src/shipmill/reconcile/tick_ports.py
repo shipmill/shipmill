@@ -177,7 +177,7 @@ class Ports:
 
     checkout: TickCheckout
     credential: Callable[[], Credential] | None
-    settings: Callable[[], AgentsConfig]  # read at each call that finds none kept: none outlives the refresh
+    settings: Callable[[], AgentsConfig]  # each call reads; `tick` keeps one read before the refresh
     sessions: ListedSessions
     machine: Machine
     launches: LaunchRecord

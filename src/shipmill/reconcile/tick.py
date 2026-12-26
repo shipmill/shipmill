@@ -7,6 +7,9 @@ The order holds for reasons a case each proves: a running session renews its cla
 read, a stalled one is stopped only where no hold is on (D-15), an ended one's claims are released before its
 credential's pause decides, unless its end paused the host"""
 
+from dataclasses import replace
+from functools import cache
+
 from shipmill.domain.gate.decision import TickDecision, TickFacts, Walk, WalkSaid
 from shipmill.reconcile.deciding import NO_WALK, Ready, walk_and_decide
 from shipmill.reconcile.opening import Opened, before_reads, open_tick
@@ -18,11 +21,13 @@ from shipmill.reconcile.tick_ports import Ended, Given, Ports
 
 
 def tick(ports: Ports, given: Given) -> Ended | Ready:
-    """The whole tick up to its launch"""
-    opened = open_tick(ports, given)
+    """The whole tick up to its launch. The settings are read at most twice, each time only when a step asks: once
+    for the steps before the refresh, which may move the config, and once after it (R-3)"""
+    before = replace(ports, settings=cache(ports.settings))
+    opened = open_tick(before, given)
     if isinstance(opened, Ended):
         return opened
-    found = steps(ports, given, opened)
+    found = steps(before, ports, given, opened)
     kept = opened.step.past.kept
     return walked_past(found, kept[0], opened) if kept and isinstance(found, Ended) else found
 
@@ -36,11 +41,11 @@ def walked_past(found: Ended, first: Holding, opened: Opened) -> Ended:
     return Ended(TickDecision(first.action, first.reason, TickFacts(opened.kind), first.running, shown), found.waiting)
 
 
-def steps(ports: Ports, given: Given, opened: Opened) -> Ended | Ready:
-    found = before_reads(ports, given, opened)
+def steps(before: Ports, ports: Ports, given: Given, opened: Opened) -> Ended | Ready:
+    found = before_reads(before, given, opened)
     if isinstance(found, Ended):
         return found
-    lived = settle_sessions(ports, given, opened, found)
+    lived = settle_sessions(before, given, opened, found)
     if isinstance(lived, Ended):
         return lived
     settled = settle_config(ports, given, opened, found, lived)

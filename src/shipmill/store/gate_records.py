@@ -447,13 +447,13 @@ def in_flight_of(value: object) -> InFlight | None:
         numbers_of(value["landing"], "in_flight.landing"),
         numbers_of(value["failing"], "in_flight.failing"),
         landed_of(value["landed"]),
-        None if result is None else last_result_of(result),
-        with_person_of(value.get(WITH_PERSON, [])),
-        numbers_of(value.get(DRAFTS, []), "in_flight.drafts"),
-        numbers_of(value.get(DECISION_KEY, []), "in_flight.decision"),
-        numbers_of(value.get(CONFLICTING_KEY, []), "in_flight.conflicting"),
-        None if base is None else text(base, "in_flight.default_branch"),
-        handed_pulls_of(value.get(HANDED_KEY, [])),
+        result=None if result is None else last_result_of(result),
+        with_person=with_person_of(value.get(WITH_PERSON, [])),
+        drafts=numbers_of(value.get(DRAFTS, []), "in_flight.drafts"),
+        decision=numbers_of(value.get(DECISION_KEY, []), "in_flight.decision"),
+        conflicting=numbers_of(value.get(CONFLICTING_KEY, []), "in_flight.conflicting"),
+        default_branch=None if base is None else text(base, "in_flight.default_branch"),
+        handed=handed_pulls_of(value.get(HANDED_KEY, [])),
     )
 
 
