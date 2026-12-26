@@ -17,13 +17,13 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Handed
 from shipmill.domain.gate.item_identity import cut, fingerprint, item_key
 from shipmill.domain.gate.walk_order import order
+from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.walked import Walked
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.chain import ChainScope
 from shipmill.errors import ReleaseError
 from shipmill.gate import walked_decision
 from shipmill.reconcile.walk import Rows
-from shipmill.store.walk_records import Swept
 
 from . import chains_out, watch_out
 from .prompt_text import prompt

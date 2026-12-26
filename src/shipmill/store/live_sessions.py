@@ -1,25 +1,21 @@
 """Which of the gate's sessions live, as gate.json records them (D-17, specs 048 and 116): a headless one runs
-while a process with its pid and recorded start time does, stalls when its log stays silent, and is stopped
-only while that process is still its own. Each answer is a small type; the tick makes its decision of it.
+while a process with its pid and recorded start time does, and stalls when its log stays silent; `ops.session_stop`
+stops it. Each answer is a small type; the tick makes its decision of it.
 Lifted from `gate.py` (spec 173, slice 8)"""
 
 import datetime as dt
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import End, LiveRecord, LiveRunning, Running, minutes_between
-from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Launch, Launches, StartTime
+from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import StillRuns, Working
-from shipmill.domain.gate.walked import Live
 from shipmill.policy.agents import AgentsConfig, sessions_cap
-from shipmill.store.launches import RECORD, Launch, Launches, StartTime, load_launches, running_launches
+from shipmill.store.launches import RECORD, load_launches, running_launches
 from shipmill.store.session_log import SessionLog, session_ended
-
-type Stop = Callable[[int], bool]
-"""pid -> SIGTERM sent to the process group it leads; False when no such group"""
 
 
 def log_grew(launch: Launch, state: Path, now: dt.datetime) -> int:
@@ -40,70 +36,27 @@ def still_running(
     exists; another start time means the pid was reused. It never reads as waiting. Its line
     names its item, how long it ran, and when its log last grew, as of now (S-048-15). stall
     reads [agents] stall_minutes, only once the process is found running; a log silent that
-    many minutes or more makes it stalled (S-048-19), which stop_stalled then stops. None, or 0,
-    never reads it as stalled"""
+    many minutes or more makes it stalled (S-048-19), which `ops.session_stop` then stops.
+    None, or 0, never reads it as stalled"""
     if last is None or not last.runs(started):
         return None
     working = Working(running_of(last, state, now), last.named, SessionLog.of(state, last.session).path)
     return working.answer(0 if stall is None else stall())
 
 
-@dataclass(frozen=True, slots=True)
-class StallStop:
-    """What came of stopping a stalled session: said, the words a STALLED tick's reason ends in; first, the
-    launch to record with when it was first stopped, so `ended_dead` never reads it as dead (DEAD_STREAK),
-    None when there is nothing to record"""
-
-    said: str
-    first: Launch | None = None
-
-
-def stop_stalled(
-    last: Launch, state: Path, started: StartTime, stop: Stop | None, now: dt.datetime, dry_run: bool
-) -> StallStop:
-    """Spec 048: reads the process's start time again and, only while it still matches gate.json, sends
-    SIGTERM to the session's process group, so a reused pid is never signalled. A dry run stops nothing
-    and says it would"""
-    if last.process is None:
-        raise ValueError("an interactive session is never STALLED")
-    fix = f"fix: tail -n 20 {SessionLog.of(state, last.session).path}"
-    if dry_run:
-        return StallStop(f"would stop it; {fix}")
-    if stop is None:
-        raise ShipmillError(f"session {last.session} is stalled, but no way to stop it was given; nothing is stopped")
-    if not last.runs(started) or not stop(last.process.pid):
-        return StallStop(f"it ended before the gate stopped it; {fix}")
-    # a later tick sends SIGTERM again
-    return StallStop(f"stopped it; {fix}", None if last.stopped is not None else replace(last, stopped=now))
-
-
-@dataclass(frozen=True, slots=True)
-class LiveChecked:
-    """Spec 116: gate.json's live launches, each checked on its own: live, those whose process
-    still runs, a stalled one with when a tick first stopped it; held, the answer
-    for the first of them, None when none runs; ended, each one whose process is gone
-    with its end as read from its own log; working, the sessions of those whose check read
-    RUNNING, whose claims S-102-9 renews (S-116-15)"""
-
-    live: tuple[Launch, ...]
-    held: StillRuns | None
-    ended: tuple[tuple[Launch, End], ...]
-    working: tuple[str, ...] = ()
-
-
 def checked_live(
     live: Sequence[Launch],
     state: Path,
     started: StartTime,
-    stop: Stop | None,
+    stop: Callable[[Launch], StallStop],
     now: dt.datetime,
     stall: Callable[[], int],
-    dry_run: bool,
 ) -> LiveChecked:
     """S-116-4, S-116-5: each launch in gate.json's live checked on its own, as still_running
     checks the newest: running, it stays; its log silent for stall_minutes, STALLED, its process
     group stopped as spec 048 stops one, whatever the others do, and it stays until its process is
-    gone; ended, its end read from its own log (SessionLog.end), and it leaves live"""
+    gone; ended, its end read from its own log (SessionLog.end), and it leaves live. stop is
+    `ops.session_stop.stop_stalled`, given what the tick knows"""
     kept: list[Launch] = []
     held: StillRuns | None = None
     ended: list[tuple[Launch, End]] = []
@@ -114,7 +67,7 @@ def checked_live(
             ended.append((launch, session_ended(state, launch)))
             continue
         if working.stalled:
-            stopped = stop_stalled(launch, state, started, stop, now, dry_run)
+            stopped = stop(launch)
             working = replace(working, reason=f"{working.reason}; {stopped.said}")
             launch = launch if stopped.first is None else stopped.first
         else:
@@ -122,47 +75,6 @@ def checked_live(
         kept.append(launch)
         held = working if held is None else held
     return LiveChecked(tuple(kept), held, tuple(ended), tuple(runs))
-
-
-@dataclass(frozen=True, slots=True)
-class LiveSessions:
-    """Spec 116 (S-116-6): the sessions that count toward [agents] max_sessions on a tick: own,
-    the gate's launches whose process runs, the newest first; others, the sessions `claude
-    agents` lists running for the repo that the gate didn't launch; cap, max_sessions as the
-    tick reads it"""
-
-    own: tuple[Launch, ...]
-    others: tuple[str, ...]
-    cap: int
-
-    @property
-    def count(self) -> int:
-        return len(self.own) + len(self.others)
-
-    @property
-    def room(self) -> int:
-        """How many more sessions the tick may start"""
-        return max(0, self.cap - self.count)
-
-    def line(self, now: dt.datetime) -> str:
-        """`<n> of <M> sessions running: session <id8> on <item>, running <m> min; ...`"""
-        named = [f"session {o.session[:8]} on {o.named}, running {o.minutes(now)} min" for o in self.own]
-        named += [f"session {s[:8]}, not started by the gate" for s in self.others]
-        return f"{self.count} of {self.cap} sessions running: {'; '.join(named)}"
-
-    def left(self, now: dt.datetime) -> str:
-        """The live sessions a paused tick leaves running (S-116-14), each by its whole id"""
-        named = [f"session {o.session} on {o.named}, running {o.minutes(now)} min" for o in self.own]
-        named += [f"session {s}, not started by the gate" for s in self.others]
-        return "; ".join(named)
-
-    def live(self) -> Live:
-        """The walk's view of the gate's own live sessions (S-116-7)"""
-        return Live(
-            {GateSession(o.session): o.at for o in self.own},
-            {o.fingerprint: GateSession(o.session) for o in self.own},
-            {n: GateSession(o.session) for o in self.own if o.claims is not None for n in o.claims.numbers},
-        )
 
 
 def live_sessions(

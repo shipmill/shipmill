@@ -281,7 +281,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `ops/claim.ClaimList` | the `claims` of `shipmill claim --list`, and why the items' states are `unread` | `ops/claim` | `views/claim` |
 | `domain/gate/claim_hub.ClaimsHub` | Protocol: the git reads and writes claims need | `forge/claim_refs` | `ops/claim`, `cli`, `gate` |
 | `domain/gate/host.SessionTree` | Protocol: what git says of one gate session's worktree, for the rule that keeps or removes it (S-116-12, D-237) | `host/session_tree.GitSessionTree` | `domain/gate/host` |
-| `store/launches.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
+| `domain/gate/launch.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
 | `gate.ClaimsOnce` | a tick's claims, read at most once | `gate` | `gate` |
 
 ### 1.9 Session
@@ -293,10 +293,10 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/worktrees.LiveSession` | `name`, `cwd`, from the same listing | `host/worktrees` | `domain/gate/worktrees` |
 | `domain/gate/worktrees.OpenSessions`, `host/worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli`, `commands/worktrees` | `cli`, `gate`, `commands/worktrees` |
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |
-| `store.live_sessions.LiveSessions` | the sessions that count toward `max_sessions` | `store.live_sessions` | `gate` |
-| `store.live_sessions.LiveChecked` | gate.json's other launches, each checked on its own: `live`, `held`, `ended`, `working` | `store.live_sessions` | `gate` |
+| `domain.gate.live_sessions.LiveSessions` | the sessions that count toward `max_sessions` | `store.live_sessions` | `gate` |
+| `domain.gate.live_sessions.LiveChecked` | gate.json's other launches, each checked on its own: `live`, `held`, `ended`, `working` | `store.live_sessions` | `gate` |
 | `domain.gate.session_state.StillRuns` | a headless session whose process runs: `running`, `stalled`, `reason` | `store.live_sessions` | `gate` |
-| `store.live_sessions.StallStop` | what came of stopping a stalled session: `said`, `first` | `store.live_sessions` | `gate` |
+| `domain.gate.live_sessions.StallStop` | what came of stopping a stalled session: `said`, `first` | `ops.session_stop` | `gate` |
 | `domain.gate.launch_preflight.LaunchStop` | a launch a preflight stops: `action`, `reason` | `domain.gate.launch_preflight` | `gate` |
 | `domain.gate.launch_preflight.LaunchRefusal`, `.PausedBy`, `.LoadedPlugin` | a refused launch, the gate it was refused for, and the install its session would load, which decide whether the host pauses | `gate` | `domain.gate.launch_preflight` |
 | `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |

@@ -115,6 +115,11 @@ from shipmill.domain.gate.hands import pushed, still_found, unasked
 from shipmill.domain.gate.host_pause import HOST_CAUSES, HostHeld, HostPause
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
+from shipmill.domain.gate.launch import Claimed as Claimed
+from shipmill.domain.gate.launch import Launch as Launch
+from shipmill.domain.gate.launch import Launches as Launches
+from shipmill.domain.gate.launch import Process as Process
+from shipmill.domain.gate.launch import StartTime as StartTime
 from shipmill.domain.gate.launch_preflight import (
     LaunchRefusal,
     LaunchStop,
@@ -133,6 +138,7 @@ from shipmill.domain.gate.launch_preflight import (
 from shipmill.domain.gate.launch_preflight import headless_only as headless_auth
 from shipmill.domain.gate.listing import LISTING_ROOM, Listed, ListingReads, VerdictRead, Verdicts
 from shipmill.domain.gate.listing import listing as listing_of
+from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Transport
 from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause, PreflightReads
 from shipmill.domain.gate.prompt import StateScripts, headless_prompt, interactive_prompt, stacked
@@ -153,6 +159,7 @@ from shipmill.domain.gate.walk_records import (
     Questions,
     StartHeld,
     SweepFailed,
+    Swept,
     sweep_due,
 )
 from shipmill.domain.gate.walked import Live, Met, Pick, Picked, Walked
@@ -204,6 +211,7 @@ from shipmill.ops.claim import (
 )
 from shipmill.ops.due_writes import Proposing
 from shipmill.ops.permission_issue import Seams, SweptPermissions, sweep_permissions
+from shipmill.ops.session_stop import Stop, attend, stop_stalled
 from shipmill.ops.upgrade_issue import SweptUpgrades, Upgrader, config_digest, sweep_upgrades
 from shipmill.ops.worktrees import add_session, clear_sessions, drop_session, prune
 from shipmill.plugin import (
@@ -272,11 +280,6 @@ from shipmill.store.gates import needs_sandbox_fix as needs_sandbox_fix
 from shipmill.store.gates import unsandboxed as unsandboxed
 from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host
 from shipmill.store.launches import RECORD as RECORD
-from shipmill.store.launches import Claimed as Claimed
-from shipmill.store.launches import Launch as Launch
-from shipmill.store.launches import Launches as Launches
-from shipmill.store.launches import Process as Process
-from shipmill.store.launches import StartTime as StartTime
 from shipmill.store.launches import launch_of as launch_of
 from shipmill.store.launches import launch_record as launch_record
 from shipmill.store.launches import load_launch as load_launch
@@ -286,9 +289,6 @@ from shipmill.store.launches import save_launch as save_launch
 from shipmill.store.launches import save_launches as save_launches
 from shipmill.store.launches import start_time as start_time
 from shipmill.store.live_sessions import (
-    LiveChecked,
-    LiveSessions,
-    Stop,
     checked_live,
     kept_live,
     live_record,
@@ -296,7 +296,6 @@ from shipmill.store.live_sessions import (
     own_live,
     sessions_held,
     still_running,
-    stop_stalled,
 )
 from shipmill.store.precheck import PRECHECK, keep_prechecks, known_changes, load_prechecks
 from shipmill.store.preflight_pauses import (
@@ -318,8 +317,8 @@ from shipmill.store.session_waits import (
     LAST_RESULT,
     SANDBOX_READ,
     WAITING,
+    WaitingFile,
     ask,
-    attend,
     denied_step,
     load_decisions,
     load_last_result,
@@ -336,7 +335,6 @@ from shipmill.store.walk_records import (
     QUESTIONS,
     SWEEP,
     SWEEP_FAILED,
-    Swept,
     keep_held,
     keep_questions,
     load_cursor,
@@ -3374,7 +3372,7 @@ def decided(
     if plugin is not None and not dry_run:  # S-031-17: doctor and status compare it with the latest
         save_cli(state / CLI_RECORD, plugin.cli.version)
     sessions = claude.sessions(git.root, repo)
-    waiting = attend(state_dir(git) / WAITING, sessions, config, now, dry_run, claude.stop)
+    waiting = attend(WaitingFile(state_dir(git) / WAITING), sessions, config, now, dry_run, claude.stop)
     gone = {w.session for w in waiting if w.stopped}  # on a dry run, the ones a real tick would stop
     sessions = [s for s in sessions if s.id not in gone]
     # spec 114 (S-114-9): the gate's bucket paused, or at the tick's reserve, reads nothing from GitHub
@@ -3466,9 +3464,14 @@ def decided(
     # before busy: its RUNNING line names the last launch's item (S-048-15)
     launches = load_launches(record)
     last = None if launches is None else launches.newest
+
+    def stopping(launch: Launch) -> StallStop:
+        log = SessionLog.of(state, launch.session).path
+        return stop_stalled(launch, log, started, stop, now, dry_run)
+
     # spec 116: every other launch gate.json holds is checked on its own, before the newest
     live = checked_live(
-        () if launches is None else launches.others, state, started, stop, now, lambda: config().stall_minutes, dry_run
+        () if launches is None else launches.others, state, started, stopping, now, lambda: config().stall_minutes
     )
     # S-116-13: a live launch's limit, auth, github_limit, or disk end writes its pause on the tick that records it
     # #2493: a network end, or Claude's API 403, pauses the host on the tick that records it
@@ -3509,7 +3512,7 @@ def decided(
         return replace(pending, credential=kind), None, waiting
     working = stall or still_working(last, state, started, now, lambda: config().stall_minutes)
     if working is not None and working.action is Action.STALLED and last is not None:
-        tried = stop_stalled(last, state, started, stop, now, dry_run)
+        tried = stopping(last)
         working = replace(working, reason=f"{working.reason}; {tried.said}")
         if tried.first is not None:
             save_launch(record, tried.first)

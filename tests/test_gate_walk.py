@@ -24,7 +24,7 @@ from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.session_state import Deaths
-from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, SweepFailed, phase_point, sweep_due
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, SweepFailed, Swept, phase_point, sweep_due
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import check
@@ -51,7 +51,6 @@ from shipmill.store.walk_records import (
     CURSOR,
     SWEEP,
     SWEEP_FAILED,
-    Swept,
     load_cursor,
     load_sweep_failed,
     load_swept,

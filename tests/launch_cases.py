@@ -22,13 +22,17 @@ from typing import Any
 
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import Head
+from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
+from shipmill.domain.gate.live_sessions import StallStop
 from shipmill.domain.gate.walk_records import Questions
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.errors import ReleaseError
+from shipmill.ops.session_stop import stop_stalled
 from shipmill.policy.agents import AgentsConfig, Mode, RolesConfig
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.policy.roles import resolve as resolve_roles
-from shipmill.store.launches import Claimed, Launch, Launches, Process, save_launches
+from shipmill.store.launches import save_launches
+from shipmill.store.session_log import SessionLog
 
 REPO = "acme/demo"
 SESSION = uuid.UUID("0b8f3c52-6a3e-4d55-9a8e-6d1f3f0b2a11")
@@ -440,6 +444,12 @@ def current() -> SimpleNamespace:
     )
     levels = autonomy.Levels(AutonomyPolicy())
 
+    def stopping(state: Path, started: Any, stop: Any, now: Any, dry_run: bool) -> Callable[[Launch], StallStop]:
+        return lambda last: stop_stalled(last, SessionLog.of(state, last.session).path, started, stop, now, dry_run)
+
+    def checked_live(live_now: Any, state: Path, started: Any, stop: Any, now: Any, stall: Any, dry_run: bool) -> Any:
+        return live.checked_live(live_now, state, started, stopping(state, started, stop, now, dry_run), now, stall)
+
     def found(answer: Any) -> object:
         if answer is None:
             return None
@@ -447,9 +457,12 @@ def current() -> SimpleNamespace:
 
     def stops(last: Any, state: Path, started: Any, stop: Any, now: Any, stall: Any, dry_run: bool) -> object:
         first = live.still_running(last, state, started, now, stall)
-        tried_to = live.stop_stalled(last, state, started, stop, now, dry_run)
+        tried_to = stopping(state, started, stop, now, dry_run)(last)
         said = replace(first, reason=f"{first.reason}; {tried_to.said}")
-        return [found(said), None if tried_to.first is None else tried_to.first.stopped.isoformat()]
+        return [
+            found(said),
+            None if (kept := tried_to.first) is None or kept.stopped is None else kept.stopped.isoformat(),
+        ]
 
     def told(kind: str) -> Callable[..., str]:
         def text(template: str, work: Sequence[WatchRow], **parts: Any) -> str:
@@ -474,7 +487,7 @@ def current() -> SimpleNamespace:
         Sandbox=sandbox.Sandbox,
         works=lambda *given: found(live.still_running(*given)),
         stops=stops,
-        several=_several(live.checked_live, found),
+        several=_several(checked_live, found),
         counted=_counted(live.live_sessions),
         headless=told("headless"),
         interactive=told("interactive"),
