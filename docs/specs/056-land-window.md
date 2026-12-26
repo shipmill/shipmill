@@ -127,7 +127,7 @@ place of a line in `[agents] prompt`.
 - S-056-9: `watch_state.py`, with the window open and `next_merge` now or earlier, reports the oldest queued pull request (by its newest `LabeledEvent` adding `queued_label`) as `LAND_DUE` with the fix `/shipmill:github-pr-triage <owner/repo>` and exits 1, and every other queued one as `LAND_QUEUED` with its reason, an info row
 - S-056-10: `watch_state.py`, with the window closed, reports each queued pull request as `LAND_QUEUED` naming the next opening and reports no `LAND_DUE`; a queued pull request is not in `PRS_OPEN`
 - S-056-11: The gate's change check reads a change when, with an open pull request carrying `queued_label`, the window opened or `next_merge` passed while it is open since the cursor, with no other change on GitHub; without a queued pull request, neither counts
-- S-056-12: `walk.py` places `LAND_DUE` in tier 3 before `PRS_OPEN` and takes it only when `[autonomy] land` isn't `observe`
+- S-056-12: `walk_order.py` places `LAND_DUE` in tier 3 before `PRS_OPEN` and takes it only when `[autonomy] land` isn't `observe`
 - S-056-13: `setup_state.py` reports `LABELS_MISSING` naming the config's `queued_label` when the repo lacks it, and wants no such label without `[land.window]`
 - S-056-14: `github-pr-triage`'s `SKILL.md` and `landing.md` name QUEUED and `LAND_DUE`, `github-ship-watch`'s `SKILL.md` lists `LAND_DUE` and `LAND_QUEUED`, and `shipmill-setup`'s `SKILL.md` names `[land.window]` for holding merges to hours
 

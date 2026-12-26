@@ -8,7 +8,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import item_status
+from shipmill.domain.gate import item_status
 from shipmill.domain.items import plan_rows
 from shipmill.status import Row
 

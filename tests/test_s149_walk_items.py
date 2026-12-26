@@ -14,6 +14,8 @@ from shipmill import model
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.listing import Verdicts
+from shipmill.domain.gate.tick_items import NO_WALK, still_items, tick_items
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import PLAN_ROWS
 from shipmill.domain.gate.walk_records import ListedMark, Snapshot
@@ -23,9 +25,9 @@ from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Holder, Kind, Labels, Reading, Walk
-from shipmill.store.gate_snapshot import snapshot_of
+from shipmill.store.gate_snapshot import snapshot_of, snapshot_roles
 from shipmill.store.walk_records import LISTED, save_listed
-from shipmill.walk import NO_WALK, Verdicts, still_items, tick_items
+from shipmill.views.gate import lines
 
 from .test_gate_not_taken import FLAGS as TICK_FLAGS
 from .test_gate_not_taken import LISTED_ISSUES, WAITING, keep, tick_json
@@ -40,6 +42,7 @@ from .test_watch_goal_states import plan, spec106_lines
 from .test_watch_goal_states import ws as ws
 
 SRC = Path(model.__file__).parent
+LISTING = ("domain/gate/listing.py", "domain/gate/tick_items.py")
 PLACED = ("holder", "own", "chain", "root", "clears")
 PLAN = 60  # a goal plan waiting on the maintainer's accept
 ANSWER_BY = "2026-12-01"
@@ -157,7 +160,8 @@ def items(ticked: Any, triage: dict[int, dict[str, Any]] | None = None) -> Any:
     own = ticked.walked
     assert own is not None
     read = snapshot(triage or {})
-    return tick_items(REPO, own.decided, own.trace, own.changes, read, own.pull_waits, own.lands, own.retry, 0, NOW)
+    given = (read, snapshot_roles(read), own.pull_waits)
+    return tick_items(REPO, own.decided, own.trace, own.changes, *given, own.lands, own.retry, 0, NOW)
 
 
 # -- S-149-9
@@ -190,7 +194,7 @@ def test_s149_9_the_listing_carries_next_and_prints_it_after_the_decision(tmp_pa
 def test_s149_9_the_text_names_what_an_answer_frees(tmp_path: Path) -> None:
     source = Source({4: [ASKED]}, pulls={PULL: pull()})
     found = listed(walked(tmp_path, source), fixture())
-    assert f"  after #{PULL} moves, #{BLOCKER} and #{ISSUE} move" in found.lines("holder")
+    assert f"  after #{PULL} moves, #{BLOCKER} and #{ISSUE} move" in lines(found, "holder")
 
 
 def two_blockers(with_root: bool) -> tuple[Source, dict[int, dict[str, Any]]]:
@@ -291,22 +295,20 @@ def test_s149_4_the_listing_and_a_walking_tick_place_every_item_both_walked_alik
 
 
 def test_s149_4_no_module_places_a_holder_through_links_but_model_chain() -> None:
-    for name in ("walk.py", "gate.py", "queue.py", "item_status.py"):
-        path = SRC / name
-        if not path.exists():  # S-141-7: queue keeps no module of its own
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+    for name in (*LISTING, "gate.py", "domain/gate/item_status.py"):
+        tree = ast.parse((SRC / name).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 func = node.func
                 called = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
                 assert called not in {"placed", "carrier"}, (name, node.lineno)
-            if isinstance(node, ast.ImportFrom) and node.module == "shipmill.model":
+            if isinstance(node, ast.ImportFrom) and node.module in ("shipmill.model", "shipmill.domain.items.holder"):
                 assert not {a.name for a in node.names} & {"placed", "carrier"}, (name, node.lineno)
     walk_calls = {
-        node.func.attr
-        for node in ast.walk(ast.parse((SRC / "walk.py").read_text(encoding="utf-8")))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        node.func.id
+        for name in LISTING
+        for node in ast.walk(ast.parse((SRC / name).read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
     assert {"chain", "next_of"} <= walk_calls
 
@@ -317,13 +319,13 @@ def test_s149_4_no_module_places_a_holder_through_links_but_model_chain() -> Non
 def test_s149_11_the_holder_view_puts_the_blocked_issue_under_its_placed_holder(tmp_path: Path) -> None:
     source = Source({4: [ASKED]}, pulls={PULL: pull()})
     found = listed(walked(tmp_path, source), fixture())
-    text = found.lines("holder")
+    text = lines(found, "holder")
     you = text.index("  waits on you")
     following = text[you + 1 :]
     mine = following[: next(i for i, line in enumerate(following) if not line.startswith("    "))]
     line = next(entry for entry in mine if entry.startswith(f"    #{ISSUE} issue"))
     assert line.endswith(f" via #{PULL}")
-    tiered = next(entry for entry in found.lines("tier") if entry.startswith(f"    #{ISSUE} issue"))
+    tiered = next(entry for entry in lines(found, "tier") if entry.startswith(f"    #{ISSUE} issue"))
     assert tiered.endswith(f" via #{PULL}")
     own = next(entry for entry in text if entry.startswith(f"    #{PULL} pull"))
     assert " via " not in own  # its holder is its own
@@ -351,7 +353,7 @@ def test_s149_10_a_snapshot_reading_this_release_cant_parse_leaves_the_items_unr
     path = tmp_path / "snapshot.json"
     unread = {k: v for k, v in reading(7, "NEW").items() if k != "note"}
     path.write_text(json.dumps({"flags": [], "triage": {"7": unread}, "read": NOW.isoformat()}), encoding="utf-8")
-    assert snapshot_of(path) is None and still_items(REPO, None) is None
+    assert snapshot_of(path) is None and still_items(REPO, None, None) is None
     path.write_text(json.dumps({"flags": [], "triage": {"7": reading(7, "NEW")}, "read": NOW.isoformat()}), "utf-8")
     assert snapshot_of(path) is not None
 

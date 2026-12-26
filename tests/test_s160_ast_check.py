@@ -31,7 +31,8 @@ READERS = (
     "domain/items/state.py",
     "ops/item_answer.py",  # spec 169: `items show`'s answer, moved out of items_show.py
     "commands/items_show.py",
-    "walk.py",
+    "domain/gate/listing.py",  # spec 173: the listing and a tick's items, moved out of walk.py
+    "domain/gate/tick_items.py",
     "reconcile/walk.py",  # spec 173: the walk and its rules of a hand, moved out of it
     "domain/gate/hands.py",
     "gate.py",

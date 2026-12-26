@@ -130,7 +130,7 @@ def imports(path: Path) -> set[str]:
 
 def test_s158_24_item_source_is_a_protocol_and_the_model_walk_and_gate_import_no_cache() -> None:
     assert model.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(model.ItemSource, "_is_protocol", False)
-    for name in ("model", "walk", "gate"):
+    for name in ("model", "domain/gate/listing", "domain/gate/tick_items", "gate"):
         found = imports(SRC / f"{name}.py")
         assert not found & {"sqlite3", "shipmill.store.cache"}, (name, found & {"sqlite3", "shipmill.store.cache"})
 
@@ -149,7 +149,7 @@ def test_s158_25_the_inventory_places_the_cache_and_lists_the_facts_and_links() 
 
 def test_s158_25_goal_ref_is_the_models_and_refuses_what_is_no_goal() -> None:
 
-    assert "GoalRef" not in classes(SRC / "item_status.py")
+    assert "GoalRef" not in classes(SRC / "domain" / "gate" / "item_status.py")
     assert GoalRef.parse("G-3") == GoalRef("G-3", "G-3")  # item_status.parse_item went with status --item (#3048)
     for bad in ("G-0", "g-3", "G-3 ", "N-1"):
         with pytest.raises(ReleaseError):

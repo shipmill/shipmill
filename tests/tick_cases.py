@@ -51,7 +51,6 @@ import pytest
 
 from shipmill import gate as old_gate
 from shipmill import refused
-from shipmill import walk as old_walk
 from shipmill.cli import _gate_exit
 from shipmill.domain.gate.change_check import Changes, Source
 from shipmill.domain.gate.claim import Claim
@@ -73,6 +72,7 @@ from shipmill.reconcile import walk as v2_walk
 from shipmill.reconcile.walk import WalkInput
 from shipmill.requires import running as running_version
 from shipmill.version import Version
+from shipmill.views.gate import LISTING_VIEWS
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
@@ -763,7 +763,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
             "exit": _gate_exit(decision),
         }
         if decision.listing is not None:
-            record["listing_by"] = {v: shown(v) for v in old_walk.VIEWS[1:]}
+            record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
         return record
 
     return call(case, folders, Given(git.root, now, secrets), effects, lambda: old_gate.gate(**given), told)

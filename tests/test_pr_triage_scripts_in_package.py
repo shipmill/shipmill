@@ -120,12 +120,12 @@ def test_s148_9_the_script_run_as_a_program_calls_the_modules_main(stem: str) ->
     assert ran.stdout.startswith(f"usage: {stem}.py ")
 
 
-def test_s148_9_the_merge_gates_process_runs_the_package_module(tmp_path: Path) -> None:
-    """The gate's tick still runs the merge gate as its own process (`shipmill gh pr merge` asks it in its
-    own since S-171-40): its command, which a folder named shipmill in the checkout it runs in can't shadow"""
-    cmd = script_commands.gates_command([7], "o/r", tmp_path, "app[bot]")
+def test_s148_9_a_child_of_the_package_runs_the_package_module(tmp_path: Path) -> None:
+    """A command run as a child of this interpreter, as the gate still runs the state read, can't be shadowed by
+    a folder named shipmill in the checkout it runs in"""
+    cmd = script_commands.child(script_commands.SCRIPT, "pr-gate")
     (tmp_path / "shipmill").mkdir()
     (tmp_path / "shipmill" / "__init__.py").write_text("raise SystemExit('shadowed')\n", encoding="utf-8")
-    ran = subprocess.run([*cmd[: cmd.index("7")], "--help"], capture_output=True, text=True, cwd=tmp_path)
+    ran = subprocess.run([*cmd, "--help"], capture_output=True, text=True, cwd=tmp_path)
     assert (ran.returncode, ran.stderr) == (0, "")
     assert ran.stdout.startswith("usage: shipmill script pr-gate ")

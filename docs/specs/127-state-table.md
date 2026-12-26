@@ -179,7 +179,7 @@ readings change, each where today's copy disagreed with the walk:
 - S-127-3: `triage_state.py`'s `ACTION` and `ORDER` and `watch_state.py`'s `TRIAGE_ACTION`,
   `DECIDED_STATES` and `BY_PULL_REQUEST` are derived from `STATES`, and neither script holds
   another literal list of triage state names
-- S-127-4: `walk.py`'s tier 4 and tier 6 `ISSUES` kinds are built from the table in place
+- S-127-4: `walk_order.py`'s tier 4 and tier 6 `ISSUES` kinds are built from the table in place
   order; for the states it names today the order is unchanged, and no triage state's kind reads
   `UNPLACED`
 - S-127-5: PARKED_DUE, DECLINE_RECHECK and OPPORTUNITY_CLOSED are handed at their places:

@@ -3,9 +3,10 @@ reading of it, read by one more walk that reads every tier to its end, beside a 
 stays the tick's own; each pull request carries pr_gate.py's verdict from one run"""
 
 import datetime as dt
+import io
 import json
+import os
 import shutil
-import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -14,27 +15,31 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.commands.script_pr__gate import NAME, Asked, Exit, Place, PrGate, PullVerdict, listing_verdicts
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.listing import LISTING_SCHEMA, GateVerdict, Listed, ListingReads, Verdicts, listing
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.domain.gate.walked import Live
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Ticked, pr_gate_verdicts, state_dir, tick_lines, tick_record
+from shipmill.forge import gh_call
+from shipmill.gate import Action, Ticked, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Kind, Labels, Walk
-from shipmill.script_commands import SCRIPT, child, gates_command
+from shipmill.ops.refusal import Code, Refusal, Refused
+from shipmill.policy.role_table import parsed
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.walk_records import LISTED, save_listed
-from shipmill.walk import LISTING_SCHEMA, GateVerdict, Listed, ListingReads, Verdicts, listing
+from shipmill.views.gate import lines
 
-from .test_app_gh_merge import as_gate_json
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
 from .tick_cases import tick_walk
@@ -51,10 +56,15 @@ BUILD = Finding("ISSUES", REPO, "NEEDS_PR #12", True, (), "triage")
 PARKED = Finding("PRS_PARKED", REPO, "WITH_PERSON #20 (@romamo); TO_MERGE #21; WAITS_ON #22 (other/repo#5)", False)
 OTHER = Holder("8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b")
 FLAGS = ("--role", "maintainer=romamo", "--trusted-only")
+ROLES = parsed(["maintainer=romamo"])
 
 
 def pull(updated: dt.datetime = NOW - dt.timedelta(days=3)) -> Pull:
     return Pull(Head(SHA, "SUCCESS"), updated)
+
+
+def pull_verdict(number: int, word: str, head: str, *said: str) -> PullVerdict:
+    return PullVerdict(number, word, 1, "OPEN", "MERGEABLE", "main", head, (), said)
 
 
 def reading(number: int, state: str, note: str = "", **more: Any) -> dict[str, Any]:
@@ -93,7 +103,7 @@ def walked(
 def listed(ticked: Ticked, triage: Mapping[int, Mapping[str, Any]], verdicts: Verdicts | None = None) -> Listed:
     walk = ticked.listing
     assert walk is not None
-    reads = ListingReads("/checkout", triage, FLAGS, walk.pull_waits, verdicts or Verdicts({}))
+    reads = ListingReads("/checkout", triage, ROLES, walk.pull_waits, verdicts or Verdicts({}))
     return listing(REPO, walk.decided, walk.listed, walk.trace, walk.changes, reads, walk.lands, RETRY, 0)
 
 
@@ -279,7 +289,7 @@ def test_s141_4_a_pull_request_labelled_role_maintainer_and_assigned_the_maintai
     assert ticked.listing is not None
     known = {"prs": [{"number": 20, "labels": [{"name": "role:maintainer"}], "assignees": [{"login": "romamo"}]}]}
     walk = replace(ticked.listing, changes=replace(ticked.listing.changes, known=known))
-    reads = ListingReads("/checkout", {}, FLAGS, {}, Verdicts({}))
+    reads = ListingReads("/checkout", {}, ROLES, {}, Verdicts({}))
     found = listing(REPO, walk.decided, walk.listed, walk.trace, walk.changes, reads, walk.lands, RETRY, 0)
     assert by_number(found)[20]["holder"] == "maintainer"  # D-153
 
@@ -289,42 +299,59 @@ def test_s141_4_a_pull_request_labelled_role_maintainer_and_assigned_the_maintai
 
 def test_s141_5_each_pull_request_carries_its_verdict_and_a_failed_run_its_error(tmp_path: Path) -> None:
     source = Source({3: [PRS]}, pulls={n: pull() for n in (3, 4, 5, 6)})
-    lines = ("#3 BLOCKED head=" + SHA, "  refused: an open incident: #1", "  behind: origin/main moved")
-    read = Verdicts({3: GateVerdict("BLOCKED", SHA, lines)}, "pr_gate.py exited 1: #4 unreadable")
+    printed = ("#3 BLOCKED head=" + SHA, "  refused: an open incident: #1", "  behind: origin/main moved")
+    read = Verdicts({3: GateVerdict("BLOCKED", SHA, printed)}, "pr_gate.py exited 1: #4 unreadable")
     items = by_number(listed(walked(tmp_path, source), {}, read))
-    assert items[3]["verdict"] == {"verdict": "BLOCKED", "head": SHA, "lines": list(lines)}
+    assert items[3]["verdict"] == {"verdict": "BLOCKED", "head": SHA, "lines": list(printed)}
     assert items[3]["verdict_error"] is None
     assert {n: (items[n]["verdict"], items[n]["verdict_error"]) for n in (4, 5, 6)} == {
         n: (None, "pr_gate.py exited 1: #4 unreadable") for n in (4, 5, 6)
     }
 
 
-def test_s141_5_the_run_is_one_pr_gate_process_without_park_or_wait(tmp_path: Path) -> None:
-    commands: list[Sequence[str]] = []
+def test_s141_5_the_verdicts_are_one_read_without_park_or_wait(tmp_path: Path) -> None:
+    """One read in this process with the tick's environment, which writes nothing: no park, no wait, no fact
+    kept, and nothing on stderr (S-173-20)"""
+    seen: list[tuple[Asked, Place, Mapping[str, str]]] = []
 
-    def run(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        commands.append(cmd)
-        out = f"#3 BLOCKED head={SHA}\n  behind: origin/main moved\n#4 READY head={'b' * 40}\n"
-        return subprocess.CompletedProcess(list(cmd), 1, as_gate_json(out, 1), "")
+    def judge(asked: Asked, place: Place) -> PrGate:
+        seen.append((asked, place, gh_call.environ()))
+        behind = pull_verdict(3, "BLOCKED", SHA.upper(), f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
+        return PrGate(NAME, Exit.BLOCKED, (behind, pull_verdict(4, "READY", "none", "#4 READY head=none")))
 
-    found = pr_gate_verdicts(REPO, lambda: {}, run)([3, 4, 5], tmp_path, "shipmill-x[bot]")
-    assert commands == [gates_command([3, 4, 5], REPO, tmp_path, "shipmill-x[bot]", cache=False)]
-    assert "--park" not in commands[0] and "--wait" not in commands[0]
-    start = child(SCRIPT, "pr-gate")
-    assert tuple(commands[0][: len(start)]) == start  # S-148-9
-    assert commands[0][len(start) :][:3] == ["3", "4", "5"]
-    assert commands[0][-3:] == ["--bot-login", "shipmill-x[bot]", "--json"]
-    assert found.read[3].lines == (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
-    assert found.read[4].word == "READY" and 5 not in found.read
-    assert found.error == "pr_gate.py exited 1: printed no verdict for #5"  # never #3's verdict line
+    found = listing_verdicts(REPO, lambda: {"GH_TOKEN": "tick"}, judge)([3, 4], tmp_path, "shipmill-x[bot]")
+    [(asked, place, env)] = seen
+    assert asked == Asked((3, 4), REPO, str(tmp_path), "shipmill-x[bot]", cache=False)
+    assert not asked.park and not asked.wait
+    assert env == {"GH_TOKEN": "tick"} and gh_call.environ() == dict(os.environ)  # the tick's, for the read alone
+    assert isinstance(place.notes, io.StringIO)
+    assert found.read[3] == GateVerdict("BLOCKED", SHA, (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved"))
+    assert found.read[4].head is None and found.error is None
 
 
-def test_s141_5_a_run_that_exits_2_reads_no_verdict(tmp_path: Path) -> None:
-    def run(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(list(cmd), 2, f"#3 READY head={SHA}\n", "gh: rate limited\nmore")
+def test_s173_20_a_fault_of_the_gates_own_code_is_not_hidden(tmp_path: Path) -> None:
+    def judge(asked: Asked, place: Place) -> PrGate:
+        raise KeyError("a bug")
 
-    found = pr_gate_verdicts(REPO, lambda: None, run)([3], tmp_path, None)
-    assert found.read == {} and found.error == "pr_gate.py exited 2: gh: rate limited"
+    with pytest.raises(KeyError, match="a bug"):
+        listing_verdicts(REPO, lambda: None, judge)([3], tmp_path, None)
+
+
+@pytest.mark.parametrize(
+    ("failed", "said"),
+    [
+        (ShipmillError("gh: rate limited\nmore"), "pr_gate.py exited 2: gh: rate limited"),
+        (Refused([Refusal(Code.FAILED, "one"), Refusal(Code.FAILED, "two")]), "pr_gate.py exited 2: one"),
+        (FileNotFoundError("no gh"), "pr_gate.py exited 1: FileNotFoundError: no gh"),
+    ],
+)
+def test_s141_5_a_read_that_judges_nothing_leaves_every_verdict_unread(
+    tmp_path: Path, failed: Exception, said: str
+) -> None:
+    def judge(asked: Asked, place: Place) -> PrGate:
+        raise failed
+
+    assert listing_verdicts(REPO, lambda: None, judge)([3], tmp_path, None) == Verdicts({}, said)
 
 
 # -- S-141-6
@@ -333,10 +360,10 @@ def test_s141_5_a_run_that_exits_2_reads_no_verdict(tmp_path: Path) -> None:
 def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
     hands = {"PRS_OPEN #3": Hand(GateSession("s1"), AT, ended=End.OK)}
     source = Source({3: [PRS], 6: [FIRST, NEXT]}, pulls={n: pull() for n in (3, 4, 5, 6)})
-    lines = (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
+    printed = (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
     triage = issues(reading(7, "NEW"), reading(11, "UNBLOCKED"), reading(30, "BLOCKED", "waits on romamo/demo#7:open"))
-    found = listed(walked(tmp_path, source, hands), triage, Verdicts({3: GateVerdict("BLOCKED", SHA, lines)}))
-    text = found.lines("holder")[len(found.next.lines()) :]  # S-149-9: next comes first
+    found = listed(walked(tmp_path, source, hands), triage, Verdicts({3: GateVerdict("BLOCKED", SHA, printed)}))
+    text = lines(found, "holder")[len(found.next.lines()) :]  # S-149-9: next comes first
     assert text[:2] == [f"{REPO}: 3 open issues, 4 pull requests", "  open items: 7"]
     labels = [line.strip() for line in text if not line.startswith("    ")][2:]
     assert labels == [
@@ -353,12 +380,12 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
     assert "    #3 pull handed: " in "\n".join(agent)
     at = next(i for i, line in enumerate(text) if line.startswith("    #3 pull"))
     assert text[at + 1 : at + 3] == ["      merge gate: BLOCKED at aaaaaaa", "        behind: origin/main moved"]
-    tiered = found.lines("tier")
+    tiered = lines(found, "tier")
     heads = [line for line in tiered if line.startswith("  tier") or line == "  no tier"]
     assert heads == ["  tier 3 PRS_OPEN", "  tier 6 ISSUES NEW", "  tier 6 ISSUES UNBLOCKED", "  no tier"]
     assert tiered[-1] == "    #30 issue waiting: BLOCKED: waits on romamo/demo#7:open via #7"  # S-149-11
     with pytest.raises(ValueError, match="view"):
-        found.lines("fleet")
+        lines(found, "fleet")
 
 
 def test_s141_6_json_is_the_same_under_both_views_and_view_needs_dry_run_walk(checkout: Git) -> None:

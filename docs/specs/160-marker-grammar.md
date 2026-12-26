@@ -726,7 +726,7 @@ The readers and the cache:
   fixture repo's open items the round trip through the rows gives back equal `model.ItemFacts`
 - S-160-20: a row written by a reader whose registry lacks a kind decodes in a reader whose
   registry has it, with no schema raise, and a kind added to `model.MARKS` fails no schema test
-- S-160-21: an AST check over `state/triage.py`, `model.py`, `items_show.py`, `walk.py`,
+- S-160-21: an AST check over `state/triage.py`, `model.py`, `items_show.py`, `listing.py`,
   `gate.py`, `scripts/pr_gate.py`'s state functions, `state/intake.py`'s plan state, `veto.py`
   and `scripts/retro.py`'s counts finds every read of a comment's or body's `body` passed only to
   `marker_text.parse`, and none of the regexes section 4 retires defined in them. Amended in

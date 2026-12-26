@@ -75,6 +75,7 @@ from shipmill.domain.gate.gate_records import (
     Waits,
 )
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.tick_items import ITEMS, NEXT
 from shipmill.domain.grammar import LOGIN, REFUSAL_KEY, SUBJECT_KEY, WAITED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.clause import Clause
@@ -243,8 +244,6 @@ def save_handed(path: Path, handed: Handed) -> None:
 
 TICK = "tick.json"  # the last real tick's decision or error, its fix, and its run of failing ticks (spec 048)
 TICK_KEYS = {"at", "action", "reason", "fix", "failing", "running", "in_flight"}
-ITEMS = "items"  # tick.json's key beside not_taken (S-149-10)
-NEXT = "next"  # the listing's --json and a walking tick's tick.json key (S-149-9)
 
 
 def items_of(data: Mapping[str, object]) -> Mapping[str, object] | None:

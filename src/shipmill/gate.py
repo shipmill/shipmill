@@ -20,7 +20,6 @@ import contextlib
 import datetime as dt
 import functools
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -132,6 +131,8 @@ from shipmill.domain.gate.launch_preflight import (
     login_stops,
 )
 from shipmill.domain.gate.launch_preflight import headless_only as headless_auth
+from shipmill.domain.gate.listing import LISTING_ROOM, Listed, ListingReads, VerdictRead, Verdicts
+from shipmill.domain.gate.listing import listing as listing_of
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Transport
 from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause, PreflightReads
 from shipmill.domain.gate.prompt import StateScripts, headless_prompt, interactive_prompt, stacked
@@ -141,6 +142,7 @@ from shipmill.domain.gate.session_launch import Session, session_name
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, StillRuns, counted
 from shipmill.domain.gate.session_waits import Asked, Waiting
 from shipmill.domain.gate.start import Room, clauses
+from shipmill.domain.gate.tick_items import ITEMS, NEXT, TickItems, still_items, tick_items
 from shipmill.domain.gate.walk_order import LISTED_TIERS, tier_of
 from shipmill.domain.gate.walk_order import span as tier_span
 from shipmill.domain.gate.walk_records import (
@@ -239,7 +241,7 @@ from shipmill.roles import LoginReader, ResolvedRole
 from shipmill.store import gate_records
 from shipmill.store.credential_pauses import held_pause, note_pause
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
-from shipmill.store.gate_records import HANDED, ITEMS, NEXT, load_handed, malformed, save_handed
+from shipmill.store.gate_records import HANDED, load_handed, malformed, save_handed
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
 from shipmill.store.gate_records import LIVE_KEYS as LIVE_KEYS
 from shipmill.store.gate_records import PRUNE as PRUNE
@@ -256,8 +258,11 @@ from shipmill.store.gate_snapshot import (
     SNAPSHOT,
     kept_links,
     not_taken,
+    role_values,
+    roles_of,
     save_snapshot,
     snapshot_of,
+    snapshot_roles,
     state_counts,
 )
 from shipmill.store.gates import NEEDS_SANDBOX as NEEDS_SANDBOX
@@ -348,18 +353,8 @@ from shipmill.store.walk_records import (
 )
 from shipmill.verify import Planner, Verified
 from shipmill.version import Version
-from shipmill.walk import (
-    LISTING_ROOM,
-    VIEWS,
-    GateVerdict,
-    Listed,
-    ListingReads,
-    TickItems,
-    Verdicts,
-    still_items,
-    tick_items,
-)
-from shipmill.walk import listing as listing_of
+from shipmill.views.gate import LISTING_VIEWS
+from shipmill.views.gate import lines as listing_lines
 
 if TYPE_CHECKING:
     pass
@@ -1562,50 +1557,12 @@ def pull_depends(pull: Mapping[str, Any]) -> tuple[ItemRef, ...]:
     return tuple(ItemRef.parse(r) for r in found)
 
 
-# S-141-5: the listing's one pr_gate.py run: the open pull requests, the checkout, and the bot login a
-# tick of it passes, in; each verdict, or the run's error, out
-VerdictRun = Callable[[Sequence[int], Path, str | None], Verdicts]
-
-
-def pr_gate_verdicts(
-    repo: str,
-    env: Callable[[], Mapping[str, str] | None],
-    run: Callable[[Sequence[str], Mapping[str, str]], subprocess.CompletedProcess[str]] | None = None,
-) -> VerdictRun:
-    """S-141-5: the wheel's pr_gate.py on every open pull request in one process, with the
-    arguments merge_gate builds and neither --park nor --wait, so it writes nothing, run in the
-    tick's read environment; an exit of 2 leaves every verdict unread, and one it printed none
-    for is left out, the error its first line"""
-
-    from shipmill import script_commands as merge_gate  # here: it imports modules that import this one
-
-    ran = merge_gate.run_gate if run is None else run
-
-    def verdicts(numbers: Sequence[int], checkout: Path, bot: str | None) -> Verdicts:
-        cmd = merge_gate.gates_command(numbers, repo, checkout, bot, cache=False)  # S-158-8
-        try:
-            proc = ran(cmd, env() or os.environ)
-        except OSError as exc:
-            return Verdicts({}, f"pr_gate.py can't be started: {exc}")
-        printed = merge_gate.verdicts(proc.stdout, numbers) if proc.returncode != 2 else {}
-        read = {n: GateVerdict(word, head, tuple(lines)) for n, (word, head, lines) in printed.items()}
-        if len(read) == len(numbers):
-            return Verdicts(read)
-        missing = ", ".join(f"#{n}" for n in numbers if n not in read)
-        # its own error, never another pull request's verdict line: its JSON's refusal, else what stderr says
-        told = merge_gate.refusal(proc.stdout) or proc.stderr.strip()
-        said = told.splitlines()[0] if told else f"printed no verdict for {missing}"
-        return Verdicts(read, f"pr_gate.py exited {proc.returncode}: {said}")
-
-    return verdicts
-
-
 def listing_reads(
-    state: Path, checkout: Path, walked: ListingWalk, bot: str | None, verdicts: VerdictRun | None
+    state: Path, checkout: Path, walked: ListingWalk, bot: str | None, verdicts: VerdictRead | None
 ) -> ListingReads:
     """S-141-1, S-141-5: what the listing reads beside its walks: tier 6's triage_state.py readings
     and their flags from snapshot.json, which the walks' tier 6 read left (none when it keeps no
-    readings, as rows a test hands), and the one pr_gate.py run on every open pull request"""
+    readings, as rows a test hands), and the one read of `script pr-gate` on every open pull request"""
     path = state / SNAPSHOT
     data: object = {}
     if path.is_file():
@@ -1625,7 +1582,7 @@ def listing_reads(
         run = Verdicts({}, "pr_gate.py was not run")
     else:
         run = verdicts(numbers, checkout, bot)
-    return ListingReads(str(checkout), readings, tuple(flags), walked.pull_waits, run)
+    return ListingReads(str(checkout), readings, roles_of(role_values(flags)), walked.pull_waits, run)
 
 
 def held_items(changes: Changes, repo: str) -> list[ItemRef]:
@@ -2708,7 +2665,7 @@ def gate(
     timer: Callable[[], float] = time.monotonic,
     switched: Switch | None = None,
     version: Callable[[], Version] = running_version,
-    verdicts: VerdictRun | None = None,
+    verdicts: VerdictRead | None = None,
     progress: ProgressWriter | None = None,
     unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
     cache: ListingReader | None = None,
@@ -3027,7 +2984,8 @@ def gate(
         kept = next((f.snapshot_at() for f in sources if isinstance(f, Snapshotted)), state_dir(git))
         decision = with_not_taken(decision, not_taken(kept / SNAPSHOT), now)
         if decision.items is None:  # S-149-10: a tick that didn't walk: the issues of snapshot.json alone
-            decision = replace(decision, items=still_items(repo, snapshot_of(kept / SNAPSHOT)))
+            left = snapshot_of(kept / SNAPSHOT)
+            decision = replace(decision, items=still_items(repo, left, snapshot_roles(left)))
     except ReleaseError as exc:
         if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()
@@ -3378,7 +3336,7 @@ def decided(
     phases: journal.PhaseClock | None = None,
     clock: Callable[[], dt.datetime] = utc_now,
     version: Callable[[], Version] = running_version,
-    verdicts: VerdictRun | None = None,
+    verdicts: VerdictRead | None = None,
     progress: ProgressWriter | None = None,
     unpushed: UnpushedRead | None = None,
     cache: ListingReader | None = None,
@@ -3799,7 +3757,7 @@ def decided(
         rows=ticked.rows,  # #2486: for the tick's ticks.jsonl line
         cache_error=cache_said[0] if cache_said else None,  # S-158-38
     )
-    if (walked := ticked.listing) is not None:  # S-141-1: the listing, from the walks' reads and one pr_gate.py run
+    if (walked := ticked.listing) is not None:  # S-141-1: the listing, from the walks' reads and one read of pr-gate
         kept = read_from.snapshot_at() if isinstance(read_from, Snapshotted) else state  # S-141-8
         reads_of = listing_reads(kept, git.root, walked, read.bot_login, verdicts)
         found_listing = listing_of(
@@ -3816,12 +3774,14 @@ def decided(
         decision = replace(decision, listing=found_listing)
     if (tick_own := ticked.walked) is not None:  # S-149-10: a walking tick's records, from its own reads alone
         at = read_from.snapshot_at() if isinstance(read_from, Snapshotted) else state  # S-141-8
+        read_there = snapshot_of(at / SNAPSHOT)
         found_items = tick_items(
             repo,
             tick_own.decided,
             tick_own.trace,
             tick_own.changes,
-            snapshot_of(at / SNAPSHOT),
+            read_there,
+            snapshot_roles(read_there),
             tick_own.pull_waits,
             tick_own.lands,
             tick_own.retry,
@@ -4225,7 +4185,7 @@ def tick_lines(
     waiting: Sequence[Waiting],
     pruned: Sequence[Judged],
     dry_run: bool,
-    view: str = VIEWS[0],
+    view: str = LISTING_VIEWS[0],
 ) -> list[str]:
     """`shipmill gate`'s text: the decision (` as <slug>[bot]` when it launches as an App, then
     each refused key, S-052-10, then what the sandbox refused in the session that ended before
@@ -4295,5 +4255,5 @@ def tick_lines(
     if caught is not None:  # #886: what moved, or would, or why it failed; nothing when nothing moved
         lines.append(f"  {caught}")
     if decision.listing is not None:  # S-141-6: a dry run with --walk's listing, after the decision's lines
-        lines += decision.listing.lines(view)
+        lines += listing_lines(decision.listing, view)
     return lines

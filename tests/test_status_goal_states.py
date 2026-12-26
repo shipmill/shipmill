@@ -5,7 +5,7 @@ the command (#3048, D-205); without gh or the network"""
 
 import pytest
 
-from shipmill import item_status
+from shipmill.domain.gate import item_status
 from shipmill.errors import ReleaseError
 from shipmill.status import Row
 

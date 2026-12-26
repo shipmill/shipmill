@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 
 from shipmill import model
+from shipmill.domain.gate.listing import Verdicts
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
 from shipmill.store.gate_snapshot import SNAPSHOT
-from shipmill.walk import Verdicts
 
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
@@ -89,7 +89,12 @@ def test_s149_2_a_waiting_issues_holder_is_its_states_held_by() -> None:
 
 def test_s149_2_the_walk_and_item_status_hold_no_copy_of_the_table() -> None:
     rows = set(ROWS) - {"DRAFT"}
-    for name in ("walk.py", "reconcile/walk.py", "item_status.py"):
+    for name in (
+        "domain/gate/listing.py",
+        "domain/gate/tick_items.py",
+        "reconcile/walk.py",
+        "domain/gate/item_status.py",
+    ):
         path = SRC / name
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Dict):

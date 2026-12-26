@@ -2,35 +2,31 @@
 and its answer date, read from watch_state.py's PLANS, PLAN_STATE and OPPORTUNITY_STATE rows,
 and the triage read's printed lines, which the walk reads as `Issue`s (`parse_issues`, moved here
 from `status`, spec 169 slice 20, whose `status` reads the triage rows in its process).
-What spec 088's `status --item` explained with went with it (spec 161, D-205). It only reads"""
+What spec 088's `status --item` explained with went with it (spec 161, D-205). It only reads. Moved whole from
+`item_status.py` (spec 173, slice 15)"""
 
 import datetime as dt
 import json
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.start_record import Start
 from shipmill.domain.gate.start_record import start_of as record_of
 from shipmill.domain.gate.triage_line import TriageIssue as Issue
 from shipmill.domain.gate.triage_line import kept_of
-from shipmill.domain.grammar import LOGIN, REF
+from shipmill.domain.grammar import DATE, LOGIN, OPPORTUNITY_PART, OWN_NUMBER, PLAN_PART, REF, TEAM, Match
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_states import HOLDERS
 from shipmill.domain.reference import ItemRef
-from shipmill.errors import ReleaseError
 
 # spec 088: the verdicts the triage read names on a TRIAGED line, the bold words the skills'
 # triage comments start with (its TRIAGE_VERDICTS; tests/test_status_item.py keeps them equal)
 TRIAGE_VERDICTS = frozenset(
     {"opportunity", "feature", "clarify", "needs a decision", "plan", "postponed", "won't fix", "duplicate", "upstream"}
 )
-# a team as @<org>/<team-slug>, as the WITH_PERSON line's teams name them (spec 036):
-# triage_state.py's TEAM (tests/test_roles_wiring.py keeps them equal)
-TEAM = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 # S-130-9: the last line triage_state.py --wip --json prints, the room left under the limit
 WIP_LINE = frozenset({"wip", "in_progress", "room", "ready"})
-PARKED_DATE = re.compile(r"\d{4}-\d\d-\d\d")  # S-092-15: a TRIAGED line's "parked", the day it goes back
 
 
 def parse_issues(text: str) -> list[Issue]:
@@ -43,12 +39,12 @@ def parse_issues(text: str) -> list[Issue]:
         people, teams = person_logins(r)
         verdict = r.get("verdict")
         if verdict is not None and (r["state"] != "TRIAGED" or verdict not in TRIAGE_VERDICTS):
-            raise ReleaseError(f"triage_state.py printed a verdict it doesn't write: {r!r}")
+            raise ShipmillError(f"triage_state.py printed a verdict it doesn't write: {r!r}")
         parent = parent_of(r)
         proposal, grouped = intake_of(r, verdict)
         title = r.get("title")
         if title is not None and not isinstance(title, str):
-            raise ReleaseError(f"triage_state.py printed a title that isn't a string: {r!r}")
+            raise ShipmillError(f"triage_state.py printed a title that isn't a string: {r!r}")
         number, state, note, closed = int(r["number"]), str(r["state"]), str(r["note"]), r.get("closed") is True
         parked = parked_of(r)
         holder = holder_of(r)
@@ -56,7 +52,7 @@ def parse_issues(text: str) -> list[Issue]:
         start = start_of(r, number)
         flight = r.get("in_flight", False)
         if flight is not True and flight is not False:
-            raise ReleaseError(f"triage_state.py printed an in_flight it doesn't write: {r!r}")
+            raise ShipmillError(f"triage_state.py printed an in_flight it doesn't write: {r!r}")
         issues.append(
             Issue(
                 number,
@@ -87,7 +83,7 @@ def parent_of(raw: Mapping[str, Any]) -> ItemRef | None:
         return None
     if isinstance(parent, str) and REF.fullmatch(parent) is not None:
         return ItemRef.parse(parent)
-    raise ReleaseError(f"triage_state.py printed a parent that is no owner/name#N: {raw!r}")
+    raise ShipmillError(f"triage_state.py printed a parent that is no owner/name#N: {raw!r}")
 
 
 def start_of(raw: Mapping[str, Any], number: int) -> Start | None:
@@ -104,7 +100,7 @@ def holder_of(raw: Mapping[str, Any]) -> Holder | None:
     if found is None:
         return None
     if not isinstance(found, str) or found not in HOLDERS:
-        raise ReleaseError(f"triage_state.py printed a holder it doesn't write: {raw!r}")
+        raise ShipmillError(f"triage_state.py printed a holder it doesn't write: {raw!r}")
     return Holder(found)
 
 
@@ -114,12 +110,12 @@ def parked_of(raw: Mapping[str, Any]) -> dt.date | None:
     parked = raw.get("parked")
     if parked is None:
         return None
-    if raw["state"] != "TRIAGED" or not isinstance(parked, str) or PARKED_DATE.fullmatch(parked) is None:
-        raise ReleaseError(f"triage_state.py printed a parked it doesn't write: {raw!r}")
+    if raw["state"] != "TRIAGED" or not isinstance(parked, str) or DATE.fullmatch(parked) is None:
+        raise ShipmillError(f"triage_state.py printed a parked it doesn't write: {raw!r}")
     try:
         return dt.date.fromisoformat(parked)
     except ValueError:
-        raise ReleaseError(f"triage_state.py printed a parked it doesn't write: {raw!r}") from None
+        raise ShipmillError(f"triage_state.py printed a parked it doesn't write: {raw!r}") from None
 
 
 def intake_of(raw: Mapping[str, Any], verdict: str | None) -> tuple[bool, tuple[int, ...]]:
@@ -128,7 +124,7 @@ def intake_of(raw: Mapping[str, Any], verdict: str | None) -> tuple[bool, tuple[
     False and none, and anything else is malformed"""
     proposal, grouped = raw.get("proposal"), raw.get("grouped")
     if proposal is not None and (proposal is not True or verdict not in ("opportunity", "plan")):
-        raise ReleaseError(f"triage_state.py printed a proposal it doesn't write: {raw!r}")
+        raise ShipmillError(f"triage_state.py printed a proposal it doesn't write: {raw!r}")
     if grouped is not None and (
         verdict != "opportunity"
         or proposal is not None
@@ -136,7 +132,7 @@ def intake_of(raw: Mapping[str, Any], verdict: str | None) -> tuple[bool, tuple[
         or not grouped
         or not all(type(n) is int and n > 0 for n in grouped)
     ):
-        raise ReleaseError(f"triage_state.py printed a grouped it doesn't write: {raw!r}")
+        raise ShipmillError(f"triage_state.py printed a grouped it doesn't write: {raw!r}")
     return proposal is True, tuple(grouped or ())
 
 
@@ -156,12 +152,8 @@ def person_logins(raw: Mapping[str, Any]) -> tuple[tuple[str, ...], tuple[str, .
         or not all(isinstance(t, str) and TEAM.fullmatch(t) for t in teams)
         or not (found or teams)
     ):
-        raise ReleaseError(f"triage_state.py printed a WITH_PERSON line without its assignees or teams: {raw!r}")
+        raise ShipmillError(f"triage_state.py printed a WITH_PERSON line without its assignees or teams: {raw!r}")
     return tuple(found), tuple(teams)
-
-
-# a #N of this repo in a row's subject or detail, never one of owner/repo#N
-OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
 
 
 PLANS = "PLANS"  # watch_state.py's row `PLAN_DUE G-1; PLAN_ACCEPTED #N ...`, from intake_state.py --plans
@@ -181,17 +173,8 @@ def accepts(facts: Rowed, issue: Issue) -> str | None:
 
 
 PLAN_STATE = "PLAN_STATE"
-PLAN_PART = re.compile(
-    r"#(?P<number>[1-9]\d*) (?:(?P<state>PLAN_OPEN|PLAN_OVERDUE) answer_by=(?P<date>\d{4}-\d{2}-\d{2})"
-    r"(?P<edited> edited)?"  # #2100: its body edited after its accept, which reads unread
-    r"|PLAN_REPLACED replaced_by=#(?P<by>[1-9]\d*)|PLAN_ANSWERED answer=(?P<answer>edit))"
-)
 # #2009: an accepted opportunity's state by the goal its accept names (watch_state.py's item_states)
 OPPORTUNITY_STATE = "OPPORTUNITY_STATE"
-OPPORTUNITY_PART = re.compile(
-    r"#(?P<number>[1-9]\d*) (?:ACCEPTED_INTO goal=(?P<goal>G-[1-9]\d*)"
-    r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
-)
 # #2068: the PLANS row's parts naming an accepted opportunity (watch_state.py's OPPORTUNITY_ACTION
 # that OPPORTUNITY_PART reads)
 OPPORTUNITY_ACTIONS = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL")
@@ -218,14 +201,14 @@ def parts_of(facts: Rowed, state: str) -> list[str]:
     return [part for r in facts.rows if r.state == state for part in r.detail.split("; ") if part]
 
 
-def unreadable(state: str, part: str) -> ReleaseError:
-    return ReleaseError(f"watch_state.py's {state} row is unreadable: {part!r}")
+def unreadable(state: str, part: str) -> ShipmillError:
+    return ShipmillError(f"watch_state.py's {state} row is unreadable: {part!r}")
 
 
-def plan_states(facts: Rowed) -> dict[int, re.Match[str]]:
+def plan_states(facts: Rowed) -> dict[int, Match]:
     """S-106-25: each open plan's answer date, or the plan that replaced it, from the watch's
     PLAN_STATE row"""
-    found: dict[int, re.Match[str]] = {}
+    found: dict[int, Match] = {}
     for part in parts_of(facts, PLAN_STATE):
         plan = PLAN_PART.fullmatch(part)
         if plan is None:
@@ -257,11 +240,11 @@ def held_opportunities(facts: Rowed) -> list[str]:
     ]
 
 
-def opportunity_states(facts: Rowed) -> dict[int, re.Match[str]]:
+def opportunity_states(facts: Rowed) -> dict[int, Match]:
     """#2009: each accepted opportunity's state by the goal its accept names, from the watch's
     OPPORTUNITY_STATE row (an --item or --open-items read's, #2098), or, for one that row
     doesn't name, from the PLANS row (#2068, held_opportunities); no read of its own"""
-    found: dict[int, re.Match[str]] = {}
+    found: dict[int, Match] = {}
     for part in [*held_opportunities(facts), *parts_of(facts, OPPORTUNITY_STATE)]:  # the row's last: it wins
         state = OPPORTUNITY_PART.fullmatch(part)
         if state is None:

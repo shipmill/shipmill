@@ -120,7 +120,7 @@ change only when the set of due issues does.
 - S-074-5: `watch_state.py` reports one FEEDBACK_DUE row per repo naming each NEW_FEEDBACK issue whose `handed` is at least 24 hours before the read, oldest hand-off first, with the fix `/shipmill:product-intake <owner/repo>`; an issue handed over less than 24 hours before, one with `handed` null, and a discussion are in no row
 - S-074-6: under `[autonomy] intake = "observe"` (the `autonomy` line `intake_state.py` prints) FEEDBACK_DUE is report-only: the full report prints it, and `--tier 7` and `--sweep` don't; under `propose` both print it, and SPEC_DUE prints in all three at either level
 - S-074-7: with `--trusted-only`, a NEW_FEEDBACK issue or an ACCEPTED opportunity opened by neither an OWNER, MEMBER, or COLLABORATOR nor the `--bot-login` is in neither row and is listed in UNTRUSTED
-- S-074-8: `walk.py`'s and `watch_state.py`'s tier 7 is `DIRECTION_PENDING, PLANS, SPEC_DUE, FEEDBACK_DUE` in that order, and both files' `SWEPT` holds SPEC_DUE and FEEDBACK_DUE, so a tick takes them from `sweep.json` and starts a session for the first one no session was handed within `retry_hours`
+- S-074-8: `walk_order.py`'s and `watch_tiers.py`'s tier 7 is `DIRECTION_PENDING, PLANS, SPEC_DUE, FEEDBACK_DUE` in that order, and `watch_tiers.py`'s `SWEPT` holds SPEC_DUE and FEEDBACK_DUE, so a tick takes them from `sweep.json` and starts a session for the first one no session was handed within `retry_hours`
 - S-074-9: no SPEC_DUE or FEEDBACK_DUE row, in any output, holds an issue's or a discussion's title or body text: only the state and `#N` numbers
 
 ## Out of scope

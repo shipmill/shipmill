@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, milestones, model, status, walk
-from shipmill.domain.gate import gate_records, pull_change
+from shipmill import item_list, milestones, model, status
+from shipmill.domain.gate import gate_records, listing, pull_change
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.triage_line import waits_on
 from shipmill.domain.items import pool_findings, pool_record
@@ -62,7 +62,7 @@ def test_s153_1_only_item_ref_declares_a_repo_and_a_number() -> None:
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
-    gone = [(milestones, "IssueRef"), (walk, "Waited"), (status, "PARENT_REF")]
+    gone = [(milestones, "IssueRef"), (listing, "Waited"), (status, "PARENT_REF")]
     assert [name for module, name in gone if hasattr(module, name)] == []
 
 

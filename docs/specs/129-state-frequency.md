@@ -111,7 +111,7 @@ reads the section and checks that each zero-hand row has a verdict naming an exi
 - S-129-5: Reads count, per state, the lines in the window whose `states` has it, with the largest count one line gave; with no `states` line in the window, the current `<state>/snapshot.json` readings count as one sample and the table marks it so
 - S-129-6: `--since` above 30 days exits 2 naming the journals' 30-day retention, and the default window is 30 days; the report names each repo's first and last counted record
 - S-129-7: A repo `--repo` or `--fleet` names that has no gate state directory on this host is listed under "no records on this host" and appears in no count, zero included
-- S-129-8: The table has a row for every triage state of `triage_state.py` and every tier 6 kind of `walk.py`'s `TIERS`, a state no repo had showing 0
+- S-129-8: The table has a row for every triage state of `triage_state.py` and every tier 6 kind of `walk_order.py`'s `KINDS`, a state no repo had showing 0
 - S-129-9: `--json` output holds only repo names, host names, windows, and per-kind hand, subject, read and peak counts: no issue number, title, note, item text, session id or path
 - S-129-10: `--add FILE` sums another host's `--json` output into the table, and a repo in two sources is summed with both hosts named; a file that isn't `--json` output exits 2
 - S-129-11: A malformed `<state>/ticks.jsonl` or `<state>/sessions.jsonl` line exits 2 naming its file and line and prints no table; the command writes no file and makes no GitHub request

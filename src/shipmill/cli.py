@@ -218,6 +218,7 @@ from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.gate.gate_records import Reader as ReadIdentity
 from shipmill.domain.gate.gate_records import ReadsAs
+from shipmill.domain.gate.listing import VerdictRead
 from shipmill.domain.gate.worktrees import OpenSessions, TreePulls
 from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
@@ -264,7 +265,6 @@ from shipmill.gate import (
     gate_precheck,
     host_login,
     job_credential,
-    pr_gate_verdicts,
     pruner,
     run_command,
     run_state,
@@ -400,7 +400,7 @@ from shipmill.store.host_pause import HostSeams
 from shipmill.store.host_pauses import host_folder
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.version import Version
-from shipmill.walk import VIEWS
+from shipmill.views.gate import LISTING_VIEWS
 
 
 def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
@@ -736,7 +736,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--view",
-        choices=VIEWS,
+        choices=LISTING_VIEWS,
         help=(
             "with --dry-run --walk: list the open items by holder (the default) or in the walk's tier"
             " and row order (spec 141)"
@@ -1696,8 +1696,8 @@ def _gate(
         # spec 157: a limit end's status comments, written as the claims are, with --app-key's key (S-157-6)
         progress=_gate_progress(root, args.slug, _gate_writes(through, args.app_key)),
         switched=switched,  # D-164
-        # S-141-5: a dry run with --walk runs pr_gate.py once on every open pull request, as the tick reads
-        verdicts=pr_gate_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
+        # S-141-5: a dry run with --walk reads `script pr-gate` once for every open pull request, as the tick reads
+        verdicts=_listing_verdicts(args.slug, reads.env) if args.dry_run and args.walk else None,
         cache=read_listing,  # S-158-38: a real tick's list read goes through the item cache
     )
     if args.json:
@@ -1709,7 +1709,7 @@ def _gate(
         print(
             "\n".join(
                 stamped(
-                    tick_lines(decision, launched, waiting, pruned, args.dry_run, args.view or VIEWS[0]),
+                    tick_lines(decision, launched, waiting, pruned, args.dry_run, args.view or LISTING_VIEWS[0]),
                     dt.datetime.now(dt.UTC),
                 )
             )
@@ -2099,6 +2099,13 @@ def _gate_claims(
         return ClaimRefs(repo, reader, write)
 
     return made
+
+
+def _listing_verdicts(repo: str, env: Callable[[], Mapping[str, str] | None]) -> VerdictRead:
+    """S-141-5: what a dry run's listing reads its verdicts through, `script pr-gate`'s own read"""
+    from shipmill.commands.script_pr__gate import listing_verdicts  # here: only a listing loads the merge gate
+
+    return listing_verdicts(repo, env)
 
 
 def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], StatusWriter | None]:

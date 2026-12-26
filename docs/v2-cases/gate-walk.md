@@ -3,7 +3,7 @@
 Spec 173 slice 14 (#3629) moves the walk of `src/shipmill/walk.py` to `src/shipmill/reconcile/walk.py`, its
 rules to `src/shipmill/domain/gate/` (`walk_order.py`, `hands.py`, `walked.py`, `row_lists.py`, and the sweep
 clock in `walk_records.py`), and what `src/shipmill/findings.py` read of a row to `row_lists.py`. The listing
-stays in `walk.py` until slice 15. It moves no command, so there is no old test to strike
+moved after it, in slice 15 ([gate-listing.md](gate-listing.md)). It moves no command, so there is no old test to strike
 
 ## Cases
 

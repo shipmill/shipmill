@@ -1,7 +1,7 @@
 """One issue as `state triage` reads it, as `shipmill status`, the gate's walk and `items show` take it.
 
 Moved from `triage_line.py` (spec 169, slice 20), which `status` once held (#3178): `status` builds it
-from the triage read's rows in its process, and the walk from a printed line, which `item_status`
+from the triage read's rows in its process, and the walk from a printed line, which `domain.gate.item_status`
 parses.
 """
 

@@ -83,7 +83,7 @@ from shipmill.store.gates import app_login
 home = Path({str(home)!r})
 assert app_login({REPO!r}, {APP_ID}, home, "darwin", lambda app_id, key: key.name) == "app-7.pem"
 gate_record(home, {REPO!r}, True)
-print(*(m for m in ("shipmill.gate", "shipmill.walk", "shipmill.status", "shipmill.cli") if m in sys.modules))
+print(*(m for m in ("shipmill.gate", "shipmill.reconcile.walk", "shipmill.status", "shipmill.cli") if m in sys.modules))
 """
     found = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert (found.returncode, found.stdout.split()) == (0, []), found.stderr
