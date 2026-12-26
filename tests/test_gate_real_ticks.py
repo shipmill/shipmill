@@ -450,13 +450,13 @@ def test_every_state_an_open_issue_can_wait_in_is_counted(checkout: Git) -> None
 @pytest.mark.parametrize(
     "error",
     [
-        "uvx shipmill==0.418.0 --version failed (exit 1): No solution found when resolving tool dependencies",
-        "uvx shipmill==0.418.0 --version didn't answer within 30 s",
+        "uvx shipmill==9000.1.0 --version failed (exit 1): No solution found when resolving tool dependencies",
+        "uvx shipmill==9000.1.0 --version didn't answer within 30 s",
     ],
     ids=["no such version", "no answer"],
 )
 def test_a_switch_that_failed_is_recorded_and_the_tick_runs_on(checkout: Git, error: str) -> None:
-    switched = Switch(Version.parse("0.417.0"), Version.parse("0.418.0"), error)
+    switched = Switch(Version.parse("9000.0.0"), Version.parse("9000.1.0"), error)
     decision = walk_tick(checkout, Source({1: [INCIDENT]}), switched=switched)
     assert decision.action is Action.LAUNCH and decision.switched == switched
 
