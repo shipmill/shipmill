@@ -644,3 +644,9 @@ def test_s173_23_each_kind_real_gates_started_on_starts_a_session(row: WatchRow)
     made.world.state.swept = [row] if tier_of(row) in (5, 7) else []
     found = only(made)
     assert found.session == FIRST and found.decision.handing is not None and found.decision.handing.item == row
+
+
+def test_s173_23_the_sandbox_is_told_the_apps_login_whose_labels_grant_nothing() -> None:
+    made = handing(issue(3), agents={"app_id": 7})
+    only(made)
+    assert made.starts.asked == [(3, "app-bot[bot]", None)]
