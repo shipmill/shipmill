@@ -53,7 +53,9 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     `domain.items.pool_text` (an item's prose, compared and never read for a state),
     `domain.items.pool_record` (the pool review's own record), `domain.gate.patch` (a git patch's
     lines), `domain.gate.same_spec` (a spec file's) and `domain.gate.spec_text`
-    (a spec's lines and the tests that prove it, repo files)"""
+    (a spec's lines and the tests that prove it, repo files), and since spec 174
+    `domain.release.workflow_file`, `.changelog_guard` and `.ready` (a workflow's, a changelog's and a
+    manifest's lines, repo files too)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
@@ -63,6 +65,9 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
         "shipmill.domain.gate.patch",
         "shipmill.domain.gate.same_spec",
         "shipmill.domain.release.version",
+        "shipmill.domain.release.workflow_file",
+        "shipmill.domain.release.changelog_guard",
+        "shipmill.domain.release.ready",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",
         "shipmill.domain.items.pool_record",

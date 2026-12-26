@@ -1,11 +1,9 @@
-"""The body of a branch ruleset that protects the default branch and lets the App land (spec 054)"""
-
-from typing import Any
+"""What a branch ruleset that protects the default branch names (spec 054): the checks of the CI workflow a
+release calls, and the branches releases land on"""
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.workflow_file import WORKFLOWS_DIR, calls, has_matrix, jobs, reported_name
 
-NAME = "shipmill: protected default branch"
 RELEASE_BRANCHES = "refs/heads/release/*"
 """Where a hotfix lane lands"""
 
@@ -42,37 +40,3 @@ def check_names(text: str, file: str) -> tuple[str, ...]:
     if not names:
         raise ShipmillError(f"{file} has no jobs")
     return tuple(names)
-
-
-def body(app_id: int, checks: tuple[str, ...], *, hotfix: bool) -> dict[str, Any]:
-    """S-054-17: the ruleset's body, its one bypass actor the App releases land as (S-172-6)"""
-    return {
-        "name": NAME,
-        "target": "branch",
-        "enforcement": "active",
-        "conditions": {
-            "ref_name": {"include": ["~DEFAULT_BRANCH", *([RELEASE_BRANCHES] if hotfix else [])], "exclude": []}
-        },
-        "rules": [
-            {"type": "deletion"},
-            {"type": "non_fast_forward"},
-            {
-                "type": "pull_request",
-                "parameters": {
-                    "required_approving_review_count": 0,  # the maintainer raises it
-                    "dismiss_stale_reviews_on_push": False,
-                    "require_code_owner_review": False,
-                    "require_last_push_approval": False,
-                    "required_review_thread_resolution": False,
-                },
-            },
-            {
-                "type": "required_status_checks",
-                "parameters": {
-                    "strict_required_status_checks_policy": False,
-                    "required_status_checks": [{"context": name} for name in checks],
-                },
-            },
-        ],
-        "bypass_actors": [{"actor_id": app_id, "actor_type": "Integration", "bypass_mode": "always"}],
-    }

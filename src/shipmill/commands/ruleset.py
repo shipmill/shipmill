@@ -17,6 +17,7 @@ from shipmill.host import checkout
 NAME = "ruleset"
 HELP = "a branch ruleset that protects the default branch and lets the App land, for gh api"
 ERRORS_AS_LINES = True
+TITLE = "shipmill: protected default branch"
 CALLER = f"{WORKFLOWS_DIR}/release.yml"
 
 
@@ -25,6 +26,43 @@ class Ruleset(ops.Result):
     """`body`: what GitHub's create-ruleset endpoint takes"""
 
     body: Mapping[str, Any]
+
+
+def body_of(app_id: int, checks: tuple[str, ...], *, hotfix: bool) -> dict[str, Any]:
+    """S-054-17: the ruleset's body, its one bypass actor the App releases land as (S-172-6)"""
+    return {
+        "name": TITLE,
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+            "ref_name": {
+                "include": ["~DEFAULT_BRANCH", *([branch_ruleset.RELEASE_BRANCHES] if hotfix else [])],
+                "exclude": [],
+            }
+        },
+        "rules": [
+            {"type": "deletion"},
+            {"type": "non_fast_forward"},
+            {
+                "type": "pull_request",
+                "parameters": {
+                    "required_approving_review_count": 0,  # the maintainer raises it
+                    "dismiss_stale_reviews_on_push": False,
+                    "require_code_owner_review": False,
+                    "require_last_push_approval": False,
+                    "required_review_thread_resolution": False,
+                },
+            },
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": False,
+                    "required_status_checks": [{"context": name} for name in checks],
+                },
+            },
+        ],
+        "bypass_actors": [{"actor_id": app_id, "actor_type": "Integration", "bypass_mode": "always"}],
+    }
 
 
 def read(root: Path) -> Ruleset:
@@ -47,7 +85,7 @@ def read(root: Path) -> Ruleset:
     if not workflow.is_file():
         raise ShipmillError(f"{CALLER} calls {file}, which isn't in {WORKFLOWS_DIR}")
     checks = branch_ruleset.check_names(workflow.read_text(encoding="utf-8"), file)
-    return Ruleset(NAME, branch_ruleset.body(settings.land_app_id, checks, hotfix=Lane.HOTFIX in settings.lanes))
+    return Ruleset(NAME, body_of(settings.land_app_id, checks, hotfix=Lane.HOTFIX in settings.lanes))
 
 
 def run(argv: Sequence[str]) -> Ruleset:
