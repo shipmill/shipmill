@@ -22,6 +22,8 @@ from .conftest import POLICY, Repo
 from .test_app import REPO
 from .test_gate import FakeClaude, bg, write_config
 from .test_gate_headless import headless
+from .test_gate_switch import Host as SwitchHost
+from .test_gate_switch import execute
 from .test_sandbox_launch import checkout, home, sandboxer, tick
 
 __all__ = ["checkout", "home"]  # the fixtures, shared with test_sandbox_launch
@@ -370,7 +372,8 @@ def test_2082_the_sandbox_flag_says_it_is_experimental_once_on_stderr(
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/x/y.git"], check=True)
     with pytest.raises(ReleaseError, match="x/y"):
-        main(["--repo", str(tmp_path), command, REPO, *(["--sandbox"] if sandbox else [])])
+        argv = ["--repo", str(tmp_path), command, REPO, *(["--sandbox"] if sandbox else [])]
+        main(argv, claude=SwitchHost(plugin=None), execute=execute)  # never the machine's plugin (#3677)
     assert capsys.readouterr().err == (f"{EXPERIMENTAL}\n" if sandbox else "")
 
 
