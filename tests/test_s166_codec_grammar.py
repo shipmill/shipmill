@@ -53,7 +53,8 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     `domain.items.pool_text` (an item's prose, compared and never read for a state),
     `domain.items.pool_record` (the pool review's own record), `domain.gate.patch` (a git patch's
     lines), `domain.gate.same_spec` (a spec file's) and `domain.gate.spec_text`
-    (a spec's lines and the tests that prove it, repo files)"""
+    (a spec's lines and the tests that prove it, repo files), and since spec 173
+    `domain.gate.sandbox_refusal` (what Claude Code's sandbox writes when it refuses)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
@@ -62,6 +63,7 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
         "shipmill.domain.gate.spec_text",
         "shipmill.domain.gate.patch",
         "shipmill.domain.gate.same_spec",
+        "shipmill.domain.gate.sandbox_refusal",
         "shipmill.domain.release.version",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",
