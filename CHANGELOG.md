@@ -7,6 +7,21 @@ bot.
 
 ## [Unreleased]
 
+## [0.421.0] - 2026-12-26
+
+### Changed
+
+- v2: the launch of the gate's new tick is held by tests of its own, which stay once the old gate and its recorded ticks go (#3633)
+- Tests: what follows the gate's new tick (its record, its journal, the prune, the sessions' worktrees and the catch-up) is now held by tests of its own that need no recorded tick, and each names the old cases it holds. Nothing in shipmill changes (#3633)
+- v2: the gate's launch, its record and its journal are written anew in `reconcile`, and nothing runs them yet: `shipmill gate` works as before. Each recorded tick, one that starts a session included, is now run by the new tick too, with the same answer, files and effects, and no more reads of GitHub (#3633)
+- Tests take each name from the module that has it, no longer through the old gate, so the switch to v2's gate can delete `shipmill.gate`; what is the old gate's own they take from `tests/old_tick.py`. Nothing in the package changes (#3634)
+- v2: what the gate prints of a tick, `--json` and the lines of its log, is written anew in `domain/gate/tick_answer.py` and `views/gate.py`, and nothing runs it yet: `shipmill gate` works as before. Each recorded tick is now told by it too, word for word as before (#3634)
+- The gate's small readers of its checkout, its sessions' logs and its own files moved out of `shipmill.gate` into `shipmill.host`, `shipmill.store` and `shipmill.domain`, where the gate's v2 command takes them from. No tick decides, prints or writes anything else (#3634)
+- v2: what the App's check, a session's env, the upgrade proposal, the permission notice and the plugin's installs do is held by direct tests, no longer only by the gate's old whole-tick tests (#3638)
+- v2 plan: spec 174 says how the commands the release workflows run move, in seven pull requests, each proved by the next real release (#3669)
+- Spec 174 lists its seven build issues (#3669)
+- v2 plan: spec 175 says how setup, the App's commands, `doctor` and the other commands left in the old tree move, in nine slices, and what is then left for 1.0.0 (#3686)
+
 ## [0.420.0] - 2026-12-26
 
 ### Changed
@@ -6171,7 +6186,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.420.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.421.0...HEAD
+[0.421.0]: https://github.com/shipmill/shipmill/compare/v0.420.0...v0.421.0
 [0.420.0]: https://github.com/shipmill/shipmill/compare/v0.419.0...v0.420.0
 [0.419.0]: https://github.com/shipmill/shipmill/compare/v0.418.0...v0.419.0
 [0.418.0]: https://github.com/shipmill/shipmill/compare/v0.417.0...v0.418.0
