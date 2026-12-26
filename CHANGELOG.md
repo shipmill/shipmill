@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.417.0] - 2026-12-26
+
+### Changed
+
+- v2: golden files record what the gate decides, prints, writes and starts on each case of its tests, which its move is judged by; nothing changes for a user (#3614)
+- v2: the gate's state files are read and written by codecs in `store`, with their types in `domain`; each file stays byte for byte what 0.415.1 writes (#3624)
+
 ## [0.416.1] - 2026-12-26
 
 ### Fixed
@@ -6121,7 +6128,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.416.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.417.0...HEAD
+[0.417.0]: https://github.com/shipmill/shipmill/compare/v0.416.1...v0.417.0
 [0.416.1]: https://github.com/shipmill/shipmill/compare/v0.416.0...v0.416.1
 [0.416.0]: https://github.com/shipmill/shipmill/compare/v0.415.1...v0.416.0
 [0.415.1]: https://github.com/shipmill/shipmill/compare/v0.415.0...v0.415.1
