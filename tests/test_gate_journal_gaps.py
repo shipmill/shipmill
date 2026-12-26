@@ -162,6 +162,23 @@ def test_s173_23_only_the_first_of_two_launches_names_the_session_that_died(chec
     assert decision.reason.count(f"session {NEWEST} ended") == 1 and "; also session " in decision.reason
 
 
+def test_s173_23_a_second_launch_that_leads_names_no_death(checkout: Git) -> None:
+    dead_launch(checkout, INCIDENT, None)
+    hub = Raced()
+    claimed(hub, 5, minutes=120)
+
+    decision, session = tick(
+        checkout,
+        Source({6: [NEW_TWO]}),
+        headless(2),
+        started=lambda pid: None,
+        hub=hub,
+        now=NOW + dt.timedelta(hours=1),
+    )
+
+    assert (decision.action, session) == (Action.LAUNCH, str(SECOND)) and "#5 claimed by" in decision.reason
+
+
 def test_s173_23_a_launch_lost_to_a_claim_leaves_the_pre_check_wanting_a_walk(checkout: Git) -> None:
     hub, forge = Raced(), Forge()
     claimed(hub, 5)

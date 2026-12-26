@@ -241,7 +241,7 @@ class Launcher[Box]:
         launch = self.record(session, handing.item, claimed)
         process = self.launch.starts.process(pid)
         launch = replace(launch, process=process, sandboxed=start.box is not None, worktree=start.tree)
-        beside = tuple(self.live) if self.cap > 1 or self.live else None  # S-116-2: at 1, no live key
+        beside = tuple(self.live) if self.cap > 1 else None  # S-116-2: at 1, no live key
         self.ports.launches.save(Launches(launch, beside))
         self.live.append(launch)
         if put_back is None:

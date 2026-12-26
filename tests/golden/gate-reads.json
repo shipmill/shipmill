@@ -441,6 +441,7 @@
 "test_gate_journal_gaps::test_s173_23_a_launch_at_max_sessions_1_keeps_what_gate_json_held_beside_the_newest": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_a_launch_beside_a_live_session_leaves_the_drafts": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_a_launch_lost_to_a_claim_leaves_the_pre_check_wanting_a_walk": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "precheck": 5, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
+"test_gate_journal_gaps::test_s173_23_a_second_launch_that_leads_names_no_death": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_a_session_whose_process_start_is_unread_waited_to_the_ticks_end": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_only_the_first_of_two_launches_clears_drafts_checks_and_stops": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_only_the_first_of_two_launches_names_the_session_that_died": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
