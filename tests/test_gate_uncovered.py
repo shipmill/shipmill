@@ -301,12 +301,14 @@ def test_a_dry_run_names_the_hosts_pause_a_live_launchs_end_would_write(checkout
 # -- a hooks failure that names the checkout by its real path
 
 
-def test_a_hooks_failure_in_a_checkout_reached_by_a_link_pauses_no_other_gate(
+def test_a_hooks_failure_in_a_worktree_reached_by_a_link_pauses_no_other_gate(
     checkout: Git, tmp_path: Path, folder: Path
 ) -> None:
-    link = tmp_path / "link"
-    link.symlink_to(checkout.root, target_is_directory=True)
-    settings = checkout.root.resolve() / ".claude" / "settings.json"
+    """The failure names its real path, which is neither the link's nor the main checkout's, the plugin's project"""
+    tree, link = tmp_path / "tree", tmp_path / "link"
+    checkout.run("worktree", "add", "-q", "--detach", str(tree))
+    link.symlink_to(tree, target_is_directory=True)
+    settings = tree.resolve() / ".claude" / "settings.json"
     own = HookTest(f"{settings} sets disableAllHooks, so a session runs no hook", f"remove it from {settings}")
     seams = HostSeams(folder.parent / "host", lambda bucket: None, free_space)
     plugin = plugin_host(FakeRunner(tmp_path / "elsewhere", version=None, user="0.32.2"))
