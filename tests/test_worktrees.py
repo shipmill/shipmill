@@ -19,13 +19,13 @@ from shipmill.commands import worktrees
 from shipmill.commands.factory import Worktrees, worktrees_check
 from shipmill.commands.worktrees import Machine
 from shipmill.domain.gate.worktrees import (
+    BranchPull,
     EndedPull,
     Judged,
     LiveSession,
-    OpenPull,
     OpenSessions,
     TreePulls,
-    Verdict,
+    TreeVerdict,
     judge,
     pull_number,
 )
@@ -404,7 +404,7 @@ def test_s002_9_a_branch_merged_with_a_merge_commit_is_removable(repo: Checkout)
     repo.commit(repo.root, {"other.py": "O = 1\n"}, "Someone else first")
     repo.git().run("merge", "-q", "--no-ff", "-m", "Merge merged", "merged")
     repo.push_main()
-    assert repo.judge()[".claude/worktrees/merged"].verdict is Verdict.REMOVABLE
+    assert repo.judge()[".claude/worktrees/merged"].verdict is TreeVerdict.REMOVABLE
 
 
 @pytest.mark.parametrize("hand_resolved", [False, True])
@@ -423,12 +423,12 @@ def test_s002_9_a_branch_squashed_from_several_commits_is_removable(repo: Checko
     repo.commit(repo.root, {}, "Squashed (#1)")
     repo.push_main()
     judged = repo.judge()[".claude/worktrees/squashed"]
-    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, None)
+    assert (judged.verdict, judged.reason) == (TreeVerdict.REMOVABLE, None)
 
 
 def test_s002_9_a_branch_with_no_commits_of_its_own_is_removable(repo: Checkout) -> None:
     repo.add("tmp/wt-empty", "-b", "empty")
-    assert repo.judge()["tmp/wt-empty"].verdict is Verdict.REMOVABLE
+    assert repo.judge()["tmp/wt-empty"].verdict is TreeVerdict.REMOVABLE
 
 
 def policy_branch_repo(repo: Checkout, branch: str = "v1") -> Path:
@@ -455,8 +455,8 @@ def test_s002_9_694_a_branch_merged_into_the_policys_branch_is_removable(repo: C
     policy_branch_repo(repo)
     assert repo.git().default_branch() == "main"
     judged = repo.judge()["tmp/wt-feat"]
-    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, None)
-    assert [j.verdict for j in prune(GitWorktrees(repo.git()), [judged], dry_run=True)] == [Verdict.WOULD_REMOVE]
+    assert (judged.verdict, judged.reason) == (TreeVerdict.REMOVABLE, None)
+    assert [j.verdict for j in prune(GitWorktrees(repo.git()), [judged], dry_run=True)] == [TreeVerdict.WOULD_REMOVE]
 
 
 def test_s002_20_694_a_pr_merged_into_the_policys_branch_proves_landing(repo: Checkout) -> None:
@@ -529,7 +529,7 @@ def test_s002_20_a_force_pushed_head_squash_merged_is_removable(repo: Checkout) 
     assert repo.reasons()[".claude/worktrees/audit"] == "1 commit(s) not landed"  # S-002-8 alone
     repo.pulls.merged = [EndedPull(75, "feat/54-audit-false", frozenset({fake_sha(1), old}), "main")]
     judged = repo.judge()[".claude/worktrees/audit"]
-    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, None)
+    assert (judged.verdict, judged.reason) == (TreeVerdict.REMOVABLE, None)
     assert repo.pulls.merged_reads[-1] == ("feat/54-audit-false",)
 
 
@@ -564,7 +564,7 @@ def test_s002_20_a_commit_after_the_merged_head_keeps_the_branch(repo: Checkout)
     repo.push_main()
     repo.pulls.merged = [EndedPull(5, "feat/more", frozenset({head, fake_sha(5)}), "main")]
     judged = repo.judge()["tmp/wt-more"]
-    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, branch_kept("feat/more", after))
+    assert (judged.verdict, judged.reason) == (TreeVerdict.REMOVABLE, branch_kept("feat/more", after))
 
 
 def test_s002_20_a_merged_pr_from_a_reused_branch_name_proves_nothing(repo: Checkout) -> None:
@@ -675,7 +675,7 @@ def test_s002_20_1207_an_open_or_elsewhere_merged_number_proves_nothing(repo: Ch
         tree = repo.add(f"tmp/wt-{name}", "-b", name)
         repo.commit(tree, {"c.py": "C = 1\n"}, name)
     squash_on_main(repo, {"c.py": "C = 1\n"}, "Feature (#8)")
-    repo.pulls.pulls = [OpenPull(8, "feat/8")]  # open: GitHub lists no merged #8
+    repo.pulls.pulls = [BranchPull(8, "feat/8")]  # open: GitHub lists no merged #8
     repo.pulls.merged = [EndedPull(9, "feat/9", frozenset(pr), "feat/parent", frozenset(pr))]
     reasons = repo.reasons()
     assert reasons["tmp/wt-review-8"] == "1 commit(s) not landed"
@@ -1016,7 +1016,7 @@ def test_s002_10_an_open_pull_request_keeps_a_worktree(repo: Checkout) -> None:
     upstream = repo.add("tmp/wt-up", "-b", "local-name")
     repo.git(upstream).run("push", "-q", "-u", "origin", "local-name:feat/remote-name")
     repo.add("tmp/wt-free", "-b", "feat/free")
-    repo.pulls.pulls = [OpenPull(9, "feat/remote-name"), OpenPull(7, "feat/head"), OpenPull(8, "other")]
+    repo.pulls.pulls = [BranchPull(9, "feat/remote-name"), BranchPull(7, "feat/head"), BranchPull(8, "other")]
     reasons = repo.reasons()
     assert reasons["tmp/wt-head"] == "open PR #7"
     assert reasons["tmp/wt-up"] == "open PR #9"
@@ -1032,7 +1032,7 @@ def test_the_checks_run_in_the_spec_order(repo: Checkout) -> None:
     dirty = repo.add("tmp/wt-dirty", "-b", "dirty")
     repo.commit(dirty, {"y.py": "Y = 1\n"}, "Unlanded")
     (dirty / "x.txt").write_text("x\n", encoding="utf-8")
-    repo.pulls.pulls = [OpenPull(1, "dirty")]
+    repo.pulls.pulls = [BranchPull(1, "dirty")]
     reasons = repo.reasons()
     assert reasons == {
         ".": "main checkout",
@@ -1118,8 +1118,8 @@ def test_s002_11_gh_pr_list_fails_or_prints_bad_rows(tmp_path: Path) -> None:
         gh_at(tmp_path, bin_dir).open()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": 9, "headRefName": "b"}, {"number": 7, "headRefName": "a"}]\'\n')
     assert gh_at(tmp_path, bin_dir).open() == [
-        OpenPull(7, "a"),
-        OpenPull(9, "b"),
+        BranchPull(7, "a"),
+        BranchPull(9, "b"),
     ]
 
 
@@ -1237,7 +1237,7 @@ def test_s002_13_dry_run_without_prune_exits_2_before_judging(repo: Checkout) ->
 def removable_in_order(repo: Checkout, *names: str) -> list[Path]:
     """Linked worktrees under tmp/wt-<name>, each REMOVABLE, in the order the prune visits them"""
     paths = {repo.add(f"tmp/wt-{n}", "-b", n).resolve() for n in names}
-    order = [j.worktree.path.resolve() for j in repo.judge().values() if j.verdict is Verdict.REMOVABLE]
+    order = [j.worktree.path.resolve() for j in repo.judge().values() if j.verdict is TreeVerdict.REMOVABLE]
     assert set(order) == paths
     return order
 
@@ -1296,7 +1296,7 @@ def test_s002_23_1926_a_rewritten_branch_whose_pr_merged_loses_its_worktree_and_
     landed = repo.add("tmp/wt-landed", "-b", "feat/landed")
     note = branch_kept("feat/rw", local)
     judged = repo.judge()[".claude/worktrees/rw"]
-    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, note)
+    assert (judged.verdict, judged.reason) == (TreeVerdict.REMOVABLE, note)
     before = repo.state()
     assert (
         rows_by_path(text(listing(repo, "--prune", "--dry-run", "--text")))[".claude/worktrees/rw"][0] == "WOULD_REMOVE"
@@ -1329,7 +1329,7 @@ def test_s002_23_1926_a_rewritten_branch_with_an_uncommitted_change_is_kept(repo
 def test_s002_23_1926_a_rewritten_branch_with_an_open_pr_is_kept(repo: Checkout) -> None:
     """A merged pull request from the branch, then another one opened from it: still in use"""
     rewritten(repo, ".claude/worktrees/again", "feat/again", 7)
-    repo.pulls.pulls = [OpenPull(9, "feat/again")]
+    repo.pulls.pulls = [BranchPull(9, "feat/again")]
     assert repo.reasons()[".claude/worktrees/again"] == "open PR #9"
 
 
@@ -1422,7 +1422,7 @@ def test_s002_24_2062_a_worktree_whose_pr_closed_unmerged_loses_its_directory_an
         ".claude/worktrees/r7": branch_kept("review-7", reviewed),
     }
     for path, note in notes.items():
-        assert (judged[path].verdict, judged[path].reason) == (Verdict.REMOVABLE, note)
+        assert (judged[path].verdict, judged[path].reason) == (TreeVerdict.REMOVABLE, note)
     assert graphql_calls(log) == 1  # the closed pull requests come in the same read
     rows = rows_by_path(text(listing(repo, "--prune", "--text", pulls=gh)))
     for path, note in notes.items():
@@ -1475,9 +1475,9 @@ def test_s002_24_2062_a_reopened_or_newer_open_pr_or_another_base_keeps_the_work
     )
     judged = {j.path: j for j in judge(GitTreeReads(repo.git()), gh, repo.sessions, dt.datetime.now(dt.UTC))}
     assert {p: (judged[p].verdict, judged[p].reason) for p in judged if p != "."} == {
-        ".claude/worktrees/r8": (Verdict.KEPT, "1 commit(s) not landed"),
-        ".claude/worktrees/again": (Verdict.KEPT, "open PR #10"),
-        ".claude/worktrees/child": (Verdict.KEPT, "1 commit(s) not landed"),
+        ".claude/worktrees/r8": (TreeVerdict.KEPT, "1 commit(s) not landed"),
+        ".claude/worktrees/again": (TreeVerdict.KEPT, "open PR #10"),
+        ".claude/worktrees/child": (TreeVerdict.KEPT, "1 commit(s) not landed"),
     }
 
 
@@ -1491,7 +1491,7 @@ def test_s002_24_2062_a_merged_pr_by_the_same_name_takes_precedence(repo: Checko
     )
     judged = {j.path: j for j in judge(GitTreeReads(repo.git()), gh, repo.sessions, dt.datetime.now(dt.UTC))}
     both = judged[".claude/worktrees/both"]
-    assert (both.verdict, both.reason, both.keeps_branch) == (Verdict.REMOVABLE, None, False)
+    assert (both.verdict, both.reason, both.keeps_branch) == (TreeVerdict.REMOVABLE, None, False)
 
 
 def test_s002_24_2062_gh_reads_closed_unmerged_prs_in_the_same_request(tmp_path: Path) -> None:
@@ -1566,7 +1566,7 @@ def test_s173_5_each_recorded_worktree_gets_the_verdict_reason_and_removal_it_ha
     built = scene.build(tmp_path)
     recorded = json.loads(RECORDED.read_text(encoding="utf-8"))
     ended = [EndedPull(p.number, p.head, p.heads, p.base, p.commits, p.merged) for p in built.ended]
-    pulls = FakePulls([OpenPull(*one) for one in built.opened], merged=ended)
+    pulls = FakePulls([BranchPull(*one) for one in built.opened], merged=ended)
     sessions = FakeSessions([LiveSession(*one) for one in built.live])
     machine = Machine(lambda root: pulls, lambda root: sessions, lambda: scene.NOW)
 

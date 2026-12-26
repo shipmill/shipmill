@@ -141,7 +141,7 @@ from shipmill.domain.gate.walk_records import (
 from shipmill.domain.gate.walked import Live, Met, Pick, Picked, Walked
 from shipmill.domain.gate.watch_row import ISSUES, NEEDS_DECISION, PRS_OPEN, GateRead
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls, Verdict, judge
+from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls, TreeVerdict, judge
 from shipmill.domain.gate.worktrees import session_tree as session_tree
 from shipmill.domain.gate.worktrees import tree_session as tree_session
 from shipmill.domain.grammar import WAITED_REPO
@@ -3150,7 +3150,7 @@ def prune_step(
             judged = worktrees(now, True)
         except ReleaseError as exc:
             return PruneRun(True, error_line(exc), due), ()
-        return PruneRun(True, due=due), tuple(j for j in judged if j.verdict is Verdict.WOULD_REMOVE)
+        return PruneRun(True, due=due), tuple(j for j in judged if j.verdict is TreeVerdict.WOULD_REMOVE)
     try:
         last = load_prune(path)
         if not prune_due(last, hours, now).due:
@@ -3164,7 +3164,7 @@ def prune_step(
         since = last.failing_since if last is not None and last.failing_since is not None else now
         save_prune(path, PruneRecord(now, False, error, since, 0))
         return PruneRun(True, error), ()
-    pruned = tuple(j for j in judged if j.verdict is Verdict.REMOVED)
+    pruned = tuple(j for j in judged if j.verdict is TreeVerdict.REMOVED)
     save_prune(path, PruneRecord(now, True, None, None, len(pruned)))
     return PruneRun(True), pruned
 

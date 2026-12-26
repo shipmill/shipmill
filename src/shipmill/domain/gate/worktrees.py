@@ -82,7 +82,7 @@ class LiveSession:
 
 
 @dataclass(frozen=True, slots=True)
-class OpenPull:
+class BranchPull:
     """An open pull request and its head branch's name"""
 
     number: int
@@ -103,7 +103,7 @@ class EndedPull:
     merged: bool = True  # False for one closed without merging
 
 
-class Verdict(enum.StrEnum):
+class TreeVerdict(enum.StrEnum):
     REMOVABLE = "REMOVABLE"
     KEPT = "KEPT"
     REMOVED = "REMOVED"  # a REMOVABLE worktree --prune removed, with its branch
@@ -120,7 +120,7 @@ class Judged:
     path: str  # relative to the main checkout
     created: dt.datetime | None  # None for the main checkout, which git keeps no creation record for
     age_hours: int | None
-    verdict: Verdict
+    verdict: TreeVerdict
     reason: str | None
     keeps_branch: bool = False  # its pull request merged or closed, but not every commit is proven landed (#1926)
 
@@ -139,7 +139,7 @@ class OpenSessions(Protocol):
 class TreePulls(Protocol):
     """The repo's pull requests, as judging its worktrees reads them"""
 
-    def open(self) -> Sequence[OpenPull]:
+    def open(self) -> Sequence[BranchPull]:
         """The open ones, by number"""
         ...
 
@@ -272,7 +272,7 @@ class _Context:
     current: Path
     roots: tuple[Path, ...]
     live: tuple[LiveSession, ...]
-    pulls: tuple[OpenPull, ...]
+    pulls: tuple[BranchPull, ...]
     upstream: Mapping[str, str]
 
 
@@ -409,7 +409,7 @@ def judge(reads: TreeReads, pulls: TreePulls, sessions: OpenSessions, now: dt.da
                 path=_relative(one.place, main),
                 created=when,
                 age_hours=None if age is None else _hours(age),
-                verdict=Verdict.REMOVABLE if last.removable else Verdict.KEPT,
+                verdict=TreeVerdict.REMOVABLE if last.removable else TreeVerdict.KEPT,
                 reason=last.reason,
                 keeps_branch=last.keeps_branch,
             )

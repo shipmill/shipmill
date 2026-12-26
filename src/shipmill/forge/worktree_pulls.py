@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.worktrees import EndedPull, OpenPull
+from shipmill.domain.gate.worktrees import BranchPull, EndedPull
 from shipmill.forge import gh_call
 
 type Run = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -51,7 +51,7 @@ class WorktreePulls:
             raise _failed(args, done.stderr)
         return done.stdout
 
-    def open(self) -> list[OpenPull]:
+    def open(self) -> list[BranchPull]:
         return parse_open_pulls(self._read(*open_pulls_command()))
 
     def ended(self, branches: Sequence[str], numbers: Sequence[int] = ()) -> list[EndedPull]:
@@ -107,7 +107,7 @@ def open_pulls_command() -> tuple[str, ...]:
     return ("pr", "list", "--state", "open", "--json", "number,headRefName", "--limit", str(PULL_LIMIT))
 
 
-def parse_open_pulls(text: str) -> list[OpenPull]:
+def parse_open_pulls(text: str) -> list[BranchPull]:
     """open_pulls_command's output, by number; anything but a list of numbers and head branches is refused"""
     found = json.loads(text)
     if not isinstance(found, list):
@@ -120,7 +120,7 @@ def parse_open_pulls(text: str) -> list[OpenPull]:
             or not isinstance(pr.get("headRefName"), str)
         ):
             raise ShipmillError(f"gh pr list printed {pr!r}: a pull request needs a number and a headRefName")
-        pulls.append(OpenPull(pr["number"], pr["headRefName"]))
+        pulls.append(BranchPull(pr["number"], pr["headRefName"]))
     return sorted(pulls, key=lambda p: p.number)
 
 

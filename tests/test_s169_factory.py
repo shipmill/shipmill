@@ -21,7 +21,7 @@ from shipmill.commands import entry, factory
 from shipmill.commands.status import LoginOf
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.worktrees import Judged, Worktree
-from shipmill.domain.gate.worktrees import Verdict as Kept
+from shipmill.domain.gate.worktrees import TreeVerdict as Kept
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from tests.test_s169_status import REPO, VERSION, Ran, Reads, checkout, no_app

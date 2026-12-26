@@ -25,7 +25,7 @@ from typing import Any, Protocol
 
 from shipmill.config import CONFIG_PATH, loads
 from shipmill.deprecations import CATALOGUE, Deprecation
-from shipmill.domain.gate.worktrees import OpenPull as PullRequest
+from shipmill.domain.gate.worktrees import BranchPull as PullRequest
 from shipmill.domain.grammar import OWNER_NAME
 from shipmill.domain.grammar import RepoName as RepoName  # R-7: moved into domain.grammar
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL

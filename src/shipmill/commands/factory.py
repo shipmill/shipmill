@@ -25,7 +25,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.gate_records import PruneRecord
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.domain.gate.worktrees import Judged, Verdict, judge, tree_session
+from shipmill.domain.gate.worktrees import Judged, TreeVerdict, judge, tree_session
 from shipmill.forge import gh_call
 from shipmill.forge.landing_branch import landing_branch
 from shipmill.forge.worktree_pulls import WorktreePulls
@@ -196,7 +196,7 @@ def sessions_kept(found: Worktrees, now: dt.datetime, started: StartTime = start
     no longer runs and which the gate's rule keeps, `kept: gate session <id8>: <why>`, as the
     gate's prune step would judge it, without its fetch: origin/<branch> as the checkout holds
     it. Reads nothing when no such worktree is listed"""
-    trees = [j.worktree.path for j in found.judged if j.verdict is Verdict.KEPT and tree_session(j.worktree.path)]
+    trees = [j.worktree.path for j in found.judged if j.verdict is TreeVerdict.KEPT and tree_session(j.worktree.path)]
     state = state_folder(found.main) if trees else None
     if state is None:
         return ()
@@ -224,10 +224,10 @@ def worktrees_check(found: Worktrees, command: str, sessions: Sequence[Detail] =
     (#1674: a line and a fix per stale worktree buried the other checks). sessions, a line per
     gate session's worktree the gate keeps (S-116-12), follow it"""
     judged = found.judged
-    removable = sum(1 for j in judged if j.verdict is Verdict.REMOVABLE)
-    kept = sum(1 for j in judged if j.verdict is Verdict.KEPT)
+    removable = sum(1 for j in judged if j.verdict is TreeVerdict.REMOVABLE)
+    kept = sum(1 for j in judged if j.verdict is TreeVerdict.KEPT)
     value = f"{removable} removable, {kept} kept"
-    ours = [j for j in judged if j.verdict is Verdict.KEPT and j.reason not in NOT_SHIPMILL]
+    ours = [j for j in judged if j.verdict is TreeVerdict.KEPT and j.reason not in NOT_SHIPMILL]
     if not ours:
         return Check("worktrees", True, value, details=tuple(sessions))
     # the reasons `shipmill worktrees` gives, by their text

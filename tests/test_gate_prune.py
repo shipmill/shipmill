@@ -17,7 +17,7 @@ from shipmill.cli import _gate_exit
 from shipmill.config import Table
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.domain.gate.worktrees import Judged, LiveSession, Verdict
+from shipmill.domain.gate.worktrees import Judged, LiveSession, TreeVerdict
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     PRUNE,
@@ -347,7 +347,7 @@ NOW = dt.datetime(2026, 10, 27, 9, 0, tzinfo=dt.UTC)
 
 def test_s045_8_prune_json_records_each_attempt_and_the_first_failure(tmp_path: Path) -> None:
     path = tmp_path / PRUNE
-    removed = tree("tmp/wt-x", Verdict.REMOVED, None, 30)
+    removed = tree("tmp/wt-x", TreeVerdict.REMOVED, None, 30)
 
     def works(now: dt.datetime, dry_run: bool) -> list[Judged]:
         return [removed, removed]

@@ -21,7 +21,7 @@ from shipmill.deprecations_report import (
     report,
     upgrade_state,
 )
-from shipmill.domain.gate.worktrees import OpenPull
+from shipmill.domain.gate.worktrees import BranchPull
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LATER_LABEL, Issue
@@ -57,7 +57,7 @@ class Fake:
 
     configs: dict[str, str | ReleaseError]
     issues: dict[str, list[Issue]] = field(default_factory=dict)
-    pulls: dict[str, list[OpenPull]] = field(default_factory=dict)
+    pulls: dict[str, list[BranchPull]] = field(default_factory=dict)
     seen: list[tuple[str, str]] = field(default_factory=list)
 
     def config(self, repo: RepoName) -> str:
@@ -71,7 +71,7 @@ class Fake:
         self.seen.append(("issues", str(repo)))
         return self.issues.get(str(repo), [])
 
-    def open_pulls(self, repo: RepoName) -> Sequence[OpenPull]:
+    def open_pulls(self, repo: RepoName) -> Sequence[BranchPull]:
         self.seen.append(("pulls", str(repo)))
         return self.pulls.get(str(repo), [])
 
@@ -141,9 +141,9 @@ def test_s047_12_an_unknown_id_names_the_known_ones(tmp_path: Path, capsys: pyte
         ([proposal(12, DECISION_LABEL)], [], PRS, "asked, waiting"),
         ([proposal(12, UPGRADE_LATER_LABEL)], [], PRS, "not now"),
         ([proposal(12, closed=True)], [], PRS, "declined"),
-        ([proposal(12)], [OpenPull(30, BRANCH)], PRS, "pull request #30 open"),
-        ([], [OpenPull(31, BRANCH)], PRS, "pull request #31 open"),
-        ([], [OpenPull(32, "feat/other")], PRS, "not proposed"),
+        ([proposal(12)], [BranchPull(30, BRANCH)], PRS, "pull request #30 open"),
+        ([], [BranchPull(31, BRANCH)], PRS, "pull request #31 open"),
+        ([], [BranchPull(32, "feat/other")], PRS, "not proposed"),
         ([], [], PRS, "not proposed"),
     ],
 )
@@ -151,7 +151,7 @@ def test_s047_13_the_upgrade_state_comes_from_its_issues_and_pull_requests(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     issues: list[Issue],
-    pulls: list[OpenPull],
+    pulls: list[BranchPull],
     config: str,
     wanted: str,
 ) -> None:
@@ -340,7 +340,7 @@ def test_gh_reads_name_the_repo_and_read_the_default_branchs_config() -> None:
     repo = RepoName("acme/web")
     assert reads.config(repo) == "x = 1\n"
     assert reads.upgrade_issues(repo) == []
-    assert reads.open_pulls(repo) == [OpenPull(4, "b")]
+    assert reads.open_pulls(repo) == [BranchPull(4, "b")]
     assert seen[0] == [
         "gh",
         "api",

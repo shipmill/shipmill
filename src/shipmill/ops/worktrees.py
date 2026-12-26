@@ -7,7 +7,7 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.host import Worktrees, why_kept
-from shipmill.domain.gate.worktrees import Judged, Verdict, session_tree, tree_session
+from shipmill.domain.gate.worktrees import Judged, TreeVerdict, session_tree, tree_session
 from shipmill.policy.gate_job import first_line
 
 type Say = Callable[[str], None]
@@ -23,7 +23,7 @@ def prune(trees: Worktrees, judged: Sequence[Judged], dry_run: bool) -> list[Jud
     done: list[str] = []
     out = []
     for one in judged:
-        if one.verdict is not Verdict.REMOVABLE:
+        if one.verdict is not TreeVerdict.REMOVABLE:
             out.append(one)
             continue
         branch = one.worktree.branch
@@ -38,7 +38,7 @@ def prune(trees: Worktrees, judged: Sequence[Judged], dry_run: bool) -> list[Jud
                 before = f"; removed before it: {', '.join(done)}" if done else ""
                 raise ShipmillError(f"prune stopped at {one.path} ({branch}): {exc}{before}") from None
             done.append(one.path)
-        out.append(replace(one, verdict=Verdict.WOULD_REMOVE if dry_run else Verdict.REMOVED))
+        out.append(replace(one, verdict=TreeVerdict.WOULD_REMOVE if dry_run else TreeVerdict.REMOVED))
     return out
 
 

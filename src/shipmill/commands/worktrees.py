@@ -9,7 +9,7 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls, Verdict, judge
+from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls, TreeVerdict, judge
 from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.host.git import Git
 from shipmill.host.worktrees import ClaudeSessions, GitTreeReads, GitWorktrees
@@ -27,7 +27,7 @@ class Row:
     path: str
     branch: str | None
     head: str | None
-    verdict: Verdict
+    verdict: TreeVerdict
     reason: str | None
     created: dt.datetime | None
     age_hours: int | None

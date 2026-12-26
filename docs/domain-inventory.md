@@ -144,7 +144,7 @@ Writes to an item:
 | `domain/gate/change_check.Pull` | `head` (a `gate_records.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`, a `Mergeable`) | `forge/change_check` | `gate`, `history` |
 | `domain/gate/gate_records.Landed` | `number`, `at` of a merge into the default branch | `gate`, `walk` | `gate` |
 | `status.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `status` | `cli` |
-| `domain/gate/worktrees.OpenPull` | `number`, `head` | `forge/worktree_pulls` | `deprecations_report`, `domain/gate/worktrees` |
+| `domain/gate/worktrees.BranchPull` | `number`, `head` | `forge/worktree_pulls` | `deprecations_report`, `domain/gate/worktrees` |
 | `domain/gate/worktrees.EndedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `forge/worktree_pulls` | `domain/gate/worktrees`, `host/worktrees` |
 | `github.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `github` | `classify`, `cli`, `earned` |
 | `github.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `github` | `veto` |

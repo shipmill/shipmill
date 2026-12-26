@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill.commands.factory import Worktrees, sessions_kept, worktrees_check
-from shipmill.domain.gate.worktrees import Judged, Verdict, Worktree, session_tree, tree_session
+from shipmill.domain.gate.worktrees import Judged, TreeVerdict, Worktree, session_tree, tree_session
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     PRUNE,
@@ -298,7 +298,7 @@ def test_s116_12_factory_lists_a_kept_one_as_kept_gate_session_why(checkout: Git
 
     def judged(path: Path) -> Judged:
         tree = Worktree(path, head(path), None)
-        return Judged(tree, str(path.relative_to(checkout.root)), None, 1, Verdict.KEPT, "detached HEAD")
+        return Judged(tree, str(path.relative_to(checkout.root)), None, 1, TreeVerdict.KEPT, "detached HEAD")
 
     found = Worktrees([judged(kept), judged(alive)], checkout.root, "main")
 
@@ -312,6 +312,6 @@ def test_s116_12_factory_lists_a_kept_one_as_kept_gate_session_why(checkout: Git
 def test_s116_12_factory_reads_nothing_without_a_gate_session_worktree(tmp_path: Path) -> None:
     other = Worktree(tmp_path / "x" / "tmp" / "wt-fix", "0" * 40, None)
     found = Worktrees(
-        [Judged(other, "tmp/wt-fix", None, 1, Verdict.KEPT, "detached HEAD")], tmp_path / "nowhere", "main"
+        [Judged(other, "tmp/wt-fix", None, 1, TreeVerdict.KEPT, "detached HEAD")], tmp_path / "nowhere", "main"
     )
     assert sessions_kept(found, NOW, lambda pid: None) == ()

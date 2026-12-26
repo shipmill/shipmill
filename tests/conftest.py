@@ -15,7 +15,7 @@ import pytest
 from shipmill.agent_marker import marked
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
-from shipmill.domain.gate.worktrees import EndedPull, OpenPull
+from shipmill.domain.gate.worktrees import BranchPull, EndedPull
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     LABELLED_LIMIT,
@@ -134,13 +134,13 @@ def guarded_home(home: Path) -> Path:
 class FakePulls:
     """The pull requests judging a repository's worktrees reads (`domain.gate.worktrees.TreePulls`)"""
 
-    pulls: list[OpenPull] = field(default_factory=list)  # the open ones
+    pulls: list[BranchPull] = field(default_factory=list)  # the open ones
     pulls_error: str = ""  # when set, listing the open ones fails with it, as gh would
     merged: list[EndedPull] = field(default_factory=list)  # merged ones, and those closed unmerged
     merged_error: str = ""  # when set, reading the merged ones fails with it, as gh would
     merged_reads: list[tuple[str, ...]] = field(default_factory=list)  # each read's branch names, then its `#<number>`s
 
-    def open(self) -> list[OpenPull]:
+    def open(self) -> list[BranchPull]:
         if self.pulls_error:
             raise ReleaseError(f"gh pr list failed: {self.pulls_error}")
         return sorted(self.pulls, key=lambda p: p.number)
