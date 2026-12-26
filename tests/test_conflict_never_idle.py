@@ -11,7 +11,8 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
-from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept
+from shipmill.store.walk_records import Swept
+from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick

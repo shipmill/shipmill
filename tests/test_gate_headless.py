@@ -20,6 +20,7 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import AppCheck, app_check
 from shipmill.autonomy import Hold
 from shipmill.config import Table
+from shipmill.domain.gate.session_waits import Waiting
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     BG_WAIT_CEILING,
@@ -39,7 +40,6 @@ from shipmill.gate import (
     Process,
     SessionEnv,
     StateRead,
-    Waiting,
     fingerprint,
     gate_paragraph,
     headless_paragraph,

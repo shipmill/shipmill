@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_rules
+from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
@@ -29,7 +30,8 @@ from shipmill.start import (
     parse_start,
     take,
 )
-from shipmill.walk import Changes, Hand, Handed, ListedMark, Pick, Swept, Walked, due_items, freed_issue
+from shipmill.store.walk_records import Swept
+from shipmill.walk import Changes, Hand, Handed, Pick, Walked, due_items, freed_issue
 
 from .test_gate import FakeClaude
 from .test_gate_walk import NOW, tick

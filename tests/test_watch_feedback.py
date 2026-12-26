@@ -19,6 +19,7 @@ from shipmill.findings import Finding
 from shipmill.gate import parse_findings
 from shipmill.status import Row as StatusRow
 from shipmill.status import report
+from shipmill.store.walk_records import Swept
 
 from . import verdicts, watch_out
 from .conftest import at_origin_head
@@ -350,7 +351,7 @@ def test_s074_8_a_tick_takes_them_from_the_sweep_and_hands_the_first_not_handed(
     text = lines(line(5, "ACCEPTED", "opportunity"), line(7, handed=ago(48)))
     printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in ws.feedback_rows(text, "o/r", NOW).rows)
     spec_due, feedback_due = parse_findings(printed)
-    swept = gate_walk.Swept(NOW, (feedback_due, spec_due), None)
+    swept = Swept(NOW, (feedback_due, spec_due), None)
     source = gate_walk.Rows(())
     retry = dt.timedelta(hours=6)
     found = walk(source, gate_walk.Changes("sig"), swept, gate_walk.Handed(), NOW, retry, False)
@@ -364,7 +365,7 @@ def test_s074_8_a_tick_takes_them_from_the_sweep_and_hands_the_first_not_handed(
     assert found.item == spec_due
     # a sweep row read under observe is no agent's, so never an item
     quiet = replace_agent(feedback_due)
-    found = walk(source, gate_walk.Changes("sig"), gate_walk.Swept(NOW, (quiet,), None), handed, NOW, retry, False)
+    found = walk(source, gate_walk.Changes("sig"), Swept(NOW, (quiet,), None), handed, NOW, retry, False)
     assert found.item is None
 
 

@@ -15,6 +15,7 @@ from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.config import Table
+from shipmill.domain.gate.session_waits import Waiting
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     PRUNE,
@@ -25,7 +26,6 @@ from shipmill.gate import (
     PruneRecord,
     PruneRun,
     StateRead,
-    Waiting,
     load_prune,
     prune_step,
     pruner,

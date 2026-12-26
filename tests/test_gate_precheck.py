@@ -18,6 +18,7 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.claude_pause import LOGIN, Pause, save_pause
+from shipmill.domain.gate.walk_records import SweepFailed
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
@@ -35,22 +36,8 @@ from shipmill.gate import (
 from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
 from shipmill.model import ItemRef
-from shipmill.walk import (
-    CURSOR,
-    CURSOR_OVERLAP,
-    HANDED,
-    SWEEP,
-    SWEEP_FAILED,
-    Changes,
-    End,
-    Flight,
-    Hand,
-    Handed,
-    SweepFailed,
-    Swept,
-    WaitedItem,
-    item_key,
-)
+from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, Swept, save_sweep_failed, save_swept
+from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Flight, Hand, Handed, WaitedItem, item_key
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
@@ -304,7 +291,7 @@ def hand_past_retry(git: Git) -> None:
 
 
 def sweep_due(git: Git) -> None:
-    Swept(NOW - dt.timedelta(hours=7), (), None).save(state_dir(git) / SWEEP)
+    save_swept(state_dir(git) / SWEEP, Swept(NOW - dt.timedelta(hours=7), (), None))
 
 
 def idle_hand_due(git: Git) -> None:
@@ -343,7 +330,7 @@ def test_s112_14_a_sweep_backing_off_is_wanted_only_once_the_back_off_passed(
     source, forge = Source(), Forge()
     first(checkout, source, forge)
     sweep_due(checkout)
-    SweepFailed(at(failed_at), 2, "boom").save(state_dir(checkout) / SWEEP_FAILED)
+    save_sweep_failed(state_dir(checkout) / SWEEP_FAILED, SweepFailed(at(failed_at), 2, "boom"))
     tick(checkout, source, forge, at(30), agents=cfg(Mode.HEADLESS))
     assert ("changes" in source.reads) is wanted
 

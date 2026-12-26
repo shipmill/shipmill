@@ -12,10 +12,10 @@ from typing import Any
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
-    LAST_RESULT,
     RECORD,
     TICK,
     Action,
@@ -33,6 +33,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.host.git import Git
+from shipmill.store.session_waits import LAST_RESULT
 from shipmill.walk import CURSOR_OVERLAP, Changes, Flight, Landed, check, item_key
 
 from .test_gate import FakeClaude, checkout
@@ -148,7 +149,7 @@ def test_s048_22_open_pull_requests_group_by_their_heads_rollup() -> None:
 
 
 def test_s048_22_the_line_reads_as_the_specs_example() -> None:
-    result = LastResult("5f", "PRS_OPEN #770", NOW - dt.timedelta(hours=3))
+    result = LastResult(GateSession("5f"), ItemLine("PRS_OPEN #770"), NOW - dt.timedelta(hours=3))
     flight = InFlight((771, 773), (772,), (), Landed(770, NOW - dt.timedelta(hours=3)), result)
     assert flight.line(NOW) == (
         "in flight: 2 wait on CI (#771, #773), 1 waits to land (#772); last landed #770 3 h ago;"
@@ -227,7 +228,9 @@ def test_s048_24_the_first_tick_after_a_result_writes_last_result_json(checkout:
     source = answering(graphql_answer(), ticks=2)
     quiet = tick(checkout, source, LATER, cfg(Mode.HEADLESS))
     assert last_result(checkout) == {"session": str(ONE), "item": "INCIDENT_OPEN #9", "at": at.isoformat()}
-    assert quiet.in_flight is not None and quiet.in_flight.result == LastResult(str(ONE), "INCIDENT_OPEN #9", at)
+    assert quiet.in_flight is not None and quiet.in_flight.result == LastResult(
+        GateSession(str(ONE)), ItemLine("INCIDENT_OPEN #9"), at
+    )
     assert quiet.reason.endswith(f"; last result: session {ONE} on INCIDENT_OPEN #9, ended 10 min ago")
     # a later tick finds it recorded and writes nothing
     (state_dir(checkout) / LAST_RESULT).write_text(
@@ -316,7 +319,7 @@ def test_s048_25_json_prints_in_flight_on_quiet_and_null_otherwise(checkout: Git
 
 
 def test_s048_25_tick_json_round_trips_in_flight(tmp_path: Path) -> None:
-    result = LastResult("s1", "INCIDENT_OPEN #9", NOW)
+    result = LastResult(GateSession("s1"), ItemLine("INCIDENT_OPEN #9"), NOW)
     flight = InFlight((771,), (), (774,), Landed(770, NOW), result)
     record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
     path = tmp_path / TICK

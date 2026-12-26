@@ -95,9 +95,9 @@ refusal is a wait on GitHub's primary or secondary limit, or a call that ended `
 (`tick.json`'s action), naming the failure; the next tick starts over, save for a failed sweep.
 A sweep whose read fails ends the tick `ERROR` too (`gate.SweepError`, S-112-13) and leaves
 `sweep-failed.json` with the failures in a row; the next tick sweeps again at once after one
-failure, but after two in a row the due sweep backs off 30 min (`walk.FIRST_WAIT`), then twice
+failure, but after two in a row the due sweep backs off 30 min (`walk_records.FIRST_WAIT`), then twice
 the last wait after each further failure (60 min, 2 h, ...), at most `sweep_hours` (default 6),
-measured from the last failed sweep's start (`walk.SweepFailed.until`, S-112-14). A backed-off
+measured from the last failed sweep's start (`walk_records.SweepFailed.until`, S-112-14). A backed-off
 tick skips only the sweep and walks on the last good one; `--sweep` sweeps through the
 back-off, and a sweep that succeeds ends it (S-112-15). A bucket at the tick's reserve or paused ends it
 `PAUSED` before any GitHub read (D-124), and so does a host pause a launch preflight wrote for
@@ -171,7 +171,7 @@ rebuild with the release's error).
 | the credential's pause and how it lifts | `claude_pause.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
 | a session end's pause of the host: `network` lifted once GitHub answers, at most every 5 min; Claude's 403 lifted by one probe gate's session, a probe at most every 30 min | `host_pause.py` `noted_network`, `noted_refused`, `refused_held`, `probe_passed`, `REFUSED_EVERY`; `gate.py` `noted_by_end`, `end_step` (D-183) | `network`, `auth` on Claude's 403 |
-| a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `walk.py` `FIRST_WAIT`, `SweepFailed.until`, `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
+| a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `domain/gate/walk_records.py` `FIRST_WAIT`, `SweepFailed.until`; `walk.py` `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
 | the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `gate.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
 
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:

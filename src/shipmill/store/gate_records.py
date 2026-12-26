@@ -1,7 +1,7 @@
 """Spec 169 section 6 (S-169-21): the codec of the gate's records, whose types are
 `domain.gate.gate_records`: `tick.json`, `ticks.jsonl`, `sessions.jsonl`, `handed.json` and `prune.json`
 in a gate's state folder, their names, the keys each holds, and reading and writing them. Lifted from
-`gate.py`, `gate_files.py`, `walk.py` and `history.py`, which import each name back.
+`gate.py`, `walk.py` and `history.py`, which import each name back.
 
 A file keeps the form it had: a gate may run on an older release than the one that wrote the file
 (D-164), and a host may go back to one, so `load_tick` ignores a key it doesn't know, every key
@@ -13,7 +13,7 @@ import datetime as dt
 import json
 import math
 import os
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -72,6 +72,7 @@ from shipmill.domain.gate.gate_records import (
     WaitFrom,
     Waits,
 )
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.grammar import LOGIN, REFUSAL_KEY, SUBJECT_KEY, WAITED
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
@@ -103,6 +104,17 @@ def moment(value: object, what: str) -> dt.datetime:
 def malformed(path: Path, exc: Exception) -> ShipmillError:
     """A state file the gate can't read; its fix, deleting it, goes in tick.json (spec 048)"""
     return ShipmillError(f"{path} is malformed ({exc}); delete it to start over", f"rm {path}")
+
+
+def read[Found](path: Path, of: Callable[[object], Found]) -> Found | None:
+    """What of makes of a state file's JSON; None without the file. JSON that isn't, or that of
+    refuses, fails naming the path"""
+    if not path.is_file():
+        return None
+    try:
+        return of(json.loads(path.read_text(encoding="utf-8")))
+    except (KeyError, TypeError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
+        raise malformed(path, exc) from None
 
 
 def text(value: object, what: str) -> str:
@@ -421,7 +433,7 @@ def last_result_of(data: Mapping[str, object]) -> LastResult:
     session, item = text(data["session"], "session"), text(data["item"], "item")
     if not session or not item:
         raise ValueError("session and item must be non-empty")
-    return LastResult(session, item, moment(data["at"], "at"))
+    return LastResult(GateSession(session), ItemLine(item), moment(data["at"], "at"))
 
 
 def in_flight_of(value: object) -> InFlight | None:

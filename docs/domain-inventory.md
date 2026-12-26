@@ -33,9 +33,12 @@ How to read the tables:
   named by the JSON it is
 - The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
   `domain/gate/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
-  `gate`, `gate_files`, `history`, `walk`, `plugin`, `catch_up`, `tick_read` and `worktrees` keep
+  `gate`, `history`, `walk`, `plugin`, `catch_up`, `tick_read` and `worktrees` keep
   the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types.
   `walk.Handed` is a subclass, the domain's list with what judges the walk's items
+- The other files a tick leaves for the next one have their types in `domain/gate/walk_records.py` and
+  `domain/gate/session_waits.py` and their codecs in `store/walk_records.py`, `store/session_waits.py`
+  and `store/gate_snapshot.py` since spec 173 (S-173-12); `gate_files.py` and `snapshot.py` are gone
 - A module of `src/shipmill/domain/` is named by its area since spec 170: the base (`errors`,
   `grammar`, `reference`, `author`, `leaks`) at the top level, every other module in
   `domain/marks/`, `domain/items/`, `domain/gate/`, `domain/measures/` or `domain/release/`
@@ -135,7 +138,7 @@ Writes to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `walk.Pull` | `head` (a `gate_files.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`) | `walk` | `gate`, `history` |
+| `walk.Pull` | `head` (a `gate_records.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`) | `walk` | `gate`, `history` |
 | `domain/gate/gate_records.Landed` | `number`, `at` of a merge into the default branch | `gate`, `walk` | `gate` |
 | `status.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `status` | `cli` |
 | `github.PullRequest` | `number`, `head` | `github` | `deprecations_report`, `worktrees` |
@@ -201,7 +204,7 @@ A watch row, the state of one finding of `watch_state.py`:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `snapshot`, `walk` |
+| `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `store/gate_snapshot`, `walk` |
 | `status.Row` | `domain/gate/watch_row.WatchRow` under status's name since spec 169 slice 20, read in status's process | `state watch` | `factory`, in its process too since slice 22 |
 | `commands/_script_fleet/rows.Row` | `state`, `subject`, `detail`, `action` (`WatchRow.action`) | `script fleet report` | `script fleet report` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
@@ -250,7 +253,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
+| `domain/gate/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
 | `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
 | `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
@@ -259,7 +262,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
 | `domain/gate/gate_records.WaitFrom` | which read gave the ready time | `history` | `history` |
 | `domain/gate/gate_history.TimedWait`, `domain/gate/gate_history.WaitReport` | the waits of a window | `commands/history` | `views/history` |
-| `walk.ListedMark` | `listed.json`: the last walk that handed nothing from tiers 4 and 6 | `gate`, `walk` | `gate` |
+| `domain/gate/walk_records.ListedMark` | `listed.json`: the last walk that handed nothing from tiers 4 and 6 | `gate`, `walk` | `gate` |
 
 ### 1.8 Claim
 
@@ -287,11 +290,11 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |
 | `gate.LiveSessions` | the sessions that count toward `max_sessions` | `gate` | `gate` |
 | `gate.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `gate` | `gate` |
-| `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
+| `domain/gate/session_waits.Wait`, `.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
 | `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `ops.merge`, `ops.pr_open`, `ops.spec_open`, `ops.revert_open`, `ops.pull_rules` |
-| `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
+| `str` session id | `gate_records.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
 | `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
 
@@ -301,8 +304,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | The `needs-decision` label and its marker comment | an open question (W9) | sessions, by `needs-decision.md` | `item_list.Listed`, `walk.Pull.asked`, `triage_state.py`, `pr_gate.py`, `ops.text_write` |
 | `ops.relay.Relay` | who a relay names and how it is written: every relay command's one part | the relay commands | `ops/` |
-| `gate.Asked` | an item waiting on a decision, `since` and `waited_hours` | `gate` | `gate` |
-| `walk.Questions`, `status.QuestionsRoom` | the `[agents] questions` limit and the items waiting under it (spec 120) | `walk`, `status` | `gate` |
+| `domain/gate/session_waits.Asked` | an item waiting on a decision, `since` and `waited_hours` | `gate` | `gate` |
+| `domain/gate/walk_records.Questions`, `status.QuestionsRoom` | the `[agents] questions` limit and the items waiting under it (spec 120) | `walk`, `status` | `gate` |
 | `ops.project_moves.ProjectMove` | `relay`, `verb`, `reason`, `note` of a move of a project's head | the seven `commands/project_*` | `ops.project_moves` |
 | `status.Waiting` | the `issues` and `pulls` that wait on a decision, from the NEEDS_DECISION row | `status` | `status` |
 | `ops.decision_ask.Ask`, `ops.decision_decide.Decide`, `ops.triage_verdict.Verdict` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `word`, `plan`, `files`, ...), spec 150; they replaced `DecidedComment` and `RelayComment`, which `ops.text_write` now tests with `question_family.is_decided` and `is_relay` | `commands/decision_ask`, `commands/decision_decide`, `commands/triage_verdict` | `ops/` |
@@ -568,7 +571,8 @@ be a `model.Holder`.
 **Status: resolved** by #3527. `review_record.SessionId` is gone: the id a review's writer goes by, 1 to
 64 letters, digits and dashes, lowercased (S-118), is checked where `review record` takes it, by
 `domain.grammar.REVIEW_WRITER`. `domain.items.origin.SessionId`, a lowercase UUID or none (spec 119), is
-the one session id type.
+the one type of a `Shipmill-Session` value. The id the gate records is `domain.gate.gate_session.GateSession`,
+any text, since an interactive session's id is no UUID (spec 173).
 
 ## Part 3: Declarations that only share a name
 
@@ -627,9 +631,9 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 | The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`github.IssueParent`, `permission_notice.Filed`), `int` alone |
 | The kind | `model.Kind` (spec 153); what remains: `intake_rows.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
-| A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
+| A head | `gate_records.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
-| A session | `domain.items.origin.SessionId`, `str` (2.11) |
+| A session | `domain.items.origin.SessionId`, `domain.gate.gate_session.GateSession`, `str` (2.11) |
 
 ## Part 5: Proposed order for the domain types module (proposal)
 
@@ -680,7 +684,8 @@ nothing.
    `status.Issue`), `walk.Waits.state`, `item_rules.StateRow.holder` and `model.Node.state` are
    `str`
 9. **Session**: `SessionId` in place of `str` in the gate, the walk and the history.
-   **Not started**: two typed ids disagree on form (2.11), and `gate_files.Hand.session`,
+   **Partly done**: `GateSession` (2.11) types what a tick did for a blocked session, `denied.json`, `last-result.json` and
+   `sandbox-read.json` since spec 173; `gate_records.Hand.session`,
    `start.Hand.session`, `model.Detail.session` and the history's records are `str`
 10. **Pull request**: one read of an open pull request's draft, merge state and conflict, in place
     of `walk.Pull`'s and `status.Pull`'s two. **Partly done**: spec 158's `model.PullFacts`
@@ -725,7 +730,7 @@ the concepts, so Part 3 holds the matches that are other concepts; a class that 
 pull request, a holder, a state or a step under another name and with none of those fields
 escapes it. Those are in Part 1 too, found by reading the classes whose fields name an item, a
 pull request or a session (`item`, `pulls`, `issues`, `session`): `walk.Flight`, `gate.InFlight`,
-`gate.Launch`, `gate_files.End` and the others there. A later main can add one the filter misses:
+`gate.Launch`, `gate_records.End` and the others there. A later main can add one the filter misses:
 the filter is the floor, not the whole list.
 
 ## Layers
@@ -911,7 +916,6 @@ the issue that splits it.
 | `sandbox` | Policy | `[agents.sandbox]`: what a sandboxed session may reach (spec 087) |
 | `sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `schedule` | Policy | release windows: when a lane's schedule is due |
-| `snapshot` | Reconciler | what the launching walk read, handed to its session (spec 103) |
 | `stamp` | Operations | writes a release into a checkout |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |

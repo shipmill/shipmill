@@ -18,6 +18,7 @@ from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, JobFiles, first_line
 from shipmill.store.gate_records import TICK, load_tick
 from shipmill.store.gates import for_mode, job_credential, job_key
+from shipmill.store.walk_records import SWEEP, load_swept
 
 type Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 """A command's run: a test's stand-in, else `host_run`"""
@@ -179,14 +180,12 @@ def with_tick(gate: Gate, state: Path | None) -> Gate:
     that check's error, never the report's end (D-55). A folder outside git keeps neither"""
     if state is None:
         return gate
-    from shipmill.walk import SWEEP, Swept  # sweep.json's reader, the walk's; removed by 4.3, the gate
-
     try:
         gate = dataclasses.replace(gate, tick=load_tick(state / TICK))
     except CHECK_FAILURES as exc:
         gate = dataclasses.replace(gate, tick_error=first_line(exc))
     try:
-        swept = Swept.load(state / SWEEP)
+        swept = load_swept(state / SWEEP)
     except CHECK_FAILURES as exc:
         return dataclasses.replace(gate, sweep_error=first_line(exc))
     return dataclasses.replace(gate, upgrades=None if swept is None else swept.upgrades)

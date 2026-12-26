@@ -17,10 +17,11 @@ from typing import Any
 import pytest
 
 from shipmill import script_commands
+from shipmill.domain.gate.watch_snapshot import snapshot_rows
 from shipmill.findings import parse_findings
 from shipmill.scripts import precheck
-from shipmill.snapshot import save_snapshot, snapshot_rows
 from shipmill.start import Hold, HoldState, Kind, Start
+from shipmill.store.gate_snapshot import save_snapshot
 
 from . import watch_out
 from .test_watch_tiers import BOT, QUESTION, checkout, known, pr, tier

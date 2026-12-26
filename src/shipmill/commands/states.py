@@ -18,6 +18,7 @@ from shipmill.commands._states.counts import Tally as Tally
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_row import ISSUES
 from shipmill.domain.grammar import KIND_NAME, TRIAGE_STATE, RepoName
+from shipmill.domain.items.triage_patch import READ_KEY
 from shipmill.domain.items.triage_states import states
 from shipmill.policy.fleet import fleet_repos, unique
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, journal_moment, load_sessions, load_ticks
@@ -85,16 +86,15 @@ class Sample:
 def sample(state: Path) -> Sample | None:
     """snapshot.json's tier 6 readings as one sample; None from a file that is missing, isn't
     JSON, or keeps no readings or no read time, a cache of the forge (N-2) and no journal"""
-    from shipmill.snapshot import SNAPSHOT, TIER_6_KEYS, state_counts  # only a gate whose ticks kept none needs it
+    from shipmill.store.gate_snapshot import SNAPSHOT, state_counts  # only a gate whose ticks kept none needs it
 
     path = state / SNAPSHOT
     counts = state_counts(path)
     if counts is None:
         return None
-    read_key = TIER_6_KEYS[3]  # snapshot.json's `read`: when tier 6 was last read, in full or patched
     data = json.loads(path.read_text(encoding="utf-8"))  # state_counts read it as a JSON object
     try:
-        at = journal_moment(data.get(read_key), read_key)
+        at = journal_moment(data.get(READ_KEY), READ_KEY)
     except ValueError:
         return None
     return Sample(at, counts)

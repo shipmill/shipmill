@@ -4,13 +4,14 @@ file and asks the forge whether anything moved since.
 """
 
 import datetime as dt
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.start_record import parse_start
-from shipmill.domain.gate.watch_row import ACTION, FIXED, HELD_ISSUES, ISSUES
-from shipmill.domain.gate.watch_tiers import LEAD
+from shipmill.domain.gate.start_record import parse_start, start_json
+from shipmill.domain.gate.watch_row import ACTION, FIXED, HELD_ISSUES, ISSUES, WatchRow
+from shipmill.domain.gate.watch_tiers import LEAD, SWEPT
 
 SNAPSHOT_FRESH = dt.timedelta(minutes=15)  # a snapshot this old or older is read again
 
@@ -67,3 +68,36 @@ def snapshot_row(data: object) -> dict[str, Any]:
         except ShipmillError as exc:
             raise ValueError(str(exc)) from None
     return data
+
+
+def printed(row: WatchRow) -> dict[str, object]:
+    """A row as `watch_state.py --json` printed it: heads on a PRS_OPEN row that has some,
+    expedite when set, impact on every ISSUES row, as each tier 4 and 6 read prints it, and the
+    start records of a tier 6 row that has some (S-130-11)"""
+    found: dict[str, object] = {
+        "state": row.state,
+        "subject": row.subject,
+        "detail": row.detail,
+        "agent": row.agent,
+        "fix": row.fix,
+    }
+    if row.heads:
+        found["heads"] = {str(number): sha for number, sha in row.heads}
+    if row.expedite:
+        found["expedite"] = True
+    if row.state == ISSUES:
+        found["impact"] = [[number, held] for number, held in row.impact]
+    if row.start:  # S-130-11: a tier 6 row's start records
+        found["start"] = start_json(row.start)
+    return found
+
+
+def snapshot_rows(walked: Sequence[WatchRow], swept: Sequence[WatchRow]) -> list[dict[str, object]]:
+    """The rows the walk's tiers printed, then every row the sweep stored, each once: a walk's
+    rows hold the sweep's of the tiers it read, which come from the sweep here"""
+    found: list[dict[str, object]] = []
+    for row in [*(r for r in walked if r.state not in SWEPT), *swept]:
+        record = printed(row)
+        if record not in found:
+            found.append(record)
+    return found

@@ -1,0 +1,147 @@
+"""Writes the gate's state files (S-173-12) as the installed shipmill writes them, into the folder it is
+given. The files beside it are shipmill 0.415.1's, the release before their codecs moved, made with
+
+    env -u VIRTUAL_ENV uv run --isolated --no-project --with shipmill==0.415.1 python -I - <folder> < write.py.txt
+
+`--isolated` and `-I` keep a checkout's own shipmill out of it. `read.txt` is what that release reads
+back from them, each value's repr on a line. The names it imports are that release's, and are gone from
+this tree, so it is kept as text. With `--read` it writes nothing and prints what the installed release
+reads in the folder: run on the files this tree wrote, on 2026-12-25, its answer was `read.txt`, line for
+line. Every value is made up: it reads no gate's state, no GitHub and no clock."""
+
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+
+from shipmill.findings import Finding
+from shipmill.gate import (
+    DECISIONS,
+    DENIED_RECORD,
+    LAST_RESULT,
+    SANDBOX_READ,
+    WAITING,
+    Denied,
+    LastResult,
+    Wait,
+    load_decisions,
+    load_denied,
+    load_last_result,
+    load_sandbox_read,
+    load_waiting,
+    save_decisions,
+    save_waiting,
+)
+from shipmill.permission_notice import Notice
+from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
+from shipmill.start import Clause
+from shipmill.domain.gate.start_record import Hold, HoldState, Kind, Start
+from shipmill.upgrades import Outcome, Proposals, Proposed, UpgradeId
+from shipmill.walk import (
+    CURSOR,
+    HELD,
+    LISTED,
+    QUESTIONS,
+    SWEEP,
+    SWEEP_FAILED,
+    Cursor,
+    ListedMark,
+    Questions,
+    StartHeld,
+    SweepFailed,
+    Swept,
+    load_listed,
+    not_taken,
+    save_listed,
+    snapshot_of,
+    write,
+)
+
+NOW = dt.datetime(2026, 12, 25, 9, 15, tzinfo=dt.UTC)
+EAST = dt.datetime(2026, 12, 25, 11, 15, 7, 250000, tzinfo=dt.timezone(dt.timedelta(hours=2)))
+FIRST = "0b5f7c1e-1111-4111-8111-111111111111"
+SHORT = "5c1e9a7b"  # an interactive session's id, as `claude --bg` prints it
+SHA = "5f3c" * 10
+FLAGS = ["--role", "maintainer=amy", "--parked-days", "14"]
+
+
+def reading(number, state, **extra):
+    row = {"number": number, "state": state, "title": f"issue {number} «é»", "note": ""}
+    return row | {"links": [number + 1], "due": None, "updated": "2026-12-24T09:00:00Z"} | extra
+
+
+READINGS = {
+    "7": reading(7, "NEEDS_PR"),
+    "12": reading(12, "NEEDS_DECISION"),
+    "15": reading(15, "WITH_PERSON", assignees=["amy"], teams=[]),
+    "20": reading(20, "BLOCKED", links=[]),
+    "21": reading(21, "WITH_PERSON", assignees=["bo"], teams=[]),
+}
+SWEPT = (
+    Finding("PLANS", "octo/demo", "PLAN_DUE G-1", True, (), "shipmill goal plan"),
+    Finding("BOT_STALLED", "release", "no run since «Monday»", False),
+)
+
+
+def files(folder):
+    Cursor(NOW, "s1", True, NOW + dt.timedelta(hours=1)).save(folder / CURSOR)
+    Cursor(EAST, "s2").save(folder / f"bare-{CURSOR}")
+    done = (Proposed(UpgradeId("changelog-fragments"), 7, Outcome.OPENED),)
+    Swept(NOW, SWEPT, "v1.2.0", Proposals(done), Notice(("closed #4",)), "claims: 1 deleted").save(folder / SWEEP)
+    Swept(EAST, (), None).save(folder / f"bare-{SWEEP}")
+    failed = Swept(NOW, SWEPT[:1], None, Proposals(error="HTTP 502"), Notice(error="HTTP 403"))
+    failed.save(folder / f"failed-{SWEEP}")
+    SweepFailed(EAST, 3, "HTTP 502: «bad» gateway").save(folder / SWEEP_FAILED)
+    save_listed(folder / LISTED, ListedMark(NOW, frozenset({12, 7, 100})))
+    Questions(2, (12, 9), (30, 4)).save(folder / QUESTIONS)
+    clauses = tuple(Clause)
+    StartHeld(((30, clauses), (4, clauses[:1]))).save(folder / HELD, EAST)
+    save_waiting(folder / WAITING, {SHORT: Wait(EAST, NOW), FIRST: Wait(NOW, None)})
+    save_decisions(folder / DECISIONS, {12: Wait(NOW, None), 9: Wait(EAST, NOW)})
+    denied = {"Bash": Denied("rm «x»", FIRST, NOW), "WebFetch": Denied("", SHORT, EAST, NOW)}
+    write(folder / DENIED_RECORD, {tool: d.record() for tool, d in sorted(denied.items())})
+    write(folder / LAST_RESULT, LastResult(FIRST, "PRS_OPEN #8", EAST).record())
+    write(folder / SANDBOX_READ, {"session": FIRST})
+    kept = {"flags": FLAGS, "triage": READINGS, "inputs": "abc", "reconciled": NOW.isoformat(), "read": EAST.isoformat()}
+    path = folder / SNAPSHOT
+    path.write_text(json.dumps(kept, indent=2) + "\n", encoding="utf-8")
+    (folder / f"triage-{SNAPSHOT}").write_bytes(path.read_bytes())
+    held = Start("NEEDS_PR", (Hold(Kind.BLOCKER, "octo/demo#5", HoldState.OPEN, pr=6),))
+    walked = [
+        Finding("PRS_OPEN", "octo/demo", "#8", True, ((8, SHA),)),
+        Finding("ISSUES", "octo/demo", "NEEDS_PR #30", True, (), "fix it", True, ((30, 2),), ((30, held),), True),
+        SWEPT[1],
+    ]
+    reads = [{"path": "repos/octo/demo/issues", "etag": 'W/"1"', "digest": None}]
+    save_snapshot(path, EAST, FLAGS, reads, (1, 2, 3, 4, 6), walked, SWEPT)
+
+
+def read(folder):
+    for name in (CURSOR, f"bare-{CURSOR}"):
+        yield Cursor.load(folder / name)
+    for name in (SWEEP, f"bare-{SWEEP}", f"failed-{SWEEP}"):
+        yield Swept.load(folder / name)
+    yield SweepFailed.load(folder / SWEEP_FAILED)
+    mark = load_listed(folder / LISTED)
+    yield (mark.at, sorted(mark.open))  # a set has no order of its own
+    yield Questions.load(folder / QUESTIONS)
+    yield StartHeld.load(folder / HELD)
+    yield load_waiting(folder / WAITING)
+    yield load_decisions(folder / DECISIONS)
+    yield load_denied(folder / DENIED_RECORD)
+    yield load_last_result(folder / LAST_RESULT)
+    yield load_sandbox_read(folder / SANDBOX_READ)
+    for name in (SNAPSHOT, f"triage-{SNAPSHOT}"):
+        yield not_taken(folder / name)
+        yield snapshot_of(folder / name)
+        yield state_counts(folder / name)
+        yield sorted(kept_links(folder / name))
+
+
+if __name__ == "__main__":
+    target = Path(sys.argv[1])
+    if "--read" not in sys.argv:
+        files(target)
+        (target / "read.txt").write_text("".join(f"{found!r}\n" for found in read(target)), encoding="utf-8")
+    else:
+        sys.stdout.write("".join(f"{found!r}\n" for found in read(target)))

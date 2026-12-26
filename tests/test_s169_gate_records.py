@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import catch_up, gate, gate_files, history, plugin, tick_read, walk, worktrees
+from shipmill import catch_up, gate, history, plugin, tick_read, walk, worktrees
 from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
@@ -122,7 +122,6 @@ def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
         (gate, "PruneRun SandboxRefused PrecheckRun Failing SweepMark After"),
         (history, "TickLine SessionEnd Launched Phases Ready Wait WaitFrom"),
         (walk, "Hand Head End WaitedItem Landed Flight Backoff NotTaken Waits"),
-        (gate_files, "TickSeen"),
         (tick_read, "ReadsAs Reader"),
         (plugin, "Switch"),
         (catch_up, "CatchUp How"),
@@ -134,7 +133,6 @@ def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
     for module, moved in (
         (gate, "save_tick items_of"),
         (history, "load_ticks load_sessions append"),
-        (gate_files, "load_hands hand_of load_tick_seen malformed moment"),
     ):
         assert names(module, moved.split()) == names(codec, moved.split())
 

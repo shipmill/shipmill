@@ -12,7 +12,6 @@ import datetime as dt
 import functools
 import hashlib
 import json
-import os
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +23,7 @@ from shipmill import command_marks, item_rules, label_registry, model, triage_st
 from shipmill.domain import grammar
 from shipmill.domain.gate import gate_records
 from shipmill.domain.gate.claim import Claim
+from shipmill.domain.gate.gate_records import BACKOFF as BACKOFF
 
 # S-169-21: the gate's records are the core's, their types in `domain.gate.gate_records` and their codec in
 # `store.gate_records`; kept here under their old names for the gate and every reader of the walk's
@@ -32,41 +32,34 @@ from shipmill.domain.gate.gate_records import LANDED as LANDED
 from shipmill.domain.gate.gate_records import NOT_TAKEN as NOT_TAKEN
 from shipmill.domain.gate.gate_records import NOT_TAKEN_JOURNAL as NOT_TAKEN_JOURNAL
 from shipmill.domain.gate.gate_records import NOT_TAKEN_NAMED as NOT_TAKEN_NAMED
+from shipmill.domain.gate.gate_records import WAKE as WAKE
 from shipmill.domain.gate.gate_records import Backoff as Backoff
+from shipmill.domain.gate.gate_records import End as End
 from shipmill.domain.gate.gate_records import Flight as Flight
+from shipmill.domain.gate.gate_records import Hand as Hand
+from shipmill.domain.gate.gate_records import Head as Head
 from shipmill.domain.gate.gate_records import Landed as Landed
 from shipmill.domain.gate.gate_records import NotTaken as NotTaken
+from shipmill.domain.gate.gate_records import WaitedItem as WaitedItem
 from shipmill.domain.gate.gate_records import Waits as Waits
+from shipmill.domain.gate.walk_records import (
+    WAITING_TIER,
+    Cursor,
+    ListedMark,
+    Questions,
+    Snapshot,
+    SweepFailed,
+    counted,
+)
+from shipmill.domain.grammar import SUBJECT_KEY as SUBJECT_KEY
+from shipmill.domain.grammar import WAITED as WAITED
+from shipmill.domain.grammar import WAITED_REPO as WAITED_REPO
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
 from shipmill.forge.graphql_pages import advance
-
-# #3178: handed.json's hands and tick.json's keys moved to gate_files, which reads no GitHub; kept
-# here under their old names for the gate and every reader that imports them from the walk
-from shipmill.gate_files import BACKOFF as BACKOFF
-from shipmill.gate_files import ENDS as ENDS
-from shipmill.gate_files import HAND_EXTRA as HAND_EXTRA
-from shipmill.gate_files import HAND_KEYS as HAND_KEYS
-from shipmill.gate_files import HANDED as HANDED
-from shipmill.gate_files import ITEMS as ITEMS
-from shipmill.gate_files import NEXT as NEXT
-from shipmill.gate_files import PULL_KEYS as PULL_KEYS
-from shipmill.gate_files import SUBJECT_KEY as SUBJECT_KEY
-from shipmill.gate_files import WAITED as WAITED
-from shipmill.gate_files import WAITED_REPO as WAITED_REPO
-from shipmill.gate_files import WAKE as WAKE
-from shipmill.gate_files import End as End
-from shipmill.gate_files import Hand as Hand
-from shipmill.gate_files import Head as Head
-from shipmill.gate_files import WaitedItem as WaitedItem
-from shipmill.gate_files import hand_of as hand_of
-from shipmill.gate_files import load_hands
-from shipmill.gate_files import malformed as malformed
-from shipmill.gate_files import moment as moment
 from shipmill.item_list import Listed as ListedItem
 from shipmill.item_list import Listing
 from shipmill.model import ItemRef
-from shipmill.permission_notice import Notice
 from shipmill.policy.land_window import LandWindow
 from shipmill.start import (
     Candidate,
@@ -84,15 +77,22 @@ from shipmill.start import (
 )
 from shipmill.start import safe_branch as safe_branch  # spec 130's, which the gate's Stack on: lines read
 from shipmill.state import triage
-from shipmill.store.gate_records import save_hands
+from shipmill.store.gate_records import ENDS as ENDS
+from shipmill.store.gate_records import HAND_EXTRA as HAND_EXTRA
+from shipmill.store.gate_records import HAND_KEYS as HAND_KEYS
+from shipmill.store.gate_records import HANDED as HANDED
+from shipmill.store.gate_records import ITEMS as ITEMS
+from shipmill.store.gate_records import NEXT as NEXT
+from shipmill.store.gate_records import PULL_KEYS as PULL_KEYS
+from shipmill.store.gate_records import hand_of as hand_of
+from shipmill.store.gate_records import load_hands, save_hands
+from shipmill.store.gate_records import malformed as malformed
+from shipmill.store.gate_records import moment as moment
 from shipmill.store.gate_records import write as write
-from shipmill.upgrades import Proposals
+from shipmill.store.gate_snapshot import role_values
+from shipmill.store.walk_records import Swept
 
-CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
-SWEEP = "sweep.json"  # the last sweep's rows
-SWEEP_FAILED = "sweep-failed.json"  # spec 112: the failed sweeps in a row since the last good one
 KNOWN = "known.json"  # what the change check read, for watch_state.py --known
-LISTED = "listed.json"  # spec 123: when the last walk that read tiers 4 and 6 started
 CURSOR_OVERLAP = dt.timedelta(minutes=5)  # an update GitHub indexed late is seen next tick
 PAGE = 100  # issue_updates' subjects per aliased query (S-061-7)
 # #1458: the change check's page of open issues, pull requests, and incidents; GitHub charges a
@@ -202,12 +202,8 @@ SWEPT = frozenset(
 PLAN_TIER = 7
 PLAN_ROWS = frozenset({model.PLAN_ROW, "PLAN_STATE"})
 DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md
-WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
 # spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
 BUILD = frozenset({f"{ISSUES} NEEDS_PR", f"{ISSUES} UNBLOCKED"})
-QUESTIONS = "questions.json"  # spec 120: the last walk's questions limit, when it was reached
-HELD = "held.json"  # S-130-14: the candidates the last walk that read tier 6 held, with their clauses
-HELD_TIER = 6  # S-130-14: the tier whose read writes or removes held.json
 LISTED_TIERS = (WAITING_TIER, 6)  # spec 123: the tiers a walk reads only when its list read shows an item due
 
 # the release workflow's caller, as watch_state.py's bot_workflow finds it, and an operate caller
@@ -273,161 +269,6 @@ def span(tiers: Sequence[int]) -> str:
 # -- the records ------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class Cursor:
-    """cursor.json: the last walk's start less CURSOR_OVERLAP, the change check's signature, and
-    whether the last tier 2 read printed a BASE_RED row, so the default branch's last reading
-    wasn't GREEN (spec 079); None when unknown, as in a file written before it, which a tick
-    reads as not GREEN: one base_red.py read more, never one missed. claims_until, the earliest
-    until among the claims the walk read as taken by another holder (S-102-7), None when it read
-    none: a tick at or after it is a change, so a lapsed claim's subject is handed then"""
-
-    at: dt.datetime
-    signature: str
-    base_red: bool | None = None
-    claims_until: dt.datetime | None = None
-
-    @classmethod
-    def load(cls, path: Path) -> Cursor | None:
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) - {"base_red", "claims_until"} != {"at", "signature"}:
-                raise ValueError("expected exactly at and signature, and base_red and claims_until or not")
-            if not isinstance(data["signature"], str) or not data["signature"]:
-                raise ValueError("signature must be a non-empty string")
-            base_red = data.get("base_red")
-            if base_red is not None and not isinstance(base_red, bool):
-                raise ValueError("base_red must be true, false, or null")
-            until = moment(data["claims_until"], "claims_until") if "claims_until" in data else None
-            return cls(moment(data["at"], "at"), data["signature"], base_red, until)
-        except ValueError as exc:  # json.JSONDecodeError is one
-            raise malformed(path, exc) from None
-
-    def save(self, path: Path) -> None:
-        found: dict[str, object] = {"at": self.at.isoformat(), "signature": self.signature}
-        found |= {} if self.base_red is None else {"base_red": self.base_red}
-        write(path, found | ({} if self.claims_until is None else {"claims_until": self.claims_until.isoformat()}))
-
-    def lapsed(self, now: dt.datetime) -> bool:
-        """S-102-7: a claim the last walk read as taken has lapsed by now, a change"""
-        return self.claims_until is not None and now >= self.claims_until
-
-
-@dataclass(frozen=True, slots=True)
-class Swept:
-    """sweep.json: when the last sweep started, its rows, the newest release tag the change
-    check read then (kept for the file's form; D-69 retired the UNANNOUNCED it once covered),
-    and what its config-upgrade proposal did (spec 047), None when it ran none, and its
-    permission notice (spec 060), None when it ran none; a file written before spec 047 has no
-    upgrades, one before spec 060 no permissions. claims: the line of its delete of the lapsed
-    claims of closed items (S-102-18), None when it deleted none and none failed"""
-
-    at: dt.datetime
-    rows: tuple[Finding, ...]
-    tag: str | None
-    upgrades: Proposals | None = None
-    permissions: Notice | None = None
-    claims: str | None = None
-
-    @classmethod
-    def load(cls, path: Path) -> Swept | None:
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) - {"upgrades", "permissions", "claims"} != {"at", "rows", "tag"}:
-                raise ValueError("expected exactly at, rows, and tag, and upgrades, permissions, and claims or not")
-            if data["tag"] is not None and not isinstance(data["tag"], str):
-                raise ValueError("tag must be a string or null")
-            if not isinstance(data["rows"], list):
-                raise ValueError("rows must be a list")
-            rows = tuple(row_of(r) for r in data["rows"])
-            upgrades = Proposals.of(data["upgrades"]) if "upgrades" in data else None
-            permissions = Notice.of(data["permissions"]) if "permissions" in data else None
-            claims = data.get("claims")
-            if claims is not None and (not isinstance(claims, str) or not claims):
-                raise ValueError("claims must be a line")
-            return cls(moment(data["at"], "at"), rows, data["tag"], upgrades, permissions, claims)
-        except (KeyError, TypeError, ValueError) as exc:
-            raise malformed(path, exc) from None
-
-    def save(self, path: Path) -> None:
-        data: dict[str, object] = {
-            "at": self.at.isoformat(),
-            "rows": [record_of(f) for f in self.rows],
-            "tag": self.tag,
-        }
-        if self.upgrades is not None:
-            data["upgrades"] = self.upgrades.record()
-        if self.permissions is not None:
-            data["permissions"] = self.permissions.record()
-        if self.claims is not None:
-            data["claims"] = self.claims
-        write(path, data)
-
-    def due(self, now: dt.datetime, hours: int, repo: str) -> bool:
-        """S-112-12: the repo's latest phase point at or before now is later than this sweep"""
-        return phase_point(repo, now, hours) > self.at
-
-
-EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
-
-
-def phase_point(repo: str, now: dt.datetime, hours: int) -> dt.datetime:
-    """Spec 112 (S-112-12): the repo's latest phase point at or before now: the Unix epoch plus
-    the first 8 hex digits of the SHA-256 of owner/name, lowercased, modulo sweep_hours, plus a
-    multiple of sweep_hours, so gates on one host sweep at times their repos' names set"""
-    period = hours * 3600
-    offset = int(hashlib.sha256(repo.lower().encode("utf-8")).hexdigest()[:8], 16) % period
-    elapsed = (now - EPOCH) // dt.timedelta(seconds=1) - offset
-    return EPOCH + dt.timedelta(seconds=offset + elapsed // period * period)
-
-
-FIRST_WAIT = dt.timedelta(minutes=30)  # S-112-14: the wait after a second failed sweep in a row
-
-
-@dataclass(frozen=True, slots=True)
-class SweepFailed:
-    """sweep-failed.json (spec 112): when the last failed sweep started, how many sweeps failed
-    in a row, and its error's first line; sweep.json stays the last good sweep's"""
-
-    at: dt.datetime
-    count: int
-    error: str
-
-    @classmethod
-    def load(cls, path: Path) -> SweepFailed | None:
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) != {"at", "count", "error"}:
-                raise ValueError("expected exactly at, count, and error")
-            count = data["count"]
-            if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-                raise ValueError("count must be an integer of at least 1")
-            if not isinstance(data["error"], str):
-                raise ValueError("error must be a string")
-            return cls(moment(data["at"], "at"), count, data["error"])
-        except ValueError as exc:  # json.JSONDecodeError is one
-            raise malformed(path, exc) from None
-
-    def save(self, path: Path) -> None:
-        write(path, {"at": self.at.isoformat(), "count": self.count, "error": self.error})
-
-    def after(self, at: dt.datetime, error: str) -> SweepFailed:
-        """The next failure in a row"""
-        return SweepFailed(at, self.count + 1, error)
-
-    def until(self, hours: int) -> dt.datetime:
-        """S-112-14: at plus none after one failure, 30 minutes after two, then twice the last
-        wait, at most sweep_hours"""
-        wait = dt.timedelta(0) if self.count < 2 else FIRST_WAIT * 2 ** min(self.count - 2, 16)
-        return self.at + min(wait, dt.timedelta(hours=hours))
-
-
 def sweep_due(
     known: Swept | None, failed: SweepFailed | None, now: dt.datetime, hours: int, repo: str
 ) -> tuple[bool, Backoff | None]:
@@ -439,21 +280,6 @@ def sweep_due(
         return True, None
     until = failed.until(hours)
     return (True, None) if now >= until else (False, Backoff(until, failed.count))
-
-
-def record_of(f: Finding) -> dict[str, object]:
-    return {"state": f.state, "subject": f.subject, "detail": f.detail, "agent": f.agent, "fix": f.fix}
-
-
-def row_of(data: object) -> Finding:
-    if not isinstance(data, dict) or set(data) != {"state", "subject", "detail", "agent", "fix"}:
-        raise ValueError(f"a row needs exactly state, subject, detail, agent, and fix, got {data!r}")
-    texts = [data[key] for key in ("state", "subject", "detail")]
-    if not all(isinstance(t, str) for t in texts) or not isinstance(data["agent"], bool):
-        raise ValueError(f"a row needs string state, subject, and detail, and a boolean agent: {data!r}")
-    if data["fix"] is not None and not isinstance(data["fix"], str):
-        raise ValueError(f"a row's fix must be a string or null: {data!r}")
-    return Finding(data["state"], data["subject"], data["detail"], data["agent"], (), data["fix"])
 
 
 # -- subjects (spec 061) ----------------------------------------------------------------------
@@ -1350,38 +1176,6 @@ def last_landed(default: Mapping[str, Any]) -> Landed | None:
 
 
 @dataclass(frozen=True, slots=True)
-class ListedMark:
-    """listed.json (S-123-6): at, the start, less CURSOR_OVERLAP, of the last walk that read
-    tiers 4 and 6 and handed nothing from either; open, the numbers its list read open"""
-
-    at: dt.datetime
-    open: frozenset[int]
-
-
-def load_listed(path: Path) -> ListedMark | None:
-    """listed.json; None before a walk wrote one, or after one handed an item of tier 4 or 6.
-    A malformed file fails, naming its path (S-123-6)"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != {"at", "open"}:
-            raise ValueError("expected exactly at and open")
-        numbers = data["open"]
-        if not isinstance(numbers, list) or not all(
-            isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in numbers
-        ):
-            raise ValueError("open must be a list of issue and pull request numbers")
-        return ListedMark(moment(data["at"], "at"), frozenset(numbers))
-    except ValueError as exc:  # json.JSONDecodeError is one
-        raise malformed(path, exc) from None
-
-
-def save_listed(path: Path, mark: ListedMark) -> None:
-    write(path, {"at": mark.at.isoformat(), "open": sorted(mark.open)})
-
-
-@dataclass(frozen=True, slots=True)
 class Pick:
     """Spec 123, in every repo (S-131-1): what a walk decides tiers 4 and 6 by. read: the list
     read, made once when the walk reaches tier 4; listed: listed.json; always: a sweep tick, a
@@ -1511,201 +1305,9 @@ class Rows:
         return [r for r in self.rows if r.state in SWEPT]
 
 
-def counted(count: int, one: str, many: str) -> str:
-    return f"1 {one}" if count == 1 else f"{count} {many}"
-
-
-@dataclass(frozen=True, slots=True)
-class Questions:
-    """Spec 120: the [agents] questions limit a walk found reached: the limit, the items that
-    wait on the maintainer's answer (the numbers of the NEEDS_DECISION rows), and the issues
-    of the build work the walk held back for it; every number is one the gate parsed (D-16)"""
-
-    limit: int
-    waiting: tuple[int, ...]
-    held: tuple[int, ...] = ()
-
-    def __post_init__(self) -> None:
-        if self.limit < 1 or len(self.waiting) < self.limit:
-            raise ValueError(f"a questions limit of {self.limit} is not reached by {len(self.waiting)} waiting item(s)")
-
-    @property
-    def free(self) -> int:
-        """How many answers bring the waiting items under the limit (S-120-4)"""
-        return len(self.waiting) - self.limit + 1
-
-    def line(self) -> str:
-        """The part a decision line carries at the limit (S-120-4)"""
-        held = f" on {' '.join(f'#{n}' for n in self.held)}" if self.held else ""
-        waits = counted(len(self.waiting), "waits", "wait")
-        frees = counted(self.free, "answer frees", "answers free")
-        return (
-            f"the questions limit holds build work{held}: {waits} on your answer, the limit is {self.limit}"
-            f" ([agents] questions), {frees} it"
-        )
-
-    def prompt_line(self) -> str:
-        """The line a session's prompt carries when the gate starts it at the limit (S-120-8)"""
-        return (
-            f"Questions limit: {counted(len(self.waiting), 'item waits', 'items wait')} on the maintainer's answer,"
-            f" at the limit of {self.limit} ([agents] questions). Start no new build work in this session: dispatch no"
-            " implementer and open no pull request for an issue that reads NEEDS_PR or UNBLOCKED, or that this"
-            " session's triage gives an implement verdict; triage, take up answers, review, and land as usual."
-        )
-
-    def record(self) -> dict[str, object]:
-        """`shipmill gate --json`'s questions, and questions.json's (S-120-6)"""
-        return {"limit": self.limit, "waiting": list(self.waiting), "held": list(self.held), "free": self.free}
-
-    @classmethod
-    def load(cls, path: Path) -> Questions | None:
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) != {"limit", "waiting", "held", "free"}:
-                raise ValueError("expected exactly limit, waiting, held, and free")
-            found = [data["limit"], *data["waiting"], *data["held"]]
-            if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in found):
-                raise ValueError("limit, waiting, and held hold positive whole numbers")
-            return cls(data["limit"], tuple(data["waiting"]), tuple(data["held"]))
-        except (TypeError, ValueError) as exc:  # json.JSONDecodeError is one
-            raise malformed(path, exc) from None
-
-    def save(self, path: Path) -> None:
-        write(path, self.record())
-
-
 # -- the candidates the start predicate held (spec 130) ------------------------------------------
 
-HELD_KEYS = frozenset({"at", "held"})
-CLAUSE_ORDER = tuple(Clause)
-
-
-def in_clause_order(found: Iterable[Clause]) -> tuple[Clause, ...]:
-    """Each clause once, in the order the enum declares them (S-130-1)"""
-    return tuple(sorted(set(found), key=CLAUSE_ORDER.index))
-
-
-@dataclass(frozen=True, slots=True)
-class StartHeld:
-    """S-130-14: the candidates a walk's start predicate held, each once, by number, in walk
-    order, with the clauses that hold it, each once, in clause order; every number is one the
-    gate parsed and every clause an enum value (D-16). A cache, held.json, that decides no hand
-    (D-87)"""
-
-    held: tuple[tuple[int, tuple[Clause, ...]], ...]
-
-    def __post_init__(self) -> None:
-        numbers = [n for n, _ in self.held]
-        if not self.held:
-            raise ValueError("held names at least one candidate")
-        if len(set(numbers)) != len(numbers):
-            raise ValueError("held names each candidate once")
-        for n, found in self.held:
-            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-                raise ValueError(f"a held candidate's number must be a positive whole number, not {n!r}")
-            if not found or in_clause_order(found) != found:
-                raise ValueError(f"#{n}'s clauses must be at least one, each once, in clause order")
-
-    @classmethod
-    def of(cls, found: Sequence[tuple[int, tuple[Held, ...]]]) -> StartHeld | None:
-        """Walked.held's pairs with their clauses alone; None when the walk held none"""
-        pairs = tuple((n, in_clause_order(clauses(h))) for n, h in found)
-        return cls(pairs) if pairs else None
-
-    def line(self) -> str:
-        """What a decision line ends with: `start held: #12 (blocker), #15 (spec, wip)`"""
-        named = ", ".join(f"#{n} ({', '.join(c.value for c in found)})" for n, found in self.held)
-        return f"start held: {named}"
-
-    def record(self) -> dict[str, list[str]]:
-        """`shipmill gate --json`'s held, and held.json's: number strings to clause lists"""
-        return {str(n): [c.value for c in found] for n, found in self.held}
-
-    def save(self, path: Path, at: dt.datetime) -> None:
-        """held.json, as write writes a file but with its keys unsorted, so the candidates keep
-        their walk order"""
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(f".{path.name}.tmp")
-        temp.write_text(json.dumps({"at": at.isoformat(), "held": self.record()}, indent=2) + "\n", encoding="utf-8")
-        os.replace(temp, path)
-
-    @classmethod
-    def load(cls, path: Path) -> tuple[dt.datetime, StartHeld] | None:
-        """held.json as save writes it, with its time; None without the file. Any other shape
-        fails naming its path, as questions.json does"""
-        if not path.is_file():
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) != HELD_KEYS:
-                raise ValueError("expected exactly at and held")
-            at = moment(data["at"], "at")
-            held = data["held"]
-            if not isinstance(held, dict):
-                raise ValueError("held must be an object of issue numbers to clause lists")
-            values = {c.value: c for c in Clause}
-            pairs = []
-            for key, found in held.items():
-                if not key.isascii() or not key.isdigit() or str(int(key)) != key:
-                    raise ValueError(f"held's key {key!r} is no issue number")
-                if not isinstance(found, list) or not all(isinstance(c, str) and c in values for c in found):
-                    raise ValueError(f"#{key}'s clauses must be a list of {', '.join(values)}")
-                pairs.append((int(key), tuple(values[c] for c in found)))
-            return at, cls(tuple(pairs))
-        except (TypeError, ValueError) as exc:  # json.JSONDecodeError is one
-            raise malformed(path, exc) from None
-
-
 # -- the open issues a walk can't take (#2486) ---------------------------------------------------
-
-
-def role_values(flags: Sequence[str]) -> list[str]:
-    """The values of the --role flags in a state read's flags, in their order"""
-    return [flags[i + 1] for i, flag in enumerate(flags[:-1]) if flag == "--role"]
-
-
-def not_taken(path: Path) -> NotTaken | None:
-    """#2486: the open issues a walk can't take, read from the tier 6 readings snapshot.json at
-    path keeps (spec 103, Part 3) as of their read: each reading whose state has no tier, with
-    the holder triage_state.py's held_by gives it under the --role flags the readings were read
-    with (#2485), and its state's step. It reads the file alone, never GitHub, so a tick whose
-    walk skipped tiers 4 and 6 (D-154) or ran none reports the list of the newest read. None
-    when the file keeps no readings or not as triage_state.py writes them: like the rest of the
-    snapshot it is a cache, which the next tier 6 read writes whole (N-2)"""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:  # a missing file too; a JSON or UTF-8 error is a ValueError
-        return None
-    if not isinstance(data, dict):
-        return None
-    flags, readings = data.get("flags"), data.get("triage")
-    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
-        return None
-    script = triage
-    found = []
-    try:
-        at = moment(data.get("read"), "read")
-        values = role_values(flags)
-        roles = script.parse_roles(values) if values else None
-        for key, row in readings.items():
-            if not isinstance(row, dict) or not isinstance(row.get("state"), str) or str(row.get("number")) != key:
-                return None
-            number = row["number"]  # a whole number, as tick.json's Waits.of reads it back
-            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-                return None
-            if any(not isinstance(row.get(k, []), list) for k in ("assignees", "teams")):
-                return None
-            state = triage_states.states().get(row["state"])
-            if state is None:
-                return None
-            if state.tier is None:
-                holder = model.Holder(script.held_by(row, roles))  # #2485's one rule
-                found.append(Waits(row["number"], state.name, holder, state.step))
-    except ValueError:
-        return None
-    return NotTaken(at, tuple(sorted(found, key=lambda w: w.number)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -2954,55 +2556,6 @@ class TickItems:
         if self.next is not None:
             found[NEXT] = self.next.record()
         return found
-
-
-@dataclass(frozen=True, slots=True)
-class Snapshot:
-    """S-149-10: what a tick reads from snapshot.json for its items: tier 6's triage_state.py
-    readings of the open issues, by number, the flags they were read with, and when"""
-
-    triage: Mapping[int, Mapping[str, Any]]
-    flags: tuple[str, ...]
-    at: str | None
-
-
-def snapshot_of(path: Path) -> Snapshot | None:
-    """S-149-10: snapshot.json's readings as a tick's items read them, None when the file keeps
-    none or not as triage_state.py writes them, as not_taken reads it: a cache, which never fails a
-    tick (N-2)"""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:  # a missing file too; a JSON or UTF-8 error is a ValueError
-        return None
-    if not isinstance(data, dict):
-        return None
-    flags, readings = data.get("flags"), data.get("triage")
-    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
-        return None
-    known = triage_states.states()
-    found: dict[int, Mapping[str, Any]] = {}
-    for key, row in readings.items():
-        if not isinstance(row, dict) or str(row.get("number")) != key or row.get("state") not in known:
-            return None
-        number = row["number"]
-        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-            return None
-        found[number] = row
-    from shipmill import status  # it imports modules that import this one
-
-    try:  # a reading this release can't parse or place (a newer one's, say) leaves the items unread
-        status.parse_issues("\n".join(json.dumps(r) for r in found.values()))
-        values = role_values(list(flags))
-        roles = triage.parse_roles(values) if values else None
-        for row in found.values():
-            model.Holder(item_rules.held_by(dict(row), roles))
-    except ReleaseError, KeyError, TypeError, ValueError:
-        return None
-    try:
-        at = iso(moment(data.get("read"), "read"))
-    except ValueError:
-        at = None
-    return Snapshot(found, tuple(flags), at)
 
 
 def natural_tier(item: model.Item) -> int | None:

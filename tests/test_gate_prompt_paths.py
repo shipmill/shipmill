@@ -22,7 +22,7 @@ from shipmill.gate import StateScripts, bot_line, details_line, headless_paragra
 from shipmill.host.git import Git
 from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
-from shipmill.snapshot import SNAPSHOT
+from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.version import Version
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude

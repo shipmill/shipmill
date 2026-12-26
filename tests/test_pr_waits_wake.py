@@ -12,26 +12,25 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.walk_records import Cursor
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
+from shipmill.store.walk_records import CURSOR, Swept, save_cursor
 from shipmill.walk import (
-    CURSOR,
     CURSOR_OVERLAP,
     HAND_EXTRA,
     HAND_KEYS,
     HANDED,
     PULL_KEYS,
     Changes,
-    Cursor,
     End,
     Hand,
     Handed,
     Head,
     Live,
     Pull,
-    Swept,
     WaitedItem,
 )
 
@@ -186,7 +185,7 @@ def test_s137_10_the_tick_recording_its_ok_end_is_a_change_once(tmp_path: Path) 
     """At max_sessions above 1 the checks' own change may be read while the session still ran:
     the tick that records its ok end walks, and hands it"""
     Handed({"PRS_OPEN #4": Hand("s0", WITHIN, Head(OLD, "SUCCESS"))}).save(tmp_path / HANDED)
-    Cursor(NOW - CURSOR_OVERLAP, "sig").save(tmp_path / CURSOR)
+    save_cursor(tmp_path / CURSOR, Cursor(NOW - CURSOR_OVERLAP, "sig"))
 
     def ticked(ended: End | None) -> Decision:
         found = tick_walk(

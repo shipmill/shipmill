@@ -12,27 +12,16 @@ from typing import Any
 
 from shipmill import model
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.walk_records import ListedMark, Snapshot
 from shipmill.findings import Finding
 from shipmill.gate import Action, tick_lines
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Holder, Kind, Labels, Reading, Walk
-from shipmill.walk import (
-    LISTED,
-    NO_WALK,
-    PLAN_ROWS,
-    TIERS,
-    End,
-    Hand,
-    ListedMark,
-    Snapshot,
-    Verdicts,
-    save_listed,
-    snapshot_of,
-    still_items,
-    tick_items,
-)
+from shipmill.store.gate_snapshot import snapshot_of
+from shipmill.store.walk_records import LISTED, save_listed
+from shipmill.walk import NO_WALK, PLAN_ROWS, TIERS, End, Hand, Verdicts, still_items, tick_items
 
 from .test_gate_not_taken import FLAGS as TICK_FLAGS
 from .test_gate_not_taken import LISTED_ISSUES, WAITING, keep, tick_json

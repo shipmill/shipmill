@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import findings, gate, walk
+from shipmill import findings, gate
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.store.walk_records import record_of, row_of
 from shipmill.walk import Changes
 
 from . import watch_out as watch
@@ -86,8 +87,8 @@ def test_s169_28_the_gate_walks_the_rows_the_watch_made(tmp_path: Path) -> None:
 def test_s169_28_a_sweep_row_another_release_kept_stays_as_it_wrote_it(kept: dict[str, object]) -> None:
     """gate.json's rows are read with their own agent and held to no rule of this release, and are
     written back with the same five keys, which is all another release takes"""
-    row = walk.row_of(kept)
-    assert row.agent is kept["agent"] and walk.record_of(row) == kept
+    row = row_of(kept)
+    assert row.agent is kept["agent"] and record_of(row) == kept
 
 
 def test_s169_28_two_reads_of_one_row_are_equal_whether_or_not_the_chain_walk_ran() -> None:

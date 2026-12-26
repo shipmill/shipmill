@@ -17,7 +17,6 @@ from shipmill.agents import Mode
 from shipmill.doctor import verify_checks
 from shipmill.gate import (
     RECORD,
-    SANDBOX_READ,
     STATE_FILES,
     TICK,
     Action,
@@ -36,6 +35,7 @@ from shipmill.gate import (
 )
 from shipmill.host.git import Git
 from shipmill.sandbox import PROJECTS, Sandbox, SandboxConfig, Violation, Where, launch, violations
+from shipmill.store.session_waits import SANDBOX_READ
 from shipmill.verify import (
     NO_SRT,
     SRT_INSTALL,

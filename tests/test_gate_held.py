@@ -11,13 +11,14 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.walk_records import ListedMark, StartHeld
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.start import Clause, Kind, Start
-from shipmill.walk import HELD, LISTED, ListedMark, StartHeld, save_listed
+from shipmill.store.walk_records import HELD, LISTED, load_held, save_listed
 
 from .test_gate_not_taken import SUMMARY, WAITING, keep
 from .test_gate_walk import LATER, NEEDS_PR, NOW, REPO, Source, cfg, tick
@@ -88,7 +89,7 @@ def test_s130_14_a_walk_that_read_tier_6_and_held_a_candidate_writes_held_json(c
     found = stored(checkout)
     assert found == {"at": NOW.isoformat(), "held": RECORD}
     assert found is not None and list(found["held"]) == ["9", "10"]  # the walk's order, not sorted
-    assert StartHeld.load(state_dir(checkout) / HELD) == (
+    assert load_held(state_dir(checkout) / HELD) == (
         NOW,
         StartHeld(((9, (Clause.SPEC,)), (10, (Clause.BLOCKER, Clause.SPEC)))),
     )
@@ -186,7 +187,7 @@ def test_s130_14_a_malformed_held_json_fails_a_tick_with_no_change_too(checkout:
 
 
 def test_s130_14_no_held_json_is_none(tmp_path: Path) -> None:
-    assert StartHeld.load(tmp_path / HELD) is None
+    assert load_held(tmp_path / HELD) is None
 
 
 def test_s130_14_held_names_each_candidate_once_with_clauses_in_their_order() -> None:

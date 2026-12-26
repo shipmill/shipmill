@@ -207,7 +207,7 @@ bucket's record before any read (S-114-9). A read that ends on the secondary lim
 which carries no reset, writes the bucket's `github_limit` pause (S-114-8) for `SECONDARY_HOLD`
 (10 min), which the next ticks honour before any read, and ends the tick `PAUSED` naming that
 time. A sweep's read that ends either way does not count toward the sweep's back-off
-(`walk.SweepFailed`).
+(`walk_records.SweepFailed`).
 
 ### The ledger
 

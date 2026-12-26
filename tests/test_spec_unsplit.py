@@ -18,7 +18,8 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import prompt
 from shipmill.status import SPEC_UNSPLIT, Row, report
-from shipmill.walk import TIERS, Changes, Handed, Rows, Swept, tier_of
+from shipmill.store.walk_records import Swept
+from shipmill.walk import TIERS, Changes, Handed, Rows, tier_of
 
 from . import watch_out
 from .gh_fakes import ARGS

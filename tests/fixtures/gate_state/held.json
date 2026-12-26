@@ -1,0 +1,20 @@
+{
+  "at": "2026-12-25T11:15:07.250000+02:00",
+  "held": {
+    "30": [
+      "blocker",
+      "spec",
+      "revert",
+      "veto",
+      "stack",
+      "claim",
+      "wip",
+      "questions",
+      "hold",
+      "found"
+    ],
+    "4": [
+      "blocker"
+    ]
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "at": "2026-12-25T11:15:07.250000+02:00",
+  "flags": [
+    "--role",
+    "maintainer=amy",
+    "--parked-days",
+    "14"
+  ],
+  "inputs": "abc",
+  "precheck": [
+    {
+      "digest": null,
+      "etag": "W/\"1\"",
+      "path": "repos/octo/demo/issues"
+    }
+  ],
+  "read": "2026-12-25T11:15:07.250000+02:00",
+  "reconciled": "2026-12-25T09:15:00+00:00",
+  "rows": [
+    {
+      "agent": true,
+      "detail": "#8",
+      "fix": null,
+      "heads": {
+        "8": "5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c"
+      },
+      "state": "PRS_OPEN",
+      "subject": "octo/demo"
+    },
+    {
+      "agent": true,
+      "detail": "NEEDS_PR #30",
+      "expedite": true,
+      "fix": "fix it",
+      "impact": [
+        [
+          30,
+          2
+        ]
+      ],
+      "start": {
+        "30": {
+          "holds": [
+            {
+              "kind": "blocker",
+              "on": "octo/demo#5",
+              "pr": "#6",
+              "state": "open",
+              "until": null,
+              "vetoed": null
+            }
+          ],
+          "unheld": "NEEDS_PR"
+        }
+      },
+      "state": "ISSUES",
+      "subject": "octo/demo"
+    },
+    {
+      "agent": true,
+      "detail": "PLAN_DUE G-1",
+      "fix": "shipmill goal plan",
+      "state": "PLANS",
+      "subject": "octo/demo"
+    },
+    {
+      "agent": false,
+      "detail": "no run since \u00abMonday\u00bb",
+      "fix": null,
+      "state": "BOT_STALLED",
+      "subject": "release"
+    }
+  ],
+  "tiers": [
+    1,
+    2,
+    3,
+    4,
+    6
+  ],
+  "triage": {
+    "12": {
+      "due": null,
+      "links": [
+        13
+      ],
+      "note": "",
+      "number": 12,
+      "state": "NEEDS_DECISION",
+      "title": "issue 12 \u00ab\u00e9\u00bb",
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "15": {
+      "assignees": [
+        "amy"
+      ],
+      "due": null,
+      "links": [
+        16
+      ],
+      "note": "",
+      "number": 15,
+      "state": "WITH_PERSON",
+      "teams": [],
+      "title": "issue 15 \u00ab\u00e9\u00bb",
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "20": {
+      "due": null,
+      "links": [],
+      "note": "",
+      "number": 20,
+      "state": "BLOCKED",
+      "title": "issue 20 \u00ab\u00e9\u00bb",
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "21": {
+      "assignees": [
+        "bo"
+      ],
+      "due": null,
+      "links": [
+        22
+      ],
+      "note": "",
+      "number": 21,
+      "state": "WITH_PERSON",
+      "teams": [],
+      "title": "issue 21 \u00ab\u00e9\u00bb",
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "7": {
+      "due": null,
+      "links": [
+        8
+      ],
+      "note": "",
+      "number": 7,
+      "state": "NEEDS_PR",
+      "title": "issue 7 \u00ab\u00e9\u00bb",
+      "updated": "2026-12-24T09:00:00Z"
+    }
+  }
+}

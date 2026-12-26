@@ -18,11 +18,13 @@ import pytest
 from shipmill.commands import state_watch
 from shipmill.commands.script_base__red import BaseRed, RunOf
 from shipmill.domain.gate.red_base import BaseState, BlamedMerge
+from shipmill.domain.gate.walk_records import Cursor
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, parse_findings
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
-from shipmill.walk import BASE_READ, CURSOR, TIERS, Changes, Cursor, base_read, base_reading, change_query, check
+from shipmill.store.walk_records import CURSOR, load_cursor, save_cursor
+from shipmill.walk import BASE_READ, TIERS, Changes, base_read, base_reading, change_query, check
 
 from . import watch_out
 from .test_gate import checkout
@@ -286,14 +288,14 @@ def test_s079_7_the_last_reading_asks_for_another(tmp_path: Path) -> None:
 def test_s079_7_a_cursor_keeps_the_last_reading_and_an_old_one_still_loads(tmp_path: Path) -> None:
     path = tmp_path / CURSOR
     path.write_text(json.dumps({"at": NOW.isoformat(), "signature": "s"}), encoding="utf-8")
-    assert Cursor.load(path) == Cursor(NOW, "s", None)
-    Cursor(NOW, "s", True).save(path)
-    assert Cursor.load(path) == Cursor(NOW, "s", True)
-    Cursor(NOW, "s").save(path)
+    assert load_cursor(path) == Cursor(NOW, "s", None)
+    save_cursor(path, Cursor(NOW, "s", True))
+    assert load_cursor(path) == Cursor(NOW, "s", True)
+    save_cursor(path, Cursor(NOW, "s"))
     assert set(json.loads(path.read_text())) == {"at", "signature"}
     path.write_text(json.dumps({"at": NOW.isoformat(), "signature": "s", "base_red": "no"}), encoding="utf-8")
     with pytest.raises(ReleaseError, match="base_red must be true, false, or null"):
-        Cursor.load(path)
+        load_cursor(path)
 
 
 @dataclass
