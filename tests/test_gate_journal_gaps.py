@@ -4,7 +4,7 @@ case goes (spec 173, slice 17), recorded from v0.417.0's gate. proves: S-173-23,
 import datetime as dt
 import json
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from shipmill.plugin import Switch
 from shipmill.roles import resolve
 from shipmill.version import Version
 
+from .claims_hub import FakeHub
 from .test_gate import FakeClaude, bg, host
 from .test_gate_claims import Raced, claimed
 from .test_gate_hands import Again
@@ -177,6 +178,26 @@ def test_s173_23_a_second_launch_that_leads_names_no_death(checkout: Git) -> Non
     )
 
     assert (decision.action, session) == (Action.LAUNCH, str(SECOND)) and "#5 claimed by" in decision.reason
+
+
+@dataclass
+class Slow(FakeHub):
+    """GitHub whose every write of a claim's commit takes 7 seconds of the tick's timer"""
+
+    seconds: float = 0.0
+
+    def create_commit(self, message: str, parents: Sequence[str]) -> str:
+        self.seconds += 7
+        return super().create_commit(message, parents)
+
+
+def test_s173_23_the_seconds_a_launch_takes_to_claim_are_the_claims_phase(checkout: Git) -> None:
+    hub = Slow()
+
+    tick(checkout, Source({6: [NEW_TWO]}), headless(2), started=alive, hub=hub, timer=lambda: hub.seconds)
+
+    record = json.loads((state_of(checkout) / "tick.json").read_text(encoding="utf-8"))
+    assert record["phases"]["claims"] == 14  # a commit for each of the two launches
 
 
 def test_s173_23_a_launch_lost_to_a_claim_leaves_the_pre_check_wanting_a_walk(checkout: Git) -> None:

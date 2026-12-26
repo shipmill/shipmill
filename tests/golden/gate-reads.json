@@ -446,6 +446,7 @@
 "test_gate_journal_gaps::test_s173_23_only_the_first_of_two_launches_clears_drafts_checks_and_stops": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_only_the_first_of_two_launches_names_the_session_that_died": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_the_second_launch_stops_the_finished_sessions_when_the_first_lost_its_claim": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
+"test_gate_journal_gaps::test_s173_23_the_seconds_a_launch_takes_to_claim_are_the_claims_phase": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_23_two_hand_offs_share_one_read_again": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 2}],
 "test_gate_journal_gaps::test_s173_24_a_malformed_prune_json_is_the_prunes_error_and_stays": [{"changes": 1, "hold": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_journal_gaps::test_s173_24_a_malformed_result_is_the_history_error_alone[wrong0]": [{"changes": 1, "hold": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
