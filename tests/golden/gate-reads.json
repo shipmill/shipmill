@@ -447,6 +447,7 @@
 "test_gate_launch_gaps::test_s173_23_a_first_launch_that_loses_its_claim_leaves_the_next_to_start": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_launch_gaps::test_s173_23_a_hand_off_whose_subjects_are_all_still_due_starts_as_the_walk_left_it": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 2}],
 "test_gate_launch_gaps::test_s173_23_a_later_launch_that_loses_its_claim_leaves_no_worktree_and_is_named": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
+"test_gate_launch_gaps::test_s173_23_an_item_a_live_session_claimed_itself_is_lost_to_that_claim": [{"changes": 1, "commit_messages": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_launch_gaps::test_s173_24_a_dry_run_whose_prune_fails_says_so_and_decides_the_same": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_limit_end_claims::test_s157_1_a_github_limit_end_pausing_the_bucket_on_its_tick_releases_none": [{"hold": 1, "rate": 2}],
 "test_gate_limit_end_claims::test_s157_1_a_limit_ends_tick_reads_paused_and_releases_the_sessions_claims": [{"commit_messages": 1, "hold": 1, "matching_refs": 1}, {"hold": 1}],

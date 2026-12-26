@@ -78,6 +78,25 @@
   ]
  }
 ],
+"test_s173_23_an_item_a_live_session_claimed_itself_is_lost_to_that_claim": [
+ {
+  "decision": {"action": "QUIET", "reason": "#5 claimed by another holder meanwhile; the next tick walks again", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null, "live": [{"session": "11111111-1111-4111-8111-111111111111", "item": "NEW #842", "minutes": 20, "log_grew": 20, "worktree": "<tmp>/demo"}], "max_sessions": 2},
+  "lines": ["QUIET: #5 claimed by another holder meanwhile; the next tick walks again"],
+  "exit": 0,
+  "printed": {"err": ["shipmill: removed gate session aaaaaaaa's worktree <tmp>/demo/.claude/worktrees/gate-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", ""]},
+  "files": {
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "#5 claimed by another holder meanwhile; the next tick walks again", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "preflights": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "live": [{"session": "11111111-1111-4111-8111-111111111111", "item": "NEW #842", "minutes": 20, "log_grew": 20, "worktree": "<tmp>/demo"}], "max_sessions": 2}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "QUIET", "reason": "#5 claimed by another holder meanwhile; the next tick walks again", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "preflights": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "live": [{"session": "11111111-1111-4111-8111-111111111111", "item": "NEW #842", "minutes": 20, "log_grew": 20, "worktree": "<tmp>/demo"}], "max_sessions": 2, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [], "rows": [{"kind": "ISSUES NEW", "numbers": [5]}]}]}
+  },
+  "effects": [
+   {"git": ["worktree", "add", "--detach", "<tmp>/demo/.claude/worktrees/gate-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "<commit 1>"]},
+   {"git": ["worktree", "remove", "<tmp>/demo/.claude/worktrees/gate-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
 "test_s173_24_a_dry_run_whose_prune_fails_says_so_and_decides_the_same": [
  {
   "decision": {"action": "LAUNCH", "reason": "ISSUES NEW romamo/demo needs an agent (tier 6); read tiers 1-6", "work": ["ISSUES romamo/demo: NEW #5 #6"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": "git worktree list failed", "due": true, "at": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},

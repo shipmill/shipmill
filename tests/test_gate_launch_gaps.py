@@ -6,15 +6,17 @@ import datetime as dt
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, load_launches
+from shipmill.gate import RECORD, Action, Claimed, load_launches
 from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
 
+from .claims_hub import FakeHub
 from .test_gate import FakeClaude, host
 from .test_gate_claims import Raced, claimed
 from .test_gate_hands import HANDOFF, Again
 from .test_gate_headless import STARTED
-from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, checkout, hands, headless, tick
+from .test_gate_live_launches import NEWEST, holder, running, until
+from .test_gate_max_sessions import FIRST, NEW_ONE, NEW_TWO, SECOND, checkout, hands, headless, one_live, tick
 from .test_gate_walk import NOW, REPO, Source
 from .test_gate_walk import tick as hand_tick
 from .tick_cases import gate
@@ -53,6 +55,21 @@ def test_s173_23_a_first_launch_that_loses_its_claim_leaves_the_next_to_start(ch
     found = load_launches(state_of(checkout) / RECORD)
     assert found is not None and (found.newest.session, found.others) == (str(SECOND), ())
     assert trees(checkout) == [f"gate-{SECOND}"]
+
+
+def test_s173_23_an_item_a_live_session_claimed_itself_is_lost_to_that_claim(checkout: Git) -> None:
+    """The walk offers it, as the claim reads as the gate's own and gate.json lists it under no session (S-116-7)"""
+    hub, claude = FakeHub(), FakeClaude()
+    for number in (842, 5):
+        claimed(hub, number, holder(NEWEST), minutes=50)
+    one_live(checkout, checkout.root.absolute(), claims=Claimed(holder(NEWEST), (842,), until(50).value))
+
+    decision, launched = tick(
+        checkout, Source({6: [NEW_ONE]}), headless(2), started=running(NEWEST), claude=claude, hub=hub
+    )
+
+    assert launched is None and not claude.started and "#5 claimed by another holder meanwhile" in decision.reason
+    assert "ISSUES NEW #5" not in hands(checkout)
 
 
 def test_s173_23_a_hand_off_whose_subjects_are_all_still_due_starts_as_the_walk_left_it(checkout: Git) -> None:
