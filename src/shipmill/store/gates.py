@@ -8,6 +8,8 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import (
+    HEADLESS_ONLY,
+    HEADLESS_ONLY_FIX,
     KEY_FLAG,
     ApiKey,
     Credential,
@@ -98,8 +100,6 @@ def job_repos(home: Path) -> tuple[RepoName, ...]:
 
 # -- the credential a gate job's sessions read (specs 035 and 100), lifted from `gate` (spec 169, slice 20)
 
-HEADLESS_ONLY = "an API key file bills headless sessions only"
-HEADLESS_ONLY_FIX = f'set [agents] mode = "headless", or drop {KEY_FLAG}'
 NEEDS_SANDBOX = "an API key file needs the sandbox: an unsandboxed session's Bash can read it"
 
 

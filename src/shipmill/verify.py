@@ -385,13 +385,9 @@ class Headless:
         --claude-arg flags, and headless_env with GATE_SESSION set and SESSION_ENV naming a
         session, a fresh id as each started session gets (S-119-3), as its --settings env sets
         them for the session's tools"""
-        from shipmill.gate import (  # the gate's tick runs the check
-            GATE_SESSION,
-            HEADLESS_DENIED,
-            HEADLESS_TOOLS,
-            SESSION_ENV,
-            headless_env,
-        )
+        from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS, headless_env
+        from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
+        from shipmill.domain.items.origin import SESSION_ENV
 
         allow, deny = flag_rules(claude_args)
         env = {**headless_env(environ), GATE_SESSION: "1", SESSION_ENV: str(uuid.uuid4())}

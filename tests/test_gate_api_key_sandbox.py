@@ -13,8 +13,10 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.credential import TOKEN_DEFAULT as DEFAULT
 from shipmill.domain.gate.credential import ApiKey, Credential, Token
-from shipmill.gate import HEADLESS_TOOLS, Action, ClaudeCli
+from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
+from shipmill.gate import Action
 from shipmill.host.claude import inspect, key_source, read_key, read_token, token_source
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.host.sandbox import SHIPMILL_CONFIG
 from shipmill.host.session_sandbox import Sandboxer

@@ -24,7 +24,7 @@ SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tic
 
 
 class Blockable(Protocol):
-    """A session as its wait is kept: `gate.Session`"""
+    """A session as its wait is kept: `domain.gate.session_launch.Session`"""
 
     @property
     def id(self) -> str: ...

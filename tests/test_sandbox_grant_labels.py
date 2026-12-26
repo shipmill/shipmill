@@ -18,7 +18,8 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, ClaudeCli, Decision, load_tick, state_dir, tick_lines
+from shipmill.gate import TICK, Action, Decision, load_tick, state_dir, tick_lines
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.host.sandbox_grant import Deferred, Grant, LabelEvent, granted
 from shipmill.host.session_sandbox import item_granting

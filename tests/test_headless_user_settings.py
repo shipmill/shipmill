@@ -8,8 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.session_launch import SETTING_SOURCES
+from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
+from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.errors import ReleaseError
-from shipmill.gate import GATE_SESSION, MAINTAINER, SESSION_ENV, SETTING_SOURCES, ClaudeCli, UserCarried
+from shipmill.host.claude_session import ClaudeCli, UserCarried
+from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
 from shipmill.verify import Headless
 
 from .test_gate_headless import Spawned

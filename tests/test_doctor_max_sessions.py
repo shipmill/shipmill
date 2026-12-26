@@ -7,7 +7,7 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import SESSIONS, Check, doctor, sessions_check
-from shipmill.gate import sessions_cap
+from shipmill.policy.agents import sessions_cap
 
 from .conftest import Repo
 

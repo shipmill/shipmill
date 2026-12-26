@@ -14,6 +14,7 @@ from shipmill.domain.gate.gate_records import Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import stack_on, subjects
 from shipmill.domain.gate.row_lists import in_progress
+from shipmill.domain.gate.session_prompt import stack_line, stacked
 from shipmill.domain.gate.start import (
     Asked,
     Candidate,
@@ -31,10 +32,11 @@ from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import head_branch
-from shipmill.gate import prompt, stack_line, stacked, walked_decision
+from shipmill.gate import walked_decision
 from shipmill.item_list import Blocker, Listing, Source
 from shipmill.store.walk_records import Swept
 
+from .prompt_text import prompt
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers
 from .test_state_from_labels import item

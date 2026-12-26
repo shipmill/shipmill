@@ -31,10 +31,10 @@ from shipmill.gate import (
     load_launch,
     save_launch,
     state_dir,
-    stop_group,
     tick_record,
 )
 from shipmill.github_auth import GitHubAuth
+from shipmill.host.claude_session import stop_group
 from shipmill.host.git import Git
 from shipmill.store.gate_records import HANDED
 from shipmill.store.session_log import ended_dead

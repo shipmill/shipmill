@@ -17,6 +17,7 @@ from shipmill import cli
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.credential import (
+    HEADLESS_ONLY,
     KEY_DROPPED,
     KEY_ENV,
     KEY_FLAG,
@@ -30,20 +31,12 @@ from shipmill.domain.gate.credential import (
 )
 from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
 from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.session_launch import BG_WAIT_CEILING
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    BG_WAIT_CEILING,
-    HEADLESS_ONLY,
-    RECORD,
-    Action,
-    ClaudeCli,
-    Decision,
-    state_dir,
-    tick_lines,
-    tick_record,
-)
+from shipmill.gate import RECORD, Action, Decision, state_dir, tick_lines, tick_record
 from shipmill.hooks import HookTest
 from shipmill.host.claude import COMMAND, KEY_METHOD, inspect, key_source, preflight_auth, read_key, usage_probe
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.store.gate_records import HANDED

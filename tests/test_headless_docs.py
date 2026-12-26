@@ -5,7 +5,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from shipmill.gate import HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
+from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDEN = '--claude-arg=--allowedTools --claude-arg "Bash(npm *)"'

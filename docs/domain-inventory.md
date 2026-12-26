@@ -285,7 +285,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pull_rules` | `ops.pr_open`, `ops.spec_open`, `ops.revert_open` |
-| `gate.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `gate` | `gate` |
+| `session_launch.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `domain.gate.session_launch` | `gate` |
 | `domain/gate/worktrees.LiveSession` | `name`, `cwd`, from the same listing | `host/worktrees` | `domain/gate/worktrees` |
 | `domain/gate/worktrees.OpenSessions`, `host/worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli`, `commands/worktrees` | `cli`, `gate`, `commands/worktrees` |
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |

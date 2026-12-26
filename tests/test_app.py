@@ -28,9 +28,10 @@ from shipmill.app import (
 )
 from shipmill.autonomy import Hold
 from shipmill.cli import main
+from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Session, state_dir
+from shipmill.gate import RECORD, Action, state_dir
 from shipmill.host.git import Git
 
 from .conftest import inited_checkout

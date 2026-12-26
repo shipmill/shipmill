@@ -34,7 +34,6 @@ from shipmill.gate import (
     ERROR,
     TICK,
     Action,
-    ClaudeCli,
     Decision,
     Prechecker,
     TickRecord,
@@ -49,6 +48,7 @@ from shipmill.gate import (
     tick_record,
     tick_state,
 )
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.reconcile.state_read import StateRead
 

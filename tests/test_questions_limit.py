@@ -18,12 +18,13 @@ from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Questions
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, prompt, state_dir, tick_record
+from shipmill.gate import Action, state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import QUESTIONS, load_questions
 
+from .prompt_text import prompt
 from .test_gate import FakeClaude, checkout
 from .test_gate_precheck import Forge, at
 from .test_gate_precheck import tick as prechecked

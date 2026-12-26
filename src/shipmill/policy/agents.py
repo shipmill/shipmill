@@ -714,3 +714,9 @@ def _repo(table: Table, key: str, value: str) -> str:
             f"{table.where}: {key} holds {value!r}; each repo is owner/name of letters, digits, '.', '-', or '_'"
         )
     return value
+
+
+def sessions_cap(agents: AgentsConfig) -> int:
+    """Spec 116: the most gate sessions at once, [agents] max_sessions in headless mode, where the
+    gate tracks each session by its own process (D-17); 1 in interactive mode (Q-3)"""
+    return agents.max_sessions if agents.mode is Mode.HEADLESS else 1

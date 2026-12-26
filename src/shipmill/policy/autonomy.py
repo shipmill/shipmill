@@ -281,3 +281,24 @@ def _intake(t: Table) -> Autonomy:
     if not isinstance(value, str) or value not in allowed:
         raise ShipmillError(f"{t.where}: {INTAKE} must be one of {allowed}, got {value!r}")
     return Autonomy(value)
+
+
+@dataclass(frozen=True, slots=True)
+class Levels:
+    """The agent stages' levels a launch prompt names (S-040-8): the config's [autonomy], as
+    `shipmill autonomy` reads it, under the hold the tick read"""
+
+    policy: AutonomyPolicy
+    hold: Hold = Hold()
+
+    @property
+    def land(self) -> Autonomy:
+        """The effective land level, which decides whether open pull requests are work (S-040-9)"""
+        return self.policy.effective(Stage(StageKind.LAND), self.hold)
+
+    def line(self) -> str:
+        """`Autonomy: triage act, fix act, land propose`, each stage's effective level, and
+        `(held by shipmill-hold #88)` while a hold is open"""
+        levels = ", ".join(f"{kind} {self.policy.effective(Stage(kind), self.hold)}" for kind in AGENT_STAGES)
+        held = f" ({self.hold.reason})" if self.hold.on else ""
+        return f"Autonomy: {levels}{held}"

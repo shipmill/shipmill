@@ -146,3 +146,17 @@ class Working:
         if self.stalled(limit):
             return f"{ran}, its log silent for {self.running.log_grew} min"
         return f"{ran}, log grew {self.running.log_grew} min ago: tail -f {self.log}"
+
+    def answer(self, limit: int) -> StillRuns:
+        """What a tick is told of it under limit, [agents] stall_minutes"""
+        return StillRuns(self.running, self.stalled(limit), self.reason(limit))
+
+
+@dataclass(frozen=True, slots=True)
+class StillRuns:
+    """The answer for a headless session whose process runs: stalled, its log silent for [agents]
+    stall_minutes or more; reason, the words a RUNNING or STALLED tick gives"""
+
+    running: Running
+    stalled: bool
+    reason: str
