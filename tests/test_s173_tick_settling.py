@@ -20,8 +20,9 @@ from shipmill.domain.gate.precheck import digest_of
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.gate.session_state import Dead, Deaths
 from shipmill.domain.gate.walk_records import Questions
-from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.agents import AgentsConfig, Login, Mode, RoleName
 from shipmill.policy.autonomy import Hold
+from shipmill.policy.roles import ResolvedRole
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 
@@ -396,3 +397,74 @@ def test_a_held_repo_asks_nothing_of_the_app() -> None:
     world.github.holding = Hold(("#9 stop",))
     assert ended(tick(world.ports(), world.given())).decision.action is Action.HELD
     assert "app" not in world.seen
+
+
+# -- what an end wrote on the host's pauses
+
+
+def host_after(last: Launch | None, end: End | None = None) -> World:
+    world = World() if last is None else after(last, end)
+    world.pauses.host = world.host
+    return world
+
+
+def test_with_no_launch_on_record_no_end_is_asked_to_pause_the_host() -> None:
+    world = host_after(None)
+    tick(world.ports(), world.given())
+    assert (world.host.noted, world.host.ends) == ([None], [])
+
+
+@pytest.mark.parametrize("newest", [True, False], ids=["the newest wrote one", "a live one alone"])
+def test_the_host_holds_by_the_pause_this_tick_wrote_the_newests_first(newest: bool) -> None:
+    world, own = host_after(LAST), HostPause(End.DISK, "s1", NOW)
+    live = replace(own, session="s2")
+    world.agents = config(max_sessions=3)
+    world.launches.kept = Launches(LAST, (launched("s2", pid=8),))
+    world.host.notes = {"s1": own, "s2": live} if newest else {"s2": live}
+    tick(world.ports(), world.given())
+    assert world.host.noted == [own if newest else live]
+
+
+@pytest.mark.parametrize(
+    ("last", "end", "asked"),
+    [
+        (LAST, None, [("s1", End.OK)]),
+        (LAST, End.NETWORK, [("s1", End.NETWORK)]),
+        (replace(LAST, process=None), None, []),
+        (replace(LAST, process=None), End.NETWORK, [("s1", End.NETWORK)]),
+    ],
+    ids=["headless, ended well", "headless, died", "interactive, ended", "interactive, died"],
+)
+def test_an_end_is_asked_whether_it_pauses_the_host_unless_nobody_knows_it(
+    last: Launch, end: End | None, asked: list[tuple[str, End]]
+) -> None:
+    world = host_after(last, end)
+    tick(world.ports(), world.given())
+    assert world.host.ends == asked
+
+
+def test_a_death_with_no_known_end_pauses_no_host() -> None:
+    world = host_after(LAST, End.NETWORK)
+    assert world.sessions.dead is not None
+    world.sessions.dead = replace(world.sessions.dead, end=None)
+    tick(world.ports(), world.given())
+    assert world.host.ends == []
+
+
+def test_the_pauses_the_ends_wrote_are_handed_on_the_newests_first() -> None:
+    world, own = host_after(LAST), replace(NETWORK, session="s1")
+    world.agents = config(max_sessions=3)
+    world.launches.kept = Launches(LAST, (launched("s2", pid=8),))
+    world.host.end_notes = {"s1": own, "s2": REFUSED}
+    tick(world.ports(), world.given())
+    assert world.host.ended == [own, REFUSED]
+
+
+def test_the_sweeps_writes_are_made_for_the_maintainers_alone() -> None:
+    world = after()
+    world.github.resolved = (
+        ResolvedRole(RoleName("maintainer"), (Login("amy"),), (), False),
+        ResolvedRole(RoleName("release"), (Login("bob"),), (), False),
+    )
+    tick(world.ports(), world.given())
+    assert world.github.maintainers == ("amy",)

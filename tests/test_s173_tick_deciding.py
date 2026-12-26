@@ -501,3 +501,15 @@ def test_a_waiting_row_that_names_anything_but_items_fails_the_tick() -> None:
     world.state.tiers[4] = [WatchRow("NEEDS_DECISION", REPO, "#7 title", False)]
     with pytest.raises(ShipmillError, match="NEEDS_DECISION row lists 'title', not #N"):
         tick(world.ports(), world.given())
+
+
+def test_a_hand_off_cut_before_its_launch_keeps_the_idle_days_of_what_is_still_due() -> None:
+    world, days = due(), 4
+    had = Hand(GateSession("s0"), NOW - days * 24 * HOUR, idle=True, ended=End.OK)
+    world.hands.kept = Handed({f"ISSUES HANDOFF_DUE #{n}": had for n in (3, 4)})
+    world.state.updated = dict.fromkeys((3, 4), NOW - 500 * HOUR)
+    both, one = (WatchRow("ISSUES", REPO, f"HANDOFF_DUE {named}", True) for named in ("#3 #4", "#4"))
+    world.github.source = Rereading(world.state, [[one], [both]])
+    found = ended(tick(world.ports(), world.given(dry_run=True))).decision
+    assert found.handing is not None
+    assert (found.handing.subjects, found.handing.idle) == ((4,), ((4, days),))

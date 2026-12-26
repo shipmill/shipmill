@@ -302,3 +302,12 @@ def test_the_time_a_pause_is_read_is_the_ticks() -> None:
     world.host.early = "paused"
     assert "running 42 min" in ended(tick(world.ports(), world.given())).decision.reason
     assert last.at == NOW - dt.timedelta(minutes=42)
+
+
+def test_a_hold_names_the_sessions_still_open_and_no_ended_one() -> None:
+    world = World(config(max_sessions=3))
+    world.sessions.found = (listed("x"), listed("b", "blocked"), listed("d", "done"))
+    world.github.holding = HELD
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.HELD
+    assert found.reason.endswith("; still open: claude stop x, claude stop b")

@@ -9,10 +9,12 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Unpushed
+from shipmill.domain.gate.change_check import Changes, Pull
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head, Unpushed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.launch import Launch, Launches
 from shipmill.domain.gate.live_sessions import StallStop
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.policy.agents import Mode
 from shipmill.reconcile.claims import TickClaims
 from shipmill.reconcile.tick import tick
@@ -21,6 +23,7 @@ from .old_cases import holds
 from .tick_world import (
     MINUTE,
     NOW,
+    REPO,
     World,
     an_issue,
     calm,
@@ -408,3 +411,76 @@ def test_a_gate_whose_claims_have_no_hub_goes_on_without_them(working: bool) -> 
     found = tick(world.ports(), world.given()).decision
     assert found.action is (Action.RUNNING if working else Action.LAUNCH)
     assert world.launches.kept == Launches(launch)
+
+
+# -- a gate that has a live key, and none of its own sessions
+
+
+@pytest.mark.parametrize(("shown", "left"), [("s1", 60), ("x", 10)])
+def test_with_a_live_key_at_max_sessions_1_a_listed_session_renews_its_own_claims_alone(shown: str, left: int) -> None:
+    world, last = World(), claimed(FIRST, 3, minutes=10)
+    world.launches.kept = Launches(last, ())
+    world.sessions.found = (listed(shown),)
+    hub = claims(world, last)
+    assert ended(tick(world.ports(), world.given())).decision.action is Action.RUNNING
+    assert standing(hub) == {3: ("gate s1", left)}
+
+
+def test_under_the_cap_a_session_the_gate_did_not_launch_is_named_beside_an_ended_one() -> None:
+    world = World(config(max_sessions=3))
+    world.launches.kept = Launches(FIRST, ())
+    world.sessions.found = (listed("x"),)
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.QUIET and "1 of 3 sessions running: session x" in found.reason
+
+
+def test_at_a_cap_other_sessions_fill_the_tick_says_running() -> None:
+    world = World(config(max_sessions=2))
+    world.launches.kept = Launches(FIRST, ())
+    world.sessions.found = (listed("x"), listed("y"))
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.RUNNING and found.reason.startswith("2 of 2 sessions running: ")
+
+
+def test_at_the_cap_a_stalled_live_session_is_named_when_the_newest_ended() -> None:
+    world = beside(max_sessions=2)
+    del world.machine.runs["s1"]
+    world.machine.runs["s2"] = runs(SECOND, stalled=True)
+    world.sessions.found = (listed("x"),)
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.STALLED
+    assert found.reason.startswith("2 of 2") and "; session s2 is stalled" in found.reason
+
+
+@pytest.mark.parametrize("raced", [False, True])
+def test_the_claims_are_read_again_only_when_another_writer_moved_one(raced: bool) -> None:
+    world = limit_end(End.OK)
+    world.state.tiers[6] = [issue(4)]
+    hub = claims(world, claimed(FIRST, 3, 5))
+    if raced:
+        hub.race = hub.refs["refs/shipmill/claims/5"]
+    tick(world.ports(), world.given())
+    assert hub.calls.count("matching-refs") == (2 if raced else 1)
+
+
+def test_a_deleted_claim_is_no_ref_to_the_rest_of_the_tick() -> None:
+    """A launch later in the tick makes such a ref, since there is none left to move"""
+    world = World()
+    hub = claims(world, others=[(8, -5), (9, 40)])
+    assert world.claims is not None and {r.number.value for r in world.claims.reads()} == {8, 9}
+    assert world.claims.prune(()) is not None
+    assert {r.number.value for r in world.claims.reads()} == {9} and "refs/shipmill/claims/8" not in hub.refs
+
+
+@pytest.mark.parametrize(("running", "walks"), [(False, "hand"), (True, "due")])
+def test_a_listing_hands_nothing_while_a_session_holds_the_repo(running: bool, walks: str) -> None:
+    world, head = World(), Head("a" * 40, "SUCCESS")
+    world.launches.kept = Launches(FIRST)
+    if running:
+        world.machine.runs["s1"] = runs(FIRST)
+    world.state.tiers[3] = [WatchRow("PRS_OPEN", REPO, "#8", False, ((8, head.sha),), "land")]
+    world.state.found = Changes("sig", pulls={8: Pull(head, NOW)})
+    found = tick(world.ports(), world.given(dry_run=True, walk=True)).decision
+    assert found.walk is not None and found.walk.listing is not None
+    (reading,) = found.walk.listing.readings
+    assert reading.walk == walks

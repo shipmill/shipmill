@@ -298,14 +298,19 @@ class HostSide:
     by_end: str | None = None
     notes: dict[str, HostPause] = field(default_factory=dict)
     end_notes: dict[str, PreflightPause] = field(default_factory=dict)
+    noted: list[HostPause | None] = field(default_factory=list)  # the tick's own, each time it asked what holds
+    ended: list[PreflightPause] = field(default_factory=list)  # and those its sessions' ends wrote
+    ends: list[tuple[str, End]] = field(default_factory=list)  # each end asked to pause the host
 
     def note(self, launch: Launch, end: End | None) -> HostPause | None:
         return self.notes.get(launch.session)
 
     def holds(self, noted: HostPause | None) -> str | None:
+        self.noted.append(noted)
         return self.paused
 
     def note_end(self, launch: Launch, end: End) -> PreflightPause | None:
+        self.ends.append((launch.session, end))
         return self.end_notes.get(launch.session)
 
     def bucket(self) -> str | None:
@@ -317,6 +322,7 @@ class HostSide:
         return self.late
 
     def holds_end(self, written: Sequence[PreflightPause]) -> str | None:
+        self.ended += written
         return self.by_end
 
 
@@ -429,6 +435,7 @@ class GitHub:
     items: Listing = field(default_factory=lambda: Listing({}))
     unkept: str | None = None
     login_error: ShipmillError | None = None
+    maintainers: tuple[str, ...] = ()  # whom the sweep's writes were made for
     reads: list[StateRead] = field(default_factory=list)  # how each state was read
 
     def __post_init__(self) -> None:
@@ -468,6 +475,7 @@ class GitHub:
         return ListingRead(self.items, self.unkept)
 
     def writes(self, identity: Identity | None, maintainers: tuple[str, ...]) -> Writes:
+        self.maintainers = maintainers
         return self.due
 
     def listing_reads(self, source: Source, met: WalkMet, read: StateRead) -> ListingReads:

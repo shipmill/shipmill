@@ -18,7 +18,7 @@ from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launches
 from shipmill.domain.gate.session_state import Dead, Deaths
 from shipmill.domain.gate.sweep_writes import Notice, Proposals
-from shipmill.domain.gate.walk_records import ListedMark, Questions, SweepFailed, Swept
+from shipmill.domain.gate.walk_records import Cursor, ListedMark, Questions, SweepFailed, Swept
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
@@ -438,3 +438,23 @@ def test_a_finished_session_is_named_for_the_launch_to_stop() -> None:
     world.state.tiers[6] = [issue(3)]
     handing = ready(tick(world.ports(), world.given())).decision.handing
     assert handing is not None and handing.finished == ("a",)
+
+
+@pytest.mark.parametrize(("updated", "walks"), [(NOW, True), (NOW - 3 * HOUR, False)], ids=["since", "before"])
+def test_an_item_a_pull_request_depends_on_makes_the_tick_walk_once_it_moves(updated: dt.datetime, walks: bool) -> None:
+    world, item = calm(), ItemRef("acme/lib", 12)
+    world.github.pulled = (ListedPull(8, (item,), Labels(), ()),)
+    world.state.found = Changes("sig", pulls={8: Pull(OLD, NOW - 3 * HOUR)})
+    world.state.items[item] = WaitedItem(updated, closed=False)
+    tick(world.ports(), world.given())
+    assert ("tier 6" in world.seen) is walks
+
+
+@pytest.mark.parametrize(("until", "reads"), [(NOW, True), (None, False)], ids=["a claim lapsed", "none did"])
+def test_a_lapsed_claim_has_tiers_4_and_6_read_whatever_the_list_shows(until: dt.datetime | None, reads: bool) -> None:
+    world = moved(calm())
+    world.files.cursor_kept = Cursor(NOW - HOUR, "sig", base_red=False, claims_until=until)
+    world.files.mark = ListedMark(NOW - HOUR, frozenset({4}))
+    world.lists(an_issue(4, NOW - 2 * HOUR))
+    tick(world.ports(), world.given())
+    assert ("tier 6" in world.seen) is reads
