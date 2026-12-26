@@ -23,6 +23,10 @@ To record again, on purpose only (a slice records the cases it names, spec 173 s
 
     SHIPMILL_TICK_RECORD=1 uv run pytest -q tests/test_gate_tick.py
 
+A test with a call that starts no session has a second item, `<test>@v2` (tests/conftest.py makes it): the
+same body, each such call decided by v2's tick (tests/tick_v2.py, S-173-21) and any other by the old gate, on
+the same state files, all held to the same record. `runs_v2` picks the calls.
+
 A test recorded replaces its own record alone, and `uv run python -m tests.tick_cases` then drops the
 records of tests that are gone. Slice 22 of spec 173 deletes this file and the golden files."""
 
@@ -74,6 +78,8 @@ from shipmill.requires import running as running_version
 from shipmill.version import Version
 from shipmill.views.gate import LISTING_VIEWS
 
+from . import tick_reads, tick_v2
+
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
 RECORD = "SHIPMILL_TICK_RECORD"  # set: write the golden files instead of comparing with them
@@ -91,6 +97,25 @@ type Effect = dict[str, Json]
 # --- One test's calls ---------------------------------------------------------------------------
 
 
+V2 = "@v2"  # ends the id of a test's second item
+LEFT = frozenset(
+    {
+        "test_gate_claims::test_s102_3_of_two_gates_that_read_no_claim_only_the_first_to_create_the_ref_launches",
+        "test_gate_claims::test_s102_8_a_land_due_launch_claims_its_pull_request_and_a_lost_race_starts_nothing",
+        "test_gate_hands::test_s061_13_a_hand_off_no_longer_due_starts_nothing_and_writes_no_cursor",
+        "test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[commit]",
+        "test_gate_headless::test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix",
+        "test_gate_verify::test_s064_6_a_malformed_verify_json_fails_the_tick_before_any_session",
+        "test_sandbox_grant_labels::test_a_labels_read_that_fails_fails_the_tick",
+        "test_sandbox_preflight::test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session",
+        "test_sandbox_preflight::test_s087_13_a_widening_settings_file_fails_the_tick_and_starts_no_session",
+        "test_sandbox_preflight::test_s087_13_the_checkouts_sandbox_key_fails_the_tick",
+        "test_sandbox_preflight::test_s087_17_a_host_that_cant_confine_fails_the_tick_and_starts_no_session",
+    }
+)
+"""Tests whose calls start no session and yet reach a launch, which slice 17 of spec 173 writes (S-173-23)"""
+
+
 @dataclasses.dataclass
 class Case:
     """One test: its id, the folder pytest gives its temporary paths under, and its calls so far"""
@@ -102,6 +127,12 @@ class Case:
     calls: list[Json] = dataclasses.field(default_factory=list)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)  # a commit -> its placeholder
     sessions: int = 0  # the session ids given out
+    reads: list[tick_reads.Record | None] = dataclasses.field(default_factory=list)  # of GitHub, by call
+    decided_by_v2: bool = False  # the call that runs, or ran last
+
+    @property
+    def v2(self) -> bool:
+        return self.id.endswith(V2)
 
     @property
     def file(self) -> Path:
@@ -112,6 +143,26 @@ class Case:
     def name(self) -> str:
         return record_name(self.id)
 
+    @property
+    def test(self) -> str:
+        """The test's key in the counts of reads, which are of the repo's own records alone"""
+        return f"{self.file.stem}::{self.name}"
+
+    def read(self, counts: Mapping[str, int]) -> None:
+        """What the last call read of GitHub, held to its record"""
+        self.reads[-1] = dict(sorted(counts.items()))
+        if self.record or self.golden != GOLDEN:
+            return
+        kept = tick_reads.load().get(self.test, [])
+        number = len(self.reads)
+        if self.decided_by_v2 and number <= len(kept):
+            if above := list(tick_reads.more(kept[number - 1] or {}, counts)):
+                raise AssertionError(f"{self.id}, tick {number} read more of GitHub: {'; '.join(above)}")
+            return
+        if number > len(kept) or kept[number - 1] != self.reads[-1]:
+            said = kept[number - 1] if number <= len(kept) else "no record"
+            raise AssertionError(f"{self.id}, tick {number} read {self.reads[-1]} of GitHub, not {said}")
+
     def session(self) -> uuid.UUID:
         """The next session id: the test's calls count on, as two ticks never share one"""
         self.sessions += 1
@@ -120,6 +171,7 @@ class Case:
     def made(self, call: Json) -> None:
         """Compare one more call with its record, or keep it to be written"""
         self.calls.append(call)
+        self.reads.append(None)
         if self.record:
             return
         kept = [hosted(call) for call in load(self.file).get(self.name, [])]
@@ -136,6 +188,8 @@ class Case:
         """The test passed: write its record, or hold it to as many calls as its record has"""
         if self.record:
             save(self.file, self.name, self.calls)
+            if self.golden == GOLDEN:
+                tick_reads.save(self.test, self.reads)
             return
         kept = len(load(self.file).get(self.name, []))
         if kept != len(self.calls):
@@ -165,7 +219,33 @@ def _version() -> re.Pattern[str]:
 
 def record_name(test: str) -> str:
     """A test's name in its golden file; a parameter may hold the running version"""
-    return unversioned(test.partition("::")[2])
+    return unversioned(test.partition("::")[2].removesuffix(V2))
+
+
+def starts_none(record: Json) -> bool:
+    """Whether a whole-tick call's record names no session, a start that failed included"""
+    decision = record.get("decision")
+    if decision is not None and decision["launched"] is not None:
+        return False
+    return not any("start" in effect for effect in record.get("effects", []))
+
+
+def again_by_v2(test: str) -> bool:
+    """Whether a test has a call for v2's tick to decide"""
+    case = Case(test, Path())
+    if case.test in LEFT:
+        return False
+    calls = load(case.file).get(case.name, [])
+    whole = tick_reads.load().get(case.test, [])  # None for a call of the walk alone
+    return any(reads is not None and starts_none(call) for call, reads in zip(calls, whole, strict=False))
+
+
+def runs_v2(case: Case) -> bool:
+    """Whether v2's tick decides the case's next call: one whose record names no session"""
+    if not case.v2:
+        return False
+    kept, number = load(case.file).get(case.name, []), len(case.calls)
+    return number < len(kept) and starts_none(kept[number])
 
 
 def again(test: str) -> str:
@@ -476,14 +556,34 @@ class Scrub:
 # --- The effects, watched where they leave the tick ---------------------------------------------
 
 
+OWN_FILES = frozenset({"helpers", "listing kept"})  # effects that write shipmill's own files alone (D-237)
+
+
+def outside_ops() -> str | None:
+    """The module of `reconcile` that asked for what runs now, when no operation stands between; None when one
+    does, or when no tick of `reconcile` asked"""
+    frame = inspect.currentframe()
+    while frame is not None:
+        name = str(frame.f_globals.get("__name__", ""))
+        if name.startswith("shipmill.ops."):
+            return None
+        if name.startswith("shipmill.reconcile."):
+            return f"{name}.{frame.f_code.co_name}"
+        frame = frame.f_back
+    return None
+
+
 class Effects:
     """The tick's effects in their order"""
 
     def __init__(self) -> None:
         self.seen: list[Effect] = []
+        self.v2 = False  # v2's tick decides, so each effect of it on GitHub or the machine is an operation's
 
     def did[T](self, kind: str, what: Json, act: Callable[[], T]) -> T:
         """act, written down before it runs, so one it starts comes after it, with how it failed"""
+        if self.v2 and kind not in OWN_FILES and (caller := outside_ops()) is not None:
+            raise AssertionError(f"{kind} {what} by {caller}, no operation's (S-173-22)")
         effect: Effect = {kind: what}
         self.seen.append(effect)
         try:
@@ -615,6 +715,7 @@ def call[R](
     effects: Effects,
     run: Callable[[], R],
     told: Callable[[R], Json],
+    counts: tick_reads.Counts | None = None,
 ) -> R:
     """Run one call and hold what it did to its record"""
     before = files(folders)
@@ -624,6 +725,8 @@ def call[R](
         printed = {name: lines(tee.kept.getvalue()) for name, tee in (("out", out), ("err", err)) if tee.kept.tell()}
         found |= {"printed": printed, "files": changed(before, files(folders)), "effects": effects.seen}
         case.made(Scrub(case, given)({k: v for k, v in found.items() if v not in ({}, [])}))
+        if counts is not None:
+            case.read(counts)
 
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -668,6 +771,7 @@ def recorded[**P, R](old: Callable[P, R], how: Callable[[Case, dict[str, Any]], 
 
 def _gate(case: Case, given: dict[str, Any]) -> Any:
     effects = Effects()
+    counts = tick_reads.watched(given)
     git: Git = given["git"]
     now: dt.datetime = given["now"]
     dry_run = bool(given.get("dry_run", False))
@@ -747,6 +851,9 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     given.setdefault("version", lambda: VERSION)
     given.setdefault("started", lambda pid: None)  # a fake's pid may be a real process here
     given["git"] = watched_git(git, effects)
+    case.decided_by_v2 = runs_v2(case)
+    if case.decided_by_v2:
+        given["decide"], effects.v2 = tick_v2.decided, True
     seams = given.get("host_seams")
     folders = {
         "state": state_of(git),
@@ -766,7 +873,7 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
             record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
         return record
 
-    return call(case, folders, Given(git.root, now, secrets), effects, lambda: old_gate.gate(**given), told)
+    return call(case, folders, Given(git.root, now, secrets), effects, lambda: old_gate.gate(**given), told, counts)
 
 
 def state_of(git: Git) -> Path | None:
@@ -880,6 +987,7 @@ def main() -> None:
         for name in list(load(path)):
             if (source.name, name) not in kept:
                 save(path, name, [])
+                tick_reads.save(f"{path.stem}::{name}", [])
                 print(f"{path.name}: dropped {name}")
 
 

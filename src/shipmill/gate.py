@@ -58,7 +58,6 @@ from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import (
     CAUSED,
     NOT_TAKEN,
-    Backoff,
     End,
     Hand,
     Handed,
@@ -103,6 +102,7 @@ from shipmill.domain.gate.gate_records import SandboxRefused as SandboxRefused
 from shipmill.domain.gate.gate_records import SweepMark as SweepMark
 from shipmill.domain.gate.gate_records import TickRecord as TickRecord
 from shipmill.domain.gate.gate_records import Unpushed as Unpushed
+from shipmill.domain.gate.gate_records import WalkRun as WalkRun
 from shipmill.domain.gate.gate_records import ago as ago
 from shipmill.domain.gate.gate_records import handed_pulls as handed_pulls
 from shipmill.domain.gate.gate_records import live_keys as live_keys
@@ -1420,31 +1420,6 @@ STATE_FILES = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class WalkRun:
-    """How far a tick's walk went (spec 046): whether the change check found a change, the
-    tiers it read, in order, and whether it swept; and what its pre-check did (spec 103), None
-    when it ran none, which `--json` prints only when it ran one"""
-
-    change: bool
-    tiers: tuple[int, ...]
-    sweep: bool
-    precheck: PrecheckRun | None = None
-    backoff: Backoff | None = None  # S-112-16: a due sweep it skipped for the back-off
-
-    def record(self) -> dict[str, object]:
-        backoff = None if self.backoff is None else self.backoff.record()
-        found: dict[str, object] = {
-            "change": self.change,
-            "tiers": list(self.tiers),
-            "sweep": self.sweep,
-            "sweep_backoff": backoff,
-        }
-        if self.precheck is not None:
-            found["precheck"] = self.precheck.record()  # S-103-11
-        return found
-
-
 class SweepError(ReleaseError):
     """A sweep's failed read (S-112-13), failing the tick as any failed read does (S-046-11),
     with the sweep-failed.json it leaves unless a dry run"""
@@ -2012,6 +1987,20 @@ def decision_fix(decision: Decision) -> str | None:
 def load_tick(path: Path) -> TickRecord | None:
     """tick.json as `store.gate_records.load_tick` reads it, a refused key as this release's own"""
     return gate_records.load_tick(path, CATALOGUE)
+
+
+def walk_record(walk: WalkRun) -> dict[str, object]:
+    """A walk in the tick's `--json`, its pre-check only when it ran one"""
+    backoff = None if walk.backoff is None else walk.backoff.record()
+    found: dict[str, object] = {
+        "change": walk.change,
+        "tiers": list(walk.tiers),
+        "sweep": walk.sweep,
+        "sweep_backoff": backoff,
+    }
+    if walk.precheck is not None:
+        found["precheck"] = walk.precheck.record()  # S-103-11
+    return found
 
 
 def sweep_mark(walk: WalkRun | None) -> SweepMark:
@@ -2667,6 +2656,7 @@ def gate(
     progress: ProgressWriter | None = None,
     unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
     cache: ListingReader | None = None,
+    decide: Callable[..., tuple[Decision, str | None, tuple[Waiting, ...]]] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -2922,7 +2912,7 @@ def gate(
         # S-087-14: read before the tick acts, beside its decision, never in it
         ended = unread_sandboxed(tick.parent, started)
         refusal = None if ended is None else SessionLog.of(tick.parent, ended.session).refused()
-        decision, launched, waiting = decided(
+        decision, launched, waiting = (decide or decided)(
             git,
             repo,
             reading,
@@ -4163,7 +4153,7 @@ def tick_record(
         "auth": decision.credential.value,  # token-file or login (spec 035), api-key (spec 100)
         "preflight": None if decision.auth is None else decision.auth.record(),
         "dead": None if decision.dead is None else decision.dead.record(),
-        "walk": None if decision.walk is None else decision.walk.record(),  # spec 046: how far the walk went
+        "walk": None if decision.walk is None else walk_record(decision.walk),  # spec 046: how far the walk went
         "item": decision.work[0].brief() if len(decision.work) == 1 else None,
         "running": None if decision.running is None else decision.running.record(),  # S-048-16
         "in_flight": None if decision.in_flight is None else decision.in_flight.record(),  # S-048-25

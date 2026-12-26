@@ -154,19 +154,19 @@ def test_s048_22_open_pull_requests_group_by_their_heads_rollup() -> None:
 
 def test_s048_22_the_line_reads_as_the_specs_example() -> None:
     result = LastResult(GateSession("5f"), ItemLine("PRS_OPEN #770"), NOW - dt.timedelta(hours=3))
-    flight = InFlight((771, 773), (772,), (), Landed(770, NOW - dt.timedelta(hours=3)), result)
+    flight = InFlight((771, 773), (772,), (), Landed(770, NOW - dt.timedelta(hours=3)), result=result)
     assert flight.line(NOW) == (
         "in flight: 2 wait on CI (#771, #773), 1 waits to land (#772); last landed #770 3 h ago;"
         " last result: session 5f on PRS_OPEN #770, ended 3 h ago"
     )
-    failing = InFlight((771,), (772, 773), (774,), None, None)
+    failing = InFlight((771,), (772, 773), (774,), None, result=None)
     assert failing.line(NOW).startswith(
         "in flight: 1 waits on CI (#771), 2 wait to land (#772, #773), 1 fails CI (#774);"
     )
 
 
 def test_s048_22_each_part_has_its_wording_when_there_is_none() -> None:
-    assert InFlight((), (), (), None, None).line(NOW) == NONE_LINE
+    assert InFlight((), (), (), None, result=None).line(NOW) == NONE_LINE
 
 
 def test_s048_22_both_quiet_lines_end_with_what_is_in_flight(checkout: Git) -> None:
@@ -324,7 +324,7 @@ def test_s048_25_json_prints_in_flight_on_quiet_and_null_otherwise(checkout: Git
 
 def test_s048_25_tick_json_round_trips_in_flight(tmp_path: Path) -> None:
     result = LastResult(GateSession("s1"), ItemLine("INCIDENT_OPEN #9"), NOW)
-    flight = InFlight((771,), (), (774,), Landed(770, NOW), result)
+    flight = InFlight((771,), (), (774,), Landed(770, NOW), result=result)
     record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
     path = tmp_path / TICK
     save_tick(path, record)
@@ -374,7 +374,7 @@ def prs_assignees(changes: Changes) -> dict[int, list[str]]:
 
 
 def test_853_tick_json_round_trips_with_person_and_reads_one_written_before_it(tmp_path: Path) -> None:
-    flight = InFlight((), (772,), (), None, None, ((160, ("romamo",)),))
+    flight = InFlight((), (772,), (), None, result=None, with_person=((160, ("romamo",)),))
     record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
     path = tmp_path / TICK
     save_tick(path, record)
@@ -384,7 +384,7 @@ def test_853_tick_json_round_trips_with_person_and_reads_one_written_before_it(t
     del data["in_flight"]["with_person"]  # a tick.json a shipmill before #853 wrote
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = load_tick(path)
-    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, None)
+    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, result=None)
     data["in_flight"]["with_person"] = [{"number": 160, "assignees": ["not a login"]}]
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ReleaseError, match=r"in_flight\.with_person\.assignees must be a list of logins"):
@@ -440,7 +440,7 @@ def test_914_an_enterprise_managed_users_pull_request_never_fails_the_change_che
 
 
 def test_914_tick_json_round_trips_drafts_and_reads_one_written_before_it(tmp_path: Path) -> None:
-    flight = InFlight((), (), (), None, None, (), (912,))
+    flight = InFlight((), (), (), None, result=None, with_person=(), drafts=(912,))
     record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
     path = tmp_path / TICK
     save_tick(path, record)
@@ -449,7 +449,7 @@ def test_914_tick_json_round_trips_drafts_and_reads_one_written_before_it(tmp_pa
     del data["in_flight"]["drafts"]  # a tick.json a shipmill before #914 wrote
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = load_tick(path)
-    assert loaded is not None and loaded.in_flight == InFlight((), (), (), None, None)
+    assert loaded is not None and loaded.in_flight == InFlight((), (), (), None, result=None)
     data["in_flight"]["drafts"] = ["#912"]
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ReleaseError, match=r"in_flight\.drafts must be a pull request number"):
@@ -546,7 +546,7 @@ def test_2131_the_quiet_line_names_the_pull_requests_waiting_on_a_decision_and_c
         " 2 conflict with main (#2035, #2036), 1 is a draft (#912); no landed pull request in the last 10 commits;"
         " no session has ended with a result yet"
     )
-    one = InFlight((), (), (), None, None, decision=(1991,), conflicting=(2035,), default_branch="main")
+    one = InFlight((), (), (), None, result=None, decision=(1991,), conflicting=(2035,), default_branch="main")
     assert one.line(NOW).startswith("in flight: 1 waits on a decision (#1991), 1 conflicts with main (#2035);")
     assert quiet.in_flight is not None
     record = quiet.in_flight.record()
@@ -554,7 +554,7 @@ def test_2131_the_quiet_line_names_the_pull_requests_waiting_on_a_decision_and_c
 
 
 def test_2131_tick_json_round_trips_decision_and_conflicting_and_reads_one_written_before_it(tmp_path: Path) -> None:
-    flight = InFlight((), (772,), (), None, None, decision=(1991,), conflicting=(2035,), default_branch="main")
+    flight = InFlight((), (772,), (), None, result=None, decision=(1991,), conflicting=(2035,), default_branch="main")
     record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
     path = tmp_path / TICK
     save_tick(path, record)
@@ -564,7 +564,7 @@ def test_2131_tick_json_round_trips_decision_and_conflicting_and_reads_one_writt
         del data["in_flight"][key]  # a tick.json a shipmill before #2131 wrote
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = load_tick(path)
-    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, None)
+    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, result=None)
     data["in_flight"]["conflicting"] = [2035]  # a conflict with no branch to name
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ReleaseError, match=r"in_flight\.conflicting needs default_branch"):

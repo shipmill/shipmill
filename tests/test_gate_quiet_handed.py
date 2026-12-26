@@ -43,7 +43,9 @@ def held(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> 
 
 
 def due(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> str | None:
-    found = InFlight((), (), (774,), None, None).holding(Handed({"PRS_OPEN #774": hand}), live, NOW, RETRY, idle_days)
+    found = InFlight((), (), (774,), None, result=None).holding(
+        Handed({"PRS_OPEN #774": hand}), live, NOW, RETRY, idle_days
+    )
     return found.held()
 
 
@@ -91,13 +93,21 @@ def test_s138_10_an_idle_hand_under_idle_days_0_is_never_handed_on_time_so_waits
 def test_s138_10_a_hand_past_its_time_holds_nothing() -> None:
     assert held(Hand(GateSession("s1"), NOW - 25 * HOUR)) == ()
     assert due(Hand(GateSession("s1"), NOW - 25 * HOUR)) is None
-    assert InFlight((), (), (774,), None, None).line(NOW).startswith("in flight: 1 fails CI (#774); ")
+    assert InFlight((), (), (774,), None, result=None).line(NOW).startswith("in flight: 1 fails CI (#774); ")
 
 
 def test_s138_10_only_pull_requests_failing_conflicting_or_waiting_to_land_are_named() -> None:
     hands = Handed({f"PRS_OPEN #{n}": Hand(GateSession("s1"), NOW - HOUR) for n in (771, 772, 774, 775, 776, 912)})
     flight = InFlight(
-        (771,), (772,), (774,), None, None, decision=(776,), conflicting=(775,), default_branch="main", drafts=(912,)
+        (771,),
+        (772,),
+        (774,),
+        None,
+        result=None,
+        decision=(776,),
+        conflicting=(775,),
+        default_branch="main",
+        drafts=(912,),
     )
     found = flight.holding(hands, frozenset(), NOW, RETRY, 7)
     assert [h.number for h in found.handed] == [772, 774, 775]  # not on CI, a decision, or a draft
@@ -105,10 +115,10 @@ def test_s138_10_only_pull_requests_failing_conflicting_or_waiting_to_land_are_n
     other = Handed(
         {"ISSUES NEW #774": Hand(GateSession("s1"), NOW - HOUR), "f-incident": Hand(GateSession("s1"), NOW - HOUR)}
     )
-    assert InFlight((), (), (774, 777), None, None).holding(other, frozenset(), NOW, RETRY, 7).handed == (
+    assert InFlight((), (), (774, 777), None, result=None).holding(other, frozenset(), NOW, RETRY, 7).handed == (
         HandedPull(774, NOW + 23 * HOUR, HandWhy.RETRY),
     )
-    assert InFlight((), (), (777,), None, None).holding(other, frozenset(), NOW, RETRY, 7).handed == ()
+    assert InFlight((), (), (777,), None, result=None).holding(other, frozenset(), NOW, RETRY, 7).handed == ()
 
 
 def test_s138_10_hands_group_by_when_they_fall_due_ordered_by_it_after_the_pull_request_groups() -> None:
@@ -126,7 +136,9 @@ def test_s138_10_hands_group_by_when_they_fall_due_ordered_by_it_after_the_pull_
             "PRS_OPEN #2542": Hand(GateSession("s6"), NOW - HOUR),
         }
     )
-    flight = InFlight((), (2542,), (2521, 2523), None, None, conflicting=(2500, 2540, 2541), default_branch="main")
+    flight = InFlight(
+        (), (2542,), (2521, 2523), None, result=None, conflicting=(2500, 2540, 2541), default_branch="main"
+    )
     found = flight.holding(hands, frozenset({"s6"}), NOW, RETRY, 7)
     assert found.line(NOW).startswith(
         "in flight: 1 waits to land (#2542), 2 fail CI (#2521, #2523), 3 conflict with main (#2500, #2540, #2541),"
@@ -272,7 +284,7 @@ def test_s138_11_tick_json_round_trips_handed_and_reads_one_written_before_it(tm
         HandedPull(774, NOW + HOUR, HandWhy.RETRY),
         HandedPull(775, None, HandWhy.RUNNING),
     )
-    flight = InFlight((), (772,), (774, 775), Landed(770, NOW), None, handed=handed)
+    flight = InFlight((), (772,), (774, 775), Landed(770, NOW), result=None, handed=handed)
     record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
     path = tmp_path / TICK
     save_tick(path, record)
@@ -281,7 +293,7 @@ def test_s138_11_tick_json_round_trips_handed_and_reads_one_written_before_it(tm
     del data["in_flight"]["handed"]  # a tick.json a shipmill before spec 138 wrote
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = load_tick(path)
-    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (774, 775), Landed(770, NOW), None)
+    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (774, 775), Landed(770, NOW), result=None)
 
 
 @pytest.mark.parametrize(
@@ -295,7 +307,7 @@ def test_s138_11_tick_json_round_trips_handed_and_reads_one_written_before_it(tm
     ],
 )
 def test_s138_11_a_malformed_handed_entry_fails_tick_json(tmp_path: Path, entry: object, error: str) -> None:
-    flight = InFlight((), (), (774,), None, None)
+    flight = InFlight((), (), (774,), None, result=None)
     path = tmp_path / TICK
     save_tick(path, TickRecord(NOW, "QUIET", "x", None, None, None, flight))
     data = json.loads(path.read_text(encoding="utf-8"))
