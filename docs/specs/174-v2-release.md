@@ -313,4 +313,12 @@ The maintainer decided the first on 2026-12-26. The next four are theirs. The re
 
 ## Issues
 
+- shipmill/shipmill#3694: S-174-1, S-174-2
+- shipmill/shipmill#3695: S-174-3
+- shipmill/shipmill#3696: S-174-4, S-174-5
+- shipmill/shipmill#3697: S-174-6, S-174-7, S-174-8, S-174-9, S-174-10, S-174-11
+- shipmill/shipmill#3698: S-174-12, S-174-13
+- shipmill/shipmill#3699: S-174-14, S-174-15, S-174-16, S-174-17, S-174-18
+- shipmill/shipmill#3700: S-174-19
+
 ## Verification
