@@ -31,6 +31,7 @@ from shipmill.domain.gate.credential_pause import LOGIN, AuthProbe, CredentialPa
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.usage_windows import usage_room
 from shipmill.host import claude
+from shipmill.host.claude import limit_resets
 from shipmill.store import credential_pauses as pauses
 
 NOW = dt.datetime(2026, 12, 25, 9, 15, tzinfo=dt.UTC)
@@ -222,9 +223,11 @@ def test_s173_7_resets_at_is_the_rejected_limits_not_a_later_windows_warning() -
     def event(status: str, at: dt.datetime) -> dict[str, object]:
         return {"type": "rate_limit_event", "rate_limit_info": {"status": status, "resetsAt": at.timestamp()}}
 
-    assert newest_reset([event("allowed_warning", NOW + HOUR), event("rejected", NOW)]) == NOW
-    assert newest_reset([event("allowed", NOW), event("allowed_warning", NOW + HOUR)]) == NOW + HOUR
-    assert newest_reset([{"type": "result", "is_error": False}]) is None
+    assert newest_reset(limit_resets([event("allowed_warning", NOW + HOUR), event("rejected", NOW)])) == NOW
+    assert newest_reset(limit_resets([event("allowed", NOW), event("allowed_warning", NOW + HOUR)])) == NOW + HOUR
+    assert newest_reset(limit_resets([{"type": "result", "is_error": False}])) is None
+    with pytest.raises(ValueError, match="resetsAt must be a number"):
+        limit_resets([{"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": "soon"}}])
 
 
 @pytest.mark.parametrize(

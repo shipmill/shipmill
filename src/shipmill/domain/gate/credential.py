@@ -261,5 +261,5 @@ class ClaudeAuth:
         """A CLAUDE_AUTH tick's reason, ending with the fix after "fix: " """
         return f"Claude Code can't authenticate on this host ({self.problem}): no session starts; fix: {self.fix}"
 
-    def record(self) -> dict[str, object]:
+    def record(self) -> dict[str, bool | str | None]:
         return {"ok": self.ok, "problem": self.problem, "fix": None if self.ok else self.fix}

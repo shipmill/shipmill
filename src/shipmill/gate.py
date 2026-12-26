@@ -136,7 +136,7 @@ from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
-from shipmill.host.claude import credential_id
+from shipmill.host.claude import credential_id, limit_resets
 from shipmill.host.git import Git
 from shipmill.host.session_tree import tree_kept as tree_kept
 from shipmill.host.watch_checkout import watched
@@ -3120,7 +3120,7 @@ def session_resets(state: Path, session: str) -> dt.datetime | None:
         return None
     events = log_events(log, session, tail_lines(log))
     try:
-        return newest_reset(events)
+        return newest_reset(limit_resets(events))
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 

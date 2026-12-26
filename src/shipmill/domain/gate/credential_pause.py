@@ -7,7 +7,7 @@ A credential is named without holding it: `login` for the host's Claude Code log
 digits of the SHA-256 of its file's content (S-089-5, S-100-14, D-100)"""
 
 import datetime as dt
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from shipmill.domain.gate.credential import (
@@ -57,8 +57,8 @@ class CredentialPause:
         if not self.session:
             raise ValueError("a pause names the session whose end wrote it")
 
-    def record(self) -> dict[str, object]:
-        found: dict[str, object] = {"cause": self.cause.value, "session": self.session, "at": self.at.isoformat()}
+    def record(self) -> dict[str, str]:
+        found = {"cause": self.cause.value, "session": self.session, "at": self.at.isoformat()}
         if self.resets_at is not None:
             found["resets_at"] = self.resets_at.isoformat()
         if self.notified is not None:
@@ -88,25 +88,21 @@ class CredentialPause:
         return replace(self, lifted=at)
 
 
-def newest_reset(events: Sequence[Mapping[str, object]]) -> dt.datetime | None:
-    """The newest `resetsAt` a session's `rate_limit_event`s carry, epoch seconds in their
-    rate_limit_info, as a time: of the rejected ones, the limit that stopped it, when it has
-    any, so an allowed warning about a later window doesn't stretch the pause; else of every
+@dataclass(frozen=True, slots=True)
+class LimitReset:
+    """When a usage limit resets, as one `rate_limit_event` of a session says, and whether that limit
+    refused the session"""
+
+    at: dt.datetime
+    rejected: bool
+
+
+def newest_reset(resets: Sequence[LimitReset]) -> dt.datetime | None:
+    """The newest reset a session's events carry: of the rejected ones, the limit that stopped it, when
+    it has any, so an allowed warning about a later window doesn't stretch the pause; else of every
     one. None when none carries one"""
-    rejected: list[dt.datetime] = []
-    every: list[dt.datetime] = []
-    for event in events:
-        info = event.get("rate_limit_info")
-        if event.get("type") != "rate_limit_event" or not isinstance(info, dict) or "resetsAt" not in info:
-            continue
-        resets = info["resetsAt"]
-        if isinstance(resets, bool) or not isinstance(resets, int | float):
-            raise ValueError(f"a rate_limit_event's resetsAt must be a number, got {resets!r}")
-        at = dt.datetime.fromtimestamp(resets, tz=dt.UTC)
-        every.append(at)
-        if info.get("status") == "rejected":
-            rejected.append(at)
-    return max(rejected or every, default=None)
+    rejected = [reset.at for reset in resets if reset.rejected]
+    return max(rejected or [reset.at for reset in resets], default=None)
 
 
 def writes(found: CredentialPause | None, session: str, end: End) -> bool:

@@ -15,7 +15,7 @@ class UsageWindow:
     name: str
     used: int | float  # a whole percent as an int, as `/usage` prints it
 
-    def record(self) -> dict[str, object]:
+    def record(self) -> dict[str, str | int | float]:
         return {"name": self.name, "used": self.used}
 
 
