@@ -1,42 +1,43 @@
 """Spec 032: `shipmill downstream start` and the reusable .github/workflows/downstream.yml"""
 
 import datetime as dt
+import io
+import itertools
 import json
 import re
 import subprocess
 import sys
 import textwrap
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
 
+from shipmill import commands
 from shipmill.app import Answer
-from shipmill.cli import main
-from shipmill.downstream import (
-    FORK_TITLE,
-    AppDispatcher,
+from shipmill.commands import downstream_collect, downstream_start, entry
+from shipmill.domain.release.downstream import (
     Check,
     CommitSha,
     Conclusion,
-    Downstream,
-    DownstreamConfig,
-    GhLibrary,
-    HeadMoved,
     Pull,
     Status,
     Written,
     declares_sha,
-    key_problem,
-    parse_pull,
-    start,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.downstream_app import AppDispatcher, key_problem
+from shipmill.forge.downstream_library import GhLibrary, parse_check, parse_pull
+from shipmill.forge.workflow_writer import WorkflowWriter
+from shipmill.forge.writer import AppReach
 from shipmill.init import downstream_caller_text
+from shipmill.ops.downstream_start import FORK_TITLE, DownstreamStarted, start
+from shipmill.policy.downstream import Downstream, DownstreamConfig
 
 from .conftest import POLICY
 from .test_app import FakeSigner, key_file
+from .test_decider_token import FakeWeb
 
 ROOT = Path(__file__).parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "downstream.yml"
@@ -162,16 +163,129 @@ def run(
     api: DownstreamApi,
     key: Path,
     actor: str | None = None,
-    origin: str | None = None,
+    origin: str = LIBRARY,
     config: DownstreamConfig = CONFIG,
     sha: str | None = SHA,
 ) -> list[str]:
+    """What start says it did, a line each"""
+    return answered(library, api, key, actor, origin, config, sha).said.split("\n")
+
+
+def answered(
+    library: FakeLibrary,
+    api: DownstreamApi,
+    key: Path,
+    actor: str | None = None,
+    origin: str = LIBRARY,
+    config: DownstreamConfig = CONFIG,
+    sha: str | None = SHA,
+) -> DownstreamStarted:
     """start as the reusable workflow runs it: a person's start (an actor) pinned to sha"""
     signer = FakeSigner()
     dispatcher = AppDispatcher(APP, key, signer, api, clock)
     pinned = CommitSha(sha) if actor is not None and sha is not None else None
     key_check = key_problem(APP, key, signer, api, clock)
     return start(config, library, dispatcher, key_check, 12, actor, origin, clock, pinned)
+
+
+TOKEN = "ghs_the-workflows-own"
+JOB = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": LIBRARY, "GH_TOKEN": TOKEN}
+"""What a workflow's job sets, and the token its step passes"""
+
+
+@dataclass
+class LibraryGh:
+    """gh on the library's repository, answered from a FakeLibrary; it keeps each call and its token"""
+
+    library: FakeLibrary
+    calls: list[list[str]] = field(default_factory=list)
+    tokens: set[str | None] = field(default_factory=set)
+
+    def __call__(self, args: list[str], env: Mapping[str, str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+        self.calls.append(args)
+        self.tokens.add(env.get("GH_TOKEN"))
+        try:
+            return subprocess.CompletedProcess(args, 0, json.dumps(self.answer(args, stdin)), "")
+        except ReleaseError as exc:
+            return subprocess.CompletedProcess(args, 1, "", str(exc))
+
+    def answer(self, args: list[str], stdin: str | None) -> object:
+        if args[:2] == ["workflow", "run"]:
+            given = dict(value.split("=", 1) for flag, value in itertools.pairwise(args) if flag == "-f")
+            self.library.dispatch_collect(args[args.index("--ref") + 1], int(given["pr"]), given["collect"])
+            return None
+        path = next(word for word in args if word.startswith(f"repos/{LIBRARY}/")).removeprefix(f"repos/{LIBRARY}/")
+        if path.startswith("pulls/"):
+            pull = self.library.pull(int(path.removeprefix("pulls/")))
+            return {
+                "number": pull.number,
+                "head": {"sha": pull.head_sha, "repo": pull.head_repo and {"full_name": pull.head_repo}},
+                "base": {"repo": {"full_name": pull.repo, "default_branch": pull.default_branch}},
+            }
+        if stdin is None:
+            name = next(word for word in args if word.startswith("check_name=")).removeprefix("check_name=")
+            found = self.library.read_check(path.split("/")[1], name)
+            return {"check_runs": [] if found is None else [{**raw(found.check), "id": found.id}]}
+        body = json.loads(stdin)
+        check = parse_check({**body, "id": 0}).check
+        if "POST" in args:
+            return {"id": self.library.create_check(body["head_sha"], check)}
+        self.library.update_check(int(path.removeprefix("check-runs/")), check)
+        return {}
+
+
+def raw(check: Check) -> dict[str, object]:
+    """A check run as GitHub's API gives it"""
+    return {
+        "name": check.name,
+        "app": {"slug": "github-actions"},
+        "status": str(check.status),
+        "conclusion": None if check.conclusion is None else str(check.conclusion),
+        "external_id": check.external_id,
+        "details_url": check.details_url or None,
+        "output": {"title": check.title, "summary": check.summary},
+    }
+
+
+def checkout(tmp_path: Path, config: str = POLICY + SECTION) -> Path:
+    """The library's checkout in its workflow's job: the default branch's, with its config and caller"""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    caller(tmp_path, downstream_caller_text())
+    (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    return tmp_path
+
+
+def console(
+    argv: list[str],
+    gh: LibraryGh,
+    api: DownstreamApi,
+    environ: Mapping[str, str] = JOB,
+    now: Callable[[], dt.datetime] = clock,
+    sleep: Callable[[float], None] = lambda _: None,
+) -> tuple[int, str, str]:
+    """A command run as the console script runs it, off a terminal: its exit code, stdout and stderr"""
+    found = commands.find(argv)
+    assert found is not None
+    reach = AppReach(api, FakeSigner(), FakeWeb())
+
+    module = found.module
+
+    class Command:
+        HELP = ""
+        ERRORS_AS_LINES = getattr(entry.load_module(module), "ERRORS_AS_LINES", False)
+
+        def run(self, given: Sequence[str]) -> commands.Answer:
+            if module == "downstream_start":
+                return downstream_start.run(given, environ, reach, gh, now)
+            return downstream_collect.run(given, environ, reach, gh, now, sleep)
+
+    out, err = io.StringIO(), io.StringIO()
+    code = entry.execute(found, out, err, load=lambda _: Command())
+    return code, out.getvalue(), err.getvalue()
+
+
+def start_argv(root: Path, key: Path, *more: str) -> list[str]:
+    return ["--repo", str(root), "downstream", "start", "--pr", "12", "--app-key", str(key), *more]
 
 
 # S-032-4
@@ -266,15 +380,19 @@ def test_s032_5_each_token_is_minted_for_the_app_and_limited_to_its_downstream(t
     ]
 
 
-def test_s032_5_the_cli_starts_from_the_policy_and_exits_0(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + SECTION, encoding="utf-8")
-    library, api = FakeLibrary(), DownstreamApi()
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    assert main(argv, api=api, signer=FakeSigner(), library=library) == 0
-    assert [c.name for _, c in library.checks.values()] == ["downstream: consumer-app", "downstream: private-app"]
-    assert library.collects == [("main", 12, SHA)]
-    assert "downstream: consumer-app: started library-tests.yml in example-org/consumer-app" in capsys.readouterr().out
+# proves: S-174-3
+def test_s174_3_start_writes_its_checks_with_the_workflows_own_token(tmp_path: Path) -> None:
+    """S-174-3: `downstream start` runs from `commands/`; each call on the library, reads, checks and the start of
+    collect, goes out with the token the workflow passed, and each downstream's with the App's own"""
+    gh, api = LibraryGh(FakeLibrary()), DownstreamApi()
+    code, out, err = console(start_argv(checkout(tmp_path), key_file(tmp_path)), gh, api)
+    assert (code, err) == (0, "")
+    assert gh.tokens == {TOKEN}
+    assert [c.name for _, c in gh.library.checks.values()] == ["downstream: consumer-app", "downstream: private-app"]
+    assert gh.library.collects == [("main", 12, SHA)]
+    assert {token for _, token, _ in api.dispatched} == {f"token-for-{d.repo}" for d in CONFIG.downstreams}
+    assert out.startswith("downstream: consumer-app: started library-tests.yml in example-org/consumer-app")
+    assert out.endswith(f"started downstream.yml on main to collect the results for {SHA}\n")  # lines, not JSON
 
 
 def test_start_refuses_a_downstream_that_is_the_librarys_own_repository(tmp_path: Path) -> None:
@@ -286,17 +404,12 @@ def test_start_refuses_a_downstream_that_is_the_librarys_own_repository(tmp_path
     assert library.checks == {} and api.dispatched == []
 
 
-def test_the_cli_reads_the_librarys_repository_from_origin(tmp_path: Path) -> None:
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/example-org/consumer-app.git"],
-        check=True,
-    )
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + SECTION, encoding="utf-8")
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    with pytest.raises(ReleaseError, match=r"\[downstream.consumer-app\] names example-org/consumer-app"):
-        main(argv, api=DownstreamApi(), signer=FakeSigner(), library=FakeLibrary())
+def test_the_command_reads_the_librarys_repository_from_the_job(tmp_path: Path) -> None:
+    job = {**JOB, "GITHUB_REPOSITORY": "example-org/consumer-app"}
+    gh = LibraryGh(FakeLibrary())
+    code, out, err = console(start_argv(checkout(tmp_path), key_file(tmp_path)), gh, DownstreamApi(), job)
+    assert (code, out, gh.calls) == (2, "", [])
+    assert err.startswith("shipmill: [downstream.consumer-app] names example-org/consumer-app, this library's own")
 
 
 # S-032-6
@@ -437,13 +550,11 @@ def moved_line(current: str) -> str:
 
 def test_s032_18_a_start_for_a_head_that_moved_writes_mints_and_dispatches_nothing(tmp_path: Path) -> None:
     library, api = FakeLibrary(answer=replace(SAME, head_sha=OTHER)), DownstreamApi()
-    with pytest.raises(HeadMoved) as moved:
-        run(library, api, key_file(tmp_path), actor="maintainer", sha=SHA)
-    assert str(moved.value) == moved_line(OTHER)
+    answer = answered(library, api, key_file(tmp_path), actor="maintainer", sha=SHA)
+    assert (answer.moved, answer.said) == (True, moved_line(OTHER))
     assert moved_line(OTHER) == (
         f"the head of #12 is {OTHER}, not {SHA}; read the new commits and start again with -f sha={OTHER}"
     )
-    assert not isinstance(moved.value, ReleaseError)  # exit 1, not the exit 2 of a bad setup
     assert library.checks == {} and api.minted == [] and api.dispatched == [] and library.collects == []
 
 
@@ -451,25 +562,17 @@ def test_s032_18_a_forks_held_checks_stay_as_they_were(tmp_path: Path) -> None:
     library, api = FakeLibrary(answer=replace(FORK, head_sha=OTHER)), DownstreamApi()
     run(library, api, key_file(tmp_path))  # pull_request_target holds the fork's head OTHER
     held = dict(library.checks)
-    with pytest.raises(HeadMoved):
-        run(library, api, key_file(tmp_path), actor="maintainer", sha=SHA)  # the person read SHA
+    assert answered(library, api, key_file(tmp_path), actor="maintainer", sha=SHA).moved  # the person read SHA
     assert library.checks == held
     assert all(c.conclusion is Conclusion.ACTION_REQUIRED for _, c in held.values() if "consumer" in c.name)
     assert api.minted == [] and api.dispatched == []
 
 
-def test_s032_18_the_cli_exits_1_with_the_line_and_writes_nothing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + SECTION, encoding="utf-8")
-    library, api = FakeLibrary(answer=replace(SAME, head_sha=OTHER)), DownstreamApi()
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    argv += ["--actor", "maintainer", "--sha", SHA]
-    assert main(argv, api=api, signer=FakeSigner(), library=library) == 1
-    err = capsys.readouterr().err
-    assert err == f"shipmill: {moved_line(OTHER)}\n"
-    assert library.checks == {} and api.minted == [] and api.dispatched == []
+def test_s032_18_the_command_exits_1_with_the_line_and_writes_nothing(tmp_path: Path) -> None:
+    gh, api = LibraryGh(FakeLibrary(answer=replace(SAME, head_sha=OTHER))), DownstreamApi()
+    argv = start_argv(checkout(tmp_path), key_file(tmp_path), "--actor", "maintainer", "--sha", SHA)
+    assert console(argv, gh, api) == (1, f"{moved_line(OTHER)}\n", "")
+    assert gh.library.checks == {} and api.minted == [] and api.dispatched == []
 
 
 # S-032-19
@@ -490,15 +593,13 @@ def test_s032_18_the_cli_exits_1_with_the_line_and_writes_nothing(
 def test_s032_19_a_dispatched_start_without_a_full_sha_exits_2_and_writes_nothing(
     tmp_path: Path, sha: str | None
 ) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + SECTION, encoding="utf-8")
-    library, api = FakeLibrary(), DownstreamApi()
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    argv += ["--actor", "maintainer"] + ([] if sha is None else ["--sha", sha])
-    with pytest.raises(ReleaseError, match=r"--sha.*`shipmill init --downstream --force`") as refused:
-        main(argv, api=api, signer=FakeSigner(), library=library)
-    assert "sha input" in str(refused.value)
-    assert library.checks == {} and api.minted == [] and api.dispatched == [] and library.collects == []
+    gh, api = LibraryGh(FakeLibrary()), DownstreamApi()
+    argv = start_argv(checkout(tmp_path), key_file(tmp_path), "--actor", "maintainer")
+    code, out, err = console(argv + ([] if sha is None else ["--sha", sha]), gh, api)
+    assert (code, out) == (2, "")
+    assert "--sha" in err and "sha input" in err and "`shipmill init --downstream --force`" in err
+    assert err.count("\n") == 1  # a sha with a line end starts no line of the log
+    assert gh.calls == [] and api.minted == []
 
 
 def test_s032_19_start_itself_refuses_a_persons_start_without_a_sha(tmp_path: Path) -> None:
@@ -509,13 +610,10 @@ def test_s032_19_start_itself_refuses_a_persons_start_without_a_sha(tmp_path: Pa
 
 
 def test_s032_19_a_sha_without_a_persons_start_is_refused(tmp_path: Path) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + SECTION, encoding="utf-8")
-    library = FakeLibrary()
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    with pytest.raises(ReleaseError, match="--sha pins a workflow_dispatch start"):
-        main([*argv, "--sha", SHA], api=DownstreamApi(), signer=FakeSigner(), library=library)
-    assert library.checks == {}
+    gh = LibraryGh(FakeLibrary())
+    argv = start_argv(checkout(tmp_path), key_file(tmp_path), "--sha", SHA)
+    code, _, err = console(argv, gh, DownstreamApi())
+    assert code == 2 and "--sha pins a workflow_dispatch start" in err and gh.calls == []
 
 
 def test_s032_19_a_pull_request_target_start_needs_no_sha(tmp_path: Path) -> None:
@@ -562,10 +660,11 @@ def caller(tmp_path: Path, text: str) -> None:
 def test_s032_20_a_caller_declaring_sha_gets_it_on_the_collect_dispatch(tmp_path: Path) -> None:
     calls = gh_library(tmp_path)
     caller(tmp_path, downstream_caller_text())
-    GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger").dispatch_collect("main", 12, SHA)
+    library_at(tmp_path).dispatch_collect("main", 12, SHA)
     [call] = calls()
     assert call["args"] == [
-        "workflow", "run", "downstream.yml", "--ref", "main", "-f", "pr=12", "-f", f"sha={SHA}", "-f", f"collect={SHA}",
+        "workflow", "run", "downstream.yml", "-R", LIBRARY, "--ref", "main",
+        "-f", "pr=12", "-f", f"sha={SHA}", "-f", f"collect={SHA}",
     ]  # fmt: skip
 
 
@@ -573,9 +672,10 @@ def test_s032_20_an_old_caller_without_the_sha_input_is_dispatched_without_it(tm
     assert "sha" not in OLD_CALLER.split("permissions:")[0].split("workflow_dispatch:")[1]
     calls = gh_library(tmp_path)
     caller(tmp_path, OLD_CALLER)
-    GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger").dispatch_collect("main", 12, SHA)
+    library_at(tmp_path).dispatch_collect("main", 12, SHA)
     [call] = calls()
-    assert call["args"] == ["workflow", "run", "downstream.yml", "--ref", "main", "-f", "pr=12", "-f", f"collect={SHA}"]
+    where = ["-R", LIBRARY, "--ref", "main"]
+    assert call["args"] == ["workflow", "run", "downstream.yml", *where, "-f", "pr=12", "-f", f"collect={SHA}"]
 
 
 def test_s032_20_a_sha_only_in_a_comment_or_under_with_is_not_declared() -> None:
@@ -588,7 +688,7 @@ def test_s032_20_a_sha_only_in_a_comment_or_under_with_is_not_declared() -> None
 def test_s032_20_a_checkout_without_the_caller_refuses_the_collect_dispatch(tmp_path: Path) -> None:
     calls = gh_library(tmp_path)
     with pytest.raises(ReleaseError, match="no .github/workflows/downstream.yml in the checkout"):
-        GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger").dispatch_collect("main", 12, SHA)
+        library_at(tmp_path).dispatch_collect("main", 12, SHA)
     assert not (tmp_path / "calls.jsonl").exists() or calls() == []
 
 
@@ -682,23 +782,17 @@ def test_s032_24_a_missing_or_malformed_sha_exits_before_reading_anything(tmp_pa
 # S-032-13
 
 
-def test_s032_13_start_exits_2_when_the_config_doesnt_parse(tmp_path: Path) -> None:
-    (tmp_path / ".github").mkdir()
-    broken = SECTION.replace('workflow = "tests.yaml"', 'workflow = "tests"')
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + broken, encoding="utf-8")
-    library = FakeLibrary()
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    with pytest.raises(ReleaseError, match="workflow names a file"):
-        main(argv, api=DownstreamApi(), signer=FakeSigner(), library=library)
-    assert library.checks == {}
-
-
-def test_s032_13_start_exits_2_without_a_downstream_section(tmp_path: Path) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY, encoding="utf-8")
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", str(key_file(tmp_path))]
-    with pytest.raises(ReleaseError, match=r"has no \[downstream\] section"):
-        main(argv, api=DownstreamApi(), signer=FakeSigner(), library=FakeLibrary())
+@pytest.mark.parametrize(
+    ("config", "why"),
+    [
+        (POLICY + SECTION.replace('workflow = "tests.yaml"', 'workflow = "tests"'), "workflow names a file"),
+        (POLICY, "has no [downstream] section"),
+    ],
+)
+def test_s032_13_start_exits_2_when_the_config_names_no_downstream(tmp_path: Path, config: str, why: str) -> None:
+    gh = LibraryGh(FakeLibrary())
+    code, out, err = console(start_argv(checkout(tmp_path, config), key_file(tmp_path)), gh, DownstreamApi())
+    assert (code, out, gh.calls) == (2, "", []) and err.startswith("shipmill: ") and why in err
 
 
 def test_s032_13_start_exits_2_when_the_pull_request_cant_be_read(tmp_path: Path) -> None:
@@ -740,7 +834,7 @@ def test_s032_13_a_key_that_isnt_a_private_key_writes_every_check_and_exits_2(tm
     library, api = FakeLibrary(), DownstreamApi()
     dispatcher = AppDispatcher(APP, key, Refusing(), api, clock)
     with pytest.raises(ReleaseError, match="could not sign"):
-        start(CONFIG, library, dispatcher, key_problem(APP, key, Refusing(), api, clock), 12, None, None, clock)
+        start(CONFIG, library, dispatcher, key_problem(APP, key, Refusing(), api, clock), 12, None, LIBRARY, clock)
     assert library.check("consumer-app").conclusion is Conclusion.FAILURE
     assert library.check("private-app").conclusion is Conclusion.NEUTRAL
     assert "unable to load key" in library.check("consumer-app").summary
@@ -775,10 +869,10 @@ def test_start_still_collects_the_runs_it_started_before_an_unexpected_dispatch_
     assert library.collects == [("main", 12, SHA)]
 
 
-def test_the_cli_refuses_an_empty_actor(tmp_path: Path) -> None:
-    argv = ["--repo", str(tmp_path), "downstream", "start", "--pr", "12", "--app-key", "k", "--actor", ""]
-    with pytest.raises(ReleaseError, match="--actor names who started the run"):
-        main(argv, library=FakeLibrary())
+def test_the_command_refuses_an_empty_actor(tmp_path: Path) -> None:
+    gh = LibraryGh(FakeLibrary())
+    code, _, err = console(start_argv(checkout(tmp_path), tmp_path / "k", "--actor", ""), gh, DownstreamApi())
+    assert code == 2 and "--actor names who started the run" in err and gh.calls == []
 
 
 # GitHub's pull request answer
@@ -820,9 +914,9 @@ with log.open("a") as out:
 path = next((a for a in args if a.startswith("repos/")), "")
 if path.endswith("/check-runs") and "GET" in args:
     runs = [
-        {"id": 5, "name": "downstream: consumer-app", "app": {"slug": "github-actions"}},
+        {"id": 5, "name": "downstream: consumer-app", "status": "queued", "app": {"slug": "github-actions"}},
         {"id": 9, "name": "downstream: consumer-app", "app": {"slug": "another-app"}},
-        {"id": 7, "name": "downstream: consumer-app", "app": {"slug": "github-actions"}},
+        {"id": 7, "name": "downstream: consumer-app", "status": "queued", "app": {"slug": "github-actions"}},
     ]
     print(json.dumps({"total_count": 3, "check_runs": runs}))
 elif path.endswith("/check-runs"):
@@ -849,13 +943,20 @@ def gh_library(tmp_path: Path) -> Callable[[], list[dict[str, object]]]:
     return calls
 
 
+def library_at(tmp_path: Path) -> GhLibrary:
+    """The library through the gh at tmp_path/gh, found on the job's PATH, its calls kept in a ledger of the test's"""
+    environ = {**JOB, "PATH": f"{tmp_path}:/usr/bin:/bin"}
+    return GhLibrary(WorkflowWriter(tmp_path, "downstream start", environ=environ, home=tmp_path / "home"))
+
+
 def test_gh_library_reads_and_writes_through_gh(tmp_path: Path) -> None:
     gh_library(tmp_path)
     caller(tmp_path, downstream_caller_text())
-    library = GhLibrary(tmp_path, str(tmp_path / "gh"), ledger=tmp_path / "host-ledger")
+    library = library_at(tmp_path)
 
     assert library.pull(12) == replace(FORK, head_repo=None)
-    assert library.find_check(SHA, "downstream: consumer-app") == 7  # the newest this workflow's App wrote
+    held = library.read_check(SHA, "downstream: consumer-app")
+    assert held is not None and held.id == 7  # the newest a workflow's token wrote
     check = Check("downstream: consumer-app", Status.IN_PROGRESS, None, "running", "Testing", external_id="x 1")
     assert library.create_check(SHA, check) == 11
     library.update_check(7, replace(check, status=Status.COMPLETED, conclusion=Conclusion.FAILURE))
@@ -871,7 +972,7 @@ def test_gh_library_reads_and_writes_through_gh(tmp_path: Path) -> None:
         "head_sha": SHA,
     }
     assert updated["conclusion"] == "failure" and "head_sha" not in updated
-    assert calls[3]["args"][:4] == ["api", "-X", "PATCH", "repos/{owner}/{repo}/check-runs/7"]
-    collect = ["workflow", "run", "downstream.yml", "--ref", "main", "-f", "pr=12"]
+    assert calls[3]["args"][:4] == ["api", "-X", "PATCH", f"repos/{LIBRARY}/check-runs/7"]
+    collect = ["workflow", "run", "downstream.yml", "-R", LIBRARY, "--ref", "main", "-f", "pr=12"]
     collect += ["-f", f"sha={SHA}", "-f", f"collect={SHA}"]
     assert calls[4]["args"] == collect

@@ -12,7 +12,7 @@ from shipmill.agents import Mode
 from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Answer, OptionalPermission, mint
 from shipmill.doctor import APP, doctor, optional_permission_checks, session_app_on_host
 from shipmill.domain.gate.gate_records import Action
-from shipmill.downstream import DISPATCH_PERMISSIONS
+from shipmill.forge.downstream_app import DISPATCH_PERMISSIONS
 from shipmill.github_auth import github_auth
 from shipmill.host.git import Git
 from shipmill.policy import Policy

@@ -405,6 +405,10 @@ move, and shipmill has no dev lane: a moved command is tested, reviewed and prov
 release, and nothing compares it with the old one. The workflows' files, inputs and outputs stay as
 they are within this phase; their own redesign, if any, is a later spec.
 
+Their writes on the workflow's own repo go out by `forge.workflow_writer`, which takes the token the
+workflow passes as it is, where `forge.writer` asks for the App (spec 174 section 6). It is these
+commands' alone, and it refuses to run in a session or outside a workflow's job.
+
 ### 4.5 Setup and the rest
 
 Spec 175 lists the commands and gives the slices: `product` and `review` with their checks and edits, the

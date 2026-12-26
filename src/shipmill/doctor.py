@@ -83,20 +83,11 @@ from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
+from shipmill.domain.release.downstream import INPUTS, RUN_NAME_RULE, declares_sha
 from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, events
-from shipmill.downstream import (
-    INPUTS,
-    RUN_NAME_RULE,
-    SECRET,
-    Downstream,
-    DownstreamConfig,
-    Installed,
-    Reader,
-    Unreadable,
-    declares_sha,
-    not_installed,
-)
 from shipmill.errors import ReleaseError
+from shipmill.forge.downstream_app import Installed, not_installed
+from shipmill.forge.downstream_setup import SECRET, Reader, Unreadable
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest
@@ -124,6 +115,7 @@ from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_f
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
+from shipmill.policy.downstream import Downstream, DownstreamConfig
 from shipmill.policy.sandbox import GrantKind, SandboxConfig, Tunnel
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product

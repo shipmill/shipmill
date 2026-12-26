@@ -11,21 +11,12 @@ from pathlib import Path
 import pytest
 
 from shipmill.app import Answer
-from shipmill.cli import main
-from shipmill.downstream import (
-    RUN_NAME_RULE,
-    AppRuns,
-    Check,
-    Conclusion,
-    DownstreamConfig,
-    GhLibrary,
-    Status,
-    collect,
-    job_name,
-)
+from shipmill.domain.release.downstream import RUN_NAME_RULE, Check, Conclusion, Status, one_line
 from shipmill.errors import ReleaseError
+from shipmill.forge.downstream_app import AppRuns
+from shipmill.ops.downstream_collect import collect
+from shipmill.policy.downstream import DownstreamConfig
 
-from .conftest import POLICY
 from .test_app import FakeSigner, key_file
 from .test_downstream_start import (
     APP,
@@ -35,10 +26,14 @@ from .test_downstream_start import (
     NOW,
     REPORT_ONLY,
     REQUIRED,
-    SECTION,
     SHA,
+    TOKEN,
     DownstreamApi,
     FakeLibrary,
+    LibraryGh,
+    checkout,
+    console,
+    library_at,
     run,
 )
 
@@ -140,7 +135,7 @@ def started(tmp_path: Path) -> tuple[RecordingLibrary, RunsApi, Path]:
 
 def collected(library: RecordingLibrary, api: RunsApi, key: Path, config: DownstreamConfig = CONFIG) -> list[str]:
     runs = AppRuns(APP, key, FakeSigner(), api, api.clock)
-    return collect(config, library, runs, 12, SHA, api.clock, api.clock.sleep)
+    return collect(config, library, runs, 12, SHA, api.clock, api.clock.sleep).said.split("\n")
 
 
 # S-032-8
@@ -250,18 +245,19 @@ def test_s032_8_each_read_uses_a_token_limited_to_its_downstream_and_to_reading(
     ]
 
 
-def test_s032_8_the_cli_collects_from_the_policy_and_exits_0(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+# proves: S-174-3
+def test_s174_3_collect_writes_its_checks_with_the_workflows_own_token(tmp_path: Path) -> None:
+    """S-174-3: `downstream collect` runs from `commands/`, and reads and concludes the checks with the token the
+    workflow passed"""
     library, api, key = started(tmp_path)
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(POLICY + SECTION, encoding="utf-8")
     api.timelines[CONSUMER_RUNS] = [(dt.timedelta(), [a_run(101, CONSUMER_ID)])]
     api.timelines[PRIVATE_RUNS] = [(dt.timedelta(), [a_run(202, PRIVATE_ID)])]
-    argv = ["--repo", str(tmp_path), "downstream", "collect", "--pr", "12", "--head", SHA, "--app-key", str(key)]
-    assert main(argv, api=api, signer=FakeSigner(), library=library) == 0
+    gh = LibraryGh(library)
+    argv = ["--repo", str(checkout(tmp_path)), "downstream", "collect", "--pr", "12", "--head", SHA]
+    ran = console([*argv, "--app-key", str(key)], gh, api, now=api.clock, sleep=api.clock.sleep)
+    assert ran == (0, "downstream: consumer-app: passed\ndownstream: private-app: report-only: passed\n", "")
+    assert gh.tokens == {TOKEN}
     assert library.check("consumer-app").conclusion is Conclusion.SUCCESS
-    assert "downstream: consumer-app: passed" in capsys.readouterr().out
 
 
 def test_collect_leaves_a_concluded_check_alone(tmp_path: Path) -> None:
@@ -393,8 +389,8 @@ def test_s032_10_the_summary_names_the_sha_links_the_run_and_lists_failed_jobs_w
 
 
 def test_s032_10_a_job_name_shows_on_one_line_without_a_backtick() -> None:
-    assert job_name("tests`\n## injected\r\n`") == "tests ## injected"
-    assert len(job_name("x" * 300)) == 100
+    assert one_line("tests`\n## injected\r\n`") == "tests ## injected"
+    assert len(one_line("x" * 300)) == 100
 
 
 # GhLibrary reads a check back
@@ -418,7 +414,7 @@ def test_gh_library_reads_the_newest_check_back(tmp_path: Path) -> None:
     gh = tmp_path / "gh"
     gh.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n', encoding="utf-8")
     gh.chmod(0o755)
-    written = GhLibrary(tmp_path, str(gh), ledger=tmp_path / "host-ledger").read_check(SHA, "downstream: consumer-app")
+    written = library_at(tmp_path).read_check(SHA, "downstream: consumer-app")
     assert written is not None and written.id == 7
     assert written.check == Check(
         "downstream: consumer-app", Status.IN_PROGRESS, None, "running", "Testing", "x 1", "https://example.test/7"

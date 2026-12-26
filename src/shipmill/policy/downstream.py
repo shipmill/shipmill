@@ -1,6 +1,5 @@
 """[downstream] (spec 032): the App that starts the downstream workflows and the downstreams.
-The settings and their parser, lifted from `downstream.py` (spec 166 section 1), which imports
-each name back and keeps `downstream start` and `downstream collect`"""
+The settings and their parser; `downstream start` and `downstream collect` read them"""
 
 import re
 from dataclasses import dataclass

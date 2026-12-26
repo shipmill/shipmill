@@ -665,6 +665,28 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("SCRIPT", "STATE", "child", "child_failure"),
         "the command line of a shipmill command run in a child, and why one failed. Removed by 4.6, with the old CLI",
     ),
+    (
+        "shipmill.forge.downstream_app",
+        "shipmill.app",
+        (
+            "Access",
+            "Answer",
+            "Api",
+            "Lacks",
+            "NotInstalled",
+            "Permission",
+            "Signer",
+            "Token",
+            "app_slug",
+            "check_key",
+            "default_key",
+            "installation",
+            "jwt",
+            "mint",
+        ),
+        "the App's token on each downstream, and its key's checks (spec 032). Removed by 4.5, with setup's App"
+        " commands",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""

@@ -158,7 +158,7 @@ Writes to an item:
 | `github.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `github` | `veto` |
 | `domain.items.credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `forge.credit_reads` (through `CreditReads`) | `cli`, `domain.items.origin` |
 | `domain.items.credit.Review` | a review's `user`, `state`, `association`, `agent` | `forge.credit_reads` | `domain.items.credit` |
-| `downstream.Pull` | `number`, `head_sha`, `head_repo`, `repo`, `default_branch` | `downstream` | `downstream` |
+| `domain/release/downstream.Pull` | `number`, `head_sha`, `head_repo`, `repo`, `default_branch` | `forge/downstream_library` | `ops/downstream_start`, `ops/downstream_collect` |
 | `domain/gate/revert_hub`: `RedHead`, `MergedPull`, `PlacedMerge`, `CompletedIssue` | the red head and its failed checks, a pull request to revert, its merge's place on the first-parent history and whether it is revertable, an issue closed as completed and when | `forge/revert_hub` | `ops.revert_open` |
 | `domain.items.area_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `forge.area_reads` | `domain.items.area_history` |
 | `domain.items.area_history.OpenPull` | `number`, `title`, `head`, `created`, `author`, `files` | `forge.area_reads` | `domain.items.area_history` |
@@ -630,7 +630,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 | The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`github.IssueParent`, `permission_item.PermissionItem`), `int` alone |
 | The kind | `model.Kind` (spec 153); what remains: `intake_rows.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
-| A head | `gate_records.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
+| A head | `gate_records.Head`, `str` (`github.PullRequest.head`, `domain/release/downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
 | A session | `domain.items.origin.SessionId`, `domain.gate.gate_session.GateSession`, `str` (2.11) |
 
@@ -848,7 +848,10 @@ the issue that splits it.
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
 | `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
 | `doctor` | Adapter | a report: whether a repo is ready |
-| `downstream` | Operations | `downstream start`: a check per downstream on a pull request, and its config section (spec 032) |
+| `ops/downstream_start`, `ops/downstream_collect`, `ops/downstream_checks` | Operations | `downstream start` and `downstream collect`: a check per downstream on a pull request, its run started and read back (spec 032) |
+| `domain/release/downstream` | Model | a downstream's check, its shipmill-id, the pull request and the run as read, and `DispatchRefused` |
+| `forge/downstream_library`, `forge/downstream_app`, `forge/downstream_setup` | Adapter | the library's checks through the workflow's own token, the App on each downstream, and what `doctor` reads of the setup |
+| `forge/workflow_writer` | Adapter | the writer of a release workflow's own job, for the commands of spec 174 alone: the workflow's token as it is, refused in a session |
 | `earned` | Policy | the earned landing level of a protected change (spec 083, D-101) |
 | `environments` | Model | `[environments]`: where a lane's releases are wanted to run |
 | `errors` | Adapter | `ReleaseError`, raised by every layer |

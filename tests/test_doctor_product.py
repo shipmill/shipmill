@@ -15,8 +15,8 @@ from shipmill.app import Answer, product_cache
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, ProductReads, doctor, product_on_host
-from shipmill.downstream import GhReader
 from shipmill.errors import ReleaseError
+from shipmill.forge.downstream_setup import GhReader
 from shipmill.host.git import Git, state_dir
 
 from .conftest import POLICY, Repo
