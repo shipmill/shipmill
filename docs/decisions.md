@@ -1993,3 +1993,11 @@ entry that supersedes it, never by editing an old one.
 - Why: the page named no home for git and the host, so 13 modules of store and 2 of forge took git and its tools by convenience, and v2 reaches the old gitrepo.py through ALLOWED. The gate's tick is mostly this code. Two adapters would split steps that need both, such as judging a worktree by git and the live sessions, and double the import rules for no gain. Wider definitions of forge and store would cost no move, but leave no rule a test can hold
 - Applies to: docs/v2-architecture.md, src/shipmill/host/, src/shipmill/domain/gate/host.py, src/shipmill/store/, src/shipmill/forge/, src/shipmill/gitrepo.py, src/shipmill/worktrees.py, src/shipmill/launchd.py, src/shipmill/sandbox.py, src/shipmill/host_pause.py, tests/test_v2_imports.py
 - Enforced by: tests/test_v2_imports.py, with the first build slice of phase 4.3
+
+## D-238: A tick paused on the GitHub bucket still renews its running session's claims
+
+- Decided: 2026-12-25, in shipmill/shipmill#3666
+- Rule: Refines S-114-9, S-114-4 and S-102-9, which stand otherwise, from the switch to v2's tick (spec 173, #3634) on: a tick whose bucket has a holding github_limit pause, is at or below its tick reserve, or reads GitHub's outage still renews the running session's live claims as S-102-9 says, its claim read and write taken at the write's reserve (0), and makes no pre-check read, no hold read and no walk; a renewal GitHub refuses leaves the claim to lapse as before
+- Why: A claim that lapses while its session still works lets a second holder take the item, which costs more than one read and one write per live claim; the reserve exists to keep such writes possible, and under a holding pause a refused renewal is no worse than today
+- Applies to: src/shipmill/gate.py, src/shipmill/v2/*, src/shipmill/ops/claim.py, the gate's tick order, claims
+- Enforced by: review
