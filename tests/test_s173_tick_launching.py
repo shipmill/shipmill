@@ -682,3 +682,12 @@ def test_s173_23_the_hand_of_a_subject_handed_after_idle_days_says_so() -> None:
     only(made)
     walk = made.world.files.kept_walk
     assert walk is not None and walk.handed.hands["ISSUES NEW #3"] == Hand(GateSession(FIRST), NOW, wake=True)
+
+
+@pytest.mark.parametrize("mode", list(SessionMode))
+def test_s173_23_when_the_wip_limit_holds_every_build_item_the_prompt_says_so(mode: SessionMode) -> None:
+    in_progress = WatchRow("ISSUES_IN_PROGRESS", REPO, "#1", False)
+    made = handing(in_progress, issue(3, "NEEDS_PR"), issue(4), agents={"mode": mode, "wip": 1})
+    only(made)
+    text = made.starts.begun[0].text if mode is SessionMode.HEADLESS else made.starts.texts[0][0]
+    assert "WIP limit: 1 of your agents' issues are in progress at the limit of 1" in text
