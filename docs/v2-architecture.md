@@ -416,15 +416,19 @@ replay, but ordinary tests, a review and a real run of each command.
 
 ### 4.6 Removal
 
-When the import test's allowlist is empty and the routing `cli.py` sends nothing to the old cli,
-one pull request deletes the old flat modules and their tests, and the release that carries it
-is v2, released as `1.0.0`. It moves the major tag: `v1` is created at it, and a repo whose
+Spec 176 ([176-v2-removal.md](specs/176-v2-removal.md)) gives four slices. When 4.4 and 4.5 are done, the old
+flat modules, the old cli and the old settings reader are deleted in ordinary 0.x releases, which can be
+reverted. Once they have held, `1.0.0` is released, with the change of the major tag and no other code. This
+page first had the deletion itself be `1.0.0`; a version on PyPI can't be replaced, so it holds nothing new.
+
+Before 1.0 a breaking change moves the minor, so the lane reaches `1.0.0` through a tag `v1.0.0rc1` the
+maintainer pushes. `v1` is created at the release, `v0` stays on the last 0.x release for good, and a repo whose
 workflows pin `v0` moves to `v1` through an upgrade issue.
 
 ### How shipmill keeps releasing itself
 
 - Every phase leaves `main` releasable: a command is either old or new, never half of each, and
-  both trees ship in every release until 4.6
+  both trees ship in every release until 4.6 deletes the old one
 - Moves in 4.1 to 4.3 don't touch the release workflows' commands, so a release during them runs
   the same code paths as before
 - In 4.4 the workflow commands move in a few pull requests. The next stable release exercises each, and
@@ -472,8 +476,8 @@ they were:
 | 4.3 gate and tick | 22 (spec 173) | about 20,600: 14,300 moved, 6,300 new |
 | 4.4 release workflows | 7 (spec 174) | about 10,800: 8,100 moved, 2,700 new |
 | 4.5 setup and the rest | 9 (spec 175) | about 22,700: 19,700 moved, 3,000 new |
-| 4.6 removal | 2 to 3 | minus the old tree |
-| Total, 4.0 included in the pull requests alone | 105 to 106 | 130,100 to 138,100 |
+| 4.6 removal | 4 (spec 176) | minus the old tree |
+| Total, 4.0 included in the pull requests alone | 107 | 130,100 to 138,100 |
 
 4.2 is built. Its pull requests were measured on 2026-12-25, one for each build issue of spec 171 but the
 last, which holds the docs and this row:
@@ -546,6 +550,8 @@ amendment on how tests move (answer 9); the sections above now say so:
 6. **D-63:** retired, with no backward compatibility: an old config key is an error, with no
    deprecation path (section 2, Policy)
 7. **Version:** the release that removes the old tree is `1.0.0` and moves the major tag (4.6)
+   Spec 176 amends it, for the maintainer to confirm with that spec: the old tree goes in an ordinary 0.x release,
+   and `1.0.0` follows it, moving the major tag
 8. **Ledger:** accepted as classified; D-85, D-93 and D-149 are checked again when their phase
    starts (section 3)
 9. **Tests:** approved with this amendment: v2's tests are written fresh from a case list
