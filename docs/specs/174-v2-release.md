@@ -68,15 +68,19 @@ The frame has this since #3671.
 
 1. **Tests of the new code**, written with it, green CI and an ordinary review. The builder reads the old
    tests and the fix commits of a module while writing, and deletes the old tests with the old code
-2. **One dry run**, after slice 4 merges and before the release that proves it: the Release workflow with
-   `dry-run: true`, which exists today. It shows that `plan` and `prepare` run on GitHub's machine, writes
-   nothing, and is compared with nothing
+2. **One dry run after each live slice** (3, 4 and 6), before the release that proves it: the stable lane with
+   `dry-run: true`, which exists today. It runs `plan` and `prepare` on GitHub's machine, writes nothing, and
+   is compared with nothing. It takes minutes and fits in the 30 quiet ones, after which the merge would
+   release by itself. Whoever starts the release first reads the lane, the version and the diff it shows
 3. **The next real release.** It runs the moved command, since `tool: "."` reads `main`. The slice is done
    when that release is on PyPI and `v0` points to it. Until then no other slice marked "live" in section 4
    merges. `operate` has its next scheduled passes instead, ten minutes apart
 
 **What stops a wrong release before it is public** is the commands' own behaviour, and it all stays:
 
+- `plan` releases nothing with nothing pending, with the mode off, before a trigger is due, under a hold, a
+  freeze, an open blocker or incident, or an open veto window where the lane waits for one. A breaking stable
+  change is proposed, and only a person's hand start releases it
 - `prepare` refuses a checkout with uncommitted changes, a changelog that already has the version's section
   or has nothing to release, and a version line it can't find exactly once. It runs the policy's
   `after_stamp` commands
@@ -85,6 +89,9 @@ The frame has this since #3671.
   tag that exists. It moves `v0` only once the publish run passed and PyPI serves the version (D-50)
 - `publish.yml` refuses a tag that differs from the version in `pyproject.toml`, and tries the wheel before
   the upload. This phase doesn't touch it
+
+**A version that is wrong but the same everywhere passes all of that**, since the tag and `pyproject.toml` both
+come from `plan`. The tests of `plan` and the reading of the dry run are what catches it.
 
 **What nothing proves before it is used:** `land`'s push to `main` as the release App, and the lanes
 shipmill doesn't have (rc, dev, promotion, veto windows, and a hotfix, which was never released here). Tests
@@ -111,7 +118,7 @@ is the published version.
 | The release commit is on `main`, with no tag | yes | **the maintainer** pushes the tag on that commit by hand, and a session does the last row. Or the version is given up and the release commit is reverted on `main` |
 | `main` had moved, the tag is out, and the sync commit did not reach `main` | yes | `main` still lists the released entries as pending and would release them twice. A session runs `sync --version <version> --date <the release's date>` of the last published shipmill and lands the result by a pull request. `script changelog-guard check` fails on it, as it adds a released section: that is expected, and its `move` must not be run. Then the last row |
 | Other repositories fail and can't wait for the next release | no | **the maintainer** moves `v0` back to the last good release by hand, or a repository sets `tool:` itself |
-| The tag is out, and a later step failed | yes | `land` can't run again on that version. A session does by hand what the log shows missing, in this order: the GitHub release, `publish.yml`, the deploy, and `move-major-tag.yml` once PyPI serves the version |
+| The tag is out, and a later step failed | yes | `land` can't run again on that version. A session does by hand what the log shows missing, in this order: the GitHub release, `publish.yml`, the deploy, and `move-major-tag.yml` once PyPI serves the version. A failed `close-proposal` or `cleanup` leaves only an open issue or a spare branch |
 
 Only the maintainer can push or move a tag by hand, approve a change to a workflow file, or change a rule of
 the branch, an environment, a secret or the App. If a fix and a revert both fail, a pull request that sets
@@ -129,10 +136,10 @@ release runs the moved code.
 | 1 | `ruleset`, the reader of workflow files, and the landing skill's two scripts | `ruleset.py`, `workflows.py`, `scripts/changelog_guard.py`, `scripts/release_ready.py` | S-174-1, S-174-2 | 1,320 | 250 | no | this spec |
 | 2 | `downstream start` and `collect`, and the writer of section 6 | `downstream.py` | S-174-3 | 1,100 | 300 | no | this spec |
 | 3 | Changelog, fragments and stamping, with `notes` and `sync` | `changelog.py`, `fragments.py`, `stamp.py` | S-174-4, S-174-5 | 790 | 150 | yes | the switch |
-| 4 | What is released and when: `settle-minutes`, `plan`, `milestones`, `propose`, `close-proposal`, `close-milestone`, and the two fixes of section 5 | `planner.py`, `veto.py`, `milestones.py`, `propose.py`, `release_marks.py`; `land.py`: the milestone | S-174-6 to S-174-10 | 2,080 | 800 | yes | 2, 3 |
-| 5 | `operate`, its approvals and rollbacks | `operate.py` | S-174-11, S-174-12 | 1,900 | 450 | no | 4 |
-| 6 | `prepare`, `land` and `cleanup` | `land.py` | S-174-13 to S-174-16 | 750 | 600 | yes | 4 |
-| 7 | What is left | `ALLOWED`'s entries for 4.4, `github.py`'s methods with no caller, the page | S-174-17 | 200 | 100 | no | 5, 6 |
+| 4 | What is released and when: `settle-minutes`, `plan`, `milestones`, `propose`, `close-proposal`, `close-milestone`, and the two fixes of section 5 | `planner.py`, `veto.py`, `milestones.py`, `propose.py`, `release_marks.py`; `land.py`: the milestone | S-174-6 to S-174-11 | 2,080 | 800 | yes | 2, 3 |
+| 5 | `operate`, its approvals and rollbacks | `operate.py` | S-174-12, S-174-13 | 1,900 | 450 | no | 4 |
+| 6 | `prepare`, `land` and `cleanup` | `land.py` | S-174-14 to S-174-18 | 750 | 600 | yes | 4 |
+| 7 | What is left | `ALLOWED`'s entries for 4.4, `github.py`'s methods with no caller, the page | S-174-19 | 200 | 100 | no | 5, 6 |
 
 That is 7 pull requests, about 8,100 lines moved and 2,700 new.
 
@@ -141,7 +148,8 @@ That is 7 pull requests, about 8,100 lines moved and 2,700 new.
 - **After those two days:** 3 to 7. The way back from a wrong gate is a release, so nothing that could break
   a release lands before then. 5 and 6 go side by side
 - **On the maintainer's word:** 3 and 6. `land` writes the notes and syncs `main` after it has pushed the
-  tag, and 3 moves both functions; 6 moves `land` itself. These two can leave a release half done
+  tag, and 3 moves both functions; 6 moves `land` itself. These two can leave a release half done. 4 can't,
+  but it could publish a whole wrong one, which the reading of its dry run is for
 - **One live slice a release.** Before it merges, no Release run may be past its settle job: `prepare` and
   `land` each check out `main` afresh, so a merge between them would run half a release on each version
 
@@ -245,26 +253,34 @@ The maintainer decided the first on 2026-12-26. The next four are theirs. The re
   nothing on stdout
 - S-174-7: `plan` and `milestones` run from `commands/`, and `plan` writes to `--github-output` every key
   `prepare.yml` reads
-- S-174-8: `propose`, `close-proposal` and `close-milestone` run from `commands/`, and `close-milestone` exits
+- S-174-8: `plan` takes the version from the headings of what is pending, or from the changed paths where the
+  policy says so, releases nothing in each case section 2 names, proposes a breaking stable change, and
+  releases one only when a person started the lane by hand
+- S-174-9: `propose`, `close-proposal` and `close-milestone` run from `commands/`, and `close-milestone` exits
   1 after a failed write
-- S-174-9: a person's comment that holds a pasted agent marker is never read as the App's by the planner,
+- S-174-10: a person's comment that holds a pasted agent marker is never read as the App's by the planner,
   with no comment of the App in the thread too (#3645)
-- S-174-10: a lane or deploy proposal is found only among issues written by the App or by
+- S-174-11: a lane or deploy proposal is found only among issues written by the App or by
   `github-actions[bot]` (#3008)
-- S-174-11: `operate` runs from `commands/` with its approvals, report and step summary, and exits 2 when a
+- S-174-12: `operate` runs from `commands/` with its approvals, report and step summary, and exits 2 when a
   rollback did not start, after every environment is reported
-- S-174-12: `operate` starts deploys, moves a rollback's branch and opens proposals as the App when the caller
+- S-174-13: `operate` starts deploys, moves a rollback's branch and opens proposals as the App when the caller
   passes its tokens, and makes every other write with the workflow's
-- S-174-13: `prepare` and `cleanup` run from `commands/`, and `prepare` refuses a checkout with uncommitted
+- S-174-14: `prepare` and `cleanup` run from `commands/`, and `prepare` refuses a checkout with uncommitted
   changes and recovers an orphaned work branch as D-18 says
-- S-174-14: `land` runs from `commands/`, prints the JSON `land.yml` reads, and pushes nothing when the work
+- S-174-15: `land` runs from `commands/`, prints the JSON `land.yml` reads, and pushes nothing when the work
   branch is at another commit, the commit is not on its base, or the tag exists
-- S-174-15: `land` starts the `after_publish` workflows only once the publish run passed and PyPI serves the
+- S-174-16: `land` pushes the release commit to `main` and then the tag or, when `main` has moved, the tag and
+  then a sync commit, and only after those makes the GitHub release and starts the publish. It tries a refused
+  tag push again, and the sync push when `main` moves meanwhile. With the work branch gone it lands nothing and
+  says so, or refuses when the tag exists (#3600)
+- S-174-17: `land` starts the `after_publish` workflows only once the publish run passed and PyPI serves the
   version, and when that wait fails the error names the workflows still to start
-- S-174-16: with `--app-key`, the release commit and the sync commit are pushed as the App and the tag with
+- S-174-18: with `--app-key`, the release commit and the sync commit are pushed as the App and the tag with
   the workflow's token; without it, all three are pushed with the workflow's token
-- S-174-17: `ALLOWED` has no entry marked for 4.4, the modules of section 4's first list are gone, and
-  `docs/v2-architecture.md` states the phase's measured pull requests and lines
+- S-174-19: `ALLOWED` has no entry marked for 4.4, one that a command of 4.5 still needs being marked for 4.5
+  instead, the modules of section 4's first list are gone, and `docs/v2-architecture.md` states the phase's
+  measured pull requests and lines
 
 ## Out of scope
 
