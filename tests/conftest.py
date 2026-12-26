@@ -1,9 +1,11 @@
 import copy
 import datetime as dt
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Concatenate
@@ -657,6 +659,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     testmap.configure(config)  # records the test map under --test-map-build alone (spec 164)
     selection.configure(config)  # keeps the tests a diff can reach under --test-map-select alone, before --shard
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
+    """A test whose module calls the gate through tests/tick_cases.py is one of its cases (spec 173)"""
+    cases = sys.modules.get(f"{__package__}.tick_cases")
+    if cases is None or TEMPLATES.root is None:
+        return (yield)
+    record = bool(os.environ.get(cases.RECORD))
+    with cases.running(cases.Case(item.nodeid, TEMPLATES.root.parent, record=record)):
+        return (yield)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

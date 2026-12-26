@@ -28,7 +28,6 @@ from shipmill.gate import (
     Process,
     Session,
     fingerprint,
-    gate,
     load_launch,
     save_launch,
     state_dir,
@@ -40,6 +39,7 @@ from shipmill.walk import HANDED
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import LOGIN, PID, STARTED, Reads, checkout, headless, interactive, log_of
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

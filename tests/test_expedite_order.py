@@ -19,10 +19,11 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
 from shipmill.forge import triage_reads
 from shipmill.state import triage as triage_state
-from shipmill.walk import Changes, Handed, Rows, Swept, order, walk
+from shipmill.walk import Changes, Handed, Rows, Swept, order
 
 from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr
+from .tick_cases import walk
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

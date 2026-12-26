@@ -1,0 +1,11 @@
+{
+"test_s148_11_a_tier_read_that_raises_fails_the_tick_naming_the_tier_and_is_recorded": [
+ {
+  "refused": {"kind": "ShipmillError", "message": "watch_state.py --tier 3 failed (exit 2): error: gh api graphql -f query=... -f owner=... -f name=...: gh: HTTP 502: bad gateway; transient GitHub API error: rerun"},
+  "files": {
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "watch_state.py --tier 3 failed (exit 2): error: gh api graphql -f query=... -f owner=... -f name=...: gh: HTTP 502: bad gateway; transient GitHub API error: rerun", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "watch_state.py --tier 3 failed (exit 2): error: gh api graphql -f query=... -f owner=... -f name=...: gh: HTTP 502: bad gateway; transient GitHub API error: rerun", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  }
+ }
+]
+}

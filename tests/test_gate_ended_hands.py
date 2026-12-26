@@ -13,11 +13,12 @@ from shipmill.agents import Mode
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Deaths, Launch, Process, save_launch, session_log, state_dir
 from shipmill.host.git import Git
-from shipmill.walk import HANDED, Changes, End, Hand, Handed, Head, Pull, Swept, item_key, walk
+from shipmill.walk import HANDED, Changes, End, Hand, Handed, Head, Pull, Swept, item_key
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, handed, tick
+from .tick_cases import walk
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

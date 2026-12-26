@@ -29,7 +29,7 @@ from shipmill.start import (
     parse_start,
     take,
 )
-from shipmill.walk import Changes, Hand, Handed, ListedMark, Pick, Swept, Walked, due_items, freed_issue, walk
+from shipmill.walk import Changes, Hand, Handed, ListedMark, Pick, Swept, Walked, due_items, freed_issue
 
 from .test_gate import FakeClaude
 from .test_gate_walk import NOW, tick
@@ -38,6 +38,7 @@ from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
 from .test_s171_link import issue
 from .test_state_from_labels import Listed4, item, listing
+from .tick_cases import walk
 from .write_world import World
 
 ROOT = Path(__file__).resolve().parent.parent

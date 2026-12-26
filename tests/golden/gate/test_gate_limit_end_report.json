@@ -1,0 +1,200 @@
+{
+"test_s157_3_a_dry_run_tick_recording_a_limit_end_releases_nothing_writes_no_unpushed_and_posts_nothing": [
+ {
+  "decision": {"action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null, "due": true, "at": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows a usage limit; its log's last line: 'success'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "effects": [
+   {"prune": {"dry_run": true}}
+  ]
+ }
+],
+"test_s157_4_a_limit_end_with_no_unpushed_worktree_keeps_an_empty_list": [
+ {
+  "decision": {"action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows a usage limit; its log's last line: 'success'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "files": {
+   "pauses/<credential>.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "cause": "limit", "resets_at": "2026-11-25T12:00:00+00:00", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "limit", "is_error": true, "summary": null, "touched": [], "unpushed": []}]},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_4_a_limit_ends_line_carries_its_unpushed_worktrees": [
+ {
+  "decision": {"action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows a usage limit; its log's last line: 'success'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "files": {
+   "pauses/<credential>.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "cause": "limit", "resets_at": "2026-11-25T12:00:00+00:00", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "limit", "is_error": true, "summary": null, "touched": [], "unpushed": [{"path": ".claude/worktrees/agent-a", "branch": "feat/842-limit-report", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ahead": 3}, {"path": "tmp/wt-84", "branch": "fix/84-other", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ahead": 1}, {"path": ".claude/worktrees/agent-b", "branch": "worktree-agent-b", "head": "cccccccccccccccccccccccccccccccccccccccc", "ahead": 2}]}]},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"comment": [842, ["The gate's session `22222222-2222-4222-8222-222222222222` ended on Claude's usage limit at 2026-10-27 11:59 UTC before its work was done. Its claim on #842 was released, so the next session can take this item.", "", "It left commits not pushed to origin, which the next session on this item can continue from:", "- branch `feat/842-limit-report` @ `aaaaaaa` (3 commits), worktree `.claude/worktrees/agent-a`"]]},
+   {"comment": [900, ["The gate's session `22222222-2222-4222-8222-222222222222` ended on Claude's usage limit at 2026-10-27 11:59 UTC before its work was done. Its claim on #900 was released, so the next session can take this item.", "", "It left no unpushed worktree naming this item."]]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_6_a_failed_status_write_stops_neither_the_tick_nor_the_other_items": [
+ {
+  "decision": {"action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows a usage limit; its log's last line: 'success'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "printed": {"err": ["#842's status comment after session 22222222-2222-4222-8222-222222222222's limit end: gh issue comment 842 --status exited 1", ""]},
+  "files": {
+   "pauses/<credential>.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "cause": "limit", "resets_at": "2026-11-25T12:00:00+00:00", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "limit", "is_error": true, "summary": null, "touched": [], "unpushed": [{"path": ".claude/worktrees/agent-a", "branch": "feat/842-limit-report", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ahead": 3}, {"path": "tmp/wt-84", "branch": "fix/84-other", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ahead": 1}, {"path": ".claude/worktrees/agent-b", "branch": "worktree-agent-b", "head": "cccccccccccccccccccccccccccccccccccccccc", "ahead": 2}]}]},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"comment": [842, ["The gate's session `22222222-2222-4222-8222-222222222222` ended on Claude's usage limit at 2026-10-27 11:59 UTC before its work was done. Its claim on #842 was released, so the next session can take this item.", "", "It left commits not pushed to origin, which the next session on this item can continue from:", "- branch `feat/842-limit-report` @ `aaaaaaa` (3 commits), worktree `.claude/worktrees/agent-a`"]], "failed": {"kind": "ShipmillError", "message": "gh issue comment 842 --status exited 1"}},
+   {"comment": [900, ["The gate's session `22222222-2222-4222-8222-222222222222` ended on Claude's usage limit at 2026-10-27 11:59 UTC before its work was done. Its claim on #900 was released, so the next session can take this item.", "", "It left no unpushed worktree naming this item."]]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_6_a_repo_with_no_writer_posts_nothing": [
+ {
+  "decision": {"action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows a usage limit; its log's last line: 'success'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "files": {
+   "pauses/<credential>.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "cause": "limit", "resets_at": "2026-11-25T12:00:00+00:00", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "limit", "is_error": true, "summary": null, "touched": [], "unpushed": [{"path": ".claude/worktrees/agent-a", "branch": "feat/842-limit-report", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ahead": 3}, {"path": "tmp/wt-84", "branch": "fix/84-other", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ahead": 1}, {"path": ".claude/worktrees/agent-b", "branch": "worktree-agent-b", "head": "cccccccccccccccccccccccccccccccccccccccc", "ahead": 2}]}]},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_6_each_released_item_gets_its_status_comment_naming_the_limit_and_its_worktrees": [
+ {
+  "decision": {"action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows a usage limit; its log's last line: 'success'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log"],
+  "exit": 0,
+  "files": {
+   "pauses/<credential>.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "cause": "limit", "resets_at": "2026-11-25T12:00:00+00:00", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "limit", "is_error": true, "summary": null, "touched": [], "unpushed": [{"path": ".claude/worktrees/agent-a", "branch": "feat/842-limit-report", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ahead": 3}, {"path": "tmp/wt-84", "branch": "fix/84-other", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ahead": 1}, {"path": ".claude/worktrees/agent-b", "branch": "worktree-agent-b", "head": "cccccccccccccccccccccccccccccccccccccccc", "ahead": 2}]}]},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "limit: a usage limit stopped session 22222222-2222-4222-8222-222222222222; no session starts until 2026-11-25T12:00+00:00", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"comment": [842, ["The gate's session `22222222-2222-4222-8222-222222222222` ended on Claude's usage limit at 2026-10-27 11:59 UTC before its work was done. Its claim on #842 was released, so the next session can take this item.", "", "It left commits not pushed to origin, which the next session on this item can continue from:", "- branch `feat/842-limit-report` @ `aaaaaaa` (3 commits), worktree `.claude/worktrees/agent-a`"]]},
+   {"comment": [900, ["The gate's session `22222222-2222-4222-8222-222222222222` ended on Claude's usage limit at 2026-10-27 11:59 UTC before its work was done. Its claim on #900 was released, so the next session can take this item.", "", "It left no unpushed worktree naming this item."]]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_7_another_end_writes_no_unpushed_and_posts_nothing[auth]": [
+ {
+  "decision": {"action": "PAUSED", "reason": "auth: a refused credential stopped session 22222222-2222-4222-8222-222222222222; no session starts until the token changes; fix: the token in <tmp>/claude-token was not accepted; run claude setup-token and save it to <tmp>/claude-token", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": true, "last_line": "success", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["PAUSED: auth: a refused credential stopped session 22222222-2222-4222-8222-222222222222; no session starts until the token changes; fix: the token in <tmp>/claude-token was not accepted; run claude setup-token and save it to <tmp>/claude-token", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch, its log shows an authentication failure; its log's last line: 'success'; fix: the token in <tmp>/claude-token was not accepted; run claude setup-token and save it to <tmp>/claude-token"],
+  "exit": 0,
+  "files": {
+   "pauses/<credential>.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "cause": "auth", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "auth", "is_error": true, "summary": null, "touched": []}]},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "auth: a refused credential stopped session 22222222-2222-4222-8222-222222222222; no session starts until the token changes; fix: the token in <tmp>/claude-token was not accepted; run claude setup-token and save it to <tmp>/claude-token", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "auth: a refused credential stopped session 22222222-2222-4222-8222-222222222222; no session starts until the token changes; fix: the token in <tmp>/claude-token was not accepted; run claude setup-token and save it to <tmp>/claude-token", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"token": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_7_another_end_writes_no_unpushed_and_posts_nothing[error]": [
+ {
+  "decision": {"action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "work": ["ISSUES romamo/demo: NEW #950"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": {"session": "22222222-2222-4222-8222-222222222222", "log": "<tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "seconds": 540, "auth": false, "last_line": "error_during_execution", "count": 1, "since": "2026-10-27T11:50:00+00:00", "state": null}, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["UNCHANGED: every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "  session 22222222-2222-4222-8222-222222222222 ended 540 s after its launch; its log's last line: 'error_during_execution'; fix: tail -n 20 <tmp>/demo/.git/shipmill/sessions/22222222-2222-4222-8222-222222222222.log", "  ISSUES romamo/demo: NEW #950"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "claims_until": "2026-10-27T12:40:00+00:00", "signature": "sig"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/handed.json": {"json": {}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "error_during_execution", "cost_usd": null, "end": "error", "is_error": true, "summary": null, "touched": []}]},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"token": 0.0, "change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"token": 0.0, "change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [{"kind": "ISSUES NEW", "numbers": [950]}], "rows": [{"kind": "ISSUES NEW", "numbers": [950]}]}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s157_7_another_end_writes_no_unpushed_and_posts_nothing[ok]": [
+ {
+  "decision": {"action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "work": ["ISSUES romamo/demo: NEW #950"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "token-file", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["UNCHANGED: every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "  ISSUES romamo/demo: NEW #950"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "2026-10-27T11:55:00+00:00", "base_red": false, "claims_until": "2026-10-27T12:40:00+00:00", "signature": "sig"}},
+   "state/gate.json": {"json": {"fingerprint": "f", "session": "22222222-2222-4222-8222-222222222222", "item": "NEW #842", "at": "2026-10-27T11:50:00+00:00", "mode": "headless", "pid": 4242, "started": "Tue Oct  6 10:09:01 2026", "credential": "<credential>"}},
+   "state/handed.json": {"json": {}},
+   "state/last-result.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "item": "NEW #842", "session": "22222222-2222-4222-8222-222222222222"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "launched": "2026-10-27T11:50:00+00:00", "ended": "2026-10-27T11:59:00+00:00", "seconds": 540, "subtype": "success", "cost_usd": null, "end": "ok", "is_error": false, "summary": "Nothing to do on #3", "touched": []}]},
+   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"token": 0.0, "change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T11:50:00+00:00", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-27T11:50:00+00:00", "session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #842", "tier": 3, "findings": []}, {"at": "2026-10-27T12:00:00+00:00", "action": "UNCHANGED", "reason": "every item was taken; the first, ISSUES NEW #950, is claimed by 8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b until 2026-10-27T12:40Z; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"token": 0.0, "change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "claims": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": [{"kind": "ISSUES NEW", "numbers": [950]}], "rows": [{"kind": "ISSUES NEW", "numbers": [950]}]}]}
+  },
+  "effects": [
+   {"claim": ["create_commit", ["shipmill claim #842", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 1>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/842", "<commit 1>", "<commit 2>"]},
+   {"claim": ["create_commit", ["shipmill claim #900", "holder: gate 22222222-2222-4222-8222-222222222222", "until: 2026-10-27T12:00Z"], ["<commit 3>"]]},
+   {"claim": ["update_ref", "refs/shipmill/claims/900", "<commit 3>", "<commit 4>"]},
+   {"prune": {"dry_run": false}}
+  ]
+ }
+]
+}

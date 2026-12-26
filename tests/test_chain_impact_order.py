@@ -18,11 +18,12 @@ from shipmill.domain.items.chain import ChainScope
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
 from shipmill.gate import prompt, walked_decision
-from shipmill.walk import Handed, Rows, Swept, Walked, cut, item_key, order, walk
+from shipmill.walk import Handed, Rows, Swept, Walked, cut, item_key, order
 
 from . import chains_out, watch_out
 from .test_chains_show import GATED, failing, trusted_only
 from .test_chains_show import Forge as ShowForge
+from .tick_cases import walk
 
 ROOT = Path(__file__).resolve().parents[1]
 

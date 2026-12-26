@@ -30,7 +30,6 @@ from shipmill.gate import (
     Process,
     StateRead,
     WatchState,
-    gate,
     save_launch,
     state_dir,
     tick_lines,
@@ -64,6 +63,7 @@ from shipmill.walk import (
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_headless import PID, STARTED, log_of
+from .tick_cases import gate, walk
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -830,7 +830,7 @@ def test_s046_12_subjects_order_by_number() -> None:
 def test_914_an_agent_draft_is_an_item_only_when_land_isnt_observe() -> None:
     """Marking the App's own draft ready is a land-stage write: like PRS_OPEN, AGENT_DRAFT is
     handed only when land is propose or act, though watch_state.py marks it an agent's row"""
-    from shipmill.walk import Rows, walk
+    from shipmill.walk import Rows
 
     draft = Finding("AGENT_DRAFT", REPO, "#20", True, (), "mark each ready, then land it: ...")
     rows = Rows((draft,))
@@ -996,7 +996,7 @@ def test_s056_11_the_gates_change_check_reads_the_window_and_the_queue(
 
 
 def test_s056_12_land_due_comes_before_prs_open_and_only_when_land_isnt_observe() -> None:
-    from shipmill.walk import TIERS, Rows, walk
+    from shipmill.walk import TIERS, Rows
 
     assert TIERS[3][:2] == ("LAND_DUE", "PRS_OPEN")
     rows = Rows((PRS, LAND_DUE))

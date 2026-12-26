@@ -302,6 +302,7 @@ def test_2487_two_gates_on_one_token_whose_sessions_both_ended_auth_keep_one_pau
     log = session_log(state_dir(other), launched["session"])
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in REFUSED), encoding="utf-8")
+    os.utime(log, (NOW.timestamp(), NOW.timestamp()))  # its end's time, in the tick's record
     for minutes in (10, 20, 30):
         at = NOW + dt.timedelta(minutes=minutes)
         assert first.tick(at).action is Action.PAUSED and second.tick(at).action is Action.PAUSED

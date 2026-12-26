@@ -32,24 +32,12 @@ from shipmill.start import (
     holds,
     parse_start,
 )
-from shipmill.walk import (
-    Changes,
-    Hand,
-    Handed,
-    Head,
-    Pick,
-    Pull,
-    Swept,
-    Walked,
-    head_branch,
-    stack_on,
-    subjects,
-    walk,
-)
+from shipmill.walk import Changes, Hand, Handed, Head, Pick, Pull, Swept, Walked, head_branch, stack_on, subjects
 
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers
 from .test_state_from_labels import item
+from .tick_cases import walk
 
 DAY = dt.timedelta(hours=24)
 OTHER = "elsewhere/lib"

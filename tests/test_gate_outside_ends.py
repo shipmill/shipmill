@@ -22,8 +22,6 @@ from shipmill.gate import (
     RECORD,
     Action,
     Decision,
-    TickRecord,
-    history_step,
     input_command,
     load_launch,
     session_end,
@@ -712,9 +710,7 @@ def test_s095_9_the_tick_and_history_name_a_no_github_end_as_a_dead_end_with_its
     assert decision.reason.endswith(f"; fix: {fix}") and decision.dead.fix == fix
     (hand,) = handed(checkout).values()
     assert hand["ended"] == "no_github" and "idle" not in hand  # recorded, and never idle
-    state = state_dir(checkout)
-    history_step(state, TickRecord(at, decision.action.value, decision.reason, None, None), at, decision, None)
-    (entry,) = [e for e in command.entries(state, at) if e.tick.action == "SESSION_DEAD"]
+    (entry,) = [e for e in command.entries(state_dir(checkout), at) if e.tick.action == "SESSION_DEAD"]
     assert "never reached GitHub" in entry.lines()[0] and entry.lines()[0].endswith(f"; fix: {fix}")
 
 

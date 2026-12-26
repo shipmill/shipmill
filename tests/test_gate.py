@@ -28,7 +28,6 @@ from shipmill.gate import (
     StateRead,
     decide,
     fingerprint,
-    gate,
     parse_findings,
     parse_launched,
     parse_sessions,
@@ -45,6 +44,7 @@ from shipmill.worktrees import Judged
 
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
+from .tick_cases import gate
 
 NOW = dt.datetime(2026, 10, 4, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)

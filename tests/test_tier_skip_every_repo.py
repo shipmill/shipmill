@@ -27,13 +27,13 @@ from shipmill.walk import (
     due_items,
     load_listed,
     save_listed,
-    walk,
 )
 
 from .test_gate import FakeClaude
 from .test_gate_walk import DECIDED, LATER, NEEDS_PR, NOW, PLANS, Source, cfg, changed, graphql_answer, pull, tick
 from .test_gate_walk import checkout as checkout
 from .test_state_from_labels import AFTER, BEFORE, REPO, RETRY, T0, Listed4, Pages, item, listing, mark_of, node, page
+from .tick_cases import walk
 
 KEYS = [{}, {"state_labels": False}, {"state_labels": True}]
 KEY_IDS = ["unset", "false", "true"]

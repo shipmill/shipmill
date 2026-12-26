@@ -25,7 +25,7 @@ from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.doctor import host_pause_check
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.errors import ReleaseError
-from shipmill.gate import LAST_RESULT, Action, Claimed, Decision, StateRead, gate, load_last_result, state_dir
+from shipmill.gate import LAST_RESULT, Action, Claimed, Decision, StateRead, load_last_result, state_dir
 from shipmill.github_auth import host_reach
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
@@ -52,6 +52,7 @@ from .test_gate_running_reads import tick as running_tick
 from .test_gate_walk import NOW as LIVE_NOW
 from .test_gate_walk import REPO as LIVE_REPO
 from .test_gate_walk import Source
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

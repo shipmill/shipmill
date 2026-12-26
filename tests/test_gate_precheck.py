@@ -26,7 +26,6 @@ from shipmill.gate import (
     Action,
     Decision,
     Prechecker,
-    gate,
     load_tick,
     never,
     precheck_script,
@@ -59,6 +58,7 @@ from .test_gate_parked_holds import pr as parked_pr
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
 from .test_hooks_selftest import BROKEN, PASSED, FakeSelfTest
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

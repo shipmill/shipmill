@@ -20,7 +20,7 @@ from shipmill.claude_token import Token
 from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, gate, load_launches, save_launches
+from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, load_launches, save_launches
 from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
 from shipmill.sandbox import Sandbox
@@ -33,6 +33,7 @@ from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, runn
 from .test_gate_precheck import Forge, prechecker
 from .test_gate_walk import DECIDED, INCIDENT, LAND_DUE, NEEDS_PR, NOW, PRS, REPO, Source, cfg
 from .test_sandbox_launch import checkout
+from .tick_cases import gate
 
 # the fixture, imported for the tests below: a clone with a commit, since each launch above
 # max_sessions 1 adds a worktree at it (S-116-10)

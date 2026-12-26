@@ -43,7 +43,6 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Decision,
-    gate,
     state_dir,
     tick_lines,
     tick_record,
@@ -61,6 +60,7 @@ from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_token import SENTINEL as TOKEN
 from .test_gate_token import Launcher, Unopened, stuck_session, tick, token_file
 from .test_sandbox_launch import sandboxer
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -265,6 +265,7 @@ def test_s100_4_mode_400_is_accepted(tmp_path: Path) -> None:
         (b"pk-test-1234567890-abcdefghijklmnop\n", "doesn't start with sk-ant-api"),
         (f"{KEY}\n\n".encode(), "has whitespace in the key"),  # one trailing newline stripped, no more
     ],
+    ids=["empty", "blank", "two lines", "whitespace", "non-ASCII", "another service's", "two trailing newlines"],
 )
 def test_s100_5_a_malformed_key_exits_2_naming_the_rule_and_nothing_past_its_first_13_characters(
     checkout: Git, tmp_path: Path, data: bytes, rule: str

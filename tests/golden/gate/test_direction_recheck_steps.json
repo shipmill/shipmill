@@ -1,0 +1,7 @@
+{
+"test_s111_12_the_gate_hands_them_in_tier_7": [
+ {
+  "decision": {"item": {"state": "PLANS", "subject": "o/r", "detail": "GOAL_GONE #10; DECLINE_RECHECK #12", "agent": true, "fix": "/shipmill:product-intake o/r"}, "tier": 7, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "PLANS", "subject": "o/r", "detail": "GOAL_GONE #10; DECLINE_RECHECK #12", "agent": true, "fix": "/shipmill:product-intake o/r"}], "swept": {"at": "2026-11-22T12:00:00+00:00", "rows": [{"state": "PLANS", "subject": "o/r", "detail": "GOAL_GONE #10; DECLINE_RECHECK #12", "agent": true, "fix": "/shipmill:product-intake o/r"}]}}
+ }
+]
+}

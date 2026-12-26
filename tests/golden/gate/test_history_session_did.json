@@ -1,0 +1,21 @@
+{
+"test_s138_3_a_gate_tick_records_its_repos_touched_numbers": [
+ {
+  "decision": {"action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [".claude/worktrees/done"], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["QUIET: nothing needs an agent; read tiers 1-7", "  pruned .claude/worktrees/done (feat/done)"],
+  "exit": 0,
+  "files": {
+   "state/cursor.json": {"json": {"at": "<now -5 min>", "base_red": false, "signature": "rows"}},
+   "state/handed.json": {"json": {}},
+   "state/prune.json": {"json": {"at": "<now>", "ok": true, "error": null, "failing_since": null, "removed": 1}},
+   "state/sessions.jsonl": {"jsonl": [{"session": "abc", "item": "ISSUES NEW romamo/demo", "launched": "<now -30 min>", "ended": "<now -1 min>", "seconds": 1740, "subtype": "success", "cost_usd": null, "end": "ok", "is_error": false, "summary": "Commented on #12", "touched": [12]}]},
+   "state/sweep.json": {"json": {"at": "<now>", "rows": [], "tag": null}},
+   "state/tick.json": {"json": {"at": "<now>", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "<now -30 min>", "action": "LAUNCH", "reason": "work", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "ended": "<now -30 min>", "session": "abc", "item": "ISSUES NEW romamo/demo", "tier": 3, "findings": []}, {"at": "<now>", "action": "QUIET", "reason": "nothing needs an agent; read tiers 1-7", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "<now>", "session": null, "item": null, "tier": null, "findings": [], "rows": []}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+]
+}

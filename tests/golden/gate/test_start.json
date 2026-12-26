@@ -1,0 +1,160 @@
+{
+"test_s130_10_the_walk_at_the_limit_holds_build_rows_by_the_questions_clause": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "NEEDS_DECISION", "subject": "romamo/demo", "detail": "#8", "fix": "answer"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "questions": {"limit": 1, "waiting": [8], "held": [7]}, "held": [[7, [{"clause": "questions", "reason": "the questions limit holds build work: 1 item(s) wait on your answer, the limit is 1", "clears": "1 answer(s)", "holder": "maintainer"}]]]}
+ }
+],
+"test_s130_12_a_held_build_row_is_neither_handed_nor_recorded": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [7], "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10 (relation)", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_12_a_held_subjects_idle_hand_keeps_its_mark_and_one_due_after_idle_days_drops": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "handed": {"ISSUES NEEDS_PR #7": {"session": "s0", "at": "2026-10-25T12:00:00+00:00", "idle": true, "errors": 0}}, "listed": [7], "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10 (relation)", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ },
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [7], "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10 (relation)", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_12_a_row_with_one_held_subject_hands_the_rest": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #9", "agent": true, "fix": "triage"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7 #9", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [7, 9], "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10 (relation)", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_13_a_session_started_while_wip_holds_every_candidate_has_the_line_after_questions": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "NEEDS_DECISION", "subject": "romamo/demo", "detail": "#8", "fix": "answer"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, {"state": "ISSUES_IN_PROGRESS", "subject": "romamo/demo", "detail": "#1 #2"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "questions": {"limit": 1, "waiting": [8], "held": [7]}, "held": [[7, [{"clause": "wip", "reason": "waits for room under wip: 2 of your agents' issues are in progress (#1 #2) at the limit of 2", "clears": "an in-progress pull request merging or closing", "holder": "agent"}, {"clause": "questions", "reason": "the questions limit holds build work: 1 item(s) wait on your answer, the limit is 1", "clears": "1 answer(s)", "holder": "maintainer"}]]], "wip": {"limit": 2, "in_progress": [1, 2], "building": 0}}
+ }
+],
+"test_s130_13_below_the_limit_or_without_the_key_no_line": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, {"state": "ISSUES_IN_PROGRESS", "subject": "romamo/demo", "detail": "#1"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "more": [{"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, "tier": 6}]}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "more": [{"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, "tier": 6}]}
+ }
+],
+"test_s130_2_the_walk_holds_a_build_row_with_an_open_wait_on_the_list_read": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [7], "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10 (line)", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [7]}
+ }
+],
+"test_s130_3_the_first_walk_after_the_spec_merged_hands_the_issue_and_writes_nothing": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "spec", "on": "romamo/demo#20", "state": "open"}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "spec", "reason": "its spec pull request romamo/demo#20 is open", "clears": "romamo/demo#20 merging (closing it unmerged refuses the spec)", "holder": "romamo/demo#20", "on": {"repo": "romamo/demo", "item": 20}}]]]}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7", "agent": true, "fix": "triage", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "spec", "on": "romamo/demo#20", "state": "merged"}]}]]}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7", "agent": true, "fix": "triage", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "spec", "on": "romamo/demo#20", "state": "merged"}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}}
+ }
+],
+"test_s130_5_the_window_ending_hands_the_issue_on_the_first_walk_after_it": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7", "agent": true, "fix": "triage", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "veto", "on": "romamo/demo#40", "state": "merged", "until": "2026-10-28T12:00:00+00:00"}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "veto", "reason": "the veto window of romamo/demo#40 is open until 2026-10-28T12:00:00Z", "clears": "2026-10-28T12:00:00Z passing with no veto", "holder": "nobody", "on": {"repo": "romamo/demo", "item": 40}}]]]}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7", "agent": true, "fix": "triage", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "veto", "on": "romamo/demo#40", "state": "merged", "until": "2026-10-28T12:00:00+00:00"}]}]]}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7", "agent": true, "fix": "triage", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "veto", "on": "romamo/demo#40", "state": "merged", "until": "2026-10-28T12:00:00+00:00"}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}}
+ }
+],
+"test_s130_6_a_base_and_another_open_blocker_hold_by_blocker_alone": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}, {"kind": "blocker", "on": "romamo/demo#11", "state": "open"}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#11", "clears": "romamo/demo#11 closing", "holder": "romamo/demo#11", "on": {"repo": "romamo/demo", "item": 11}}]]]}
+ }
+],
+"test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack[-x]": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack[None]": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack[a b]": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack[a..b]": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack[base.lock]": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack[x/]": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_fork_pull_request_is_never_a_stack_base": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_6_a_stack_no_clause_holds_is_handed_noted_and_its_prompt_names_the_base_branch": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7 stack on #12", "agent": true, "fix": "/shipmill:github-issue-triage romamo/demo", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [7]}
+ }
+],
+"test_s130_6_one_pull_request_closing_two_bases_is_one_stack_note_and_one_hold": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #7 stack on #12", "agent": true, "fix": "/shipmill:github-issue-triage romamo/demo", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}, {"kind": "blocker", "on": "romamo/demo#11", "state": "open", "pr": 12}]}]]}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}, {"kind": "blocker", "on": "romamo/demo#11", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}}
+ }
+],
+"test_s130_6_the_walk_holds_a_stack_on_a_base_issue_labelled_needs_decision": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "listed": [10, 7], "held": [[7, [{"clause": "stack", "reason": "stacked on #12, which waits on your answer", "clears": "the answer on #10", "holder": "maintainer", "on": {"repo": "romamo/demo", "item": 12}}]]]}
+ }
+],
+"test_s130_6_the_walk_holds_a_stack_on_a_base_pull_request_labelled_needs_decision": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "stack", "reason": "stacked on #12, which waits on your answer", "clears": "the answer on #12", "holder": "maintainer", "on": {"repo": "romamo/demo", "item": 12}}]]]}
+ }
+],
+"test_s130_6_without_a_list_read_the_waiting_tier_names_a_base_issue_asked": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "NEEDS_DECISION", "subject": "romamo/demo", "detail": "#10", "fix": "answer"}, {"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "stack", "reason": "stacked on #12, which waits on your answer", "clears": "the answer on #10", "holder": "maintainer", "on": {"repo": "romamo/demo", "item": 12}}]]]}
+ }
+],
+"test_s130_7_a_blocked_candidate_is_never_handed_as_a_stack": [
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES_OPEN", "subject": "romamo/demo", "detail": "BLOCKED #7", "start": [[7, {"unheld": "UNBLOCKED", "holds": [{"kind": "blocker", "on": "romamo/demo#10", "state": "open", "pr": 12}]}]]}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "held": [[7, [{"clause": "blocker", "reason": "waits on romamo/demo#10", "clears": "romamo/demo#10 closing", "holder": "romamo/demo#10", "on": {"repo": "romamo/demo", "item": 10}}]]]}
+ }
+],
+"test_s130_8_the_walk_holds_a_claimed_candidate_and_a_claim_keeps_holding_any_other_subject": [
+ {
+  "decision": {"taken": {"state": "ISSUES", "subject": "romamo/demo", "detail": "DECIDED #4", "agent": true, "fix": "triage"}, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "DECIDED #4", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "subject": "ISSUES DECIDED #4", "claim": {"number": 4, "holder": "someone", "until": "2026-10-27T12:30:00+00:00"}, "claims_until": "2026-10-27T12:30:00+00:00", "held": [[7, [{"clause": "claim", "reason": "claimed by someone until 2026-10-27T12:30Z", "clears": "the claim's release or lapse", "holder": "elsewhere"}]]]}
+ }
+],
+"test_s130_9_a_wip_walk_refuses_a_tier_6_read_without_its_in_progress_row": [
+ {
+  "refused": {"kind": "ShipmillError", "message": "watch_state.py's tier 6 read printed no ISSUES_IN_PROGRESS row while [agents] wip is set; the gate and its watch_state.py read the config differently"}
+ }
+],
+"test_s130_9_at_the_limit_build_rows_are_held_and_new_decided_and_tier_3_are_handed": [
+ {
+  "decision": {"item": {"state": "PRS_OPEN", "subject": "romamo/demo", "detail": "#20", "heads": [[20, "cccccccccccccccccccccccccccccccccccccccc"]]}, "tier": 3, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "PRS_OPEN", "subject": "romamo/demo", "detail": "#20", "heads": [[20, "cccccccccccccccccccccccccccccccccccccccc"]]}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "DECIDED #4", "agent": true, "fix": "triage"}, {"state": "ISSUES_IN_PROGRESS", "subject": "romamo/demo", "detail": "#1 #2"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "more": [{"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "DECIDED #4", "agent": true, "fix": "triage"}, "tier": 6}, {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #3", "agent": true, "fix": "triage"}, "tier": 6}], "held": [[7, [{"clause": "wip", "reason": "waits for room under wip: 2 of your agents' issues are in progress (#1 #2) at the limit of 2", "clears": "an in-progress pull request merging or closing", "holder": "agent"}]], [9, [{"clause": "wip", "reason": "waits for room under wip: 2 of your agents' issues are in progress (#1 #2) at the limit of 2", "clears": "an in-progress pull request merging or closing", "holder": "agent"}]]], "wip": {"limit": 2, "in_progress": [1, 2], "building": 0}}
+ }
+],
+"test_s130_9_below_the_limit_a_walk_with_room_hands_at_most_the_room_left_expedite_first": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7 #8", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, {"state": "ISSUES_IN_PROGRESS", "subject": "romamo/demo", "detail": "#1"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "more": [{"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, "tier": 6, "cut": [7]}], "held": [[8, [{"clause": "wip", "reason": "waits for room under wip: 3 of your agents' issues are in progress (#1) at the limit of 3", "clears": "an in-progress pull request merging or closing", "holder": "agent"}]]]}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7 #8", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, {"state": "ISSUES_IN_PROGRESS", "subject": "romamo/demo", "detail": "#1"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "more": [{"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, "tier": 6, "cut": [7]}], "held": [[8, [{"clause": "wip", "reason": "waits for room under wip: 3 of your agents' issues are in progress (#1) at the limit of 3", "clears": "an in-progress pull request merging or closing", "holder": "agent"}]]]}
+ }
+],
+"test_s130_9_without_the_key_the_clause_never_holds": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "romamo/demo", "detail": "UNBLOCKED #9", "agent": true, "fix": "triage", "expedite": true}, {"state": "ISSUES_IN_PROGRESS", "subject": "romamo/demo", "detail": "#1 #2"}], "swept": {"at": "2026-10-27T12:00:00+00:00"}, "more": [{"item": {"state": "ISSUES", "subject": "romamo/demo", "detail": "NEEDS_PR #7", "agent": true, "fix": "triage"}, "tier": 6}]}
+ }
+]
+}

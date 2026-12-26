@@ -14,16 +14,7 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.catch_up import CatchUp, How
 from shipmill.catch_up import catch_up as fast_forward
-from shipmill.gate import (
-    Action,
-    Decision,
-    Prechecker,
-    StateRead,
-    gate,
-    head_config,
-    trusted_sandbox,
-    watch_command,
-)
+from shipmill.gate import Action, Decision, Prechecker, StateRead, head_config, trusted_sandbox, watch_command
 from shipmill.host.git import Git
 
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
@@ -31,6 +22,7 @@ from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below
 from .test_gate_precheck import Forge
 from .test_ship_watch import ws as ws  # the fixture, used by the tests below
+from .tick_cases import gate
 
 NOW = dt.datetime(2026, 12, 9, 10, 0, tzinfo=dt.UTC)
 CONFIG = ".github/shipmill.toml"

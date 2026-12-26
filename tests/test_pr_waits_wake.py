@@ -13,7 +13,7 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
-from shipmill.gate import Action, Decision, cleared_pulls, state_dir, tick_walk
+from shipmill.gate import Action, Decision, cleared_pulls, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.walk import (
@@ -33,13 +33,13 @@ from shipmill.walk import (
     Pull,
     Swept,
     WaitedItem,
-    walk,
 )
 
 from .test_gate import checkout
 from .test_gate_parked_holds import pr
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
 from .test_status_picture import checked, facts, gate, job
+from .tick_cases import tick_walk, walk
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

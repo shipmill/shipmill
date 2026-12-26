@@ -1,0 +1,12 @@
+{
+"test_the_sweeps_rows_count_in_their_own_tier_only": [
+ {
+  "decision": {"item": {"state": "UPGRADE_PENDING", "subject": "#12", "detail": "x: answered; take up the answer", "agent": true, "fix": "watch"}, "tier": 5, "tiers": [1, 2, 3, 4, 5], "rows": [{"state": "UPGRADE_PENDING", "subject": "#12", "detail": "x: answered; take up the answer", "agent": true, "fix": "watch"}], "swept": {"at": "2026-10-31T12:00:00+00:00", "rows": [{"state": "UPGRADE_PENDING", "subject": "#12", "detail": "x: answered; take up the answer", "agent": true, "fix": "watch"}]}}
+ }
+],
+"test_the_walk_hands_a_decided_item_from_tier_6s_own_read": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "o/r", "detail": "DECIDED #7", "agent": true, "fix": "triage"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "romamo/demo", "detail": "NEW #5 #6", "agent": true, "fix": "triage"}, {"state": "ISSUES", "subject": "o/r", "detail": "DECIDED #7", "agent": true, "fix": "triage"}], "swept": {"at": "2026-10-31T12:00:00+00:00"}}
+ }
+]
+}

@@ -24,7 +24,6 @@ from shipmill.gate import (
     Session,
     Waiting,
     fingerprint,
-    gate,
     save_launch,
     state_dir,
     tick_lines,
@@ -33,6 +32,7 @@ from shipmill.gate import (
 from shipmill.host.git import Git
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, on_hold
+from .tick_cases import gate
 
 HOUR = dt.timedelta(hours=1)
 REPO = "romamo/demo"

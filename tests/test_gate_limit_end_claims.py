@@ -17,7 +17,7 @@ from shipmill.claude_pause import credential_id, load_pause
 from shipmill.claude_token import Credential, Token
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.reference import ItemRef
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
+from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.github_budget import Bucket
 from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, Preflight, PreflightPause, save_host_pause, start_preflight
@@ -42,6 +42,7 @@ from .test_gate_live_pauses import tick as live_tick
 from .test_gate_outside_ends import GH_LIMIT
 from .test_gate_pause import token_at
 from .test_gate_walk import NOW, ONE, REPO, Source, cfg
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

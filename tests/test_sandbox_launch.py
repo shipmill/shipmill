@@ -29,7 +29,6 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Sandboxer,
-    gate,
     gate_paragraph,
     headless_paragraph,
     prompt,
@@ -69,6 +68,7 @@ from .test_gate_headless import (
     snapshot,
 )
 from .test_launchd import nothing, tools
+from .tick_cases import gate
 
 KEY = f"app-{APP_ID}.pem"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"]

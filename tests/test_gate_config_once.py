@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.autonomy import Hold
 from shipmill.commands.state_intake import Intake
-from shipmill.gate import CONFIG_COPY, Action, Finding, Prechecker, StateRead, gate, state_dir, watch_command
+from shipmill.gate import CONFIG_COPY, Action, Finding, Prechecker, StateRead, state_dir, watch_command
 
 from . import watch_out
 from .intake_out import intake_with
@@ -23,6 +23,7 @@ from .test_gate_fetch_once import CONFIG, Counting, first
 from .test_goal_report_sweep import WATCH_STATE
 from .test_goal_report_sweep import ws as ws  # the fixture, used by the tests below
 from .test_product_kinds import direction
+from .tick_cases import gate
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

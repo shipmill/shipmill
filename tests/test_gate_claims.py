@@ -19,7 +19,7 @@ from shipmill.domain.gate.claim_hub import RefTip
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
+from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.host.git import Git
 from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
 from shipmill.walk import CURSOR, HANDED, SWEEP, Cursor, End, Hand, Handed, Swept
@@ -30,6 +30,7 @@ from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import INCIDENT, LAND_DUE, NOW, ONE, REPO, Source, cfg
 from .test_state_from_labels import Listed4, item, listing
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

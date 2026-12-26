@@ -17,15 +17,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import (
-    Action,
-    Ticked,
-    pr_gate_verdicts,
-    state_dir,
-    tick_lines,
-    tick_record,
-    tick_walk,
-)
+from shipmill.gate import Action, Ticked, pr_gate_verdicts, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
@@ -55,6 +47,7 @@ from shipmill.walk import (
 from .test_app_gh_merge import as_gate_json
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
+from .tick_cases import tick_walk
 
 RETRY = dt.timedelta(hours=24)
 AT = NOW.replace(hour=9, minute=12)  # 2026-10-27 09:12 UTC

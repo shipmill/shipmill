@@ -18,7 +18,6 @@ from shipmill.gate import (
     Finding,
     StateRead,
     decide,
-    gate,
     headless_prompt,
     interactive_prompt,
     parse_findings,
@@ -42,6 +41,7 @@ from .test_s169_status import host as status_host
 from .test_status_picture import URL, facts, lines
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import first_page
+from .tick_cases import gate
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

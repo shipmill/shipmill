@@ -16,13 +16,14 @@ from shipmill.autonomy import Hold
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_token import Token
 from shipmill.errors import ReleaseError
-from shipmill.gate import VERIFY, Action, Decision, gate, state_dir, tick_lines
+from shipmill.gate import VERIFY, Action, Decision, state_dir, tick_lines
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
 from shipmill.verify import Entry, Headless, Planned, Result, Verified, fingerprint, plan, plugin_root
 
 from .test_gate import NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import SESSION, Reads, login, same
+from .tick_cases import gate
 
 COMMANDS = ("pnpm install --frozen-lockfile", "pnpm test")
 PASS = [Entry(c, Result.OK, "") for c in COMMANDS]

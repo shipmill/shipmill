@@ -18,15 +18,7 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.gate import (
-    StateScripts,
-    bot_line,
-    details_line,
-    gate,
-    headless_paragraph,
-    role_line,
-    state_dir,
-)
+from shipmill.gate import StateScripts, bot_line, details_line, headless_paragraph, role_line, state_dir
 from shipmill.host.git import Git
 from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
@@ -35,6 +27,7 @@ from shipmill.version import Version
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_plugin import marketplace
+from .tick_cases import gate
 
 REPO = "romamo/demo"
 LOGIN = "amy"

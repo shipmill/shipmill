@@ -33,12 +33,12 @@ from shipmill.walk import (
     due_items,
     load_listed,
     save_listed,
-    walk,
 )
 
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick
 from .test_gate_walk import checkout as checkout
+from .tick_cases import walk
 
 T0 = NOW - dt.timedelta(hours=2)  # listed.json's at in the walk tests
 BEFORE = T0 - dt.timedelta(hours=1)

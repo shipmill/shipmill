@@ -49,7 +49,6 @@ from shipmill.gate import (
     Launch,
     Session,
     Wait,
-    gate,
     headless_env,
     save_launch,
     save_waiting,
@@ -71,6 +70,7 @@ from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_auth import FakeAuth, died, launched_at
 from .test_gate_headless import GATE_ENV, LOGIN, SESSION, Reads, checkout, headless, interactive
 from .test_gate_plugin import FakeRunner, plugin_host
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -319,6 +319,7 @@ def test_s035_6_an_empty_or_blank_file_exits_2_naming_the_path(checkout: Git, tm
         (b"xoxb-1234567890-abcdefghijkl\n", "doesn't start with sk-ant-oat"),
         (b"sk-ant-api03-Kk9Jj8Hh7Gg6Ff5Ee4\n", "doesn't start with sk-ant-oat"),
     ],
+    ids=["two lines", "whitespace", "non-ASCII", "another service's", "an API key"],
 )
 def test_s035_7_a_malformed_token_exits_2_naming_the_rule_and_none_of_its_bytes(
     checkout: Git, tmp_path: Path, data: bytes, rule: str

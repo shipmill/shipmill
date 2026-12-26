@@ -18,18 +18,7 @@ from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_token import Token
 from shipmill.cli import _gate_exit
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Decision,
-    Finding,
-    Launch,
-    StateRead,
-    fingerprint,
-    gate,
-    save_launch,
-    state_dir,
-)
+from shipmill.gate import RECORD, Action, Decision, Finding, Launch, StateRead, fingerprint, save_launch, state_dir
 from shipmill.github_auth import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, github_auth, host_reach
 from shipmill.host.git import Git
 from shipmill.walk import CURSOR, HANDED
@@ -38,6 +27,7 @@ from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path
 from .test_gate_headless import LOGIN, STARTED, Reads, checkout, unread
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

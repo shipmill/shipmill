@@ -21,18 +21,7 @@ from shipmill.app import TICK_CACHE, ProductToken, save_product_token
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.findings import Finding
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Claimed,
-    Decision,
-    Launch,
-    Prechecker,
-    Process,
-    gate,
-    save_launch,
-    tick_record,
-)
+from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Prechecker, Process, save_launch, tick_record
 from shipmill.gate import state_dir as gate_state
 from shipmill.host.git import Git
 from shipmill.snapshot import SNAPSHOT
@@ -48,6 +37,7 @@ from .test_gate_headless import PID, STARTED
 from .test_gate_precheck import WORKFLOW, Forge, Holds, at
 from .test_gate_walk import NOW, ONE, REPO, Source
 from .test_tick_read import WITH_APP, TickApi
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
