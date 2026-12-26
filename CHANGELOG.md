@@ -7,6 +7,15 @@ bot.
 
 ## [Unreleased]
 
+## [0.416.0] - 2026-12-26
+
+### Changed
+
+- shipmill's own releases land as a GitHub App of their own, through `[release] app_id` and the environment `shipmill-release` (#3595)
+- v2 plan: spec 173 says how the gate and its tick move, in slices the running gate uses before one switch (#3605)
+- Spec 173 lists its 22 build issues (#3605)
+- v2: git on the checkout and the leak scan of a push move to `host`, an adapter beside `forge` and `store`; nothing changes for a user (#3613)
+
 ## [0.415.1] - 2026-12-25
 
 ### Fixed
@@ -6104,7 +6113,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.415.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.416.0...HEAD
+[0.416.0]: https://github.com/shipmill/shipmill/compare/v0.415.1...v0.416.0
 [0.415.1]: https://github.com/shipmill/shipmill/compare/v0.415.0...v0.415.1
 [0.415.0]: https://github.com/shipmill/shipmill/compare/v0.414.0...v0.415.0
 [0.414.0]: https://github.com/shipmill/shipmill/compare/v0.413.0...v0.414.0
