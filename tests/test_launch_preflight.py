@@ -10,9 +10,11 @@ from shipmill.domain.gate.credential import ClaudeAuth
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.launch_preflight import (
     LaunchRefusal,
+    LaunchStop,
     LoadedPlugin,
     PausedBy,
     github_answers,
+    hooks_stop,
     host_version,
     host_wide_pause,
     login_passes,
@@ -103,3 +105,28 @@ def test_a_login_and_an_outage_lift_only_on_an_answer() -> None:
     assert refused is not None and refused()  # a refusal is an answer: the launch's own preflight reads it
     assert down is not None and not down()
     assert login_passes(None) is None and github_answers(None) is None
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        pytest.param(HookTest("no claude on PATH", "install Claude Code", skipped=True), id="skipped"),
+        pytest.param(FAILED, id="failed"),
+    ],
+)
+def test_s026_16_a_skipped_or_failed_self_test_stops_a_headless_launch_alone(found: HookTest) -> None:
+    """D-40: an unattended session is where a miss goes unseen; an interactive launch goes on"""
+    assert hooks_stop(found, headless=True) == LaunchStop(Action.HOOKS_FAILED, found.reason())
+    assert hooks_stop(found, headless=False) is None
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        pytest.param(HookTest(None, None, "refused each"), id="passed"),
+        pytest.param(HookTest("the settings can't be read", "fix them", unread=True), id="unread"),
+    ],
+)
+def test_s026_16_a_passed_or_unread_self_test_stops_no_launch(found: HookTest) -> None:
+    assert hooks_stop(found, headless=True) is None
+    assert hooks_stop(found, headless=False) is None
