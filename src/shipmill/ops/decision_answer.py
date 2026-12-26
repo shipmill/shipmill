@@ -62,18 +62,20 @@ class Asked:
 
 
 def asked(thread: Thread, maintainers: frozenset[str]) -> Asked | None:
-    """The newest question the App or a trusted person asked, each one taken back left out; None
-    without one. `answers.settled`, the one rule, says whether it is; the label is no part of it"""
-    remarks, viewer = thread.remarks(), thread.viewer
-    turns = item_rules.remark_turns(remarks, viewer)
+    """The newest question the App or a trusted person asked, the issue's body's among them (#3612),
+    each one taken back left out; None without one. `answers.settled`, the one rule, says whether it
+    is; the label is no part of it"""
+    viewer = thread.viewer
+    turns = item_rules.item_turns(thread.facts(), viewer)
+    texts = (thread.opened, *thread.posts) if len(turns) > len(thread.posts) else thread.posts
     kept = answers.standing(turns)
-    live = [remarks[i] for i in kept]
-    at = item_rules.asked_at(live, viewer)
-    at = item_rules.asked_at(live, None) if at is None else at
+    said = [turns[i] for i in kept]
+    at = answers.open_question(said, viewer)
+    at = answers.open_question(said, None) if at is None else at
     if at is None:
         return None
-    settled = answers.settled([turns[i] for i in kept], at, answers.answerers(maintainers))
-    posts = [thread.posts[i] for i in kept[at:]]
+    settled = answers.settled(said, at, answers.answerers(maintainers))
+    posts = [texts[i] for i in kept[at:]]
     return Asked(posts[0], tuple(posts[1:]), settled)
 
 

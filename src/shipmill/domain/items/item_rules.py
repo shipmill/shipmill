@@ -27,7 +27,7 @@ from shipmill.domain.items import answers, command_marks, item_marks, item_text,
 from shipmill.domain.items import label as labels_of
 from shipmill.domain.items.clause import UNHELD, HoldState
 from shipmill.domain.items.holder import Holder
-from shipmill.domain.items.item import Closed, ItemFacts, PullLink, PullState, Remark, TextFacts
+from shipmill.domain.items.item import Closed, ItemFacts, PullLink, PullState, Remark, TextFacts, opening
 from shipmill.domain.items.item_text import (
     ANY_APP,
     GHOST,
@@ -1410,6 +1410,15 @@ def relay_left(
     return None if found is None else (kept[found[0]], found[1], found[2])
 
 
+def comment_relay(
+    said: Sequence[answers.Turn], comments: int, bot_login: str | None, maintainers: answers.Maintainers
+) -> tuple[int, str, str | None] | None:
+    """relay_left over an item's turns, its body's question among them (item_turns, text_turns), the
+    relay's place among its ``comments`` comments: a relay is a comment, never the body (#3612)"""
+    found = relay_left(said, bot_login, maintainers)
+    return None if found is None else (found[0] - (len(said) - comments), found[1], found[2])
+
+
 def by_person(author: str, association: str, body: str, bot_login: str | None) -> bool:
     """Whether a comment can be a person's decision (D-62): by an OWNER, MEMBER, or
     COLLABORATOR other than the --bot-login, with a readable author (a deleted account's
@@ -1784,7 +1793,22 @@ def decisions_text(issue: dict[str, Any], bot_login: str | None, maintainers: an
         goal_proposal(issue, bot_login),
         pool_record(issue, bot_login),
         apps(issue, bot_login),
-        relay_left(turns(comment_tuples(issue, bot_login), bot_login), bot_login, maintainers),
+        comment_relay(
+            text_turns(
+                node_body_turn(
+                    issue.get("body"),
+                    login(issue.get("author")),
+                    str(issue.get("authorAssociation") or "NONE"),
+                    readings.own_body(issue, bot_login),
+                    bot_login,
+                ),
+                comment_tuples(issue, bot_login),
+                bot_login,
+            ),
+            len(issue["comments"]["nodes"]),
+            bot_login,
+            maintainers,
+        ),
     )
 
 
@@ -1798,7 +1822,7 @@ def decisions_facts(facts: ItemFacts, bot_login: str | None, maintainers: answer
         GOAL_PROPOSAL_LABEL in facts.labels and opened_by,
         POOL_REVIEW_LABEL in facts.labels and opened_by,
         bot_login is not None and same_login(author.login, bot_login),
-        relay_left(remark_turns(facts.comments, bot_login), bot_login, maintainers),
+        comment_relay(item_turns(facts, bot_login), len(facts.comments), bot_login, maintainers),
     )
 
 
@@ -2226,13 +2250,13 @@ def gate_rule(
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         remarks = facts.comments
         if UPSTREAM_LABEL in labels:
-            asks = DECISION_LABEL in labels and remarks_wait(remarks, bot_login, maintainers)
+            asks = DECISION_LABEL in labels and facts_wait(facts, bot_login, maintainers)
             return "UPSTREAM", upstream_note(home, asks)
         if DECISION_LABEL in labels:
-            answered = remarks_answered(remarks, bot_login, maintainers)
+            answered = facts_answered(facts, bot_login, maintainers)
             if answered is not None:
                 return "DECIDED", f"answered by @{answered}"
-            asked = asked_at(remarks, bot_login)
+            asked = facts_asked_at(facts, bot_login)
             return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
         who = remarks_vetoed(remarks, bot_login, maintainers)
         if who is not None:
@@ -2292,18 +2316,88 @@ def remark_turn(remark: Remark, bot_login: str | None, read: Mapping[int, Marker
     return answers.Turn(who, remark.id, reading=reading if says else None)
 
 
+def body_turn(facts: ItemFacts, bot_login: str | None) -> answers.Turn | None:
+    """S-150-4 (#3612): an issue's body as its first question turn, where `decision ask --new` put
+    the question: the needs-decision pair opens a body that is shipmill's own, D-62's App check
+    applied as the readings read the body (`readings.checked`), by a trusted author, as remark_turn
+    reads a question comment. Its id is None, as a reading of a reply to it names it
+    (`question=body`). None for a pull request, a body the read didn't give, and any other body"""
+    if facts.kind is not Kind.ISSUE or facts.body is None:
+        return None
+    body = readings.checked(facts.body, authors.app_of(bot_login), readings.person_of(bot_login))
+    return body_question(body.author.login, body.author.association.value, opening(body.marks), bot_login)
+
+
+def node_body_turn(
+    body: str | None, who: str, association: str, own: bool, bot_login: str | None
+) -> answers.Turn | None:
+    """body_turn over an issue's text, for the readers that hold no facts: its ``body``, its
+    author's login and association, and whether the body is shipmill's own (``own``,
+    `readings.own_body`, D-62's App check applied), each read by the caller that holds the node
+    (#3430). The body goes to the codec alone (question_family.question, S-160-21)"""
+    if body is None or not own:
+        return None
+    return body_question(who, association, question_family.question(body), bot_login)
+
+
+def body_question(who: str, association: str, mark: Marker | None, bot_login: str | None) -> answers.Turn | None:
+    """The one rule of body_turn and node_body_turn over a body that is shipmill's own, its author
+    and its opening pair: a question turn when the needs-decision pair opens it and a trusted author
+    wrote it, as remark_turn and comment_turn read a question comment; None otherwise"""
+    if mark is None or mark.kind != question_family.QUESTION_KIND:
+        return None
+    if not trusted(who, association, bot_login):
+        return None
+    app = bot_login is not None and same_login(who, bot_login)
+    return answers.Turn(who, None, mark, own=app or bot_login is None, app=app, asks=None)
+
+
+def text_turns(asked: answers.Turn | None, comments: Sequence[Comment], bot_login: str | None) -> list[answers.Turn]:
+    """item_turns over an issue's text: its body's question first (``asked``, node_body_turn), then
+    its comments' (turns over comment_tuples)"""
+    return [*(() if asked is None else (asked,)), *turns(comments, bot_login)]
+
+
+def item_turns(facts: ItemFacts, bot_login: str | None) -> list[answers.Turn]:
+    """An item's turns as the one rule for an answer reads them: its body's question first
+    (body_turn), where it opens with one, then its comments' (remark_turns), oldest first. Every
+    reader of an item's open question takes its turns from here, so they agree"""
+    asked = body_turn(facts, bot_login)
+    return [*(() if asked is None else (asked,)), *remark_turns(facts.comments, bot_login)]
+
+
+BODY_AT = -1  # facts_asked_at's place of a question the item's body asks, before its first comment
+
+
+def facts_asked_at(facts: ItemFacts, bot_login: str | None) -> int | None:
+    """The index among the item's comments of its open question, a withdrawn one left out, or None;
+    BODY_AT where its body asks it (body_turn), so the comments after it are `comments[at + 1 :]`"""
+    said = item_turns(facts, bot_login)
+    shift = len(said) - len(facts.comments)
+    kept = answers.standing(said)
+    asked = answers.open_question([said[i] for i in kept], bot_login)
+    return None if asked is None else kept[asked] - shift
+
+
 def asked_at(remarks: Sequence[Remark], bot_login: str | None) -> int | None:
-    """The index of the item's open question among all its remarks, a withdrawn one left out, or None"""
+    """The index of the open question among comments alone, a withdrawn one left out, or None. An
+    item's reader takes facts_asked_at, which reads its body's question too (#3612)"""
     said = remark_turns(remarks, bot_login)
     kept = answers.standing(said)
     asked = answers.open_question([said[i] for i in kept], bot_login)
     return None if asked is None else kept[asked]
 
 
+def facts_answered(facts: ItemFacts, bot_login: str | None, maintainers: answers.Maintainers = None) -> str | None:
+    """settled over an item's turns (item_turns): who answered its open question, or None while it waits"""
+    return settled(item_turns(facts, bot_login), bot_login, maintainers)
+
+
 def remarks_answered(
     remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers = None
 ) -> str | None:
-    """settled over remarks: who answered the item's open question, or None while it waits"""
+    """settled over comments alone: who answered the open question they ask, or None while it waits.
+    An item's reader takes facts_answered, which reads its body's question too (#3612)"""
     return settled(remark_turns(remarks, bot_login), bot_login, maintainers)
 
 
@@ -2317,7 +2411,7 @@ def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | Non
     its newest hand-off, trusted or not (spec 160 section 1), never another outsider's"""
     remarks = facts.comments
     if found[0] == "NEEDS_DECISION":
-        at = asked_at(remarks, bot_login)
+        at = facts_asked_at(facts, bot_login)
     elif found[0] == "WITH_PERSON":
         handoffs = [
             i
@@ -2330,9 +2424,14 @@ def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | Non
     return at is not None and readings.unread_after(facts, at, bot_login)
 
 
+def facts_wait(facts: ItemFacts, bot_login: str | None, maintainers: answers.Maintainers = None) -> bool:
+    """waits_on_decision over an item's facts: it waits until its open question is answered, and
+    with no question at all"""
+    return facts_answered(facts, bot_login, maintainers) is None
+
+
 def remarks_wait(remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers = None) -> bool:
-    """waits_on_decision over remarks: it waits until its open question is answered, and with no
-    question at all"""
+    """waits_on_decision over comments alone (remarks_answered); an item's reader takes facts_wait"""
     return remarks_answered(remarks, bot_login, maintainers) is None
 
 
@@ -3580,7 +3679,7 @@ def pull_row(
     if setup.trusted_only and facts.pull is not None and facts.pull.fork:
         return PullRow("UNTRUSTED")
     waiting = ("NEEDS_DECISION", "")
-    asks = DECISION_LABEL in labels and remarks_wait(facts.comments, bot, setup.answerers())
+    asks = DECISION_LABEL in labels and facts_wait(facts, bot, setup.answerers())
     if asks and not answer_unread(waiting, facts, bot):
         return PullRow("NEEDS_DECISION")
     if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot, setup.maintainers()) is not None:
