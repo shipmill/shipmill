@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import UVX
 from shipmill.app import Access, AppRecord, Installation
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label import Labels
@@ -18,7 +19,9 @@ from shipmill.policy.autonomy import Autonomy
 
 from .sweep_write_cases import Parts, record
 
-RELEASE = json.loads((Path(__file__).parent / "fixtures/sweep_writes/release.json").read_text(encoding="utf-8"))
+RECORDED = (Path(__file__).parent / "fixtures/sweep_writes/release.json").read_text(encoding="utf-8")
+# An issue's commands pin the version that wrote it, so the release's pin reads as the running one's
+RELEASE = json.loads(RECORDED.replace("uvx shipmill==0.415.1", UVX))
 NOW = record(
     Parts(
         propose,

@@ -29,8 +29,8 @@ That rule needs two things shipmill lacks today:
 
 The gate's sweep (spec 046, every `[agents] sweep_hours`, 6 by default) runs the upgrade
 proposal for its repo before it runs `watch_state.py --json --sweep`, so the sweep's
-UPGRADE_PENDING rows already see the issue it opened. It is `upgrades.propose()`
-(`src/shipmill/upgrades.py`), called in-process by `src/shipmill/gate.py`, the same code
+UPGRADE_PENDING rows already see the issue it opened. It is `upgrade_issue.propose()`
+(`src/shipmill/ops/upgrade_issue.py`), called in-process by `src/shipmill/gate.py`, the same code
 `shipmill upgrade --propose` runs, with:
 
 - the config of the default branch's head, which the gate's refresh moved its checkout to,
