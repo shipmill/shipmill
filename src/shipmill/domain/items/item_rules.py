@@ -1793,7 +1793,22 @@ def decisions_text(issue: dict[str, Any], bot_login: str | None, maintainers: an
         goal_proposal(issue, bot_login),
         pool_record(issue, bot_login),
         apps(issue, bot_login),
-        comment_relay(text_turns(issue, bot_login), len(issue["comments"]["nodes"]), bot_login, maintainers),
+        comment_relay(
+            text_turns(
+                node_body_turn(
+                    issue.get("body"),
+                    login(issue.get("author")),
+                    str(issue.get("authorAssociation") or "NONE"),
+                    readings.own_body(issue, bot_login),
+                    bot_login,
+                ),
+                comment_tuples(issue, bot_login),
+                bot_login,
+            ),
+            len(issue["comments"]["nodes"]),
+            bot_login,
+            maintainers,
+        ),
     )
 
 
@@ -2313,14 +2328,16 @@ def body_turn(facts: ItemFacts, bot_login: str | None) -> answers.Turn | None:
     return body_question(body.author.login, body.author.association.value, opening(body.marks), bot_login)
 
 
-def node_body_turn(issue: Mapping[str, Any], bot_login: str | None) -> answers.Turn | None:
-    """body_turn from an issue's node, its text, for the readers that hold no facts: the pair that
-    opens a body shipmill's own (`readings.own_body`, D-62's App check applied)"""
-    body = issue.get("body")
-    if not isinstance(body, str) or not readings.own_body(issue, bot_login):
+def node_body_turn(
+    body: str | None, who: str, association: str, own: bool, bot_login: str | None
+) -> answers.Turn | None:
+    """body_turn over an issue's text, for the readers that hold no facts: its ``body``, its
+    author's login and association, and whether the body is shipmill's own (``own``,
+    `readings.own_body`, D-62's App check applied), each read by the caller that holds the node
+    (#3430). The body goes to the codec alone (question_family.question, S-160-21)"""
+    if body is None or not own:
         return None
-    who, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-    return body_question(who, association, answers.opening(body), bot_login)
+    return body_question(who, association, question_family.question(body), bot_login)
 
 
 def body_question(who: str, association: str, mark: Marker | None, bot_login: str | None) -> answers.Turn | None:
@@ -2335,11 +2352,10 @@ def body_question(who: str, association: str, mark: Marker | None, bot_login: st
     return answers.Turn(who, None, mark, own=app or bot_login is None, app=app, asks=None)
 
 
-def text_turns(issue: Mapping[str, Any], bot_login: str | None) -> list[answers.Turn]:
-    """item_turns from an issue's node, its text: its body's question first (node_body_turn), then
+def text_turns(asked: answers.Turn | None, comments: Sequence[Comment], bot_login: str | None) -> list[answers.Turn]:
+    """item_turns over an issue's text: its body's question first (``asked``, node_body_turn), then
     its comments' (turns over comment_tuples)"""
-    asked = node_body_turn(issue, bot_login)
-    return [*(() if asked is None else (asked,)), *turns(comment_tuples(issue, bot_login), bot_login)]
+    return [*(() if asked is None else (asked,)), *turns(comments, bot_login)]
 
 
 def item_turns(facts: ItemFacts, bot_login: str | None) -> list[answers.Turn]:

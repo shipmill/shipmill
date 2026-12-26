@@ -193,7 +193,8 @@ def closed_decision(
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
     if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
         return None
-    body = node_body_turn(issue, bot_login)  # #3612: a body question is asked before the comments
+    own = readings.own_body(issue, bot_login)
+    body = node_body_turn(issue.get("body"), author, association, own, bot_login)  # #3612: asked before the comments
     found = decision(comment_tuples(issue, bot_login), bot_login, maintainers, body=body)
     if found[0] != "NEEDS_DECISION" or facts is None or not answer_unread(found, facts, bot_login):
         return found

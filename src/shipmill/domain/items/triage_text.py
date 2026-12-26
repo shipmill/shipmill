@@ -10,7 +10,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SPEC_FILE, SPEC_STATUS, SPEC_TITLE
-from shipmill.domain.items import item_marks
+from shipmill.domain.items import item_marks, readings
 from shipmill.domain.items.answers import Maintainers, Turn, open_question, standing
 from shipmill.domain.items.item import Remark
 from shipmill.domain.items.item_rules import (
@@ -355,7 +355,8 @@ def gated(
     labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue, bot_login)
-        body = node_body_turn(issue, bot_login)
+        own = readings.own_body(issue, bot_login)
+        body = node_body_turn(issue.get("body"), author, association, own, bot_login)
         if UPSTREAM_LABEL in labels:
             asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers, body=body)
             return "UPSTREAM", upstream_note(home, asks)

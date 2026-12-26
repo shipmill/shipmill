@@ -13,7 +13,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import STANDS_IN, STANDS_IN_REF
-from shipmill.domain.items import triage_text
+from shipmill.domain.items import readings, triage_text
 from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
@@ -145,7 +145,9 @@ def decision(
     if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
     comments = comment_tuples(issue, bot_login)
-    body = node_body_turn(issue, bot_login)  # #3612: a body question is asked before the comments
+    who, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+    own = readings.own_body(issue, bot_login)
+    body = node_body_turn(issue.get("body"), who, association, own, bot_login)  # #3612: asked before the comments
     state, note = triage_text.decision(comments, bot_login, maintainers, body=body)
     return (ReportState.ANSWERED if state == "DECIDED" else ReportState.ASKED), note
 
