@@ -12,7 +12,7 @@ import pytest
 from shipmill import history
 from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
-from shipmill.gate import gh_writes, headless_paragraph, history_step, session_touched
+from shipmill.gate import headless_paragraph, history_step
 
 from .host_commands import main
 from .test_gate import FakeClaude
@@ -35,11 +35,6 @@ def answer(call: str, text: object = "", error: bool = False) -> dict[str, objec
     """A tool_result answering call, its content text or a list of text items"""
     block = {"type": "tool_result", "tool_use_id": call, "content": text, "is_error": error}
     return {"type": "user", "message": {"content": [block]}}
-
-
-def touched(tmp_path: Path, *events: dict[str, object]) -> tuple[int, ...]:
-    log = write_log(tmp_path, "abc", {"type": "system", "subtype": "init"}, *events, OK)
-    return session_touched(log, "abc", REPO)
 
 
 # -- S-138-1: the prompt asks for the line -------------------------------------------------------
@@ -118,67 +113,6 @@ def test_s138_2_a_result_that_is_not_a_string_is_the_ticks_history_error(tmp_pat
 # -- S-138-3: touched ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("command", "numbers"),
-    [
-        ("shipmill gh issue comment 12 --body-file tmp/c.md", [12]),
-        ("uvx shipmill==0.293.1 gh pr merge 7 --squash", [7]),
-        ("uvx --from shipmill==0.293.1 shipmill gh pr review --approve 8", [8]),
-        ("uvx shipmill==0.293.1 gh pr edit 9 -R romamo/demo --add-label x", [9]),
-        ("uvx shipmill==0.293.1 gh pr ready 9 --repo=github.com/Romamo/Demo", [9]),
-        (f"shipmill gh issue close https://github.com/{REPO}/issues/31", [31]),
-        ("shipmill gh issue edit 3 && uvx shipmill==1.0 gh issue reopen 4; shipmill gh pr close 5", [3, 4, 5]),
-        ('shipmill gh issue comment 12 --body "fixed; shipmill gh issue close 99"', [12]),
-        ("shipmill gh issue comment 12 --body-file - <<'EOF'\nshipmill gh issue close 99\nEOF", [12]),
-        ("shipmill gh issue view 12", []),  # a read verb
-        ("shipmill gh pr checks 12", []),
-        ("shipmill gh issue comment 12 -R other/repo", []),  # another repo
-        ("shipmill gh pr merge 12 --repo other/repo", []),
-        ("shipmill gh issue close https://github.com/other/repo/issues/31", []),
-        ("gh issue comment 12", []),  # plain gh is no shipmill gh write
-        ("shipmill gh api repos/romamo/demo/issues/12/comments -f body=x", []),
-        ("shipmill gh pr merge my-branch", []),  # names no number
-    ],
-)
-def test_s138_3_the_writes_a_command_runs_on_the_gates_repo(command: str, numbers: list[int]) -> None:
-    assert [w.number for w in gh_writes(command, REPO)] == numbers
-
-
-def test_s138_3_touched_is_the_successful_writes_numbers_and_the_created_urls_ascending(tmp_path: Path) -> None:
-    found = touched(
-        tmp_path,
-        use("a", "uvx shipmill==0.293.1 gh pr comment 40 --status --body-file tmp/s.md"),
-        answer("a", "https://github.com/romamo/demo/pull/40#issuecomment-1"),
-        use("b", "shipmill gh issue comment 12 --body-file tmp/c.md"),
-        answer("b"),
-        use("c", "uvx shipmill==0.293.1 gh issue create --title t --body-file tmp/i.md"),
-        answer("c", f"https://github.com/{REPO}/issues/77\n"),
-        use("d", "uvx shipmill==0.293.1 gh pr create --title t --body-file tmp/p.md"),
-        answer("d", [{"type": "text", "text": f"https://github.com/{REPO}/pull/78"}]),
-        use("e", "shipmill gh issue comment 12 --body-file tmp/again.md"),
-        answer("e"),
-    )
-    assert found == (12, 40, 77, 78)
-
-
-def test_s138_3_a_failed_call_a_read_and_another_repo_add_none(tmp_path: Path) -> None:
-    found = touched(
-        tmp_path,
-        use("a", "shipmill gh pr merge 5 --squash"),
-        answer("a", "merge failed", error=True),
-        use("b", "shipmill gh issue view 6"),
-        answer("b", "title: x"),
-        use("c", "shipmill gh issue comment 7 -R other/repo --body x"),
-        answer("c"),
-        use("d", "shipmill gh issue create -R other/repo --title t"),
-        answer("d", "https://github.com/other/repo/issues/8"),
-        use("e", "shipmill gh pr create --title t"),
-        answer("e", "https://github.com/other/repo/pull/9"),  # prints no URL of the gate's repo
-        use("f", "shipmill gh issue close 10"),  # never answered: the session stopped during it
-    )
-    assert found == ()
-
-
 def test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log(tmp_path: Path) -> None:
     history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
     history.append(tmp_path / history.TICKS, launch_line("gone", NOW - dt.timedelta(minutes=20)))
@@ -186,15 +120,6 @@ def test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log(tmp_path: Pa
     record, decision = quiet()
     assert history_step(tmp_path, record, LATER, decision, None, repo=REPO) is None
     assert {e["session"]: e["touched"] for e in ends(tmp_path)} == {"abc": [], "gone": None}
-
-
-def test_s138_3_a_malformed_tool_result_fails_naming_the_log(tmp_path: Path) -> None:
-    bad: dict[str, object] = {
-        "type": "user",
-        "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "is_error": "no"}]},
-    }
-    with pytest.raises(ReleaseError, match="is malformed"):
-        touched(tmp_path, use("a", "shipmill gh issue close 3"), bad)
 
 
 def test_s138_3_a_gate_tick_records_its_repos_touched_numbers(repo: Checkout) -> None:

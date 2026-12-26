@@ -108,7 +108,7 @@ GitHub's outage, or a session's `network` end wrote, which asks GitHub again at 
 
 Claude Code runs the model's API calls and retries them itself; shipmill neither sets nor
 counts those retries. shipmill reads only how a headless session ended, from its stream-json
-log, once the session is gone (`gate.session_end`, `walk.End`), and what follows is by that end:
+log, once the session is gone (`SessionLog.end` of `store/session_log.py`, `walk.End`), and what follows is by that end:
 
 | End | Read from the log | What follows |
 |---|---|---|
@@ -119,7 +119,7 @@ log, once the session is gone (`gate.session_end`, `walk.End`), and what follows
 | `github_limit` | a failed tool call read GitHub's rate limit or the budget's refusal | the bucket pauses on the host (spec 095, spec 114); it lifts once `gh api rate_limit` shows room in `core` and GraphQL's own `rateLimit` in `graphql` (spec 155: REST's `graphql` can show room while GraphQL refuses), else at the reset it recorded, else 1 h on (`GITHUB_WINDOW`) |
 | `disk` | a failed tool call read `No space left on device` | the host pauses (spec 095); it lifts once the checkout's file system has 2 GiB free (`DISK_FLOOR`) |
 | `no_github` | every GitHub call the session made failed, none on a rate limit (D-147) | no pause: the tick reads `SESSION_DEAD`, naming the fix (the gate's allowlist, sandbox, or GitHub token) |
-| `network` | the last result has `is_error` true, or there is none, and a network failure (`gate.NETWORK`) shows in a failed `gh` or `shipmill` call in the log's tail, or a `git` call to a remote (`fetch`, `pull`, `push`, `clone`, `ls-remote`, `remote update`, `submodule update`) on git's own `fatal:`, `error:`, or `ssh:` line (`gate.GIT_NETWORK`), run with nothing beside it but the shell's builtins and filters of its pipe (`gate.network_call`) and not run again since with a result that went through, or in Claude Code's own error (`gate.network_failed`); a test run's, a hook's, a local `git` call's, or any other command's output never counts, chained with a `git` call or not; save a session a `STALLED` tick stopped (D-183) | the host pauses on the gate's bucket (`host/network/<bucket>.json`), read before any GitHub read of a tick; it lifts once GitHub answers the App check's `GET /app` or the host login's repo read, asked at most once every 5 min across the host (`PROBE_EVERY`) |
+| `network` | the last result has `is_error` true, or there is none, and a network failure (`NETWORK` of `domain/grammar.py`) shows in a failed `gh` or `shipmill` call in the log's tail, or a `git` call to a remote (`fetch`, `pull`, `push`, `clone`, `ls-remote`, `remote update`, `submodule update`) on git's own `fatal:`, `error:`, or `ssh:` line (`gate.GIT_NETWORK`), run with nothing beside it but the shell's builtins and filters of its pipe (`gate.network_call`) and not run again since with a result that went through, or in Claude Code's own error (`gate.network_failed`); a test run's, a hook's, a local `git` call's, or any other command's output never counts, chained with a `git` call or not; save a session a `STALLED` tick stopped (D-183) | the host pauses on the gate's bucket (`host/network/<bucket>.json`), read before any GitHub read of a tick; it lifts once GitHub answers the App check's `GET /app` or the host login's repo read, asked at most once every 5 min across the host (`PROBE_EVERY`) |
 | `error` | anything else | the item is handed again after 15 min, 1 h, then 4 h, one delay per error end in a row (`walk.BACKOFF`), then after `retry_hours` (default 24) |
 
 `limit`, `auth`, `github_limit`, `disk`, and `network` count no attempt: the pause is the wait
@@ -167,12 +167,12 @@ rebuild with the release's error).
 | a launch preflight's `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) pauses the bucket on the host; every tick reads the pause before any GitHub read, and GitHub is asked again at most every 5 min across the host (`PROBE_EVERY`) until it answers | `host_pause.py` `github_held`, `PROBE_EVERY` (D-167) | every gate on the host |
 | a pre-check read GitHub refuses (401) with the tick's cached read token: the token is minted anew at once, and the read runs once more | `gate.py` `gh_precheck`; `tick_read.py` `TickReads.refused` (spec 093, #2482) | a gate tick's pre-check |
 | a report read's secondary-limit waits of 60, 120, then 240 s | `forge/budget.py` `REPORT_SECONDARY_WAITS` (S-112-10, S-155-14); `script metrics` and `script retro` name the `report` priority | their reads (`forge/graphql_pages.py`, `forge/retro_reads.py`, `forge/finding_reads.py`) |
-| how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end`, `refused_by_claude` (spec 089, spec 095, D-147, D-183) | every headless session |
+| how a session's end is read | `domain/gate/session_end.py` `stream_end`, `outside_end`, `github_end`, `refused_by_claude` (spec 089, spec 095, D-147, D-183) | every headless session |
 | the credential's pause and how it lifts | `domain/gate/credential_pause.py` `writes`, `holding`; `store/credential_pauses.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
 | a session end's pause of the host: `network` lifted once GitHub answers, at most every 5 min; Claude's 403 lifted by one probe gate's session, a probe at most every 30 min | `host_pause.py` `noted_network`, `noted_refused`, `refused_held`, `probe_passed`, `REFUSED_EVERY`; `gate.py` `noted_by_end`, `end_step` (D-183) | `network`, `auth` on Claude's 403 |
 | a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `domain/gate/walk_records.py` `FIRST_WAIT`, `SweepFailed.until`; `walk.py` `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
-| the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `gate.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
+| the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `domain/gate/session_state.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
 
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:
 

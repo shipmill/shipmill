@@ -130,7 +130,7 @@ Writes to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `forge.gh_status.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `forge.gh_status` | `commands.gh`, through `ops.progress` |
-| `gate.GhWrite` | the `number` a session's `shipmill gh issue|pr` write names (spec 138) | `gate` | `gate` |
+| `domain.gate.session_command.GhWrite` | the `number` a session's `shipmill gh issue|pr` write names (spec 138) | `domain.gate.session_command` | `domain.gate.session_end` |
 | `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `github` | `forge.gh_route`, `github`, `item_cache` |
 | `ops.progress.Progress` | `number`, `text` of a status comment, and the holds to list after it (specs 147 and 171) | `commands.progress`, `cli`, `gate` | `ops.progress` |
 
@@ -289,7 +289,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `worktrees.Sessions`, `worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli` | `cli`, `gate` |
 | `gate.SessionStart` | `session`, `at` a tick started it | `gate` | `gate` |
 | `gate.LiveSessions` | the sessions that count toward `max_sessions` | `gate` | `gate` |
-| `gate.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `gate` | `gate` |
+| `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |
 | `domain/gate/session_waits.Wait`, `.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |

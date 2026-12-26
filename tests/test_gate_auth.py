@@ -18,12 +18,12 @@ from shipmill.autonomy import Hold
 from shipmill.doctor import auth_check
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.session_state import Deaths
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     AUTH,
     RECORD,
     Action,
-    Deaths,
     Launch,
     Process,
     Session,

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from shipmill.domain.errors import ShipmillError
 
 type Pattern = re.Pattern[str]
+type Match = re.Match[str]
 
 # A number of a person's text, 18 digits at most, so it reads as an int (Python refuses one past
 # 4,300 digits) and fits SQLite's 64-bit INTEGER; a longer one is off the grammar
@@ -211,6 +212,76 @@ CHAIN_REF = re.compile(r"^(?P<repo>[\w.-]+/[\w.-]+)#[1-9]\d*$")
 NAMED_REF = re.compile(r"(?<![\w.-])[\w.-]+/[\w.-]+#[1-9]\d*\b")
 # The alias of a subject in the watch's GraphQL read of the handed subjects (#2085)
 SUBJECT_ALIAS = re.compile(r"h\d+")
+
+# A headless session's log (specs 048, 089, 095, 100 and 138; `domain.gate.session_log`, `session_command` and
+# `session_end`): the commands its Bash calls run, and what Claude Code, its API, git and gh print
+# S-095-9: what a Bash command runs, read without a shell: a heredoc's body, and quoted text,
+# are no command (`git commit -m "fix; gh ..."`); each part between ; & | ( ` { and new lines
+# is one, and a part runs gh or shipmill gh when, after VAR=value assignments, `env` with its
+# options and assignments, and `timeout` with its options and duration, it starts with gh by its
+# name or path, shipmill gh, or uvx [its options, --from with its package] shipmill[==pin] gh
+HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1")
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'""", re.DOTALL)
+COMMAND_PARTS = re.compile(r"&&|\|\||[;&|\n(`{]")
+ASSIGNED = r"[A-Za-z_]\w*=\S*\s+"
+GITHUB_CALL = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:(?:\S*/)?shipmill(?:[=@]\S*)?\s+)?(?:\S*/)?gh(?:\s|$)"
+)
+# Spec 138 (S-138-3): a part that runs shipmill gh, plain or through uvx, as GITHUB_CALL reads one
+SHIPMILL_GH = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?shipmill(?:[=@]\S*)?\s+gh(?:\s|$)"
+)
+HELD_QUOTE = re.compile(r"\x00(\d+)\x00")  # a quoted word set aside while a command is split
+ITEM_URL = re.compile(r"https?://github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/([1-9]\d*)", re.IGNORECASE)
+REPO_NAMED = re.compile(r"(?:https?://)?(?:github\.com/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?")
+NETWORK = re.compile(
+    r"Could not resolve host|Temporary failure in name resolution|Connection refused|Connection reset by peer"
+    r"|Network is unreachable|error connecting to|connection timed out|TLS handshake timeout",
+    re.IGNORECASE,
+)
+# #2493 (D-183): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
+# reads one: the calls whose network failure is the host's, never a project's own command's output;
+# a git part counts only when its subcommand talks to a remote (git_remote)
+NETWORK_CALL = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?P<program>git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
+)
+# #2668: git's own remote failure, a line git or ssh prints itself (fatal:, error:, ssh:) that names
+# a network failure; a hook's output inside a push or pull prints its lines otherwise, so a refused
+# connection in its test run is the project's; the prefix is git's and ssh's own lowercase, so a
+# hook's ERROR:root: log line isn't one
+GIT_NETWORK = re.compile(
+    rf"^(?-i:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
+    re.IGNORECASE | re.MULTILINE,
+)
+PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a closing ) or }, leaves of a part
+# what Claude Code prints when it can't authenticate; a session whose log holds one ended dead (#500)
+AUTH_FAILURE = re.compile(
+    r"Failed to authenticate|OAuth (?:session|token) (?:has )?expired|Invalid API key|authentication_error"
+    r"|Please run /login",
+    re.IGNORECASE,
+)
+# spec 100 (S-100-13): what the API answers a Console API key whose credit ran out; a session
+# whose log holds it ended limit, as on a usage limit
+CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
+# #2493: what Claude's API answers an account it refuses, such as an organization that disabled
+# Claude Code's access, on stderr or in a failed result; the session ended auth and pauses the host
+CLAUDE_REFUSED = re.compile(r"API Error: 403\b|organization has disabled Claude", re.IGNORECASE)
+# Spec 095 (S-095-1): what a failed tool result reads when an outside cause stopped the session
+GITHUB_LIMITED = re.compile(
+    # spec 114 (S-114-5): the budget's refusal, github_budget.Refusal.line, is GitHub's limit too
+    r"API rate limit (?:already )?exceeded|secondary rate limit|budget of \S+ is at its \w+ reserve",
+    re.IGNORECASE,
+)
+DISK_FULL = re.compile(r"No space left on device")
+# A tool call Claude Code refused, as its result reads, and a character no printed line holds
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+DENIED = re.compile(r"Permission for this tool use was denied|Permission to use \S+ has been denied")
 
 # What the watch reads of an intake row's note (D-114, spec 106): the plan's items with
 # another parent, the plan that replaced one, and the issue a note names

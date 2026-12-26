@@ -16,11 +16,13 @@ from shipmill.agents import Mode
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.gate.credential_pause import LOGIN, UsageProbe
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.session_state import DEAD_STREAK
 from shipmill.errors import ReleaseError
-from shipmill.gate import DEAD_STREAK, RECORD, Action, Decision, load_launch, session_log, state_dir
+from shipmill.gate import RECORD, Action, Decision, load_launch, state_dir
 from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.store.credential_pauses import load_pause, pause_path, save_pause
+from shipmill.store.session_log import SessionLog
 from shipmill.walk import End
 
 from .conftest import inited_checkout
@@ -56,7 +58,7 @@ def token_at(path: Path, text: str = TOKEN) -> Credential:
 
 def ended(git: Git, *events: object) -> None:
     """The launched session's log: these events, written a minute after NOW"""
-    log = session_log(state_dir(git), SESSION)
+    log = SessionLog.of(state_dir(git), SESSION).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     moment = (NOW + dt.timedelta(minutes=1)).timestamp()
@@ -269,7 +271,7 @@ def test_2487_two_gates_on_one_token_whose_sessions_both_ended_auth_keep_one_pau
     launched = json.loads(record.read_text(encoding="utf-8"))
     launched["session"] = "22222222-2222-2222-2222-222222222222"
     record.write_text(json.dumps(launched), encoding="utf-8")
-    log = session_log(state_dir(other), launched["session"])
+    log = SessionLog.of(state_dir(other), launched["session"]).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in REFUSED), encoding="utf-8")
     os.utime(log, (NOW.timestamp(), NOW.timestamp()))  # its end's time, in the tick's record

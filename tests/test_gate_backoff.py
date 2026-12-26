@@ -16,8 +16,9 @@ from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.findings import Finding
-from shipmill.gate import RECORD, Action, Decision, Launch, Process, save_launch, session_log, state_dir
+from shipmill.gate import RECORD, Action, Decision, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.session_log import SessionLog
 from shipmill.walk import BACKOFF, HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
@@ -36,7 +37,7 @@ KEY = item_key(INCIDENT)
 
 def died(git: Git, at: dt.datetime, *events: object) -> None:
     """The launched session's log, last written at at: it ended then"""
-    log = session_log(state_dir(git), SESSION)
+    log = SessionLog.of(state_dir(git), SESSION).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join(json.dumps(e) + "\n" for e in (events or (FAILED,))), encoding="utf-8")
     os.utime(log, (at.timestamp(), at.timestamp()))

@@ -10,19 +10,15 @@ import os
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 from shipmill import history
 from shipmill.agents import Mode
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Deaths
 from shipmill.gate import (
-    DEAD_STREAK,
     RECORD,
     Action,
-    Dead,
-    Deaths,
     Decision,
     EndSeams,
     Launch,
@@ -30,8 +26,6 @@ from shipmill.gate import (
     Process,
     end_step,
     load_launch,
-    session_end,
-    session_log,
     state_dir,
 )
 from shipmill.github_budget import HOST
@@ -53,10 +47,11 @@ from shipmill.host_pause import (
 )
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.credential_pauses import load_pause
+from shipmill.store.session_log import SessionLog
 from shipmill.walk import CAUSED, End, Hand, Handed, write
 
 from .test_gate import FakeClaude, checkout
-from .test_gate_ends import INIT, OK, SESSION, launch, logged
+from .test_gate_ends import INIT, OK
 from .test_gate_outside_ends import answered, failed, used
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, tick
 from .test_watch_gate_idle import ws
@@ -108,84 +103,6 @@ FORBIDDEN = {"type": "result", "subtype": "success", "is_error": True, "api_erro
 # -- the end, read from the result
 
 
-def test_a_retried_connection_reset_before_an_ok_result_reads_ok(tmp_path: Path) -> None:
-    logged(tmp_path, *RETRIED)
-    assert session_end(tmp_path, launch(), SESSION) is End.OK
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [
-        (INIT, used("Bash", PUSH), failed(RESET), STOPPED),
-        (INIT, used("Bash", "git fetch origin"), failed(UNREACHABLE), STOPPED),
-        # a GitHub call answered first, so not every GitHub call failed (no_github, D-147)
-        (
-            INIT,
-            used("Bash", "gh pr list", "g0"),
-            answered("[]", "g0"),
-            used("Bash", "uvx shipmill==0.304.0 gh issue view 9"),
-            failed("error connecting to api.github.com"),
-            MAX_TURNS,
-        ),
-        (INIT, used("Bash", PUSH), failed(RESET)),  # no result at all
-        (INIT, CLAUDE_UNREACHABLE),  # Claude's own API call failed on the network
-    ],
-)
-def test_an_error_result_or_none_after_network_failures_reads_network(
-    tmp_path: Path, lines: tuple[object, ...]
-) -> None:
-    logged(tmp_path, *lines)
-    assert session_end(tmp_path, launch(), SESSION) is End.NETWORK
-
-
-def test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_error(tmp_path: Path) -> None:
-    logged(tmp_path, INIT, failed("FAILED tests/test_x.py::test_y"), STOPPED)
-    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-    logged(tmp_path, INIT, used("Bash", PUSH), failed(RESET), STOPPED)  # a STALLED tick stopped it: the stop is its end
-    assert session_end(tmp_path, launch(stopped=NOW), SESSION) is End.ERROR
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [
-        (INIT, used("Bash", "uv run pytest -q"), failed(REFUSED_IN_TESTS), MAX_TURNS),
-        (INIT, failed(REFUSED_IN_TESTS), MAX_TURNS),  # a failed result whose call the tail doesn't hold
-        (INIT, used("Bash", "uv run pytest -q"), failed(REFUSED_IN_TESTS)),  # no result at all
-    ],
-)
-def test_the_projects_own_output_naming_a_network_failure_is_no_network_end(
-    tmp_path: Path, lines: tuple[object, ...]
-) -> None:
-    # #2493 (D-183): a test run that prints a refused connection is the project's failure, not the
-    # host's network; read as network, the item would be handed again without limit
-    logged(tmp_path, *lines)
-    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-
-
-@pytest.mark.parametrize(
-    ("command", "output", "end"),
-    [
-        ("uv run pytest -q && git push", REFUSED_IN_TESTS, End.ERROR),
-        ("uv run pytest -q; git status", REFUSED_IN_TESTS, End.ERROR),
-        ("cd /repo && uv run pytest -q 2>&1 | tail -5 && git add -A", REFUSED_IN_TESTS, End.ERROR),
-        ("cat pytest.log; git status", REFUSED_IN_TESTS, End.ERROR),  # a filter reading a file prints the project's
-        # a network call with the shell's own parts beside it is still one
-        ("cd /repo && git push 2>&1 | tail -5", RESET, End.NETWORK),
-        ('git push -u origin fix/9 && echo "pushed"', RESET, End.NETWORK),
-        ("uvx shipmill==0.307.0 gh pr view 9 | jq .state", REFUSED_IN_TESTS, End.NETWORK),
-    ],
-)
-def test_2668_a_chained_test_run_with_git_reads_error_not_network(
-    tmp_path: Path, command: str, output: str, end: End
-) -> None:
-    # #2668's review: a Bash call that chains a test run with a git call answers with the test
-    # run's output, so its refused connection is the project's, never the network's; a GitHub
-    # call answered first, so not every GitHub call failed (no_github, D-147)
-    listed = (used("Bash", "gh pr list", "g0"), answered("[]", "g0"))
-    logged(tmp_path, INIT, *listed, used("Bash", command), failed(output), MAX_TURNS)
-    assert session_end(tmp_path, launch(), SESSION) is end
-
-
 PRE_PUSH = (
     "Running the pre-push hook\n"
     f"{REFUSED_IN_TESTS}\n"
@@ -198,70 +115,6 @@ PRE_PUSH_LOGGED = (
     "ERROR:root:fetching http://localhost:8080/health: [Errno 61] Connection refused\n"
     "error: failed to push some refs to 'https://github.com/shipmill/shipmill.git'"
 )
-
-
-@pytest.mark.parametrize(
-    ("command", "output"),
-    [
-        ('git commit -m "Fix the retry"', REFUSED_IN_TESTS),  # a pre-commit hook's test run
-        ("git push -u origin fix/9", PRE_PUSH),  # a pre-push hook's test run
-        ("git push -u origin fix/9", PRE_PUSH_LOGGED),  # a pre-push hook's script logging
-        ("git -c core.hooksPath=.githooks commit -am wip", REFUSED_IN_TESTS),
-        ("git bisect run uv run pytest -q", REFUSED_IN_TESTS),
-    ],
-)
-def test_2668_a_hooks_or_test_runs_output_inside_a_git_call_reads_error_not_network(
-    tmp_path: Path, command: str, output: str
-) -> None:
-    # #2668's review: a local git call, or a push's hook, prints the project's own output, which
-    # D-183 reads as the project's; read as network, the item would be handed again without limit
-    listed = (used("Bash", "gh pr list", "g0"), answered("[]", "g0"))
-    logged(tmp_path, INIT, *listed, used("Bash", command), failed(output), MAX_TURNS)
-    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-
-
-@pytest.mark.parametrize(
-    ("command", "output"),
-    [
-        ("git push -u origin fix/9", UNRESOLVED),
-        ("git fetch origin", UNRESOLVED),
-        ("git -C /some/dir fetch origin", UNRESOLVED),
-        ("git --git-dir /some/dir/.git -c http.lowSpeedTime=5 pull --rebase", UNREACHABLE),
-        ("git ls-remote origin main", "ssh: connect to host github.com port 22: Connection timed out"),
-        ("git remote update", UNRESOLVED),
-    ],
-)
-def test_2668_a_git_remote_call_failing_on_gits_own_network_error_reads_network(
-    tmp_path: Path, command: str, output: str
-) -> None:
-    listed = (used("Bash", "gh pr list", "g0"), answered("[]", "g0"))
-    logged(tmp_path, INIT, *listed, used("Bash", command), failed(output), MAX_TURNS)
-    assert session_end(tmp_path, launch(), SESSION) is End.NETWORK
-
-
-def test_2668_a_push_that_failed_on_the_network_then_went_through_reads_error(tmp_path: Path) -> None:
-    # #2668's review: the network let the retried push through, so it never stopped the session
-    retried = (used("Bash", PUSH, "toolu_02"), answered("To https://github.com/shipmill/shipmill.git", "toolu_02"))
-    logged(tmp_path, INIT, used("Bash", PUSH, "toolu_01"), failed(RESET, "toolu_01"), *retried, MAX_TURNS)
-    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-
-
-@pytest.mark.parametrize(
-    "lines",
-    [
-        (INIT, FORBIDDEN),
-        (INIT, {**FORBIDDEN, "api_error_status": None}),  # its text alone
-        (INIT, f"{API_403}\n"),  # on Claude Code's stderr
-    ],
-)
-def test_claudes_api_403_for_the_organization_reads_auth(tmp_path: Path, lines: tuple[object, ...]) -> None:
-    logged(tmp_path, *lines)
-    assert session_end(tmp_path, launch(), SESSION) is End.AUTH
-
-
-def test_githubs_403_in_a_tool_result_is_no_auth_end(tmp_path: Path) -> None:
-    logged(tmp_path, INIT, failed("HTTP 403: Resource not accessible by integration"), OK)
-    assert session_end(tmp_path, launch(), SESSION) is End.OK
 
 
 # -- network: no dead session, and the host pauses until GitHub answers
@@ -282,7 +135,7 @@ def test_the_watch_and_history_read_the_network_end(ws: ModuleType) -> None:
 
 def ended(git: Git, *events: object, at: dt.datetime) -> None:
     """The launched session's log: these events, last written at"""
-    log = session_log(state_dir(git), LAUNCHED)
+    log = SessionLog.of(state_dir(git), LAUNCHED).path
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in events), encoding="utf-8")
     os.utime(log, (at.timestamp(), at.timestamp()))

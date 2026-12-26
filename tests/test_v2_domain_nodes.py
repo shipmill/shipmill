@@ -425,6 +425,28 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "rework",
         "verdict",
     ),
+    # Claude Code's own log lines, stream-json events whose shape is its to change, read as they were in
+    # `gate.py` (spec 173 slice 7)
+    "gate.session_command": ("github_call",),
+    "gate.session_end": (
+        "github_end",
+        "limited",
+        "network_failed",
+        "outside_end",
+        "refusals",
+        "refused_by_claude",
+        "stream_end",
+        "touched",
+    ),
+    "gate.session_log": (
+        "checked_event",
+        "content_blocks",
+        "denials_of",
+        "event_text",
+        "failed_results",
+        "result_text",
+        "stream_event",
+    ),
     # A record `domain` gives as a JSON mapping for a store or a printed line to write, or reads
     # back from one
     "gate.gate_history": (

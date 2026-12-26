@@ -20,7 +20,6 @@ from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.findings import Finding
 from shipmill.gate import (
     RECORD,
-    SESSIONS,
     TICK,
     Action,
     After,
@@ -51,6 +50,7 @@ from shipmill.gate import (
 from shipmill.model import Holder, ItemRef, Step
 from shipmill.plugin import Switch
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
+from shipmill.store.session_log import SESSIONS
 from shipmill.tick_read import AS_APP, WITHOUT_APP
 from shipmill.version import Version
 from shipmill.walk import HANDED, Backoff, End, Hand, Handed, Head, Landed, NotTaken, Waits

@@ -19,7 +19,6 @@ from shipmill.gate import (
     LIVE,
     MAX_SESSIONS,
     RECORD,
-    SESSIONS,
     TICK,
     Action,
     Launches,
@@ -29,12 +28,12 @@ from shipmill.gate import (
     TickRecord,
     load_tick,
     save_launches,
-    session_log,
     tick_record,
 )
 from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
 from shipmill.status import Gate, Row, sessions_check
+from shipmill.store.session_log import SESSIONS, SessionLog
 
 from .test_factory import fake_host, run_checks
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
@@ -222,7 +221,7 @@ def test_s116_18_a_launch_ticks_line_names_each_session_it_started_with_its_item
 def test_s116_18_d122_keeps_the_log_of_every_session_gate_json_names_live_included(checkout: Git) -> None:
     two_live(checkout, checkout.root.absolute())
     old = NOW - 40 * DAY  # past D-122's 30 days
-    stray = session_log(state_of(checkout), "44444444-4444-4444-8444-444444444444")
+    stray = SessionLog.of(state_of(checkout), "44444444-4444-4444-8444-444444444444").path
     for session in (NEWEST, OTHER):
         logged(checkout, session, at=old)
     stray.write_text("", encoding="utf-8")
