@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-26T09:15:00+00:00",
+  "cause": "github_auth",
+  "checked": "2026-12-26T09:15:00+00:00",
+  "fix": "a made-up fix",
+  "problem": "a made-up github_auth problem",
+  "repo": "acme/widgets"
+}

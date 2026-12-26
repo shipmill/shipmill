@@ -1,0 +1,14 @@
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"github_limit","bucket":"host","reason":"GitHub's rate limit stopped session 0b5f7c1e-1111-4111-8111-111111111111"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"github_limit","bucket":"app-7-acme","reason":"GitHub's rate limit stopped session 0b5f7c1e-2222-4222-8222-222222222222"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"github_limit","bucket":"app-7-lifted","reason":"GitHub's rate limit stopped session 0b5f7c1e-3333-4333-8333-333333333333"}
+{"at":"2026-12-26T09:17:00+00:00","event":"lift","cause":"github_limit","bucket":"app-7-lifted","reason":"a made-up reason"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"disk","bucket":null,"reason":"no space left on device stopped session 0b5f7c1e-4444-4444-8444-444444444444"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"hooks_failed","bucket":null,"reason":"a made-up hooks_failed problem (acme/widgets)"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"claude_auth","bucket":null,"reason":"a made-up claude_auth problem (acme/widgets)"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"claude_auth","bucket":null,"reason":"a made-up claude_auth problem (acme/widgets)"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"claude_auth","bucket":null,"reason":"a made-up claude_auth problem (acme/widgets)"}
+{"at":"2026-12-26T09:18:00+00:00","event":"lift","cause":"claude_auth","bucket":null,"reason":"claude auth status passes"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"github_auth","bucket":"app-7-acme","reason":"a made-up github_auth problem (acme/widgets)"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"network","bucket":"host","reason":"a network failure stopped session 0b5f7c1e-5555-4555-8555-555555555555 (acme/widgets)"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"claude_refused","bucket":null,"reason":"Claude's API refused session 0b5f7c1e-6666-4666-8666-666666666666 (403) (acme/widgets)"}
+{"at":"2026-12-26T09:15:00+00:00","event":"start","cause":"claude_refused","bucket":null,"reason":"Claude's API refused session 0b5f7c1e-7777-4777-8777-777777777777 (403) (acme/widgets)"}

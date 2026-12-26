@@ -30,6 +30,7 @@ from shipmill.domain.gate.gate_records import (
     PRUNE_KEY,
     READS_AS,
     REFUSED,
+    RETENTION,
     SANDBOX_GRANT,
     SANDBOX_REFUSALS,
     SWEPT_KEY,
@@ -758,6 +759,29 @@ WAIT_KEYS = frozenset({"session", "subject", "ready", "from", "seconds"})
 STATES = "states"  # S-129-1: a tier 6 walk's line, the open issues each triage state held
 LAUNCHES = "launches"  # a LAUNCH tick's line above max_sessions 1 (S-116-18)
 LAUNCH_KEYS = frozenset({"session", "item"})
+
+
+def prune_journal(path: Path, key: str, now: dt.datetime, keep: dt.timedelta = RETENTION) -> int:
+    """Drop the lines whose key is older than keep, rewriting the file through a temporary one
+    only when its first line is; returns how many it dropped"""
+    lines = list(lines_of(path))
+    if not lines:
+        return 0
+    cutoff = now - keep
+
+    def old(data: Mapping[str, object], number: int) -> bool:
+        try:
+            return journal_moment(data.get(key), key) < cutoff
+        except ValueError as exc:
+            raise malformed_line(path, number, str(exc)) from None
+
+    if not old(lines[0][1], lines[0][0]):
+        return 0
+    kept = [data for number, data in lines if not old(data, number)]
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text("".join(json.dumps(d, separators=(",", ":")) + "\n" for d in kept), encoding="utf-8")
+    os.replace(temp, path)
+    return len(lines) - len(kept)
 
 
 def launched_numbers(record: Mapping[str, object]) -> list[int]:

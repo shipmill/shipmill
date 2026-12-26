@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-26T09:15:00+00:00",
+  "cause": "claude_refused",
+  "fix": "ask the organization's admin to enable Claude Code for this account, or give the gate another credential; a probe session lifts the pause once Claude's API accepts it",
+  "problem": "Claude's API refused session 0b5f7c1e-6666-4666-8666-666666666666 (403)",
+  "repo": "acme/widgets",
+  "session": "0b5f7c1e-6666-4666-8666-666666666666"
+}

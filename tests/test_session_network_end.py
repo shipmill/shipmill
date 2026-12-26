@@ -16,15 +16,15 @@ from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.gate_records import CAUSED, End, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.host_pause import Rate
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.preflight_pause import REFUSED_EVERY, LiveNoted, Preflight, PreflightPause, PreflightReads
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Deaths
 from shipmill.gate import (
     RECORD,
     Action,
     Decision,
-    EndSeams,
     Launch,
-    LiveNoted,
     Process,
     end_step,
     load_launch,
@@ -33,13 +33,12 @@ from shipmill.gate import (
 from shipmill.github_budget import HOST
 from shipmill.history import PauseLine
 from shipmill.host.git import Git
-from shipmill.host_pause import (
-    REFUSED_EVERY,
-    HostSeams,
-    Preflight,
-    PreflightPause,
-    PreflightReads,
-    Rate,
+from shipmill.status import HOST_PREFLIGHT
+from shipmill.store.credential_pauses import load_pause
+from shipmill.store.gate_records import write
+from shipmill.store.host_pause import HostSeams
+from shipmill.store.preflight_pauses import (
+    EndSeams,
     github_held,
     load_preflight,
     preflight_held,
@@ -47,9 +46,6 @@ from shipmill.host_pause import (
     preflight_pauses,
     probe_passed,
 )
-from shipmill.status import HOST_PREFLIGHT
-from shipmill.store.credential_pauses import load_pause
-from shipmill.store.gate_records import write
 from shipmill.store.session_log import SessionLog
 
 from .test_gate import FakeClaude, checkout

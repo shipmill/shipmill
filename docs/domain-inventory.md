@@ -258,7 +258,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `domain/gate/gate_records.Hand` | `session: GateSession`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
 | `domain/gate/gate_records.Handed` | `handed.json`: hands by key; `domain/gate/hands` judges the walk's items by it | `gate`, `walk` | `gate` |
-| `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk` | `domain/gate/credential_pause`, `gate`, `history`, `host_pause` |
+| `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk` | `domain/gate/credential_pause`, `gate`, `history`, `domain/gate/host_pause`, `store/host_pause`, `store/preflight_pauses` |
 | `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
 | `domain/gate/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
 | `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `ops/item_answer` | `ops/item_answer` |
@@ -852,7 +852,11 @@ the issue that splits it.
 | `ops.text_write` | Guardrails | what a plain text write of `shipmill gh` may say, and what a close may leave behind (S-171-38, S-171-39) |
 | `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
-| `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
+| `domain/gate/host_pause` | Model | the host's pause on a rate limit or a full disk: when an end writes one and when it lifts (spec 095) |
+| `domain/gate/preflight_pause` | Model | the host's pauses a launch preflight or a session's end writes (D-167, D-183) |
+| `store/host_pause`, `store/preflight_pauses` | Adapter | those pauses' files, shared by every gate on the host |
+| `forge/host_rate` | Adapter | a bucket's rate as its pause reads it, and the ledger's record at the tick's reserve (specs 114 and 155) |
+| `host/disk` | Adapter | the free disk a `disk` pause lifts on |
 | `init` | Adapter | setup: writes a starting policy and workflow |
 | `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
 | `item_links` | Model | what waits on an item (spec 088) |

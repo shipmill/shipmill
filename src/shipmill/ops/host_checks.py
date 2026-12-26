@@ -35,7 +35,7 @@ from shipmill.policy.table import CONFIG_PATH
 
 Row = WatchRow
 NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
-# #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
+# #2492: a PAUSED line of a preflight's pause of the host, as preflight_pause.PreflightPause.reason writes it
 # #2492's preflight pauses, and #2493's that a session's end writes
 HOST_PREFLIGHT = re.compile(
     r"^PAUSED: (hooks_failed|claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$"

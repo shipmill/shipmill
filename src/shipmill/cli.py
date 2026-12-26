@@ -235,6 +235,7 @@ from shipmill.downstream import (
 from shipmill.errors import ReleaseError
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.gh_product import coordinator
+from shipmill.forge.host_rate import rate_probe
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import (
     AppReach,
@@ -302,12 +303,12 @@ from shipmill.host.claude import (
     token_source,
     usage_probe,
 )
+from shipmill.host.disk import free_space
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.host.sandbox_grant import Deferred
 from shipmill.host.session_sandbox import Sandboxer, sandbox_for
-from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
 from shipmill.land import (
@@ -382,6 +383,8 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
 from shipmill.store.credential_pauses import pauses_dir
 from shipmill.store.gate_job import gate_cli_of
+from shipmill.store.host_pause import HostSeams
+from shipmill.store.host_pauses import host_folder
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
@@ -1687,8 +1690,9 @@ def _gate(
         sandbox=confine,
         # spec 095: a GitHub limit or a full disk pauses every gate on the host
         host_seams=HostSeams(
-            host_dir(os.environ, Path.home()),
+            host_folder(os.environ, Path.home()),
             rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
+            free_space,
         ),
         reads=reads,
         precheck=gate_precheck(git, args.slug, state_dir(git), reads),  # spec 103; --every is read by nothing
