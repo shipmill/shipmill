@@ -2,10 +2,7 @@
 `store.proposed` keeps as proposed.json"""
 
 import hashlib
-import json
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from shipmill.domain.release.version import Version
 
@@ -22,13 +19,13 @@ class ConfigDigest:
             raise ValueError(f"a config digest is 64 lowercase hex digits, got {self.value!r}")
 
     @classmethod
-    def of(cls, raw: Mapping[str, Any]) -> ConfigDigest:
-        text = json.dumps(raw, sort_keys=True, default=str, separators=(",", ":"))
+    def of(cls, text: str) -> ConfigDigest:
+        """The digest of the config's sorted JSON"""
         return cls(hashlib.sha256(text.encode("utf-8")).hexdigest())
 
 
 @dataclass(frozen=True, slots=True)
-class Ran:
+class WriteRun:
     """#2503: what the gate's upgrade proposal or permission notice last ran at: the gate's
     version, the config digest the proposal read (None: it read none, as without an App, or a
     config it couldn't read, and always for the notice), and whether it failed"""
@@ -37,17 +34,17 @@ class Ran:
     config: ConfigDigest | None
     failed: bool
 
-    def due(self, now: Ran, sweeping: bool) -> bool:
+    def due(self, now: WriteRun, sweeping: bool) -> bool:
         """Whether a tick at now runs it again: another version or config, or a failure the
         tick's sweep retries (#2503)"""
         return (self.version, self.config) != (now.version, now.config) or (self.failed and sweeping)
 
-    def record(self) -> dict[str, object]:
+    def record(self) -> dict[str, str | bool | None]:
         config = None if self.config is None else self.config.value
         return {"version": str(self.version), "config": config, "failed": self.failed}
 
     @classmethod
-    def of(cls, data: object) -> Ran:
+    def of(cls, data: object) -> WriteRun:
         """proposed.json's entry; anything else raises ValueError"""
         if not isinstance(data, dict) or set(data) != {"version", "config", "failed"}:
             raise ValueError(f"expected exactly version, config, and failed, got {data!r}")
@@ -70,12 +67,12 @@ class Proposes:
 
 
 @dataclass(frozen=True, slots=True)
-class Proposed:
+class WriteRuns:
     """proposed.json (#2503): what the gate's last upgrade proposal (spec 047) and permission
     notice (spec 060) ran at, each None until it ran"""
 
-    upgrades: Ran | None = None
-    permissions: Ran | None = None
+    upgrades: WriteRun | None = None
+    permissions: WriteRun | None = None
 
     def behind(self, proposes: Proposes) -> bool:
         """One the gate runs never ran, or ran at another version than the gate's: the

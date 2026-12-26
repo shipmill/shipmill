@@ -25,7 +25,7 @@ from shipmill.app import (
 )
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label_registry import PERMISSION
-from shipmill.domain.items.permission_item import Filed, Listed
+from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.domain.marks import config_marks
 from shipmill.policy.table import CONFIG_PATH
 
@@ -42,13 +42,13 @@ def _answer(api: Api, path: str, token: str) -> Any:
         raise ShipmillError(f"GET {path} answered {answer.status} without JSON") from None
 
 
-def _filed(repo: str, number: int, body: str, open_: bool) -> Filed | None:
+def _filed(repo: str, number: int, body: str, open_: bool) -> PermissionItem | None:
     """The App's labelled issue as the notice reads it: its permission pair, or unread when it
     is the App's own text (the agent marker, D-62) with none; None for neither"""
     found = config_marks.permission(body)
     if found is None and not config_marks.unread(body, config_marks.PERMISSION):
         return None
-    return Filed(repo, number, found, open_)
+    return PermissionItem(repo, number, found, open_)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +60,8 @@ class ApiReads:
     token: str = field(repr=False)
     api: Api = field(repr=False)
 
-    def repos(self) -> tuple[Listed, ...]:
-        found: list[Listed] = []
+    def repos(self) -> tuple[InstalledRepo, ...]:
+        found: list[InstalledRepo] = []
         page = 1
         while True:
             path = f"/installation/repositories?per_page={PAGE}&page={page}"
@@ -76,13 +76,13 @@ class ApiReads:
                 archived = each.get("archived")
                 if not isinstance(archived, bool):
                     raise ShipmillError(f"GET {path} gave {full} without its archived flag")
-                found.append(Listed(full, archived))
+                found.append(InstalledRepo(full, archived))
             if len(listed) < PAGE:
                 return tuple(found)
             page += 1
 
-    def issues(self, repo: str) -> tuple[Filed, ...]:
-        found: list[Filed] = []
+    def issues(self, repo: str) -> tuple[PermissionItem, ...]:
+        found: list[PermissionItem] = []
         page = 1
         while True:
             query = urllib.parse.urlencode({"labels": PERMISSION, "state": "all", "per_page": PAGE, "page": page})

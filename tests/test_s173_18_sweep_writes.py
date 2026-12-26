@@ -10,7 +10,7 @@ from shipmill import UVX
 from shipmill.app import Access, AppRecord, Installation
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label import Labels
-from shipmill.domain.items.permission_item import Filed, Listed
+from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.domain.marks.config_marks import PermissionMark
 from shipmill.github import Issue
 from shipmill.ops.permission_issue import notice
@@ -28,8 +28,8 @@ NOW = record(
         notice,
         Issue,
         Labels.of,
-        Filed,
-        Listed,
+        PermissionItem,
+        InstalledRepo,
         AppRecord,
         Installation,
         Autonomy,

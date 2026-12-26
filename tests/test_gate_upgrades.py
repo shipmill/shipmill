@@ -17,7 +17,7 @@ from shipmill.app import Identity
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.sweep_writes import Outcome, Proposals, Proposed
+from shipmill.domain.gate.sweep_writes import Outcome, Proposals, ProposedUpgrade
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, state_dir, tick_lines, upgrade_fix
@@ -288,7 +288,9 @@ def test_s047_9_a_gate_check_reads_an_older_sweep_json_and_refuses_a_malformed_o
 
 
 def test_s047_9_sweep_json_keeps_the_proposals_through_a_round_trip(tmp_path: Path) -> None:
-    done = Proposals((Proposed(str(FRAGMENTS.id), 4, Outcome.OPENED), Proposed(str(AUTONOMY.id), 5, Outcome.UNCHANGED)))
+    done = Proposals(
+        (ProposedUpgrade(str(FRAGMENTS.id), 4, Outcome.OPENED), ProposedUpgrade(str(AUTONOMY.id), 5, Outcome.UNCHANGED))
+    )
     for upgrades in (done, Proposals(error="upgrade x: refused"), None):
         save_swept(tmp_path / SWEEP, Swept(NOW, (), None, upgrades))
         assert load_swept(tmp_path / SWEEP) == Swept(NOW, (), None, upgrades)

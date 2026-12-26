@@ -18,7 +18,7 @@ class Outcome(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class Proposed:
+class ProposedUpgrade:
     id: str
     issue: int
     outcome: Outcome
@@ -29,7 +29,7 @@ class Proposed:
                 f"an upgrade id is lowercase words joined by '-', such as changelog-fragments; got {self.id!r}"
             )
 
-    def record(self) -> dict[str, object]:
+    def record(self) -> dict[str, str | int]:
         return {"id": self.id, "issue": self.issue, "outcome": str(self.outcome)}
 
 
@@ -38,10 +38,10 @@ class Proposals:
     """What the gate's sweep's proposal did (spec 047), as sweep.json's upgrades holds it: each
     issue it wrote or left, or the first line of the error that stopped it"""
 
-    done: tuple[Proposed, ...] = ()
+    done: tuple[ProposedUpgrade, ...] = ()
     error: str | None = None
 
-    def record(self) -> dict[str, object]:
+    def record(self) -> dict[str, str | list[dict[str, str | int]]]:
         if self.error is not None:
             return {"error": self.error}
         return {"proposed": [d.record() for d in self.done]}
@@ -67,7 +67,7 @@ class Proposals:
             if not isinstance(entry["id"], str) or outcome not in {o.value for o in Outcome}:
                 raise ValueError(f"a proposal needs a string id and a known outcome: {entry!r}")
             try:
-                done.append(Proposed(entry["id"], number, Outcome(outcome)))
+                done.append(ProposedUpgrade(entry["id"], number, Outcome(outcome)))
             except ShipmillError as exc:
                 raise ValueError(str(exc)) from None
         return cls(tuple(done))
@@ -96,7 +96,7 @@ class Notice:
             return f"permissions failed: {self.error}"
         return f"permissions: {', '.join(self.parts) or 'none missing'}"
 
-    def record(self) -> dict[str, object]:
+    def record(self) -> dict[str, str | list[str]]:
         return {"error": self.error} if self.error is not None else {"parts": list(self.parts)}
 
     @classmethod

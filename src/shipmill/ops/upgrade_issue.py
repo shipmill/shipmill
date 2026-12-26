@@ -1,6 +1,7 @@
 """The config upgrades' issues (specs 014 and 047): opened, updated and closed from the gate's tick, as
 the App, and by `upgrade --propose` in a release job. What an upgrade is and says is `upgrades`'"""
 
+import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -9,7 +10,7 @@ from typing import Any, Protocol
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import upgrade_fix
 from shipmill.domain.gate.proposed import ConfigDigest
-from shipmill.domain.gate.sweep_writes import Outcome, Proposals, Proposed
+from shipmill.domain.gate.sweep_writes import Outcome, Proposals, ProposedUpgrade
 from shipmill.domain.items.label_registry import UPGRADE as UPGRADE_LABEL
 from shipmill.domain.items.label_registry import UPGRADE_LATER as UPGRADE_LATER_LABEL
 from shipmill.domain.marks.agent_marker import unmarked
@@ -48,7 +49,7 @@ class UpgradeIssues(Protocol):
     def remove_label(self, number: int, label: str) -> None: ...
 
 
-def propose(raw: Mapping[str, Any], level: Autonomy, github: UpgradeIssues, fix: str) -> list[Proposed]:
+def propose(raw: Mapping[str, Any], level: Autonomy, github: UpgradeIssues, fix: str) -> list[ProposedUpgrade]:
     """Close as completed the open issue of each upgrade the config decided, and the open issue
     of each WITHDRAWN upgrade, naming why; then, unless the
     upgrade autonomy is observe, open or update one issue per offer, taking shipmill-upgrade-later
@@ -63,7 +64,7 @@ def propose(raw: Mapping[str, Any], level: Autonomy, github: UpgradeIssues, fix:
     except ShipmillError as exc:
         named = ", ".join(str(u.id) for u in waiting) or "no pending upgrade"
         raise ShipmillError(f"can't read the {UPGRADE_LABEL} issues ({named}): {exc}") from exc
-    done: list[Proposed] = []
+    done: list[ProposedUpgrade] = []
     for upgrade in CATALOGUE:
         if not upgrade.decided(raw):
             continue
@@ -78,14 +79,14 @@ def propose(raw: Mapping[str, Any], level: Autonomy, github: UpgradeIssues, fix:
             text = f"{where}: {upgrade.id} is decided, so this issue is done."
             with _named(upgrade.id, fix):
                 github.close_issue(issue.number, text)
-            done.append(Proposed(str(upgrade.id), issue.number, Outcome.CLOSED))
+            done.append(ProposedUpgrade(str(upgrade.id), issue.number, Outcome.CLOSED))
     for issue in sorted(issues, key=lambda i: i.number):  # S-031-21: an id no catalogue entry has any more
         name = marked(issue)
         if issue.closed or name is None or name not in WITHDRAWN:
             continue
         with _named(name, fix):
             github.close_issue(issue.number, f"shipmill no longer offers {name}: {WITHDRAWN[name]}.")
-        done.append(Proposed(str(name), issue.number, Outcome.WITHDRAWN))
+        done.append(ProposedUpgrade(str(name), issue.number, Outcome.WITHDRAWN))
     if level is Autonomy.OBSERVE:
         return done
     for offer in offers(raw, issues):
@@ -94,11 +95,11 @@ def propose(raw: Mapping[str, Any], level: Autonomy, github: UpgradeIssues, fix:
         with _named(upgrade.id, fix):
             if offer.issue is None:
                 number = github.create_issue(wanted_title, wanted, (UPGRADE_LABEL,))
-                done.append(Proposed(str(upgrade.id), number, Outcome.OPENED))
+                done.append(ProposedUpgrade(str(upgrade.id), number, Outcome.OPENED))
                 continue
             issue = next(i for i in issues if i.number == offer.issue)
             if ahead(upgrade, issue):  # S-047-7: a newer shipmill wrote it; never move it backwards
-                done.append(Proposed(str(upgrade.id), issue.number, Outcome.UNCHANGED))
+                done.append(ProposedUpgrade(str(upgrade.id), issue.number, Outcome.UNCHANGED))
                 continue
             renew = renewed(upgrade, issue)
             if renew:  # first: a failed update after it leaves the old pair to compare again
@@ -108,7 +109,7 @@ def propose(raw: Mapping[str, Any], level: Autonomy, github: UpgradeIssues, fix:
             if not same:
                 github.update_issue(issue.number, wanted_title, wanted)
             outcome = Outcome.RENEWED if renew else Outcome.UNCHANGED if same else Outcome.UPDATED
-            done.append(Proposed(str(upgrade.id), issue.number, outcome))
+            done.append(ProposedUpgrade(str(upgrade.id), issue.number, outcome))
     return done
 
 
@@ -166,6 +167,11 @@ def sweep_upgrades[I](upgrader: Upgrader[I], identity: I | None, repo: str, dry_
     return SweptUpgrades(f"{proposals.line()}{observed}", proposals)
 
 
+def digest_of(raw: Mapping[str, Any]) -> ConfigDigest:
+    """#2503: the digest of a parsed config, the same for any order of its keys"""
+    return ConfigDigest.of(json.dumps(raw, sort_keys=True, default=str, separators=(",", ":")))
+
+
 def config_digest[I](upgrader: Upgrader[I], identity: I | None) -> ConfigDigest | None:
     """#2503: the digest of the config an upgrade proposal reads, read once a tick (D-158);
     None without an App, which reads none (D-14), or without a config to read, whose proposal
@@ -173,6 +179,6 @@ def config_digest[I](upgrader: Upgrader[I], identity: I | None) -> ConfigDigest 
     if identity is None:
         return None
     try:
-        return ConfigDigest.of(upgrader.config())
+        return digest_of(upgrader.config())
     except ShipmillError:  # the proposal reads it again and records the failure (S-047-9)
         return None

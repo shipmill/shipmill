@@ -6,7 +6,7 @@ from shipmill.domain.marks import config_marks
 
 
 @dataclass(frozen=True, slots=True)
-class Filed:
+class PermissionItem:
     """An issue of the installation by the App labelled shipmill-permission: the permission its
     pair asks for, None for an unread one with no pair (spec 160 D3)"""
 
@@ -25,7 +25,7 @@ class Filed:
 
 
 @dataclass(frozen=True, slots=True)
-class Listed:
+class InstalledRepo:
     """A repo of the installation, as owner/name, and whether it is archived: read-only, so no
     gate of it can file the item (S-060-13)"""
 

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.proposed import ConfigDigest, Proposed, Proposes
+from shipmill.domain.gate.proposed import Proposes, WriteRuns
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
@@ -26,6 +26,7 @@ from shipmill.gate import (
 )
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
+from shipmill.ops.upgrade_issue import digest_of
 from shipmill.store.proposed import PROPOSED, load
 from shipmill.version import Version
 
@@ -97,7 +98,7 @@ def test_s047_21_s060_16_a_gates_first_tick_runs_both_and_records_what_they_ran_
     first = gate.tick()
     assert gate.ran() == (1, 1)
     assert first.upgrades == "upgrades: 1 opened" and first.permissions == FILED
-    digest = ConfigDigest.of(tomllib.loads(PENDING)).value
+    digest = digest_of(tomllib.loads(PENDING)).value
     assert recorded(checkout) == {
         "upgrades": {"version": "1.0.0", "config": digest, "failed": False},
         "permissions": {"version": "1.0.0", "config": None, "failed": False},
@@ -144,7 +145,7 @@ def test_s047_21_s060_16_a_config_edit_runs_the_proposal_once_and_not_the_notice
     assert issue.number in gate.seams.github.closed  # the applied upgrade's issue closes (S-047-3)
     assert edited.upgrades == "upgrades: 1 closed, [autonomy] upgrade = observe"
     assert edited.permissions is None and gate.ran() == (1, 0)
-    assert recorded(checkout)["upgrades"]["config"] == ConfigDigest.of(tomllib.loads(OBSERVED)).value
+    assert recorded(checkout)["upgrades"]["config"] == digest_of(tomllib.loads(OBSERVED)).value
     gate.clear()
     later = gate.tick(LATER + dt.timedelta(minutes=15), sweep_now=True)
     assert later.upgrades is None and "config" in gate.source.reads and "as app" not in gate.source.reads
@@ -201,7 +202,7 @@ def test_s047_21_s060_16_an_unreadable_proposed_json_runs_both_again(checkout: G
     gate.tick()
     gate.clear()
     (state_dir(checkout) / PROPOSED).write_text("{not json", encoding="utf-8")
-    assert load(state_dir(checkout) / PROPOSED) == Proposed()
+    assert load(state_dir(checkout) / PROPOSED) == WriteRuns()
     gate.tick(LATER)
     assert gate.ran() == (1, 1)
     assert recorded(checkout)["permissions"] == {"version": "1.0.0", "config": None, "failed": False}

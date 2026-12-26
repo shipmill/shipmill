@@ -31,7 +31,7 @@ from shipmill.domain.gate.sweep_writes import Notice
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.label import ROLE
 from shipmill.domain.items.label_registry import PERMISSION
-from shipmill.domain.items.permission_item import Filed, Listed
+from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.domain.marks import config_marks, thread_marks
 from shipmill.policy import Policy
 from shipmill.policy.agents import MAINTAINER
@@ -55,11 +55,11 @@ class Reads(Protocol):
         """The installation on the gate's repo: its permissions and page"""
         ...
 
-    def repos(self) -> tuple[Listed, ...]:
+    def repos(self) -> tuple[InstalledRepo, ...]:
         """Every repo of the installation"""
         ...
 
-    def issues(self, repo: str) -> tuple[Filed, ...]:
+    def issues(self, repo: str) -> tuple[PermissionItem, ...]:
         """The repo's issues by the App labelled shipmill-permission, any state"""
         ...
 

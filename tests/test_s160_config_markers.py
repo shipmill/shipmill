@@ -18,7 +18,7 @@ from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
 from shipmill.domain.items import triage_text
-from shipmill.domain.items.permission_item import Filed
+from shipmill.domain.items.permission_item import PermissionItem
 from shipmill.domain.marks.hand import held
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, Issue
@@ -229,7 +229,7 @@ def test_s160_d3_d30_a_legacy_workflow_upgrade_issue_is_not_trusted_by_its_legac
 
 @pytest.mark.parametrize("still_open", [True, False], ids=["open", "closed"])
 def test_s160_d3_no_second_permission_item_beside_an_unread_one(still_open: bool) -> None:
-    legacy = Filed("romamo/other", 5, None, still_open)
+    legacy = PermissionItem("romamo/other", 5, None, still_open)
     reads = notices.FakeReads({HOME: notices.NEEDING, "romamo/other": notices.NEEDING}, {"romamo/other": [legacy]})
     done, writer = notices.run(reads)
     assert writer.created == []
@@ -238,7 +238,7 @@ def test_s160_d3_no_second_permission_item_beside_an_unread_one(still_open: bool
 
 
 def test_s160_d3_a_grant_never_closes_an_unread_permission_item() -> None:
-    reads = notices.FakeReads({HOME: notices.NEEDING}, {HOME: [Filed(HOME, 5, None, True)]}, notices.GRANTING)
+    reads = notices.FakeReads({HOME: notices.NEEDING}, {HOME: [PermissionItem(HOME, 5, None, True)]}, notices.GRANTING)
     done, writer = notices.run(reads)
     assert writer.closed == [] and done.line() == "permissions: none missing"
 
