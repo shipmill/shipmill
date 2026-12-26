@@ -104,15 +104,6 @@ is one more thing to judge on the riskiest day, and waiting for its fix costs da
 **Before it merges**, on its green head, from a wheel built from that head:
 
 - the golden cases pass with v2's tick
-- on each repository with a gate on the maintainer's Mac, one at a time, `gate --dry-run --walk --json`
-  runs with the last release and then with the wheel. The two answers are compared field by field;
-  only times and ages may differ. A repository that moved between the two runs is run again. Only a pair
-  where both runs print a listing counts: a pause or a hold ends a dry run before its walk, so such a
-  repository is run again later, and one that stays held is named in the counts as not compared. A dry
-  run starts nothing and writes no state, so it proves what the tick decides and never the launch or a
-  write: those rest on the golden cases and the next step. `SHIPMILL_GATE_SWITCHED` is set for both, or
-  each would replace itself with the plugin's version. The pull request gives the counts by action, and names no repository but
-  shipmill's own
 - full ticks of v2 run in a scratch checkout, on a state folder and a home of their own, with stand-ins
   for `claude` and `gh` on `PATH`. The one for `gh` is `tests/replay.py`'s: it answers from a recording
   and keeps each write, so nothing reaches GitHub. The gate is set to write as the host, so it calls no
@@ -120,30 +111,59 @@ is one more thing to judge on the riskiest day, and waiting for its fix costs da
   it ended and records its end
 - **the way back is tried**: on the state folder those ticks left, once with the session running and once
   after its end, the last release's gate runs a tick from its published wheel (`uvx shipmill==<version>`),
-  against the same stand-ins and with the same variable set
+  against the same stand-ins, with `SHIPMILL_GATE_SWITCHED` set, or it would replace itself with the plugin's
+  version
 
-This is not a shadow run: no second gate decides anything, and it happens once.
+Neither gate runs on a real repository for this, not even dry (choice 1). What proves the switch is the golden
+cases, the ticks in the scratch checkout, and the way back tried there. **A situation that no case holds shows
+only after the switch.** So before slice 16's cases are closed, the gates' own records on the maintainer's Mac
+are read, locally, for situations no golden case has, and those are recorded from the last release.
 
 **The merge** waits for the maintainer's word given for it by name, on a morning they can look at the
 gates that day. Nothing else of this phase goes in that release.
 
-**While versions change on a Mac with gates:**
+**No two versions of the gate work at once.** A merge releases by itself after 30 quiet minutes, a plugin with
+`autoUpdate` updates by itself, and a tick follows the plugin's version (D-164). Gates left running would change
+one by one, so every gate on the Mac stops first:
+
+1. The claims of the running sessions are listed and renewed for longer than the wait can last, since no gate
+   renews them meanwhile
+2. Every gate's launchd job is unloaded. A tick that is running is waited for, never killed; when one still runs
+   after 30 minutes, the gates start again as they were and the switch is put off
+3. The sessions the gates started are waited for, never killed, until none runs. When one still runs 3 hours
+   after step 2 began, the gates start again as they were and the switch is put off
+4. The switch is merged, and the release started by hand
+5. The plugin is updated, and the version every gate would run is checked: the last release's and the plugin's
+   are the same
+6. shipmill's own gate starts alone and its first tick is read; then the others start
+
+The maintainer runs these commands, but for the merge; the pull request gives each of them, and no session runs
+one. The merge waits until they have said that nothing of the gates runs.
+
+**How long the gates stand still** depends on the sessions. Over two weeks of the gates' records on the
+maintainer's Mac, the sessions running at a random moment had all ended within 4 minutes half the time, within
+90 minutes in 95 of 100, and within 3 hours in 199 of 200. The release, the update and the start take about 15
+to 20 minutes more. No work is lost: the first tick after it reads what moved.
+
+**What each part does meanwhile:**
 
 | What | What happens |
 |---|---|
-| A tick that is running | ends on the version it started with; launchd starts no second one for the same job |
-| A session that is running | goes on. It is a process of its own, known by its pid and start time in the gate's record, which v2 reads as the old gate wrote it. v2 stops it, records its end, frees its claims and prunes its worktree by the same rules |
-| That session's `gh` and git helpers | call the shipmill that started it. `app-token` and `python -m shipmill.github_budget run` keep their names and arguments in this phase |
+| A tick that is running | ends on the version it started with, before the switch is merged |
+| A session that is running | ends before the switch is merged, on the version that started it. Its record stays, by pid and start time, and v2 reads it as the old gate wrote it: the first tick records its end, frees its claims and prunes its worktree by the same rules. Should one be missed, v2 reads it as running (S-173-27) |
+| That session's `gh` and git helpers | call the shipmill that started it, so they end with it. `app-token` and `python -m shipmill.github_budget run` keep their names and arguments in this phase |
 | The state files | keep names, keys and values. v2 adds no key: all but the records of launches and ticks refuse one they don't know, so a new key would stop the old gate after a revert |
-| The pauses of the host, shared by all gates | same files, same form, so gates on the two versions read each other's |
-| The launchd job | unchanged. Its arguments stay valid, and nobody reinstalls a job |
+| The pauses of the host, shared by all gates | same files, same form, so the new gates read what the old ones wrote, and the reverse on the way back |
+| The launchd job | unloaded and loaded again, its file unchanged. Its arguments stay valid, and nobody reinstalls a job |
 
-**The way back.** The switch is reverted and a release cut, on the hotfix lane, which brings the old
-gate back whole; it reads the files v2 left. Pinning a job to an older version doesn't work, since
-the tick follows the plugin's version (D-164). Until that release is out, a gate is stopped by
-unloading its job, and the pull request gives the command. The switch is one commit, and no slice after
-it merges until it has run for two days, so until then one revert is enough. Once 19, 20 or 21 has
-merged, those are reverted first, and a slice that adds a key to a strict state file says in its pull
+**The way back** is for all gates at once and in the same order: every gate stops, the sessions v2 started are
+waited for under the same limit, the revert is merged, a release is cut on the hotfix lane, the plugin is
+updated, the version is checked, and the gates start again. The revert brings the old gate back whole; it
+reads the files v2 left. The plugin's update is part of it: a tick follows the plugin's version (D-164), so
+with the release alone every tick would still run the reverted one. For the same reason one gate alone is
+never held on an older version. In an alarm, stopping the gates is enough at first. The switch is one commit,
+and no slice after it merges until it has run for two days, so until then one revert is enough. Once 19, 20 or
+21 has merged, those are reverted first, and a slice that adds a key to a strict state file says in its pull
 request which file the old gate then needs deleted.
 
 **What makes it wrong**, read from the gates' own records on that day: a tick that ends `ERROR` where
@@ -174,8 +194,8 @@ without tests; both are rough. Lines were counted at
 | 14 | The walk | `walk.py`: `walk`, tiers, hands, sweep clock; `findings.py` | S-173-19 | 1,080 | 200 | 9, 10, 11 |
 | 15 | The listing | `walk.py`: listing, its rows and tick items | S-173-20 | 560 | 150 | 14 |
 | 16 | The tick decides | `decided` without its launch, `tick_walk`, claims, walk to decision; about 1,500 old lines written anew | S-173-21, S-173-22 | 0 | 1,300 | 3, 5, 6, 8, 9, 12 to 15 |
-| 17 | The tick launches and records | the launch, `gate`, tick record and journal; about 1,200 old lines written anew | S-173-23, S-173-24 | 0 | 900 | 16 |
-| 18 | The switch | deletes `gate.py` and `walk.py` | S-173-25 to S-173-28 | 0 | 500 | 17, and every slice above |
+| 17 | The tick launches and records | the launch, `gate`, tick record and journal; about 1,200 old lines written anew | S-173-23, S-173-24, the rest of S-173-21 | 0 | 900 | 16 |
+| 18 | The switch | deletes `gate.py` and `walk.py` | S-173-25, S-173-27, S-173-28 | 0 | 500 | 17, and every slice above |
 | 19 | A tick the limit stops | section 5 | S-173-29, S-173-30 | 0 | 250 | 18 |
 | 20 | What the gate's record says | section 5 | S-173-31 to S-173-33 | 0 | 250 | 18 |
 | 21 | The `text-wait` label goes | `label_waits.py`, and its readers and writers | S-173-34 | 0 | 150 | 18 |
@@ -192,6 +212,8 @@ purpose, about 900 lines each, since slice 25 of spec 171 was too large to revie
 - **After 2:** 3, 4, 5, 7, 9, 10, 11 and 13: eight at once
 - **The longest chain:** 1, 2, 9 (or 10, or 11), 14, 15, 16, 17, 18, 19 (or 20, or 21), 22: ten pull requests
 - **One after another, and why:** 16 to 18 are one flow. 14 and 15 share the walk's types
+- **S-173-21 is finished by 17:** eleven tests start no session and still reach the launch, which 17 writes.
+  16 names them in `LEFT` of `tests/tick_cases.py`, and 17 closes only once that list is empty or gone
 
 **The 16 modules of slice 1:** `src/shipmill/gitrepo.py`; `src/shipmill/forge/push.py` and
 `src/shipmill/forge/gitleaks.py`; and of `src/shipmill/store/`: `area_log.py`, `change_base.py`,
@@ -246,7 +268,7 @@ Spec 171 section 7's list, but for the replay, whose place the golden files take
 - **What earlier specs left to this phase.** Spec 166's rows: the holder and the start record to 10,
   `SessionId` to 7 and 9, the text forms of an item in the gate's records and the `handed.json` codec to
   9, `walk.Flight` and `gate.InFlight` to 16, `walk`'s state names to 14, `walk.Pull` to 11. Its findings
-  S-4 to 11, and R-3 and R-16 to 16
+  S-4 to 11, R-3 to 16, and R-16 to 17, which writes the tick's record
 
 ### 5. What changes after the switch
 
@@ -287,11 +309,11 @@ walk hands. The switch has run for two days before the first one merges.
 
 ### 7. The choices this spec makes
 
-The first five are the maintainer's. The rest are technical, with their reasons above.
+The first five and the tenth are the maintainer's. The rest are technical, with their reasons above.
 
-1. **Compare the old and new gate once on every repository with a gate, in place of a dev release's dry
-   run.** Recommended: yes. One repository shows few of the cases, and shipmill has no
-   dev lane. Cost: up to an hour, once, of reads that share the gates' GitHub limit
+1. **No dry run of the old and the new gate on a real repository.** The spec first had one comparison on every
+   repository with a gate, in place of a dev release's dry run. The maintainer removed it on 2026-12-25. Cost: a
+   situation no golden case holds shows only after the switch
 2. **The switch merges only on the maintainer's word, on a morning.** Recommended: yes, though other green
    reviewed pull requests of v2 merge without asking. Cost: a wait of up to a day or two
 3. **No new rule for the gate in this phase.** Recommended: yes. Section 5 holds what was approved
@@ -307,6 +329,10 @@ The first five are the maintainer's. The rest are technical, with their reasons 
 8. `gate` prints its lines off a terminal too, and JSON with `--json` alone, unlike other v2 commands:
    launchd writes them to a log that `status`, `factory` and the watch read. Its view declares it
 9. A session's environment and rights stay as they are
+10. **All gates stop for the switch and start together, and the same for the way back.** The maintainer's, of
+   2026-12-25: no two versions of the gate work at once. So the running sessions are waited for too, as they
+   call their own version's helpers. Cost: no gate works while they end, 3 hours at most, and for about 15 to 20
+   minutes after
 
 ## Acceptance criteria
 
@@ -357,9 +383,9 @@ The first five are the maintainer's. The rest are technical, with their reasons 
 - S-173-25: `shipmill gate` runs from `commands/` with its flags, exit codes and lines, on a terminal and
   off one, `src/shipmill/gate.py` and `src/shipmill/walk.py` are gone, and the whole-tick cases run v2's
   tick against the golden files with no import of either
-- S-173-26: the switch's pull request gives the counts by action of the comparison on every repository
-  with a gate, each counted pair with a listing from both runs, with no field left that differs but times
-  and ages, and how many were not compared
+- S-173-26: dropped in #3634, see choice 1: the switch's pull request gives the counts by action of the
+  comparison on every repository with a gate, each counted pair with a listing from both runs, with no field
+  left that differs but times and ages, and how many were not compared
 - S-173-27: from state files the last release wrote with a session running, v2's tick reads that session
   as running, then records its end and frees its claims
 - S-173-28: from state files v2's tick wrote, with a session running and after its end, the last
