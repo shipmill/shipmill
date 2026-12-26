@@ -202,6 +202,27 @@
   ]
  }
 ],
+"test_a_live_launchs_network_end_keeps_the_newests_claims_for_the_tick_its_pause_lets_on": [
+ {
+  "decision": {"action": "PAUSED", "reason": "network: a network failure stopped session 22222222-2222-4222-8222-222222222222 (found by the gate of romamo/demo at 2026-10-27T11:58+00:00); no gate on this host on host starts a session or reads GitHub until GitHub answers gh api repos/<repo> as the host's login, asked at most once every 5 minutes across the host, next at 2026-10-27T12:03+00:00; fix: check the host's network connection; the gates launch again by themselves once GitHub answers", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null, "live": [], "max_sessions": 3},
+  "lines": ["PAUSED: network: a network failure stopped session 22222222-2222-4222-8222-222222222222 (found by the gate of romamo/demo at 2026-10-27T11:58+00:00); no gate on this host on host starts a session or reads GitHub until GitHub answers gh api repos/<repo> as the host's login, asked at most once every 5 minutes across the host, next at 2026-10-27T12:03+00:00; fix: check the host's network connection; the gates launch again by themselves once GitHub answers"],
+  "exit": 0,
+  "files": {
+   "host/network/host.json": {"json": {"at": "2026-10-27T11:58:00+00:00", "cause": "network", "fix": "check the host's network connection; the gates launch again by themselves once GitHub answers", "problem": "a network failure stopped session 22222222-2222-4222-8222-222222222222", "repo": "romamo/demo", "session": "22222222-2222-4222-8222-222222222222"}},
+   "host/pauses.jsonl": {"jsonl": [{"at": "2026-10-27T11:58:00+00:00", "event": "start", "cause": "network", "bucket": "host", "reason": "a network failure stopped session 22222222-2222-4222-8222-222222222222 (romamo/demo)"}]},
+   "host/pauses.lock": {"jsonl": []},
+   "host/preflight.lock": {"jsonl": []},
+   "state/gate.json": {"json": {"fingerprint": "f-NEW #842", "session": "11111111-1111-4111-8111-111111111111", "item": "NEW #842", "at": "2026-10-27T11:40:00+00:00", "mode": "headless", "pid": 5001, "started": "Tue Oct  6 10:09:01 2026", "credential": "login", "claims": {"holder": "gate 11111111-1111-4111-8111-111111111111", "numbers": [842], "until": "2026-10-27T12:40:00+00:00"}, "live": []}},
+   "state/last-result.json": {"json": {"at": "2026-10-27T11:59:00+00:00", "item": "NEW #842", "session": "11111111-1111-4111-8111-111111111111"}},
+   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "network: a network failure stopped session 22222222-2222-4222-8222-222222222222 (found by the gate of romamo/demo at 2026-10-27T11:58+00:00); no gate on this host on host starts a session or reads GitHub until GitHub answers gh api repos/<repo> as the host's login, asked at most once every 5 minutes across the host, next at 2026-10-27T12:03+00:00; fix: check the host's network connection; the gates launch again by themselves once GitHub answers", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "live": [], "max_sessions": 3}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-27T12:00:00+00:00", "action": "PAUSED", "reason": "network: a network failure stopped session 22222222-2222-4222-8222-222222222222 (found by the gate of romamo/demo at 2026-10-27T11:58+00:00); no gate on this host on host starts a session or reads GitHub until GitHub answers gh api repos/<repo> as the host's login, asked at most once every 5 minutes across the host, next at 2026-10-27T12:03+00:00; fix: check the host's network connection; the gates launch again by themselves once GitHub answers", "fix": null, "failing": null, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "live": [], "max_sessions": 3, "ended": "2026-10-27T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
 "test_a_refresh_that_lowers_max_sessions_starts_nothing_beside_the_running_session": [
  {
   "decision": {"action": "RUNNING", "reason": "1 of 2 sessions running: session 11111111 on NEW #842, running 20 min", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null, "live": [{"session": "11111111-1111-4111-8111-111111111111", "item": "NEW #842", "minutes": 20, "log_grew": 1, "worktree": "<tmp>/work/tmp/shipmill-gate"}], "max_sessions": 1},

@@ -114,3 +114,14 @@ def test_an_item_of_a_repo_no_github_login_can_own_is_never_read() -> None:
     """Its name would go into a query (S-092-17)"""
     named = (ItemRef("o-/lib", 1), ItemRef("o/lib", 2))
     assert held_items([ListedPull(4, named, Labels(), ())], (), "o/app") == [ItemRef("o/lib", 2)]
+
+
+@pytest.mark.parametrize(
+    ("label", "assignee", "merger"),
+    [("role:maintainer", "Amy", "Amy"), ("bug", "amy", None), ("role:maintainer", "bob", None)],
+    ids=["asked for", "assigned alone", "someone else's"],
+)
+def test_a_pull_request_waits_on_a_maintainer_only_when_its_label_asks_for_one(
+    label: str, assignee: str, merger: str | None
+) -> None:
+    assert ListedPull(4, (), Labels.of([label]), (assignee,)).merger({"amy"}) == merger

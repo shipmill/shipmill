@@ -46,13 +46,14 @@ from .test_gate_live_pauses import LIMIT_ENDS, WORKING, Host, agents, host, paus
 from .test_gate_live_pauses import tick as paused_tick
 from .test_gate_max_sessions import headless, one_live
 from .test_gate_max_sessions import tick as count_tick
-from .test_gate_outside_ends import GH_LIMIT
+from .test_gate_outside_ends import GH_LIMIT, failed, used
 from .test_gate_parked_holds import BLOCKED_39, CURSOR_AT, PARKED, UPSTREAM, Bodies, Closing, kept, pr
 from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_precheck import Forge, prechecker
 from .test_gate_walk import LATER, NEEDS_PR, NOW, ONE, REPO, Source, cfg, dead_launch, handed
 from .test_gate_walk import tick as walk_tick
 from .test_sandbox_launch import checkout
+from .test_session_network_end import PUSH, STOPPED, UNREACHABLE
 from .test_state_from_labels import Listed4, item, listing
 from .tick_cases import gate
 
@@ -341,3 +342,22 @@ def test_a_linked_issues_close_reads_tier_6_though_the_list_shows_nothing_due(ch
 
     assert walk_tick(checkout, source, LATER, config).action is Action.QUIET
     assert "tier 6" in source.reads
+
+
+def test_a_live_launchs_network_end_keeps_the_newests_claims_for_the_tick_its_pause_lets_on(
+    checkout: Git, host: Host
+) -> None:
+    """S-157-1, with the newest session's own end no cause of a pause"""
+    hub = FakeHub()
+    claimed(hub, 842, holder(NEWEST), minutes=40)
+    held = Claimed(holder(NEWEST), (842,), until(40).value)
+    two_live(checkout, newest=launch(NEWEST, "NEW #842", claims=held))
+    network = (INIT, used("Bash", PUSH, "toolu_01"), failed(UNREACHABLE, "toolu_01"), STOPPED)
+    logged(checkout, OTHER, *network, at=NOW - 2 * MINUTE)
+    logged(checkout, NEWEST, *ENDS[End.OK], at=NOW - MINUTE)
+    hub.calls.clear()
+
+    decision = paused_tick(checkout, agents(3), host, started=running(), hub=hub)
+
+    assert decision.action is Action.PAUSED and "network" in decision.reason
+    assert not {"commit", "update"} & set(hub.calls)
