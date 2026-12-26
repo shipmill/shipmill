@@ -14,6 +14,7 @@ from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.launch import Launch, Launches
 from shipmill.domain.gate.live_sessions import StallStop
 from shipmill.policy.agents import Mode
+from shipmill.reconcile.claims import TickClaims
 from shipmill.reconcile.tick import tick
 
 from .old_cases import holds
@@ -21,10 +22,13 @@ from .tick_world import (
     MINUTE,
     NOW,
     World,
+    an_issue,
+    calm,
     claimed,
     claims,
     config,
     ended,
+    issue,
     launched,
     listed,
     prechecked,
@@ -46,6 +50,7 @@ def beside(max_sessions: int = 3, newest: Launch = FIRST, live: tuple[Launch, ..
 # -- a stalled session
 
 
+@holds("test_gate_real_ticks::test_a_tick_after_running")
 @holds(
     "test_gate_running_reads::test_an_unheld_repo_with_its_session_stalled",
     "test_gate_stalled::test_s048_16_json_names_a_stalled",
@@ -133,6 +138,7 @@ def test_a_dry_run_renews_no_claim() -> None:
 # -- the live launches above max_sessions 1
 
 
+@holds("test_gate_max_sessions::test_s116_6_the_pre")
 @holds(
     "test_gate_max_sessions::test_s116_6_at_the_cap",
     "test_gate_live_pauses::test_s116_14_at_the_cap",
@@ -382,3 +388,23 @@ def test_a_live_launchs_limit_end_is_reported_too() -> None:
     claims(world, live)
     tick(world.ports(), world.given())
     assert list(report.said) == [4]
+
+
+# -- a gate with no claims to read
+
+
+@pytest.mark.parametrize("working", [True, False])
+def test_a_gate_whose_claims_have_no_hub_goes_on_without_them(working: bool) -> None:
+    """Its last session's claims are neither renewed nor released, and no claim takes an item"""
+    world, launch = calm(), claimed(launched("s1"), 3, minutes=5)
+    world.claims = TickClaims(lambda: None, world.timed, NOW, False)
+    world.launches.kept = Launches(launch)
+    world.files.swept_kept = None  # so the tick sweeps, and would delete the lapsed ones
+    world.lists(an_issue(4, NOW))
+    if working:
+        world.machine.runs["s1"] = runs(launch)
+    else:
+        world.state.tiers[6] = [issue(4)]
+    found = tick(world.ports(), world.given()).decision
+    assert found.action is (Action.RUNNING if working else Action.LAUNCH)
+    assert world.launches.kept == Launches(launch)

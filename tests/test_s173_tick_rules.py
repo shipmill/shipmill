@@ -39,6 +39,7 @@ from shipmill.store.walk_records import HELD
 from . import source_tree, tick_v2
 from .claims_hub import FakeHub
 from .conftest import POLICY
+from .old_cases import holds
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
 from .test_gate_live_pauses import WORKING, agents
@@ -96,6 +97,7 @@ def test_a_walk_that_read_every_tier_passed_no_item(read_all: bool) -> None:
     assert unreached_by(found)(item(14)) == (None if read_all else "not reached: the tick handed #12")
 
 
+@holds("test_gate_walk::test_s056_11_an")
 @pytest.mark.parametrize(
     ("label", "hours", "due"),
     [("rollout:queued", 0, True), ("rollout:queued", 12, False), ("other", 0, False)],

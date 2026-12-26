@@ -243,6 +243,7 @@ def test_with_no_hands_on_record_the_last_launch_still_holds_its_item(hours: int
     assert (found.action is Action.UNCHANGED) is held
 
 
+@holds("test_gate_real_ticks::test_a_dead_sessions")
 @holds("test_session_network_end::test_a_network_end", "test_gate_auth::test_a_quick_session")
 @pytest.mark.parametrize(
     ("end", "errors", "walks"), [(End.ERROR, 3, False), (End.LIMIT, None, True), (End.OK, 0, False)]
@@ -305,7 +306,7 @@ def test_an_idle_hand_wakes_when_the_item_it_waits_on_moves(updated: dt.datetime
     assert ("tier 6" in world.seen) is walks
 
 
-@holds("test_gate_parked_holds::test_s092_17")
+@holds("test_gate_parked_holds::test_s092_17", "test_gate_uncovered::test_a_dry_runs_listing")
 def test_what_the_hands_and_pull_requests_wait_on_is_one_read_and_none_without_any() -> None:
     world = calm()
     asked: list[tuple[ItemRef, ...]] = []
@@ -315,7 +316,10 @@ def test_what_the_hands_and_pull_requests_wait_on_is_one_read_and_none_without_a
     world.hands.kept = Handed({ISSUE: hand(idle=True, ended=End.OK, waits=ItemRef("acme/lib", 12))})
     world.github.pulled = (ListedPull(8, (ItemRef("acme/lib", 4), ItemRef("acme/lib", 12)), Labels(), ()),)
     tick(world.ports(), world.given())
-    assert asked == [(ItemRef("acme/lib", 4), ItemRef("acme/lib", 12))]
+    both = (ItemRef("acme/lib", 4), ItemRef("acme/lib", 12))
+    assert asked == [both]
+    tick(world.ports(), world.given(dry_run=True, walk=True))  # its listing reads them no second time
+    assert asked == [both, both]
 
 
 @holds(
@@ -401,6 +405,7 @@ def test_tiers_4_and_6_are_read_only_when_the_list_shows_an_item_due() -> None:
     assert walk_of(world).listed == ListedMark(NOW - 5 * MINUTE, frozenset({3}))
 
 
+@holds("test_tier_skip_every_repo::")
 @holds("test_state_from_labels::test_s123_6_a_skip")
 def test_a_walk_that_hands_from_a_listed_tier_drops_the_list_mark() -> None:
     world = moved(calm())

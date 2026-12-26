@@ -110,6 +110,7 @@ def test_a_working_session_ends_the_tick_before_the_pre_check_and_the_hold() -> 
     assert not {"pre-check", "hold", "refresh"} & set(world.seen)
 
 
+@holds("test_gate_auth::test_an_interactive_session_that_waits")
 @holds("test_gate_running::test_s048_15_an_interactive", "test_gate_stalled::test_s048_16_json_names_an_interactive")
 def test_the_gates_own_interactive_session_names_its_item_and_minutes() -> None:
     world = World()
@@ -137,6 +138,7 @@ def test_a_headless_launch_whose_process_runs_ends_the_tick() -> None:
     assert "hold" not in world.seen
 
 
+@holds("test_gate::test_a_blocked", "test_gate_decisions::test_s005_15_the_session")
 @holds(
     "test_gate_waiting::test_a_held_tick_still_records",
     "test_gate::test_a_hold_names",

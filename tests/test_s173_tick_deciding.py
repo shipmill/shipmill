@@ -464,6 +464,7 @@ def test_a_launch_that_cant_read_whose_login_it_is_starts_nothing(mode: Mode, dr
     assert "prepare" not in world.seen
 
 
+@holds("test_gate_real_ticks::test_a_tick_after_a_failed")
 @holds("test_gate_real_ticks::test_a_read_that_fails")
 def test_a_state_read_that_fails_ends_the_tick_with_its_walk_unwritten() -> None:
     world = due()
@@ -492,3 +493,11 @@ def test_the_candidates_a_walk_held_are_kept_with_the_tiers_it_read() -> None:
     quiet.walked_before()
     ended(tick(quiet.ports(), quiet.given()))
     assert quiet.files.holding == [((), None)]
+
+
+@holds("test_gate_decisions::test_s005_13_a_watch_row")
+def test_a_waiting_row_that_names_anything_but_items_fails_the_tick() -> None:
+    world = due()
+    world.state.tiers[4] = [WatchRow("NEEDS_DECISION", REPO, "#7 title", False)]
+    with pytest.raises(ShipmillError, match="NEEDS_DECISION row lists 'title', not #N"):
+        tick(world.ports(), world.given())

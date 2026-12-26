@@ -20,6 +20,8 @@ from shipmill.forge.open_pulls import open_pulls
 from shipmill.reconcile.deciding import at_streak
 from shipmill.reconcile.walking import Before, Hands, Limits, Read, changed
 
+from .old_cases import holds
+
 NOW = dt.datetime(2026, 10, 4, 12, tzinfo=dt.UTC)
 HOUR = dt.timedelta(hours=1)
 MINE = GateSession("s0")
@@ -58,6 +60,9 @@ PUSHED = Hand(MINE, NOW - HOUR, OLD, ended=End.OK)
 IDLE = Hand(MINE, NOW - 73 * HOUR, idle=True)
 
 
+@holds(
+    "test_gate_walk::test_s046_2_each", "test_gate_uncovered::test_a_lapsed", "test_gate_running_reads::test_s103_33"
+)
 @pytest.mark.parametrize(
     "reason",
     [
@@ -82,6 +87,7 @@ def test_each_reason_alone_makes_the_tick_walk(reason: dict[str, Any]) -> None:
     assert walks(**reason)
 
 
+@holds("test_gate_walk::test_s046_2_a_handed")
 @pytest.mark.parametrize(
     "found",
     [
