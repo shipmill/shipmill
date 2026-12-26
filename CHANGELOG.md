@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.419.0] - 2026-12-26
+
+### Changed
+
+- v2: the gate's tick up to its launch is written anew in `reconcile`, and nothing runs it yet: `shipmill gate` decides as before. Each recorded tick that starts no session is decided by the new tick too, with the same answer, files and effects, and no more reads of GitHub (#3631)
+- v2: the gate's new tick, up to its launch, has lasting tests of its own, step by step in a world of faked ports. Each names the old whole-tick cases it holds, and every old case that starts no session is either named or has an owner (#3631)
+- v2: `doctor`, the product's home and the deprecations report no longer import the gate's module; nothing changes for a user (#3634)
+
 ## [0.418.0] - 2026-12-26
 
 ### Fixed
@@ -6153,7 +6161,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.418.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.419.0...HEAD
+[0.419.0]: https://github.com/shipmill/shipmill/compare/v0.418.0...v0.419.0
 [0.418.0]: https://github.com/shipmill/shipmill/compare/v0.417.0...v0.418.0
 [0.417.0]: https://github.com/shipmill/shipmill/compare/v0.416.1...v0.417.0
 [0.416.1]: https://github.com/shipmill/shipmill/compare/v0.416.0...v0.416.1
