@@ -8,9 +8,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_text import patch_lines, unfenced
 from shipmill.domain.gate.pull_change import FileChange, PullChange, RunAttempt, RunJob
 from shipmill.domain.grammar import PROOF_LINE, RUN_URL
+from shipmill.domain.release.workflow_file import Job, is_workflow, jobs
 from shipmill.ops.change_zones import Found, Pulls
 from shipmill.policy.decide import Zone
-from shipmill.workflows import Job, is_workflow, jobs
 
 NO_BASE = ("added", "copied")  # statuses with no file at the base
 EVERY_JOB = ("added", "renamed", "copied")  # statuses whose every job at the head counts as changed

@@ -9,9 +9,9 @@ from enum import StrEnum
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.protected import Protected, matches, names_over
 from shipmill.domain.release.area_record import Area
+from shipmill.domain.release.workflow_file import WORKFLOWS_DIR
 from shipmill.policy.decide import EARNED_KEY, Level, Part, Zone
 from shipmill.policy.settings import Settings
-from shipmill.workflows import WORKFLOWS_DIR
 
 
 class PathSource(StrEnum):

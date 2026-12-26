@@ -62,11 +62,15 @@ def test_s169_3_views_holds_one_module_per_moved_command() -> None:
     """S-169-3: `views/`'s modules are the moved commands', beside `base.py` and the graph's, which
     `items show` takes when it moves (slice 6). A command that records one comment has none: `base.py`
     holds the view they share (spec 171 section 2). `unlink` and the `script chains` forms print `link`'s
-    result, so its view (S-171-27). `text_write`'s view is that of `gh`, which moves in spec 171's slice 25"""
+    result, so its view (S-171-27). `text_write`'s view is that of `gh`, which moves in spec 171's slice 25.
+    The three `script changelog-guard` forms print one operation's result, so `changelog_guard`'s view (S-174-2)"""
     shared = {name for name in commands.MOVED.values() if hasattr(entry.load_module(name), "relay_arguments")}
     shared |= {"unlink", "script_chains_link", "script_chains_unlink"}
+    shared |= {f"script_changelog__guard_{form}" for form in ("check", "move", "union")}
     held = {path.stem for path in VIEWS.glob("*.py")} - {"__init__", "base"}
-    assert held - {"items_show", "text_write"} == set(commands.MOVED.values()) - {"items_show"} - shared
+    assert (
+        held - {"items_show", "text_write", "changelog_guard"} == set(commands.MOVED.values()) - {"items_show"} - shared
+    )
 
 
 # -- S-169-4: exits

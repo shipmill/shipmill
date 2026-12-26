@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.workflows import events
+from shipmill.domain.release.workflow_file import events
 
 PREPARE = Path(__file__).parent.parent / ".github" / "workflows" / "prepare.yml"
 

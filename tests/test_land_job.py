@@ -22,6 +22,7 @@ from shipmill.errors import ReleaseError
 from shipmill.land_job import LOCAL_LAND
 
 from .conftest import POLICY, Repo
+from .moved_commands import ran
 from .test_doctor_landing import APP, OPTED_IN, WITH_APP, FakeRules, rule, ruleset
 from .test_doctor_stable import GRANTS, NO_GRANTS, OBSERVE_UPGRADES
 from .test_land_environment import APP_POLICY, KEY_STEP, _bash
@@ -332,16 +333,14 @@ def test_s121_10_the_land_grant_reads_the_job_calling_the_local_land_job(repo: R
 # S-121-11: shipmill ruleset leaves the local land job out
 
 
-def test_s121_11_ruleset_takes_the_one_ci_workflow_beside_the_local_land_job(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s121_11_ruleset_takes_the_one_ci_workflow_beside_the_local_land_job(repo: Repo) -> None:
     _with_app(repo)
     _origin(repo, OTHER)
     assert _caller(repo, "--force", "--land-as-app") == 0
     repo.write(".github/workflows/ci.yml", CI)
-    capsys.readouterr()
-    assert main(["--repo", str(repo.root), "ruleset"]) == 0
-    body = json.loads(capsys.readouterr().out)
+    done = ran("--repo", str(repo.root), "ruleset")
+    assert done.code == 0, done.err
+    body = json.loads(done.out)
     [checks] = [r for r in body["rules"] if r["type"] == "required_status_checks"]
     assert checks["parameters"]["required_status_checks"] == [{"context": "checks"}, {"context": "Lint"}]
 

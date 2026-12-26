@@ -97,13 +97,18 @@ def untested(text: str, root: Path) -> list[str]:
 
 
 PAGES = sorted(path for path in CASES.glob("*.md") if path.stem != "README")
+NO_LIST = {
+    *("ruleset", "script_release__ready"),
+    *(f"script_changelog__guard_{form}" for form in ("check", "move", "union")),
+}
+"""The commands of phase 4.4, which keeps no list of old cases (spec 174 section 4)"""
 
 
 def test_s169_8_each_moved_command_has_a_case_list() -> None:
     """S-169-8, spec 169 section 7: one list per moved command, named as its module; a page with a
     hyphen in its name, which no module has, is a shared reader's. `gate`'s list comes before its
     command moves (S-173-3); spec 173's switch puts it in MOVED and drops it here"""
-    assert {path.stem for path in PAGES if "-" not in path.stem} == {*commands.MOVED.values(), "gate"}
+    assert {path.stem for path in PAGES if "-" not in path.stem} == {*commands.MOVED.values(), "gate"} - NO_LIST
 
 
 @pytest.mark.parametrize("path", PAGES, ids=lambda path: path.stem)

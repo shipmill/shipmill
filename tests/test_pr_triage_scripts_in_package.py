@@ -1,4 +1,4 @@
-"""Spec 148, S-148-9 for github-pr-triage's six scripts whose command has not moved (specs 169 and 171):
+"""Spec 148, S-148-9 for github-pr-triage's two scripts whose command has not moved (specs 169, 171 and 174):
 each one's logic is the package's shipmill.scripts.<stem>; the file at its path holds the guard and
 the shim alone, and no module under src/shipmill/ loads or runs it. The whole-tree check waits until
 every skill's slice has landed"""
@@ -21,7 +21,7 @@ from . import source_tree
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-pr-triage" / "scripts"
 SRC = ROOT / "src" / "shipmill"
-STEMS = ("changelog_guard", "test_proof", "failed_tests", "release_ready")
+STEMS = ("test_proof", "failed_tests")
 
 
 def command(stem: str) -> str:

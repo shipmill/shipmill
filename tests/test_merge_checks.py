@@ -8,6 +8,7 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.cli import main
+from shipmill.domain.release.workflow_file import Step, events, jobs, steps
 from shipmill.errors import ReleaseError
 from shipmill.landing import Classic, RulesReader, Unreadable
 from shipmill.merge_checks import (
@@ -23,7 +24,6 @@ from shipmill.merge_checks import (
     report,
     required_contexts,
 )
-from shipmill.workflows import Step, events, jobs, steps
 
 from .conftest import POLICY, FakeGitHub, Repo
 
