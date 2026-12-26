@@ -1,11 +1,8 @@
-"""Failing tests of a GitHub Actions run, per job. Its logic, and the docstring `--help` prints, is
-the package's shipmill.scripts.failed_tests (src/shipmill/scripts/failed_tests.py, spec 148,
-S-148-9).
+#!/usr/bin/env python3
+"""A GitHub Actions run's failing tests, per job: `shipmill script failed-tests`, run with this script's arguments.
 
-This file keeps the guard and the shim alone. A script, test or loader that loads it by its path
-gets the package module's names, private ones too, as the same objects; a rebinding through it is
-the package module's. Run as a program, or as `shipmill script failed-tests`, it calls that
-module's main. Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -18,4 +15,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "failed-tests"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.failed_tests")
+_shipmill_guard.command(globals(), ("script", "failed-tests"))

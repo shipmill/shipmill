@@ -25,14 +25,16 @@ def line_of(root: Path, text: str) -> int:
     return next(n for n, line in enumerate(lines, 1) if text in line)
 
 
-def test_s099_10_a_finding_at_base_exits_1_on_stderr_with_no_build_issue(tmp_path: Path) -> None:
+def test_s099_10_a_finding_at_base_exits_1_with_no_build_issue(tmp_path: Path) -> None:
     root = moved(tmp_path)
     finding = f"{SPEC}:{line_of(root, 'run.py')}: missing path: src/tool/run.py: not in moved"
-    for args in ((), ("--json",), ("--group", "1", "--group", "2")):
+    for args in ((), ("--group", "1", "--group", "2")):
         done = specs(root, "split", "--base", "moved", *args, "7")
-        assert (done.returncode, done.stdout) == (1, ""), (args, done.stdout)
-        assert done.stderr.splitlines()[0] == finding, done.stderr
-        assert "S-007 names what moved or the decisions log lacks" in done.stderr
+        why = "S-007 names what moved or the decisions log lacks; settle each before it is split"
+        assert (done.returncode, done.stdout.splitlines()) == (1, [finding, why]), args
+    done = specs(root, "split", "--base", "moved", "--json", "7")
+    told = json.loads(done.stdout)
+    assert (done.returncode, told["outcome"], told["problems"], told["issues"]) == (1, "contradicted", [finding], [])
 
 
 def test_s099_14_split_reports_a_finding_the_copy_at_base_also_yields(tmp_path: Path) -> None:
@@ -40,9 +42,9 @@ def test_s099_14_split_reports_a_finding_the_copy_at_base_also_yields(tmp_path: 
     done = specs(root, "contradictions", "--new-only", "--base", "moved", SPEC)
     assert (done.returncode, done.stdout) == (0, "no contradictions found\n"), done.stdout
     done = specs(root, "split", "--base", "moved", "7")
-    assert (done.returncode, done.stdout) == (1, "")
+    assert done.returncode == 1
     assert (
-        done.stderr.splitlines()[0] == f"{SPEC}:{line_of(root, 'run.py')}: missing path: src/tool/run.py: not in moved"
+        done.stdout.splitlines()[0] == f"{SPEC}:{line_of(root, 'run.py')}: missing path: src/tool/run.py: not in moved"
     )
 
 
@@ -61,8 +63,8 @@ def test_s099_10_a_decision_the_log_marks_superseded_is_a_finding(tmp_path: Path
     behaviour = "Adds `src/tool/run.py` and the `--dry-run` flag, as D-1 says."
     root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", behaviour=behaviour, issues="")}))
     done = specs(root, "split", "7")
-    assert (done.returncode, done.stdout) == (1, "")
-    assert f"{SPEC}:{line_of(root, 'D-1')}: superseded decision: D-1: docs/decisions.md:10" in done.stderr
+    assert done.returncode == 1
+    assert f"{SPEC}:{line_of(root, 'D-1')}: superseded decision: D-1: docs/decisions.md:10" in done.stdout
 
 
 def test_s099_10_a_base_git_cant_read_exits_2(tmp_path: Path) -> None:

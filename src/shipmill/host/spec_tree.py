@@ -1,29 +1,23 @@
-"""The checkout a spec's pull request is made from or read in, and its origin. It runs git and `specs.py`,
-never GitHub. The commit is built in a scratch index from origin's base, so the working tree, the index and
+"""The checkout a spec's pull request is made from or read in, and its origin. It runs git, never
+GitHub. The commit is built in a scratch index from origin's base, so the working tree, the index and
 the current branch stay as they were"""
 
 import os
 import stat
-import subprocess
-import sys
 import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate import spec_format
 from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.gate.spec_text import SPEC_PATH
 from shipmill.domain.grammar import GOAL_ID
 from shipmill.domain.items.pull_plan import QUALITY_BAR
+from shipmill.host import spec_check, spec_code
 from shipmill.host.git import REMOTE, Git
-from shipmill.scripts import specs as _specs
-
-
-def specs_command(*words: str) -> list[str]:
-    """A `specs.py` command in a child, whose folder is the repo's root and whose output is its own; -P
-    keeps that folder off sys.path, so a repo's own `argparse.py` or `shipmill/` shadows nothing"""
-    return [sys.executable, "-P", "-m", _specs.__name__, *words]
+from shipmill.host.spec_folder import read_text
 
 
 class SpecTree:
@@ -42,13 +36,13 @@ class SpecTree:
         return found.is_file() and found.resolve() == self._top.resolve().joinpath(*path.parts)
 
     def problems(self) -> str | None:
-        """What `specs.py check` says of the specs, as CI runs it; None when they pass"""
-        done = self._specs("check")
-        return None if done.returncode == 0 else _said(done)
+        """What `script specs check` says of the specs, as CI runs it; None when they pass"""
+        return "\n".join(spec_check.problems(self._top) or ()) or None
 
     def head(self, path: PurePosixPath) -> SpecHead:
-        """The spec's first lines, as specs.py parses them"""
-        parsed, problems = _specs.parse(self._top / path)
+        """The spec's first lines, as `script specs check` reads them"""
+        file = self._top / path
+        parsed, problems = spec_format.parse(file, read_text(file, file))
         if parsed is None or problems:
             raise ShipmillError("\n".join(problems))
         serves = (parsed.serves or "").strip()
@@ -65,18 +59,8 @@ class SpecTree:
         """What the spec names that origin's base or the decisions log lacks, a line each, less what the
         base's own copy of the spec names too (spec 099); raises when it can't be read"""
         self._fetch(base)
-        done = self._specs("contradictions", "--new-only", "--base", f"{REMOTE}/{base}", spec.as_posix())
-        if done.returncode == 0:
-            return ()
-        findings = tuple(line for line in done.stdout.splitlines() if line.strip())
-        if done.returncode == 1 and findings:  # a crash exits 1 too, with no finding printed
-            return findings
-        raise ShipmillError(f"specs.py contradictions can't read {spec}:\n{_said(done)}")
-
-    def _specs(self, *words: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            specs_command(*words), cwd=self._top, capture_output=True, text=True, encoding="utf-8", check=False
-        )
+        found = spec_code.contradictions(self._top, Path(spec), f"{REMOTE}/{base}", new_only=True)
+        return tuple(finding.at(spec.as_posix()) for finding in found)
 
     # -- origin ------------------------------------------------------------------------------------
 
@@ -153,7 +137,3 @@ class SpecTree:
                 yield SpecTree(tree), specs
             finally:
                 git.run("worktree", "remove", "--force", str(tree))
-
-
-def _said(done: subprocess.CompletedProcess[str]) -> str:
-    return "\n".join(part.strip() for part in (done.stdout, done.stderr) if part.strip())

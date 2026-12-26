@@ -50,6 +50,7 @@ from shipmill.commands.window import NoWindow
 from shipmill.commands.window import read as read_window
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import (
+    spec_format,
     watch_chains,
     watch_expedite,
     watch_facts,
@@ -892,17 +893,11 @@ def spec_rows(
     none reads BLOCKED or UNBLOCKED on the pull request that added it. The pull request is read
     (one git log and one gh read) only for a spec the first two leave, so a repo whose
     approved specs are split reads nothing of GitHub here. A spec reads as `script specs check` reads it"""
-    from shipmill.scripts import specs  # noqa: PLC0415 - loaded the first time a spec is read (S-148-9)
-
     environ = gh_call.environ()
-
-    def named(name: str) -> bool:
-        return name not in specs.NOT_SPECS and specs.NAME.match(name) is not None
-
     linked = watch_issues.linked_specs(issues)
     rows: list[WatchRow] = []
-    for path, text in watch_checkout.branch_specs(root, branch, environ, named):
-        spec, _ = specs.parse(Path(path), text)
+    for path, text in watch_checkout.branch_specs(root, branch, environ, spec_format.is_spec):
+        spec, _ = spec_format.parse(Path(path), text)
         if spec is None or spec.status != "approved" or spec.issues or path in linked:
             continue
         sha = watch_checkout.adding_commit(root, branch, path, environ)

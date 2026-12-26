@@ -52,7 +52,9 @@ COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("la
 COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("changelog_guard", "release_ready")}
 COMMANDED |= {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("watch_state", "precheck")}
 COMMANDED |= {Path("github-issue-triage", "scripts", "chains.py")}
-"""The scripts of commands that moved to shipmill.commands (specs 169, 171, 173 and 174), which run the command"""
+COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}.py") for name in ("specs", "decisions", "suite_lock")}
+COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("test_proof", "failed_tests")}
+"""The scripts of commands that moved to shipmill.commands (specs 169, 171, 173, 174 and 175), which run the command"""
 
 
 @pytest.mark.parametrize(
@@ -129,7 +131,7 @@ def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_pa
     assert (ran.returncode, ran.stdout, ran.stderr) == (cli.returncode, cli.stdout, cli.stderr)
     assert ran.returncode == 0 and ran.stdout
     refused = subprocess.run([*child(SCRIPT, "specs"), "no-such-command"], capture_output=True, text=True)
-    assert refused.returncode == 2 and refused.stderr.startswith("usage: specs.py")
+    assert refused.returncode == 2 and refused.stderr.startswith("usage: shipmill script ")
 
 
 def by_path(name: str, script: Path) -> ModuleType:

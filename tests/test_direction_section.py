@@ -1,9 +1,7 @@
 """Spec 034, #637: github-ship-watch's Direction section, what a session does for each
 DIRECTION_PENDING row: open the direction issue, ask its question, take up the answer"""
 
-import importlib.util
 import re
-import sys
 import textwrap
 from pathlib import Path
 from types import ModuleType
@@ -13,6 +11,7 @@ import pytest
 from shipmill.agent_marker import marked
 from shipmill.domain.items import triage_text
 from shipmill.domain.measures import thread_answers
+from shipmill.policy.decide import ZONES
 from shipmill.state import triage as triage_state
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,23 +20,9 @@ SPEC = ROOT / "docs" / "specs" / "034-direction-missing.md"
 GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"
 
 
-def load(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
     return triage_state
-
-
-@pytest.fixture(scope="module")
-def dm() -> ModuleType:
-    return load("shipmill_decisions", ROOT / "skills" / "github-issue-triage" / "scripts" / "decisions.py")
 
 
 def raw_section() -> str:
@@ -98,11 +83,11 @@ def test_s034_8_the_question_is_the_specs_word_for_word() -> None:
     assert GUIDE in asked
 
 
-def test_s034_8_the_question_carries_the_direction_zone_line(dm: ModuleType) -> None:
+def test_s034_8_the_question_carries_the_direction_zone_line() -> None:
     # #672: the retro counts asks per zone from the needs-decision marker's zone (spec 160)
     asked = question(raw_section(), "The question, word for word:")
     assert asked.splitlines()[1] == "<!-- shipmill:needs-decision zone=direction to=<login> -->"
-    assert "direction" in dm.ZONES
+    assert "direction" in ZONES
     assert thread_answers.marker(marked(asked.replace("<login>", "amy"))) == ("asks", "direction", False)
 
 

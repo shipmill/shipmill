@@ -1,14 +1,12 @@
 """The specs script of the github-issue-triage skill's spec gate"""
 
-import functools
 import json
 import subprocess
 from pathlib import Path
 
 from shipmill import product
-from shipmill.scripts import specs as specs_script
 
-from .in_process import script_run
+from .repo_scripts import script
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "specs.py"
@@ -22,9 +20,8 @@ DECISIONS = (
 
 
 def specs(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """`specs.py <args>` run in cwd: its main in this process (#3136); test_script_commands runs
-    the script as a process"""
-    return script_run("specs.py", functools.partial(specs_script.main, cwd=cwd), *args)
+    """`script specs <args>` run on cwd in this process; test_repo_scripts runs the script as a process"""
+    return script(cwd, "specs", *args)
 
 
 def spec(
@@ -433,7 +430,7 @@ def test_s022_11_split_puts_every_build_issue_in_the_milestone_given(tmp_path: P
     assert text.stdout.count("\nmilestone: 1.5.0\n") == 2
     # Without the flag, no build issue has a milestone
     plain = specs(root, "split", "--json", *groups, "7")
-    assert all("milestone" not in i for i in json.loads(plain.stdout)["issues"])
+    assert all(i["milestone"] is None for i in json.loads(plain.stdout)["issues"])
     assert "milestone" not in specs(root, "split", *groups, "7").stdout
     for bad in ("", " 1.5.0", "1.5\n0"):
         out = specs(root, "split", "--milestone", bad, "7")
@@ -462,7 +459,7 @@ def test_split_refuses_a_bad_graph(tmp_path: Path) -> None:
     (root / "docs" / "specs" / "007-dry-run.md").write_text(broken)
     out = specs(root, "split", "7")
     assert out.returncode == 1
-    assert "must pass check before it is split" in out.stderr
+    assert "must pass check before it is split" in out.stdout
 
 
 # A dropped criterion (#219) keeps its id, needs no test, and no build issue delivers it
@@ -670,8 +667,8 @@ def test_s024_6_goals_moved_to_docs_product_are_read_from_their_file(tmp_path: P
     assert "serves G-3, which docs/product.md doesn't list" in specs(root, "check").stdout
     (root / "docs" / "product" / "goals.md").unlink()
     out = specs(root, "check")
-    assert out.returncode == 2
-    assert "'## Goals' moved to docs/product/goals.md, which doesn't exist" in out.stderr
+    assert out.returncode == 1
+    assert "docs/product/goals.md" in out.stdout and "serves" not in out.stdout
 
 
 def test_s024_6_reads_the_same_goals_as_shipmill_product(tmp_path: Path) -> None:

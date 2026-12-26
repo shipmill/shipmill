@@ -126,8 +126,7 @@ def test_1007_specs_same_approval_is_the_comparison_and_names_what_changed() -> 
     assert command.replace("`", "") in bullet.replace("`", "")
     assert "an amendment recording an answer given elsewhere, or exit 2 asks again" in bullet
     assert "quoting the exit-1 output as what changed since the answer" in bullet
-    script = (TRIAGE / "scripts" / "specs.py").read_text(encoding="utf-8")
-    assert "specs.py same-approval [--base REF] SPEC ANSWERED_HEAD HEAD" in script
+    assert "same-approval" in (TRIAGE / "scripts" / "specs.py").read_text(encoding="utf-8")
 
 
 def test_547_needs_decision_points_an_answered_spec_pr_at_its_landing() -> None:

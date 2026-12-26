@@ -51,9 +51,9 @@ def test_s106_3_a_draft_or_approved_spec_serving_a_met_or_dropped_goal_is_refuse
 def test_s106_3_a_goal_without_an_end_or_written_otherwise_is_open(tmp_path: Path) -> None:
     # a goal of kind none whose text merely holds the word, and one ended in a moved Goals file
     moved = DIRECTION.replace(
-        "- G-1: Widgets reach buyers in a day\n- G-3: Buyers can track a widget\n", "See [goals](product/goals.md).\n"
+        "- G-1: Widgets reach buyers in a day\n- G-3: Buyers can track a widget\n", "See [Goals](product/goals.md).\n"
     )
-    goals = "- G-1: Met: every buyer\n- G-3: Track. Check: van. By: 0.7.0. Met: 2026-12-20\n"
+    goals = "## Goals\n\n- G-1: Met: every buyer\n- G-3: Track. Check: van. By: 0.7.0. Met: 2026-12-20\n"
     root = direction(
         repo(tmp_path, **{"001-a.md": serving(spec("001"), "G-1"), "002-b.md": serving(spec("002"), "G-3")}),
         moved,

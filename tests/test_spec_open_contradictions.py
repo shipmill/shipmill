@@ -84,10 +84,11 @@ def test_contradictions_that_cant_run_raise_rather_than_read_as_none(world: Worl
     assert tree.contradictions("main", PurePosixPath(SPEC)) == ()
 
 
-def test_contradictions_that_crash_with_exit_1_raise_rather_than_read_as_none(world: World) -> None:
-    (world.root / "pyproject.toml").write_bytes(b"# caf\xe9\n[project]\nname = 'tool'\n")  # not UTF-8: it crashes
+def test_code_that_is_no_text_raises_rather_than_read_as_none(world: World) -> None:
+    (world.root / "pyproject.toml").write_bytes(b"# caf\xe9\n[project]\nname = 'tool'\n")  # not UTF-8
     git(world.root, "add", "pyproject.toml")
     git(world.root, "commit", "-q", "-m", "Latin-1")
     git(world.root, "push", "-q", "origin", "main")
-    with pytest.raises(ShipmillError, match="UnicodeDecodeError"):
+    write(world, SPEC, spec_text().replace(ORIGINAL, "Runs `tool run`."))  # a command, looked up there
+    with pytest.raises(ShipmillError, match="is not UTF-8 text"):
         SpecTree(world.root).contradictions("main", PurePosixPath(SPEC))

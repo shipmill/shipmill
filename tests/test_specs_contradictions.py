@@ -1,16 +1,11 @@
 """Spec 099, #1698: specs.py contradictions reports what a spec's Behaviour and Acceptance
 criteria name that the code at REF or the decisions log lacks"""
 
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType
 
-import pytest
-
-from .test_specs import DECISIONS, SCRIPT, commit, git, spec, specs
+from .test_specs import DECISIONS, commit, git, spec, specs
 
 SPEC = "docs/specs/001-dry-run.md"
 PYPROJECT = '[project]\nname = "tool"\n\n[project.scripts]\ntool = "tool.cli:run"\n\n[tool.ruff]\nline-length = 120\n'
@@ -174,6 +169,9 @@ def test_s099_7_json_prints_one_object_with_the_same_exit_codes(tmp_path: Path) 
     assert done.returncode == 1
     found = {"line": line_of(root, "--wet"), "kind": "missing flag", "name": "--wet"}
     assert json.loads(done.stdout) == {
+        "ok": True,
+        "command": "script specs contradictions",
+        "outcome": "found",
         "spec": SPEC,
         "base": "main",
         "findings": [{**found, "other": 'no "--wet" in src/tool/ at main'}],
@@ -182,7 +180,8 @@ def test_s099_7_json_prints_one_object_with_the_same_exit_codes(tmp_path: Path) 
     (root / SPEC).write_text(spec("001", behaviour="Runs `tool run`."))
     done = run(root, "--json")
     assert done.returncode == 0
-    assert json.loads(done.stdout) == {"spec": SPEC, "base": "main", "findings": []}
+    told = json.loads(done.stdout)
+    assert (told["outcome"], told["spec"], told["base"], told["findings"]) == ("none", SPEC, "main", [])
 
     (root / SPEC).unlink()
     assert run(root, "--json").returncode == 2
@@ -273,6 +272,9 @@ def test_s099_14_json_filters_the_same_and_the_exit_codes_hold(tmp_path: Path) -
     assert done.returncode == 1
     found = {"line": line_of(root, "--dry`"), "kind": "missing flag", "name": "--dry"}
     assert json.loads(done.stdout) == {
+        "ok": True,
+        "command": "script specs contradictions",
+        "outcome": "found",
         "spec": SPEC,
         "base": "main",
         "findings": [{**found, "other": 'no "--dry" in src/tool/ at main'}],
@@ -287,23 +289,3 @@ def test_s099_14_a_copy_at_ref_git_cant_read_exits_2_rather_than_reading_as_no_c
     done = run(root, "--new-only")
     assert (done.returncode, done.stdout) == (2, ""), done.stdout
     assert blob[:7] in done.stderr or SPEC in done.stderr, done.stderr
-
-
-@pytest.fixture(scope="module")
-def module() -> ModuleType:
-    folder = str(SCRIPT.parent)
-    sys.path.insert(0, folder)  # specs imports decisions, as when run from its folder
-    try:
-        found = importlib.util.spec_from_file_location("specs_contradictions", SCRIPT)
-        assert found is not None and found.loader is not None
-        loaded = importlib.util.module_from_spec(found)
-        sys.modules[found.name] = loaded
-        found.loader.exec_module(loaded)
-    finally:
-        sys.path.remove(folder)
-    return loaded
-
-
-def test_project_scripts_reads_the_table_with_tomllib(module: ModuleType) -> None:
-    # S-148-8: the 3.10 reader went with the move, a 3.14 module always having tomllib
-    assert module.project_scripts(PYPROJECT) == {"tool": "tool.cli:run"}
