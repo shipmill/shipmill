@@ -5,13 +5,14 @@ about. `seen` is what the tick asked and wrote, in order, so a test can say what
 import datetime as dt
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes, Marker, Source
 from shipmill.domain.gate.checkout import Detached
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.credential import ClaudeAuth, Credential
 from shipmill.domain.gate.credential_pause import CredentialPause
 from shipmill.domain.gate.decision import PluginRead
@@ -19,7 +20,7 @@ from shipmill.domain.gate.depends import ListedPull
 from shipmill.domain.gate.gate_records import End, Hand, Handed, LastResult, PrecheckRun, Running, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import HostPause
-from shipmill.domain.gate.launch import Launch, Launches, Process
+from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
 from shipmill.domain.gate.launch_preflight import GitHubVerdict, HookVerdict, LaunchRefusal
 from shipmill.domain.gate.listing import ListingReads, Verdicts
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
@@ -33,6 +34,8 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item_rules import Roles
 from shipmill.domain.items.listing import Listing, ListingRead
 from shipmill.domain.reference import ItemRef
+from shipmill.ops.claim import read_claims
+from shipmill.ops.limit_report import LimitReport
 from shipmill.policy.agents import AgentsConfig, Mode, RolesConfig
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.roles import ResolvedRole
@@ -42,6 +45,8 @@ from shipmill.reconcile.precheck import Prechecked
 from shipmill.reconcile.state_read import Lister, StateRead
 from shipmill.reconcile.tick_ports import Ended, Given, Identity, Ports
 from shipmill.reconcile.walking import WalkedTick, WalkMet
+
+from .claims_hub import FakeHub, take
 
 REPO = "acme/app"
 NOW = dt.datetime(2026, 10, 4, 12, tzinfo=dt.UTC)
@@ -469,6 +474,7 @@ class World:
     credential: Credential | None = None
     precheck: Prechecked | None = None
     claims: TickClaims | None = None
+    report: LimitReport | None = None
     pauses: Pauses = field(default_factory=Pauses)
     seen: list[str] = field(default_factory=list)
     prechecks: list[Prechecks] = field(default_factory=list)  # each precheck.json kept
@@ -511,7 +517,7 @@ class World:
             self.hands,
             self.files,
             self.claims,
-            None,
+            self.report,
             self.pauses,
             None if pre is None else prechecked,
             self.prechecks.append,
@@ -556,3 +562,36 @@ def prechecked(
     reads = (KeptRead("issues", "etag", "new"),)
     cursor = Cursor(NOW - HOUR, "sig")
     world.precheck = Prechecked(kept, runs, runs if wanted is None else wanted, run, cursor, head, reads)
+
+
+def claimed(launch: Launch, *numbers: int, minutes: int = 60) -> Launch:
+    """The launch with its claims on those numbers, which end that many minutes from now"""
+    return replace(launch, claims=Claimed(own(launch.session), numbers, NOW + minutes * MINUTE))
+
+
+def own(session: str) -> Holder:
+    """The holder a gate's launch claims as"""
+    return Holder(f"gate {session}")
+
+
+def claims(world: World, *launches: Launch, others: Sequence[tuple[int, int]] = (), dry_run: bool = False) -> FakeHub:
+    """GitHub's claim refs as those launches wrote them, and another session's on each (number, minutes left)"""
+    hub = FakeHub()
+    for launch in launches:
+        assert launch.claims is not None
+        for number in launch.claims.numbers:
+            take(hub, Claim(ClaimNumber(number), launch.claims.holder, Until.at(launch.claims.until)))
+    for number, minutes in others:
+        take(hub, Claim(ClaimNumber(number), Holder("amy-laptop"), Until.at(NOW + minutes * MINUTE)))
+    hub.calls.clear()
+    world.claims = TickClaims(lambda: hub, world.timed, NOW, dry_run)
+    return hub
+
+
+def standing(hub: FakeHub) -> dict[int, tuple[str, int]]:
+    """Each live claim: its number, its holder and the minutes it still has"""
+    return {
+        r.claim.number.value: (str(r.claim.holder), int((r.claim.until.value - NOW) / MINUTE))
+        for r in read_claims(hub)
+        if r.claim is not None and r.claim.live(NOW)
+    }
