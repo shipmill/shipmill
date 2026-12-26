@@ -163,6 +163,7 @@ def test_any_other_exception_goes_on_and_records_nothing() -> None:
 
 @holds(
     "test_gate_journal_gaps::test_s173_24_a_tick_that",
+    "test_gate_refused::test_s052_10_an_error",
     "test_gate_reads_as::test_s093_11",
     "test_gate_reads_as::test_s093_9_a_malformed",
 )
@@ -236,6 +237,7 @@ def test_failing_ticks_in_a_row_are_counted_from_the_first_with_each_ones_fix(wh
 
 
 @holds(
+    "test_gate_precheck::test_s103_11_tick",
     "test_gate_switch::test_2497_the_tick_records",
     "test_gate_switch::test_2497_a_tick_with",
     "test_gate_switch::test_2497_a_switch_refused",
