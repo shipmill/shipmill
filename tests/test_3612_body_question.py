@@ -15,10 +15,13 @@ from shipmill.agent_marker import PAIR, marked
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
+from shipmill.domain.items.closed_rules import closed_decision
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import NEEDS_DECISION, LabelName, Labels
 from shipmill.domain.items.text_write import Act, LabelMove, TextWrite
 from shipmill.domain.items.thread import Post, Thread
+from shipmill.domain.items.upstream_reports import ReportState
+from shipmill.domain.items.upstream_reports import decision as upstream_decision
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.model import CommentRef
@@ -174,3 +177,38 @@ def test_3612_an_outsiders_body_still_reads_as_hand_parked() -> None:
     outsider = Author("mallory", Association.NONE)
     with pytest.raises(ShipmillError, match="labelled it by hand"):
         removed(Post(outsider, T0, QUESTION), Post(APP, at(2), RELAY, 2))
+
+
+# -- the other readers of an item's open question -----------------------------------------------------
+
+
+def test_3612_a_closed_issue_and_an_upstream_report_read_the_body_question() -> None:
+    """The closed issues' read and `state upstream` read a body question as gate_rule does"""
+    assert closed_decision(issue(QUESTION), BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert closed_decision(issue(QUESTION, reply(2)), BOT, False) == ("DECIDED", "answered by @amy")
+    assert upstream_decision(issue(QUESTION), BOT, MAINTAINERS) == (ReportState.ASKED, "waits on a reply")
+    assert upstream_decision(issue(QUESTION, reply(2)), BOT, MAINTAINERS) == (ReportState.ANSWERED, "answered by @amy")
+    outsider = issue(QUESTION, reply(2), by="mallory")
+    assert upstream_decision(outsider, BOT, MAINTAINERS) == (ReportState.ASKED, "labelled, no question")
+
+
+def flowed(tmp_path: Path) -> dict[str, Any]:
+    """The issue `decision ask --new` filed, once `decision answer` relayed amy's option 1 and took the
+    label off, as the triage read's query gives it"""
+    world = World.at(tmp_path, labels=(NEEDS_DECISION,), body=QUESTION)
+    assert world.run("decision", "answer", "7", "1", "--by", "amy").code == 0
+    assert world.labels == []
+    node = world.node()
+    extra = {"pageInfo": {"hasNextPage": False}, "nodes": []}
+    return {**node, "updatedAt": node["createdAt"], "assignees": {"nodes": []}, "timelineItems": extra}
+
+
+def test_3612_the_relay_decision_answer_left_on_a_body_question_is_taken_up(tmp_path: Path) -> None:
+    """Spec 160 section 2, #1302: with the label off, the relay of the answer to the body's question
+    still waits to be taken up, as one under a comment question does, by its facts and by its text"""
+    node = flowed(tmp_path)
+    bot = "shipmill-demo[bot]"
+    facts = item_facts.issue_facts(node, ("romamo", "demo"), bot)
+    owed = (0, "amy", None)  # the relay, the item's first comment
+    assert item_rules.decisions_facts(facts, bot, frozenset({"amy"})).relay == owed
+    assert item_rules.decisions_text(node, bot, frozenset({"amy"})).relay == owed

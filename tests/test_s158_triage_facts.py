@@ -136,6 +136,13 @@ def issue(
     return node
 
 
+APP_BODY: dict[str, Any] = {
+    "labels": ("needs-decision",),
+    "by": author(BOT, bot=True),
+    "association": "NONE",
+    "body": QUESTION,
+}
+
 # Every path of the gate, each as the node's text reads it
 NODES: dict[str, dict[str, Any]] = {
     "plain": issue(said("Looks right")),
@@ -182,6 +189,14 @@ NODES: dict[str, dict[str, Any]] = {
         said(QUESTION, minute=0), said("--x", "bob", "MEMBER", 1), labels=("needs-decision",)
     ),
     "an outsider's question": issue(said(QUESTION, "eve", "NONE"), labels=("needs-decision",)),
+    # #3612, S-150-4: `decision ask --new` files the question as the issue's body
+    "the App's body asks": issue(**APP_BODY),
+    "the App's body answered": issue(said("--x", "bob", "MEMBER", 1), **APP_BODY),
+    "the App's body answered by a relay": issue(said(ANSWER_RELAY, minute=1), **APP_BODY),
+    "the App's body, then a comment question": issue(said("--x", "bob", "MEMBER", 1), asked(2), **APP_BODY),
+    "an outsider's body asks": issue(
+        said("--x", "bob", "MEMBER", 1), labels=("needs-decision",), by=author("eve"), association="NONE", body=QUESTION
+    ),
     "decided, no veto": issue(said(DECIDED, BOT, "NONE"), labels=("decided",)),
     "vetoed": issue(said(DECIDED, BOT, "NONE"), said("Veto: keep --y", "bob", "MEMBER", 1), labels=("decided",)),
     "vetoed by an outsider": issue(said(DECIDED, BOT, "NONE"), said("veto", "eve", "NONE", 1), labels=("decided",)),
@@ -270,6 +285,21 @@ def test_the_gate_reads_the_facts_as_the_text_reads_the_node(tmp_path: Path, nam
 )
 def test_3386_a_withdrawn_question_is_gone_for_the_gate(name: str, found: tuple[str, str]) -> None:
     assert gate(item_facts.issue_facts(NODES[name], REPO), BOT, False) == found
+    assert triage_text.gated(NODES[name], BOT, False, None, MAINTAINERS) == found
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("the App's body asks", ("NEEDS_DECISION", "waits on a reply")),
+        ("the App's body answered", ("DECIDED", "answered by @bob")),
+        ("the App's body answered by a relay", ("DECIDED", "answered by @amy")),
+        ("the App's body, then a comment question", ("NEEDS_DECISION", "waits on a reply")),
+        ("an outsider's body asks", ("NEEDS_DECISION", "labelled, no question")),
+    ],
+)
+def test_3612_a_body_question_reads_alike_by_facts_and_by_text(name: str, found: tuple[str, str]) -> None:
+    assert gate(item_facts.issue_facts(NODES[name], REPO, BOT), BOT, False) == found
     assert triage_text.gated(NODES[name], BOT, False, None, MAINTAINERS) == found
 
 
