@@ -7,7 +7,7 @@ from typing import Protocol
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.answers import Turn, open_question
-from shipmill.domain.items.item_rules import RELAY_NOT_COUNTED, remark_turns
+from shipmill.domain.items.item_rules import RELAY_NOT_COUNTED, item_turns
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import NEEDS_DECISION, LabelName
 from shipmill.domain.items.text_write import TextWrite
@@ -54,7 +54,7 @@ def held(hub: LabelHub, write: TextWrite) -> None:
     carries = label in thread.labels
     adds = label in moved.adds and not (moved.whole and carries)
     removes = label in moved.removes or (moved.whole and carries and label not in moved.adds)
-    turns = remark_turns(thread.remarks(), hub.login())
+    turns = item_turns(thread.facts(), hub.login())  # an issue's body question first (#3612)
     asked = open_question(turns, hub.login())
     asked = open_question(turns, None) if asked is None else asked
     found = []
