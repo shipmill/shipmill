@@ -77,7 +77,7 @@ That is 4 pull requests and three to four sessions, one after another.
 or goes, so the check of a change against the decisions it touches misses them. Each such path becomes the path the
 code moved to; the rules' texts stay. One new decision supersedes D-63 and D-64 as a whole, which D-220 superseded
 for `policy/` alone. `docs/foundation.md`, `docs/domain-inventory.md`, `docs/state-model.md`,
-`docs/structure-reads.md`, `docs/flow.md`, `docs/gate-walk.md` and `docs/release-lanes.md` name v2's modules, and the
+`docs/structure-reads.md`, `docs/flow.md`, `docs/gate-walk.md`, `docs/retry-policy.md` and `docs/release-lanes.md` name v2's modules, and the
 last loses its part on `shipmill deprecations`. Older specs stay as they are (D-226).
 
 #### What a slice may edit
