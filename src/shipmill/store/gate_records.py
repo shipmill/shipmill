@@ -1,7 +1,7 @@
 """Spec 169 section 6 (S-169-21): the codec of the gate's records, whose types are
 `domain.gate.gate_records`: `tick.json`, `ticks.jsonl`, `sessions.jsonl`, `handed.json` and `prune.json`
 in a gate's state folder, their names, the keys each holds, and reading and writing them. Lifted from
-`gate.py`, `gate_files.py`, `walk.py` and `history.py`, which import each name back.
+`gate.py`, `walk.py` and `history.py`, which import each name back.
 
 A file keeps the form it had: a gate may run on an older release than the one that wrote the file
 (D-164), and a host may go back to one, so `load_tick` ignores a key it doesn't know, every key
