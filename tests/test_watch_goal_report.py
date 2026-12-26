@@ -11,16 +11,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import walk as gate_walk
+from shipmill.domain.gate import walk_order
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import goal_state_rows, plan_rows
 from shipmill.domain.items.intake_shown import GoalReportShown
-from shipmill.findings import Finding
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 from shipmill.host.git import Git
 
 from . import watch_out
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
 from .test_status_plan_waits import BOT, intake_lines
+from .watch_lines import parse_findings
 
 __all__ = ["checkout"]  # the fixture, imported for the gate's test below
 
@@ -129,7 +130,7 @@ def test_s110_4_goals_adds_nothing_to_the_exit_code_and_is_no_agents(ws: ModuleT
     assert not row.action and row.json()["agent"] is False and row.fix is None
     assert "GOALS" not in ws.ACTION | ws.AGENT | ws.FIXED
     assert all("GOALS" not in states for states in ws.TIERS.values()) and "GOALS" not in ws.SWEPT
-    assert "GOALS" not in gate_walk.SWEPT and all("GOALS" not in kinds for kinds in gate_walk.TIERS.values())
+    assert all("GOALS" not in kinds for kinds in walk_order.KINDS.values())
     findings = parse_findings(json.dumps(row.json(), sort_keys=True))
     assert decide(findings, [], None, NOW, dt.timedelta(hours=6)).action is Action.QUIET
 
@@ -249,12 +250,11 @@ def test_s110_7_an_unreadable_search_line_stops_the_watch(ws: ModuleType) -> Non
 
 
 def test_s110_8_direction_due_is_in_no_tier_and_not_swept_while_plans_stays(ws: ModuleType) -> None:
-    for tiers in (ws.TIERS, gate_walk.TIERS):
+    for tiers in (ws.TIERS, walk_order.KINDS):
         assert all("DIRECTION_DUE" not in kinds for kinds in tiers.values())
         assert tiers[7] == ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE")
-    assert "DIRECTION_DUE" not in set(ws.SWEPT) | gate_walk.SWEPT
-    assert "PLANS" in ws.SWEPT and "PLANS" in gate_walk.SWEPT
-    assert set(ws.SWEPT) == gate_walk.SWEPT
+    assert "DIRECTION_DUE" not in ws.SWEPT
+    assert "PLANS" in ws.SWEPT
 
 
 def test_s110_8_the_full_report_still_prints_direction_due_and_a_stalled_goals_plan(ws: ModuleType) -> None:

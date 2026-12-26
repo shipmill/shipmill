@@ -13,7 +13,7 @@ from pathlib import Path
 
 from shipmill.claude_pause import LOGIN, Pause, load_pause, save_pause  # type: ignore[import-not-found]
 
-from shipmill.walk import End
+from shipmill.walk import End  # type: ignore[attr-defined]
 
 NOW = dt.datetime(2026, 12, 25, 9, 15, tzinfo=dt.UTC)
 HOUR = dt.timedelta(hours=1)

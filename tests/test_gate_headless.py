@@ -22,6 +22,7 @@ from shipmill.autonomy import Hold
 from shipmill.config import Table
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.session_waits import Waiting
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     BG_WAIT_CEILING,
@@ -35,7 +36,6 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Decision,
-    Finding,
     Launch,
     Process,
     SessionEnv,

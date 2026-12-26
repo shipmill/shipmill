@@ -14,18 +14,22 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.commands.state_watch import Watch
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.gate_records import Handed
 from shipmill.domain.gate.item_identity import cut, fingerprint, item_key
+from shipmill.domain.gate.walk_order import order
+from shipmill.domain.gate.walked import Walked
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.chain import ChainScope
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, parse_findings
 from shipmill.gate import prompt, walked_decision
+from shipmill.reconcile.walk import Rows
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Handed, Rows, Walked, order
 
 from . import chains_out, watch_out
 from .test_chains_show import GATED, failing, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .tick_cases import walk
+from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
 

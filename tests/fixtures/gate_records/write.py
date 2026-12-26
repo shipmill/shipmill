@@ -16,8 +16,10 @@ from pathlib import Path
 
 from shipmill import history
 from shipmill.catch_up import CatchUp, How
+from shipmill.domain.gate.gate_records import Backoff, End, Hand, Handed, Head, Landed, NotTaken, Waits
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
-from shipmill.findings import Finding
+from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.items.state import StateName
 from shipmill.gate import (
     RECORD,
     TICK,
@@ -50,10 +52,10 @@ from shipmill.gate import (
 from shipmill.model import Holder, ItemRef, Step
 from shipmill.plugin import Switch
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.session_log import SESSIONS
 from shipmill.tick_read import AS_APP, WITHOUT_APP
 from shipmill.version import Version
-from shipmill.walk import HANDED, Backoff, End, Hand, Handed, Head, Landed, NotTaken, Waits
 from shipmill.worktrees import Unpushed
 
 LOGIN = "login"  # the credential of a gate with no token file
@@ -112,7 +114,7 @@ def whole_tick() -> TickRecord:
         history.Phases((("precheck", 0.5), ("change_check", 1.25), ("tier3", 10.0))),
         After(PruneRun(True, "git worktree list failed"), CatchUp("main", 2, How.PULL)),
         Switch(Version(0, 384, 0), Version(0, 385, 0)),
-        NotTaken(NOW - minutes(20), (Waits(15, "NEEDS_DECISION", Holder.MAINTAINER, Step.DECIDE),)),
+        NotTaken(NOW - minutes(20), (Waits(15, StateName("NEEDS_DECISION"), Holder.MAINTAINER, Step.DECIDE),)),
         {"items": [ITEM], "next": {"takes": [12], "frees": []}},
     )
 
@@ -121,12 +123,12 @@ def hands() -> Handed:
     """A hand of each shape handed.json holds"""
     return Handed(
         {
-            "0123456789abcdef": Hand(FIRST, NOW),
-            "ISSUES NEW #12": Hand(FIRST, NOW, idle=True, ended=End.OK, waits=ItemRef("octo/other", 5)),
-            "ISSUES VERIFY_DUE #14": Hand(FIRST, NOW, ended=End.ERROR, errors=2, until=NOW + minutes(60)),
-            "ISSUES NEW #15": Hand(SECOND, NOW, idle=True, wake=True),
-            "PRS_OPEN #8": Hand(SECOND, NOW, Head(SHA, "SUCCESS"), ended=End.NO_GITHUB),
-            "PRS_OPEN #9": Hand(THIRD, NOW, Head(SHA, None)),
+            "0123456789abcdef": Hand(GateSession(FIRST), NOW),
+            "ISSUES NEW #12": Hand(GateSession(FIRST), NOW, idle=True, ended=End.OK, waits=ItemRef("octo/other", 5)),
+            "ISSUES VERIFY_DUE #14": Hand(GateSession(FIRST), NOW, ended=End.ERROR, errors=2, until=NOW + minutes(60)),
+            "ISSUES NEW #15": Hand(GateSession(SECOND), NOW, idle=True, wake=True),
+            "PRS_OPEN #8": Hand(GateSession(SECOND), NOW, Head(SHA, "SUCCESS"), ended=End.NO_GITHUB),
+            "PRS_OPEN #9": Hand(GateSession(THIRD), NOW, Head(SHA, None)),
         }
     )
 
@@ -204,7 +206,7 @@ def write(state: Path) -> None:
     below = Switch(Version(0, 385, 0), Version(0, 200, 0), "0.200.0 is below 0.286.0")
     floor = TickRecord(NOW, "QUIET", "no change", None, None, switched=below, items={"items": [ITEM]})
     save_tick(state / "tick-below-floor.json", floor)
-    hands().save(state / HANDED)
+    save_handed(state / HANDED, hands())
     journals(state)
 
 
@@ -213,7 +215,7 @@ def read(state: Path) -> str:
     line: a repr names the class and each field, never the module, so it tells a value read apart
     from the same one read wrong whichever module holds the type"""
     ticks = [load_tick(state / name) for name in (TICK, "tick-quiet.json", "tick-below-floor.json")]
-    hands = [f"{key}: {hand!r}" for key, hand in Handed.load(state / HANDED).hands.items()]
+    hands = [f"{key}: {hand!r}" for key, hand in load_handed(state / HANDED).hands.items()]
     lines = [repr(line) for line in history.load_ticks(state / history.TICKS)]
     ends = [repr(end) for end in history.load_sessions(state / history.SESSIONS_JOURNAL).values()]
     return "\n".join([*map(repr, ticks), *hands, *lines, *ends]) + "\n"

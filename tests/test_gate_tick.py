@@ -17,6 +17,7 @@ from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import AUTH_FIX as LOGIN_FIX
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DRY_RUN_FIX,
@@ -26,7 +27,6 @@ from shipmill.gate import (
     Action,
     Decision,
     Failing,
-    Finding,
     TickRecord,
     decision_fix,
     load_tick,

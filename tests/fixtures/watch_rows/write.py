@@ -11,11 +11,10 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from shipmill import walk
-from shipmill.domain.gate import watch_waits
+from shipmill.domain.gate import walk_order, watch_waits
 from shipmill.domain.gate.item_identity import fingerprint, item_key
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.watch_snapshot import printed
-from shipmill.findings import Finding
 from shipmill.store.walk_records import record_of
 from tests import watch_out as watch
 
@@ -97,7 +96,7 @@ def shown(row: Any) -> dict[str, Any]:
         "gate": {
             "agent": item.agent,
             "kind": item.kind,
-            "tier": walk.tier_of(item),
+            "tier": walk_order.tier_of(item),
             "line": item.line(),
             "brief": item.brief(),
             "held": item.held,

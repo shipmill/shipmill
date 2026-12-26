@@ -53,14 +53,22 @@ from shipmill import gate as old_gate
 from shipmill import refused
 from shipmill import walk as old_walk
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.change_check import Changes, Source
+from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.credential import ApiKey, Token
+from shipmill.domain.gate.gate_records import Handed, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.start import Held
+from shipmill.domain.gate.walked import Live, Met, Pick, Sweep, Walked
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.policy.sandbox import MACOS
+from shipmill.reconcile import walk as v2_walk
+from shipmill.reconcile.walk import WalkInput
 from shipmill.requires import running as running_version
 from shipmill.version import Version
 
@@ -772,16 +780,62 @@ def _tick_walk(case: Case, given: dict[str, Any]) -> Any:
     return call(case, {"state": given["state"]}, Given(given["state"]), Effects(), run, told)
 
 
+def old_walk_call(
+    source: Source,
+    changes: Changes,
+    swept: Sweep,
+    handed: Handed,
+    now: dt.datetime,
+    retry: dt.timedelta,
+    lands: bool,
+    dead: str | None = None,
+    idle_days: int = 0,
+    waited_read: Mapping[ItemRef, WaitedItem] | None = None,
+    claimed: Callable[[], Mapping[int, Claim]] | None = None,
+    questions: int | None = None,
+    pick: Pick | None = None,
+    *,
+    room: int = 1,
+    one_each: bool = False,
+    live: Live | None = None,
+    cleared: Mapping[int, dt.datetime] | None = None,
+    wip: int | None = None,
+    trace: dict[int, Met] | None = None,
+) -> Walked:
+    """The walk by the arguments it took before it had a `WalkInput` (S-173-19), as the cases call it"""
+    given = WalkInput(
+        source,
+        changes,
+        swept,
+        handed,
+        now,
+        retry,
+        lands,
+        None if dead is None else GateSession(dead),
+        idle_days,
+        waited_read or {},
+        claimed,
+        questions,
+        pick,
+        room=room,
+        one_each=one_each,
+        live=live or Live(),
+        cleared=cleared or {},
+        wip=wip,
+    )
+    return v2_walk.walk(given, trace)
+
+
 def _walk(case: Case, given: dict[str, Any]) -> Any:
     def told(found: Any) -> Json:
         return {"decision": plain(found)}
 
-    return call(case, {}, Given(), Effects(), functools.partial(old_walk.walk, **given), told)
+    return call(case, {}, Given(), Effects(), functools.partial(old_walk_call, **given), told)
 
 
 gate = recorded(old_gate.gate, _gate)
 tick_walk = recorded(old_gate.tick_walk, _tick_walk)
-walk = recorded(old_walk.walk, _walk)
+walk = recorded(old_walk_call, _walk)
 
 
 # --- The records on disk ------------------------------------------------------------------------

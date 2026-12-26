@@ -16,12 +16,12 @@ from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.config import Table
 from shipmill.domain.gate.session_waits import Waiting
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     PRUNE,
     Action,
     Decision,
-    Finding,
     PruneDue,
     PruneRecord,
     PruneRun,

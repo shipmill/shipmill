@@ -34,7 +34,9 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.gate.credential import TOKEN_DEFAULT as DEFAULT
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.session_waits import Wait
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.grammar import TOKEN_REJECTED
 from shipmill.gate import (
     BG_WAIT_CEILING,
@@ -42,7 +44,6 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Decision,
-    Finding,
     Launch,
     Session,
     headless_env,
@@ -56,8 +57,8 @@ from shipmill.host.claude import COMMAND, inspect, key_source, preflight_auth, r
 from shipmill.host.git import Git
 from shipmill.launchd import build, cli_fix
 from shipmill.store.credential_pauses import save_pause
+from shipmill.store.gate_records import HANDED
 from shipmill.store.session_waits import WAITING, save_waiting
-from shipmill.walk import HANDED, End
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
 from tests.test_status_picture import checked, facts, gate_at, job, lines

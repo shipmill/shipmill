@@ -21,10 +21,10 @@ from shipmill import (
 from shipmill.domain import grammar
 from shipmill.domain.gate import claim
 from shipmill.domain.gate.item_identity import subjects
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.marks import codec
 from shipmill.domain.marks import config_marks as domain_config_marks
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 
 from .test_v2_imports import SRC, imports, under, v2_files
 

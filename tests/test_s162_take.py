@@ -11,6 +11,7 @@ import pytest
 
 from shipmill import model
 from shipmill.domain.gate import start
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.start import Candidate, Facts, Room
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.items import graph_build
@@ -153,7 +154,7 @@ def test_s162_10_an_open_issue_with_no_start_record_reads_its_state() -> None:
 
 
 def test_s162_10_a_handed_candidate_waits_on_its_session() -> None:
-    take = start.take(subject(hand=start.Hand("abc", NOW + HOUR)), NOW)
+    take = start.take(subject(hand=start.Hand(GateSession("abc"), NOW + HOUR)), NOW)
     assert row(take) == ("no", "build") and take.when == NOW + HOUR
     assert entries(take) == [("hand", None, "the session abc's end", "agent")]
 

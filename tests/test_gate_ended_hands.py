@@ -11,14 +11,16 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Changes, Pull
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.session_state import Deaths
-from shipmill.findings import Finding
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import RECORD, Action, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.session_log import SessionLog
 from shipmill.store.walk_records import Swept
-from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED
@@ -77,18 +79,18 @@ def unchanged(*numbers: int, at: dt.datetime = BEFORE) -> dict[int, Pull]:
 
 @pytest.mark.parametrize("end", [End.LIMIT, End.AUTH, End.ERROR])
 def test_s089_3_a_walk_never_marks_idle_a_hand_whose_session_didnt_end_ok(end: End) -> None:
-    hands = Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, ended=end)})
+    hands = Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, ended=end)})
     changes = Changes("sig", (), pulls=unchanged(3))
     found = walk(Source({3: [prs(3)]}), changes, Swept(NOW, (), None), hands, NOW, DAY, True)
     assert found.item == prs(3) and not any(h.idle for h in found.handed.hands.values())
-    ok = Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, ended=End.OK)})
+    ok = Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, ended=End.OK)})
     found = walk(Source({3: [prs(3)]}), changes, Swept(NOW, (), None), ok, NOW, DAY, True)
     assert found.item is None and found.handed.hands["PRS_OPEN #3"].idle  # S-061-5, as before
 
 
 @pytest.mark.parametrize("end", [End.LIMIT, End.AUTH, End.ERROR])
 def test_s089_3_a_subject_whose_session_didnt_end_ok_is_handed_again_not_idle(checkout: Git, end: End) -> None:
-    Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)}).save(state_dir(checkout) / HANDED)
+    save_handed(state_dir(checkout) / HANDED, Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)}))
     logged(checkout, "s0", *ENDS[end])
     decision = tick(checkout, Source({3: [prs(3)]}, pulls=unchanged(3)), NOW, cfg(Mode.HEADLESS), FakeClaude())
     assert decision.action is Action.LAUNCH
@@ -106,7 +108,7 @@ def test_s089_3_a_subject_whose_session_didnt_end_ok_is_handed_again_not_idle(ch
 
 
 def test_s089_3_a_subject_whose_session_ended_ok_and_didnt_change_turns_idle(checkout: Git) -> None:
-    Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)}).save(state_dir(checkout) / HANDED)
+    save_handed(state_dir(checkout) / HANDED, Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)}))
     logged(checkout, "s0", *ENDS[End.OK])
     claude = FakeClaude()
     decision = tick(checkout, Source({3: [prs(3)]}, pulls=unchanged(3)), NOW, cfg(Mode.HEADLESS), claude)
@@ -189,14 +191,14 @@ def test_s089_4_a_dropped_hand_is_a_change_so_a_quiet_gate_walks(checkout: Git) 
 def test_s089_4_the_tick_that_records_an_end_drops_limit_and_auth_and_backs_off_error() -> None:
     """A limit or auth hand drops, whichever tick recorded its end (#1602); an error one is held
     for its backoff (S-089-11), an earlier tick's as that tick left it; an ok one ends its run"""
-    held = Hand("earlier error", NOW, HEAD, ended=End.ERROR, errors=1, until=NOW + MINUTES_15)
+    held = Hand(GateSession("earlier error"), NOW, HEAD, ended=End.ERROR, errors=1, until=NOW + MINUTES_15)
     hands = Handed(
         {
-            "PRS_OPEN #3": Hand("dead", NOW, HEAD, ended=End.ERROR),
-            "PRS_OPEN #4": Hand("limited", NOW, HEAD, ended=End.LIMIT),
-            "PRS_OPEN #5": Hand("ok", NOW, HEAD, ended=End.OK, errors=2),
-            "PRS_OPEN #6": Hand("running", NOW, HEAD),
-            "PRS_OPEN #7": Hand("earlier", NOW, HEAD, ended=End.AUTH),
+            "PRS_OPEN #3": Hand(GateSession("dead"), NOW, HEAD, ended=End.ERROR),
+            "PRS_OPEN #4": Hand(GateSession("limited"), NOW, HEAD, ended=End.LIMIT),
+            "PRS_OPEN #5": Hand(GateSession("ok"), NOW, HEAD, ended=End.OK, errors=2),
+            "PRS_OPEN #6": Hand(GateSession("running"), NOW, HEAD),
+            "PRS_OPEN #7": Hand(GateSession("earlier"), NOW, HEAD, ended=End.AUTH),
             "PRS_OPEN #8": held,
         }
     )
@@ -226,8 +228,10 @@ def test_s089_4_a_limit_hand_saved_with_its_end_drops_on_a_later_tick(checkout: 
     for i, session in enumerate(LIMITED_RUN):
         logged(checkout, session, *ENDS[end], at=first + i * dt.timedelta(hours=1))
     last = LIMITED_RUN[-1]
-    stuck = {key: Hand(last, last_at, HEAD, ended=end) for key in (f"PRS_OPEN #{n}" for n in (1431, 1432, 1434))}
-    Handed(stuck).save(state_dir(checkout) / HANDED)
+    stuck = {
+        key: Hand(GateSession(last), last_at, HEAD, ended=end) for key in (f"PRS_OPEN #{n}" for n in (1431, 1432, 1434))
+    }
+    save_handed(state_dir(checkout) / HANDED, Handed(stuck))
     record = Launch(item_key(item), last, last_at, Process(PID, STARTED), Deaths(2, first))
     save_launch(state_dir(checkout) / RECORD, record)
     claude = FakeClaude()
@@ -248,8 +252,11 @@ def test_s089_4_a_capped_hold_outlives_a_later_session_on_another_item(checkout:
     hand it again with a fresh run of deaths, never capped while two items take turns dying"""
     capped_at = NOW - dt.timedelta(hours=1)
     later = NOW - dt.timedelta(minutes=30)
-    hands = {item_key(INCIDENT): Hand(CAPPED, capped_at, ended=End.ERROR), "PRS_OPEN #3": Hand(NEXT, later, HEAD)}
-    Handed(hands).save(state_dir(checkout) / HANDED)
+    hands = {
+        item_key(INCIDENT): Hand(GateSession(CAPPED), capped_at, ended=End.ERROR),
+        "PRS_OPEN #3": Hand(GateSession(NEXT), later, HEAD),
+    }
+    save_handed(state_dir(checkout) / HANDED, Handed(hands))
     logged(checkout, CAPPED, *ENDS[End.ERROR], at=capped_at)
     logged(checkout, NEXT, *ENDS[End.ERROR], at=later)
     launched(checkout, NEXT, later, "PRS_OPEN #3")
@@ -267,7 +274,7 @@ def test_s089_4_a_capped_hold_outlives_a_later_session_on_another_item(checkout:
 
 
 def test_s089_14_an_ok_end_leaves_a_subject_idle_until_it_changes(checkout: Git) -> None:
-    Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD)}).save(state_dir(checkout) / HANDED)
+    save_handed(state_dir(checkout) / HANDED, Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD)}))
     logged(checkout, "s0", *ENDS[End.OK])
     decision = tick(checkout, Source({3: [prs(3)]}, pulls=unchanged(3)), NOW, cfg(Mode.HEADLESS), FakeClaude())
     assert decision.action is Action.UNCHANGED and handed(checkout)["PRS_OPEN #3"]["idle"] is True

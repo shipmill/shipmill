@@ -10,13 +10,15 @@ from types import ModuleType
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Launch, Process, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.session_log import SessionLog
-from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED
@@ -62,26 +64,29 @@ def test_s089_2_a_hand_records_its_end_and_one_without_it_loads_as_written_befor
     path = tmp_path / HANDED
     before = {"session": "s0", "at": NOW.isoformat()}
     path.write_text(json.dumps({item_key(INCIDENT): before}), encoding="utf-8")
-    assert Handed.load(path) == Handed({item_key(INCIDENT): Hand("s0", NOW)})
-    hands = {item_key(INCIDENT): Hand("s0", NOW, ended=End.LIMIT), "PRS_OPEN #3": Hand("s1", NOW, idle=True)}
-    Handed(hands).save(path)
+    assert load_handed(path) == Handed({item_key(INCIDENT): Hand(GateSession("s0"), NOW)})
+    hands = {
+        item_key(INCIDENT): Hand(GateSession("s0"), NOW, ended=End.LIMIT),
+        "PRS_OPEN #3": Hand(GateSession("s1"), NOW, idle=True),
+    }
+    save_handed(path, Handed(hands))
     assert json.loads(path.read_text())[item_key(INCIDENT)] == before | {"ended": "limit"}
     assert "ended" not in json.loads(path.read_text())["PRS_OPEN #3"]
-    assert Handed.load(path) == Handed(hands)
+    assert load_handed(path) == Handed(hands)
     for bad in ("dead", None, 1):
         path.write_text(json.dumps({item_key(INCIDENT): before | {"ended": bad}}), encoding="utf-8")
         with pytest.raises(ReleaseError, match="malformed"):
-            Handed.load(path)
+            load_handed(path)
 
 
 def test_s089_2_the_watch_reads_a_hand_with_its_end_as_the_gate_writes_it(ws: ModuleType, tmp_path: Path) -> None:
     path = tmp_path / HANDED
     hands = {
-        "ISSUES VERIFY_DUE #842": Hand("s0", NOW, idle=True, ended=End.OK),
-        "PRS_OPEN #12": Hand("s1", NOW, Head("a" * 40, None), ended=End.LIMIT),
-        "ISSUES VERIFY_DUE #900": Hand("s2", NOW),
+        "ISSUES VERIFY_DUE #842": Hand(GateSession("s0"), NOW, idle=True, ended=End.OK),
+        "PRS_OPEN #12": Hand(GateSession("s1"), NOW, Head("a" * 40, None), ended=End.LIMIT),
+        "ISSUES VERIFY_DUE #900": Hand(GateSession("s2"), NOW),
     }
-    Handed(hands).save(path)
+    save_handed(path, Handed(hands))
     assert [r.subject for r in ws.idle_rows(path, LATER)] == ["ISSUES VERIFY_DUE #842"]
     assert ws.End is End
     for bad in ("dead", None):
@@ -92,9 +97,9 @@ def test_s089_2_the_watch_reads_a_hand_with_its_end_as_the_gate_writes_it(ws: Mo
 
 def test_s089_2_each_hand_reads_its_sessions_end_once_and_keeps_one_it_has() -> None:
     hands = {
-        "ISSUES VERIFY_DUE #1": Hand("a", NOW),
-        "ISSUES VERIFY_DUE #2": Hand("a", NOW),
-        "ISSUES VERIFY_DUE #3": Hand("b", NOW, ended=End.LIMIT),
+        "ISSUES VERIFY_DUE #1": Hand(GateSession("a"), NOW),
+        "ISSUES VERIFY_DUE #2": Hand(GateSession("a"), NOW),
+        "ISSUES VERIFY_DUE #3": Hand(GateSession("b"), NOW, ended=End.LIMIT),
     }
     read: list[str] = []
 
@@ -104,9 +109,9 @@ def test_s089_2_each_hand_reads_its_sessions_end_once_and_keeps_one_it_has() -> 
 
     assert Handed(hands).ending(end) == Handed(
         {
-            "ISSUES VERIFY_DUE #1": Hand("a", NOW, ended=End.OK),
-            "ISSUES VERIFY_DUE #2": Hand("a", NOW, ended=End.OK),
-            "ISSUES VERIFY_DUE #3": Hand("b", NOW, ended=End.LIMIT),
+            "ISSUES VERIFY_DUE #1": Hand(GateSession("a"), NOW, ended=End.OK),
+            "ISSUES VERIFY_DUE #2": Hand(GateSession("a"), NOW, ended=End.OK),
+            "ISSUES VERIFY_DUE #3": Hand(GateSession("b"), NOW, ended=End.LIMIT),
         }
     )
     assert read == ["a"]
@@ -117,8 +122,11 @@ def ended_session(git: Git, *lines: object, seconds: int) -> None:
     older hand of BOT_FAILED, as written before spec 089, whose session left no log"""
     state = state_dir(git)
     save_launch(state / RECORD, launch())
-    hands = {item_key(INCIDENT): Hand(SESSION, NOW), item_key(BOT_FAILED): Hand("s0", NOW - dt.timedelta(hours=1))}
-    Handed(hands).save(state / HANDED)
+    hands = {
+        item_key(INCIDENT): Hand(GateSession(SESSION), NOW),
+        item_key(BOT_FAILED): Hand(GateSession("s0"), NOW - dt.timedelta(hours=1)),
+    }
+    save_handed(state / HANDED, Handed(hands))
     logged(state, *lines, seconds=seconds)
 
 

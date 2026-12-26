@@ -10,7 +10,10 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.gate_records import Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import stack_on, subjects
+from shipmill.domain.gate.row_lists import in_progress
 from shipmill.domain.gate.start import (
     Asked,
     Candidate,
@@ -20,22 +23,23 @@ from shipmill.domain.gate.start import (
     holds,
 )
 from shipmill.domain.gate.start_record import Hold, Start, parse_start
+from shipmill.domain.gate.walked import Pick, Walked
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.watch_snapshot import printed
 from shipmill.domain.items import holder
 from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, in_progress, parse_findings
 from shipmill.forge.change_check import head_branch
 from shipmill.gate import prompt, stack_line, stacked, walked_decision
 from shipmill.item_list import Blocker, Listing, Source
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Hand, Handed, Head, Pick, Walked
 
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers
 from .test_state_from_labels import item
 from .tick_cases import walk
+from .watch_lines import parse_findings
 
 DAY = dt.timedelta(hours=24)
 OTHER = "elsewhere/lib"
@@ -259,9 +263,9 @@ def test_s130_12_a_held_build_row_is_neither_handed_nor_recorded() -> None:
 def test_s130_12_a_held_subjects_idle_hand_keeps_its_mark_and_one_due_after_idle_days_drops() -> None:
     listing = Listing({7: item(7, blockers=(Blocker(REPO, 10, False, None),))})
     key = "ISSUES NEEDS_PR #7"
-    recent = Handed({key: Hand("s0", NOW - 2 * DAY, idle=True)})
+    recent = Handed({key: Hand(GateSession("s0"), NOW - 2 * DAY, idle=True)})
     assert walked(NEEDS_PR, listing=listing, handed=recent, idle_days=7).handed.hands[key].idle
-    old = Handed({key: Hand("s0", NOW - 8 * DAY, idle=True)})
+    old = Handed({key: Hand(GateSession("s0"), NOW - 8 * DAY, idle=True)})
     assert key not in walked(NEEDS_PR, listing=listing, handed=old, idle_days=7).handed.hands
 
 

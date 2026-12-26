@@ -13,18 +13,19 @@ from types import ModuleType
 import pytest
 
 from shipmill import question_family
-from shipmill import walk as gate_walk
 from shipmill.agent_marker import marked
+from shipmill.domain.gate import gate_records, walk_order
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import intake_rows
-from shipmill.findings import Finding
-from shipmill.gate import parse_findings
+from shipmill.reconcile import walk as v2_walk
 from shipmill.store.walk_records import Swept
 
 from . import intake_out, watch_out
 from .test_intake_direction_recheck import GONE, REASON, declined, recheck, serving
 from .test_intake_state import issue, said
 from .tick_cases import walk
+from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -95,12 +96,12 @@ def test_s111_12_intakes_rows_are_actions_of_the_plans_row(ws: ModuleType) -> No
 
 
 def test_s111_12_the_gate_hands_them_in_tier_7(ws: ModuleType) -> None:
-    assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7] and "PLANS" in gate_walk.SWEPT
+    assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == walk_order.KINDS[7] and "PLANS" in ws.SWEPT
     printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in ws.plans_rows(intake_text(), REPO, BOT).rows)
     (plans,) = parse_findings(printed)
-    assert plans.kind == "PLANS" and gate_walk.tier_of(plans) == 7
+    assert plans.kind == "PLANS" and walk_order.tier_of(plans) == 7
     swept = Swept(NOW, (plans,), None)
-    found = walk(gate_walk.Rows(()), Changes("sig"), swept, gate_walk.Handed(), NOW, RETRY, False)
+    found = walk(v2_walk.Rows(()), Changes("sig"), swept, gate_records.Handed(), NOW, RETRY, False)
     assert (found.item, found.tier) == (plans, 7)
 
 
@@ -112,7 +113,7 @@ def test_s111_12_an_outsiders_opportunity_starts_no_session(ws: ModuleType) -> N
 def test_s111_12_triages_decline_recheck_stays_an_issue_of_tier_6(ws: ModuleType) -> None:
     assert "DECLINE_RECHECK" in ws.TRIAGE_ACTION and "REVISIT" in ws.TRIAGE_ACTION
     found = Finding("ISSUES", REPO, "DECLINE_RECHECK #11", True, (), "/shipmill:github-issue-triage o/r")
-    assert found.kind == "ISSUES DECLINE_RECHECK" and gate_walk.tier_of(found) == 6
+    assert found.kind == "ISSUES DECLINE_RECHECK" and walk_order.tier_of(found) == 6
 
 
 # -- S-111-13: the skills' steps -----------------------------------------------------------

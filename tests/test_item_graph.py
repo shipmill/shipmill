@@ -502,6 +502,7 @@ FORBIDDEN = {
     "shipmill.ops.claim",
     "shipmill.gate",
     "shipmill.walk",
+    "shipmill.reconcile.walk",
 }
 
 

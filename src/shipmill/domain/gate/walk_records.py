@@ -10,9 +10,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from shipmill.domain.gate.gate_records import Backoff
 from shipmill.domain.items.clause import Clause
 
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
+CURSOR_OVERLAP = dt.timedelta(minutes=5)  # an update GitHub indexed late is seen next tick
 HELD_TIER = 6  # S-130-14: the tier whose read writes or removes held.json
 
 
@@ -69,6 +71,20 @@ class SweepFailed:
         wait, at most sweep_hours"""
         wait = dt.timedelta(0) if self.count < 2 else FIRST_WAIT * 2 ** min(self.count - 2, 16)
         return self.at + min(wait, dt.timedelta(hours=hours))
+
+
+def sweep_due(
+    swept: dt.datetime | None, failed: SweepFailed | None, now: dt.datetime, hours: int, repo: str
+) -> tuple[bool, Backoff | None]:
+    """Spec 112: whether a sweep is due by the phase rule (S-112-12) and the back-off of a failed
+    one (S-112-14), and the back-off when the rule holds but the wait hasn't passed. swept: when the last good
+    sweep started, None before one"""
+    if swept is not None and phase_point(repo, now, hours) <= swept:
+        return False, None
+    if failed is None:
+        return True, None
+    until = failed.until(hours)
+    return (True, None) if now >= until else (False, Backoff(until, failed.count))
 
 
 @dataclass(frozen=True, slots=True)

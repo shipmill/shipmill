@@ -17,6 +17,7 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.gate.gate_records import End
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_run import admitted
 from shipmill.github_budget import (
@@ -60,7 +61,6 @@ from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.session_log import SessionLog
 from shipmill.store.watch_host import host_pauses
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
-from shipmill.walk import End
 
 from .test_gate import checkout
 from .test_gate_ends import INIT, OK, SESSION, logged

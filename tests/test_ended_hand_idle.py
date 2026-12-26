@@ -13,7 +13,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.walk import HANDED, End, Hand, Handed, Head
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.store.gate_records import HANDED, save_handed
 from tests.test_status_picture import REPO
 from tests.test_watch_gate_idle import FAKE_GH, Host, idle, rows
 
@@ -26,14 +28,16 @@ SESSION = "ed3fe4e3-00a4-4665-a8b1-197c2aef15d7"
 SHA, MOVED = "a" * 40, "b" * 40
 BEFORE, AFTER = AT - dt.timedelta(hours=2), AT + dt.timedelta(minutes=1)
 HANDS = {
-    "ISSUES NEEDS_PR #35": Hand(SESSION, AT, ended=End.OK),  # ended ok, untouched: idle
-    "ISSUES NEEDS_PR #36": Hand(SESSION, AT),  # its session still runs: a coming tick
-    "ISSUES NEEDS_PR #37": Hand(SESSION, AT, ended=End.OK),  # written on since: not idle
-    "ISSUES NEEDS_PR #38": Hand(SESSION, AT, ended=End.ERROR, errors=1, until=AT + dt.timedelta(minutes=15)),
-    "ISSUES NEEDS_PR #39": Hand(SESSION, AT, ended=End.OK),  # GitHub answers null: reads changed
-    "PRS_OPEN #40": Hand(SESSION, AT, Head(SHA, "SUCCESS"), ended=End.OK),  # its head moved: not idle
-    "PRS_OPEN #41": Hand(SESSION, AT, Head(SHA, "SUCCESS"), ended=End.OK),  # untouched: idle
-    "PRS_OPEN #42": Hand(SESSION, AT, Head(SHA, "PENDING"), ended=End.OK),  # its checks ended: not idle
+    "ISSUES NEEDS_PR #35": Hand(GateSession(SESSION), AT, ended=End.OK),  # ended ok, untouched: idle
+    "ISSUES NEEDS_PR #36": Hand(GateSession(SESSION), AT),  # its session still runs: a coming tick
+    "ISSUES NEEDS_PR #37": Hand(GateSession(SESSION), AT, ended=End.OK),  # written on since: not idle
+    "ISSUES NEEDS_PR #38": Hand(
+        GateSession(SESSION), AT, ended=End.ERROR, errors=1, until=AT + dt.timedelta(minutes=15)
+    ),
+    "ISSUES NEEDS_PR #39": Hand(GateSession(SESSION), AT, ended=End.OK),  # GitHub answers null: reads changed
+    "PRS_OPEN #40": Hand(GateSession(SESSION), AT, Head(SHA, "SUCCESS"), ended=End.OK),  # its head moved: not idle
+    "PRS_OPEN #41": Hand(GateSession(SESSION), AT, Head(SHA, "SUCCESS"), ended=End.OK),  # untouched: idle
+    "PRS_OPEN #42": Hand(GateSession(SESSION), AT, Head(SHA, "PENDING"), ended=End.OK),  # its checks ended: not idle
 }
 
 
@@ -71,7 +75,7 @@ def ws() -> ModuleType:
 
 def saved(tmp_path: Path) -> Path:
     path = tmp_path / HANDED
-    Handed(HANDS).save(path)
+    save_handed(path, Handed(HANDS))
     return path
 
 
@@ -111,7 +115,7 @@ def test_2085_an_ended_wake_hand_reads_as_spec_092_words_it(ws: ModuleType, tmp_
     """S-092-14: the hand of the one more session idle_days hands carries wake; ended ok with its
     subject unchanged, it is never handed on time again, so its row names no such time"""
     path = tmp_path / HANDED
-    Handed({"ISSUES NEEDS_PR #35": Hand(SESSION, AT, ended=End.OK, wake=True)}).save(path)
+    save_handed(path, Handed({"ISSUES NEEDS_PR #35": Hand(GateSession(SESSION), AT, ended=End.OK, wake=True)}))
     found = ws.idle_rows(path, NOW, 3, reads=ws.subject_reads(REPO, ws.ended_subjects(path), answer([])))
     assert [r.detail for r in found] == [
         f"idle since 2026-12-03 09:05 UTC (60 min ago): session {SESSION}, handed it after 3 d idle,"

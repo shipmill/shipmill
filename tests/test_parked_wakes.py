@@ -12,14 +12,16 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Pull
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.forge.change_check import waited_items
 from shipmill.gate import Action, state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
-from shipmill.walk import HANDED, End, Hand, Handed, Head, WaitedItem
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 
 from .test_config import agents, refusal
 from .test_gate import checkout
@@ -74,11 +76,11 @@ def test_s092_1_a_value_outside_0_to_90_or_not_an_integer_fails_naming_the_key(
 
 
 def seed(git: Git, hand: Hand) -> None:
-    Handed({"PRS_OPEN #3": hand}).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed({"PRS_OPEN #3": hand}))
 
 
 def test_s092_2_a_walk_marking_a_hand_idle_records_the_item_its_marker_names(checkout: Git) -> None:
-    seed(checkout, Hand("s0", BEFORE, HEAD))
+    seed(checkout, Hand(GateSession("s0"), BEFORE, HEAD))
     source = Source({3: [PRS]}, pulls=unchanged(), named={3: UPSTREAM})  # GitHub answers null: no wake
     decision = tick(checkout, source, NOW, cfg())
     assert decision.action is Action.UNCHANGED
@@ -93,7 +95,7 @@ def test_s092_2_a_walk_marking_a_hand_idle_records_the_item_its_marker_names(che
 
 
 def test_s092_2_a_walk_marking_a_hand_idle_without_a_marker_records_no_waits(checkout: Git) -> None:
-    seed(checkout, Hand("s0", BEFORE, HEAD))
+    seed(checkout, Hand(GateSession("s0"), BEFORE, HEAD))
     tick(checkout, Source({3: [PRS]}, pulls=unchanged()), NOW, cfg())
     hand = handed(checkout)["PRS_OPEN #3"]
     assert hand["idle"] is True and "waits" not in hand
@@ -101,15 +103,15 @@ def test_s092_2_a_walk_marking_a_hand_idle_without_a_marker_records_no_waits(che
 
 def test_s092_2_a_hand_without_idle_never_carries_waits(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="only an idle hand waits on an item"):
-        Hand("s0", BEFORE, waits=UPSTREAM)
-    idle = Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=UPSTREAM)})
+        Hand(GateSession("s0"), BEFORE, waits=UPSTREAM)
+    idle = Handed({"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, idle=True, waits=UPSTREAM)})
     assert idle.unmarked(["PRS_OPEN #3"]).hands["PRS_OPEN #3"].waits is None
-    ended = Hand("s0", BEFORE, HEAD, idle=True, ended=End.ERROR, waits=UPSTREAM)
+    ended = Hand(GateSession("s0"), BEFORE, HEAD, idle=True, ended=End.ERROR, waits=UPSTREAM)
     assert ended.backed_off(NOW, dt.timedelta(hours=24)).waits is None
     path = tmp_path / HANDED
     path.write_text(json.dumps({"PRS_OPEN #3": {"session": "s0", "at": BEFORE.isoformat(), "waits": "o/r#5"}}))
     with pytest.raises(ReleaseError, match=re.escape(f"{path} is malformed") + ".*only an idle hand has waits"):
-        Handed.load(path)
+        load_handed(path)
 
 
 @pytest.mark.parametrize("waits", ["o/r", "o/r#0", "#5", "o/r#5x", "o#5", "o/r # 5", 5, None, ""])
@@ -120,20 +122,20 @@ def test_s092_2_a_waits_not_of_the_form_owner_repo_n_fails_to_load_naming_the_pa
     entry = {"session": "s0", "at": BEFORE.isoformat(), "idle": True, "waits": waits}
     path.write_text(json.dumps({"ISSUES NEW #3": entry}), encoding="utf-8")
     with pytest.raises(ReleaseError, match=re.escape(f"{path} is malformed") + ".*waits must be <owner/repo>#<N>"):
-        Handed.load(path)
+        load_handed(path)
 
 
 def test_s092_2_waits_round_trips_and_a_handed_json_from_before_loads(tmp_path: Path) -> None:
     path = tmp_path / HANDED
-    Handed({"ISSUES NEW #3": Hand("s0", BEFORE, idle=True, waits=UPSTREAM)}).save(path)
-    assert Handed.load(path).hands["ISSUES NEW #3"].waits == UPSTREAM
+    save_handed(path, Handed({"ISSUES NEW #3": Hand(GateSession("s0"), BEFORE, idle=True, waits=UPSTREAM)}))
+    assert load_handed(path).hands["ISSUES NEW #3"].waits == UPSTREAM
     path.write_text(json.dumps({"ISSUES NEW #3": {"session": "s0", "at": BEFORE.isoformat(), "idle": True}}))
-    assert Handed.load(path).hands["ISSUES NEW #3"] == Hand("s0", BEFORE, idle=True)
+    assert load_handed(path).hands["ISSUES NEW #3"] == Hand(GateSession("s0"), BEFORE, idle=True)
 
 
 def test_s092_2_the_watch_reads_a_hand_with_waits_and_refuses_a_malformed_one(ws: ModuleType, tmp_path: Path) -> None:
     path = tmp_path / HANDED
-    Handed({"ISSUES NEW #3": Hand("s0", BEFORE, idle=True, waits=UPSTREAM)}).save(path)
+    save_handed(path, Handed({"ISSUES NEW #3": Hand(GateSession("s0"), BEFORE, idle=True, waits=UPSTREAM)}))
     (row,) = ws.idle_rows(path, NOW)
     assert row.subject == "ISSUES NEW #3"
     for entry, refused in (
@@ -150,7 +152,7 @@ def test_s092_2_the_watch_reads_a_hand_with_waits_and_refuses_a_malformed_one(ws
 
 def parked(git: Git, source: Source) -> None:
     """A first tick that walks (no cursor yet) and marks #3 idle, waiting on o/r#5"""
-    seed(git, Hand("s0", BEFORE, HEAD))
+    seed(git, Hand(GateSession("s0"), BEFORE, HEAD))
     first = tick(git, source, NOW, cfg(sweep_hours=48))
     assert first.action is Action.UNCHANGED and handed(git)["PRS_OPEN #3"]["waits"] == "o/r#5"
     source.reads.clear()
@@ -181,9 +183,9 @@ def test_s092_3_a_tick_whose_waited_item_didnt_change_reads_quiet(checkout: Git)
 def test_s092_3_the_change_check_takes_the_mark_and_waits_off_a_stirred_hand() -> None:
     hands = Handed(
         {
-            "PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=UPSTREAM),
-            "ISSUES NEW #4": Hand("s0", BEFORE, idle=True, waits=ItemRef("o/r", 6)),
-            "ISSUES NEW #7": Hand("s0", BEFORE, idle=True),
+            "PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, idle=True, waits=UPSTREAM),
+            "ISSUES NEW #4": Hand(GateSession("s0"), BEFORE, idle=True, waits=ItemRef("o/r", 6)),
+            "ISSUES NEW #7": Hand(GateSession("s0"), BEFORE, idle=True),
         }
     )
     read = {
@@ -192,12 +194,12 @@ def test_s092_3_the_change_check_takes_the_mark_and_waits_off_a_stirred_hand() -
     }
     assert hands.waiting() == [UPSTREAM, ItemRef("o/r", 6)]
     assert hands.stirred(read) == ["PRS_OPEN #3"]
-    assert hands.unmarked(hands.stirred(read)).hands["PRS_OPEN #3"] == Hand("s0", BEFORE, HEAD)
+    assert hands.unmarked(hands.stirred(read)).hands["PRS_OPEN #3"] == Hand(GateSession("s0"), BEFORE, HEAD)
 
 
 def test_s092_4_no_idle_hand_with_waits_runs_no_such_query(checkout: Git) -> None:
     source = Source({3: [PRS]}, pulls=unchanged())  # no marker: the idle hand has no waits
-    seed(checkout, Hand("s0", BEFORE, HEAD))
+    seed(checkout, Hand(GateSession("s0"), BEFORE, HEAD))
     tick(checkout, source, NOW, cfg(sweep_hours=48))
     source.reads.clear()
     assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
@@ -252,7 +254,7 @@ def test_s092_4_the_gates_read_is_one_gh_api_graphql_call(checkout: Git) -> None
 
 
 def test_s092_6_an_idle_hand_whose_waits_names_an_open_item_is_never_due() -> None:
-    hand = Hand("s0", NOW - dt.timedelta(days=400), idle=True, waits=UPSTREAM)
+    hand = Hand(GateSession("s0"), NOW - dt.timedelta(days=400), idle=True, waits=UPSTREAM)
     open_ = {UPSTREAM: WaitedItem(NOW - dt.timedelta(days=1), False)}
     assert not hand.due(NOW, 3, open_)
     assert not hand.due(NOW, 3, {})  # an item not read as closed (null) waits as an open one
@@ -261,10 +263,10 @@ def test_s092_6_an_idle_hand_whose_waits_names_an_open_item_is_never_due() -> No
 def test_s092_6_one_whose_waits_names_a_closed_item_is_due_as_one_without_waits() -> None:
     closed = {UPSTREAM: WaitedItem(NOW - dt.timedelta(days=1), True)}
     for age, due in ((dt.timedelta(days=3), True), (dt.timedelta(days=2, hours=23), False)):
-        bare = Hand("s0", NOW - age, idle=True)
-        waiting = Hand("s0", NOW - age, idle=True, waits=UPSTREAM)
+        bare = Hand(GateSession("s0"), NOW - age, idle=True)
+        waiting = Hand(GateSession("s0"), NOW - age, idle=True, waits=UPSTREAM)
         assert bare.due(NOW, 3, {}) is due
         assert waiting.due(NOW, 3, closed) is due
-    old = Hand("s0", NOW - dt.timedelta(days=30), idle=True, waits=UPSTREAM)
+    old = Hand(GateSession("s0"), NOW - dt.timedelta(days=30), idle=True, waits=UPSTREAM)
     assert not old.due(NOW, 0, closed)  # idle_days = 0: never on time
-    assert not Hand("s0", NOW - dt.timedelta(days=30)).due(NOW, 3, {})  # not idle
+    assert not Hand(GateSession("s0"), NOW - dt.timedelta(days=30)).due(NOW, 3, {})  # not idle

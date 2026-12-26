@@ -39,6 +39,7 @@ def is_plain_repo(repo: str) -> bool:
 
 
 HOME_REF = re.compile(rf"#(?P<number>{NUMBER})")
+HOME_REFS = re.compile(rf"(?:#{NUMBER}(?: #{NUMBER})*)?")  # a row that lists `#N` alone, or nothing
 # S-161-27: a goal of a repo's direction as an item, `owner/name G-n`, or with a home `G-n`
 GOAL_REF = re.compile(rf"(?P<repo>[\w.-]+/[\w.-]+) (?P<goal>G-{NUMBER})")
 HOME_GOAL = re.compile(rf"G-{NUMBER}")

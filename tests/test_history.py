@@ -12,13 +12,13 @@ import pytest
 from shipmill import history
 from shipmill.cli import stamped
 from shipmill.commands import history as command
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Decision, Launch, Running, TickRecord, history_step, save_launch, state_dir
 from shipmill.launchd import label
 from shipmill.status import parse_job
+from shipmill.store.gate_records import HANDED
 from shipmill.store.session_log import SESSIONS
-from shipmill.walk import HANDED
 
 from . import watch_out
 from .host_commands import main

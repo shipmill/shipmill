@@ -48,7 +48,8 @@ from shipmill.domain.gate.gate_records import Wait as Wait
 from shipmill.domain.gate.gate_records import WaitFrom as WaitFrom
 from shipmill.domain.gate.gate_records import utc as utc
 from shipmill.domain.gate.host_pauses import PauseLine as PauseLine
-from shipmill.findings import ISSUES, Finding
+from shipmill.domain.gate.watch_row import ISSUES
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.item_list import Listed
 from shipmill.store.gate_records import LAUNCHES as LAUNCHES
 from shipmill.store.gate_records import SESSIONS_JOURNAL as SESSIONS_JOURNAL

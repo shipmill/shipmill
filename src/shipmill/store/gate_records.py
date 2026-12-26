@@ -42,6 +42,7 @@ from shipmill.domain.gate.gate_records import (
     End,
     Failing,
     Hand,
+    Handed,
     HandedPull,
     HandWhy,
     Head,
@@ -77,6 +78,7 @@ from shipmill.domain.grammar import LOGIN, REFUSAL_KEY, SUBJECT_KEY, WAITED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.state import StateName
 from shipmill.domain.items.step import Step
 from shipmill.domain.items.walk import ClauseHold, GateRecord, Walk, WalkReading
 from shipmill.domain.reference import ItemRef
@@ -211,26 +213,28 @@ def hand_of(key: str, entry: object) -> Hand:
     until = moment(entry["until"], f"{key}.until") if "until" in entry else None
     if until is not None and (ended is not End.ERROR or errors < 1):
         raise ValueError(f"{key}: only a hand whose session ended error, with errors, has until")
-    return Hand(entry["session"], moment(entry["at"], f"{key}.at"), head, idle, ended, errors, until, waits, wake)
+    return Hand(
+        GateSession(entry["session"]), moment(entry["at"], f"{key}.at"), head, idle, ended, errors, until, waits, wake
+    )
 
 
-def load_hands(path: Path) -> dict[str, Hand]:
-    """handed.json's hands by key (`walk.Handed` holds them); none before the gate handed any.
+def load_handed(path: Path) -> Handed:
+    """handed.json's hands; none before the gate handed any.
     A malformed file fails, as the gate's other state files do"""
     if not path.is_file():
-        return {}
+        return Handed()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("expected a JSON object")
-        return {key: hand_of(key, entry) for key, entry in data.items()}
+        return Handed({key: hand_of(key, entry) for key, entry in data.items()})
     except ValueError as exc:
         raise malformed(path, exc) from None
 
 
-def save_hands(path: Path, hands: Mapping[str, Hand]) -> None:
+def save_handed(path: Path, handed: Handed) -> None:
     """handed.json with these hands, by key"""
-    write(path, {k: h.record() for k, h in hands.items()})
+    write(path, {k: h.record() for k, h in handed.hands.items()})
 
 
 # -- tick.json --------------------------------------------------------------------------------------
@@ -572,7 +576,7 @@ def waits_of(data: object) -> Waits | None:
     steps = {s.value: s for s in Step}
     if not waiting_state(state) or holder not in holders or (step is not None and step not in steps):
         return None
-    return Waits(number, state, holders[holder], None if step is None else steps[step])
+    return Waits(number, StateName(state), holders[holder], None if step is None else steps[step])
 
 
 def not_taken_of(data: object) -> NotTaken:
@@ -1033,7 +1037,7 @@ def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
             if found is not None:
                 walked[ItemRef(repo, number)] = found
     handed: dict[ItemRef, dt.datetime] = {}
-    for key, hand in load_hands(state / HANDED).items():
+    for key, hand in load_handed(state / HANDED).hands.items():
         if SUBJECT_KEY.fullmatch(key) is not None:
             number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
             handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)

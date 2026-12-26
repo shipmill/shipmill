@@ -15,12 +15,13 @@ import pytest
 
 from shipmill import config
 from shipmill.domain.items import closed_rules, triage_rows, triage_text
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, depends_read, first_page, forward, open_issue
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

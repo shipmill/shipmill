@@ -12,17 +12,9 @@ import pytest
 
 from shipmill.agents import AgentsConfig, RolesConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    Action,
-    Finding,
-    decide,
-    headless_prompt,
-    interactive_prompt,
-    parse_findings,
-    role_line,
-    skills_dir,
-)
+from shipmill.gate import Action, decide, headless_prompt, interactive_prompt, role_line, skills_dir
 from shipmill.host.git import Git
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
@@ -41,6 +33,7 @@ from .test_status_picture import URL, facts, lines
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import first_page
 from .tick_cases import gate
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

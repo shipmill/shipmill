@@ -33,9 +33,12 @@ How to read the tables:
   named by the JSON it is
 - The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
   `domain/gate/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
-  `gate`, `history`, `walk`, `plugin`, `catch_up`, `tick_read` and `worktrees` keep
-  the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types.
-  `walk.Handed` is a subclass, the domain's list with what judges the walk's items
+  `gate`, `history`, `plugin`, `catch_up`, `tick_read` and `worktrees` keep
+  the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types
+- The gate's walk is `reconcile/walk.py` since spec 173's slice 14 (#3629), its inputs one `WalkInput`. What
+  it goes by is in `domain/gate/`: the tiers' kinds and the order in `walk_order.py`, over the watch's table in
+  `watch_tiers.py`; what a hand says of an item in `hands.py`; the list read's choice of tiers, the live
+  sessions, and what a walk found (`Pick`, `Live`, `Picked`, `Met`, `Walked`) in `walked.py`
 - The other files a tick leaves for the next one have their types in `domain/gate/walk_records.py` and
   `domain/gate/session_waits.py` and their codecs in `store/walk_records.py`, `store/session_waits.py`
   and `store/gate_snapshot.py` since spec 173 (S-173-12); `gate_files.py` and `snapshot.py` are gone
@@ -76,7 +79,7 @@ The item as read:
 | `domain.items.thread.Thread` | an item and its comments as a write reads them: `ref`, `kind: Kind`, `open`, `labels`, `title`, `body`, `turns` | `forge.item_hub` | the relays' operations (`ops/`) |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues` | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
-| `domain/gate/change_check.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
+| `domain/gate/change_check.Marker`, `domain/gate/walked.Picked`, `domain/gate/walked.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `walk.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `cli` |
@@ -196,15 +199,15 @@ The triage state of an open issue:
 |---|---|---|---|
 | `item_rules.StateRow` | `name`, `tier`, `place`, `row`, `holder`, `step`, `refined`, `fact`, `writer` (spec 127's table, `STATES`; moved from `triage_state.py` by #3114) | `item_rules` | `triage_states` |
 | `triage_states.State` | the same row, with `holder` and `step` typed | `triage_states` (from `item_rules.STATES`) | `triage_states` |
-| `str` state name | `NEEDS_PR`, `BLOCKED`, ... | `item_rules` | `triage_line.Issue.state`, `walk.Waits.state`, `model.Triaged.state`, `model.Node.state` |
+| `str` state name | `NEEDS_PR`, `BLOCKED`, ... | `item_rules` | `triage_line.Issue.state`, `model.Triaged.state`, `model.Node.state` |
 | `model.Triaged` | an open issue's reading by the state rule from its facts: `state` (text), `note`, `held_by: Holder`, `row`, `tier`, `answer_by` (spec 158, S-160-25) | `item_rules`, `model` | `item_rules`, `readings` |
-| `domain/gate/gate_records.Waits` | `number`, `state`, `holder`, `step` of an open issue no tier takes (#2486) | `walk` | `walk` |
+| `domain/gate/gate_records.Waits` | `number`, `state: StateName`, `holder`, `step` of an open issue no tier takes (#2486) | `walk` | `walk` |
 
 A watch row, the state of one finding of `watch_state.py`:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `store/gate_snapshot`, `walk` |
+| `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch` | `state/watch`, `cli`, `gate`, `history`, `store/gate_snapshot`, `walk` |
 | `status.Row` | `domain/gate/watch_row.WatchRow` under status's name since spec 169 slice 20, read in status's process | `state watch` | `factory`, in its process too since slice 22 |
 | `commands/_script_fleet/rows.Row` | `state`, `subject`, `detail`, `action` (`WatchRow.action`) | `script fleet report` | `script fleet report` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
@@ -253,8 +256,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
-| `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
+| `domain/gate/gate_records.Hand` | `session: GateSession`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
+| `domain/gate/gate_records.Handed` | `handed.json`: hands by key; `domain/gate/hands` judges the walk's items by it | `gate`, `walk` | `gate` |
 | `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk` | `domain/gate/credential_pause`, `gate`, `history`, `host_pause` |
 | `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
 | `domain/gate/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
@@ -360,7 +363,7 @@ comparison, and the moved scripts and `script pr-gate` read labels through them 
 compare through `model.Labels`. No item label's name is lowercased by hand in `src/shipmill/`
 (`deploy_runner.py:31` lowercases a runner's labels, another concept).
 
-`status.Pull.maintainer`, `walk.py` (`HUMAN_LABEL`, `ROLE_PREFIX`), `domain.items.credit.FiledIssue.labels` and
+`status.Pull.maintainer`, `gate.py` (`MAINTAINER_LABELS`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
 `item_list.Listed` (`needs-decision`, `text-wait`), the change check's `Pull.asked` and `triage_state.py`
 (`needs-decision`) compare it as GitHub spells it. `github.PullChange.labels` keeps GitHub's
@@ -596,7 +599,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
 | `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chain.ChainItem.holds` |
-| `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `walk.Handed` (`handed.json`) |
+| `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `gate_records.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
 | `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
 | `State` | `domain/gate/red_base.BaseState`, `domain/gate/red_base.Ran` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
@@ -664,8 +667,9 @@ nothing.
    `WatchRow`), as `factory` does (slice 22); `walk.Flight` and `gate.InFlight` still carry the same
    flight facts
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
-   in `status.Issue` and `walk.Waits`. **Not started**: `triage_line.Issue.state` (moved from
-   `status.Issue`), `walk.Waits.state`, `item_rules.StateRow.holder` and `model.Node.state` are
+   in `status.Issue` and `walk.Waits`. **Partly done**: `gate_records.Waits.state` and
+   `triage_states.State.name` are a `StateName` (#3629). **Left**: `triage_line.Issue.state` (moved from
+   `status.Issue`), `item_rules.StateRow.holder` and `model.Node.state` are
    `str`
 9. **Session**: `SessionId` in place of `str` in the gate, the walk and the history.
    **Partly done**: `GateSession` (2.11) types what a tick did for a blocked session, `denied.json`, `last-result.json` and
@@ -787,7 +791,7 @@ A module that holds one family's model and that family's operations (`product.py
 - **The policy**: `[autonomy]` (`policy/autonomy.py`) and `[decisions]` (`policy/decide.py`, with
   `ops/classify.py` and `ops/earned_landing.py`), in `.github/shipmill.toml` (D-4). An operation or the reconciler reads the
   level for its stage or zone and then acts, proposes, or asks
-- **The reconciler**: `gate.py` and its walk (`walk.py`). It reads the state through the state
+- **The reconciler**: `gate.py` and its walk (`reconcile/walk.py`). It reads the state through the state
   scripts today and calls the operations in process once #2733 and #2645 land
 
 ### Where each module sits
@@ -838,7 +842,6 @@ the issue that splits it.
 | `environments` | Model | `[environments]`: where a lane's releases are wanted to run |
 | `errors` | Adapter | `ReleaseError`, raised by every layer |
 | `commands/factory` | Adapter | a report: the host's machinery for a repo (spec 044), over the checks of `ops/host_checks`, which `status` sums up too |
-| `findings` | Model | a watch row as the gate reads it, and its fingerprint |
 | `fragments` | Model | the changelog fragments pending a stable release (spec 013) |
 | `gate` | Reconciler | the tick: reads the state, launches a session when there is work, sweeps |
 | `gh_call` | Adapter | the package's way to run `gh`, with the retry policy (D-174); a shim over `forge.call` since spec 166 |
@@ -912,7 +915,8 @@ the issue that splits it.
 | `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
 | `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
-| `walk` | Mixed: Reconciler and Model, #2649, #2352 | the change check and the walk of the tiers, with its own tiers and holders (`TIERS`, `walk.Waits`) and part of the start rule |
+| `reconcile/walk` | Reconciler | the walk of the tiers, over `domain/gate/walk_order`, `hands` and `walked` (#3629) |
+| `walk` | Mixed: Reconciler and Model, #2649, #2352 | the walk's listing and a tick's items |
 | `workflows` | Adapter | a workflow's jobs, read from its text (spec 063) |
 | `worktrees` | Reconciler | which worktrees landed, and the gate's prune (spec 002) |
 

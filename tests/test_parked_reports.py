@@ -10,10 +10,12 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.gate.gate_records import Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.status import parse_issues
-from shipmill.walk import HANDED, Hand, Handed, Head
+from shipmill.store.gate_records import HANDED, save_handed
 
 from .test_parked_due import ago, triaged
 from .test_triage_state import run_script
@@ -31,14 +33,17 @@ SPEC_061 = "idle since 2026-11-10 09:30 UTC (3 d ago): session s1 wrote nothing 
 def hands(path: Path) -> Path:
     """Four idle hands the gate's own writer saves: one with waits, one with wake, one with both,
     and one with neither, which will be due"""
-    Handed(
-        {
-            "ISSUES NEW #5": Hand("s1", AT, idle=True, waits=ItemRef("o/lib", 12)),
-            "ISSUES NEW #6": Hand("s1", AT, idle=True, wake=True),
-            "ISSUES NEW #7": Hand("s1", AT, idle=True, waits=ItemRef("o/r", 3), wake=True),
-            "PRS_OPEN #8": Hand("s1", AT, Head("a" * 40, None), idle=True),
-        }
-    ).save(path)
+    save_handed(
+        path,
+        Handed(
+            {
+                "ISSUES NEW #5": Hand(GateSession("s1"), AT, idle=True, waits=ItemRef("o/lib", 12)),
+                "ISSUES NEW #6": Hand(GateSession("s1"), AT, idle=True, wake=True),
+                "ISSUES NEW #7": Hand(GateSession("s1"), AT, idle=True, waits=ItemRef("o/r", 3), wake=True),
+                "PRS_OPEN #8": Hand(GateSession("s1"), AT, Head("a" * 40, None), idle=True),
+            }
+        ),
+    )
     return path
 
 
@@ -61,7 +66,7 @@ def test_s092_14_the_gate_idle_rows_three_endings(ws: ModuleType, tmp_path: Path
 def test_s092_14_the_time_it_is_handed_again_is_idle_days_after_the_hand_in_utc(ws: ModuleType, tmp_path: Path) -> None:
     path = tmp_path / HANDED
     at = dt.datetime(2026, 11, 12, 23, 10, tzinfo=dt.timezone(dt.timedelta(hours=-5)))  # 2026-11-13 04:10 UTC
-    Handed({"ISSUES NEW #5": Hand("s1", at, idle=True)}).save(path)
+    save_handed(path, Handed({"ISSUES NEW #5": Hand(GateSession("s1"), at, idle=True)}))
     (row,) = ws.idle_rows(path, NOW, 7)
     assert row.detail.endswith("; waits for a change, or is handed again 2026-11-20 04:10 UTC to name what it waits on")
 

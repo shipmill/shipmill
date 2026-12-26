@@ -10,11 +10,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import End, Flight, Hand, Handed, Landed
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.errors import ReleaseError
 from shipmill.gate import TICK, HandedPull, HandWhy, InFlight, TickRecord, handed_pulls, load_tick, save_tick, state_dir
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
-from shipmill.walk import CURSOR_OVERLAP, HANDED, End, Flight, Hand, Handed, Landed
+from shipmill.store.gate_records import HANDED, save_handed
 
 from .test_gate_in_flight import answering, in_flight_answer
 from .test_gate_live_launches import NEWEST, running
@@ -48,56 +51,60 @@ def due(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> s
 
 
 def test_s138_10_a_hand_falls_due_at_its_at_plus_retry_hours() -> None:
-    assert held(Hand("s1", NOW - 2 * HOUR)) == (HandedPull(774, NOW + 22 * HOUR, HandWhy.RETRY),)
-    assert due(Hand("s1", NOW - 2 * HOUR)) == "handed: #774 until 10:00 UTC"
+    assert held(Hand(GateSession("s1"), NOW - 2 * HOUR)) == (HandedPull(774, NOW + 22 * HOUR, HandWhy.RETRY),)
+    assert due(Hand(GateSession("s1"), NOW - 2 * HOUR)) == "handed: #774 until 10:00 UTC"
 
 
 def test_s138_10_a_hand_with_a_backoff_falls_due_at_its_until_not_retry_hours() -> None:
-    backoff = Hand("s1", NOW - HOUR, ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=15))
+    backoff = Hand(GateSession("s1"), NOW - HOUR, ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=15))
     assert held(backoff) == (HandedPull(774, NOW + dt.timedelta(minutes=15), HandWhy.RETRY),)
     assert due(backoff) == "handed: #774 until 12:15 UTC"
 
 
 def test_s138_10_a_hand_whose_session_runs_is_held_while_it_runs() -> None:
-    hand = Hand("s1", NOW - 30 * HOUR)  # past retry_hours: its live session holds it all the same
+    hand = Hand(GateSession("s1"), NOW - 30 * HOUR)  # past retry_hours: its live session holds it all the same
     assert held(hand, frozenset({"s1"})) == (HandedPull(774, None, HandWhy.RUNNING),)
     assert due(hand, frozenset({"s1"})) == "handed: #774 while its session runs"
 
 
 def test_s138_10_an_idle_hand_that_waits_on_an_item_is_held_until_it_changes() -> None:
-    hand = Hand("s1", NOW - 10 * 24 * HOUR, idle=True, waits=LIB)
+    hand = Hand(GateSession("s1"), NOW - 10 * 24 * HOUR, idle=True, waits=LIB)
     assert held(hand) == (HandedPull(774, None, HandWhy.IDLE, LIB),)
     assert due(hand) == "handed: #774 until other/lib#5 changes"
 
 
 def test_s138_10_an_idle_hand_naming_nothing_falls_due_after_idle_days_until_handed_on_time() -> None:
     at = NOW - 2 * 24 * HOUR - 30 * dt.timedelta(minutes=1)
-    assert held(Hand("s1", at, idle=True), idle_days=7) == (HandedPull(774, at + 7 * 24 * HOUR, HandWhy.IDLE),)
-    assert due(Hand("s1", at, idle=True), idle_days=7) == "handed: #774 until 11:30 UTC"
+    assert held(Hand(GateSession("s1"), at, idle=True), idle_days=7) == (
+        HandedPull(774, at + 7 * 24 * HOUR, HandWhy.IDLE),
+    )
+    assert due(Hand(GateSession("s1"), at, idle=True), idle_days=7) == "handed: #774 until 11:30 UTC"
     # handed on time once (wake, S-092-5): it waits for a change after
-    assert due(Hand("s1", at, idle=True, wake=True)) == "handed: #774 until it changes"
-    assert held(Hand("s1", at, idle=True, wake=True)) == (HandedPull(774, None, HandWhy.IDLE),)
+    assert due(Hand(GateSession("s1"), at, idle=True, wake=True)) == "handed: #774 until it changes"
+    assert held(Hand(GateSession("s1"), at, idle=True, wake=True)) == (HandedPull(774, None, HandWhy.IDLE),)
 
 
 def test_s138_10_an_idle_hand_under_idle_days_0_is_never_handed_on_time_so_waits_for_a_change() -> None:
-    assert due(Hand("s1", NOW - HOUR, idle=True), idle_days=0) == "handed: #774 until it changes"
+    assert due(Hand(GateSession("s1"), NOW - HOUR, idle=True), idle_days=0) == "handed: #774 until it changes"
 
 
 def test_s138_10_a_hand_past_its_time_holds_nothing() -> None:
-    assert held(Hand("s1", NOW - 25 * HOUR)) == ()
-    assert due(Hand("s1", NOW - 25 * HOUR)) is None
+    assert held(Hand(GateSession("s1"), NOW - 25 * HOUR)) == ()
+    assert due(Hand(GateSession("s1"), NOW - 25 * HOUR)) is None
     assert InFlight((), (), (774,), None, None).line(NOW).startswith("in flight: 1 fails CI (#774); ")
 
 
 def test_s138_10_only_pull_requests_failing_conflicting_or_waiting_to_land_are_named() -> None:
-    hands = Handed({f"PRS_OPEN #{n}": Hand("s1", NOW - HOUR) for n in (771, 772, 774, 775, 776, 912)})
+    hands = Handed({f"PRS_OPEN #{n}": Hand(GateSession("s1"), NOW - HOUR) for n in (771, 772, 774, 775, 776, 912)})
     flight = InFlight(
         (771,), (772,), (774,), None, None, decision=(776,), conflicting=(775,), default_branch="main", drafts=(912,)
     )
     found = flight.holding(hands, frozenset(), NOW, RETRY, 7)
     assert [h.number for h in found.handed] == [772, 774, 775]  # not on CI, a decision, or a draft
     # an issue's hand, and a hand by fingerprint, name no pull request; a pull request with no hand is listed as before
-    other = Handed({"ISSUES NEW #774": Hand("s1", NOW - HOUR), "f-incident": Hand("s1", NOW - HOUR)})
+    other = Handed(
+        {"ISSUES NEW #774": Hand(GateSession("s1"), NOW - HOUR), "f-incident": Hand(GateSession("s1"), NOW - HOUR)}
+    )
     assert InFlight((), (), (774, 777), None, None).holding(other, frozenset(), NOW, RETRY, 7).handed == (
         HandedPull(774, NOW + 23 * HOUR, HandWhy.RETRY),
     )
@@ -111,12 +118,12 @@ def test_s138_10_hands_group_by_when_they_fall_due_ordered_by_it_after_the_pull_
     )
     hands = Handed(
         {
-            "PRS_OPEN #2521": Hand("s1", soon),
-            "PRS_OPEN #2523": Hand("s2", soon + dt.timedelta(seconds=20)),  # the same minute
-            "PRS_OPEN #2500": Hand("s3", later),  # a lower number, due later
-            "PRS_OPEN #2540": Hand("s4", NOW - HOUR, idle=True, wake=True),
-            "PRS_OPEN #2541": Hand("s5", NOW - HOUR, idle=True, waits=LIB),
-            "PRS_OPEN #2542": Hand("s6", NOW - HOUR),
+            "PRS_OPEN #2521": Hand(GateSession("s1"), soon),
+            "PRS_OPEN #2523": Hand(GateSession("s2"), soon + dt.timedelta(seconds=20)),  # the same minute
+            "PRS_OPEN #2500": Hand(GateSession("s3"), later),  # a lower number, due later
+            "PRS_OPEN #2540": Hand(GateSession("s4"), NOW - HOUR, idle=True, wake=True),
+            "PRS_OPEN #2541": Hand(GateSession("s5"), NOW - HOUR, idle=True, waits=LIB),
+            "PRS_OPEN #2542": Hand(GateSession("s6"), NOW - HOUR),
         }
     )
     flight = InFlight((), (2542,), (2521, 2523), None, None, conflicting=(2500, 2540, 2541), default_branch="main")
@@ -130,11 +137,19 @@ def test_s138_10_hands_group_by_when_they_fall_due_ordered_by_it_after_the_pull_
 
 def test_s138_10_a_hands_time_is_said_in_utc() -> None:
     plus_two = dt.timezone(dt.timedelta(hours=2))
-    assert due(Hand("s1", dt.datetime(2026, 10, 27, 10, 0, tzinfo=plus_two))) == "handed: #774 until 08:00 UTC"
+    assert (
+        due(Hand(GateSession("s1"), dt.datetime(2026, 10, 27, 10, 0, tzinfo=plus_two)))
+        == "handed: #774 until 08:00 UTC"
+    )
 
 
 def test_s138_10_the_newest_of_several_hands_on_one_pull_request_holds_it() -> None:
-    hands = Handed({"PRS_OPEN #774": Hand("s1", NOW - 25 * HOUR), "AGENT_DRAFT #774": Hand("s2", NOW - HOUR)})
+    hands = Handed(
+        {
+            "PRS_OPEN #774": Hand(GateSession("s1"), NOW - 25 * HOUR),
+            "AGENT_DRAFT #774": Hand(GateSession("s2"), NOW - HOUR),
+        }
+    )
     assert handed_pulls((774,), hands, frozenset(), NOW, RETRY, 7) == (HandedPull(774, NOW + 23 * HOUR, HandWhy.RETRY),)
 
 
@@ -142,7 +157,7 @@ def test_s138_10_the_newest_of_several_hands_on_one_pull_request_holds_it() -> N
 
 
 def write_hands(git: Git, hands: dict[str, Hand]) -> None:
-    Handed(hands).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed(hands))
 
 
 def test_s138_10_a_quiet_tick_names_the_hands_and_makes_no_read_for_them(checkout: Git) -> None:
@@ -151,9 +166,9 @@ def test_s138_10_a_quiet_tick_names_the_hands_and_makes_no_read_for_them(checkou
     write_hands(
         checkout,
         {
-            "PRS_OPEN #774": Hand("s1", NOW - HOUR),
-            "PRS_OPEN #772": Hand("s1", NOW - HOUR, idle=True, wake=True),
-            "PRS_OPEN #771": Hand("s1", NOW - HOUR),  # on CI: no group of the handed
+            "PRS_OPEN #774": Hand(GateSession("s1"), NOW - HOUR),
+            "PRS_OPEN #772": Hand(GateSession("s1"), NOW - HOUR, idle=True, wake=True),
+            "PRS_OPEN #771": Hand(GateSession("s1"), NOW - HOUR),  # on CI: no group of the handed
         },
     )
     source.reads.clear()
@@ -185,13 +200,13 @@ class Flying(Source):
 def test_s138_10_a_pre_checks_quiet_names_the_hands_and_reads_nothing_more(checkout: Git) -> None:
     source, forge = Flying(), Forge()
     first(checkout, source, forge)
-    backoff = Hand("s1", NOW - HOUR, ended=End.ERROR, errors=1, until=NOW + 15 * dt.timedelta(minutes=1))
+    backoff = Hand(GateSession("s1"), NOW - HOUR, ended=End.ERROR, errors=1, until=NOW + 15 * dt.timedelta(minutes=1))
     write_hands(
         checkout,
         {
             "PRS_OPEN #7": backoff,
-            "PRS_OPEN #8": Hand("s1", NOW - 3 * HOUR, idle=True, waits=LIB),
-            "PRS_OPEN #9": Hand("s1", NOW - HOUR, idle=True),
+            "PRS_OPEN #8": Hand(GateSession("s1"), NOW - 3 * HOUR, idle=True, waits=LIB),
+            "PRS_OPEN #9": Hand(GateSession("s1"), NOW - HOUR, idle=True),
         },
     )
     decision = pre_tick(checkout, source, forge, NOW + 5 * dt.timedelta(minutes=1), agents=cfg(idle_days=3))
@@ -222,7 +237,7 @@ class Failing(Source):
 
 def test_s138_10_a_pull_request_a_live_session_was_handed_is_held_while_it_runs(checkout: Git) -> None:
     one_live(checkout, checkout.root.absolute())
-    write_hands(checkout, {"PRS_OPEN #774": Hand(str(NEWEST), NOW - 20 * dt.timedelta(minutes=1))})
+    write_hands(checkout, {"PRS_OPEN #774": Hand(GateSession(str(NEWEST)), NOW - 20 * dt.timedelta(minutes=1))})
     decision, launched = live_tick(checkout, Failing(), headless(2), started=running(NEWEST))
     assert launched is None and decision.in_flight is not None
     assert "1 fails CI (#774), handed: #774 while its session runs;" in decision.reason
@@ -238,7 +253,10 @@ def test_s138_11_tick_json_carries_each_handed_pull_request_with_its_until_and_w
     tick(checkout, source)
     write_hands(
         checkout,
-        {"PRS_OPEN #774": Hand("s1", NOW - HOUR), "PRS_OPEN #772": Hand("s1", NOW - HOUR, idle=True, wake=True)},
+        {
+            "PRS_OPEN #774": Hand(GateSession("s1"), NOW - HOUR),
+            "PRS_OPEN #772": Hand(GateSession("s1"), NOW - HOUR, idle=True, wake=True),
+        },
     )
     tick(checkout, source, LATER)
     written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))

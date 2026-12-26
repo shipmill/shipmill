@@ -16,32 +16,23 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import ListedMark
+from shipmill.domain.gate.walked import Live
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import Action, Ticked, pr_gate_verdicts, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Kind, Labels, Walk
 from shipmill.script_commands import SCRIPT, child, gates_command
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.walk_records import LISTED, save_listed
-from shipmill.walk import (
-    HANDED,
-    LISTING_SCHEMA,
-    End,
-    GateVerdict,
-    Hand,
-    Handed,
-    Head,
-    Listed,
-    ListingReads,
-    Live,
-    Verdicts,
-    listing,
-)
+from shipmill.walk import LISTING_SCHEMA, GateVerdict, Listed, ListingReads, Verdicts, listing
 
 from .test_app_gh_merge import as_gate_json
 from .test_gate_walk import NOW, REPO, Source, tick
@@ -81,7 +72,7 @@ def walked(
     **keys: Any,
 ) -> Ticked:
     if hands:
-        Handed(dict(hands)).save(state / HANDED)
+        save_handed(state / HANDED, Handed(dict(hands)))
     return tick_walk(
         source,
         state,
@@ -151,7 +142,7 @@ def test_s141_1_the_decision_and_the_tick_s_state_are_the_walk_s_own(tmp_path: P
     plain, listing_state = tmp_path / "plain", tmp_path / "listing"
     for folder in (plain, listing_state):
         folder.mkdir()
-        Handed({"PRS_OPEN #3": Hand("s1", AT, ended=End.OK)}).save(folder / HANDED)
+        save_handed(folder / HANDED, Handed({"PRS_OPEN #3": Hand(GateSession("s1"), AT, ended=End.OK)}))
     own = tick_walk(Source(rows), plain, (), None, None, False, NOW, RETRY, 48, Autonomy.ACT, repo=REPO)
     found = walked(listing_state, Source(rows))
     assert found.decision == own.decision
@@ -180,9 +171,9 @@ def test_s141_1_a_real_tick_and_a_dry_run_without_walk_list_nothing_and_run_no_g
 
 def test_s141_2_each_status_of_the_table_with_its_holder_and_until(tmp_path: Path) -> None:
     hands = {
-        "PRS_OPEN #3": Hand("s1", AT, ended=End.OK),
-        "PRS_OPEN #4": Hand("s2", AT, ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=15)),
-        "ISSUES VERIFY_DUE #13": Hand("s4", NOW - dt.timedelta(days=2), ended=End.OK),
+        "PRS_OPEN #3": Hand(GateSession("s1"), AT, ended=End.OK),
+        "PRS_OPEN #4": Hand(GateSession("s2"), AT, ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=15)),
+        "ISSUES VERIFY_DUE #13": Hand(GateSession("s4"), NOW - dt.timedelta(days=2), ended=End.OK),
     }
     source = Source(
         {3: [PRS], 6: [FIRST, NEXT, LATER_ROW]},
@@ -190,7 +181,7 @@ def test_s141_2_each_status_of_the_table_with_its_holder_and_until(tmp_path: Pat
         issued={13: NOW - dt.timedelta(days=3)},
     )
     claim = Claim(ClaimNumber(6), OTHER, Until.at(NOW + dt.timedelta(minutes=30)))
-    live = Live({"s3": NOW - dt.timedelta(minutes=5)}, numbers={5: "s3"})
+    live = Live({GateSession("s3"): NOW - dt.timedelta(minutes=5)}, numbers={5: GateSession("s3")})
     triage = issues(reading(7, "NEW"), reading(11, "UNBLOCKED"), reading(13, "VERIFY_DUE"))
     found = listed(walked(tmp_path, source, hands, live=live, claimed=lambda: {6: claim}), triage)
     items = by_number(found)
@@ -340,7 +331,7 @@ def test_s141_5_a_run_that_exits_2_reads_no_verdict(tmp_path: Path) -> None:
 
 
 def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
-    hands = {"PRS_OPEN #3": Hand("s1", AT, ended=End.OK)}
+    hands = {"PRS_OPEN #3": Hand(GateSession("s1"), AT, ended=End.OK)}
     source = Source({3: [PRS], 6: [FIRST, NEXT]}, pulls={n: pull() for n in (3, 4, 5, 6)})
     lines = (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
     triage = issues(reading(7, "NEW"), reading(11, "UNBLOCKED"), reading(30, "BLOCKED", "waits on romamo/demo#7:open"))
@@ -418,7 +409,7 @@ def test_s141_2_a_whole_item_named_by_its_subject_reads_hand_due_and_handed(chec
 
 def test_s141_2_a_whole_item_handed_within_retry_reads_handed(tmp_path: Path) -> None:
     incident = Finding("INCIDENT_OPEN", "#50", "staging is down", True, (), "resolve #50")
-    hands = {item_key(incident): Hand("s1", AT, ended=End.OK)}
+    hands = {item_key(incident): Hand(GateSession("s1"), AT, ended=End.OK)}
     found = by_number(listed(walked(tmp_path, Source({1: [incident]}), hands), issues(reading(50, "NEW"))))
     assert (found[50]["walk"], found[50]["session"], found[50]["holder"]) == ("handed", "s1", "agent")
 
@@ -426,7 +417,9 @@ def test_s141_2_a_whole_item_handed_within_retry_reads_handed(tmp_path: Path) ->
 def test_s141_2_a_subject_the_tick_hands_from_a_later_row_reads_hand(tmp_path: Path) -> None:
     prs = Finding("PRS_OPEN", REPO, "#5", True, ((5, SHA),), None)
     vetoed = Finding("VETOED", REPO, "#5", True, (), "revert")
-    ticked = walked(tmp_path, Source({3: [prs], 4: [vetoed]}, pulls={5: pull()}), {"PRS_OPEN #5": Hand("s1", AT)})
+    ticked = walked(
+        tmp_path, Source({3: [prs], 4: [vetoed]}, pulls={5: pull()}), {"PRS_OPEN #5": Hand(GateSession("s1"), AT)}
+    )
     assert ticked.decision.action is Action.LAUNCH
     found = by_number(listed(ticked, {}))
     assert (found[5]["walk"], found[5]["row"], found[5]["tier"]) == ("hand", "VETOED", 4)

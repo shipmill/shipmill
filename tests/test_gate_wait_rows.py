@@ -17,10 +17,12 @@ from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
 from shipmill.domain.gate.credential import TOKEN_PREFIX as PREFIX
 from shipmill.domain.gate.credential import Token, TokenSource
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.host.claude import credential_id, inspect
 from shipmill.status import Row, Verdict, report
 from shipmill.store.credential_pauses import pause_path, save_pause
-from shipmill.walk import HANDED, End, Hand, Handed, Head
+from shipmill.store.gate_records import HANDED, save_handed
 
 from .test_status_picture import REPO, facts, gate, job
 from .test_watch_gate_idle import Host, host, rows, ws
@@ -97,12 +99,16 @@ def test_s089_13_a_pause_file_shipmill_doesnt_write_is_refused(ws: ModuleType, t
 def test_s089_13_each_hand_in_backoff_is_a_gate_retry_row_soonest_first(ws: ModuleType, tmp_path: Path) -> None:
     head = Head("a" * 40, "SUCCESS")
     hands = {
-        "PRS_OPEN #3": Hand("s0", NOW, head, ended=End.ERROR, errors=2, until=NOW + dt.timedelta(hours=1)),
-        "f00dfacecafe1234": Hand("s1", NOW, ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=15)),
-        "PRS_OPEN #4": Hand("s2", NOW, head, ended=End.ERROR, errors=1, until=NOW - dt.timedelta(minutes=1)),
-        "ISSUES NEW #5": Hand("s3", NOW),
+        "PRS_OPEN #3": Hand(GateSession("s0"), NOW, head, ended=End.ERROR, errors=2, until=NOW + dt.timedelta(hours=1)),
+        "f00dfacecafe1234": Hand(
+            GateSession("s1"), NOW, ended=End.ERROR, errors=1, until=NOW + dt.timedelta(minutes=15)
+        ),
+        "PRS_OPEN #4": Hand(
+            GateSession("s2"), NOW, head, ended=End.ERROR, errors=1, until=NOW - dt.timedelta(minutes=1)
+        ),
+        "ISSUES NEW #5": Hand(GateSession("s3"), NOW),
     }
-    Handed(hands).save(tmp_path / HANDED)
+    save_handed(tmp_path / HANDED, Handed(hands))
     record = tmp_path / "gate.json"
     record.write_text(json.dumps({"fingerprint": "f00dfacecafe1234", "item": "INCIDENT_OPEN #9"}), encoding="utf-8")
     rows = ws.retry_rows(tmp_path / HANDED, record, NOW)
@@ -174,7 +180,7 @@ def test_s089_13_a_token_file_the_gate_refuses_gives_no_row_not_the_logins(ws: M
 
 
 def test_s089_13_a_gate_json_shipmill_doesnt_write_is_refused(ws: ModuleType, tmp_path: Path) -> None:
-    Handed({}).save(tmp_path / HANDED)
+    save_handed(tmp_path / HANDED, Handed({}))
     (tmp_path / "gate.json").write_text("[1]", encoding="utf-8")
     with pytest.raises(ws.Refused, match="gate.json: expected a JSON object"):
         ws.retry_rows(tmp_path / HANDED, tmp_path / "gate.json", NOW)

@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.item_identity import subjects
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import readings
-from shipmill.findings import Finding
 
 from . import questions, threads, watch_out
 

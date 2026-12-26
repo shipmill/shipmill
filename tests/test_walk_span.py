@@ -3,7 +3,7 @@ by its list read (D-154) no longer reads as `read tiers 1-7`"""
 
 import pytest
 
-from shipmill.walk import span
+from shipmill.domain.gate.walk_order import span
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,7 @@ from shipmill.commands._states.counts import Source as Source  # the result's ty
 from shipmill.commands._states.counts import Summed as Summed
 from shipmill.commands._states.counts import Tally as Tally
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.watch_row import ISSUES
 from shipmill.domain.grammar import KIND_NAME, TRIAGE_STATE, RepoName
 from shipmill.domain.items.triage_patch import READ_KEY
@@ -23,7 +24,6 @@ from shipmill.domain.items.triage_states import states
 from shipmill.policy.fleet import fleet_repos, unique
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, journal_moment, load_sessions, load_ticks
 from shipmill.store.gates import gate_job, job_repos
-from shipmill.walk import TIERS
 
 NAME = "states"
 HELP = "how often each triage state was handed and read, from this host's gate journals (spec 129)"

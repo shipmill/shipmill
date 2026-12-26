@@ -21,13 +21,13 @@ from shipmill.deprecations_report import (
     report,
     upgrade_state,
 )
+from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LATER_LABEL, Issue, PullRequest
 from shipmill.launchd import DEFAULT_TOOL, build, gate_repos, label
 from shipmill.model import Labels
 from shipmill.upgrades import Upgrade, UpgradeId, body
 from shipmill.upgrades import find as find_upgrade
-from shipmill.walk import DECISION_LABEL
 
 from . import configs
 from .conftest import POLICY

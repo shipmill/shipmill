@@ -4,7 +4,7 @@ row knows which pull requests or issues are its own; CUT_LINE stays a cut item's
 
 import datetime as dt
 
-from shipmill.findings import Finding
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import CUT_LINE, prompt
 
 NOW = dt.datetime(2026, 12, 24, 12, 0, tzinfo=dt.UTC)

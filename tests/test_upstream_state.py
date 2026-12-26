@@ -20,12 +20,13 @@ from shipmill.domain import ShipmillError
 from shipmill.domain.items.upstream_reports import ACTION, ReportRow, ReportState
 from shipmill.forge import upstream_reads
 from shipmill.forge.upstream_reads import product_readers
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 from shipmill.model import ItemRef
 
 from . import questions, threads, watch_out
 from .conftest import at_origin_head, inited_checkout
 from .moved_commands import Ran, Run, help_of, moved, refusal
+from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"

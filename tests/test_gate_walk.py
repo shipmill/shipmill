@@ -19,11 +19,14 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.config import Table
 from shipmill.domain.gate.change_check import Changes, Marker, Pull
+from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.session_state import Deaths
-from shipmill.domain.gate.walk_records import Cursor, SweepFailed, phase_point
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, SweepFailed, phase_point, sweep_due
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.forge.change_check import check
 from shipmill.gate import (
     RECORD,
@@ -42,6 +45,7 @@ from shipmill.model import ItemRef
 from shipmill.policy.land_window import LandWindow, window_change
 from shipmill.policy.land_window import read as read_window
 from shipmill.reconcile.state_read import StateRead
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.session_waits import DECISIONS
 from shipmill.store.walk_records import (
     CURSOR,
@@ -54,7 +58,6 @@ from shipmill.store.walk_records import (
     save_sweep_failed,
     save_swept,
 )
-from shipmill.walk import CURSOR_OVERLAP, HANDED, Hand, Handed, WaitedItem, sweep_due
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_headless import PID, STARTED, log_of
@@ -648,7 +651,7 @@ def test_s046_14_a_handed_item_gives_way_and_every_item_handed_is_unchanged(chec
 def dead_launch(git: Git, item: Finding, deaths: Deaths | None) -> None:
     """A headless launch of item at NOW whose session died 5 s later"""
     save_launch(state_dir(git) / RECORD, Launch(item_key(item), str(ONE), NOW, Process(PID, STARTED), deaths))
-    Handed({item_key(item): Hand(str(ONE), NOW)}).save(state_dir(git) / HANDED)
+    save_handed(state_dir(git) / HANDED, Handed({item_key(item): Hand(GateSession(str(ONE)), NOW)}))
     log = log_of(git, ONE)
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("", encoding="utf-8")
@@ -817,7 +820,7 @@ def test_s046_17_an_answered_item_is_read_again_when_it_is_updated(checkout: Git
 
 
 def test_s046_12_subjects_order_by_number() -> None:
-    from shipmill.walk import order
+    from shipmill.domain.gate.walk_order import order
 
     ten, nine = (Finding("INCIDENT_OPEN", f"#{n}", "", True) for n in (10, 9))
     assert order([ten, nine]) == [nine, ten]
@@ -826,7 +829,7 @@ def test_s046_12_subjects_order_by_number() -> None:
 def test_914_an_agent_draft_is_an_item_only_when_land_isnt_observe() -> None:
     """Marking the App's own draft ready is a land-stage write: like PRS_OPEN, AGENT_DRAFT is
     handed only when land is propose or act, though watch_state.py marks it an agent's row"""
-    from shipmill.walk import Rows
+    from shipmill.reconcile.walk import Rows
 
     draft = Finding("AGENT_DRAFT", REPO, "#20", True, (), "mark each ready, then land it: ...")
     rows = Rows((draft,))
@@ -992,7 +995,8 @@ def test_s056_11_the_gates_change_check_reads_the_window_and_the_queue(
 
 
 def test_s056_12_land_due_comes_before_prs_open_and_only_when_land_isnt_observe() -> None:
-    from shipmill.walk import TIERS, Rows
+    from shipmill.domain.gate.walk_order import KINDS as TIERS
+    from shipmill.reconcile.walk import Rows
 
     assert TIERS[3][:2] == ("LAND_DUE", "PRS_OPEN")
     rows = Rows((PRS, LAND_DUE))
@@ -1001,7 +1005,7 @@ def test_s056_12_land_due_comes_before_prs_open_and_only_when_land_isnt_observe(
         found = walk(rows, rows.changes(None), swept, Handed(), NOW, dt.timedelta(hours=6), lands)
         assert (found.item, found.tier) == (item, None if item is None else 3)
         assert LAND_DUE in found.rows  # read and reported either way
-    handed_due = Handed().handing(LAND_DUE, "s1", NOW)
+    handed_due = handing(Handed(), LAND_DUE, GateSession("s1"), NOW)
     found = walk(rows, rows.changes(None), swept, handed_due, NOW, dt.timedelta(hours=6), True)
     assert found.item == PRS  # the queue's head handed: the walk goes on to PRS_OPEN
 
@@ -1070,11 +1074,11 @@ def test_s112_14_a_failed_sweep_backs_off_and_only_on_the_phase_rule() -> None:
     assert waits(5, hours=1) == dt.timedelta(hours=1) and waits(60, hours=6) == dt.timedelta(hours=6)
     known = Swept(NOW, (), None)  # the last good sweep, at 12:00
     second = SweepFailed(PHASE, 2, "e")  # due at PHASE, failed twice: 30 minutes on
-    assert sweep_due(known, second, PHASE + dt.timedelta(minutes=29), 6, REPO)[0] is False
-    assert sweep_due(known, second, PHASE + dt.timedelta(minutes=30), 6, REPO) == (True, None)
+    assert sweep_due(known.at, second, PHASE + dt.timedelta(minutes=29), 6, REPO)[0] is False
+    assert sweep_due(known.at, second, PHASE + dt.timedelta(minutes=30), 6, REPO) == (True, None)
     assert sweep_due(None, second, PHASE + dt.timedelta(minutes=29), 6, REPO)[0] is False  # no sweep.json yet
     # the wait passed, but the phase rule doesn't hold: a sweep after the latest phase point
-    assert sweep_due(Swept(PHASE, (), None), SweepFailed(PHASE, 1, "e"), PHASE + dt.timedelta(hours=1), 6, REPO) == (
+    assert sweep_due(PHASE, SweepFailed(PHASE, 1, "e"), PHASE + dt.timedelta(hours=1), 6, REPO) == (
         False,
         None,
     )

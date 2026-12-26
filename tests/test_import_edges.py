@@ -8,7 +8,7 @@ import sys
 from shipmill import agents, app, claim_lease, model
 from shipmill.domain.gate import claim
 
-HEAVY = ("shipmill.app", "shipmill.ops.claim", "shipmill.gate", "shipmill.walk")
+HEAVY = ("shipmill.app", "shipmill.ops.claim", "shipmill.gate", "shipmill.walk", "shipmill.reconcile.walk")
 
 
 def loaded(*modules: str) -> set[str]:

@@ -18,14 +18,16 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.domain.gate.credential import Token
+from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, load_launches, save_launches
 from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
-from shipmill.walk import HANDED, Hand, Handed
+from shipmill.store.gate_records import HANDED, load_handed, save_handed
 
 from .claims_hub import FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg, host
@@ -81,7 +83,7 @@ class Seen(FakeClaude):
         sandbox: Sandbox | None = None,
     ) -> int:
         assert self.state is not None
-        hands = Handed.load(self.state / HANDED).hands
+        hands = load_handed(self.state / HANDED).hands
         mine = {k for k, h in hands.items() if h.session == str(session)}
         refs = set() if self.hub is None else {r for r in self.hub.refs if self._held(r, session)}
         self.before.append((mine, refs))
@@ -140,7 +142,7 @@ def one_live(git: Git, root: Path, *, claims: Claimed | None = None) -> None:
 
 
 def hands(git: Git) -> Mapping[str, Hand]:
-    return Handed.load(state_of(git) / HANDED).hands
+    return load_handed(state_of(git) / HANDED).hands
 
 
 # -- S-116-6: at the cap RUNNING, naming each; under it the change check and the walk
@@ -245,7 +247,7 @@ def test_s116_7_a_live_sessions_subject_and_item_are_never_handed_again_whatever
     other = Launch(item_key(INCIDENT), str(OTHER), NOW - 20 * MINUTE, launch(OTHER, "x").process, worktree=root)
     save_launches(state_of(checkout) / RECORD, Launches(newest, (other,)))
     past = NOW - dt.timedelta(hours=30)  # past retry_hours (24)
-    Handed({"ISSUES NEEDS_PR #7": Hand(str(NEWEST), past)}).save(state_of(checkout) / HANDED)
+    save_handed(state_of(checkout) / HANDED, Handed({"ISSUES NEEDS_PR #7": Hand(GateSession(str(NEWEST)), past)}))
     # #7 in tier 4 too, as another kind; the incident, OTHER's by its fingerprint, in tier 1
     decided = Finding("ISSUES", REPO, "DECIDED #7", True, (), "triage")
     source, claude = Source({1: [INCIDENT], 4: [decided], 6: [NEEDS_PR]}), FakeClaude()
@@ -256,7 +258,9 @@ def test_s116_7_a_live_sessions_subject_and_item_are_never_handed_again_whatever
     first = f"every item was handed; the first, {INCIDENT.brief()} (tier 1), went to session {OTHER};"
     assert decision.reason.startswith(first)
     assert {"tier 1", "tier 4", "tier 6"} <= set(source.reads)
-    assert hands(checkout)["ISSUES NEEDS_PR #7"] == Hand(str(NEWEST), past)  # kept past retry_hours while it lives
+    assert hands(checkout)["ISSUES NEEDS_PR #7"] == Hand(
+        GateSession(str(NEWEST)), past
+    )  # kept past retry_hours while it lives
 
 
 def test_s116_7_a_claim_held_by_a_live_session_of_the_gates_own_reads_as_handed(checkout: Git) -> None:
@@ -276,11 +280,15 @@ def test_s116_7_a_claim_held_by_a_live_session_of_the_gates_own_reads_as_handed(
 
 def test_s116_7_the_live_sessions_hand_records_no_end_while_it_runs(checkout: Git) -> None:
     one_live(checkout, checkout.root.absolute())
-    Handed({"ISSUES NEW #842": Hand(str(NEWEST), NOW - 20 * MINUTE)}).save(state_of(checkout) / HANDED)
+    save_handed(
+        state_of(checkout) / HANDED, Handed({"ISSUES NEW #842": Hand(GateSession(str(NEWEST)), NOW - 20 * MINUTE)})
+    )
 
     tick(checkout, Source({6: [NEEDS_PR]}), headless(2), started=running(NEWEST))
 
-    assert hands(checkout)["ISSUES NEW #842"] == Hand(str(NEWEST), NOW - 20 * MINUTE)  # no end: its log has none yet
+    assert hands(checkout)["ISSUES NEW #842"] == Hand(
+        GateSession(str(NEWEST)), NOW - 20 * MINUTE
+    )  # no end: its log has none yet
 
 
 # #3383: LAND_DUE names its pull request by its subject, `#5`, and is held as a PRS_OPEN row's is
@@ -292,7 +300,9 @@ def test_s116_7_the_queues_head_a_live_session_holds_is_never_handed_as_land_due
     claims = Claimed(holder(NEWEST), (5,), until(30).value) if by == "claim" else None
     one_live(checkout, checkout.root.absolute(), claims=claims)
     if by == "hand":
-        Handed({"PRS_OPEN #5": Hand(str(NEWEST), NOW - 20 * MINUTE)}).save(state_of(checkout) / HANDED)
+        save_handed(
+            state_of(checkout) / HANDED, Handed({"PRS_OPEN #5": Hand(GateSession(str(NEWEST)), NOW - 20 * MINUTE)})
+        )
     claude = FakeClaude()
 
     decision, launched = tick(checkout, Source({3: [LAND_DUE]}), headless(2), started=running(NEWEST), claude=claude)

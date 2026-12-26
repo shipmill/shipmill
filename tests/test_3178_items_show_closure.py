@@ -24,16 +24,11 @@ def test_items_show_imports_no_gate_walk_claims_app_or_github() -> None:
 
 
 def test_the_moved_names_keep_their_old_homes() -> None:
-    """The gate, the walk and the status report's readers keep their names, the same objects"""
-    from shipmill import gate, status, walk
-    from shipmill.domain.gate import gate_records as records  # spec 173 slice 9: gate_files.py is gone
+    """The gate and the status report's readers keep their names, the same objects"""
+    from shipmill import gate, status
     from shipmill.domain.gate import triage_line  # spec 169 slice 20: the triage line's one home
     from shipmill.store import gate_records as codec
 
-    for name in ("SUBJECT_KEY", "End", "Hand", "Head", "WaitedItem"):
-        assert getattr(walk, name) is getattr(records, name)
-    for name in ("HANDED", "ITEMS", "NEXT", "hand_of", "malformed"):
-        assert getattr(walk, name) is getattr(codec, name)
     for name in ("TICK", "TICK_KEYS", "items_of"):
         assert getattr(gate, name) is getattr(codec, name)
     assert status.Issue is triage_line.TriageIssue

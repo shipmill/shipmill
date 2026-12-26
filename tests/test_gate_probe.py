@@ -11,11 +11,11 @@ import pytest
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import End
 from shipmill.gate import Action
 from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.store.credential_pauses import load_pause, save_pause
-from shipmill.walk import End
 
 from .test_gate import checkout
 from .test_gate_pause import LATER, LIMITED, Gate, ended, folder, token_at

@@ -16,6 +16,7 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
+from shipmill.domain.gate.gate_records import End
 from shipmill.gate import (
     RECORD,
     Action,
@@ -31,7 +32,6 @@ from shipmill.github_budget import HOST
 from shipmill.host.git import Git
 from shipmill.host_pause import DISK_FLOOR, HostPause, HostSeams, Rate, load_host_pause, save_host_pause
 from shipmill.store.credential_pauses import load_pause, save_pause
-from shipmill.walk import End
 
 from .claims_hub import FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg

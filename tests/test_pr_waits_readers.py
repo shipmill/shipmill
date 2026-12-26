@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.gate_records import WaitedItem
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import PAGE, waited_items, waited_query
 from shipmill.forge.triage_reads import read_states
@@ -19,7 +20,6 @@ from shipmill.gate import state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
-from shipmill.walk import WaitedItem
 
 from .test_gate import checkout
 from .test_shipmill_link import no_comments, pr

@@ -37,12 +37,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO
 
+from shipmill.domain.gate.gate_records import End
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.github_budget import Bucket, Budget, Ledger, Priority, graphql_probe
 from shipmill.history import PAUSES, PauseLine, append, prune_journal
 from shipmill.store.credential_pauses import pauses_dir
-from shipmill.walk import End, malformed, write
+from shipmill.store.gate_records import malformed, write
 
 CAUSES = (End.GITHUB_LIMIT, End.DISK)
 PAUSES_LOCK = "pauses.lock"  # the flock every write of the pause journal takes (S-115-9)

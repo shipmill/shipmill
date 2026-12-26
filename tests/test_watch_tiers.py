@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 
 from shipmill.forge import triage_queries
-from shipmill.gate import parse_findings
 
 from . import configs, questions, threads, watch_out
 from .conftest import at_origin_head, inited_checkout
+from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

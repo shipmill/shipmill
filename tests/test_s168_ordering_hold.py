@@ -10,18 +10,21 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.hands import freed_issue
 from shipmill.domain.gate.start import Candidate, IssueTake, clauses, gather, holds, take
 from shipmill.domain.gate.start_record import Hold, Start, parse_start
 from shipmill.domain.gate.walk_records import ListedMark
+from shipmill.domain.gate.walked import Pick, Walked, due_items
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.clause import Clause, HoldState, Kind
-from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import Action as TakeAction
 from shipmill.model import Answer, ItemRef, Take
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Hand, Handed, Pick, Walked, due_items, freed_issue
 
 from .test_gate import FakeClaude
 from .test_gate_walk import NOW, tick
@@ -201,7 +204,7 @@ def blockers(*closes: dt.datetime | None) -> tuple[Blocker, ...]:
 
 
 def test_s168_4_several_dependencies_free_the_hand_once_all_closed_the_latest_after_it() -> None:
-    hand = Hand("s", HANDED_AT)
+    hand = Hand(GateSession("s"), HANDED_AT)
     row = build_row((B, READY))
     after, before = HANDED_AT + dt.timedelta(minutes=34), HANDED_AT - dt.timedelta(hours=2)
     found = walked(row, listing(item(B, blockers=blockers(before, after))), hand)
@@ -217,9 +220,9 @@ def test_s168_4_due_items_names_an_issue_whose_dependencies_freed_its_hand() -> 
     closed = HANDED_AT + dt.timedelta(minutes=34)
     freed = listing(item(B, blockers=(Blocker(REPO, A, True, closed),)))
     pick = Pick(lambda: freed, ListedMark(closed + dt.timedelta(minutes=1), frozenset({B})))
-    hands = Handed({f"ISSUES NEEDS_PR #{B}": Hand("s", HANDED_AT)})
+    hands = Handed({f"ISSUES NEEDS_PR #{B}": Hand(GateSession("s"), HANDED_AT)})
     assert due_items(freed, pick, hands, NOW, RETRY, 3, {}) == (B,)
-    later = Handed({f"ISSUES NEEDS_PR #{B}": Hand("s", closed + dt.timedelta(minutes=1))})
+    later = Handed({f"ISSUES NEEDS_PR #{B}": Hand(GateSession("s"), closed + dt.timedelta(minutes=1))})
     assert due_items(freed, pick, later, NOW, RETRY, 3, {}) == ()
 
 
@@ -237,12 +240,12 @@ def test_s168_4_due_items_names_an_issue_whose_dependencies_freed_its_hand() -> 
 )
 def test_s168_5_an_issue_with_no_close_after_its_hand_stays_held(listed: Listing | None) -> None:
     row = build_row((B, READY))
-    found = walked(row, listed, Hand("s", HANDED_AT))
+    found = walked(row, listed, Hand(GateSession("s"), HANDED_AT))
     assert found.item is None and found.taken == row and found.subject == f"ISSUES NEEDS_PR #{B}"
 
 
 def test_s168_5_freed_issue_reads_only_a_close_after_the_hand() -> None:
-    hand = Hand("s", HANDED_AT)
+    hand = Hand(GateSession("s"), HANDED_AT)
     listed = Listed(B, item(B).kind, "b", NOW, item(B).labels)
     assert not freed_issue(hand, None) and not freed_issue(hand, listed)
     assert not freed_issue(hand, item(B, blockers=blockers(HANDED_AT)))

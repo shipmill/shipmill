@@ -9,12 +9,13 @@ import pytest
 
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 
 from . import watch_out
 from .test_intake_plan_hold import Held
 from .test_intake_plans import GOALS, open_plan, owner
 from .test_watch_plans import BOT, NOW, intake_lines, plan_row
+from .watch_lines import parse_findings
 
 
 @pytest.fixture(scope="module")

@@ -12,18 +12,9 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import AppCheck
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    Action,
-    Decision,
-    Finding,
-    Launch,
-    Process,
-    save_launch,
-    state_dir,
-    tick_lines,
-    tick_record,
-)
+from shipmill.gate import Action, Decision, Launch, Process, save_launch, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.store.session_waits import DECISIONS, WAITING
 

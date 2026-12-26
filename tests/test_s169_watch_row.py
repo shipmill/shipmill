@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import findings, gate
+from shipmill import gate
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.reconcile.state_read import StateRead
@@ -74,7 +74,7 @@ def test_s169_28_the_gate_walks_the_rows_the_watch_made(tmp_path: Path) -> None:
     source = gate.watch_state("o/r", tmp_path, StateRead(), tmp_path / "state", NOW, reader=reader)
     for rows in (source.tier(3, Changes("sig", known={})), source.sweep(Changes("sig"))):
         assert [id(r) for r in rows] == [id(r) for r in made]
-    assert {type(r) for r in made} == {WatchRow} and findings.Finding is WatchRow
+    assert {type(r) for r in made} == {WatchRow}
 
 
 @pytest.mark.parametrize(

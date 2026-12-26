@@ -14,6 +14,7 @@ from shipmill.agents import Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token
+from shipmill.domain.gate.gate_records import End
 from shipmill.domain.reference import ItemRef
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.github_budget import Bucket
@@ -22,7 +23,6 @@ from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, Preflight, PreflightPause, save_host_pause, start_preflight
 from shipmill.ops.claim import Outcome, claim
 from shipmill.store.credential_pauses import load_pause
-from shipmill.walk import End
 
 from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host

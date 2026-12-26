@@ -32,6 +32,8 @@ READERS = (
     "ops/item_answer.py",  # spec 169: `items show`'s answer, moved out of items_show.py
     "commands/items_show.py",
     "walk.py",
+    "reconcile/walk.py",  # spec 173: the walk and its rules of a hand, moved out of it
+    "domain/gate/hands.py",
     "gate.py",
     "domain/gate/incident.py",
     "commands/script_pr__gate.py",

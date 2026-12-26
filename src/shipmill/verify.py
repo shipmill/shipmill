@@ -50,7 +50,7 @@ from shipmill.errors import ReleaseError
 from shipmill.hooks import SETTINGS, HookRunner, pre_command, run_hook
 from shipmill.host.sandbox import Sandbox
 from shipmill.plugin import PLUGIN, effective, listed_installs, session_project
-from shipmill.walk import malformed, write
+from shipmill.store.gate_records import malformed, write
 
 TIMEOUT = 30 * 60.0  # seconds a command may run before the check stops it
 POLL = 0.05  # seconds between looks at whether a command exited

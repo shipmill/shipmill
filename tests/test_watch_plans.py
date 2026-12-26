@@ -11,15 +11,16 @@ from typing import Any
 
 import pytest
 
-from shipmill import walk as gate_walk
 from shipmill.domain import ShipmillError
+from shipmill.domain.gate import walk_order
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.gate import Action, decide, parse_findings
+from shipmill.gate import Action, decide
 from shipmill.state import triage as triage_state
 
 from . import plans, triage_rules, verdicts, watch_out
 from .test_intake_plans import Fake, issue, plan
+from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCH_STATE = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -114,8 +115,8 @@ def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType, tmp_pa
     """Amended by D-165 (#2488): PLANS stays in tier 7 and the sweep, which runs intake without
     the goal triggers, so its row takes up the plans' replies and carries no goal's PLAN_DUE,
     which the weekly retro's full report hands"""
-    assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7]
-    assert "PLANS" in ws.SWEPT and "PLANS" in gate_walk.SWEPT
+    assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == walk_order.KINDS[7]
+    assert "PLANS" in ws.SWEPT
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "product.md").touch()
     swept = ws.intake_asked(ws.watch(tmp_path), False)
@@ -125,7 +126,7 @@ def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType, tmp_pa
     (row,) = ws.plans_rows(text, "o/r", BOT, trusted_only=True).rows
     assert row.detail == "PLAN_ANSWERED #21; PLAN_ACCEPTED #22" and "PLAN_DUE" not in row.detail
     (found,) = parse_findings(json.dumps(row.json(), sort_keys=True))
-    assert gate_walk.tier_of(found) == 7
+    assert walk_order.tier_of(found) == 7
 
 
 def test_s028_13_trusted_only_starts_none_for_a_plan_the_bot_login_did_not_open(ws: ModuleType) -> None:

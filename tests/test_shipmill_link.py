@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate import walk_order
 from shipmill.domain.items import triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import CONNECTIONS
@@ -277,11 +278,11 @@ def test_s041_23_the_script_reads_a_hold_comment_on_an_issue_and_on_a_pull_reque
 
 
 def test_s041_23_the_watch_status_and_gate_count_it_as_a_triage_action(ws: ModuleType) -> None:
-    from shipmill import triage_states, walk
+    from shipmill import triage_states
 
     assert "HOLD_UNLINKED" in ws.TRIAGE_ACTION
     assert triage_states.issue_bucket("HOLD_UNLINKED") == "to triage"
-    assert any("HOLD_UNLINKED" in str(states) for states in walk.TIERS.values())
+    assert any("HOLD_UNLINKED" in str(states) for states in walk_order.KINDS.values())
 
 
 # -- S-041-24: the docs ---------------------------------------------------------------------------

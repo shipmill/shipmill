@@ -110,12 +110,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
     ),
     (
-        "shipmill.commands.states",
-        "shipmill.walk",
-        ("TIERS",),
-        "the walk's tiers, whose sixth lists the kinds `states` prints a row for (S-129-8). Removed by 4.3, the gate",
-    ),
-    (
         "shipmill.store.gates",
         "shipmill.launchd",
         ("SANDBOX_FLAG", "gate_repos", "loaded", "read_job"),

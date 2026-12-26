@@ -4,7 +4,8 @@
 session per free slot. This page explains, in one place, how a tick decides what that session
 works on and why it leaves every other open item alone. The rule itself is spread over spec 046
 and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127, 137);
-the code that holds all of it is `src/shipmill/walk.py` (`TIERS`, `order`, `walk`) and
+the code that holds all of it is `src/shipmill/reconcile/walk.py` (`walk`),
+`src/shipmill/domain/gate/walk_order.py` (`KINDS`, `order`) and
 `src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`), with the change check in
 `src/shipmill/forge/change_check.py` (`check`) and the read of each tier in
 `src/shipmill/reconcile/state_read.py` (`WatchState`). When this page and the code
@@ -204,7 +205,8 @@ The walk reads the tiers in this order. A kind no tier names falls to tier 6 (S-
 | 6 | the tier 6 triage states in their place order, with `SPEC_UNSPLIT` (an approved spec nobody split, spec 053) right after `UNBLOCKED` | GitHub |
 | 7 | `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
 
-The table is `TIERS` in `walk.py`, built from `triage_state.py`'s `STATES` on first use, so
+The table is `KINDS` in `domain/gate/walk_order.py`, built from the watch's `TIERS`
+(`domain/gate/watch_tiers.py`) and `triage_state.py`'s `STATES`, so
 tiers 4 and 6 follow the state table and never drift from it. A tier's own read may name an
 earlier tier's kind, and the walk takes it where it is read: a `DECIDED` relayed with the label
 off is read and taken in tier 6, since tier 4 reads only labelled items.
@@ -232,7 +234,7 @@ it sorts by, in turn:
 ## 6. Why a row is not taken
 
 The walk goes down the sorted rows and skips each one that matches a rule below. All of these
-are in `walk()` in `walk.py`.
+are in `walk()` in `reconcile/walk.py`.
 
 | Reason | Rule | Where |
 |---|---|---|

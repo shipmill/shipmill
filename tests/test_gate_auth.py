@@ -35,7 +35,7 @@ from shipmill.gate import (
 )
 from shipmill.host.claude import COMMAND, claude_auth
 from shipmill.host.git import Git
-from shipmill.walk import HANDED
+from shipmill.store.gate_records import HANDED
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import LOGIN, PID, STARTED, Reads, checkout, headless, interactive, log_of
