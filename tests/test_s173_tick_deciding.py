@@ -536,16 +536,15 @@ def test_a_dry_run_sees_the_claims_the_last_session_still_has_as_the_gates_own()
     assert standing(hub) == {3: ("gate s1", 60)}
 
 
-def test_an_issue_a_live_session_claimed_is_not_said_to_be_another_holders() -> None:
-    """S-116-7"""
-    last, live = launched("s1"), claimed(launched("s2", pid=8), 4)
-    world = due(4)
+def test_an_issue_a_live_session_claimed_itself_is_no_other_holders() -> None:
+    """S-116-7: `gate.json` lists the claims of its launch alone, GitHub that one too"""
+    last, live = launched("s1"), launched("s2", pid=8)
+    world = due(5)
     world.agents = config(max_sessions=3)
-    world.launches.kept = Launches(last, (live,))
+    world.launches.kept = Launches(last, (claimed(live, 4),))
     world.machine.runs["s2"] = runs(live)
-    claims(world, live)
-    found = tick(world.ports(), world.given()).decision
-    assert "claimed by" not in found.reason, found.reason
+    claims(world, claimed(live, 4, 5))
+    assert "claimed by" not in tick(world.ports(), world.given()).decision.reason
 
 
 def test_a_launch_a_check_stopped_stops_no_finished_session() -> None:
