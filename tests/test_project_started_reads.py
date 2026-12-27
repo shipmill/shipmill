@@ -5,6 +5,7 @@ check issue waiting on the head's work and the head on its due check, and
 read for it; without gh or the network"""
 
 import datetime as dt
+import re
 from types import ModuleType
 from typing import Any
 
@@ -59,6 +60,22 @@ def started(*prs: dict[str, Any], subs: tuple[dict[str, Any], ...] = (), more: b
     node = head(subs=(check(), *subs))
     node["prs"] = {"pageInfo": {"hasNextPage": more}, "nodes": list(prs)}
     return node
+
+
+def served(references: int) -> dict[str, Any]:
+    """Head #7 as GitHub gives it to the heads' own query with that many cross-references, the last its merged part"""
+    found = re.search(r"prs: timelineItems\(.*?first: (\d+)\)", intake_queries.OPEN_HEADS)
+    first = int(some(found)[1])
+    events = [*(linked(n, "OPEN", part=None) for n in range(100, 99 + references)), linked(80, "MERGED")]
+    return started(*events[:first], more=references > first)
+
+
+# proves: S-106-29
+def test_3737_a_head_with_up_to_100_cross_references_is_read_and_one_with_more_refused() -> None:
+    for references in (50, 52, 100):
+        assert state(served(references)) == "PROJECT_CLOSING"
+    with pytest.raises(ShipmillError, match=r"project #7 has more than 100 cross-references"):
+        read(served(101))
 
 
 # -- intake_state.py --projects ---------------------------------------------------------------

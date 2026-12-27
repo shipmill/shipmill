@@ -66,7 +66,7 @@ IDLE_DAYS = 14  # S-106-17: a tree with no update this long reads PROJECT_IDLE
 # S-106-29: the pull requests linked to an open head of the checkout's own, as triage_state.py's
 # linked_prs reads them (a closing reference, a part it covers, or a link by hand), its work
 # done once they merged; a head with more refuses the read
-HEAD_PRS = 50
+HEAD_PRS = 100  # GitHub's page limit
 
 
 @dataclass(frozen=True)
