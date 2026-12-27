@@ -99,18 +99,29 @@ def tick_entry(
     report: TickReport | None,
     launches: Launches | None,
     states: Callable[[], Mapping[str, int] | None],
+    begun: Sequence[SessionBegun] = (),
 ) -> TickEntry:
-    """report None: a tick an error ended. states is asked only when the walk read tier 6"""
-    if report is None:
-        return TickEntry(record, ended)
+    """report None: a tick an error ended, with begun, the sessions it had started, each owed an end (#3675). states
+    is asked only when the walk read tier 6"""
     every = () if launches is None else (launches.newest, *launches.others)
-    session, begun = report.launch.chosen.session, report.launch.begun
+    if report is None:
+        return _failed(TickEntry(record, ended, begun=tuple(begun)), {o.session: o.item for o in every})
+    session, starts = report.launch.chosen.session, report.launch.begun
     item = next((o.item for o in every if session is not None and o.session == session), None)
     timed = {o.session for o in every if o.process is not None and o.process.started is not None}
     ready = report.launch.ready if report.decision.action is Action.LAUNCH else ()
     this = tuple(LaunchedItem(o.session, o.item) for o in started_now(launches, record))
-    entry = TickEntry(record, ended, session, item, launches=this, begun=begun, waits=waits(ready, begun, timed, ended))
+    entry = TickEntry(
+        record, ended, session, item, launches=this, begun=starts, waits=waits(ready, starts, timed, ended)
+    )
     return _walked(entry, report, states)
+
+
+def _failed(entry: TickEntry, items: Mapping[str, str | None]) -> TickEntry:
+    if not entry.begun:
+        return entry
+    started = tuple(LaunchedItem(one.session, items.get(one.session)) for one in entry.begun)
+    return replace(entry, session=started[0].session, item=started[0].item, launches=started)
 
 
 def _walked(entry: TickEntry, report: TickReport, states: Callable[[], Mapping[str, int] | None]) -> TickEntry:

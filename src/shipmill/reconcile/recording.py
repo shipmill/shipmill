@@ -24,7 +24,7 @@ from shipmill.domain.gate.gate_records import (
 )
 from shipmill.domain.gate.host import Checkout, Worktrees
 from shipmill.domain.gate.launch import Launches
-from shipmill.domain.gate.launched import OneLaunch, TickLaunch
+from shipmill.domain.gate.launched import OneLaunch, SessionBegun, TickLaunch
 from shipmill.domain.gate.tick_items import still_items
 from shipmill.domain.gate.tick_report import TickBeside, TickReport, TickTold, errored, recorded, said_beside
 from shipmill.domain.gate.walk_records import Snapshot
@@ -130,16 +130,17 @@ def run[Box](ports: Ports, launch: LaunchPorts[Box], around: RunPorts, given: Gi
     """The gate's run. A tick a shipmill error ends records ERROR with its fix, on tick.json and in the journal, and
     the error goes on; any other exception records nothing (S-048-9)"""
     previous = None if given.dry_run else around.files.tick()  # malformed, it fails the tick before it acts
+    begun: list[SessionBegun] = []
     try:
         before = ports.launches.load()  # S-116-12: the sessions whose end the tick may record
         unread = around.files.unread_sandbox()
-        report = decide(ports, launch, around, given, unread)
+        report = decide(ports, launch, around, given, unread, begun)
     except ShipmillError as exc:
         if not given.dry_run:
             phases = around.phases.phases()
             failed = errored(first_line(exc), exc.fix or DRY_RUN_FIX, around.told(), previous, given.now, phases)
             around.files.keep_tick(failed)
-            journal_step(around.journal, failed, around.clock(), None)
+            journal_step(around.journal, failed, around.clock(), None, begun)
         raise
     record: TickRecord | None = None
     if not given.dry_run:
@@ -156,13 +157,19 @@ def run[Box](ports: Ports, launch: LaunchPorts[Box], around: RunPorts, given: Gi
 
 
 def decide[Box](
-    ports: Ports, launch: LaunchPorts[Box], around: RunPorts, given: Given, unread: UnreadSandbox | None
+    ports: Ports,
+    launch: LaunchPorts[Box],
+    around: RunPorts,
+    given: Given,
+    unread: UnreadSandbox | None,
+    begun: list[SessionBegun],
 ) -> TickReport:
-    """The tick and its launch, then what its state folder says beside them"""
+    """The tick and its launch, then what its state folder says beside them. begun: the sessions it starts"""
     found = tick(ports, given)
-    done = (
-        TickLaunch(OneLaunch(found.decision)) if isinstance(found, Ended) else launch_all(ports, launch, given, found)
-    )
+    if isinstance(found, Ended):
+        done = TickLaunch(OneLaunch(found.decision))
+    else:
+        done = launch_all(ports, launch, given, found, begun)
     files, decision = around.files, done.chosen.decision
     session = ended_session(ports, decision)
     denied = () if session is None else files.denied(session)

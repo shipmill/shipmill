@@ -144,7 +144,11 @@ def test_s173_23_a_second_start_that_fails_leaves_the_first_session_and_nothing_
     with pytest.raises(ShipmillError, match="could not be started"):
         launch(made)
     assert made.hands() == {"ISSUES NEW #5": FIRST} and made.kept().session == FIRST
-    assert made.trees.there == [tree(FIRST)] and made.world.seen[-2:] == ["put the walk back", f"remove gate-{SECOND}"]
+    assert made.trees.there == [tree(FIRST)] and made.world.seen[-3:] == [
+        f"remove gate-{SECOND}",
+        "put the walk back",
+        "write the walk",
+    ]
 
 
 def test_s173_23_a_worktree_with_changes_outlives_the_start_that_failed() -> None:

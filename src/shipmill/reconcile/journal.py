@@ -10,6 +10,7 @@ from typing import Protocol
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import STOPPED, End, Launched, SessionEnd, TickLine, TickRecord, Unpushed
 from shipmill.domain.gate.launch import Launches
+from shipmill.domain.gate.launched import SessionBegun
 from shipmill.domain.gate.tick_journal import (
     SETTLED,
     LogResult,
@@ -80,12 +81,19 @@ class JournalPort(Protocol):
         ...
 
 
-def journal_step(port: JournalPort, record: TickRecord, ended: dt.datetime, report: TickReport | None) -> str | None:
-    """Spec 113, after tick.json. report None: a tick an error ended, whose line is all it adds"""
+def journal_step(
+    port: JournalPort,
+    record: TickRecord,
+    ended: dt.datetime,
+    report: TickReport | None,
+    begun: Sequence[SessionBegun] = (),
+) -> str | None:
+    """Spec 113, after tick.json. report None: a tick an error ended, whose line is all it
+    adds, with begun, the sessions it had started"""
     try:
         launches = port.launches()
         every = () if launches is None else (launches.newest, *launches.others)
-        port.add_tick(tick_entry(record, ended, report, launches, port.states))
+        port.add_tick(tick_entry(record, ended, report, launches, port.states, begun))
         if report is not None and report.decision.action in SETTLED:
             own = {report.launch.chosen.session, *(o.session for o in started_now(launches, record))}
             live = () if launches is None or launches.live is None else port.running(launches)

@@ -736,7 +736,7 @@
 "test_gate_reads_as::test_s093_9_a_failed_mint_reads_as_the_host_with_the_same_decision_and_exit": [{"hold": 1, "login": 1, "state": 1}, {"hold": 1, "login": 1, "state": 1}],
 "test_gate_reads_as::test_s093_9_a_malformed_tick_cache_is_no_failed_mint_and_ends_the_tick_error": [{"hold": 1}],
 "test_gate_real_ticks::test_a_checkout_with_tracked_changes_ends_the_tick_with_its_fix_until_they_go": [{"fetch": 1, "hold": 1, "ls-remote": 1}, {"hold": 1}, {"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
-"test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[commit]": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
+"test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[commit]": [{"changes": 1, "hold": 1, "login": 1, "matching_refs": 2, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_real_ticks::test_a_claim_that_fails_for_want_of_a_network_starts_nothing[matching-refs]": [{"changes": 1, "hold": 1, "matching_refs": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}],
 "test_gate_real_ticks::test_a_dead_sessions_item_starts_again_and_the_next_tick_says_running": [{"changes": 1, "hold": 1, "login": 1, "sweep": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}, {"changes": 1, "hold": 1, "issues": 1, "login": 1, "tier 1": 1, "tier 2": 1, "tier 3": 1, "tier 4": 1, "tier 6": 1}, {}],
 "test_gate_real_ticks::test_a_fetch_that_fails_for_want_of_a_network_ends_the_tick": [{"hold": 1, "ls-remote": 1}],
