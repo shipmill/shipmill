@@ -15,7 +15,7 @@ from shipmill.domain.release.downstream import (
     REPORT_RUNNING,
     SERVER,
     WORKFLOW,
-    Check,
+    CheckRun,
     CommitSha,
     Conclusion,
     DispatchRefused,
@@ -124,9 +124,9 @@ def start(
         )
         if d.report_only:
             summary += "\n\nThis downstream is report-only: its result never holds the merge."
-            running = Check(check_name(d.name), Status.COMPLETED, Conclusion.NEUTRAL, REPORT_RUNNING, summary)
+            running = CheckRun(check_name(d.name), Status.COMPLETED, Conclusion.NEUTRAL, REPORT_RUNNING, summary)
         else:
-            running = Check(check_name(d.name), Status.IN_PROGRESS, None, RUNNING, summary)
+            running = CheckRun(check_name(d.name), Status.IN_PROGRESS, None, RUNNING, summary)
         when = clock()
         check_id = put(library, sha, replace(running, external_id=external_id(sid, when)))
         inputs = {"library-repo": pull.repo, "library-ref": sha, "shipmill-id": sid}

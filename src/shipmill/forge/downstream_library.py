@@ -9,7 +9,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.release.downstream import (
     WORKFLOW,
-    Check,
+    CheckRun,
     Conclusion,
     Pull,
     Status,
@@ -79,7 +79,7 @@ def parse_check(found: dict[str, Any]) -> Written:
         raise ShipmillError(
             f"GitHub's check run {name} has status {found.get('status')!r} and conclusion {found.get('conclusion')!r}"
         ) from None
-    check = Check(
+    check = CheckRun(
         name,
         status,
         conclusion,
@@ -91,7 +91,7 @@ def parse_check(found: dict[str, Any]) -> Written:
     return Written(int(found["id"]), check)
 
 
-def payload(check: Check) -> dict[str, object]:
+def payload(check: CheckRun) -> dict[str, object]:
     """The body of GitHub's create and update calls, without the head SHA"""
     body: dict[str, object] = {
         "name": check.name,
@@ -142,7 +142,7 @@ class GhLibrary:
                 ours.append(run)
         return parse_check(max(ours, key=lambda run: int(run["id"]))) if ours else None
 
-    def create_check(self, sha: str, check: Check) -> int:
+    def create_check(self, sha: str, check: CheckRun) -> int:
         body = json.dumps({**payload(check), "head_sha": sha})
         text = self._writer.write(["api", "-X", "POST", f"{self._api}/check-runs", "--input", "-"], body)
         found = _json(text, f"the check {check.name}")
@@ -150,7 +150,7 @@ class GhLibrary:
             raise ShipmillError(f"gh api printed no id for the check {check.name}")
         return int(found["id"])
 
-    def update_check(self, check_id: int, check: Check) -> None:
+    def update_check(self, check_id: int, check: CheckRun) -> None:
         args = ["api", "-X", "PATCH", f"{self._api}/check-runs/{check_id}", "--input", "-"]
         self._writer.write(args, json.dumps(payload(check)))
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.app import Answer
-from shipmill.domain.release.downstream import RUN_NAME_RULE, Check, Conclusion, Status, one_line
+from shipmill.domain.release.downstream import RUN_NAME_RULE, CheckRun, Conclusion, Status, one_line
 from shipmill.errors import ReleaseError
 from shipmill.forge.downstream_app import AppRuns
 from shipmill.ops.downstream_collect import collect
@@ -112,13 +112,13 @@ class RunsApi(DownstreamApi):
 class RecordingLibrary(FakeLibrary):
     """The library, keeping every update so a test sees each check concluded once"""
 
-    updates: list[tuple[int, Check]] = field(default_factory=list)
+    updates: list[tuple[int, CheckRun]] = field(default_factory=list)
 
-    def update_check(self, check_id: int, check: Check) -> None:
+    def update_check(self, check_id: int, check: CheckRun) -> None:
         super().update_check(check_id, check)
         self.updates.append((check_id, check))
 
-    def concluded(self, name: str) -> list[Check]:
+    def concluded(self, name: str) -> list[CheckRun]:
         found = self.find_check(SHA, f"downstream: {name}")
         return [c for i, c in self.updates if i == found and c.title not in {"running", "report-only: running"}]
 
@@ -298,7 +298,7 @@ def test_collect_exits_2_for_a_short_head(tmp_path: Path) -> None:
 
 def test_collect_exits_2_for_a_check_start_didnt_write(tmp_path: Path) -> None:
     library = RecordingLibrary()
-    library.create_check(SHA, Check("downstream: consumer-app", Status.IN_PROGRESS, None, "running", "", "junk"))
+    library.create_check(SHA, CheckRun("downstream: consumer-app", Status.IN_PROGRESS, None, "running", "", "junk"))
     with pytest.raises(ReleaseError, match="not the shipmill-id and dispatch time"):
         collected(library, RunsApi(), key_file(tmp_path))
 
@@ -416,6 +416,6 @@ def test_gh_library_reads_the_newest_check_back(tmp_path: Path) -> None:
     gh.chmod(0o755)
     written = library_at(tmp_path).read_check(SHA, "downstream: consumer-app")
     assert written is not None and written.id == 7
-    assert written.check == Check(
+    assert written.check == CheckRun(
         "downstream: consumer-app", Status.IN_PROGRESS, None, "running", "Testing", "x 1", "https://example.test/7"
     )

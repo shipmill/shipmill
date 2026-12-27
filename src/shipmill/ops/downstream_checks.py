@@ -3,7 +3,7 @@ and write it, and a check that has ended"""
 
 from typing import Protocol
 
-from shipmill.domain.release.downstream import Check, Conclusion, Pull, Status, Written, check_name
+from shipmill.domain.release.downstream import CheckRun, Conclusion, Pull, Status, Written, check_name
 from shipmill.policy.downstream import Downstream
 
 
@@ -17,9 +17,9 @@ class Library(Protocol):
         several; None when there is none"""
         ...
 
-    def create_check(self, sha: str, check: Check) -> int: ...
+    def create_check(self, sha: str, check: CheckRun) -> int: ...
 
-    def update_check(self, check_id: int, check: Check) -> None: ...
+    def update_check(self, check_id: int, check: CheckRun) -> None: ...
 
     def dispatch_collect(self, ref: str, pr: int, sha: str) -> None:
         """Start the library's caller on ref with pr and collect=sha, and sha=sha when the
@@ -29,16 +29,18 @@ class Library(Protocol):
 
 def ended(
     d: Downstream, conclusion: Conclusion, title: str, summary: str, details_url: str = "", mark: bool = True
-) -> Check:
+) -> CheckRun:
     """A completed check: a report-only downstream's is neutral, its title marked so unless
     mark is False"""
     if d.report_only:
         shown = f"report-only: {title}" if mark else title
-        return Check(check_name(d.name), Status.COMPLETED, Conclusion.NEUTRAL, shown, summary, details_url=details_url)
-    return Check(check_name(d.name), Status.COMPLETED, conclusion, title, summary, details_url=details_url)
+        return CheckRun(
+            check_name(d.name), Status.COMPLETED, Conclusion.NEUTRAL, shown, summary, details_url=details_url
+        )
+    return CheckRun(check_name(d.name), Status.COMPLETED, conclusion, title, summary, details_url=details_url)
 
 
-def put(library: Library, sha: str, check: Check) -> int:
+def put(library: Library, sha: str, check: CheckRun) -> int:
     """Update the check a workflow already wrote on the commit with that name, else create
     it, so a rerun never adds a second"""
     found = library.read_check(sha, check.name)

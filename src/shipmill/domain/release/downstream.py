@@ -89,7 +89,7 @@ class Conclusion(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class Check:
+class CheckRun:
     """A check run as written: its conclusion is None while it is in progress"""
 
     name: str
@@ -112,7 +112,7 @@ class Written:
     """A check as GitHub holds it on a commit: its id and what it says"""
 
     id: int
-    check: Check
+    check: CheckRun
 
 
 @dataclass(frozen=True, slots=True)

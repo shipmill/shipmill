@@ -10,7 +10,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.release.downstream import (
     RUN_NAME_RULE,
-    Check,
+    CheckRun,
     Conclusion,
     DispatchRefused,
     Run,
@@ -56,7 +56,7 @@ class _Watch:
 
     downstream: Downstream
     check_id: int
-    check: Check
+    check: CheckRun
     sid: str
     dispatched: dt.datetime
 
@@ -72,7 +72,7 @@ def _result(library: str, sha: str, d: Downstream, run: Run, jobs: tuple[str, ..
     return "\n".join(lines)
 
 
-def _conclude(library: Library, w: _Watch, check: Check) -> str:
+def _conclude(library: Library, w: _Watch, check: CheckRun) -> str:
     """Write the check's result, once: collect stops watching it"""
     library.update_check(w.check_id, replace(check, external_id=w.check.external_id))
     return f"{check.name}: {check.title}"

@@ -18,7 +18,7 @@ from shipmill import commands
 from shipmill.app import Answer
 from shipmill.commands import downstream_collect, downstream_start, entry
 from shipmill.domain.release.downstream import (
-    Check,
+    CheckRun,
     CommitSha,
     Conclusion,
     Pull,
@@ -70,7 +70,7 @@ class FakeLibrary:
 
     answer: Pull | None = SAME  # None: the pull request can't be read
     refuse_writes: bool = False
-    checks: dict[int, tuple[str, Check]] = field(default_factory=dict)
+    checks: dict[int, tuple[str, CheckRun]] = field(default_factory=dict)
     created: int = 0
     collects: list[tuple[str, int, str]] = field(default_factory=list)
 
@@ -87,14 +87,14 @@ class FakeLibrary:
         found = self.find_check(sha, name)
         return None if found is None else Written(found, self.checks[found][1])
 
-    def create_check(self, sha: str, check: Check) -> int:
+    def create_check(self, sha: str, check: CheckRun) -> int:
         if self.refuse_writes:
             raise ReleaseError("gh api -X POST repos/{owner}/{repo}/check-runs failed: (HTTP 403)")
         self.created += 1
         self.checks[self.created] = (sha, check)
         return self.created
 
-    def update_check(self, check_id: int, check: Check) -> None:
+    def update_check(self, check_id: int, check: CheckRun) -> None:
         if self.refuse_writes:
             raise ReleaseError("gh api -X PATCH failed: (HTTP 403)")
         self.checks[check_id] = (self.checks[check_id][0], check)
@@ -102,7 +102,7 @@ class FakeLibrary:
     def dispatch_collect(self, ref: str, pr: int, sha: str) -> None:
         self.collects.append((ref, pr, sha))
 
-    def check(self, name: str) -> Check:
+    def check(self, name: str) -> CheckRun:
         found = self.find_check(SHA, f"downstream: {name}")
         assert found is not None, name
         return self.checks[found][1]
@@ -234,7 +234,7 @@ class LibraryGh:
         return {}
 
 
-def raw(check: Check) -> dict[str, object]:
+def raw(check: CheckRun) -> dict[str, object]:
     """A check run as GitHub's API gives it"""
     return {
         "name": check.name,
@@ -957,7 +957,7 @@ def test_gh_library_reads_and_writes_through_gh(tmp_path: Path) -> None:
     assert library.pull(12) == replace(FORK, head_repo=None)
     held = library.read_check(SHA, "downstream: consumer-app")
     assert held is not None and held.id == 7  # the newest a workflow's token wrote
-    check = Check("downstream: consumer-app", Status.IN_PROGRESS, None, "running", "Testing", external_id="x 1")
+    check = CheckRun("downstream: consumer-app", Status.IN_PROGRESS, None, "running", "Testing", external_id="x 1")
     assert library.create_check(SHA, check) == 11
     library.update_check(7, replace(check, status=Status.COMPLETED, conclusion=Conclusion.FAILURE))
     library.dispatch_collect("main", 12, SHA)
