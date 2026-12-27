@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import _parser, main
+from shipmill.commands.gate import STATE_FILES
 from shipmill.deprecations import STATE_LABELS_ROW
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
@@ -20,7 +21,6 @@ from shipmill.policy import Policy
 
 from . import source_tree
 from .conftest import POLICY, Repo
-from .old_tick import STATE_FILES
 from .test_deprecations_report import PLAIN, Fake, run
 from .test_gate_walk import INCIDENT, cfg, tick
 from .test_gate_walk import checkout as checkout

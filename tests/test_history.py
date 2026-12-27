@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.cli import stamped
 from shipmill.commands import history as command
 from shipmill.domain.gate.gate_records import Action, Running, TickRecord
 from shipmill.domain.gate.launch import Launch
@@ -22,6 +21,7 @@ from shipmill.status import parse_job
 from shipmill.store.gate_records import HANDED
 from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_log import SESSIONS
+from shipmill.views.gate import stamped
 
 from . import watch_out
 from .host_commands import main

@@ -10,7 +10,6 @@ from pathlib import Path
 
 from shipmill.agents import Mode
 from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Answer, OptionalPermission, mint
-from shipmill.cli import _gate_exit
 from shipmill.doctor import APP, doctor, optional_permission_checks, session_app_on_host
 from shipmill.domain.gate.gate_records import Action
 from shipmill.downstream import DISPATCH_PERMISSIONS
@@ -19,6 +18,7 @@ from shipmill.host.git import Git
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
+from .gate_wiring import exit_of
 from .old_tick import tick_lines
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP
@@ -88,7 +88,7 @@ def test_d77_a_gate_whose_installation_lacks_deployments_still_launches_and_warn
     claude = FakeClaude()
     decision = tick(checkout, tmp_path, config(Mode.HEADLESS, APP_ID), claude, preflight, auth_of(events), api)
     assert decision.action is Action.LAUNCH and len(claude.started) == 1
-    assert _gate_exit(decision) == 0
+    assert exit_of(decision) == 0
     assert events[-2] == f"POST {ACCESS}"
     assert api.posts[-1] == {"repositories": ["demo"], "permissions": SESSION}
     shown = tick_lines(decision, "s1", (), (), False)

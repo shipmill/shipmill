@@ -59,6 +59,9 @@ class Verdicts:
     error: str | None = None
 
 
+LISTING_VIEWS = ("holder", "tier")
+"""S-141-6: the orders of a listing's text, the first the default"""
+
 type VerdictRead = Callable[[Sequence[int], Path, str | None], Verdicts]
 """S-141-5: the port the listing's verdicts come through: the open pull requests, the checkout and the bot
 login in, each verdict or the read's error out (`commands.script_pr__gate.listing_verdicts`)"""

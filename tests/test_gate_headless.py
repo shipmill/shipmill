@@ -20,6 +20,7 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import AppCheck, app_check
 from shipmill.autonomy import Hold
 from shipmill.bundle import skills_dir
+from shipmill.commands.gate import host_login
 from shipmill.config import Table
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
@@ -43,7 +44,7 @@ from shipmill.store.session_log import SESSIONS
 
 from . import watch_out
 from .conftest import TEMPLATES
-from .old_tick import Decision, SessionEnv, host_login, tick_lines
+from .old_tick import Decision, SessionEnv, tick_lines
 from .prompt_text import prompt
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg

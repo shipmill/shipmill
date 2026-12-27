@@ -5,8 +5,9 @@ their codec moved, made with
     uv run --no-project --with shipmill==0.385.0 python write.py <folder>
 
 `read.txt` is what that release reads back from them, each record's repr on a line (read, below).
-It calls only names that release has, so it runs on it and on this tree alike. Every value is
-made up: it reads no gate's state, no GitHub and no clock."""
+It called only names that release has until the old gate went (spec 173, S-173-25): to run it on that
+release, take it as it was before that. Here it writes by this tree. Every value is made up: it reads
+no gate's state, no GitHub and no clock."""
 
 import datetime as dt
 import json
@@ -15,49 +16,48 @@ import sys
 from pathlib import Path
 
 from shipmill import history
-from shipmill.domain.gate.gate_records import Backoff, End, Hand, Handed, Head, Landed, NotTaken, Waits
-from shipmill.domain.gate.gate_session import GateSession, ItemLine
-from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.domain.items.state import StateName
-from shipmill.forge.tick_read import AS_APP, WITHOUT_APP
-from shipmill.gate import (
-    RECORD,
-    TICK,
+from shipmill.domain.gate.gate_records import (
     Action,
     After,
+    Backoff,
     CatchUp,
-    Decision,
+    End,
     Failing,
+    Hand,
+    Handed,
     HandedPull,
     HandWhy,
+    Head,
     How,
     InFlight,
+    Landed,
     LastResult,
-    Launch,
-    Launches,
     LiveRecord,
     LiveRunning,
+    NotTaken,
     PrecheckRun,
-    Process,
     PruneRun,
     Running,
     SandboxRefused,
-    SessionStart,
     SweepMark,
     TickRecord,
     Unpushed,
+    Waits,
     WalkRun,
-    history_step,
-    load_tick,
-    save_launches,
-    save_tick,
 )
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.launch import Launch, Launches, Process
+from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.items.state import StateName
+from shipmill.forge.tick_read import AS_APP, WITHOUT_APP
 from shipmill.model import Holder, ItemRef, Step
 from shipmill.plugin import Switch
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
-from shipmill.store.gate_records import HANDED, load_handed, save_handed
+from shipmill.store.gate_records import HANDED, TICK, load_handed, save_handed, save_tick
+from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.session_log import SESSIONS
 from shipmill.version import Version
+from tests.old_tick import Decision, SessionStart, history_step, load_tick
 
 LOGIN = "login"  # the credential of a gate with no token file
 NOW = dt.datetime(2026, 12, 23, 9, 15, tzinfo=dt.UTC)

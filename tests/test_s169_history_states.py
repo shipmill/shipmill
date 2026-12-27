@@ -34,11 +34,11 @@ def test_s169_22_history_and_states_run_from_commands_and_load_nothing_of_the_ga
     for word in WORDS:
         assert commands.MOVED[(word,)] == word
         targets = {found.target for found in imports(SRC, SRC / "commands" / f"{word}.py")}
-        assert not [t for t in targets if t.startswith(("shipmill.gate", "shipmill.forge", "shipmill.cli"))]
+        assert not [t for t in targets if t.startswith(("shipmill.commands.gate", "shipmill.forge", "shipmill.cli"))]
     done = subprocess.run([sys.executable, "-c", LOADED], capture_output=True, text=True, check=True)
     loaded = set(done.stdout.split())
     assert {"shipmill.commands.history", "shipmill.views.states"} <= loaded
-    assert not loaded & {"shipmill.gate", "shipmill.cli", "shipmill.history", "shipmill.host_pause"}
+    assert not loaded & {"shipmill.commands.gate", "shipmill.cli", "shipmill.history", "shipmill.host_pause"}
 
 
 def test_s169_22_a_checkout_path_before_states_is_refused_as_no_repo_name() -> None:

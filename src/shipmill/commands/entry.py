@@ -17,6 +17,7 @@ from typing import Any, TextIO, cast
 from shipmill import commands, ops, present
 from shipmill.commands import MOVED, Command, Found, Words
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.item_rules import RulesFailed
 from shipmill.domain.leaks import LeakRefused
 from shipmill.ops.result import internal, refused
 from shipmill.views import View
@@ -98,6 +99,8 @@ def said(exc: ShipmillError) -> list[str]:
     its code, and a leak's block, which names its own command, as it is"""
     if isinstance(exc, LeakRefused):
         return [str(exc)]
+    if isinstance(exc, RulesFailed):  # #3114: as `cli.run` prints it
+        return [f"error: {exc}"]
     return [f"shipmill: {line}" for line in (exc.lines() if isinstance(exc, ops.Refused) else [str(exc)])]
 
 

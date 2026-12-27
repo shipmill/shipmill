@@ -101,23 +101,15 @@ is one more thing to judge on the riskiest day, and waiting for its fix costs da
 
 ### 3. The switch
 
-**Before it merges**, on its green head, from a wheel built from that head:
+**Before it merges**, on its green head:
 
 - the golden cases pass with v2's tick
-- full ticks of v2 run in a scratch checkout, on a state folder and a home of their own, with stand-ins
-  for `claude` and `gh` on `PATH`. The one for `gh` is `tests/replay.py`'s: it answers from a recording
-  and keeps each write, so nothing reaches GitHub. The gate is set to write as the host, so it calls no
-  App; the App's identity is tested on the writer, with fakes. One tick starts a session, the next finds
-  it ended and records its end
-- **the way back is tried**: on the state folder those ticks left, once with the session running and once
-  after its end, the last release's gate runs a tick from its published wheel (`uvx shipmill==<version>`),
-  against the same stand-ins, with `SHIPMILL_GATE_SWITCHED` set, or it would replace itself with the plugin's
-  version
+- the command runs whole ticks in a scratch checkout, on a state folder and a home of their own, with stand-ins for
+  `claude` and `gh` on `PATH`, so nothing reaches GitHub. One tick starts a session, the next finds it running,
+  and one after its end records it and frees its claim
 
-Neither gate runs on a real repository for this, not even dry (choice 1). What proves the switch is the golden
-cases, the ticks in the scratch checkout, and the way back tried there. **A situation that no case holds shows
-only after the switch.** So before slice 16's cases are closed, the gates' own records on the maintainer's Mac
-are read, locally, for situations no golden case has, and those are recorded from the last release.
+Neither gate runs on a real repository for this, not even dry, and v2 is not compared with the last release (choice
+1). **What no case holds shows only after the switch,** and is fixed then, as it was with the first version.
 
 **The merge** waits for the maintainer's word given for it by name, on a morning they can look at the
 gates that day. Nothing else of this phase goes in that release.
@@ -150,7 +142,7 @@ to 20 minutes more. No work is lost: the first tick after it reads what moved.
 | What | What happens |
 |---|---|
 | A tick that is running | ends on the version it started with, before the switch is merged |
-| A session that is running | ends before the switch is merged, on the version that started it. Its record stays, by pid and start time, and v2 reads it as the old gate wrote it: the first tick records its end, frees its claims and prunes its worktree by the same rules. Should one be missed, v2 reads it as running (S-173-27) |
+| A session that is running | ends before the switch is merged, on the version that started it. Its record stays, by pid and start time, and v2 reads the same keys: the first tick records its end, frees its claims and prunes its worktree by the same rules |
 | That session's `gh` and git helpers | call the shipmill that started it, so they end with it. `app-token` and `python -m shipmill.github_budget run` keep their names and arguments in this phase |
 | The state files | keep names, keys and values. v2 adds no key: all but the records of launches and ticks refuse one they don't know, so a new key would stop the old gate after a revert |
 | The pauses of the host, shared by all gates | same files, same form, so the new gates read what the old ones wrote, and the reverse on the way back |
@@ -158,7 +150,7 @@ to 20 minutes more. No work is lost: the first tick after it reads what moved.
 
 **The way back** is for all gates at once and in the same order: every gate stops, the sessions v2 started are
 waited for under the same limit, the revert is merged, a release is cut on the hotfix lane, the plugin is
-updated, the version is checked, and the gates start again. The revert brings the old gate back whole; it
+updated, the version is checked, and the gates start again. It is written down and not tried beforehand. The revert brings the old gate back whole; it
 reads the files v2 left. The plugin's update is part of it: a tick follows the plugin's version (D-164), so
 with the release alone every tick would still run the reverted one. For the same reason one gate alone is
 never held on an older version. In an alarm, stopping the gates is enough at first. The switch is one commit,
@@ -195,7 +187,7 @@ without tests; both are rough. Lines were counted at
 | 15 | The listing | `walk.py`: listing, its rows and tick items | S-173-20 | 560 | 150 | 14 |
 | 16 | The tick decides | `decided` without its launch, `tick_walk`, claims, walk to decision; about 1,500 old lines written anew | S-173-21, S-173-22 | 0 | 1,300 | 3, 5, 6, 8, 9, 12 to 15 |
 | 17 | The tick launches and records | the launch, `gate`, tick record and journal; about 1,200 old lines written anew | S-173-23, S-173-24, the rest of S-173-21 | 0 | 900 | 16 |
-| 18 | The switch | deletes `gate.py` and `walk.py` | S-173-25, S-173-27, S-173-28 | 0 | 500 | 17, and every slice above |
+| 18 | The switch | deletes `gate.py` and `walk.py` | S-173-25 | 0 | 500 | 17, and every slice above |
 | 19 | A tick the limit stops | section 5 | S-173-29, S-173-30 | 0 | 250 | 18 |
 | 20 | What the gate's record says | section 5 | S-173-31 to S-173-33 | 0 | 250 | 18 |
 | 21 | The `text-wait` label goes | `label_waits.py`, and its readers and writers | S-173-34 | 0 | 150 | 18 |
@@ -312,8 +304,10 @@ walk hands. The switch has run for two days before the first one merges.
 The first five and the tenth are the maintainer's. The rest are technical, with their reasons above.
 
 1. **No dry run of the old and the new gate on a real repository.** The spec first had one comparison on every
-   repository with a gate, in place of a dev release's dry run. The maintainer removed it on 2026-12-25. Cost: a
-   situation no golden case holds shows only after the switch
+   repository with a gate, in place of a dev release's dry run. The maintainer removed it on 2026-12-25, and on 2026-12-26 every other comparison with the last release too: the
+   gates' records read for missing situations, state files handed between the two versions, and the way back tried
+   in advance. The new gate runs live and what breaks is fixed. Cost: a fault no test shows meets a real
+   repository first, and the way back runs for the first time when it is needed
 2. **The switch merges only on the maintainer's word, on a morning.** Recommended: yes, though other green
    reviewed pull requests of v2 merge without asking. Cost: a wait of up to a day or two
 3. **No new rule for the gate in this phase.** Recommended: yes. Section 5 holds what was approved
@@ -386,9 +380,9 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
 - S-173-26: dropped in #3634, see choice 1: the switch's pull request gives the counts by action of the
   comparison on every repository with a gate, each counted pair with a listing from both runs, with no field
   left that differs but times and ages, and how many were not compared
-- S-173-27: from state files the last release wrote with a session running, v2's tick reads that session
+- S-173-27: dropped in #3634, see choice 1: from state files the last release wrote with a session running, v2's tick reads that session
   as running, then records its end and frees its claims
-- S-173-28: from state files v2's tick wrote, with a session running and after its end, the last
+- S-173-28: dropped in #3634, see choice 1: from state files v2's tick wrote, with a session running and after its end, the last
   release's gate, run from its published wheel, decides without an error
 - S-173-29: a tick whose read is refused by the GitHub limit ends `PAUSED` as S-155-12 says, starts no
   session and never ends `ERROR` for it

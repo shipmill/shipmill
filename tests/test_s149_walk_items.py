@@ -295,7 +295,7 @@ def test_s149_4_the_listing_and_a_walking_tick_place_every_item_both_walked_alik
 
 
 def test_s149_4_no_module_places_a_holder_through_links_but_model_chain() -> None:
-    for name in (*LISTING, "gate.py", "domain/gate/item_status.py"):
+    for name in (*LISTING, "commands/gate.py", "domain/gate/item_status.py"):
         tree = ast.parse((SRC / name).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):

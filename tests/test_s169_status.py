@@ -180,7 +180,7 @@ def shipmill(given: status.Host, *argv: str) -> Ran:
 
 def test_s169_31_status_is_a_moved_command_that_loads_neither_the_gate_nor_the_cli() -> None:
     assert commands.MOVED[("status",)] == "status"
-    loaded = "sorted(m for m in ('shipmill.gate', 'shipmill.cli') if m in sys.modules)"
+    loaded = "sorted(m for m in ('shipmill.commands.gate', 'shipmill.cli') if m in sys.modules)"
     code = f"import sys; from shipmill.commands import status; print({loaded})"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert done.stdout.strip() == "[]"

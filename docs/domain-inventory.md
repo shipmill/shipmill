@@ -377,7 +377,7 @@ comparison, and the moved scripts and `script pr-gate` read labels through them 
 compare through `model.Labels`. No item label's name is lowercased by hand in `src/shipmill/`
 (`deploy_runner.py:31` lowercases a runner's labels, another concept).
 
-`status.Pull.maintainer`, `gate.py` (`MAINTAINER_LABELS`), `domain.items.credit.FiledIssue.labels` and
+`status.Pull.maintainer`, `domain/gate/depends.py` (`MAINTAINER_LABELS`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
 `item_list.Listed` (`needs-decision`, `text-wait`), the change check's `Pull.asked` and `triage_state.py`
 (`needs-decision`) compare it as GitHub spells it. `github.PullChange.labels` keeps GitHub's
@@ -802,8 +802,8 @@ A module that holds one family's model and that family's operations (`product.py
 - **The policy**: `[autonomy]` (`policy/autonomy.py`) and `[decisions]` (`policy/decide.py`, with
   `ops/classify.py` and `ops/earned_landing.py`), in `.github/shipmill.toml` (D-4). An operation or the reconciler reads the
   level for its stage or zone and then acts, proposes, or asks
-- **The reconciler**: `gate.py` and its walk (`reconcile/walk.py`). It reads the state through the state
-  scripts today and calls the operations in process once #2733 and #2645 land
+- **The reconciler**: `shipmill gate` (`commands/gate.py`), its tick and its walk (`reconcile/`). It reads the
+  state and calls the operations in process
 
 ### Where each module sits
 
@@ -982,9 +982,6 @@ from the package; #2645 moves the state scripts' logic into the package:
   allowed files and questions are read when a session runs the script and at the merge.
   `ops.pr_open` checks the plan when the pull request opens; the rest waits on #2727's
   operations and #2732's codes
-- **The gate reaches the model through subprocesses.** `gate.py` runs the state scripts and
-  parses their stdout: #2645 moves their logic into the package, and #2733 has the gate call
-  the operations in process
 - **The model is computed in several places.** The holder rule is in `triage_state.py`
   (`held_by`), and its readers each built their own record on it, so two readers can name
   different holders: #2648 gave one module, `model` (spec 146), with one `Holder`, the record and

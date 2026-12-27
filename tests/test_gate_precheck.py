@@ -17,6 +17,7 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
+from shipmill.commands.gate import Prechecker
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
@@ -36,7 +37,7 @@ from shipmill.store.host_pause import HostSeams, save_host_pause
 from shipmill.store.precheck import PRECHECK
 from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, save_sweep_failed, save_swept
 
-from .old_tick import Decision, Prechecker, load_tick, tick_record
+from .old_tick import Decision, load_tick, tick_record
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
 from .test_gate_parked_holds import pr as parked_pr

@@ -17,17 +17,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_product_token
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
+from shipmill.commands.gate import Prechecker, host_login
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.gate_records import ERROR, NO_APP, Action, Reader, ReadsAs, TickRecord
 from shipmill.domain.gate.precheck import KeptRead, PrecheckReads
 from shipmill.domain.gate.watch_row import GateRead
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
+from shipmill.forge import gh_call
+from shipmill.forge.command import run_command
 from shipmill.forge.precheck import through_tick
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads, settle
 from shipmill.host.claude_session import ClaudeCli
@@ -35,18 +36,9 @@ from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import TICK, save_tick
 
-from .old_tick import (
-    Decision,
-    Prechecker,
-    host_login,
-    load_tick,
-    run_command,
-    run_state,
-    tick_hold,
-    tick_lines,
-    tick_record,
-    tick_state,
-)
+from .gate_wiring import credential as credential_of
+from .gate_wiring import exit_of
+from .old_tick import Decision, load_tick, tick_hold, tick_lines, tick_record, tick_state
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .test_gate_walk import graphql_answer
@@ -190,10 +182,10 @@ def test_s093_2_each_tier_and_the_sweep_get_the_read_token(tmp_path: Path) -> No
 
 
 def test_s093_2_watch_state_and_the_scripts_it_runs_inherit_the_env_given() -> None:
-    """run_state's subprocess gets env whole; a child it starts in turn inherits it"""
+    """A read's subprocess gets env whole; a child it starts in turn inherits it"""
     grandchild = "import os; print(os.environ['GH_TOKEN'])"
     child = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {grandchild!r}])"
-    done = run_state([sys.executable, "-c", child], {**os.environ, "GH_TOKEN": TOKEN})
+    done = gh_call.run([sys.executable, "-c", child], env={**os.environ, "GH_TOKEN": TOKEN})
     assert (done.returncode, done.stdout) == (0, f"{TOKEN}\n")
     assert os.environ.get("GH_TOKEN") != TOKEN
 
@@ -355,7 +347,7 @@ def test_s093_9_a_failed_mint_reads_as_the_host_with_the_same_decision_and_exit(
     assert api.posts == []
     hosted = app_checkout(tmp_path / "hosted")
     same = tick(hosted, TickReads(as_host))
-    assert (decision.action, decision.reason, _gate_exit(decision)) == (same.action, same.reason, _gate_exit(same))
+    assert (decision.action, decision.reason, exit_of(decision)) == (same.action, same.reason, exit_of(same))
     assert written(failed)["reads_as"] == {"identity": "host", "why": why}
     assert tick_lines(decision, "s1", (), (), dry_run=False)[0].endswith(f"; reads as host: {why}")
     assert "reads as" not in tick_lines(same, "s1", (), (), dry_run=False)[0]  # no App: the line as before
@@ -581,7 +573,7 @@ def test_s093_12_a_tick_that_reads_nothing_records_reads_as_null(checkout: Git, 
         raise AssertionError("a CLAUDE_AUTH refusal reads nothing from GitHub")
 
     reads = TickReads(unread)
-    refused = cli._credential(tmp_path / "missing-token", tmp_path)
+    refused = credential_of(tmp_path / "missing-token", tmp_path)
     decision = tick(checkout, reads, credential=lambda: refused)
     assert decision.action is Action.CLAUDE_AUTH and reads.reads_as is None
     assert written(checkout)["reads_as"] is None

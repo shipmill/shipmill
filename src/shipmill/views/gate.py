@@ -3,20 +3,17 @@ and the listing of `gate --dry-run --walk` in its two views (S-141-6; lifted fro
 
 import datetime as dt
 from collections.abc import Sequence
-from typing import Any
 
+from shipmill.commands.gate import Gated
 from shipmill.domain.gate.credential import CredentialKind
 from shipmill.domain.gate.gate_records import Action, refused_suffix
-from shipmill.domain.gate.listing import Listed
+from shipmill.domain.gate.listing import LISTING_VIEWS, Listed
 from shipmill.domain.gate.tick_answer import work
 from shipmill.domain.gate.tick_report import TickReport
 from shipmill.domain.gate.walk_records import counted
 from shipmill.domain.items.holder import LINES, PRECEDENCE
 from shipmill.domain.items.walk import Placement, Reading
-from shipmill.views.base import View
-
-VIEWS: tuple[View[Any], ...] = ()  # none until the command gives a result type (slice 18)
-LISTING_VIEWS = ("holder", "tier")  # S-141-6: the text's views, the first the default
+from shipmill.views.base import Exits, View
 
 RUNS_AS = {CredentialKind.TOKEN_FILE: " as token file", CredentialKind.API_KEY: " as API key file"}
 """What a launch says of a credential that is no login: its kind, never its value or path (S-035, S-100-16)"""
@@ -178,3 +175,18 @@ def reading_lines(reading: Reading, behind: Sequence[str], placement: Placement)
         lines = verdict.get("lines")
         found += [f"        {line.strip()}" for line in (lines if isinstance(lines, list) else [])[1:]]
     return found
+
+
+def _printed(found: Gated, _asked: tuple[str, ...]) -> list[str]:
+    return stamped(tick_lines(found.report, found.dry_run, found.listing), found.printed)
+
+
+VIEWS = (
+    View(
+        Gated,
+        text=("report", "dry_run", "listing", "printed"),
+        exception=_printed,
+        exits=Exits("failing", {True: 2, False: 0}),
+        record="record",
+    ),
+)

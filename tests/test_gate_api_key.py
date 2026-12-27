@@ -16,6 +16,7 @@ import pytest
 from shipmill import cli
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
+from shipmill.commands.gate import Machine
 from shipmill.domain.gate.credential import (
     HEADLESS_ONLY,
     KEY_DROPPED,
@@ -42,6 +43,8 @@ from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.store.gate_records import HANDED
 from shipmill.store.launches import RECORD
 
+from .gate_wiring import credential as credential_of
+from .gate_wiring import exit_of, wiring
 from .old_tick import Decision, tick_lines, tick_record
 from .test_app import REPO
 from .test_gate import NO_PRUNE, NOW, FakeClaude
@@ -179,9 +182,9 @@ def test_s100_2_with_the_key_flag_the_default_token_file_is_never_opened(checkou
     home = tmp_path / "home"
     token = token_file(home)  # a valid token at the default path
     key = key_file(tmp_path)
-    args = cli._parser().parse_args(["--repo", str(checkout.root), "gate", REPO, KEY_FLAG, str(key)])
     fs = Recorded()
-    found = cli._credential(args.claude_token, home, args.anthropic_api_key, fs)
+    machine = Machine(environ={}, home=home, files=fs)
+    found = wiring(checkout.root, REPO, SANDBOX_FLAG, KEY_FLAG, str(key), machine=machine).credential()
     assert (found.kind, found.refused) == (Kind.API_KEY, None)
     assert isinstance(found.token, ApiKey) and found.token.value == KEY
     assert fs.looked == [key] and fs.opened == [key] and token not in fs.looked
@@ -235,7 +238,7 @@ def test_s100_4_a_key_file_with_a_group_or_other_bit_exits_2_unopened_starting_a
     )
     assert fs.opened == []
     assert f"{path} has mode {mode:03o}" in lines_[0] and lines_[0].endswith(f"; fix: chmod 600 {path}")
-    assert cli._gate_exit(decision) == 2 and record["auth"] == "api-key"
+    assert exit_of(decision) == 2 and record["auth"] == "api-key"
 
 
 def test_s100_4_mode_400_is_accepted(tmp_path: Path) -> None:
@@ -270,7 +273,7 @@ def test_s100_5_a_malformed_key_exits_2_naming_the_rule_and_nothing_past_its_fir
     secret = data.decode("utf-8", errors="replace").replace("\n", "")
     shown = "\n".join(lines_) + json.dumps(record) + repr(found)
     assert leaks(shown, secret) == set()
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
 
 
 def test_s100_5_a_subscription_token_in_the_key_file_names_claude_token(checkout: Git, tmp_path: Path) -> None:
@@ -283,7 +286,7 @@ def test_s100_5_a_subscription_token_in_the_key_file_names_claude_token(checkout
         f"fix: pass that file with --claude-token instead, or create a Console API key and save it to {path}"
     )
     assert leaks("\n".join(lines_) + json.dumps(record), TOKEN) == set()
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
 
 
 # S-100-6
@@ -297,7 +300,7 @@ def test_s100_6_a_missing_key_file_a_folder_or_another_users_never_falls_back(ch
     missing = tmp_path / "nowhere" / "key"
     path = key_file(tmp_path)
     for found, said in (
-        (cli._credential(None, home, missing), f"{missing}, named by {KEY_FLAG}, doesn't exist"),
+        (credential_of(None, home, missing), f"{missing}, named by {KEY_FLAG}, doesn't exist"),
         (key_of(folder), f"{folder} is not a regular file"),
         (inspect(KeySource(path), uid=os.getuid() + 1), f"{path} is owned by uid {os.getuid()}"),
     ):
@@ -306,7 +309,7 @@ def test_s100_6_a_missing_key_file_a_folder_or_another_users_never_falls_back(ch
         decision, launched, lines_, record = tick(checkout, headless(), claude, found, auth=auth)
         assert (decision.action, launched, claude.started, auth.asked) == (Action.CLAUDE_AUTH, None, [], 0)
         assert said in lines_[0] and record["auth"] == "api-key"
-        assert cli._gate_exit(decision) == 2
+        assert exit_of(decision) == 2
         if found.source.path == missing:
             assert lines_[0].endswith(f"fix: create {missing}, or drop {KEY_FLAG}")
 
@@ -323,7 +326,7 @@ def test_s100_7_the_key_and_the_token_flag_together_exit_2_writing_nothing(
     before = sorted(tmp_path.rglob("*"))
     argv = ["--repo", str(tmp_path), *command, "--claude-token", str(token), KEY_FLAG, str(key)]
     with pytest.raises(SystemExit) as exited:
-        cli.main(argv)
+        cli.run(argv)
     assert exited.value.code == 2
     assert "not allowed with argument" in capsys.readouterr().err
     assert sorted(tmp_path.rglob("*")) == before
@@ -412,7 +415,7 @@ def test_s100_8_an_interactive_gate_with_a_key_exits_2_and_runs_no_claude_bg(che
     assert runner.run_calls == [] and runner.run_in_calls == [] and runner.spawned == []
     assert "an API key file bills headless sessions only" in lines_[0]
     assert lines_[0].endswith(f'fix: set [agents] mode = "headless", or drop {KEY_FLAG}')
-    assert record["auth"] == "api-key" and cli._gate_exit(decision) == 2
+    assert record["auth"] == "api-key" and exit_of(decision) == 2
     # a config read interactive only after the checkout's refresh is refused the same
     reads: list[AgentsConfig] = [headless(), interactive()]
 
@@ -534,7 +537,7 @@ def test_s100_11_the_preflight_runs_with_the_key_and_refuses_a_reply_not_on_it(
     line = tick_lines(decision, launched, waiting, pruned, False)[0]
     assert problem in line and line.endswith(f"fix: {key_rejected_fix(path)}")
     assert str(path) in line and "claude setup-token" not in line and "claude auth login" not in line
-    assert cli._gate_exit(decision) == 2 and leaks(line) == set()
+    assert exit_of(decision) == 2 and leaks(line) == set()
 
 
 def test_s100_11_the_preflight_passes_on_the_key_and_the_usage_probe_runs_in_its_env(
@@ -587,8 +590,8 @@ def test_s100_21_an_unsandboxed_key_gate_exits_2_naming_the_sandbox_and_never_op
 ) -> None:
     home = tmp_path / "home"
     path = key_file(tmp_path).resolve()
-    args = cli._parser().parse_args(["--repo", str(checkout.root), "gate", REPO, KEY_FLAG, str(path)])
-    found = cli._gate_credential(args, home, Untouched())  # neither stat'd nor opened
+    untouched = Machine(environ={}, home=home, files=Untouched())  # the key is neither stat'd nor opened
+    found = wiring(checkout.root, REPO, KEY_FLAG, str(path), machine=untouched).credential()
     assert (found.kind, found.token) == (Kind.API_KEY, None) and found.refused is not None
     claude = stuck_session(checkout)  # a session the waiting step would stop
     decision, launched, lines_, record = tick(checkout, headless(), claude, found)
@@ -602,11 +605,11 @@ def test_s100_21_an_unsandboxed_key_gate_exits_2_naming_the_sandbox_and_never_op
     fix = f"reinstall the job with shipmill launchd {REPO} {SANDBOX_FLAG} {KEY_FLAG} {path}"
     assert "an API key file needs the sandbox: an unsandboxed session's Bash can read it" in lines_[0]
     assert lines_[0].endswith(f"; fix: {fix}")
-    assert record["auth"] == "api-key" and cli._gate_exit(decision) == 2
+    assert record["auth"] == "api-key" and exit_of(decision) == 2
     assert leaks("\n".join(lines_) + json.dumps(record) + repr(found)) == set()
     # the same gate with --sandbox reads the key and starts `claude -p` on it, as S-100-1 says
-    args = cli._parser().parse_args(["--repo", str(checkout.root), "gate", REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
-    found = cli._gate_credential(args, home)
+    machine = Machine(environ={}, home=home)
+    found = wiring(checkout.root, REPO, SANDBOX_FLAG, KEY_FLAG, str(path), machine=machine).credential()
     assert isinstance(found.token, ApiKey) and found.token.value == KEY
     runner = Launcher()
     decision, launched, _, record = sandboxed(checkout, home, runner.claude(INHERITED), found)

@@ -20,6 +20,7 @@ from shipmill import cli, status
 from shipmill.agents import AgentsConfig
 from shipmill.app import Identity
 from shipmill.autonomy import Hold
+from shipmill.commands.gate import Machine
 from shipmill.doctor import auth_check, doctor, token_check
 from shipmill.domain.gate.credential import (
     OAUTH,
@@ -54,6 +55,8 @@ from tests.test_agent_as_person import add_agents
 from tests.test_status_picture import checked, facts, gate_at, job, lines
 from tests.test_status_picture import gate as status_gate
 
+from .gate_wiring import credential as inspected
+from .gate_wiring import exit_of, wiring
 from .old_tick import Decision, tick_lines, tick_record
 from .test_app import REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
@@ -275,7 +278,7 @@ def test_s035_5_a_file_with_a_group_or_other_bit_exits_2_unopened_starting_and_s
     )
     assert fs.opened == []
     assert f"{path} has mode {mode:03o}" in lines_[0] and lines_[0].endswith(f"; fix: chmod 600 {path}")
-    assert cli._gate_exit(decision) == 2 and record["auth"] == "token-file"
+    assert exit_of(decision) == 2 and record["auth"] == "token-file"
 
 
 def test_s035_5_mode_400_is_accepted(tmp_path: Path) -> None:
@@ -293,7 +296,7 @@ def test_s035_6_an_empty_or_blank_file_exits_2_naming_the_path(checkout: Git, tm
     decision, launched, lines_, _ = tick(checkout, interactive(), claude, inspect(TokenSource(path)))
     assert (decision.action, launched, claude.launched, claude.stopped) == (Action.CLAUDE_AUTH, None, [], [])
     assert f"({path} is empty)" in lines_[0] and "claude setup-token" in lines_[0]
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
 
 
 # S-035-7
@@ -321,7 +324,7 @@ def test_s035_7_a_malformed_token_exits_2_naming_the_rule_and_none_of_its_bytes(
     shown = "\n".join(lines_) + json.dumps(record)
     secret = re.sub(rb"\s", b"", data).decode("utf-8", errors="replace")
     assert leaks(shown, secret) == set()
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
 
 
 # S-035-8
@@ -354,7 +357,7 @@ def test_s035_8_a_file_its_owner_cant_read_exits_2_rather_than_crashing(
     decision, launched, lines_, _ = tick(checkout, headless(), claude, found)
     assert (decision.action, launched, claude.started) == (Action.CLAUDE_AUTH, None, [])
     assert f"{path} can't be read" in lines_[0] and lines_[0].endswith(f"; fix: chmod 600 {path}")
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
 
 
 # S-035-9
@@ -367,18 +370,18 @@ def test_s035_9_claude_token_reads_that_file_and_a_missing_one_never_falls_back(
     other.parent.mkdir()
     other.write_text(SENTINEL + "\n", encoding="utf-8")
     other.chmod(0o600)
-    args = cli._parser().parse_args(["--repo", str(checkout.root), "gate", REPO, "--claude-token", str(other)])
-    found = cli._credential(args.claude_token, home)
+    machine = Machine(environ={}, home=home)
+    found = wiring(checkout.root, REPO, "--claude-token", str(other), machine=machine).credential()
     assert found.token is not None and found.token.value == SENTINEL and found.source.named
     missing = (tmp_path / "nowhere" / "token").resolve()
-    refused = cli._credential(missing, home)
+    refused = inspected(missing, home)
     assert (refused.kind, refused.token) == (Kind.TOKEN_FILE, None)
     claude = FakeClaude()
     decision, launched, lines_, _ = tick(checkout, interactive(), claude, refused)
     assert (decision.action, launched, claude.launched) == (Action.CLAUDE_AUTH, None, [])
     assert f"{missing}, named by --claude-token, doesn't exist" in lines_[0]
     assert lines_[0].endswith(f"fix: create {missing}, or drop --claude-token")
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
 
 
 # S-035-10
@@ -529,7 +532,7 @@ def test_s035_12_the_preflight_runs_with_the_token_and_refuses_another_method(
     assert (decision.action, launched, claude.started) == (Action.CLAUDE_AUTH, None, [])
     line = tick_lines(decision, launched, waiting, pruned, False)[0]
     assert problem in line and line.endswith(f"fix: {rejected_fix(path)}") and "claude setup-token" in line
-    assert cli._gate_exit(decision) == 2
+    assert exit_of(decision) == 2
     # status passes the token's fix on from the gate's log, not `claude auth login`
     found = facts(gate=status_gate(job=job(last=line)))
     assert [r.fix for r in status.report(found).reasons] == [rejected_fix(path)]

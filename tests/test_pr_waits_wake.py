@@ -122,7 +122,7 @@ def test_s137_7_cleared_pulls_reads_the_latest_close_of_open_non_draft_pull_requ
     prs += [pr(7, (own,), draft=True), pr(8, (own,), fork=True), pr(9, (f"{REPO}#4",))]
     pulls = {int(p["number"]): Pull(Head(OLD, "SUCCESS"), NOW) for p in prs}
     # #5 names an open item, #6 none, #7 is a draft, #8 a fork's (D-16), #9 an open pull request the check lists
-    assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), REPO, read) == {4: late}
+    assert cleared_pulls(Changes("sig", known={"prs": prs}, pulls=pulls), read) == {4: late}
 
 
 @pytest.mark.parametrize("idle", [False, True], ids=["unmarked", "marked-idle-before-the-close"])

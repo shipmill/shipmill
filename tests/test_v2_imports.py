@@ -251,6 +251,36 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         (),
         "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",
     ),
+    *(
+        ("shipmill.commands.gate", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
+        for old, names, why, phase in (
+            ("agents", ("app_id_of", "gh_identity_of"), "whether the repo's config lets the gate write (D-14)", "4.5"),
+            (
+                "app",
+                (
+                    *("APP_KEY", "BOT_IDS", "CACHE", "HELPERS", "Api", "BotIds", "Identity", "Openssl", "Signer"),
+                    *("UrllibApi", "app_check", "app_login", "app_token", "prepare_session", "session_key"),
+                ),
+                "the App's check, tokens and session helpers (specs 005, 047)",
+                "4.5",
+            ),
+            ("app_login", ("UrllibWeb", "Web"), "the web `shipmill gh` signs a person in by", "4.5"),
+            ("commands.script_pr__gate", ("listing_verdicts",), "the merge gate's verdicts of a listing", "4.6"),
+            (
+                "commands.state_watch",
+                ("gate_read",),
+                "a tier's or the sweep's read, no child started (S-148-10)",
+                "4.6",
+            ),
+            ("github", ("GhCli", "WriteThrough"), "the proposals' issues, written as the App (spec 047)", "4.5"),
+            ("github_auth", ("GH_MISSING_FIX", "GitHubAuth", "github_auth"), "spec 048's check of GitHub", "4.5"),
+            ("hooks", (), "spec 026's self-test of the plugin's hooks", "4.5"),
+            ("launchd", ("gate_cli", "read_job"), "the version the gate's job runs", "4.5"),
+            ("plugin", (), "the plugin a session loads, and the switch to its version (D-164)", "4.5"),
+            ("refused", (), "a refused key's records (spec 052)", "4.6"),
+            ("verify", (), "spec 064's check of [agents] verify", "4.5"),
+        )
+    ),
     (
         "shipmill.commands.claim",
         "shipmill.commands.items_show",
@@ -736,7 +766,7 @@ MAY_IMPORT: dict[str, frozenset[str]] = {
     "reconcile": frozenset({"domain", "ops", "policy", "reconcile"}),
     "views": frozenset({"domain", "ops", "commands", "views"}),
     "present": frozenset({"present", "views"}),
-    "commands": frozenset({"domain", "ops", "policy", "forge", "store", "host", "commands"}),
+    "commands": frozenset({"domain", "ops", "policy", "forge", "store", "host", "reconcile", "commands"}),
 }
 """The v2 layers each layer may import (spec 166 section 3). `views` imports result types
 (`ops`'s, a command's, and the graph's `domain` types) and declares `View`; `present` imports only
@@ -750,8 +780,8 @@ RUNNER = "shipmill.commands.entry"
 FRAME = "shipmill.commands.frame"
 """The frame of a write (spec 171 section 2), no command: every command that writes imports it"""
 
-NEVER_IN_COMMANDS = ("shipmill.cli", "shipmill.gate")
-"""The old modules no command imports, not even through an `ALLOWED` entry (S-169-1)"""
+NEVER_IN_COMMANDS = ("shipmill.cli",)
+"""The old module no command imports, not even through an `ALLOWED` entry (S-169-1)"""
 
 PRESENT_NAMES = frozenset({"View"})
 """The one name `present` may import from `views`"""
@@ -1607,7 +1637,6 @@ def test_s166_6_present_is_on_neither_list() -> None:
     [
         ("commands/a.py", "from shipmill import views\n", "imports shipmill.views (views)"),
         ("commands/a.py", "from shipmill.present import render\n", "imports shipmill.present (present)"),
-        ("commands/a.py", "from shipmill import gate\n", "imports shipmill.gate, which no command may"),
         (
             "commands/a.py",
             "def f():\n    from shipmill.cli import main\n",
@@ -1621,13 +1650,13 @@ def test_s166_6_present_is_on_neither_list() -> None:
         ("commands/a.py", "from shipmill.commands.entry import execute\n", "taking the runner"),
         ("views/a.py", "from shipmill.commands.b import read\n", "taking read"),
         ("views/a.py", "from shipmill.commands import b\n", "taking more than a result type"),
-        ("commands/entry.py", "from shipmill import gate\n", "imports the old module shipmill.gate"),
+        ("commands/entry.py", "from shipmill import launchd\n", "imports the old module shipmill.launchd"),
     ],
 )
 def test_s169_8_a_command_or_a_view_importing_outside_its_rule_fails(
     tmp_path: Path, name: str, text: str, reason: str
 ) -> None:
-    """S-169-8 (D-224 (1), (4)): a command imports no `views`, `present`, `cli` or `gate`, an
+    """S-169-8 (D-224 (1), (4)): a command imports no `views`, `present` or `cli`, an
     `ALLOWED` entry or not, and of another command its `read` and result types alone; a view
     imports a command's result types alone"""
     layers = {f"{layer}/__init__.py": "" for layer in LAYERS}

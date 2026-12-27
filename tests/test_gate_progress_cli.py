@@ -2,19 +2,17 @@
 spec 147's `shipmill progress` path made as `shipmill gh` writes: as the App, or the host's login
 where [agents] identity = "host", and none in a repo with neither (D-14, D-54)"""
 
-import ast
-import inspect
-import textwrap
+import re
 from pathlib import Path
 
 import pytest
 
-from shipmill import cli
-from shipmill.cli import _gate_progress
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
-from .test_claim import gate_path
+from .gate_wiring import wiring
+from .test_claim import gate_at
 
 SLUG = "acme/web"
 
@@ -34,7 +32,7 @@ def test_s157_6_a_gate_on_a_repo_with_no_writer_gets_no_progress_writer(
     checkout: Repo, tmp_path: Path, agents: str
 ) -> None:
     with_agents(checkout, agents)
-    assert _gate_progress(checkout.root, SLUG, gate_path({"PATH": ""}, tmp_path))() is None
+    assert wiring(checkout.root, SLUG, machine=gate_at({"PATH": ""}, tmp_path)).progress() is None
 
 
 @pytest.mark.parametrize("agents", ["app_id = 4242", 'identity = "host"'])
@@ -42,15 +40,19 @@ def test_s157_6_a_gate_writing_as_the_app_or_the_host_gets_the_progress_path(
     checkout: Repo, tmp_path: Path, agents: str
 ) -> None:
     with_agents(checkout, agents)
-    made = _gate_progress(checkout.root, SLUG, gate_path({"PATH": ""}, tmp_path))()
+    made = wiring(checkout.root, SLUG, machine=gate_at({"PATH": ""}, tmp_path)).progress()
     assert made is not None  # made only; nothing is written
 
 
-def test_s157_6_the_gate_command_hands_its_tick_the_progress_writer_with_its_app_key() -> None:
-    """_gate passes gate() progress=_gate_progress(root, args.slug, _gate_writes(through,
-    args.app_key)), the path its claims are written through"""
-    tree = ast.parse(textwrap.dedent(inspect.getsource(cli._gate)))
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "gate"]
-    [call] = calls
-    [given] = [k.value for k in call.keywords if k.arg == "progress"]
-    assert ast.unparse(given) == "_gate_progress(root, args.slug, _gate_writes(through, args.app_key))"
+def test_s157_6_the_gate_command_hands_its_tick_the_progress_writer_with_its_app_key(
+    checkout: Repo, tmp_path: Path
+) -> None:
+    """The writer its tick is given names the key `--app-key` does, as its claims' does"""
+    with_agents(checkout, "app_id = 4242")
+    key = tmp_path / "gate.pem"
+    given = wiring(checkout.root, SLUG, "--app-key", str(key), machine=gate_at({"PATH": ""}, tmp_path)).tick(None)
+    assert given.progress is not None
+    write = given.progress()
+    assert write is not None
+    with pytest.raises(ShipmillError, match=re.escape(f"no App private key at {key}")):
+        write(7, "paused")

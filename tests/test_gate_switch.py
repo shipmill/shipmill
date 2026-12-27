@@ -5,6 +5,7 @@ an environment marker stops a second re-exec, and a re-exec that can't run is re
 the tick runs on its own version. No launch reads PyPI (tests/test_gate_plugin.py)"""
 
 import json
+import subprocess
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -13,11 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, fragments
+from shipmill import fragments
 from shipmill import history as journal
 from shipmill.autonomy import Hold
 from shipmill.changelog import Changelog
-from shipmill.cli import main
+from shipmill.commands.gate import ANSWER_TIMEOUT, Machine, answered
+from shipmill.commands.gate import run as gate_command
 from shipmill.domain.gate.gate_records import (
     PATCH_DRIFTED,
     PHASES_KEY,
@@ -31,6 +33,7 @@ from shipmill.domain.gate.gate_records import (
     Action,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.command import run_command
 from shipmill.hooks import run_hook, self_test
 from shipmill.host.git import Git, state_dir
 from shipmill.planner import Planner
@@ -42,7 +45,8 @@ from shipmill.verify import plugin_root
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
-from .old_tick import load_tick, run_command, tick_lines, tick_record
+from .gate_wiring import wiring
+from .old_tick import load_tick, tick_lines, tick_record
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .tick_cases import gate
 
@@ -184,7 +188,8 @@ def test_2497_the_cli_re_executes_before_the_tick_reads_github(checkout: Git) ->
             raise AssertionError(f"the tick read GitHub ({name}) before its re-exec")
 
     with pytest.raises(Execed) as done:
-        main(argv, github=NoGitHub(), environ={"PATH": "/bin"}, claude=host, execute=execute)  # type: ignore[arg-type]
+        machine = Machine(environ={"PATH": "/bin"}, github=NoGitHub(), run=host, execute=execute)  # type: ignore[arg-type]
+        gate_command([*argv[:2], *argv[3:]], machine)
     assert done.value.argv == ["uvx", f"shipmill=={OTHER}", *argv]
     assert done.value.env[SWITCHED] == str(RUNNING)
     assert [c[:3] for c in host.calls] == [["claude", "plugin", "list"], ["uvx", f"shipmill=={OTHER}", "--version"]]
@@ -329,7 +334,7 @@ def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
 
 def test_2497_a_probe_that_hangs_past_its_timeout_is_reported_and_the_tick_runs_on_its_own(tmp_path: Path) -> None:
     """The switch's read and probe run every tick through run_command with a timeout (the gate's
-    is cli.SWITCH_TIMEOUT): a uvx that never answers fails the probe like a uvx that exits 1"""
+    is ANSWER_TIMEOUT): a uvx that never answers fails the probe like a uvx that exits 1"""
     uvx = tmp_path / "uvx"
     uvx.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
     uvx.chmod(0o755)
@@ -338,19 +343,24 @@ def test_2497_a_probe_that_hangs_past_its_timeout_is_reported_and_the_tick_runs_
     assert found == Switch(RUNNING, OTHER, f"uvx shipmill=={OTHER} --version didn't answer in 0.5 s")
 
 
+def git_in(root: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+
+
 def test_2594_the_launchs_plugin_read_times_out_as_the_switchs_does(tmp_path: Path) -> None:
     """The launch's `claude plugin list --json` read predates #2497 and waited on a hung claude
     forever, holding the tick: it now runs through the switch's runner, SWITCH_TIMEOUT included,
     and a read past it is the launch's failed plugin read, reported with what timed out"""
-    host = cli._plugin_host(tmp_path, REPO, tmp_path)
-    assert isinstance(host, PluginHost) and host.run is cli._switch_run  # the one constant, SWITCH_TIMEOUT
+    git_in(tmp_path)
+    host = wiring(tmp_path, REPO).plugin()
+    assert isinstance(host, PluginHost) and host.run is answered  # the one constant, ANSWER_TIMEOUT
     claude = tmp_path / "claude"
     claude.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
     claude.chmod(0o755)
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
     found = loaded(tmp_path, tmp_path, lambda cmd, cwd: run_command(cmd, cwd, env, timeout=0.5), None, None)
     assert found.install is None and found.error == "claude plugin list didn't answer in 0.5 s"
-    assert cli.SWITCH_TIMEOUT == 120.0  # #2497's timeout for the tick's plugin read and the uvx probe
+    assert ANSWER_TIMEOUT == 120.0  # #2497's timeout for the tick's plugin read and the uvx probe
 
 
 def test_2594_the_launchs_hook_self_test_and_verify_reads_time_out_too(tmp_path: Path) -> None:
@@ -358,10 +368,11 @@ def test_2594_the_launchs_hook_self_test_and_verify_reads_time_out_too(tmp_path:
     self-test (S-026-16) and, with [agents] verify set, the check's plugin_root (spec 064). Both
     run on the switch's runner, so a hung claude can't hold the tick there either, and the
     self-test's read past the timeout is an unread test, which launches"""
-    hooks = cli._hook_test(tmp_path, {}, tmp_path)
-    assert isinstance(hooks, partial) and hooks.func is self_test and hooks.args[1] is cli._switch_run
-    plugin = cli._session_plugin(tmp_path, tmp_path)
-    assert isinstance(plugin, partial) and plugin.func is plugin_root and plugin.args[1] is cli._switch_run
+    git_in(tmp_path)
+    wired = wiring(tmp_path, REPO)
+    hooks, plugin = wired.hook_test(), wired.session_plugin()
+    assert isinstance(hooks, partial) and hooks.func is self_test and hooks.args[1] is answered
+    assert isinstance(plugin, partial) and plugin.func is plugin_root and plugin.args[1] is answered
     claude = tmp_path / "claude"
     claude.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
     claude.chmod(0o755)

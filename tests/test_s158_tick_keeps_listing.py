@@ -9,7 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill import cli, item_list, model
+from shipmill import item_list, model
+from shipmill.commands import gate as gate_command
 from shipmill.domain.items.listing import ListingRead
 from shipmill.host.git import Git, state_dir
 from shipmill.model import AS_IS, GateRecord, ItemRef
@@ -169,13 +170,13 @@ def test_s158_38_a_cache_that_fails_to_write_leaves_the_tick_as_it_was(tmp_path:
     assert json.loads(lines[-1])["cache_error"] == failed.cache_error
 
 
-def test_s158_38_the_cli_hands_every_real_tick_the_cache_and_the_gate_imports_none() -> None:
-    """The gate imports no cache (S-158-24), so the CLI's tick is the one that keeps the listing"""
-    tree = ast.parse(Path(cli.__file__).read_text(encoding="utf-8"))
+def test_s158_38_the_command_hands_every_real_tick_the_cache() -> None:
+    """The command's own wiring gives it, so each tick it runs keeps the listing"""
+    tree = ast.parse(Path(gate_command.__file__).read_text(encoding="utf-8"))
     handed = [
         k.value
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "gate"
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "Tick"
         for k in n.keywords
         if k.arg == "cache"
     ]

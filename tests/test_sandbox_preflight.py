@@ -10,22 +10,23 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import _parser, main
+from shipmill.commands.gate import STATE_FILES, Machine
+from shipmill.commands.gate import run as gate_command
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
 from shipmill.host.session_sandbox import sandbox_for
+from shipmill.plugin import SWITCHED
 from shipmill.policy.sandbox import LINUX_PROBE, SandboxConfig
 from shipmill.store.gate_records import TICK
 from shipmill.store.launches import RECORD
 
 from .conftest import POLICY, Repo
-from .old_tick import STATE_FILES
+from .gate_wiring import asked
 from .test_app import REPO
 from .test_gate import FakeClaude, bg, write_config
 from .test_gate_headless import headless
-from .test_gate_switch import Host as SwitchHost
-from .test_gate_switch import execute
 from .test_sandbox_launch import checkout, home, sandboxer, tick
 
 __all__ = ["checkout", "home"]  # the fixtures, shared with test_sandbox_launch
@@ -360,7 +361,7 @@ def test_s087_18_grants_name_each_kind_the_table_declares_with_its_entries(repo:
 @pytest.mark.parametrize("command", ["gate", "launchd"])
 def test_2082_the_sandbox_help_says_it_is_experimental(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        _parser().parse_args([command, "--help"])
+        asked(["gate", "--help"]) if command == "gate" else _parser().parse_args([command, "--help"])
     assert EXPERIMENTAL in " ".join(capsys.readouterr().out.split())
 
 
@@ -374,8 +375,10 @@ def test_2082_the_sandbox_flag_says_it_is_experimental_once_on_stderr(
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/x/y.git"], check=True)
     with pytest.raises(ReleaseError, match="x/y"):
-        argv = ["--repo", str(tmp_path), command, REPO, *(["--sandbox"] if sandbox else [])]
-        main(argv, claude=SwitchHost(plugin=None), execute=execute)  # never the machine's plugin (#3677)
+        words = [REPO, *(["--sandbox"] if sandbox else [])]
+        if command == "gate":
+            gate_command(["--repo", str(tmp_path), *words], Machine(environ={"PATH": "", SWITCHED: "0.0.1"}))
+        main(["--repo", str(tmp_path), command, *words])
     assert capsys.readouterr().err == (f"{EXPERIMENTAL}\n" if sandbox else "")
 
 

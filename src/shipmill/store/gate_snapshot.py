@@ -33,7 +33,7 @@ from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_patch import FLAGS_KEY, PATCH_KEYS, READ_KEY, TRIAGE_KEY
 from shipmill.domain.items.triage_states import states
 from shipmill.policy import role_table
-from shipmill.store.gate_records import write
+from shipmill.store.gate_records import malformed, write
 
 SNAPSHOT = "snapshot.json"
 
@@ -206,3 +206,20 @@ def snapshot_of(path: Path) -> Snapshot | None:
     except ValueError:
         at = None
     return Snapshot(found, tuple(flags), at)
+
+
+def listed_readings(path: Path) -> tuple[Mapping[int, Mapping[str, Any]], item_rules.Roles | None]:
+    """S-141-1: tier 6's readings, by issue, and the roles they were read with, for a listing; none when the file
+    isn't there or keeps none"""
+    data: object = {}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise malformed(path, exc) from None
+    triage = data.get(TRIAGE_KEY, {}) if isinstance(data, dict) else None
+    flags = data.get(FLAGS_KEY, []) if isinstance(data, dict) else None
+    if not isinstance(triage, dict) or not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
+        raise ShipmillError(f"{path}: its triage readings and flags aren't as triage_state.py writes them")
+    readings = {int(n): r for n, r in triage.items() if isinstance(r, dict)}
+    return readings, roles_of(role_values(flags))

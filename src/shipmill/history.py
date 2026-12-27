@@ -27,7 +27,6 @@ import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from pathlib import Path
 
 # S-169-21: the journals' types and codec are the core's, kept here under their old names
 from shipmill.domain import grammar
@@ -241,22 +240,3 @@ def result_end(
     seconds = None if ended is None else max(0, int((ended - launched).total_seconds()))
     spent = None if cost is None else float(cost)
     return SessionEnd(session, item, launched, ended, seconds, subtype, spent, end, is_error, summary_of(said), touched)
-
-
-# -- retention ---------------------------------------------------------------------------------
-
-
-def prune_logs(folder: Path, now: dt.datetime, named: Iterable[str], keep: dt.timedelta = RETENTION) -> int:
-    """Delete each `<session>.log` in folder not written for keep, save the sessions named,
-    those gate.json and handed.json still read (D-122); returns how many it deleted"""
-    if not folder.is_dir():
-        return 0
-    spared = set(named)
-    cutoff = (now - keep).timestamp()
-    removed = 0
-    for log in folder.glob("*.log"):
-        if log.stem in spared or log.stat().st_mtime >= cutoff:
-            continue
-        log.unlink()
-        removed += 1
-    return removed

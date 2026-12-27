@@ -10,6 +10,7 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Hold
+from shipmill.commands.gate import CONFIG_COPY, Prechecker
 from shipmill.commands.state_intake import Intake
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
@@ -19,7 +20,6 @@ from shipmill.reconcile.state_read import StateRead, watch_words
 from . import watch_out
 from .intake_out import intake_with
 from .moved_commands import refused_by
-from .old_tick import CONFIG_COPY, Prechecker
 from .test_gate import ISSUES, FakeClaude, cfg, host
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below

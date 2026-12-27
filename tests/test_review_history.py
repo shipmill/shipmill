@@ -646,7 +646,8 @@ def test_s169_38_review_history_runs_from_commands_and_the_old_module_is_gone() 
     script = (
         "import sys; from shipmill.commands import entry\n"
         "try: entry.run(['review', 'history', '--help'])\n"
-        "except SystemExit as done: print(done.code, 'shipmill.cli' in sys.modules, 'shipmill.gate' in sys.modules)"
+        "except SystemExit as done: code = done.code\n"
+        "print(code, 'shipmill.cli' in sys.modules, 'shipmill.commands.gate' in sys.modules)"
     )
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     assert done.stdout.splitlines()[-1] == "0 False False"

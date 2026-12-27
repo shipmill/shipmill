@@ -3,6 +3,7 @@ read rule: a transient network failure runs once more after 5 s, anything else f
 Each test runs real git against a bare origin whose upload-pack is a script that fails the
 first `fails` calls with the stderr a network or auth failure gives, then serves as git does"""
 
+import datetime as dt
 import stat
 import subprocess
 from collections.abc import Mapping
@@ -10,12 +11,11 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands.gate import to_stderr
 from shipmill.errors import ReleaseError
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import refresh
-
-from .old_tick import to_stderr, utc_now
 
 RESET = "fatal: unable to access 'https://github.com/o/r.git/': Connection reset by peer"
 AUTH = "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"
@@ -83,7 +83,7 @@ def test_2491_the_tick_goes_on_past_one_reset_connection(tmp_path: Path) -> None
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 1, RESET)), cwd=root)
     slept: list[float] = []
     git = Git(root, sleep=slept.append)
-    refresh(GitCheckout(git), utc_now, to_stderr)
+    refresh(GitCheckout(git), lambda: dt.datetime.now(dt.UTC), to_stderr)
     assert slept == [5.0]
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
 
@@ -94,7 +94,7 @@ def test_2491_a_fetch_that_keeps_failing_ends_the_tick_naming_the_failure(tmp_pa
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 99, RESET)), cwd=root)
     slept: list[float] = []
     with pytest.raises(ReleaseError, match=r"git ls-remote .*failed, run again after 5 s: .*Connection reset by peer"):
-        refresh(GitCheckout(Git(root, sleep=slept.append)), utc_now, to_stderr)
+        refresh(GitCheckout(Git(root, sleep=slept.append)), lambda: dt.datetime.now(dt.UTC), to_stderr)
     assert slept == [5.0] and calls(tmp_path) == 2
 
 
@@ -106,10 +106,10 @@ def test_a_checkout_with_tracked_changes_is_refused_until_they_go(tmp_path: Path
     git.run("add", "by-hand.txt")
     for _ in range(2):
         with pytest.raises(ReleaseError, match=r"has tracked changes \(by-hand.txt\): commit them"):
-            refresh(GitCheckout(git), utc_now, to_stderr)
+            refresh(GitCheckout(git), lambda: dt.datetime.now(dt.UTC), to_stderr)
     assert git.run("rev-parse", "HEAD") == before
     git.run("rm", "-q", "-f", "by-hand.txt")
-    refresh(GitCheckout(git), utc_now, to_stderr)
+    refresh(GitCheckout(git), lambda: dt.datetime.now(dt.UTC), to_stderr)
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
 
 

@@ -13,7 +13,6 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import AUTH_FIX as LOGIN_FIX
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.credential import CredentialKind as Kind
@@ -26,11 +25,13 @@ from shipmill.hooks import HookTest
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import require_dedicated
+from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.launches import RECORD
 
-from .old_tick import DRY_RUN_FIX, Decision, decision_fix, load_tick
+from .gate_wiring import exit_of
+from .old_tick import Decision, decision_fix, load_tick
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold
 from .tick_cases import gate
 
@@ -103,13 +104,13 @@ def written(git: Git) -> dict[str, object]:
 )
 def test_s048_6_a_failing_decision_exits_2_and_every_other_one_0(decision: Decision, code: int) -> None:
     """PYPI_WAIT and STALLED among the 0s: the first clears itself, the gate cleared the second"""
-    assert _gate_exit(decision) == code
+    assert exit_of(decision) == code
 
 
 def test_s048_6_a_login_claude_auth_tick_exits_2(checkout: Git) -> None:
     """Spec 035 let #500's login failure exit 0; spec 048 makes it a failing tick"""
     decision = tick(checkout, auth=logged_out)
-    assert (decision.action, decision.credential, _gate_exit(decision)) == (Action.CLAUDE_AUTH, Kind.LOGIN, 2)
+    assert (decision.action, decision.credential, exit_of(decision)) == (Action.CLAUDE_AUTH, Kind.LOGIN, 2)
 
 
 def test_s048_6_a_tick_a_release_error_ends_exits_2(checkout: Git, tmp_path: Path) -> None:
@@ -151,7 +152,7 @@ def test_s048_7_a_failing_decision_records_its_fix(checkout: Git) -> None:
     assert record["failing"] == {"since": NOW.isoformat(), "count": 1}
     headless = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
     decision = tick(checkout, LATER, agents=headless, hooks=lambda: BROKEN)
-    assert decision.action is Action.HOOKS_FAILED and _gate_exit(decision) == 2
+    assert decision.action is Action.HOOKS_FAILED and exit_of(decision) == 2
     record = written(checkout)
     assert (record["action"], record["reason"], record["fix"]) == ("HOOKS_FAILED", decision.reason, "update the plugin")
 
@@ -162,7 +163,7 @@ def test_s048_7_the_prunes_failure_changes_neither_tick_json_nor_the_exit_code(c
 
     decision = tick(checkout, hold=on_hold, worktrees=fails)
     assert decision.prune is not None and decision.prune.error == "gh pr list failed: HTTP 502"
-    assert (written(checkout)["action"], written(checkout)["failing"], _gate_exit(decision)) == ("HELD", None, 0)
+    assert (written(checkout)["action"], written(checkout)["failing"], exit_of(decision)) == ("HELD", None, 0)
 
 
 def test_s048_8_a_failing_tick_after_a_failing_one_keeps_since_and_counts_one_more(checkout: Git) -> None:

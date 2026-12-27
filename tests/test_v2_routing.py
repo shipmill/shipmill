@@ -64,14 +64,14 @@ def test_s169_1_the_console_script_is_the_entry() -> None:
 
 
 @pytest.mark.parametrize("words", [words for words in commands.MOVED if words != ("gh",)], ids=" ".join)
-def test_s169_1_a_moved_command_loads_neither_cli_nor_gate(words: Words, tmp_path: Path) -> None:
-    """S-169-1, S-169-3: each moved command, with its view, leaves `shipmill.cli` and
-    `shipmill.gate` out of `sys.modules`"""
+def test_s169_1_a_moved_command_loads_no_cli(words: Words, tmp_path: Path) -> None:
+    """S-169-1, S-169-3: each moved command, with its view, leaves `shipmill.cli` out of
+    `sys.modules`"""
     name = commands.MOVED[words]
     ran, loaded = console(*words, "--help", home=tmp_path)
     assert ran.returncode == 0 and ran.stdout.startswith(f"usage: shipmill {' '.join(words)}"), ran.stderr
     assert f"shipmill.commands.{name}" in loaded
-    assert not loaded & {"shipmill.cli", "shipmill.gate"}
+    assert "shipmill.cli" not in loaded
 
 
 # proves: S-171-41
@@ -86,7 +86,7 @@ def test_s171_41_gh_loads_neither_cli_nor_gate_and_its_help_is_ghs(tmp_path: Pat
     ran, loaded = console("gh", "--help", home=tmp_path, path=str(no_gh))
     assert (ran.returncode, ran.stdout) == (2, "")
     assert ran.stderr.startswith("shipmill: gh not found on PATH")
-    assert {"shipmill.commands.gh"} == loaded & {"shipmill.commands.gh", "shipmill.cli", "shipmill.gate"}
+    assert {"shipmill.commands.gh"} == loaded & {"shipmill.commands.gh", "shipmill.cli", "shipmill.commands.gate"}
 
 
 def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
@@ -95,7 +95,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
     for how in ("--json", "--text"):
         ran, loaded = console("budget", "spend", how, home=tmp_path)
         assert ran.returncode == 0, ran.stderr
-        assert not loaded & {"shipmill.cli", "shipmill.gate"}
+        assert not loaded & {"shipmill.cli", "shipmill.commands.gate"}
         views = {name for name in loaded if name.startswith("shipmill.views.")}
         assert views == {"shipmill.views.base", "shipmill.views.budget_spend"}
 
@@ -146,7 +146,7 @@ sys.exit(code)
 """
 
 
-@pytest.mark.parametrize("argv", [[], ["milestones"], ["gate", "--dry-run", "--json"], ["--repo", "x", "milestones"]])
+@pytest.mark.parametrize("argv", [[], ["milestones"], ["launchd", "--json"], ["--repo", "x", "milestones"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
     """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []
