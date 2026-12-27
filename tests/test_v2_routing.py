@@ -276,7 +276,7 @@ def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
         ran, _ = console(*flags, home=tmp_path)
         assert ran.returncode == 0
         old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
-        assert "\n    milestones " in old and "\n    merge-checks " in old
+        assert "\n    milestones " in old and "\n    deprecations " in old
         assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
 
 
