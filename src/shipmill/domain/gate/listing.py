@@ -27,7 +27,7 @@ from shipmill.domain.items.item_links import local_holds, waiters
 from shipmill.domain.items.item_rules import Roles, held_by
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import ROLE
-from shipmill.domain.items.state import PLAN_ROW, WAITING, PullRow, plan_waits, waiting_holder
+from shipmill.domain.items.state import PLAN_ROW, WAITING, PullRow, cleared_by, plan_waits, waiting_holder
 from shipmill.domain.items.walk import DIRECT_CLAUSES, ClauseHold, Next, Placement, Reading, Walk, chain, next_of
 from shipmill.domain.reference import ItemRef
 
@@ -400,8 +400,8 @@ def listing(
             own = waiting_holder(item, held_by=holders.get(n))
             if item.row == PLAN_ROW:  # S-149-8: a goal plan waits on the maintainer's accept
                 return WalkStatus(Walk.WAITING, f"{PLAN_ROW}: {plan_waits(item.answer_by)}", own)
-            note = f": {item.note}" if item.note else ""
-            return WalkStatus(Walk.WAITING, f"{item.state}{note}", own)
+            clears = cleared_by(item.state, item.note)  # S-173-32: never its list of linked pull requests
+            return WalkStatus(Walk.WAITING, f"{item.state}: {clears}" if clears else f"{item.state}", own)
         pull = pull_row(n)
         own = waiting_holder(item, pull=pull)
         found = named.get(n)

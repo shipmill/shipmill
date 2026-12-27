@@ -97,7 +97,8 @@ written before spec 138 keeps running, and is read by nothing.
 - for a headless gate, a hand dropped because its session ended `limit`, `auth`, `error`, or
   `no_github` (spec 089)
 - an ended session's pull request is now labelled `needs-decision` and was updated since its
-  hand (#1447)
+  hand, or `needs-decision` came off it at or after its hand, the question answered while the
+  session ran (#1447); either way its hand no longer holds it, within `retry_hours` or not (D-240)
 - an item an idle hand waits on was updated after the hand, or an idle hand is due after
   `idle_days` (spec 092)
 - an item an open pull request depends on (its reading's `depends=` or a `waits-on` pair,

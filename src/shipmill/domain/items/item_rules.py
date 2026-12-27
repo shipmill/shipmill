@@ -2853,7 +2853,10 @@ def held_by(row: Mapping[str, Any], roles: Roles | None) -> str:
     """#2485, S-094-4, computed here alone: an issue line's holder is its state's, save a line
     held by people (WITH_PERSON) whose assignees or teams include one of the --role maintainer=
     fillers, a login or a team compared case-blind, which is held by the maintainer. Without
-    --role flags no maintainer is resolved, so it stays people"""
+    --role flags no maintainer is resolved, so it stays people. S-173-32: a self-found issue that
+    nothing else blocks is held by the maintainer, whose +1 it waits for"""
+    if row["state"] == "BLOCKED" and row.get("note") == SELF_FOUND_NOTE:
+        return MAINTAINER
     found = str(STATE_ROWS[row["state"]].holder)
     if found != "people" or roles is None:
         return found
@@ -3807,7 +3810,7 @@ class TriageRules:
             return Triaged(plan.state, plan.note, Holder.MAINTAINER, PLAN_ROW, None, plan.day.isoformat())
         _, read = reader(facts.ref.repo)
         state, note = read(facts.number)
-        row: dict[str, Any] = {"number": facts.number, "state": state}
+        row: dict[str, Any] = {"number": facts.number, "state": state, "note": note}
         bot = self.setup.bot_login
         roles = self.setup.roles
         human = bool(label_roles(facts.labels))

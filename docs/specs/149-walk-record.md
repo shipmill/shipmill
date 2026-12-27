@@ -83,7 +83,7 @@ copy of its fields, and adds:
   `spec`, `revert`, `veto`, `stack`, `claim`, `wip`, `questions`), with its reason as `reason`;
   spec 141's questions-limit `held` is the `questions` clause. Null for every other status. A
   clause whose holder spec 130 gives directly (`veto` nobody, `claim` elsewhere, `wip` the agent,
-  `questions` the maintainer) is the reading's `own`. A clause whose holder comes through an item
+  `questions` and `found` the maintainer) is the reading's `own`. A clause whose holder comes through an item
   (`blocker` and `stack` through what it waits on, `spec` through its spec pull request, `revert`
   through #R) gives no holder of its own: `own` is `model.waiting_holder(item)`, the clause's item
   is one of its links, and `model.chain` places it (section 3), so a held reading and the same

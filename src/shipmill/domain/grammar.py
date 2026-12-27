@@ -138,10 +138,13 @@ HOLD_PULL = re.compile(r"#(?P<number>[1-9]\d*)")
 START_NUMBER = re.compile(r"[1-9]\d*")
 # The start predicate (`domain.gate.start`): a head branch a `Stack on:` line may name, a ref-safe token with
 # no `..`, `//`, `@{`, leading `-` or `/`; a state note that lists the item's linked pull requests and nothing
-# else (`#P:open #Q:merged(part)`, #3119), and its first open one
+# else (`#P:open #Q:merged(part)`, `#P:draft(needs-decision)`, #3119, #3131), its first open one, and the App's
+# drafts it lists, with whether one waits on a decision
 STACK_BRANCH = re.compile(r"(?!-)(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+")
-PULL_LIST = re.compile(r"#[1-9]\d*:[a-z_]+(?:\(part\))?(?: #[1-9]\d*:[a-z_]+(?:\(part\))?)*")
+_LISTED = r"#[1-9]\d*:[a-z_]+(?:\((?:part|needs-decision)\))?"
+PULL_LIST = re.compile(rf"{_LISTED}(?: {_LISTED})*")
 OPEN_LISTED = re.compile(r"#(?P<number>[1-9]\d*):open\b")
+DRAFT_LISTED = re.compile(r"#(?P<number>[1-9]\d*):draft\b(?P<asks>\(needs-decision\))?")
 # A state note's waits (`domain.gate.triage_line.note_waits`): an open or draft pull request of an issue in
 # progress, and an item a blocked one waits on with its state
 NOTE_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
