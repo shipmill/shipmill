@@ -1,9 +1,9 @@
 """A GitHub Actions workflow's jobs, read from its text, not by a YAML parse (spec 063)
 
-Under the top-level `jobs:` key, a job starts at a line `  <id>:` (the first job's indentation, the
-job id, a colon) and runs to the next such line or the next top-level key. A job's display name is its
-`name:` value when that is a plain scalar holding no `${{`, else its id: the name GitHub gives
-the job in a run's record.
+Under the top-level `jobs:` key, a job starts at a line `  <id>:` (the indentation of the first line
+under the key, the job id, a colon, an anchor if any) and runs to the next such line or the next
+top-level key. A job's display name is its `name:` value when that is a plain scalar holding no
+`${{`, else its id: the name GitHub gives the job in a run's record.
 """
 
 import re
@@ -14,7 +14,7 @@ WORKFLOWS_DIR = ".github/workflows"
 SUFFIXES = (".yml", ".yaml")
 
 _JOBS = re.compile(r"^jobs:[ \t]*(?:#.*)?$")
-_JOB = re.compile(r"""^(?P<indent> +)(?P<quote>["']?)(?P<id>[\w-]+)(?P=quote):[ \t]*(?:#.*)?$""")
+_JOB = re.compile(r"""^ +(?P<quote>["']?)(?P<id>[\w-]+)(?P=quote):(?:[ \t]+&\S+)?[ \t]*(?:#.*)?$""")
 _TOP = re.compile(r"^[^\s#]")  # a top-level key, or anything else at column 0 but a comment
 _NAME = re.compile(r"^name:[ \t]*(?P<value>.*)$")
 _ENVIRONMENT = re.compile(r"^environment:")
@@ -50,17 +50,16 @@ def jobs(text: str) -> tuple[Job, ...]:
     lines = text.splitlines()
     found: list[Job] = []
     inside = False
-    indent: str | None = None  # the first job's; every other job has the same
+    indent: int | None = None  # the first job's, read or not; every other job has the same
     start: int | None = None
     job_id = ""
     for number, line in enumerate(lines, start=1):
         if not inside:
             inside = _JOBS.match(line) is not None
             continue
-        job = _JOB.match(line)
-        if job is not None:
-            indent = job["indent"] if indent is None else indent
-            job = job if job["indent"] == indent else None
+        if indent is None and _content([line]):
+            indent = _indent(line)
+        job = _JOB.match(line) if _indent(line) == indent else None
         ends = _TOP.match(line) is not None
         if start is not None and (job is not None or ends):
             found.append(_job(job_id, lines[start : number - 1], start, number))
