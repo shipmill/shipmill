@@ -14,6 +14,14 @@ from shipmill.agent_marker import marked
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
 from shipmill.domain.gate.worktrees import BranchPull, EndedPull
+from shipmill.domain.release.hub_items import (
+    IssueClose,
+    Milestone,
+    MilestoneIssues,
+    OpenMilestone,
+    Outcome,
+    ShippedPull,
+)
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     LABELLED_LIMIT,
@@ -22,19 +30,14 @@ from shipmill.github import (
     DeploymentStatus,
     Forbidden,
     Issue,
-    IssueClose,
     LabelledItems,
     MergeMethods,
-    Milestone,
-    MilestoneIssues,
-    OpenMilestone,
-    Outcome,
     RepoLabel,
     RunState,
-    ShippedPull,
     WorkflowRun,
 )
 from shipmill.host.git import Git
+from shipmill.host.release_files import ReleaseFiles
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels
 from shipmill.policy import Policy
@@ -186,7 +189,8 @@ class FakeGitHub:
     statuses: dict[int, list[DeploymentStatus]] = field(default_factory=dict)  # by deployment, oldest first
     status_writes: list[tuple[int, DeploymentState, str]] = field(default_factory=list)
     runs: list[tuple[str, str, WorkflowRun]] = field(default_factory=list)  # (workflow, ref, run), as dispatched
-    scan_limit: int = 500  # the newest open issues find_issue reads, as gh lists them
+    scan_limit: int = 500  # the newest open issues newest_issues reads, as gh lists them
+    author: str = "app/github-actions"  # who create_issue writes as, as gh lists it: the workflow's own token
     active: dict[str, list[WorkflowRun]] = field(default_factory=dict)  # unfinished runs by workflow file
     actions_error: str = ""  # when set, listing runs fails with it: Forbidden when it holds "(HTTP 403)"
     # what each read of a run gives, by run id, in turn; the last stays. A run without any passed.
@@ -298,14 +302,12 @@ class FakeGitHub:
     def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
         return [run for w, r, run in reversed(self.runs) if (w, r) == (workflow, ref)]
 
-    def find_issue(self, marker: str) -> Issue | None:
-        newest = sorted(self.issues.values(), key=lambda i: -i.number)[: self.scan_limit]
-        hits = [i for i in newest if marker in i.body]
-        return min(hits, key=lambda i: i.number) if hits else None
+    def newest_issues(self) -> list[Issue]:
+        return sorted(self.issues.values(), key=lambda i: -i.number)[: self.scan_limit]
 
     def create_issue(self, title: str, body: str, labels: Sequence[str] = ()) -> int:
         number = 100 + len(self.issues) + len(self.closed)
-        self.issues[number] = Issue(number, title, marked(body))  # as GhCli writes it (spec 050)
+        self.issues[number] = Issue(number, title, marked(body), author=self.author)  # as GhCli writes it (spec 050)
         self.labels[number] = tuple(labels)
         return number
 
@@ -326,7 +328,7 @@ class FakeGitHub:
         )
 
     def update_issue(self, number: int, title: str, body: str, labels: Sequence[str] = ()) -> None:
-        self.issues[number] = Issue(number, title, marked(body))  # as GhCli writes it (spec 050)
+        self.issues[number] = replace(self.issues[number], title=title, body=marked(body))
         have = self.labels.get(number, ())
         self.labels[number] = (*have, *(label for label in labels if label not in have))
         self.edits += 1
@@ -398,6 +400,10 @@ class Repo:
     @property
     def policy(self) -> Policy:
         return Policy.load(config_path(self.root))
+
+    @property
+    def files(self) -> ReleaseFiles:
+        return ReleaseFiles(self.git, self.policy)
 
     @property
     def policy_file(self) -> str:

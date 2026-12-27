@@ -71,18 +71,18 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import release_marks
 from shipmill.autonomy import HOLD_LABEL, Autonomy, EnvironmentName, Hold, Stage
+from shipmill.domain.release import release_marks
 from shipmill.domain.release.caller import OPERATE_CALLER
+from shipmill.domain.release.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.domain.release.tag import Tag
 from shipmill.environments import Environment, Pointer
 from shipmill.environments import Probe as DeclaredProbe
 from shipmill.errors import ReleaseError
 from shipmill.github import Deployment, DeploymentState, DeploymentStatus, GitHub, Issue, WorkflowRun, address
 from shipmill.host.git import Git
+from shipmill.ops.release_proposal import app_ids, find_proposal, upsert
 from shipmill.policy import Lane, Policy
-from shipmill.propose import find_proposal, upsert
-from shipmill.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.version import PATTERN, TAG_PREFIX, Version
 
 HEALTH_TIMEOUT = 10.0  # seconds
@@ -1466,12 +1466,12 @@ def proposal_body(env: Environment, wanted: Wanted, cause: str) -> str:
     )
 
 
-def _close_deployed(github: GitHub, seen: Observed, dry_run: bool) -> str | None:
+def _close_deployed(policy: Policy, github: GitHub, seen: Observed, dry_run: bool) -> str | None:
     """Close the environment's open deploy proposal once the environment runs its tag or a
     later one, whoever deployed it; what it did"""
     if seen.current is None or seen.tag is None:
         return None
-    issue = find_proposal(github, deploy_marker(seen.env.name))
+    issue = find_proposal(github, app_ids(policy), deploy_marker(seen.env.name))
     if issue is None:
         return None
     proposed = release_marks.proposed_tag(issue.body)
@@ -1512,9 +1512,8 @@ def _act(
         fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
     else:
         fix = "give the App in [agents] app_id Issues: write on this repository"
-    number, outcome = upsert(
-        proposer, deploy_marker(env.name), proposal_title(env, wanted), proposal_body(env, wanted, cause), fix
-    )
+    title, body = proposal_title(env, wanted), proposal_body(env, wanted, cause)
+    number, outcome = upsert(proposer, app_ids(policy), deploy_marker(env.name), title, body, fix)
     return f"proposal #{number} {outcome}: {wanted.tag.tag} ({cause})"
 
 
@@ -1603,7 +1602,7 @@ def operate(
         else:
             waits = True
             actions.append(_act(policy, github, proposer or github, starts, seen.env, wanted, hold, dry_run))
-        if not waits and (closed := _close_deployed(github, seen, dry_run)) is not None:
+        if not waits and (closed := _close_deployed(policy, github, seen, dry_run)) is not None:
             actions.append(closed)
         health = _health_text(seen, target, rollback_after, now)
         reports.append(Report(name, running(seen), health, "; ".join(actions)))
@@ -1625,7 +1624,7 @@ def approve(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher
     hold = Hold.read(github)
     if hold.on:
         raise ReleaseError(f"{hold.reason}; close it to approve a deploy")
-    issue = find_proposal(github, deploy_marker(name))
+    issue = find_proposal(github, app_ids(policy), deploy_marker(name))
     if issue is None:
         raise ReleaseError(f"no open proposal to deploy to {name}; operate opens one when a deploy waits on approval")
     tag = release_marks.proposed_tag(issue.body)

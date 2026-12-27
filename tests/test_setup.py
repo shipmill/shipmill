@@ -17,6 +17,7 @@ from shipmill.roadmap import RoadmapConfig
 
 from .conftest import Repo
 from .moved_commands import ran, text
+from .release_commands import release as released
 
 CI = """\
 name: CI
@@ -97,7 +98,7 @@ def test_s013_13_init_writes_fragments_unless_told_not_to_and_doctor_passes(
     checks = {c.name: c.status for c in doctor(repo.root)}
     assert "FAIL" not in checks.values(), checks
     assert checks["policy"] == checks["workflow"] == checks["ci"] == checks["changelog"] == "PASS"
-    assert main(["--repo", str(repo.root), "plan", "--event", "workflow_dispatch"]) == 0
+    assert released(repo, "plan", "--event", "workflow_dispatch").code == 0
 
 
 def test_s013_13_init_keeps_a_fragments_readme_already_there(repo: Repo) -> None:
@@ -390,24 +391,8 @@ def test_doctor_fails_a_local_uv_source(repo: Repo) -> None:
 def test_cli_plan_and_prepare(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo.merge(1, "Added", "Feature A")
     out = tmp_path / "out"
-    code = main(
-        [
-            "--repo",
-            str(repo.root),
-            "plan",
-            "--event",
-            "workflow_dispatch",
-            "--lane",
-            "rc",
-            "--now",
-            "2026-10-06T08:00:00+00:00",
-            "--github-output",
-            str(out),
-        ],
-        repo.github,
-    )
-    assert code == 0
-    decision = json.loads(capsys.readouterr().out)
+    argv = ("--event", "workflow_dispatch", "--lane", "rc", "--now", "2026-10-06T08:00:00+00:00")
+    decision = json.loads(text(released(repo, "plan", *argv, "--github-output", str(out))))
     assert (decision["action"], decision["version"]) == ("release", "1.1.0rc1")
     assert "version=1.1.0rc1\n" in out.read_text(encoding="utf-8")
     code = main(

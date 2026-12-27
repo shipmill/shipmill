@@ -15,14 +15,15 @@ import pytest
 from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import TextRecord
+from shipmill.domain.release.cut_text import CUT_MARK
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_run import body_reader
 from shipmill.forge.gh_text import BodyRead, TextCall, text_call
 from shipmill.forge.text_hub import TextHub
-from shipmill.github import CUT_MARK, PROPOSAL_LABEL
+from shipmill.github import PROPOSAL_LABEL
+from shipmill.ops.release_proposal import Outcome, marker, upsert
 from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy import Lane
-from shipmill.propose import Outcome, marker, upsert
 
 from .conftest import guarded_home
 from .gh_main import main
@@ -751,13 +752,13 @@ def test_s050_5_a_proposal_stored_with_the_marker_reads_unchanged(tmp_path: Path
     bodies = TestLongBodies()
     mark = marker(Lane.STABLE)
     short = f"{mark}\nshort"
-    assert upsert(bodies.gh(tmp_path, marked(short)), mark, "t", short, "fix") == (7, Outcome.UNCHANGED)
+    assert upsert(bodies.gh(tmp_path, marked(short)), frozenset(), mark, "t", short, "fix") == (7, Outcome.UNCHANGED)
     long = f"{mark}\n{bodies.big(BODY_LIMIT * 2)}"
-    assert upsert(bodies.gh(tmp_path), mark, "t", long, "fix") == (7, Outcome.OPENED)
+    assert upsert(bodies.gh(tmp_path), frozenset(), mark, "t", long, "fix") == (7, Outcome.OPENED)
     stored = bodies.sent(tmp_path)
-    assert upsert(bodies.gh(tmp_path, stored), mark, "t", long, "fix") == (7, Outcome.UNCHANGED)
+    assert upsert(bodies.gh(tmp_path, stored), frozenset(), mark, "t", long, "fix") == (7, Outcome.UNCHANGED)
     changed = f"{mark}\n- changed\n{bodies.big(BODY_LIMIT * 2)}"
-    assert upsert(bodies.gh(tmp_path, stored), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
+    assert upsert(bodies.gh(tmp_path, stored), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
 
 
 # -- S-050-6 -------------------------------------------------------------------------------------

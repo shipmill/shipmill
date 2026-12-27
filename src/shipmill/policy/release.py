@@ -12,6 +12,7 @@ from pathlib import PurePosixPath
 from shipmill.domain import ShipmillError
 from shipmill.domain.release.changelog import Style as Style
 from shipmill.domain.release.lane import Lane as Lane  # re-exported: most modules name a lane through the policy
+from shipmill.domain.release.lane import Mode as Mode
 from shipmill.domain.release.version import Part, Version
 from shipmill.policy.schedule import Window
 from shipmill.policy.table import Table
@@ -20,12 +21,6 @@ _MAX_QUIET = 300  # a GitHub job runs at most 6 hours; leave room for the rest o
 
 # When several lanes are due in one run, the first one here releases; the next run takes the rest
 PRIORITY = (Lane.HOTFIX, Lane.STABLE, Lane.RC, Lane.DEV)
-
-
-class Mode(StrEnum):
-    OFF = "off"
-    DRY_RUN = "dry-run"
-    RELEASE = "release"
 
 
 class VersionFiles(StrEnum):

@@ -1,110 +1,111 @@
-"""Decide whether a lane releases now: a candidate (what would be released), its triggers
-(what makes it due), and its gates (what holds it)"""
+"""Whether a lane releases now: a candidate (what would be released), its triggers (what makes it due), and its
+gates (what holds it)"""
 
 import datetime as dt
 import fnmatch
-import json
-import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
+from typing import Protocol
 
-from shipmill import milestones, veto
-from shipmill.autonomy import Autonomy, Hold, Stage
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release import veto
 from shipmill.domain.release.changelog import Changelog, Entry
-from shipmill.domain.release.fragments import entries, where
+from shipmill.domain.release.fragments import Fragment, entries, where
+from shipmill.domain.release.hub_items import Milestone, OpenMilestone, Outcome, ShippedPull
+from shipmill.domain.release.lane import Lane, Mode
+from shipmill.domain.release.milestone_goal import GoalError, GoalVerdict, ParkedMilestone
+from shipmill.domain.release.plan import (
+    BREAKING,
+    Actor,
+    Decision,
+    Event,
+    Hotfix,
+    MilestoneFinding,
+    MilestoneMissing,
+    MilestoneOvertaken,
+    MilestoneReleased,
+    MilestoneWaiting,
+    Proposal,
+)
 from shipmill.domain.release.tag import Tag
-from shipmill.errors import ReleaseError
-from shipmill.github import GitHub, OpenMilestone
-from shipmill.host import fragments
-from shipmill.host.git import WORKFLOWS, Git
-from shipmill.policy import PRIORITY, BumpFrom, Lane, Mode, Policy
-from shipmill.version import PATTERN, ZERO, Part, Version
+from shipmill.domain.release.version import PATTERN, ZERO, Part, Version
+from shipmill.policy.autonomy import Autonomy, Hold, Stage
+from shipmill.policy.release import PRIORITY, BumpFrom
+from shipmill.policy.settings import Settings
+from shipmill.reconcile import release_goal
+from shipmill.reconcile.release_goal import GoalHub, SpecFiles
 
-BREAKING = "a breaking change waits for the maintainer's decision"  # a breaking stable candidate's cause
-
-# a GitHub login, or a bot's `<name>[bot]`: up to 39 letters, digits, hyphens, and underscores
-# (an Enterprise Managed User's `<handle>_<shortcode>`), not led by a hyphen
-_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}(?:\[bot\])?")
+WORKFLOWS = ".github/workflows/"
+"""The CI a run resolves at its own commit, not at the tree it releases"""
 
 
-class Event(StrEnum):
-    PUSH = "push"
-    SCHEDULE = "schedule"
-    MANUAL = "workflow_dispatch"
+class History(Protocol):
+    """What a plan reads of the checkout's history"""
+
+    def tags(self) -> list[Tag]: ...
+
+    def sha(self, rev: str = "HEAD") -> str: ...
+
+    def show(self, rev: str, path: str) -> str | None: ...
+
+    def is_ancestor(self, commit: str, of: str) -> bool: ...
+
+    def commits_since(self, since: str, head: str) -> Mapping[str, dt.datetime]: ...
+
+    def commit_time(self, rev: str) -> dt.datetime: ...
+
+    def first_parent(self, rev: str) -> str: ...
+
+    def first_parent_count(self, rev: str) -> int: ...
+
+    def changed_paths(self, a: str, b: str) -> list[str]: ...
+
+    def differs(self, a: str, b: str, path: str) -> bool: ...
+
+    def remote_branch(self, name: str) -> str | None: ...
 
 
-@dataclass(frozen=True, slots=True)
-class Actor:
-    """Who started the run ($GITHUB_TRIGGERING_ACTOR): a person, or a bot such as the App
-    an agent writes as, whose login ends in `[bot]` (spec 029)"""
+class PlanFiles(SpecFiles, Protocol):
+    """The files a plan reads at a revision, never in the checkout (spec 013)"""
 
-    login: str
-
-    def __post_init__(self) -> None:
-        if not _LOGIN.fullmatch(self.login):
-            raise ReleaseError(f"--actor is a GitHub login, such as octocat or shipmill[bot]; got {self.login!r}")
-
-    @property
-    def is_bot(self) -> bool:
-        return self.login.endswith("[bot]")
-
-    def __str__(self) -> str:
-        return self.login
+    def fragments_at(self, rev: str) -> list[Fragment]: ...
 
 
-@dataclass(frozen=True, slots=True)
-class Hotfix:
-    prs: tuple[int, ...]
-    from_tag: str | None = None
+class PlanHub(GoalHub, Protocol):
+    """What a plan reads of GitHub"""
+
+    def open_issues(self, label: str) -> list[str]:
+        """The open issues with the label, each as '#N title'"""
+        ...
+
+    def milestone(self, title: str) -> Milestone | None: ...
+
+    def open_milestones(self) -> list[OpenMilestone]: ...
+
+    def merge_commit(self, pr: int) -> str:
+        """The merge commit of a merged pull request"""
+        ...
+
+    def shipped_pulls(self, since: dt.datetime) -> list[ShippedPull]:
+        """The merged pull requests updated since, with their comments and the issues they close"""
+        ...
+
+    def expedite_outcomes(self, since: dt.datetime) -> list[Outcome]:
+        """The issues labelled expedite, the open ones and those closed since"""
+        ...
 
 
-@dataclass(frozen=True, slots=True)
-class Proposal:
-    """A due release shipmill doesn't make by itself, and why: a person starts the lane"""
-
-    lane: Lane
-    version: Version
-    base: str
-    cause: str  # "release autonomy is propose", "held by shipmill-hold #N", or BREAKING
-
-    def as_dict(self) -> dict[str, str]:
-        return {"lane": self.lane.value, "version": str(self.version), "base": self.base, "cause": self.cause}
-
-    @classmethod
-    def from_dict(cls, raw: object) -> Proposal:
-        if not isinstance(raw, dict) or set(raw) != {"lane", "version", "base", "cause"}:
-            raise ReleaseError(f"a proposal has lane, version, base, and cause; got {raw!r}")
-        if not all(isinstance(v, str) and v for v in raw.values()):
-            raise ReleaseError(f"a proposal's fields are non-empty strings; got {raw!r}")
-        if raw["lane"] not in set(Lane):
-            raise ReleaseError(f"a proposal's lane is one of {[ln.value for ln in Lane]}; got {raw['lane']!r}")
-        return cls(Lane(raw["lane"]), Version.parse(raw["version"]), raw["base"], raw["cause"])
-
-
-@dataclass(frozen=True, slots=True)
-class Decision:
-    mode: Mode
-    action: str  # "release", "propose", or "skip"
-    reason: str
-    lane: Lane | None = None
-    version: Version | None = None
-    base: str = ""
-    merges: tuple[str, ...] = ()  # a hotfix's merge commits, in PR order
-    prs: tuple[int, ...] = ()
-    proposals: tuple[Proposal, ...] = ()  # with action "propose", or a breaking stable one beside a release
-
-    def outputs(self) -> dict[str, str]:
-        return {
-            "mode": self.mode.value,
-            "action": self.action,
-            "reason": self.reason,
-            "lane": self.lane.value if self.lane else "",
-            "version": str(self.version) if self.version else "",
-            "base": self.base,
-            "merges": " ".join(self.merges),
-            "prs": " ".join(str(p) for p in self.prs),
-            "proposals": json.dumps([p.as_dict() for p in self.proposals]) if self.proposals else "",
-        }
+def shipped(git: History, github: PlanHub, base: str, tag: Tag | None, now: dt.datetime) -> Sequence[ShippedPull]:
+    """The merged pull requests a candidate with this base ships: those whose merge commit is
+    in base and not in the lane's newest tag; with no tag yet, those merged in the last LONGEST
+    whose merge commit is in base. GitHub is asked nothing when the range holds no commit"""
+    if tag is None:
+        since = now - veto.LONGEST
+        return [p for p in github.shipped_pulls(since) if p.merged_at >= since and git.is_ancestor(p.merge, base)]
+    commits = git.commits_since(tag.commit, base)
+    if not commits:
+        return []
+    return [p for p in github.shipped_pulls(min(commits.values()) - veto.SLACK) if p.merge in commits]
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,55 +126,12 @@ class _Deferred:
     why: str
 
 
-@dataclass(frozen=True, slots=True)
-class MilestoneWaiting:
-    """A lane's milestone with no open issues whose goal isn't done (spec 022), or whose open
-    issues are each a hold (spec 068): what holds it"""
-
-    lane: Lane
-    verdict: milestones.Verdict | milestones.Held
-
-
-@dataclass(frozen=True, slots=True)
-class MilestoneOvertaken:
-    """An open milestone whose version a stable tag already took, and the version the lane
-    would cut next, which the milestone is renamed to (spec 022)"""
-
-    lane: Lane
-    milestone: OpenMilestone
-    version: Version  # the milestone's own, tagged already
-    next: Version
-
-
-@dataclass(frozen=True, slots=True)
-class MilestoneReleased:
-    """An open milestone titled a stable version whose tag exists, with no open issues: its
-    release shipped it and GitHub left it open, so it is closed (spec 068)"""
-
-    lane: Lane
-    milestone: OpenMilestone
-    version: Version
-
-
-@dataclass(frozen=True, slots=True)
-class MilestoneMissing:
-    """No open milestone is titled a stable version above the newest stable tag, so the lane
-    has none to wait on; the version it cuts next, whose milestone the maintainer may create
-    (spec 068, D-32)"""
-
-    lane: Lane
-    newest: Version | None  # the newest stable tag's version, None before the first
-    next: Version
-
-
-type MilestoneFinding = MilestoneWaiting | MilestoneOvertaken | MilestoneReleased | MilestoneMissing
-
-
 @dataclass
 class Planner:
-    git: Git
-    policy: Policy
-    github: GitHub
+    git: History
+    files: PlanFiles
+    policy: Settings
+    github: PlanHub
     now: dt.datetime
     _tags: list[Tag] = field(default_factory=list)
     _hold: Hold | None = None
@@ -205,12 +163,12 @@ class Planner:
     def changelog_at(self, rev: str) -> Changelog:
         text = self.git.show(rev, self.policy.changelog)
         if text is None:
-            raise ReleaseError(f"no {self.policy.changelog} at {rev[:12]}")
+            raise ShipmillError(f"no {self.policy.changelog} at {rev[:12]}")
         return Changelog(text, self.policy.style)
 
     def fragments_at(self, rev: str) -> list[Entry]:
         """The changelog fragments' entries at rev, read through git, never the checkout (spec 013)"""
-        return entries(fragments.at_revision(self.git, self.policy, rev))
+        return entries(self.files.fragments_at(rev))
 
     def target(self, pending: list[Entry], rev: str) -> Version:
         """The stable version main's head leads to: the last stable bumped by what is pending,
@@ -227,13 +185,13 @@ class Planner:
             parts = []
             for entry in pending:
                 if entry.heading is None or entry.heading not in self.policy.bump_headings:
-                    raise ReleaseError(
+                    raise ShipmillError(
                         f"CHANGELOG heading {entry.heading!r} is not in the policy's [bump] lists; add it"
                     )
                 parts.append(self.policy.bump_headings[entry.heading])
             return max(parts, key=lambda p: p.rank, default=Part.PATCH)
         if last is None:
-            raise ReleaseError("bump from = 'paths' needs a stable release tag to diff against")
+            raise ShipmillError("bump from = 'paths' needs a stable release tag to diff against")
         changed = self.git.changed_paths(last.commit, rev)
         hits = [p for p in changed if any(fnmatch.fnmatch(p, g) for g in self.policy.minor_paths)]
         return Part.MINOR if hits else Part.PATCH
@@ -323,35 +281,35 @@ class Planner:
 
     def _hotfix(self, hotfix: Hotfix) -> _Candidate:
         if not hotfix.prs:
-            raise ReleaseError("a hotfix needs the pull requests to ship, such as --hotfix-prs 12,15")
+            raise ShipmillError("a hotfix needs the pull requests to ship, such as --hotfix-prs 12,15")
         stable = [t for t in self._tags if t.version.is_stable]
         if hotfix.from_tag:
             source = Version.of_tag(hotfix.from_tag)
             if not source.is_stable or not self._has_tag(source):
-                raise ReleaseError(f"--hotfix-from {hotfix.from_tag}: not a stable release tag")
+                raise ShipmillError(f"--hotfix-from {hotfix.from_tag}: not a stable release tag")
         else:
             if not stable:
-                raise ReleaseError("a hotfix needs a stable release to start from")
+                raise ShipmillError("a hotfix needs a stable release to start from")
             source = max(t.version for t in stable)
         in_series = [t for t in stable if t.version.series == source.series]
         latest = max(in_series, key=lambda t: t.version)
         version = Version(latest.version.major, latest.version.minor, latest.version.patch + 1)
         if self._has_tag(version):
-            raise ReleaseError(f"{version.tag} exists already")
+            raise ShipmillError(f"{version.tag} exists already")
         branch = f"release/{source.series}"
         base = self.git.remote_branch(branch) or latest.commit
         if not self.git.is_ancestor(latest.commit, base):
-            raise ReleaseError(f"{branch} does not contain {latest.name}")
+            raise ShipmillError(f"{branch} does not contain {latest.name}")
         merges = tuple(self.github.merge_commit(pr) for pr in hotfix.prs)
         for pr, merge in zip(hotfix.prs, merges, strict=True):
             if not self.git.is_ancestor(merge, "HEAD"):
-                raise ReleaseError(f"#{pr} landed as {merge[:12]}, which is not on {self.policy.branch}")
+                raise ShipmillError(f"#{pr} landed as {merge[:12]}, which is not on {self.policy.branch}")
         listed = ", ".join(f"#{p}" for p in hotfix.prs)
         return _Candidate(version, base, f"hotfix of {latest.name} with {listed}", merges, hotfix.prs)
 
     # -- triggers and gates ----------------------------------------------------------------
 
-    def _due(self, lane: Lane, candidate: _Candidate, head: str) -> str | milestones.Verdict | milestones.Held | None:
+    def _due(self, lane: Lane, candidate: _Candidate, head: str) -> str | GoalVerdict | ParkedMilestone | None:
         """Which trigger made the lane due; None when none did, or the milestone's verdict
         when its issues are closed but the goal behind them isn't done (spec 022), or the
         hold when each of its open issues is one (spec 068)"""
@@ -365,7 +323,7 @@ class Planner:
             start = window.latest_start(self.now)
             if start is not None and (last is None or last < start):
                 return f"window '{window.text}' opened at {start:%Y-%m-%d %H:%M} UTC"
-        waiting: milestones.Verdict | milestones.Held | None = None
+        waiting: GoalVerdict | ParkedMilestone | None = None
         if rule.milestone:
             milestone = self.github.milestone(str(candidate.version.release))
             if milestone is not None and milestone.open_issues == 0 and milestone.closed_issues > 0:
@@ -374,7 +332,7 @@ class Planner:
                     return found.reason
                 waiting = found
             elif milestone is not None and milestone.open_issues:
-                waiting = milestones.held(self.github, str(candidate.version.release), milestone.open_issues)
+                waiting = release_goal.held(self.github, str(candidate.version.release), milestone.open_issues)
         # a milestone still waiting is no gate, as quiet time shows: an expedite outcome is due over it
         expedited = self._expedited(lane, candidate)
         return expedited if expedited is not None else waiting
@@ -405,13 +363,13 @@ class Planner:
                 return f"expedite #{outcome.number} complete"
         return None
 
-    def milestone_verdict(self, candidate: _Candidate, head: str) -> milestones.Verdict:
+    def milestone_verdict(self, candidate: _Candidate, head: str) -> GoalVerdict:
         """Whether the goal of the candidate's milestone, closed already, is done: its specs
         at main's head, their build issues' fixes in the candidate's base"""
         where = candidate.source or ("main's head" if candidate.base == head else candidate.base[:12])
         app_id = self.policy.agents.app_id if self.policy.agents else None
         title = str(candidate.version.release)
-        return milestones.verdict(self.git, self.github, title, head, candidate.base, where, app_id)
+        return release_goal.verdict(self.git, self.files, self.github, title, head, candidate.base, where, app_id)
 
     def milestone_findings(self, head: str) -> list[MilestoneFinding]:
         """What `shipmill status` says of the milestones of the lanes with milestone = true
@@ -439,7 +397,7 @@ class Planner:
             if milestone is None:
                 continue
             if milestone.open_issues:  # the ordinary wait, unless each open issue is a hold
-                if (holding := milestones.held(self.github, title, milestone.open_issues)) is not None:
+                if (holding := release_goal.held(self.github, title, milestone.open_issues)) is not None:
                     found.append(MilestoneWaiting(lane, holding))
                 continue
             if not milestone.closed_issues:
@@ -503,7 +461,7 @@ class Planner:
         tag (the newest stable for a promotion) to the candidate's base"""
         tags = self._lane_tags(lane)
         newest = max(tags, key=lambda t: t.date) if tags else None
-        pulls = veto.shipped(self.git, self.github, candidate.base, newest, self.now)
+        pulls = shipped(self.git, self.github, candidate.base, newest, self.now)
         app_id = self.policy.agents.app_id if self.policy.agents else None
         return veto.holding(pulls, self.now, veto.Trust(self.github, app_id))
 
@@ -534,14 +492,14 @@ class Planner:
         if mode is Mode.OFF:
             return Decision(mode, "skip", "the policy's mode is off")
         if (lane is Lane.HOTFIX) != (hotfix is not None):
-            raise ReleaseError("the hotfix lane and --hotfix-prs go together")
+            raise ShipmillError("the hotfix lane and --hotfix-prs go together")
         if lane is not None and event is not Event.MANUAL:
-            raise ReleaseError("--lane picks a lane by hand: it needs a workflow_dispatch run")
+            raise ShipmillError("--lane picks a lane by hand: it needs a workflow_dispatch run")
         head = self.git.sha("HEAD")
         lanes = [lane] if lane else [ln for ln in PRIORITY if ln in self.policy.lanes and ln is not Lane.HOTFIX]
         skipped = []
         proposals = []
-        unplanned: ReleaseError | None = None  # the stable lane's, when it couldn't work out a candidate
+        unplanned: ShipmillError | None = None  # the stable lane's, when it couldn't work out a candidate
         notes = []  # why a lane before the releasing one skipped, named in the release's reason
         for current in lanes:
             self.policy.rule(current)
@@ -549,7 +507,7 @@ class Planner:
                 # configured but off while a refused key is set: no trigger releases it, and
                 # neither does a hand start (S-052-6, S-052-7)
                 if lane is not None:
-                    raise ReleaseError(f"{current}: off: {off.message}")
+                    raise ShipmillError(f"{current}: off: {off.message}")
                 skipped.append(f"{current}: off: {off.message}")
                 notes.append(f"{current}: off: {off.message}")
                 continue
@@ -560,7 +518,7 @@ class Planner:
                 # doesn't stop rc and dev; the plan fails with its error only if they don't release
                 try:
                     candidate = self._candidate(current, head)
-                except ReleaseError as error:
+                except ShipmillError as error:
                     unplanned = error
                     skipped.append(f"{current}: not planned, {error}")
                     notes.append(f"{current}: not planned, {error}")
@@ -578,14 +536,14 @@ class Planner:
                 skipped.append(f"{current}: {candidate.version.tag} exists already")
                 continue
             if lane:
-                due: str | milestones.Verdict | milestones.Held | None = "started by hand"
+                due: str | GoalVerdict | ParkedMilestone | None = "started by hand"
             elif current is Lane.STABLE:
                 # a goal the stable lane can't read (a spec naming no issue, #296's kind of
                 # error) doesn't stop rc and dev either; any other error, the milestone's own
                 # read included, fails the plan as before, so an outage never releases an rc
                 try:
                     due = self._due(current, candidate, head)
-                except milestones.GoalError as error:
+                except GoalError as error:
                     unplanned = error
                     skipped.append(f"{current}: not planned, {error}")
                     notes.append(f"{current}: not planned, {error}")
@@ -595,7 +553,7 @@ class Planner:
             if due is None:
                 skipped.append(f"{current}: {candidate.version} is ready but no trigger is due")
                 continue
-            if isinstance(due, milestones.Verdict | milestones.Held):
+            if isinstance(due, GoalVerdict | ParkedMilestone):
                 # what holds a goal, or the holds parked in it (spec 068), is named even when a
                 # later lane releases (spec 022)
                 skipped.append(f"{current}: {candidate.version} is ready but no trigger is due; {due.reason}")

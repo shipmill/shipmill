@@ -19,11 +19,11 @@ from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.release.area_record import Area, AreaState, Record
+from shipmill.domain.release.release_marks import incident as incident_pair
 from shipmill.domain.release.tag import Tag
 from shipmill.domain.release.version import PATTERN, TAG_PREFIX, Version
 from shipmill.github import AuthoredIssue, Deployment, DeploymentState, DeploymentStatus
 from shipmill.policy.decide import CleanReleases
-from shipmill.release_marks import incident as incident_pair
 
 
 class RecordReads(Protocol):

@@ -70,7 +70,6 @@ def shipmill(root: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProc
 @pytest.mark.parametrize(
     "args",
     [
-        ["plan", "--dry-run"],
         ["prepare", "--lane", "dev", "--version", "1.0.1.dev1", "--base", "main"],
         ["land", "--lane", "dev", "--version", "1.0.1.dev1", "--sha", "0" * 40, "--base", "main"],
         ["operate", "--dry-run"],
@@ -80,6 +79,13 @@ def test_a_release_command_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path:
     done = shipmill(repo.root, tmp_path, *args)
     assert done.returncode == 2, done.stderr
     assert done.stderr == f"shipmill: {GH_MISSING}\n"
+
+
+def test_a_plan_that_reads_github_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path: Path) -> None:
+    repo.merge(1, "Added", "Feature A")
+    done = shipmill(repo.root, tmp_path, "plan", "--dry-run", "--lane", "rc")
+    assert (done.returncode, done.stdout) == (2, "")
+    assert done.stderr == "shipmill: gh is not on PATH\n"
 
 
 def test_a_command_that_reads_no_github_runs_without_gh(repo: Repo, tmp_path: Path) -> None:

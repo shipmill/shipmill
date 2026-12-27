@@ -97,7 +97,8 @@ def refusal(*argv: str) -> str:
 def command(module: Any, *argv: str, tty: bool = False, **given: Any) -> Ran:
     """A shipped command's module run as the runner runs it, given passed to its `run`"""
     words = tuple(module.NAME.split())
-    return moved({words: partial(module.run, **given)}, [*words, *argv], tty=tty)
+    as_lines = getattr(module, "ERRORS_AS_LINES", False)
+    return moved({words: partial(module.run, **given)}, [*words, *argv], tty=tty, as_lines=as_lines)
 
 
 def answer(ran: Ran) -> dict[str, Any]:

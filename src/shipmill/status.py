@@ -55,6 +55,3 @@ from shipmill.domain.gate.item_status import TRIAGE_VERDICTS as TRIAGE_VERDICTS
 from shipmill.domain.gate.item_status import parse_issues as parse_issues
 from shipmill.domain.grammar import LOGIN as LOGIN
 from shipmill.domain.grammar import TEAM as TEAM
-from shipmill.forge.milestone_reads import MilestoneRow as MilestoneRow
-from shipmill.forge.milestone_reads import read_milestones as read_milestones
-from shipmill.forge.milestone_reads import wants_milestones as wants_milestones

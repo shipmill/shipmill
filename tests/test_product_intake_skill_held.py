@@ -4,9 +4,9 @@ the skill text and opportunity.md's held comment"""
 import re
 from pathlib import Path
 
-from shipmill import release_marks
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
+from shipmill.domain.marks import intake_marks
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -62,7 +62,7 @@ def test_s101_11_opportunity_md_holds_the_held_comment() -> None:
     # spec 160: the pair `marker render intake-held` prints opens it, the one intake_state.py reads
     assert body.splitlines()[0] == "{intake-held pair}"
     posted = marked(body.replace("{intake-held pair}", marker_render.render("intake-held", [], "o/r"), 1))
-    assert release_marks.held(posted)
+    assert intake_marks.held(posted)
     assert "Triage:" not in body
     assert "implement" not in body.lower()
     assert "`[agents] outcomes`" in body and "`propose`" in body

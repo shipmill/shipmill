@@ -187,7 +187,7 @@ def test_s087_9_every_command_that_loads_the_config_says_it_once_on_stderr(
 ) -> None:
     repo.write(repo.policy_file, POLICY + "\n" + AGENTS + BAD_DOMAIN)
     refused.begin()
-    assert main(["--repo", str(repo.root), "settle-minutes"], github=repo.github) == 0
+    assert main(["--repo", str(repo.root), "cleanup", "--version", "9.9.9"], github=repo.github) == 0
     captured = capsys.readouterr()
     assert captured.err == f"shipmill: refused: {_refusal().message}\n"
-    assert captured.out == "30\n"
+    assert captured.out == "no work branch to delete\n"

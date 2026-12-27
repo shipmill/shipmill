@@ -1,6 +1,6 @@
-"""The release and intake kinds' markers as every reader reads them (#2960, spec 160 part 3d): the
-`propose`, `tag`, `incident`, `project-stopped` and `intake-held` kinds of `model.MARKS`, read
-through `marker_text.opening` and written through `marker_text.render`.
+"""The release kinds' markers as every reader reads them (#2960, spec 160 part 3d): the `propose`, `tag`
+and `incident` kinds of `codec.MARKS`, read through `codec.opening` and written through `codec.render`.
+Product intake's two are `domain.marks.intake_marks`'s.
 
 Each counts only as a pair that opens a text carrying the agent marker (D-62): the opening pairs
 say what the text is, so a pair a text quotes further down counts for nothing, and a text whose
@@ -9,13 +9,11 @@ above it, holds none (D-199). The prose under the pairs is for people; no reader
 
 The writers:
 
-- `propose` and `tag`: the release workflow, through the GitHub client, never `shipmill gh`: a
+- `propose` and `tag`: the release workflow, through its own writer, never `shipmill gh`: a
   lane proposal (`shipmill propose`) and a deploy proposal (`shipmill operate`) each open with
   their `propose` pair and the `tag` pair naming the tag they release (D12)
 - `incident`: `shipmill operate`, through the GitHub client; it rewrites the opening pair in
   place on each state change (`moved`)
-- `project-stopped` and `intake-held`: the product-intake session, each pair the one `shipmill
-  marker render` prints, at the top of the comment it posts through `shipmill gh` (D1)
 
 `shipmill gh` refuses a `propose`, `tag` or `incident` pair by hand (WRITER_BY_OPERATION); the
 release writers never pass through it.
@@ -24,31 +22,29 @@ release writers never pass through it.
 from dataclasses import dataclass
 from enum import StrEnum
 
-from shipmill import marker_text
-from shipmill.errors import ReleaseError
-from shipmill.model import Marker, Token
-from shipmill.version import Version
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.codec import Marker, Token
+from shipmill.domain.release.version import Version
 
 PROPOSE = "propose"
 TAG = "tag"
 INCIDENT_KIND = "incident"
-STOPPED = "project-stopped"
-HELD = "intake-held"
-KINDS = (PROPOSE, TAG, INCIDENT_KIND, STOPPED, HELD)
+KINDS = (PROPOSE, TAG, INCIDENT_KIND)
 # These kinds hold no item ref, so no repo shows in their pairs; the codec asks for one all the
 # same, and the writers and the readers give it this one
 REPO = "shipmill/shipmill"
 
 
 def _pair(kind: str, **keys: object) -> str:
-    visible, line = marker_text.render(Marker.of(kind, REPO, **keys))
+    visible, line = codec.render(Marker.of(kind, REPO, **keys))
     return f"{visible}\n{line}"
 
 
 def _opening(body: str) -> list[Marker]:
     """The well-formed markers among the pairs that open body, up to the first malformed one"""
     found: list[Marker] = []
-    for marker in marker_text.opening(body, REPO):
+    for marker in codec.opening(body, REPO):
         if not isinstance(marker, Marker):
             break
         found.append(marker)
@@ -66,7 +62,7 @@ def _text(marker: Marker, key: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, Token):
-        raise ReleaseError(f"{marker.kind}'s key {key} holds no token: {value!r}")
+        raise ShipmillError(f"{marker.kind}'s key {key} holds no token: {value!r}")
     return value.text
 
 
@@ -74,15 +70,15 @@ def _text(marker: Marker, key: str) -> str | None:
 
 
 def lane_mark(lane: str) -> str:
-    """The marker line of a lane proposal's `propose` pair, which `propose.upsert` finds the
+    """The marker line of a lane proposal's `propose` pair, which `ops.release_proposal.upsert` finds the
     proposal by (a substring of its body): byte for byte the line it opened with before spec 160,
     `<!-- shipmill:propose lane=<lane> -->`, so an open proposal is found and rewritten"""
-    return marker_text.render(Marker.of(PROPOSE, REPO, lane=lane))[1]
+    return codec.render(Marker.of(PROPOSE, REPO, lane=lane))[1]
 
 
 def deploy_mark(env: str) -> str:
     """The marker line of a deploy proposal's `propose` pair, found as `lane_mark` is"""
-    return marker_text.render(Marker.of(PROPOSE, REPO, deploy=env))[1]
+    return codec.render(Marker.of(PROPOSE, REPO, deploy=env))[1]
 
 
 def lane_pairs(lane: str, tag: Version) -> str:
@@ -106,7 +102,7 @@ class Proposed:
 
     def __post_init__(self) -> None:
         if (self.lane is None) == (self.deploy is None):
-            raise ReleaseError(f"a proposal names a lane or an environment, exactly one: {self!r}")
+            raise ShipmillError(f"a proposal names a lane or an environment, exactly one: {self!r}")
 
 
 def proposal(body: str) -> Proposed | None:
@@ -121,7 +117,7 @@ def proposal(body: str) -> Proposed | None:
     tag = next((m for m in found[1:] if m.kind == TAG), None)
     named = None if tag is None else tag.values["name"]
     if named is not None and not isinstance(named, Token):
-        raise ReleaseError(f"tag's key name holds no token: {named!r}")
+        raise ShipmillError(f"tag's key name holds no token: {named!r}")
     return Proposed(lane, deploy, named)
 
 
@@ -165,9 +161,9 @@ class IncidentMark:
 
     def __post_init__(self) -> None:
         if (self.tag is None) == (self.commit is None):
-            raise ReleaseError(f"an incident names a tag or a commit, exactly one: {self!r}")
+            raise ShipmillError(f"an incident names a tag or a commit, exactly one: {self!r}")
         if (self.tag is None and self.to is not None) or (self.commit is None and self.to_commit is not None):
-            raise ReleaseError(f"a tag's incident rolls back to a tag, a commit's to a commit: {self!r}")
+            raise ShipmillError(f"a tag's incident rolls back to a tag, a commit's to a commit: {self!r}")
 
     def pair(self) -> str:
         """The incident's pair, its visible line over its marker line; a health incident's
@@ -194,7 +190,7 @@ def incident(body: str) -> IncidentMark | None:
     env, state, cause = _text(found, "env"), _text(found, "state"), _text(found, "cause")
     tag, to = _text(found, "tag"), _text(found, "to")
     if env is None or state is None:
-        raise ReleaseError(f"an incident pair misses its env or state: {dict(found.values)!r}")
+        raise ShipmillError(f"an incident pair misses its env or state: {dict(found.values)!r}")
     return IncidentMark(
         env,
         IncidentState(state),
@@ -209,33 +205,8 @@ def incident(body: str) -> IncidentMark | None:
 def moved(body: str, mark: IncidentMark) -> str:
     """body with the incident pair that opens it rewritten to mark, the rest kept as it is"""
     if incident(body) is None:
-        raise ReleaseError("no incident pair opens the body, so none can be rewritten")
+        raise ShipmillError("no incident pair opens the body, so none can be rewritten")
     lines = body.splitlines(keepends=True)
     first = next(n for n, line in enumerate(lines) if line.strip())
     ending = "\n" if lines[first + 1].endswith("\n") else ""
     return "".join([*lines[:first], mark.pair() + ending, *lines[first + 2 :]])
-
-
-# -- intake: project-stopped and intake-held -------------------------------------------------------
-
-
-def stopped_pair(reason: str) -> str:
-    """A stop record's pair, as `shipmill marker render project-stopped reason=<reason>` prints it"""
-    return _pair(STOPPED, reason=reason)
-
-
-def stop_reason(body: str) -> str | None:
-    """The reason of the stop record a comment is: its `project-stopped` pair opens it; None for
-    no stop record"""
-    found = _first(body, STOPPED)
-    return None if found is None else _text(found, "reason")
-
-
-def held_pair() -> str:
-    """Intake's held comment's pair, as `shipmill marker render intake-held` prints it"""
-    return _pair(HELD)
-
-
-def held(body: str) -> bool:
-    """Whether a comment is intake's held comment: its `intake-held` pair opens it"""
-    return _first(body, HELD) is not None

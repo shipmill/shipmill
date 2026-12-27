@@ -8,12 +8,13 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.domain.release.changelog import Changelog
+from shipmill.domain.release.plan import Decision, Event, Hotfix
 from shipmill.errors import ReleaseError
 from shipmill.github import WorkflowRun
 from shipmill.host.git import Git
 from shipmill.land import ActionsRun, Stop, cleanup, land, prepare, work_branch
-from shipmill.planner import Decision, Event, Hotfix, Planner
 from shipmill.policy import Lane, Mode, Policy, Style
+from shipmill.reconcile.release_plan import Planner
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
@@ -30,7 +31,7 @@ def plan(
     repo.at(now)  # the release this plan leads to is made at the same time
     repo.git.fetch("+refs/heads/main:refs/remotes/origin/main")
     repo.git.run("checkout", "-q", "--detach", "origin/main")
-    return Planner(repo.git, repo.policy, repo.github, now).plan(event, lane, hotfix=hotfix)
+    return Planner(repo.git, repo.files, repo.policy, repo.github, now).plan(event, lane, hotfix=hotfix)
 
 
 def release(repo: Repo, decision: Decision) -> str:
@@ -460,7 +461,7 @@ def test_dry_run_and_off(repo: Repo) -> None:
     repo.merge(1, "Added", "Feature A")
     repo.git.fetch()
     repo.git.run("checkout", "-q", "--detach", "origin/main")
-    planner = Planner(repo.git, repo.policy, repo.github, at_day(1))
+    planner = Planner(repo.git, repo.files, repo.policy, repo.github, at_day(1))
     assert planner.plan(Event.SCHEDULE, dry_run=True).mode is Mode.DRY_RUN
     repo.write(
         repo.policy_file,

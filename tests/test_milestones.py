@@ -6,19 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.release.hub_items import CloseReason, IssueClose, IssueComment, Milestone, MilestoneIssues
+from shipmill.domain.release.milestone_goal import GoalError, parse_spec
+from shipmill.domain.release.plan import Decision, Event
 from shipmill.errors import ReleaseError
-from shipmill.github import (
-    CloseReason,
-    IssueClose,
-    IssueComment,
-    Milestone,
-    MilestoneIssues,
-    parse_issue_closes,
-    parse_milestone_issues,
-)
-from shipmill.milestones import GoalError, parse_spec
-from shipmill.planner import Decision, Event, Planner
+from shipmill.forge.release_reads import parse_issue_closes, parse_milestone_issues
 from shipmill.policy import Lane
+from shipmill.reconcile.release_plan import Planner
 
 from . import threads
 from .conftest import Repo, Repos, at_day
@@ -279,7 +273,7 @@ def test_a_spec_with_an_unknown_status_in_the_milestone_fails_its_lane(repos: Re
     repo, _ = repos.after(tmp_path, rc_cut, {"021-goal.md": spec(21, "done", "#11")})
     in_milestone(repo, (11, "Build"))
     with pytest.raises(ReleaseError, match=r"021-goal.md says status 'done'"):
-        Planner(repo.git, repo.policy, repo.github, at_day(5)).plan(Event.SCHEDULE)
+        Planner(repo.git, repo.files, repo.policy, repo.github, at_day(5)).plan(Event.SCHEDULE)
 
 
 def test_parse_spec_reads_status_and_issues() -> None:

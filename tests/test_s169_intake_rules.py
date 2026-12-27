@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import release_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import intake_rows, intake_text
 from shipmill.domain.marks import intake_marks
@@ -52,7 +51,7 @@ def test_s169_a_gh_graphql_answer_that_failed_is_ghs_own_words() -> None:
     assert str(stopped.value) == "gh: boom\n"
 
 
-STOP, HELD = release_marks.stopped_pair("the goal moved"), release_marks.held_pair()
+STOP, HELD = intake_marks.stopped_pair("the goal moved"), intake_marks.held_pair()
 
 
 @pytest.mark.parametrize(
@@ -67,6 +66,6 @@ STOP, HELD = release_marks.stopped_pair("the goal moved"), release_marks.held_pa
         ("", None, False),
     ],
 )
-def test_s169_intakes_two_kinds_read_as_release_marks_reads_them(body: str, reason: str | None, held: bool) -> None:
-    assert intake_marks.stop_reason(body) == release_marks.stop_reason(body) == reason
-    assert intake_marks.held(body) is release_marks.held(body) is held
+def test_s169_intakes_two_kinds_are_read_from_the_opening_pair(body: str, reason: str | None, held: bool) -> None:
+    assert intake_marks.stop_reason(body) == reason
+    assert intake_marks.held(body) is held

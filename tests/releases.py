@@ -4,10 +4,12 @@ issue's body opening with its `incident` pair, a lane or deploy proposal's body 
 is the one `release_marks` renders, and each text is marked as shipmill posts it, so a reader counts
 it (D-62). A test that checks a marker's grammar itself keeps its own text"""
 
-from shipmill import marker_text, release_marks
+from shipmill import marker_text
 from shipmill.agent_marker import marked
+from shipmill.domain.marks import intake_marks
+from shipmill.domain.release import release_marks
+from shipmill.domain.release.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.model import Marker
-from shipmill.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.version import Version
 
 
@@ -69,9 +71,9 @@ def deploy_proposal(env: str, tag: str | None, text: str = "") -> str:
 
 def stopped(reason: str, text: str = "") -> str:
     """Intake's stop record on a project's head: its `project-stopped` pair, then text"""
-    return _text(release_marks.stopped_pair(reason), text)
+    return _text(intake_marks.stopped_pair(reason), text)
 
 
 def held(text: str = "") -> str:
     """Intake's held comment on a request: its `intake-held` pair, then text"""
-    return _text(release_marks.held_pair(), text)
+    return _text(intake_marks.held_pair(), text)

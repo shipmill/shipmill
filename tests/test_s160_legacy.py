@@ -11,12 +11,15 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill import item_facts, item_rules, marker_text, model, verdicts, veto
+from shipmill import item_facts, item_rules, marker_text, model, verdicts
 from shipmill.domain.gate import walk_order
 from shipmill.domain.items import readings, triage_rows
 from shipmill.domain.items.clause import UNHELD
+from shipmill.domain.release import veto
+from shipmill.domain.release.hub_items import IssueComment
 from shipmill.errors import ReleaseError
-from shipmill.github import GitHub, IssueComment, parse_shipped_pulls
+from shipmill.forge.release_reads import parse_shipped_pulls
+from shipmill.github import GitHub
 from shipmill.item_marks import HOME
 
 from . import reviews, source_tree, threads
@@ -55,7 +58,7 @@ def docstrings(tree: ast.Module) -> set[int]:
 
 # The file marker spec 160 leaves outside the grammar: the changelog's `cut` line, read and written by its
 # own module
-FILE_MARKERS = {"github.py": "<!-- shipmill:cut -->"}
+FILE_MARKERS = {"domain/release/cut_text.py": "<!-- shipmill:cut -->"}
 
 
 def spelled(name: str, tree: ast.Module) -> list[str]:
@@ -97,7 +100,7 @@ RETIRED_REGEXES = frozenset(
 )
 NOT_SECTION_4 = {
     ("domain/grammar.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files (#2983)",
-    ("milestones.py", "SPEC_FILE"): "a spec file's name, matched against a path, not a comment",
+    ("domain/release/milestone_goal.py", "SPEC_FILE"): "a spec file's name, matched against a path, not a comment",
 }
 RETIRED_FUNCTIONS = frozenset({"parse_relay", "item_marker", "migrate"})
 

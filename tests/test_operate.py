@@ -16,6 +16,9 @@ from shipmill import cli_command
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.cli import main
 from shipmill.doctor import OPERATE_CALLER, doctor
+from shipmill.domain.release.plan import Decision, Event
+from shipmill.domain.release.release_marks import Cause, IncidentState
+from shipmill.domain.release.release_marks import incident as said
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     PROPOSAL_LABEL,
@@ -56,11 +59,9 @@ from shipmill.operate import (
     tag_of,
 )
 from shipmill.ops import area_record
-from shipmill.planner import Decision, Event, Planner
 from shipmill.policy import Lane
 from shipmill.policy.decide import CleanReleases
-from shipmill.release_marks import Cause, IncidentState
-from shipmill.release_marks import incident as said
+from shipmill.reconcile.release_plan import Planner
 from shipmill.version import Version
 
 from . import releases
@@ -673,7 +674,7 @@ def test_an_open_incident_holds_the_blocker_lanes(failing: tuple[Repo, FakeHttp]
     def plan(lane: Lane) -> Decision:
         repo.git.fetch("+refs/heads/main:refs/remotes/origin/main")
         repo.git.run("checkout", "-q", "--detach", "origin/main")
-        return Planner(repo.git, repo.policy, repo.github, minutes(40)).plan(Event.MANUAL, lane)
+        return Planner(repo.git, repo.files, repo.policy, repo.github, minutes(40)).plan(Event.MANUAL, lane)
 
     held = plan(Lane.RC)
     assert held.action == "skip"
@@ -1622,7 +1623,7 @@ def test_a_compare_incident_holds_the_blocker_lanes_without_a_health_url(repo: R
         repo.write(repo.policy_file, POLICY + environments)
         repo.git.fetch("+refs/heads/main:refs/remotes/origin/main")
         repo.git.run("checkout", "-q", "--detach", "origin/main")
-        return Planner(repo.git, repo.policy, repo.github, minutes(40)).plan(Event.MANUAL, lane)
+        return Planner(repo.git, repo.files, repo.policy, repo.github, minutes(40)).plan(Event.MANUAL, lane)
 
     held = plan(PROBES_ONLY, Lane.RC)
     assert held.action == "skip"

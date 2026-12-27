@@ -312,8 +312,10 @@ which names the key, the spec that removed it, what it turns off, and the fix, n
 that raises. The commands that load the config strictly (spec 166, R-4) exit 2 on it instead,
 and on a deprecated key, as on a key shipmill never knew: the refusal names the key and says to
 take it out, and points to `shipmill upgrade`, which still runs there and lists the edit.
-They are `autonomy`, `decide levels`, `window`, `roles`, `usage` and, for goals and non-goals
-without `--local`, `product show`. The keys refused today:
+They are `autonomy`, `decide levels`, `window`, `roles`, `usage`, `product show` for goals and
+non-goals without `--local`, and the release's own `settle-minutes`, `plan`, `milestones`,
+`propose`, `close-proposal`, `close-milestone`, `notes` and `sync` (spec 174): a repository whose
+config still holds such a key releases nothing until the key is taken out. The keys refused today:
 
 | Key | Spec | Turns off | Fix |
 |---|---|---|---|
@@ -882,7 +884,8 @@ upgrade = "propose"               # observe | propose | act: config upgrades
 
 Every proposal issue, for a release or a deploy, carries the `shipmill-proposal` label
 (created on first use), and shipmill finds it again by that label, however many issues the
-repository has. A proposal opened before the label is found once by scanning the newest
+repository has, among the issues `github-actions[bot]` or the App (`[agents] app_id`, `[release]
+app_id`) opened. An issue a person opens is never taken for one, whatever its text. A proposal opened before the label is found once by scanning the newest
 500 open issues and gets the label on that update.
 
 Opening the proposal issue needs `issues: write` on the prepare job in your
@@ -1461,7 +1464,8 @@ that rc fixed, even when the newest tag before it is a later rc. With `--environ
 <name>`, `<tag>` is what that environment now runs and `<prev-tag>` what it ran before, and
 the stage is the environment's name.
 
-`[notices]` is deprecated (D-69): a config that sets it still loads, nothing reads it, and
+`[notices]` is deprecated (D-69): nothing reads it, the commands that load the config
+strictly refuse it ([Retired keys](#retired-keys)), and
 `shipmill doctor` warns until it is deleted, by hand or with `shipmill upgrade --apply
 drop-notices`. The comments shipmill posted before stay, and
 nothing reads them: spec 160 retired their `available` marker and the watch's REQUESTER_REPORT

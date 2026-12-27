@@ -102,6 +102,7 @@ NO_LIST = {
     *(f"script_changelog__guard_{form}" for form in ("check", "move", "union")),
     *("downstream_start", "downstream_collect"),
     *("notes", "sync"),
+    *("settle__minutes", "plan", "milestones", "propose", "close__proposal", "close__milestone"),
     *("state_setup", "plugin__clean"),
     *(f"script_decisions_{form}" for form in ("add", "check", "find")),
     *(f"script_specs_{form}" for form in ("check", "contradictions", "coverage", "criteria", "find", "new")),

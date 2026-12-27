@@ -14,6 +14,7 @@ from shipmill import github, item_list, model
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items.credit import FiledIssue
 from shipmill.domain.items.pool_item import PoolItem
+from shipmill.domain.release import hub_items
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import issue_of
 from shipmill.label_registry import (
@@ -233,8 +234,8 @@ DECLARED: list[tuple[type, object]] = [
     (FiledIssue, Labels),
     (PoolItem, Labels),
     (github.Issue, Labels),
-    (github.OpenIssue, Labels),
-    (github.Outcome, Labels),
+    (hub_items.OpenIssue, Labels),
+    (hub_items.Outcome, Labels),
     (pull_change.SpecIssue, Labels | None),
     (pull_change.IssueParent, Labels | None),
 ]

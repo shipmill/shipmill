@@ -66,7 +66,7 @@ READERS = (
     "forge/project_reads.py",
     "forge/product_counts.py",
     "forge/goal_reads.py",
-    "veto.py",
+    "domain/release/veto.py",
     "scripts/retro.py",
     "domain/measures/thread_answers.py",  # spec 169: the retro's counts and reads, moved out of it
     "domain/measures/goal_work.py",

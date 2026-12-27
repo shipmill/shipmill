@@ -48,6 +48,18 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " form moves with setup's commands, 4.5",
     ),
     (
+        "shipmill.ops.milestone_close",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a milestone's fix names (#236); removed when the hint's form moves with setup's commands, 4.5",
+    ),
+    (
+        "shipmill.commands.milestones",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a milestone's fix names (#236); removed when the hint's form moves with setup's commands, 4.5",
+    ),
+    (
         "shipmill.policy.settings",
         "shipmill.cli_command",
         (),
@@ -121,23 +133,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("SANDBOX_FLAG", "gate_repos", "loaded", "read_job"),
         "the host's gate jobs, read from their plists as `launchd install` writes them, and the flag that"
         " gives a job the sandbox; it imports no gate. Removed by 4.5, with setup's `launchd`",
-    ),
-    *(
-        (
-            "shipmill.forge.milestone_reads",
-            f"shipmill.{old}",
-            names,
-            "the release planner's milestone findings at the branch releases land on, which `milestones` prints"
-            " (spec 022), some imported inside the function that needs them; moved out of `status` (spec 169,"
-            " slice 20). Removed by 4.4, the releases",
-        )
-        for old, names in (
-            ("github", ("GitHub",)),
-            ("planner", ("MilestoneFinding",)),
-            ("planner", ("MilestoneMissing", "MilestoneOvertaken", "MilestoneReleased", "MilestoneWaiting")),
-            ("planner", ("Planner",)),
-            ("agents", ("app_id_of",)),
-        )
     ),
     *(
         (
@@ -363,12 +358,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the incident and deployment records `GhCli` returns. Removed by 4.4, with operate",
     ),
     (
-        "shipmill.ops.area_record",
-        "shipmill.release_marks",
-        ("incident",),
-        "the incident pair's reader, which operate writes and reads. Removed by 4.4, with operate",
-    ),
-    (
         "shipmill.ops.spec_approval",
         "shipmill.github",
         ("Missing",),
@@ -405,13 +394,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.bundle",
         ("skills_dir",),
         "the shipped skills' folder, whose names an [agents] prompt may call. Removed by 4.5, setup and the rest",
-    ),
-    (
-        "shipmill.commands.state_watch",
-        "shipmill.release_marks",
-        ("incident", "proposal"),
-        "the pairs an incident's and a proposal's body opens with, whose writers it holds too. Removed by 4.4, the"
-        " releases",
     ),
     (
         "shipmill.commands.state_watch",
@@ -508,6 +490,9 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.ops.changelog_guard", "a branch's name that names a fragment"),
     ("shipmill.domain.release.changelog", "a CHANGELOG's headings and links, a repo file and not GitHub text"),
     ("shipmill.domain.release.version_text", "a version file's one line that holds the version"),
+    ("shipmill.domain.release.milestone_goal", "a spec file's title, status and issues, a repo file (spec 022)"),
+    ("shipmill.domain.release.plan", "the login `plan --actor` takes, GitHub's or an enterprise's (D-49)"),
+    ("shipmill.forge.release_reads", "GitHub's GraphQL error for a milestone's item that is gone"),
     ("shipmill.host.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
     ("shipmill.host.sandbox", "a settings file's permission rules, an allowlist's entries"),
@@ -694,11 +679,13 @@ AREA_MAY_IMPORT: dict[str, frozenset[str]] = {
     "items": frozenset({"marks"}),
     "gate": frozenset({"items", "release"}),
     "measures": frozenset({"marks", "items"}),
-    "release": frozenset(),
+    "release": frozenset({"marks", "items"}),
 }
 """The areas each area imports beside itself and the base (spec 170 section 2): the item's
 readers read marks; `gate_records` names a holder, a step and a version; `measured` reads
-`agent_marker`, `deciders` reads `label_registry` and `weekly` reads `plan_section`. A row grows
+`agent_marker`, `deciders` reads `label_registry` and `weekly` reads `plan_section`; a release waits on
+a veto's and a proposal's marks and on a milestone's items, their labels and references (spec 174,
+slice 4). A row grows
 only in a pull request that says why, and a row's area no import uses fails, as `ALLOWED`'s
 entries do"""
 
@@ -1685,6 +1672,7 @@ AREA_TREE = {
     "domain/measures/weekly.py": "from shipmill.domain.items import item\nfrom shipmill.domain import marks\n",
     "domain/release/__init__.py": DOCSTRING,
     "domain/release/version.py": "from shipmill.domain.grammar import SEMVER\n",
+    "domain/release/plan.py": "from shipmill.domain.items import step\nfrom shipmill.domain.marks import codec\n",
 }
 """A `domain/` with the base and five areas, each row of `AREA_MAY_IMPORT` used once"""
 
@@ -1749,7 +1737,7 @@ def test_s170_1_a_flat_module_a_package_in_an_area_or_an_importing_init_fails(
         ),
         ("domain/items/step.py", "from shipmill.domain.gate import gate_records\n", "items module"),
         ("domain/items/step.py", "from shipmill.domain.release.version import V\n", "imports the area release"),
-        ("domain/release/version.py", "from shipmill.domain.items import step\n", "release module"),
+        ("domain/release/version.py", "from shipmill.domain.gate import gate_records\n", "release module"),
         ("domain/gate/claim.py", "from shipmill.domain.marks import codec\n", "gate module"),
         ("domain/measures/drift.py", "from shipmill.domain.gate.gate_records import R\n", "measures module"),
         (
@@ -1771,8 +1759,8 @@ def test_s170_2_a_base_module_or_an_area_importing_beyond_its_row_fails(
 def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
     """S-170-2: a row's area no import of the row's area uses fails, as `ALLOWED`'s entries do"""
     root = tree(tmp_path, AREA_TREE)
-    assert area_faults(root, may_import=AREA_MAY_IMPORT | {"release": frozenset({"marks"})}) == [
-        "AREA_MAY_IMPORT row release names marks, which no import of release uses"
+    assert area_faults(root, may_import=AREA_MAY_IMPORT | {"marks": frozenset({"release"})}) == [
+        "AREA_MAY_IMPORT row marks names release, which no import of marks uses"
     ]
     (root / "domain" / "gate" / "gate_records.py").write_text("from shipmill.domain.items.step import Step\n")
     assert area_faults(root) == ["AREA_MAY_IMPORT row gate names release, which no import of gate uses"]

@@ -4,11 +4,11 @@ milestone whose open issues are each a hold reading MILESTONE_WAITING (S-068-10)
 
 from pathlib import Path
 
-import pytest
-
-from shipmill.github import Milestone, MilestoneIssues, OpenIssue, OpenMilestone, parse_milestone_issues
+from shipmill import cli_command
+from shipmill.domain.release.hub_items import Milestone, MilestoneIssues, OpenIssue, OpenMilestone
+from shipmill.domain.release.milestone_rows import MilestoneRow
+from shipmill.forge.release_reads import parse_milestone_issues
 from shipmill.model import Labels
-from shipmill.status import MilestoneRow
 
 from .conftest import Repo, Repos, at_day
 from .test_milestone_status import OPEN, milestones, on_github, read, stable_released
@@ -53,16 +53,14 @@ def test_s068_7_and_8_the_fixes_go_through_shipmill_gh_with_app_id_set(repos: Re
     with_app(repo, 7)
     repo.github.open = [OpenMilestone(3, "1.1.0", 0)]
     rows, _ = read(repo, at_day(6))
-    assert [r.fix for r in rows] == [f"shipmill {CLOSE}", f"shipmill {CREATE}"]
+    assert [r.fix for r in rows] == [f"{cli_command()} {CLOSE}", f"{cli_command()} {CREATE}"]
 
 
-def test_s068_7_shipmill_milestones_prints_the_released_and_missing_rows(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s068_7_shipmill_milestones_prints_the_released_and_missing_rows(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, stable_released)
     repo.github.open = [OpenMilestone(3, "1.1.0", 0)]
     on_github(repo)
-    assert milestones(repo, at_day(6), capsys) == (
+    assert milestones(repo, at_day(6), "--text") == (
         f"MILESTONE_RELEASED 1.1.0: {RELEASED.detail}\n  fix: {CLOSE}\n"
         f"MILESTONE_MISSING 1.1.1: {MISSING.detail}\n  fix: {CREATE}\n"
     )

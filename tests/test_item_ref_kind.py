@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, milestones, model, status
+from shipmill import item_list, model, status
 from shipmill.domain.gate import gate_records, listing, pull_change
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.triage_line import waits_on
@@ -21,6 +21,7 @@ from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
 from shipmill.domain.items.pool_proposal import ProposalKind, proposal_id, ref_of
 from shipmill.domain.items.pull_plan import plan_serves
+from shipmill.domain.release import milestone_goal
 from shipmill.errors import ReleaseError
 from shipmill.forge import change_check
 from shipmill.model import ItemFacts, ItemRef, Kind
@@ -62,7 +63,7 @@ def test_s153_1_only_item_ref_declares_a_repo_and_a_number() -> None:
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
-    gone = [(milestones, "IssueRef"), (listing, "Waited"), (status, "PARENT_REF")]
+    gone = [(milestone_goal, "IssueRef"), (listing, "Waited"), (status, "PARENT_REF")]
     assert [name for module, name in gone if hasattr(module, name)] == []
 
 
@@ -265,7 +266,7 @@ def test_s153_8_a_handed_hand_round_trips_its_waits_text() -> None:
 
 def test_s153_1_the_milestone_reads_a_specs_home_issue_in_its_repo() -> None:
     text = "# S-021: Goal\n\nstatus: built\n\n## Issues\n\n- #12\n- O/Demo#11\n- other/lib#3\n- #0\n"
-    spec = milestones.parse_spec("021-goal.md", text, "o/demo")
+    spec = milestone_goal.parse_spec("021-goal.md", text, "o/demo")
     assert spec.issues == (ItemRef("o/demo", 12), ItemRef("o/demo", 11), ItemRef("other/lib", 3))
     assert spec.numbers("O/DEMO") == [12, 11] and spec.numbers("other/lib") == [3]
     assert model.ItemRef is ItemRef

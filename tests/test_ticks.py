@@ -2,6 +2,7 @@
 doctor's schedule check"""
 
 import datetime as dt
+import json
 import re
 import subprocess
 import sys
@@ -21,6 +22,8 @@ from shipmill.schedule import Window
 from shipmill.ticks import HOURLY, Tick, Ticks, crons, missing, needed
 
 from .conftest import POLICY, Repo
+from .moved_commands import text
+from .release_commands import release as released
 
 # a Friday, sixteen days before Europe/Kyiv leaves summer time
 TODAY = dt.date(2026, 10, 9)
@@ -328,7 +331,7 @@ def test_856_a_release_command_refuses_naming_the_table_releases_off_leaves_out(
     argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "settle-minutes"]
     out = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert (out.returncode, out.stdout) == (0, "0\n"), out.stderr
-    assert main(["--repo", str(repo.root), "plan", "--event", "push"], repo.github) == 0
+    assert json.loads(text(released(repo, "plan", "--event", "push")))["action"] == "skip"
 
 
 def test_crons_reads_quoted_and_bare_lines_with_comments() -> None:

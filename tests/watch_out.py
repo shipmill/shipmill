@@ -13,7 +13,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
-from shipmill import release_marks, script_commands
+from shipmill import script_commands
 from shipmill.commands import script_chains_show, state_intake, state_triage, state_watch
 from shipmill.commands.state_intake import Intake
 from shipmill.commands.state_triage import Triage
@@ -187,6 +187,7 @@ from shipmill.domain.items.intake_shown import GoalReportShown, GoalStateShown, 
 from shipmill.domain.items.triage_shown import Room, TriageRow
 from shipmill.domain.items.triage_text import DIRECTION_LABEL as DIRECTION_LABEL
 from shipmill.domain.items.triage_text import added_by_person, direction_issue, waits_on_decision
+from shipmill.domain.release import release_marks
 from shipmill.forge import gh_call, watch_reads
 from shipmill.forge.pinned_cli import pinned as pinned
 from shipmill.forge.pinned_cli import unserved as unserved

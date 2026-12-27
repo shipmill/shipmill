@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import plan_marks, release_marks
+from shipmill import plan_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import goal_state_rows, item_rules, label_registry, project_rows
+from shipmill.domain.marks import intake_marks
 
 from . import plans
 
@@ -70,7 +71,7 @@ def test_s106_27_the_documented_names_are_the_ones_intake_reads() -> None:
     found = plan_marks.replaced(marked(replaced), plans.REPO)
     assert found is not None and found.number == 12
     stopped = plans.rendered(MARKERS[2].replace("<reason>", "moved"))
-    assert release_marks.stop_reason(marked(stopped)) == "moved"
+    assert intake_marks.stop_reason(marked(stopped)) == "moved"
     for state in ("GOAL_OVERDUE", "PLAN_REPLACED", "PROJECT_START_DUE", "PROJECT_IDLE", "PROJECT_STOP_DUE"):
         assert state in WATCH, state  # the watch's PLANS row names each action it starts a session for
 

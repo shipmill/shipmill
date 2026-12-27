@@ -165,7 +165,7 @@ imported from its module:
 | `domain/items/` | the item and its rules: facts, the read path, vocabulary, derived state, rules, goals, the graph, a changed file's history for its reviewer | `marks` |
 | `domain/gate/` | the gate's records and history, claims, the start record, the watch's rows and tiers | `items`, `release` |
 | `domain/measures/` | what the measures read of a repo, the weekly measures (`weekly`), who decided, the drift series, what the weekly retro counts | `marks`, `items` |
-| `domain/release/` | versions, lanes, and the changelog with its fragments, and later environment | nothing |
+| `domain/release/` | versions, lanes, the changelog with its fragments, what a release waits on (milestones, veto windows), and later environment | `marks`, `items` |
 
 A base module imports the base alone, and `domain/__init__.py`, which exports `Clause`,
 `ShipmillError`, `Hub`, `RepoReads`, `ItemSource` and `VerdictStore`, may import any area. The
