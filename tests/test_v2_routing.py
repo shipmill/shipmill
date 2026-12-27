@@ -103,7 +103,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "argv",
     [
-        ("app-token",),
+        ("operate",),
         ("--repo", ".", "settle-minutes"),
         ("script", "gh-call", "--help"),
         ("--version",),
@@ -243,7 +243,7 @@ def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
 
 
 def test_s169_2_knows_reads_the_old_parser() -> None:
-    for words in ((), ("milestones",), ("app-token",), ("script",), ("script", "gh-call")):
+    for words in ((), ("milestones",), ("operate",), ("script",), ("script", "gh-call")):
         assert cli.knows(words), words
     for words in (("nope",), ("product", "nope"), ("status", "nope")):
         assert not cli.knows(words), words
