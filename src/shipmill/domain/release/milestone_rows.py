@@ -33,16 +33,6 @@ class MilestoneRow:
     next: str | None = None
     fix: str | None = None
 
-    def record(self) -> dict[str, object]:
-        return {
-            "state": self.state,
-            "milestone": self.milestone,
-            "detail": self.detail,
-            "number": self.number,
-            "next": self.next,
-            "fix": self.fix,
-        }
-
     def text(self) -> str:
         line = f"{self.state} {self.milestone}: {self.detail}"
         return line if self.fix is None else f"{line}\n  fix: {self.fix}"

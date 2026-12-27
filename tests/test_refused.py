@@ -155,7 +155,7 @@ def test_s052_3_both_keys_in_one_config_are_both_named(repo: Repo) -> None:
 )
 def test_s052_4_a_key_no_release_knew_still_exits_2_naming_it(repo: Repo, text: str, key: str) -> None:
     repo.write(repo.policy_file, text)
-    done = shipmill(repo, "plan", "--dry-run")
+    done = shipmill(repo, "plan", "--dry-run", "--event", "schedule")
     assert done.returncode == 2
     assert done.stdout == ""
     assert re.search(rf"unknown keys \[.*'{key}'.*\]", done.stderr), done.stderr

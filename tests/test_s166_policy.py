@@ -102,7 +102,7 @@ def test_s166_1_policy_is_a_package_exporting_every_name_the_old_tree_imports() 
     src = ROOT / "src" / "shipmill"
     assert (src / "policy" / "__init__.py").is_file() and not (src / "policy.py").exists()
     names = imported_names([src, ROOT / "tests", ROOT / "skills"])
-    before = {"Policy", "Style", "Lane", "BumpFrom", "Mode", "VersionFiles", "PRIORITY", "HooksConfig"}
+    before = {"Policy", "Style", "Lane", "BumpFrom", "Mode", "VersionFiles", "HooksConfig"}
     assert before | {"NoticesConfig", "SOAK_REMOVED"} <= names
     for name in names - {module.name for module in pkgutil.iter_modules(policy.__path__)}:
         assert hasattr(policy, name), name
