@@ -38,7 +38,7 @@ from shipmill.store.session_log import SessionLog
 
 PREFLIGHT_LOCK = "preflight.lock"  # the flock every write of a preflight's pause takes
 PREFLIGHT_KEYS = frozenset(
-    {"cause", "at", "repo", "problem", "fix", "version", "checked", "lifted", "session", "probe"}
+    {"cause", "at", "repo", "problem", "fix", "version", "checked", "lifted", "session", "probe", "timeouts"}
 )
 
 
@@ -67,10 +67,13 @@ def load_preflight(folder: Path, cause: Preflight, key: str | None = None) -> Pr
             isinstance(v, str | None) for v in (version, session, probe)
         ):
             raise ValueError("repo, problem, fix, version, session, and probe must be strings")
+        timeouts = data.get("timeouts", 0)
+        if ("timeouts" in data) is not (cause is Preflight.SLOW) or type(timeouts) is not int:
+            raise ValueError("a hooks_timeout pause counts its timeouts as an integer, and only it does")
         checked = moment(data["checked"], "checked") if "checked" in data else None
         lifted = moment(data["lifted"], "lifted") if "lifted" in data else None
         at = moment(data["at"], "at")
-        return PreflightPause(cause, key, at, repo, problem, fix, version, checked, lifted, session, probe)
+        return PreflightPause(cause, key, at, repo, problem, fix, version, checked, lifted, session, probe, timeouts)
     except ValueError as exc:  # json.JSONDecodeError is a ValueError
         raise malformed(path, exc) from None
 
@@ -90,14 +93,19 @@ def start_preflight(folder: Path, pause: PreflightPause) -> bool:
     first, and a session's end writes none over one that session wrote or that lifted after
     it (kept_out). A github_auth pause counts its refusal as GitHub's last ask. A hooks_failed
     pause's fix names its record's removal too, since a fix that needs no new plugin, such as
-    installing uv, lifts nothing by itself. True when this one was written"""
+    installing uv, lifts nothing by itself. A hooks_timeout pause counts the timeouts in a row: one more
+    than the last pause on the same plugin version, else the first. True when this one was written"""
     problem = pause.problem[:PROBLEM_SHOWN]
     path = preflight_path(folder, pause.cause, pause.key)
     fix = f"{pause.fix}, then rm {path}" if pause.cause is Preflight.HOOKS else pause.fix
     pause = replace(pause, problem=problem, fix=fix, checked=pause.at if pause.cause is Preflight.GITHUB else None)
     with locked(folder):
-        if kept_out(load_preflight(folder, pause.cause, pause.key), pause):
+        found = load_preflight(folder, pause.cause, pause.key)
+        if kept_out(found, pause):
             return False
+        if pause.cause is Preflight.SLOW:
+            before = found.timeouts if found is not None and found.version == pause.version else 0
+            pause = replace(pause, timeouts=before + 1)
         write(path, pause.record())
         journal_line(folder, PauseLine(pause.at, "start", pause.cause.value, pause.bucket, f"{problem} ({pause.repo})"))
     return True
@@ -112,6 +120,19 @@ def lift_preflight(folder: Path, pause: PreflightPause, now: dt.datetime, why: s
             return
         write(preflight_path(folder, pause.cause, pause.key), replace(found, lifted=now).record())
         journal_line(folder, PauseLine(now, "lift", pause.cause.value, pause.bucket, why))
+
+
+def timeouts_over(folder: Path, version: Callable[[], str | None]) -> None:
+    """#3739: a gate's self-test passed, so the host's count of timeouts in a row starts again when the test was
+    of the install the count is for: version, read only with a count to end, gives the user- or managed-scope
+    one a session here would load, None for another scope's. A pause that holds keeps its end"""
+    found = load_preflight(folder, Preflight.SLOW)
+    if found is None or not found.timeouts or version() != found.version:
+        return
+    with locked(folder):
+        now_found = load_preflight(folder, Preflight.SLOW)
+        if now_found is not None and now_found.at == found.at:
+            write(preflight_path(folder, Preflight.SLOW, None), replace(now_found, timeouts=0).record())
 
 
 def noted_network(

@@ -195,6 +195,7 @@ from shipmill.store.preflight_pauses import (
     noted_by_end,
     preflight_held,
     start_preflight,
+    timeouts_over,
 )
 from shipmill.store.proposed import PROPOSED
 from shipmill.store.session_log import (
@@ -890,7 +891,13 @@ class Preflights:
         return Plugin(plugins.loaded(root, project_of(self.tick.git), host.run, host.cli, host.bound()))
 
     def hooks(self) -> HookVerdict | None:
-        return None if self.tick.hooks is None else self.tick.hooks()
+        c = self.tick
+        if c.hooks is None:
+            return None
+        found = c.hooks()
+        if found.ok and c.host_seams is not None and c.plugin is not None and not c.dry_run:
+            timeouts_over(c.host_seams.folder, host_version(partial(loads_now, c.git, c.plugin)))
+        return found
 
     def prepare(self, identity: TickIdentity | None) -> None:
         app = app_identity(identity)

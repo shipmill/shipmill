@@ -291,7 +291,7 @@ lifts it, so one gate pays one walk and the others none:
 | Refusal | Record | Lifts when |
 |---|---|---|
 | `HOOKS_FAILED` of a user- or managed-scope install | `hooks_failed.json`, with the plugin's version | the user- or managed-scope version a session would load differs (a local `claude plugin list --json`), or its record is removed, as its fix names for a cause no new plugin clears; the next launch tests the hooks again. A gate whose sessions load a project or local install, or whose read fails, is neither held by it nor lifts it |
-| `HOOKS_FAILED` of such an install whose self-test only timed out, as on a busy host (D-239) | `hooks_timeout.json`, with the plugin's version | 15 minutes passed since it was written, which its line names as a time, or that version differs; the next launch tests the hooks again. No record to remove |
+| `HOOKS_FAILED` of such an install whose self-test only timed out, as on a busy host (D-239) | `hooks_timeout.json`, with the plugin's version | 15 minutes passed since it was written, which its line names as a time, or that version differs; the next launch tests the hooks again. No record to remove. From the third timeout in a row on one version its line asks the maintainer, and still ends by itself; a self-test that passes starts the count again |
 | `CLAUDE_AUTH` | `claude_auth/<credential>.json`, named as spec 089's pauses are, never the token | `claude auth status` passes, asked by each tick |
 | `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) | `github_auth/<bucket>.json` (spec 114's bucket) | GitHub answers the App check (`GET /app` first), or `gh api repos/<repo>` for the host's login, asked at most once every 5 minutes across the host |
 

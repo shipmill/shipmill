@@ -25,6 +25,7 @@ from shipmill.domain.gate.gate_records import (
     upgrade_fix,
 )
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
+from shipmill.domain.gate.preflight_pause import SLOW_AGAIN_FIX
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import TOKEN_FIX, TOKEN_REJECTED
 from shipmill.domain.release.version import Version
@@ -305,7 +306,8 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         lifts = shown_preflight.group(2).rpartition("; fix: ")[0] or shown_preflight.group(2)
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
         shown = f"paused on this host by {shown_preflight.group(1)} until {lifts}"
-        if shown_preflight.group(1) == "hooks_timeout":  # #3739: it ends by itself, so it waits on nobody
+        # #3739: it ends by itself, so it waits on nobody until the timeouts in a row ask the maintainer
+        if shown_preflight.group(1) == "hooks_timeout" and named != SLOW_AGAIN_FIX:
             found.append(JobProblem(None, "", shown, None))
             return found
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, named or _log_fix(job, repo)))
