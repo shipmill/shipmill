@@ -307,7 +307,6 @@ class Probe:
 
 
 @holds(
-    "test_hooks_selftest::test_s026_16_a_passing",
     "test_gate_github_auth::test_s048_1_a_launch",
     "test_gate_github_auth::test_s048_2",
 )
@@ -315,18 +314,17 @@ class Probe:
 def test_a_launch_every_check_lets_through_is_ready_and_leaves_its_walk_unwritten(mode: Mode) -> None:
     world = due(3)
     world.agents = config(mode)
-    world.checks.auth, world.checks.reaches, world.checks.tested = ClaudeAuth(None), Probe(), Probe()
+    world.checks.auth, world.checks.reaches = ClaudeAuth(None), Probe()
     found = ready(tick(world.ports(), world.given()))
     decision = found.decision
-    assert (decision.action, decision.checks.login, decision.checks.github, decision.checks.hooks) == (
+    assert (decision.action, decision.checks.login, decision.checks.github) == (
         Action.LAUNCH,
         world.checks.auth,
         world.checks.reaches,
-        world.checks.tested,
     )
     assert (decision.writes_as, decision.asks_as) == (None, "amy" if mode is Mode.HEADLESS else None)
-    order = [s for s in world.seen if s in ("login check", "login passes", "github check", "prepare", "hooks test")]
-    assert order == ["login check", "login passes", "github check", "prepare", "hooks test"]
+    order = [s for s in world.seen if s in ("login check", "login passes", "github check", "prepare", "plugin read")]
+    assert order == ["login check", "login passes", "github check", "prepare", "plugin read"]
     assert "write the walk" not in world.seen and not world.checks.refusals
 
 
@@ -344,49 +342,25 @@ def test_an_apps_sessions_write_as_its_bot_and_ask_as_nobody_else() -> None:
     "test_gate_auth::test_the_tick_record",
     "test_gate_github_auth::test_s048_1_a_failing",
     "test_gate_github_auth::test_s048_3",
-    "test_gate_precheck::test_2200_a_walk",
-    "test_gate_precheck_move::test_s138_13_a_walk",
     "test_gate_token::test_s035_12",
     "test_gate_api_key::test_s100_11",
 )
-@pytest.mark.parametrize("which", ["login", "github", "hooks"])
+@pytest.mark.parametrize("which", ["login", "github"])
 def test_a_check_that_fails_stops_the_launch_pauses_the_host_and_leaves_the_change_unread(which: str) -> None:
     world = due(3)
     prechecked(world)
     if which == "login":
         world.checks.auth = ClaudeAuth("logged out")
-    elif which == "github":
-        world.checks.reaches = Probe("HTTP 404")
     else:
-        world.checks.tested = Probe("exit 1")
-    action = {"login": Action.CLAUDE_AUTH, "github": Action.GITHUB_AUTH, "hooks": Action.HOOKS_FAILED}[which]
+        world.checks.reaches = Probe("HTTP 404")
+    action = {"login": Action.CLAUDE_AUTH, "github": Action.GITHUB_AUTH}[which]
     found = ended(tick(world.ports(), world.given())).decision
     assert found.action is action
     (refused,) = world.checks.refusals
-    assert (refused.action, refused.auth, refused.github, refused.hooks) == (
-        action,
-        world.checks.auth,
-        world.checks.reaches,
-        world.checks.tested,
-    )
-    assert ("github check" in world.seen, "hooks test" in world.seen) == (which != "login", which == "hooks")
+    assert (refused.action, refused.auth, refused.github) == (action, world.checks.auth, world.checks.reaches)
+    assert ("github check" in world.seen) is (which == "github") and "plugin read" not in world.seen
     assert "write the walk" not in world.seen
     assert [r.digest for r in world.prechecks[-1].reads] == ["old"]
-
-
-@holds(
-    "test_hooks_selftest::test_s026_16_an_interactive",
-    "test_hooks_selftest::test_s026_16_a_headless_gate",
-    "test_hooks_selftest::test_s062_12",
-)
-@pytest.mark.parametrize(("mode", "tested"), [(m, p) for m in Mode for p in (Probe("exit 1"), Probe(skipped=True))])
-def test_a_failed_hooks_test_stops_a_headless_launch_alone(mode: Mode, tested: Probe) -> None:
-    world = due(3)
-    world.agents = config(mode)
-    world.checks.tested = tested
-    found = tick(world.ports(), world.given()).decision
-    assert found.action is (Action.HOOKS_FAILED if mode is Mode.HEADLESS else Action.LAUNCH)
-    assert found.checks.hooks is tested
 
 
 # -- a dry run
@@ -398,16 +372,13 @@ def test_a_failed_hooks_test_stops_a_headless_launch_alone(mode: Mode, tested: P
     "test_gate_auth::test_a_dry_run_asks",
     "test_gate_claims::test_s102_8_a_dry_run",
     "test_gate_app::test_s004_11",
-    "test_hooks_selftest::test_s026_16_a_headless_dry_run",
 )
 def test_a_dry_runs_launch_reads_every_check_prepares_nothing_and_ends() -> None:
     world = due(3)
     world.checks.auth = ClaudeAuth(None)
     found = ended(tick(world.ports(), world.given(dry_run=True))).decision
     assert found.action is Action.LAUNCH and found.handing is not None and found.handing.item == issue(3)
-    assert {"login check", "github check", "hooks test"} <= set(world.seen) and "prepare" not in world.seen
-    world.checks.tested = Probe("exit 1")
-    assert ended(tick(world.ports(), world.given(dry_run=True))).decision.action is Action.HOOKS_FAILED
+    assert {"login check", "github check", "plugin read"} <= set(world.seen) and "prepare" not in world.seen
 
 
 @holds("test_gate_auth::test_a_dead_session_while")

@@ -7,6 +7,7 @@ import datetime as dt
 import fcntl
 import shutil
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,14 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.host_pause import DISK_FLOOR, HostHeld, HostPause, Rate, still_held
+from shipmill.domain.gate.host_pauses import held_pauses, pause_spans
 from shipmill.domain.gate.launch import Launch
-from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause, PreflightReads, check_key, network_pause
+from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause, check_key, network_pause
 from shipmill.host.disk import free_space
 from shipmill.ops.host_checks import HOST_PREFLIGHT
 from shipmill.policy.agents import AgentsConfig, Mode
 from shipmill.store.host_pause import HostSeams, host_paused, lift_host_pause, load_host_pause, noted_host
+from shipmill.store.host_pauses import load_pauses
 from shipmill.store.preflight_pauses import (
     PREFLIGHT_LOCK,
     EndReads,
@@ -38,7 +41,6 @@ from shipmill.store.preflight_pauses import (
     start_preflight,
 )
 
-from .old_cases import holds
 from .old_tick import bucket_held
 
 FIXTURES = Path(__file__).parent / "fixtures" / "host_pauses"
@@ -56,12 +58,12 @@ def seams(folder: Path, rate: Rate | None = None, free: int = FULL) -> HostSeams
     return HostSeams(folder, lambda _: rate, lambda _: free)
 
 
-def refusal(cause: Preflight, key: str | None, version: str | None = None) -> PreflightPause:
-    return PreflightPause(cause, key, NOW, REPO, f"a made-up {cause.value} problem", "a made-up fix", version)
+def refusal(cause: Preflight, key: str) -> PreflightPause:
+    return PreflightPause(cause, key, NOW, REPO, f"a made-up {cause.value} problem", "a made-up fix")
 
 
 def written(folder: Path) -> None:
-    """What the fixture's `write.py` writes with 0.417.0, written by this tree"""
+    """What the fixture's `write.py` writes with 0.417.0 but its hooks_failed pause, written by this tree"""
     spent = seams(folder, Rate(False, NOW + 40 * MINUTE))
     noted_host(spent, End.GITHUB_LIMIT, SESSIONS[0], NOW, False, HOST)
     noted_host(seams(folder), End.GITHUB_LIMIT, SESSIONS[1], NOW, False, APP)
@@ -69,7 +71,6 @@ def written(folder: Path) -> None:
     assert ended is not None
     lift_host_pause(folder, ended, NOW + 2 * MINUTE, "a made-up reason")
     noted_host(seams(folder), End.DISK, SESSIONS[3], NOW, False, HOST)
-    start_preflight(folder, refusal(Preflight.HOOKS, None, "0.417.0"))
     for key in ("login", KEY, OTHER):
         start_preflight(folder, refusal(Preflight.CLAUDE, key))
     lift_preflight(folder, refusal(Preflight.CLAUDE, OTHER), NOW + 3 * MINUTE, "claude auth status passes")
@@ -77,12 +78,11 @@ def written(folder: Path) -> None:
     noted_network(folder, HOST, SESSIONS[4], NOW, REPO, False)
     noted_refused(folder, KEY, SESSIONS[5], NOW - MINUTE, NOW, REPO, NOW, False)
     noted_refused(folder, OTHER, SESSIONS[6], NOW - MINUTE, NOW, REPO, NOW, False)
-    reads = PreflightReads(lambda: None, lambda: True)
-    preflight_held(folder, OTHER, reads, NOW + 31 * MINUTE, False, True, REPO)
+    preflight_held(folder, OTHER, lambda: True, NOW + 31 * MINUTE, False, REPO)
 
 
 def read(folder: Path) -> list[str]:
-    """`write.py --read`'s questions, asked of this tree"""
+    """`write.py --read`'s questions, asked of this tree, but those of a plugin's version (#3739)"""
     now = NOW + MINUTE
     found = []
 
@@ -94,13 +94,10 @@ def read(folder: Path) -> list[str]:
         say(f"bucket_held {bucket}, room", bucket_held(seams(folder, Rate(True, None)), bucket, now, True))
         say(f"host_paused {bucket}", host_paused(seams(folder), None, CHECKOUT, now, True, bucket))
         say(f"github_held {bucket}", github_held(folder, bucket, lambda: True, now, True))
-    unread, passes = PreflightReads(lambda: None, lambda: False), PreflightReads(lambda: None, lambda: True)
-    same = PreflightReads(lambda: "0.417.0", lambda: False)
     for credential in ("login", KEY, OTHER):
-        say(f"preflight_held {credential}, plugin 0.417.0", preflight_held(folder, credential, same, now, True))
-        say(f"preflight_held {credential}, plugin None", preflight_held(folder, credential, unread, now, True))
+        say(f"preflight_held {credential}, plugin None", preflight_held(folder, credential, lambda: False, now, True))
         for repo in (REPO, "acme/gadgets"):
-            held = preflight_held(folder, credential, passes, now, True, True, repo)
+            held = preflight_held(folder, credential, lambda: True, now, True, repo)
             say(f"preflight_held {credential}, {repo}", held)
             say(f"ended_held {credential}, {repo}", ended_held(folder, credential, None, repo, now))
     say(f"ended_held {HOST}", ended_held(folder, None, HOST, REPO, now))
@@ -121,13 +118,36 @@ def files(folder: Path) -> dict[str, str]:
 def test_s173_8_pauses_the_last_release_wrote_hold_the_same_gates_for_the_same_reasons(tmp_path: Path) -> None:
     folder = tmp_path / "host_pauses"
     shutil.copytree(FILES, folder)  # a copy, so a dry run that wrote would never change the fixture
-    assert read(folder) == (FIXTURES / "read.txt").read_text(encoding="utf-8").splitlines()
+    asked = (FIXTURES / "read.txt").read_text(encoding="utf-8").splitlines()
+    assert read(folder) == [line for line in asked if "plugin 0.417.0: hooks_failed: " not in line]
     assert files(folder) == files(FILES)  # each question was a dry run
 
 
 def test_s173_8_v2_writes_the_pauses_the_last_release_wrote_to_the_byte(tmp_path: Path) -> None:
-    written(tmp_path)  # a hooks_failed pause's fix names its own path, `host_pauses/` in the fixture
-    assert {name: text.replace(str(tmp_path), "host_pauses") for name, text in files(tmp_path).items()} == files(FILES)
+    written(tmp_path)
+    last = files(FILES)
+    del last["hooks_failed.json"]  # no gate writes it, nor its journal line, since #3739
+    kept = [line for line in last["pauses.jsonl"].splitlines(keepends=True) if '"cause":"hooks_failed"' not in line]
+    assert files(tmp_path) == last | {"pauses.jsonl": "".join(kept)}
+
+
+def test_s026_16_a_hooks_pause_an_older_release_left_holds_no_gate_and_its_history_still_reads(tmp_path: Path) -> None:
+    folder = tmp_path / "host"
+    folder.mkdir()
+    for name in ("hooks_failed.json", "pauses.jsonl"):
+        shutil.copy(FILES / name, folder / name)
+    assert preflight_held(folder, "login", lambda: True, NOW, False, REPO) is None
+    agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
+    assert host_pause_check(agents, REPO, None, tmp_path / "claude", tmp_path).status == "PASS"
+    (folder / "hooks_failed.json").write_text("{", encoding="utf-8")  # nor is it read
+    assert preflight_held(folder, "login", lambda: True, NOW, False, REPO) is None
+    assert host_pause_check(agents, REPO, None, tmp_path / "claude", tmp_path).status == "PASS"
+    lines = load_pauses(folder / "pauses.jsonl")
+    (start,) = [line for line in lines if line.cause == "hooks_failed"]
+    assert held_pauses(lines, None, NOW)  # each line is still told
+    lifted = replace(start, event="lift", at=NOW + MINUTE)
+    assert [s.lift for s in pause_spans([*lines, lifted]) if s.start == start] == [lifted]
+    assert start not in [s.start for s in pause_spans(lines)]  # with no gate to lift it, it would be held for ever
 
 
 # -- the pauses' rules
@@ -155,17 +175,24 @@ def test_s173_8_the_free_space_is_the_file_systems(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("cause", "key"),
     [
-        (Preflight.HOOKS, "login"),
-        (Preflight.CLAUDE, None),
         (Preflight.REFUSED, "../escape"),
         (Preflight.CLAUDE, "host"),
     ],
 )
-def test_s173_8_a_key_its_cause_doesnt_take_names_no_file(tmp_path: Path, cause: Preflight, key: str | None) -> None:
+def test_s173_8_a_key_its_cause_doesnt_take_names_no_file(tmp_path: Path, cause: Preflight, key: str) -> None:
     with pytest.raises(ValueError, match="keyed on"):
         check_key(cause, key)
     with pytest.raises(ValueError, match="keyed on"):
         load_preflight(tmp_path, cause, key)
+
+
+@pytest.mark.parametrize("text", ["{", '{"cause": "claude_auth"}', '{"cause": "claude_auth", "version": "0.417.0"}'])
+def test_s173_8_a_malformed_record_fails_naming_its_file(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "claude_auth" / "login.json"
+    path.parent.mkdir()
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ShipmillError, match="login.json is malformed"):
+        preflight_held(tmp_path, "login", lambda: True, NOW, False, REPO)
 
 
 def test_s173_8_a_bucket_pause_on_no_bucket_names_no_file(tmp_path: Path) -> None:
@@ -227,7 +254,6 @@ def test_s173_8_a_lifted_pause_is_kept_and_holds_no_gate(tmp_path: Path) -> None
 # -- another command's answer
 
 
-@holds("test_gate_host_preflight::test_status")
 def test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing(tmp_path: Path) -> None:
     agents, folder = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS), tmp_path / "host"
 
@@ -236,11 +262,11 @@ def test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing(tmp_p
         return found.status, found.detail
 
     assert row()[0] == "PASS"
-    start_preflight(folder, refusal(Preflight.HOOKS, None, "0.417.0"))
-    held = preflight_held(folder, "login", PreflightReads(lambda: "0.417.0", lambda: True), NOW, False, repo=REPO)
+    start_preflight(folder, refusal(Preflight.CLAUDE, "login"))
+    held = preflight_held(folder, "login", lambda: False, NOW, False, REPO)
     assert held is not None and row() == ("WARN", held.reason)
     shown = HOST_PREFLIGHT.match(f"{Action.PAUSED.value}: {held.reason}")
-    assert shown is not None and shown.group(1) == "hooks_failed"
-    assert shown.group(2).startswith("the installed shipmill@shipmill is no longer 0.417.0")
-    kept = load_preflight(folder, Preflight.HOOKS)
+    assert shown is not None and shown.group(1) == "claude_auth"
+    assert shown.group(2).startswith("claude auth status passes with this credential")
+    kept = load_preflight(folder, Preflight.CLAUDE, "login")
     assert kept is not None and kept.holds

@@ -39,6 +39,7 @@ from .gate_wiring import wiring
 from .gate_world import CONFIG, HERE, NEW, REPO, World, answers, git
 from .old_cases import holds
 
+PAUSES = Path(__file__).parent / "fixtures" / "host_pauses" / "files"
 INTERACTIVE = CONFIG.replace('mode = "headless"', 'mode = "interactive"')
 # what the host's own request budget keeps of a dry run's reads, and uv's cache; everything else is the tick's
 OF_THE_HOST = ("state/shipmill/host/", "checkout/.git/shipmill/budget-bin/", "home/.cache/uv/")
@@ -111,6 +112,28 @@ def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Pa
     assert world.calls("unknown") == []  # every read had its recorded answer
 
 
+def test_s026_16_a_gate_launches_past_what_an_older_release_left_of_the_hooks_self_test(tmp_path: Path) -> None:
+    """A `HOOKS_FAILED` tick and a `hooks_failed` pause that still holds, for the version a session here loads"""
+    world = World.made(tmp_path)
+    program = tmp_path / "bin" / "claude"
+    signed_in = program.read_text(encoding="utf-8")
+    world.program("claude", 'case "$1" in auth) echo \'{"loggedIn": false}\';; *) echo "[]";; esac')
+    assert world.gate().returncode == 2
+    program.write_text(signed_in, encoding="utf-8")
+    for name in ("tick.json", "ticks.jsonl"):
+        path = world.state / name
+        path.write_text(path.read_text(encoding="utf-8").replace("CLAUDE_AUTH", "HOOKS_FAILED"), encoding="utf-8")
+    kept = json.loads((PAUSES / "hooks_failed.json").read_text(encoding="utf-8")) | {"version": "0.0.1"}
+    (tmp_path / "state" / "shipmill" / "host" / "hooks_failed.json").write_text(json.dumps(kept), encoding="utf-8")
+
+    ran = world.gate()
+    assert (ran.returncode, ran.stderr) == (0, "") and "LAUNCH: " in ran.stdout
+    assert [json.loads(line)["action"] for line in world.journal()] == ["HOOKS_FAILED", "LAUNCH"]
+    cmd = [*HERE, "--repo", str(world.checkout), "history"]
+    told = subprocess.run(cmd, capture_output=True, text=True, env=world.env, check=False)
+    assert (told.returncode, told.stderr) == (0, "") and "HOOKS_FAILED" in told.stdout
+
+
 # -- a dry run
 
 
@@ -142,14 +165,12 @@ def test_s173_25_a_dry_run_tells_the_launch_and_writes_and_starts_nothing(
     assert world.calls("unknown") == []
 
 
-@holds("test_gate_precheck::test_2200_a_dry_run")
 def test_s173_25_a_dry_run_a_preflight_stopped_writes_nothing(tmp_path: Path) -> None:
-    """`claude` lists no plugin, so a session would run without the hooks"""
     world = World.made(tmp_path)
-    world.program("claude", 'case "$1" in auth) echo \'{"loggedIn": true}\';; *) echo "[]";; esac')
+    world.program("claude", 'case "$1" in auth) echo \'{"loggedIn": false}\';; *) echo "[]";; esac')
     before = written(world)
     ran = world.gate("--dry-run")
-    assert "HOOKS_FAILED: " in ran.stdout and ran.returncode == 2
+    assert "CLAUDE_AUTH: " in ran.stdout and ran.returncode == 2
     assert written(world) == before
 
 

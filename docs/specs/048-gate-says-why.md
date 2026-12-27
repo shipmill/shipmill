@@ -79,7 +79,7 @@ so the next tick walks again (S-046-11).
 ### A failing tick exits 2 and leaves its cause in tick.json
 
 A **failing tick** is one whose decision is `CLAUDE_AUTH` (a login failure as well as a
-token file's, spec 035), `GITHUB_AUTH`, or `HOOKS_FAILED`, or one that a `ReleaseError` ends.
+token file's, spec 035) or `GITHUB_AUTH`, or one that a `ReleaseError` ends.
 It exits 2 (`src/shipmill/cli.py`, `_gate_exit`), the exit code a token file's CLAUDE_AUTH
 and any `ReleaseError` have today (Q-1). `PYPI_WAIT` clears itself once PyPI serves the
 version and keeps exit 0; every other decision exits 0.
@@ -96,7 +96,7 @@ Every real tick (never a dry run) writes `tick.json` in the gate's state directo
 - `failing` is set on a failing tick: `since` is the first tick of the run of failing ticks
   this one belongs to, kept from the `tick.json` before it, and `count` how many in a row. A
   tick that doesn't fail writes `failing: null`, which ends the run
-- `fix` is the decision's fix for CLAUDE_AUTH, GITHUB_AUTH, and HOOKS_FAILED. A
+- `fix` is the decision's fix for CLAUDE_AUTH and GITHUB_AUTH. A
   `ReleaseError` carries an optional fix (`src/shipmill/errors.py`): the errors the tick's
   path raises with a fix in their text today (a malformed state file, a checkout on a
   branch, a checkout whose origin is another repo, `gh` not on `PATH`, an `--app-key`
@@ -125,7 +125,7 @@ Every real tick (never a dry run) writes `tick.json` in the gate's state directo
   (`InFlight.line`), its `ago` parts aged to the time `shipmill factory` runs, as RUNNING's are
 
 The verdict (S-009-3, S-009-5, S-044-3) is unchanged for what spec 009 already names:
-CLAUDE_AUTH and HOOKS_FAILED wait on the maintainer, a failed tick is STUCK. GITHUB_AUTH
+CLAUDE_AUTH waits on the maintainer, a failed tick is STUCK. GITHUB_AUTH
 waits on the maintainer like CLAUDE_AUTH, and STALLED is STUCK. `shipmill status` shows it
 on its one `factory` line as the first problem with `shipmill factory` after it (S-044-2),
 and reads nothing new (D-55): the record is the host's, read through the factory checks.
@@ -231,8 +231,8 @@ on PRS_OPEN #770, ended 3 h ago`. `shipmill gate --json` adds `"in_flight": {"ci
   table's reason and fix, and runs no `watch_state.py` and no change check
 - S-048-5: a QUIET, UNCHANGED, RUNNING, STALLED, WAITING, or HELD tick runs no `claude auth
   status`, mints no token, and reads no `repos/<repo>`
-- S-048-6: `shipmill gate` exits 2 on CLAUDE_AUTH (login or token file), GITHUB_AUTH, and
-  HOOKS_FAILED, and when a `ReleaseError` ends the tick; it exits 0 on PYPI_WAIT, STALLED,
+- S-048-6: `shipmill gate` exits 2 on CLAUDE_AUTH (login or token file) and GITHUB_AUTH,
+  and when a `ReleaseError` ends the tick; it exits 0 on PYPI_WAIT, STALLED,
   and every other decision
 - S-048-7: a real tick writes `tick.json` with `at`, `action`, `reason`, `fix`, and
   `failing`; a dry run writes none
@@ -249,8 +249,8 @@ on PRS_OPEN #770, ended 3 h ago`. `shipmill gate --json` adds `"in_flight": {"ci
 - S-048-12: a `tick.json` older than the launchd log's last decision or failure line is
   ignored, and the gate line reads the log as spec 009 does
 - S-048-13: `shipmill status`'s factory line shows a failing tick's cause as its first
-  problem, with the verdict waiting on the maintainer for CLAUDE_AUTH, GITHUB_AUTH, and
-  HOOKS_FAILED, and STUCK for an error and for STALLED
+  problem, with the verdict waiting on the maintainer for CLAUDE_AUTH and
+  GITHUB_AUTH, and STUCK for an error and for STALLED
 - S-048-14: `gate.json` records the launch's item; one without it reads `item not recorded`
 - S-048-15: a headless RUNNING line names the session, its item, the minutes it has run, and
   the minutes since its log last grew; an interactive RUNNING for the gate's last launch
@@ -342,7 +342,7 @@ named tests run (all pass), and on this host `shipmill factory` and `shipmill ga
 - S-048-3: read `GitHubAuth.of`/`app_failed`, `app.py`'s `KeyRefused`, `JwtRefused` (the `sntp` fix), `NotInstalled`, `Lacks` (the settings URL), `MintRefused`, and `app_reach`/`host_reach`'s read failures; `reached` sets `stop=()` and starts nothing; `test_s048_3_*`; holds
 - S-048-4: read `decided`: `as_app`'s `ReleaseError` becomes GITHUB_AUTH and returns before `findings(read)`, so no `watch_state.py` and no change check; `test_s048_4_*`; holds
 - S-048-5: read `preflight` and `reached`, both only on LAUNCH, and `app.app_check`, which mints nothing; `shipmill gate --dry-run --json` on a RUNNING tick printed `"preflight": null`; `test_s048_5_*`; holds
-- S-048-6: read `cli._gate_exit` (2 for `gate.FAILING`: CLAUDE_AUTH, GITHUB_AUTH, HOOKS_FAILED) and the `ReleaseError` exit 2 in `run`; `test_s048_6_*` in `tests/test_gate_tick.py`; holds
+- S-048-6: read `cli._gate_exit` (2 for `gate.FAILING`: CLAUDE_AUTH, GITHUB_AUTH, and until D-239 HOOKS_FAILED) and the `ReleaseError` exit 2 in `run`; `test_s048_6_*` in `tests/test_gate_tick.py`; holds
 - S-048-7: read `gate` (`record_tick` only when not a dry run) and `TickRecord.record`; the host's `tick.json` holds all seven keys, and a dry run left its `at` unchanged; `test_s048_7_*`; holds
 - S-048-8: read `record_tick` (keeps `since`, `count + 1`, null on a tick that doesn't fail); `test_s048_8_*`; holds
 - S-048-9: read the `except ReleaseError` in `gate` (`ERROR`, `error_line`, `exc.fix or DRY_RUN_FIX`, re-raised) and the fixes `walk.malformed`, `check_checkout`, the branch check, `host_login`'s gh-missing, and the `--app-key` error carry; `test_s048_9_*`; holds

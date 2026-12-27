@@ -199,5 +199,5 @@ def signed_app(ports: Ports, agents: AgentsConfig, facts: TickFacts) -> Identity
         if failed is None:
             raise
     refusal = TickDecision(Action.GITHUB_AUTH, failed.reason(), facts, checks=Checks(github=failed))
-    Launching(ports.preflights, ports.timed, bool(facts.headless), None).refused(refusal)
+    Launching(ports.preflights, ports.timed, None).refused(refusal)
     return refusal

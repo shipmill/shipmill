@@ -214,7 +214,7 @@ once more as `uvx --refresh-package shipmill ...`; when that fails the same way,
 `watch_state.py` prints a report-only `PYPI_WAIT` row (`shipmill==<version> waits for
 PyPI`, the publish run as its fix) in place of the rows that read owed, and reads the rest.
 
-The hooks' self-test (spec 026, S-026-15 and S-026-16) runs the `hooks/delivery.py` of
+The hooks' self-test (spec 026, S-026-15), which doctor runs, runs the `hooks/delivery.py` of
 the install the session loads, as it does today.
 
 ### Report, don't pause
@@ -392,7 +392,7 @@ It follows the path D-32 set for `[roadmap]`:
 - D-17: headless sessions run as `claude -p`, unchanged by this spec
 - D-31: the one delivery shipmill performs itself is moving its own references, which the marketplace `ref` is, like the floating major tag
 - D-32: a deprecated key is accepted with a doctor warning for one minor release, then refused
-- D-54 (superseding D-40): the headless gate's hook self-test still pauses a session; it tests the install the session loads
+- D-239: the gate runs no hook self-test; doctor's tests the install the session loads
 - D-50 (superseding D-44, which superseded D-43, which superseded D-35): the plugin pins its CLI from PyPI, the marketplace serves releases once PyPI serves them, gate sessions load the installed plugin, and stale installs are reported, never paused on
 
 ## Issues

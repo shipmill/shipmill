@@ -1,8 +1,9 @@
 """The preflights' pauses of the host (#2492, D-167) and those a session's end writes beside them (#2493):
-`hooks_failed.json`, and `claude_auth/`, `claude_refused/`, `github_auth/` and `network/`, a file per
-credential or bucket, in the host's folder. What each is and when it lifts is `domain.gate.preflight_pause`'s.
-Every gate on the host shares these files, a gate of an older release too, so each write is made under one
-flock, and an ask that gates share is recorded before it is made"""
+`claude_auth/`, `claude_refused/`, `github_auth/` and `network/`, a file per credential or bucket, in the
+host's folder. No gate reads the `hooks_failed.json` an older release left there (#3739). What each is and
+when it lifts is `domain.gate.preflight_pause`'s. Every gate on the host shares these files, a gate of an
+older release too, so each write is made under one flock, and an ask that gates share is recorded before it
+is made"""
 
 import datetime as dt
 import fcntl
@@ -19,11 +20,9 @@ from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import (
     ANSWERED,
-    PLUGIN_NAMED,
     PROBLEM_SHOWN,
     Preflight,
     PreflightPause,
-    PreflightReads,
     check_key,
     kept_out,
     network_pause,
@@ -35,19 +34,17 @@ from shipmill.store.host_pauses import journal_line
 from shipmill.store.session_log import SessionLog
 
 PREFLIGHT_LOCK = "preflight.lock"  # the flock every write of a preflight's pause takes
-PREFLIGHT_KEYS = frozenset(
-    {"cause", "at", "repo", "problem", "fix", "version", "checked", "lifted", "session", "probe"}
-)
+PREFLIGHT_KEYS = frozenset({"cause", "at", "repo", "problem", "fix", "checked", "lifted", "session", "probe"})
 
 
-def preflight_path(folder: Path, cause: Preflight, key: str | None) -> Path:
-    """`hooks_failed.json`, `claude_auth/<credential>.json`, or `github_auth/<bucket>.json`; a
+def preflight_path(folder: Path, cause: Preflight, key: str) -> Path:
+    """`claude_auth/<credential>.json`, or `github_auth/<bucket>.json`; a
     key its cause doesn't take is refused"""
     check_key(cause, key)
-    return folder / f"{cause.value}.json" if key is None else folder / cause.value / f"{key}.json"
+    return folder / cause.value / f"{key}.json"
 
 
-def load_preflight(folder: Path, cause: Preflight, key: str | None = None) -> PreflightPause | None:
+def load_preflight(folder: Path, cause: Preflight, key: str) -> PreflightPause | None:
     """The preflight's pause of cause on key, lifted or not, None without one; a file shipmill
     doesn't write fails, naming it and its fix, rather than pause or launch on a guess"""
     path = preflight_path(folder, cause, key)
@@ -56,19 +53,19 @@ def load_preflight(folder: Path, cause: Preflight, key: str | None = None) -> Pr
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not {"cause", "at", "repo", "problem", "fix"} <= set(data) <= PREFLIGHT_KEYS:
-            raise ValueError("expected cause, at, repo, problem, fix, and version, checked, and lifted or not")
+            raise ValueError("expected cause, at, repo, problem, fix, and checked and lifted or not")
         if data["cause"] != cause.value:
             raise ValueError(f"cause must be {cause.value}, got {data['cause']!r}")
-        repo, problem, fix, version = data["repo"], data["problem"], data["fix"], data.get("version")
+        repo, problem, fix = data["repo"], data["problem"], data["fix"]
         session, probe = data.get("session"), data.get("probe")
         if not all(isinstance(v, str) for v in (repo, problem, fix)) or not all(
-            isinstance(v, str | None) for v in (version, session, probe)
+            isinstance(v, str | None) for v in (session, probe)
         ):
-            raise ValueError("repo, problem, fix, version, session, and probe must be strings")
+            raise ValueError("repo, problem, fix, session, and probe must be strings")
         checked = moment(data["checked"], "checked") if "checked" in data else None
         lifted = moment(data["lifted"], "lifted") if "lifted" in data else None
         at = moment(data["at"], "at")
-        return PreflightPause(cause, key, at, repo, problem, fix, version, checked, lifted, session, probe)
+        return PreflightPause(cause, key, at, repo, problem, fix, checked, lifted, session, probe)
     except ValueError as exc:  # json.JSONDecodeError is a ValueError
         raise malformed(path, exc) from None
 
@@ -86,13 +83,10 @@ def start_preflight(folder: Path, pause: PreflightPause) -> bool:
     """The first gate a preflight refuses writes its pause and journals its start (S-115-9);
     a pause of the cause and key that already holds is kept, written by the gate that found it
     first, and a session's end writes none over one that session wrote or that lifted after
-    it (kept_out). A github_auth pause counts its refusal as GitHub's last ask. A hooks_failed
-    pause's fix names its record's removal too, since a fix that needs no new plugin, such as
-    installing uv, lifts nothing by itself. True when this one was written"""
+    it (kept_out). A github_auth pause counts its refusal as GitHub's last ask. True when this one was written"""
     problem = pause.problem[:PROBLEM_SHOWN]
     path = preflight_path(folder, pause.cause, pause.key)
-    fix = f"{pause.fix}, then rm {path}" if pause.cause is Preflight.HOOKS else pause.fix
-    pause = replace(pause, problem=problem, fix=fix, checked=pause.at if pause.cause is Preflight.GITHUB else None)
+    pause = replace(pause, problem=problem, checked=pause.at if pause.cause is Preflight.GITHUB else None)
     with locked(folder):
         if kept_out(load_preflight(folder, pause.cause, pause.key), pause):
             return False
@@ -237,37 +231,24 @@ def held_by_end(seams: EndSeams, written: Sequence[PreflightPause], now: dt.date
 def preflight_held(
     folder: Path,
     credential: str | None,
-    reads: PreflightReads,
+    auth: Callable[[], bool] | None,
     now: dt.datetime,
     dry_run: bool,
-    headless: bool = True,
     repo: str | None = None,
 ) -> HostHeld | None:
-    """#2492 (D-167): the host's hooks_failed pause, read by a headless gate alone, since a
-    failed self-test pauses no interactive one (S-026-16), then the credential's claude_auth
-    pause; both leave GitHub answering, so a tick reads them after its running session's
-    decision, which renews its claims (S-102-9). hooks_failed is written for a user- or
-    managed-scope install's version, so it holds a gate whose sessions load that version and
-    lifts once one loads another; a gate with no such install read (a project or local install,
-    none, or a failed read) is neither held by it nor lifts it. claude_auth lifts once `claude
-    auth status` passes. A lifted pause is kept, marked lifted; a dry run lifts nothing. Then
-    the credential's claude_refused pause (#2493, refused_held). The first that still holds;
-    None when none holds"""
-    found = load_preflight(folder, Preflight.HOOKS) if headless else None
-    if found is not None and found.holds:
-        version = reads.version()
-        if version == found.version:
-            return found.held()
-        if version is not None and not dry_run:
-            lift_preflight(folder, found, now, f"{PLUGIN_NAMED} {version} applies, not {found.version}")
+    """#2492 (D-167): the credential's claude_auth pause, which leaves GitHub answering, so a
+    tick reads it after its running session's decision, which renews its claims (S-102-9). It
+    lifts once `claude auth status` passes, which auth asks; without auth it holds. A lifted
+    pause is kept, marked lifted; a dry run lifts nothing. Then the credential's claude_refused
+    pause (#2493, refused_held). The first that still holds; None when none holds"""
     if credential is not None:
         found = load_preflight(folder, Preflight.CLAUDE, credential)
         if found is not None and found.holds:
-            if reads.auth is None or not reads.auth():
+            if auth is None or not auth():
                 return found.held()
             if not dry_run:
                 lift_preflight(folder, found, now, "claude auth status passes")
-        return refused_held(folder, credential, reads.auth, repo, now, dry_run)
+        return refused_held(folder, credential, auth, repo, now, dry_run)
     return None
 
 
@@ -353,13 +334,10 @@ def bucket_answered(
     return None
 
 
-def preflight_pauses(
-    folder: Path, credential: str | None, bucket: Bucket | None, headless: bool = True
-) -> list[PreflightPause]:
-    """The preflight pauses that hold a gate on credential and bucket, as doctor names them,
-    hooks_failed for a headless gate alone, as preflight_held reads it, and the pauses a
-    session's end wrote (#2493); reads the records, never writes one"""
-    found = [load_preflight(folder, Preflight.HOOKS) if headless else None]
+def preflight_pauses(folder: Path, credential: str | None, bucket: Bucket | None) -> list[PreflightPause]:
+    """The preflight pauses that hold a gate on credential and bucket, as doctor names them, and
+    the pauses a session's end wrote (#2493); reads the records, never writes one"""
+    found: list[PreflightPause | None] = []
     if credential is not None:
         found.append(load_preflight(folder, Preflight.CLAUDE, credential))
         found.append(load_preflight(folder, Preflight.REFUSED, credential))

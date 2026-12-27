@@ -21,7 +21,7 @@ from shipmill.domain.gate.gate_records import End, Hand, Handed, LastResult, Pre
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import HostPause
 from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
-from shipmill.domain.gate.launch_preflight import GitHubVerdict, HookVerdict, LaunchRefusal
+from shipmill.domain.gate.launch_preflight import GitHubVerdict, LaunchRefusal
 from shipmill.domain.gate.listing import ListingReads, Verdicts
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
 from shipmill.domain.gate.precheck import KeptRead, Prechecks
@@ -503,7 +503,6 @@ class Checks:
     auth: ClaudeAuth | None = None
     reaches: GitHubVerdict | None = None
     loaded: PluginRead | None = None
-    tested: HookVerdict | None = None
     refusals: list[LaunchRefusal] = field(default_factory=list)
 
     def login(self) -> ClaudeAuth | None:
@@ -518,11 +517,8 @@ class Checks:
         return self.reaches
 
     def plugin(self) -> PluginRead | None:
+        self.seen.append("plugin read")
         return self.loaded
-
-    def hooks(self) -> HookVerdict | None:
-        self.seen.append("hooks test")
-        return self.tested
 
     def prepare(self, identity: Identity | None) -> None:
         self.seen.append("prepare")

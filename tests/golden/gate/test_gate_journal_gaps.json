@@ -414,23 +414,6 @@
   }
  }
 ],
-"test_s173_24_a_tick_whose_hooks_fail_still_journals_an_end": [
- {
-  "decision": {"action": "HOOKS_FAILED", "reason": "a session here would run without the delivery hooks: the hook refused nothing: no session starts until the self-test passes: update the plugin", "work": ["ISSUES romamo/demo: NEW #5"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": {"ok": false, "problem": "the hook refused nothing", "fix": "update the plugin", "skipped": false, "unread": false}, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},
-  "lines": ["HOOKS_FAILED: a session here would run without the delivery hooks: the hook refused nothing: no session starts until the self-test passes: update the plugin", "  ISSUES romamo/demo: NEW #5"],
-  "exit": 2,
-  "files": {
-   "state/prune.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
-   "state/sessions.jsonl": {"jsonl": [{"session": "22222222-2222-4222-8222-222222222222", "item": "ISSUES NEW #5", "launched": "2026-10-27T11:00:00+00:00", "ended": "2026-10-27T11:48:00+00:00", "seconds": 2880, "subtype": "success", "cost_usd": 1.5, "end": "ok", "is_error": false, "summary": "Done", "touched": []}]},
-   "state/sweep.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "rows": [], "tag": null}},
-   "state/tick.json": {"json": {"at": "2026-10-27T12:00:00+00:00", "action": "HOOKS_FAILED", "reason": "a session here would run without the delivery hooks: the hook refused nothing: no session starts until the self-test passes: update the plugin", "fix": "update the plugin", "failing": {"since": "2026-10-27T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "items": [], "next": {"takes": [], "frees": []}, "sweep": true, "phases": {"change_check": 0.0, "tier1": 0.0, "tier2": 0.0, "tier3": 0.0, "tier4": 0.0, "tier6": 0.0, "sweep": 0.0, "preflights": 0.0, "prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
-   "state/ticks.jsonl": {"lines": ["{\"at\": \"2026-10-27T11:00:00+00:00\", \"action\": \"LAUNCH\", \"reason\": \"work\", \"fix\": null, \"failing\": null, \"ended\": \"2026-10-27T11:00:00+00:00\", \"session\": \"22222222-2222-4222-8222-222222222222\", \"item\": \"ISSUES NEW #5\", \"tier\": 6, \"findings\": []}", "{\"at\":\"2026-10-27T12:00:00+00:00\",\"action\":\"HOOKS_FAILED\",\"reason\":\"a session here would run without the delivery hooks: the hook refused nothing: no session starts until the self-test passes: update the plugin\",\"fix\":\"update the plugin\",\"failing\":{\"since\":\"2026-10-27T12:00:00+00:00\",\"count\":1},\"running\":null,\"in_flight\":null,\"reads_as\":null,\"sweep\":true,\"phases\":{\"change_check\":0.0,\"tier1\":0.0,\"tier2\":0.0,\"tier3\":0.0,\"tier4\":0.0,\"tier6\":0.0,\"sweep\":0.0,\"preflights\":0.0,\"prune\":0.0},\"prune\":{\"ran\":true,\"error\":null},\"catch_up\":null,\"ended\":\"2026-10-27T12:00:00+00:00\",\"session\":null,\"item\":null,\"tier\":6,\"findings\":[{\"kind\":\"ISSUES NEW\",\"numbers\":[5]}],\"rows\":[{\"kind\":\"ISSUES NEW\",\"numbers\":[5]}]}", ""]}
-  },
-  "effects": [
-   {"prune": {"dry_run": false}}
-  ]
- }
-],
 "test_s173_24_an_old_log_stays_while_handed_json_names_its_session": [
  {
   "decision": {"action": "UNCHANGED", "reason": "every item was handed; the first, ISSUES NEW romamo/demo (tier 6), went to session 22222222-2222-4222-8222-222222222222; retried after 2026-10-28T11:59+00:00; read tiers 1-7", "work": ["ISSUES romamo/demo: NEW #5"], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "headless", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": {"change": true, "tiers": [1, 2, 3, 4, 5, 6, 7], "sweep": true, "sweep_backoff": null}, "item": "ISSUES NEW romamo/demo", "running": null, "in_flight": null, "reads_as": null, "history_error": null},

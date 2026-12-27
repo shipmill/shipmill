@@ -38,7 +38,6 @@ from shipmill.errors import ReleaseError
 from shipmill.host.claude import COMMAND, KEY_METHOD, inspect, key_source, preflight_auth, read_key, usage_probe
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
-from shipmill.host.hook_test import HookTest
 from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.store.gate_records import HANDED
 from shipmill.store.launches import RECORD
@@ -460,10 +459,6 @@ def test_s100_10_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         seen.append(os.environ.get(KEY_ENV))
         return plugin(cmd, cwd)
 
-    def hooks() -> HookTest:
-        seen.append(os.environ.get(KEY_ENV))
-        return HookTest(None, None, "self-test: refused")
-
     host = replace(plugin_host(plugin), run=plugin_run)
     decision, launched, _, _ = gate(
         checkout,
@@ -478,7 +473,6 @@ def test_s100_10_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         started=lambda pid: None,
         new_session=lambda: SESSION,
         plugin=host,
-        hooks=hooks,
         credential=lambda: key_of(key_file(tmp_path)),
     )
     assert (decision.action, launched) == (Action.LAUNCH, str(SESSION))
@@ -488,7 +482,7 @@ def test_s100_10_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
     assert runner.run_in_calls == []
     [(cmd, env)] = runner.spawned  # the only one with the key
     assert cmd[:2] == ["claude", "-p"] and env[KEY_ENV] == KEY
-    assert plugin.calls and len(seen) == len(plugin.calls) + 1  # every plugin call, then the self-test
+    assert plugin.calls and len(seen) == len(plugin.calls)
     assert KEY not in seen and os.environ.get(KEY_ENV) != KEY  # the gate never changes its own env
 
 

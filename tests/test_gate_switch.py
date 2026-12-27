@@ -368,14 +368,12 @@ def test_2594_the_launchs_plugin_read_times_out_as_the_switchs_does(tmp_path: Pa
 
 
 def test_2594_the_launchs_hook_self_test_and_verify_reads_time_out_too(tmp_path: Path) -> None:
-    """A LAUNCH reads `claude plugin list --json` twice more after plugin.loaded: the hook
-    self-test (S-026-16) and, with [agents] verify set, the check's plugin_root (spec 064). Both
-    run on the switch's runner, so a hung claude can't hold the tick there either, and the
-    self-test's read past the timeout is an unread test, which launches"""
+    """With [agents] verify set, a LAUNCH reads `claude plugin list --json` once more after plugin.loaded:
+    the check's plugin_root (spec 064). It runs on the switch's runner, so a hung claude can't hold the tick
+    there either. doctor's hook self-test on such a runner is an unread test"""
     git_in(tmp_path)
     wired = wiring(tmp_path, REPO)
-    hooks, plugin = wired.hook_test(), wired.session_plugin()
-    assert isinstance(hooks, partial) and hooks.func is self_test and hooks.args[1] is answered
+    plugin = wired.session_plugin()
     assert isinstance(plugin, partial) and plugin.func is plugin_root and plugin.args[1] is answered
     claude = tmp_path / "claude"
     claude.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")

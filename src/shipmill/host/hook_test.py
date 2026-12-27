@@ -1,4 +1,4 @@
-"""The delivery hooks' self-test (spec 026, S-026-15, S-026-16): run the PreToolUse hook of the
+"""The delivery hooks' self-test (spec 026, S-026-15): run the PreToolUse hook of the
 shipmill@shipmill install a session in a checkout would load (D-35, plugin_install.effective) on a
 refused input, and expect its refusal.
 
@@ -21,7 +21,7 @@ failing, or a hooks.json with no Stop hook, fails with the hook's stderr and the
 
 Only those are failures (S-026-15). What stops the test from reading what a session would load
 (the plugin listing, git, sh, a settings file that isn't a JSON object) is a warning: the
-verdict is unread, doctor WARNs, and the gate starts the session, as D-35 does on a failed read.
+verdict is unread and doctor WARNs. The gate runs no self-test (S-026-16).
 """
 
 import json
@@ -57,7 +57,7 @@ from shipmill.policy.requires import running
 class HookTest:
     """The self-test's verdict: what failed and its fix, or for a pass what refused; skipped
     is set when nothing here runs a session to test (no claude on PATH), and unread when the
-    test couldn't read what a session would load (a warning, never a pause)"""
+    test couldn't read what a session would load (a warning)"""
 
     problem: str | None
     fix: str | None
@@ -71,7 +71,7 @@ class HookTest:
 
     @property
     def failed(self) -> bool:
-        """One of S-026-15's failures, which pause a headless gate; a skip or an unread test isn't"""
+        """One of S-026-15's failures; a skip or an unread test isn't"""
         return self.problem is not None and not self.skipped and not self.unread
 
     def line(self) -> str:
@@ -79,20 +79,6 @@ class HookTest:
         if self.problem is None:
             return self.detail
         return f"{self.problem}: {self.fix}"
-
-    def reason(self) -> str:
-        """A HOOKS_FAILED tick's reason: the problem, then the fix after "passes: " """
-        lead = "" if self.skipped else "a session here would run without the delivery hooks: "
-        return f"{lead}{self.problem}: no session starts until the self-test passes: {self.fix}"
-
-    def record(self) -> dict[str, object]:
-        return {
-            "ok": self.ok,
-            "problem": self.problem,
-            "fix": self.fix,
-            "skipped": self.skipped,
-            "unread": self.unread,
-        }
 
 
 NO_CLAUDE = HookTest(

@@ -1,5 +1,5 @@
-"""The checks right before a launch (spec 173, slice 16): Claude's login, GitHub, a hand-off still due, the plugin
-and its hooks. One that fails stops the launch and may pause the host for every gate (D-167). What passes is
+"""The checks right before a launch (spec 173, slice 16): Claude's login, GitHub, a hand-off still due and the
+plugin. One that fails stops the launch and may pause the host for every gate (D-167). What passes is
 `Ready`, which the launch step starts sessions from"""
 
 from collections.abc import Callable, Sequence
@@ -15,11 +15,9 @@ from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import cut, subjects
 from shipmill.domain.gate.launch_preflight import (
     GitHubVerdict,
-    HookVerdict,
     LaunchRefusal,
     dead_again,
     github_stops,
-    hooks_stop,
     login_stops,
 )
 from shipmill.domain.gate.watch_row import ISSUES, WatchRow
@@ -40,8 +38,6 @@ class Preflights[Identity](Protocol):
 
     def plugin(self) -> PluginRead | None: ...
 
-    def hooks(self) -> HookVerdict | None: ...
-
     def prepare(self, identity: Identity | None) -> None:
         """The App's environment for a session, refused when it can't be made"""
         ...
@@ -57,13 +53,11 @@ class Launching[Identity]:
 
     preflights: Preflights[Identity]
     timed: Callable[[str], AbstractContextManager[None]]
-    headless: bool
     identity: Identity | None
 
     def refused(self, decision: TickDecision) -> None:
         checks = decision.checks
-        plugin = None if checks.plugin is None else checks.plugin.loads()
-        self.preflights.pause_host(LaunchRefusal(decision.action, checks.login, checks.github, checks.hooks, plugin))
+        self.preflights.pause_host(LaunchRefusal(decision.action, checks.login, checks.github))
 
 
 def signed_in[Identity](step: Launching[Identity], decision: TickDecision) -> TickDecision:
@@ -92,15 +86,11 @@ def _asked[Identity](step: Launching[Identity], decision: TickDecision) -> TickD
     return replace(decision, checks=checks) if stop is None else decision.stopped(stop.action, stop.reason, checks)
 
 
-def self_tested[Identity](step: Launching[Identity], decision: TickDecision) -> TickDecision:
-    """Spec 031, S-026-16: the plugin a session would load, read and reported, then the self-test of its hooks,
-    whose failure stops a headless launch"""
+def plugin_read[Identity](step: Launching[Identity], decision: TickDecision) -> TickDecision:
+    """Spec 031: the plugin a session would load, read and reported; it stops no launch"""
     with step.timed("preflights"):
         plugin = step.preflights.plugin()
-        hooks = step.preflights.hooks()
-    checks = replace(decision.checks, plugin=plugin, hooks=hooks)
-    stop = None if hooks is None else hooks_stop(hooks, step.headless)
-    return replace(decision, checks=checks) if stop is None else decision.stopped(stop.action, stop.reason, checks)
+    return replace(decision, checks=replace(decision.checks, plugin=plugin))
 
 
 def still_due(decision: TickDecision, read: Callable[[], Sequence[WatchRow]]) -> TickDecision:
@@ -132,4 +122,4 @@ def shown[Identity](
     step: Launching[Identity], decision: TickDecision, source: Source, changes: Changes
 ) -> TickDecision:
     """A dry run's launch: every check read, and nothing started"""
-    return after_death(still_due(self_tested(step, decision), partial(source.tier, 6, changes)))
+    return after_death(still_due(plugin_read(step, decision), partial(source.tier, 6, changes)))

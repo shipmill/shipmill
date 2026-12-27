@@ -127,14 +127,14 @@ S-004-12). An interactive launch sets neither, as today. The headless paragraph 
 sentence at its end: `Before you end, every request to @<login> in your final message is an
 issue or a needs-decision question on GitHub.`
 
-### doctor and the headless pause
+### doctor
 
 The self-test of `shipmill doctor`'s hooks block (S-026-15) adds two Stop cases against the
 install a session would load: a refusing fixture (an address, no write, `stop_hook_active`
 false, `SHIPMILL_GATE=1` and `SHIPMILL_MAINTAINER` set, `TMPDIR` a new empty directory) must
 exit 2, and the same with `stop_hook_active` true must exit 0. Either failing is a FAIL naming
-the fix, as the PreToolUse case is. A headless gate's self-test before a session (S-026-16)
-runs the same cases, so a gate whose Stop hook doesn't work starts no session (D-54).
+the fix, as the PreToolUse case is. The gate runs no self-test (D-239), so a Stop hook
+that doesn't work on one host is seen by doctor alone.
 
 ### How the tests drive it
 
@@ -164,7 +164,7 @@ is a test's temporary directory, so the refusal record is the test's.
 - S-062-9: The final text is `last_assistant_message` when the input carries it as a string, and otherwise the text blocks of the transcript's last assistant entry
 - S-062-10: `ClaudeCli.start`'s `--settings` env holds `SHIPMILL_MAINTAINER` set to the login the headless paragraph names, beside `SHIPMILL_GATE=1`; an interactive launch's holds neither
 - S-062-11: The headless paragraph ends with `Before you end, every request to @<login> in your final message is an issue or a needs-decision question on GitHub.`
-- S-062-12: `shipmill doctor` FAILs naming the fix when the install's Stop hook doesn't exit 2 on the refusing fixture or doesn't exit 0 on it with `stop_hook_active` true, and a headless gate whose self-test fails that way starts no session
+- S-062-12: `shipmill doctor` FAILs naming the fix when the install's Stop hook doesn't exit 2 on the refusing fixture or doesn't exit 0 on it with `stop_hook_active` true
 - S-062-13: `tests/fixtures/hooks/` holds Stop inputs and JSONL transcripts in Claude Code's shape for a refused stop, a stop allowed by a request, a stop allowed by `stop_hook_active`, and a stop with no address
 - S-062-14: `skills/github-issue-triage/references/needs-decision.md`, `docs/install.md`, and spec 026 say what the Docs list says
 
@@ -188,8 +188,8 @@ is a test's temporary directory, so the refusal record is the test's.
 - D-21: every gate session asks through the needs-decision protocol; this spec holds it in
   code for the headless ones
 - D-54: delivery rules are plugin hooks in repos with `[agents]`; only the script's own
-  refusal exits 2, a hook that can't start its script exits 1, no session can turn a rule off
-  for itself, and a headless gate whose self-test fails starts no session
+  refusal exits 2, a hook that can't start its script exits 1, and no session can turn a rule
+  off for itself
 - D-82: `SHIPMILL_GATE=1` in a headless session's `--settings` env tells the hook a gate
   session from a person's, and can only turn a rule on
 
@@ -215,6 +215,6 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 - S-062-9: a `last_assistant_message` that addresses no one exited 0 over a transcript that would be refused, and without it the transcript's last assistant entry was read; `test_s062_9_*` pass
 - S-062-10: read `ClaudeCli.start` in `src/shipmill/gate.py`: the headless `--settings` env sets `SHIPMILL_MAINTAINER` to the paragraph's login beside `SHIPMILL_GATE=1`, the interactive launch neither; `test_s062_10_*` pass
 - S-062-11: read `headless_paragraph` in `src/shipmill/gate.py`: it ends with the sentence; `test_s062_11_*` pass
-- S-062-12: `self_test` against a copy of this checkout's `hooks/` as the install passed with both Stop cases, and with its Stop hook replaced by `exit 0` it FAILed naming `claude plugin update shipmill@shipmill --scope user`, a HOOKS_FAILED reason; `test_s062_12_*` pass, a headless tick on that result starting no session
+- S-062-12: `self_test` against a copy of this checkout's `hooks/` as the install passed with both Stop cases, and with its Stop hook replaced by `exit 0` it FAILed naming `claude plugin update shipmill@shipmill --scope user`; `test_s062_12_*` pass
 - S-062-13: `tests/fixtures/hooks/` holds `stop-refused`, `stop-request`, `stop-active`, and `stop-no-address` inputs and their JSONL transcripts, written from Claude Code's documented JSONL shape rather than copied from a real headless session as the Behaviour asked (shipmill/shipmill#1119); `test_s062_13_*` pass
 - S-062-14: read needs-decision.md's Gate sessions, `docs/install.md`'s hooks paragraph, and spec 026 under S-026-19: each says what the Docs list says; `test_s062_14_*` pass

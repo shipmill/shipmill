@@ -167,7 +167,7 @@ as waiting on you to merge (S-040-11) and is unchanged.
 ### A hand-off is read again before its session starts
 
 Before a LAUNCH whose item's kind is `ISSUES HANDOFF_DUE`, after the preflights (spec 035, spec
-048, the hooks self-test), the gate runs tier 6's read again (`watch_state.py --json --tier 6`
+048), the gate runs tier 6's read again (`watch_state.py --json --tier 6`
 with the change check's data, S-046-7) and cuts the item to the subjects that still read
 HANDOFF_DUE. A dry run reads again too.
 

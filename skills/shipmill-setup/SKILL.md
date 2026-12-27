@@ -1194,7 +1194,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      matches `gate.json`, starts nothing, and exits 0; its item is retried after
      `retry_hours`. `gate --json` names the session in `running` on RUNNING and STALLED
    - **A failing tick** (spec 048): `CLAUDE_AUTH` (a login's or a token file's),
-     `GITHUB_AUTH`, `HOOKS_FAILED`, or a shipmill error exits 2; every other tick exits 0.
+     `GITHUB_AUTH`, or a shipmill error exits 2; every other tick exits 0.
      Each real tick writes `shipmill/tick.json` beside `gate.json`: its decision, or `ERROR`
      with the error's first line, its fix, and since when and how many ticks in a row failed,
      and appends it to `ticks.jsonl` with each launched session's end in `sessions.jsonl`

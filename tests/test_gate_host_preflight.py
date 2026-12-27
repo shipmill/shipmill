@@ -19,25 +19,20 @@ from shipmill import gh_call
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Answer, app_check
 from shipmill.autonomy import Hold
-from shipmill.doctor import host_pause_check
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.launch import Claimed
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
-from shipmill.errors import ReleaseError
 from shipmill.github_auth import host_reach
 from shipmill.host.claude import credential_id
 from shipmill.host.disk import free_space
 from shipmill.host.git import Git, state_dir
-from shipmill.host.hook_test import HookTest
 from shipmill.reconcile.state_read import StateRead
-from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.host_pause import HostSeams
 from shipmill.store.preflight_pauses import start_preflight
 from shipmill.store.session_waits import LAST_RESULT, load_last_result
-from shipmill.store.walk_records import CURSOR
 
 from .claims_hub import FakeHub, take
 from .old_tick import Decision
@@ -51,7 +46,6 @@ from .test_gate_github_auth import ReachApi
 from .test_gate_headless import PID
 from .test_gate_live_launches import FRESH, MINUTE, NEWEST, OTHER, Stops, holder, launch, logged, running, until
 from .test_gate_live_pauses import WORKING, two_live
-from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_precheck import Forge, Holds
 from .test_gate_precheck import at as precheck_at
 from .test_gate_running_reads import MINE, STALLS, Mints, launched, started_at_now
@@ -65,12 +59,6 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 
 ONE = uuid.UUID("11111111-1111-4111-8111-111111111111")
 TOKEN = "claude-token-of-the-test-only"  # a token file's content; a pause record must never hold it
-FAILING = HookTest(
-    "the PreToolUse hook of shipmill@shipmill 0.32.2 (user scope) exited 1 on `gh pr merge 1 --rebase`,"
-    " not 2 with its refusal: no refusal",
-    "claude plugin marketplace update shipmill && claude plugin update shipmill@shipmill --scope user",
-)
-PASSING = HookTest(None, None, "self-test: passed")
 
 
 def minutes(n: int) -> dt.datetime:
@@ -159,159 +147,29 @@ def host(tmp_path: Path) -> Path:
     return tmp_path / "state" / "shipmill" / "host"
 
 
-# -- HOOKS_FAILED
-
-
-def test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_the_plugin_changes(
-    tmp_path: Path, host: Path
-) -> None:
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    runner = FakeRunner(first.git.root, version=None, user="0.32.2")  # the user install every gate loads
-    plugin = plugin_host(runner)
-
-    refused = first.tick(NOW, plugin=plugin, hooks=lambda: FAILING)
-    assert refused.action is Action.HOOKS_FAILED and first.reads.walked
-    record = json.loads((host / "hooks_failed.json").read_text(encoding="utf-8"))
-    assert (record["cause"], record["version"], record["repo"]) == ("hooks_failed", "0.32.2", "romamo/demo")
-
-    def untested() -> HookTest:
-        raise AssertionError("a paused gate tests no hooks")
-
-    paused = second.tick(minutes(10), plugin=plugin, hooks=untested)
-    assert paused.action is Action.PAUSED
-    assert paused.reason.startswith("hooks_failed: the PreToolUse hook of shipmill@shipmill 0.32.2")
-    assert "found by the gate of romamo/demo" in paused.reason
-    assert "until the installed shipmill@shipmill is no longer 0.32.2" in paused.reason
-    assert paused.reason.endswith(f"; fix: {FAILING.fix}, then rm {host / 'hooks_failed.json'}")
-    assert not second.reads.walked and second.started == 0  # no walk, no hold read, no session
-    assert not (state_dir(second.git) / CURSOR).exists()
-    assert first.tick(minutes(11), plugin=plugin, hooks=untested).action is Action.PAUSED  # its own next tick too
-
-    runner.user = "0.33.0"  # the plugin changed: the pause lifts, and the launch tests the hooks again
-    launched = second.tick(minutes(20), plugin=plugin, hooks=lambda: PASSING)
-    assert launched.action is Action.LAUNCH and second.reads.walked and second.started == 1
-    lifted = json.loads((host / "hooks_failed.json").read_text(encoding="utf-8"))
-    assert lifted["lifted"] == minutes(20).isoformat()
-    assert pause_lines(host) == [("start", "hooks_failed"), ("lift", "hooks_failed")]
-
-
-def test_status_and_doctor_name_the_host_pause_and_what_lifts_it(tmp_path: Path, host: Path) -> None:
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
-    agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
-    claude_folder = host.parent / "claude"  # spec 089's folder, beside the host's
-    assert host_pause_check(agents, "romamo/other", None, claude_folder, tmp_path).status == "PASS"
-
-    first.tick(NOW, plugin=plugin, hooks=lambda: FAILING)
-    paused = second.tick(minutes(10), plugin=plugin, hooks=lambda: FAILING)
-    shown = HOST_PREFLIGHT.match(f"{paused.action.value}: {paused.reason}")
-    assert shown is not None and shown.group(1) == "hooks_failed"
-    assert shown.group(2).startswith("the installed shipmill@shipmill is no longer 0.32.2")
-
-    row = host_pause_check(agents, "romamo/other", None, claude_folder, tmp_path)
-    assert row.status == "WARN" and row.detail == paused.reason
-    assert not (host / "hooks_failed.json").read_text(encoding="utf-8").count('"lifted"')  # doctor lifts nothing
-
-
-def test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove(tmp_path: Path, host: Path) -> None:
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
-    no_uv = HookTest("uv isn't on PATH, and the hooks run with it", "install uv on the PATH a session gets")
-    assert first.tick(NOW, plugin=plugin, hooks=lambda: no_uv).action is Action.HOOKS_FAILED
-    # uv installed, the plugin unchanged: the pause still holds, so its fix names the record to remove
-    paused = second.tick(minutes(10), plugin=plugin, hooks=lambda: PASSING)
-    assert paused.action is Action.PAUSED
-    assert paused.reason.endswith(f"; fix: {no_uv.fix}, then rm {host / 'hooks_failed.json'}")
-
-
-def test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate(tmp_path: Path, host: Path) -> None:
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
-    settings = first.git.root / ".claude" / "settings.json"
-    own = HookTest(
-        f"{settings} sets disableAllHooks, so a session runs no hook", f"remove disableAllHooks from {settings}"
-    )
-    assert first.tick(NOW, plugin=plugin, hooks=lambda: own).action is Action.HOOKS_FAILED
-    assert not (host / "hooks_failed.json").exists()
-    assert second.tick(minutes(10), plugin=plugin, hooks=lambda: PASSING).action is Action.LAUNCH
-
-
-def test_a_hooks_pause_holds_no_interactive_gate(tmp_path: Path, host: Path) -> None:
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host, Mode.INTERACTIVE)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
-    assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING).action is Action.HOOKS_FAILED
-    # S-026-16: an interactive tick reports a failed self-test and launches, so the host's pause holds it not
-    assert second.tick(minutes(10), plugin=plugin, hooks=lambda: FAILING).action is Action.LAUNCH
-    interactive = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.INTERACTIVE)
-    row = host_pause_check(interactive, "romamo/other", None, host.parent / "claude", tmp_path)
-    assert row.status == "PASS"  # doctor reads the pauses as the tick does
-
-
-def test_a_gate_on_a_project_install_neither_is_held_by_nor_lifts_the_hosts_hooks_pause(
-    tmp_path: Path, host: Path
-) -> None:
-    """The pause is written for a user- or managed-scope install's version alone, so a gate whose
-    sessions load a project install of another version, or whose install read fails, compares
-    nothing with it: it walks and tests its own hooks, and the pause holds for the others"""
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    runner = FakeRunner(first.git.root, version=None, user="0.32.2")
-    plugin = plugin_host(runner)
-    assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING).action is Action.HOOKS_FAILED
-
-    runner.installs[("project", second.git.root.resolve())] = "0.40.0"  # the install its sessions load
-    assert second.tick(minutes(10), plugin=plugin, hooks=lambda: PASSING).action is Action.LAUNCH
-    assert '"lifted"' not in (host / "hooks_failed.json").read_text(encoding="utf-8")
-    assert first.tick(minutes(11), plugin=plugin, hooks=lambda: FAILING).action is Action.PAUSED
-
-    third = Gate(checkout_of(tmp_path, "third", "romamo/third"), "romamo/third", host)
-    third.tick(minutes(12), plugin=plugin_host(Unlisted(third.git.root)), hooks=lambda: PASSING)
-    assert '"lifted"' not in (host / "hooks_failed.json").read_text(encoding="utf-8")
-    assert pause_lines(host) == [("start", "hooks_failed")]
-
-
-@dataclass
-class Unlisted(FakeRunner):
-    """claude plugin list fails to print its JSON"""
-
-    def __call__(self, cmd: list[str], cwd: Path) -> str:
-        if cmd[:3] == ["claude", "plugin", "list"]:
-            return "claude: not a JSON listing"
-        return super().__call__(cmd, cwd)
-
-
-def preflight_paused(git: Git, tmp_path: Path, host: Path, cause: str) -> dict[str, Any]:
-    """Another gate's hooks_failed or claude_auth pause that holds this gate, started at NOW,
+def preflight_paused(tmp_path: Path, host: Path) -> dict[str, Any]:
+    """Another gate's claude_auth pause that holds this gate, started at NOW,
     and the seams a tick of this gate reads it with"""
     seams: dict[str, Any] = {"host_seams": HostSeams(host, lambda bucket: None, free_space)}
-    if cause == "hooks_failed":
-        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"))
-        pause = PreflightPause(Preflight.HOOKS, None, NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
-    else:
-        found = token_at(tmp_path / "token")
-        seams["credential"] = lambda: found
-        seams["auth"] = lambda token: ClaudeAuth("claude auth status says not logged in", token=token.path)
-        pause = PreflightPause(Preflight.CLAUDE, credential_id(found.token), NOW, "romamo/other", "logged out", "fix")
+    found = token_at(tmp_path / "token")
+    seams["credential"] = lambda: found
+    seams["auth"] = lambda token: ClaudeAuth("claude auth status says not logged in", token=token.path)
+    pause = PreflightPause(Preflight.CLAUDE, credential_id(found.token), NOW, "romamo/other", "logged out", "fix")
     assert start_preflight(host, pause)
     return seams
 
 
-@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+@pytest.mark.parametrize("cause", ["claude_auth"])
 def test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_hosts_pause(
     checkout: Git, tmp_path: Path, host: Path, cause: str
 ) -> None:
-    """A hooks_failed or claude_auth pause leaves GitHub answering, so a gate whose own session
+    """A claude_auth pause leaves GitHub answering, so a gate whose own session
     still runs decides RUNNING before it reads them, and renews its claims when due (S-102-9)"""
     source, forge, holds, mints, hub = Source(), Forge(), Holds(), Mints(), FakeHub()
     started_at_now(checkout, source, forge, holds, hub)
     claimed(hub, 842, MINE, minutes=20)  # under half of claim_minutes (60) away
     launched(checkout, 20)
-    seams = preflight_paused(checkout, tmp_path, host, cause)
+    seams = preflight_paused(tmp_path, host)
 
     decision = running_tick(checkout, source, forge, precheck_at(5), holds, mints, hub, running=True, **seams)
     assert decision.action is Action.RUNNING
@@ -319,11 +177,11 @@ def test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_ho
     assert (forge.requests, holds.calls, source.reads) == ([], 0, [])
 
 
-@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+@pytest.mark.parametrize("cause", ["claude_auth"])
 def test_a_stalled_session_at_max_sessions_1_is_stopped_under_a_hosts_pause(
     checkout: Git, tmp_path: Path, host: Path, cause: str
 ) -> None:
-    """A hooks_failed or claude_auth pause is read after a STALLED session is stopped (S-048-19),
+    """A claude_auth pause is read after a STALLED session is stopped (S-048-19),
     so the pause leaves no silent session running for as long as it holds"""
     source, forge, holds, hub, stopped = Source(), Forge(), Holds(), FakeHub(), list[int]()
 
@@ -333,24 +191,24 @@ def test_a_stalled_session_at_max_sessions_1_is_stopped_under_a_hosts_pause(
 
     started_at_now(checkout, source, forge, holds, hub)
     launched(checkout, 50)
-    seams = preflight_paused(checkout, tmp_path, host, cause)
+    seams = preflight_paused(tmp_path, host)
     decision = running_tick(
         checkout, source, forge, precheck_at(40), holds, Mints(), hub, running=True, agents=STALLS, stop=stop, **seams
     )
     assert (decision.action, stopped) == (Action.STALLED, [PID])
 
 
-@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+@pytest.mark.parametrize("cause", ["claude_auth"])
 def test_a_finished_sessions_end_at_max_sessions_1_is_recorded_under_a_hosts_pause(
     checkout: Git, tmp_path: Path, host: Path, cause: str
 ) -> None:
-    """A hooks_failed or claude_auth pause is read after a session's end with a result is
+    """A claude_auth pause is read after a session's end with a result is
     recorded (spec 048), then ends the tick PAUSED, launching nothing"""
     source, forge, holds, hub = Source(), Forge(), Holds(), FakeHub()
     started_at_now(checkout, source, forge, holds, hub)
     launched(checkout, 50)
     ended_log(checkout, str(EARLIER), *ENDS[End.OK], at=precheck_at(12))
-    seams = preflight_paused(checkout, tmp_path, host, cause)
+    seams = preflight_paused(tmp_path, host)
     decision = running_tick(checkout, source, forge, precheck_at(20), holds, Mints(), hub, running=False, **seams)
     assert decision.action is Action.PAUSED and decision.reason.startswith(f"{cause}: ")
     result = load_last_result(state_dir(checkout) / LAST_RESULT)
@@ -384,11 +242,11 @@ def live_tick(git: Git, host: Path, max_sessions: int, hub: FakeHub, **seams: An
 
 
 @pytest.mark.parametrize("max_sessions", [2, 3])
-@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+@pytest.mark.parametrize("cause", ["claude_auth"])
 def test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause(
     tmp_path: Path, host: Path, cause: str, max_sessions: int
 ) -> None:
-    """Above max_sessions 1 a hooks_failed or claude_auth pause is read after the running
+    """Above max_sessions 1 a claude_auth pause is read after the running
     sessions' decision, as spec 089's pause is: each live session's claims are renewed (S-116-15),
     at the cap the tick reads RUNNING (S-116-14), and under it PAUSED naming them, launching nothing"""
     git = checkout_of(tmp_path, "demo", LIVE_REPO)
@@ -402,15 +260,10 @@ def test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause(
     )
     logged(git, OTHER, *WORKING, at=LIVE_NOW - MINUTE)
     logged(git, NEWEST, *WORKING, at=LIVE_NOW - MINUTE)
-    seams: dict[str, Any] = {}
-    if cause == "hooks_failed":
-        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"))
-        pause = PreflightPause(Preflight.HOOKS, None, LIVE_NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
-    else:
-        pause = PreflightPause(Preflight.CLAUDE, LOGIN, LIVE_NOW, "romamo/other", "logged out", "fix")
+    pause = PreflightPause(Preflight.CLAUDE, LOGIN, LIVE_NOW, "romamo/other", "logged out", "fix")
     assert start_preflight(host, pause)
 
-    decision = live_tick(git, host, max_sessions, hub, **seams)
+    decision = live_tick(git, host, max_sessions, hub)
 
     for number, session in ((842, NEWEST), (900, OTHER)):
         tip_now = Claim.parse(hub.commits[hub.refs[f"refs/shipmill/claims/{number}"]].message)
@@ -424,15 +277,6 @@ def test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause(
             f"; still running, left to end on their own: session {NEWEST} on NEW #842, running 20 min; "
             f"session {OTHER} on NEW #900, running 20 min"
         )
-
-
-def test_a_malformed_pause_record_fails_the_tick_loudly(tmp_path: Path, host: Path) -> None:
-    gate_ = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    host.mkdir(parents=True)
-    (host / "hooks_failed.json").write_text('{"cause": "hooks_failed"}\n', encoding="utf-8")
-    with pytest.raises(ReleaseError, match="hooks_failed.json is malformed"):
-        gate_.tick(NOW, hooks=lambda: PASSING)
-    assert not gate_.reads.walked
 
 
 # -- CLAUDE_AUTH
@@ -552,10 +396,3 @@ def test_the_host_logins_repo_read_that_gh_call_runs_past_its_timeout_is_an_outa
         return gh_call.run(cmd, cwd, env, timeout=0.3, pause=lambda _: None, ledger=tmp_path / "ledger")
 
     assert host_reach("romamo/demo", tmp_path, slow).outage
-
-
-def test_a_dry_run_writes_no_pause(tmp_path: Path, host: Path) -> None:
-    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
-    assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING, dry_run=True).action is Action.HOOKS_FAILED
-    assert not host.exists()

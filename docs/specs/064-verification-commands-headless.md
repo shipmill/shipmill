@@ -74,7 +74,7 @@ first that fails names the result, and a command that fails step 1 or 2 is not r
    matches is `denied`, naming the part; a part a deny rule matches is `denied`, naming the
    part and the rule
 2. **The delivery hook.** Each part goes to the delivery hook a gate session loads (the
-   script the gate's hook self-test runs, spec 026) as a PreToolUse Bash input whose cwd is
+   script doctor's hook self-test runs, spec 026) as a PreToolUse Bash input whose cwd is
    the worktree, or the directory a `cd` in an earlier part set (#1123), in an environment with `SHIPMILL_GATE=1` as a headless session's
    `--settings` env sets it. An exit 2 is `refused by hook`, naming the rule from the hook's
    first stderr line (`shipmill hook <rule>: ...`), such as D-82's `uv-run`
@@ -92,7 +92,7 @@ The check's result is one entry per command: the command, its result (`ok`, `den
 ### When the gate checks
 
 `shipmill gate` (`src/shipmill/gate.py`) runs the check on a real headless tick whose
-decision is LAUNCH, after the hook self-test and the preflight and before it starts the
+decision is LAUNCH, after the preflight and the plugin read and before it starts the
 session, when the list isn't empty and the state directory's `verify.json` holds no result
 for the current **fingerprint**: a hash of the list, the allow and deny inputs of step 1 (the
 gate's tool flags and the settings files' text), the gate's PATH, and the version of the

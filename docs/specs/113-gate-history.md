@@ -60,7 +60,7 @@ before #2484 or #2486, without these keys, reads as before.
 ### The session's end
 
 On a tick whose decision is one the gate reaches only once no session of it runs (QUIET,
-UNCHANGED, SESSION_DEAD, PAUSED, LAUNCH, PYPI_WAIT, HOOKS_FAILED), each session a journalled
+UNCHANGED, SESSION_DEAD, PAUSED, LAUNCH, and in an earlier release PYPI_WAIT and HOOKS_FAILED), each session a journalled
 LAUNCH started that has no line in `sessions.jsonl` yet gets one, save the session this tick
 launched, after the tick's own line goes in `ticks.jsonl`:
 

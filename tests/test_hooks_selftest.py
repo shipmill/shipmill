@@ -11,26 +11,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
-from shipmill.autonomy import Hold
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
-from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.hook_test import REFUSED
 from shipmill.domain.gate.plugin_install import CACHE, Installed, Scope
-from shipmill.domain.gate.session_waits import Waiting
-from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git
-from shipmill.host.hook_test import NO_CLAUDE, HookRun, HookTest, Which, run_hook, self_test
+from shipmill.host.hook_test import HookRun, HookTest, Which, run_hook, self_test
 from shipmill.host.plugin import listed_installs
 from shipmill.version import Version
 
 from .conftest import Repo
-from .old_tick import Decision, tick_lines, tick_record
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
-from .tick_cases import gate
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -328,124 +319,6 @@ def test_run_hook_reports_a_timeout(tmp_path: Path) -> None:
 
 # --- S-026-16: the gate's self-test ---------------------------------------------------------
 
-BROKEN = HookTest("the PreToolUse hook of shipmill@shipmill 0.52.0 (user scope) exited 1", "update the plugin")
-PASSED = HookTest(None, None, "self-test: refused")
-
-
-@pytest.fixture
-def checkout(tmp_path: Path) -> Git:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return git
-
-
-@dataclass
-class FakeSelfTest:
-    """The self-test's result, counting its runs"""
-
-    result: HookTest
-    runs: int = 0
-
-    def __call__(self) -> HookTest:
-        self.runs += 1
-        return self.result
-
-
-Tick = tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]
-
-
-def tick(git: Git, mode: Mode, tests: FakeSelfTest, claude: FakeClaude, dry: bool = False) -> Tick:
-    agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=mode)
-    return gate(
-        git,
-        "romamo/demo",
-        lambda: agents,
-        claude,
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        dry_run=dry,
-        login=host,
-        hooks=tests,
-    )
-
-
-def test_s026_16_a_headless_gate_whose_self_test_fails_starts_no_session(checkout: Git) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")])
-    tests = FakeSelfTest(BROKEN)
-    decision, launched, waiting, pruned = tick(checkout, Mode.HEADLESS, tests, claude)
-    assert (decision.action, launched, claude.started, claude.stopped) == (Action.HOOKS_FAILED, None, [], [])
-    assert tests.runs == 1  # at most once per tick
-    assert decision.reason == (
-        "a session here would run without the delivery hooks: the PreToolUse hook of shipmill@shipmill 0.52.0"
-        " (user scope) exited 1: no session starts until the self-test passes: update the plugin"
-    )
-    lines = tick_lines(decision, launched, waiting, pruned, dry_run=False)
-    assert lines[0] == f"HOOKS_FAILED: {decision.reason}"
-    record = tick_record(decision, launched, waiting, pruned, dry_run=False)
-    assert record["action"] == "HOOKS_FAILED" and record["launched"] is None and record["stopped"] == []
-    assert record["hooks"] == {
-        "ok": False,
-        "problem": BROKEN.problem,
-        "fix": BROKEN.fix,
-        "skipped": False,
-        "unread": False,
-    }
-
-
-def test_s026_16_a_headless_dry_run_reports_the_failure_too(checkout: Git) -> None:
-    decision, launched, _, _ = tick(checkout, Mode.HEADLESS, FakeSelfTest(BROKEN), FakeClaude(), dry=True)
-    assert (decision.action, launched) == (Action.HOOKS_FAILED, None)
-
-
-def test_s026_16_an_interactive_gate_reports_the_failure_and_starts_the_session(checkout: Git) -> None:
-    claude = FakeClaude()
-    tests = FakeSelfTest(BROKEN)
-    decision, launched, waiting, pruned = tick(checkout, Mode.INTERACTIVE, tests, claude)
-    assert (decision.action, launched, tests.runs) == (Action.LAUNCH, "s1", 1)
-    lines = tick_lines(decision, launched, waiting, pruned, dry_run=False)
-    assert f"  hooks self-test failed, the session starts anyway: {BROKEN.problem}: {BROKEN.fix}" in lines
-
-
-def test_s026_16_a_headless_gate_whose_test_couldnt_read_starts_the_session(checkout: Git) -> None:
-    """Only S-026-15's failures pause: an unread test is reported, and the session starts (D-35)"""
-    claude = FakeClaude()
-    unread = HookTest("can't read the shipmill@shipmill install a session loads: boom", "fix the read", unread=True)
-    decision, launched, waiting, pruned = tick(checkout, Mode.HEADLESS, FakeSelfTest(unread), claude)
-    assert (decision.action, len(claude.started)) == (Action.LAUNCH, 1) and launched is not None
-    lines = tick_lines(decision, launched, waiting, pruned, dry_run=False)
-    assert f"  hooks self-test couldn't run, the session starts anyway: {unread.line()}" in lines
-
-
-def test_s026_16_a_headless_gate_without_claude_says_so(checkout: Git) -> None:
-    claude = FakeClaude()
-    decision, launched, _, _ = tick(checkout, Mode.HEADLESS, FakeSelfTest(NO_CLAUDE), claude)
-    assert (decision.action, launched, claude.started) == (Action.HOOKS_FAILED, None, [])
-    assert decision.reason == (
-        "claude isn't on PATH, so no session can start here and its hooks can't be tested:"
-        " no session starts until the self-test passes: put claude on the PATH the gate runs with,"
-        " then run shipmill doctor"
-    )
-
-
-def test_s026_16_a_passing_self_test_launches_and_says_nothing(checkout: Git) -> None:
-    claude = FakeClaude()
-    decision, launched, waiting, pruned = tick(checkout, Mode.HEADLESS, FakeSelfTest(PASSED), claude)
-    assert decision.action is Action.LAUNCH and len(claude.started) == 1
-    assert not any("hooks" in line for line in tick_lines(decision, launched, waiting, pruned, dry_run=False))
-
-
-def test_s026_16_a_tick_that_launches_nothing_runs_no_self_test(checkout: Git) -> None:
-    tests = FakeSelfTest(BROKEN)
-    claude = FakeClaude([bg("live", "busy", "working")])
-    decision, _, _, _ = tick(checkout, Mode.HEADLESS, tests, claude)
-    assert decision.action is Action.RUNNING and tests.runs == 0
-
-
 # --- S-062-12: the Stop cases of doctor's and the gate's self-test --------------------------
 
 REFUSES = "cat >/dev/null; echo 'shipmill hook request-on-github: your final message asks' >&2; exit 2"
@@ -521,21 +394,3 @@ def test_s062_12_the_stop_cases_run_as_a_headless_gate_session_with_an_empty_tmp
     assert (tmp_path / "env").read_text(encoding="utf-8").splitlines() == ["1 shipmill-self-test 0"] * 2
     transcript = Path(inputs[0]["transcript_path"])
     assert not transcript.exists()  # the test's own temporary folder is gone
-
-
-def test_s062_12_a_headless_gate_whose_stop_hook_fails_starts_no_session(
-    agents_repo: Repo, checkout: Git, tmp_path: Path
-) -> None:
-    files = install_copy(tmp_path / "install", with_stop("cat >/dev/null; exit 0"))
-    found = run_test(agents_repo.root, Host(files), tmp_path / "home")
-    claude = FakeClaude()
-    decision, launched, waiting, pruned = tick(checkout, Mode.HEADLESS, FakeSelfTest(found), claude)
-    assert (decision.action, launched, claude.started) == (Action.HOOKS_FAILED, None, [])
-    assert decision.reason == (
-        f"a session here would run without the delivery hooks: {found.problem}:"
-        f" no session starts until the self-test passes: {found.fix}"
-    )
-    assert tick_lines(decision, launched, waiting, pruned, dry_run=False)[0] == f"HOOKS_FAILED: {decision.reason}"
-    claude = FakeClaude()
-    decision, launched, _, _ = tick(checkout, Mode.INTERACTIVE, FakeSelfTest(found), claude)
-    assert decision.action is Action.LAUNCH and launched is not None  # an interactive gate launches, as before

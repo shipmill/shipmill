@@ -84,7 +84,7 @@ class World:
             found.program(
                 name, shlex.join([sys.executable, "-I", str(Path(__file__).resolve()), name, str(root)]) + ' "$@"'
             )
-        # `uvx shipmill==<version> <arguments>`, as a tick runs the plugin's hooks: this checkout, and no download
+        # `uvx shipmill==<version> <arguments>`, as a launch probes the plugin's release: this checkout, and no download
         found.program("uvx", f'shift\nexec {shlex.join(HERE)} "$@"')
         found.answer(answers(git(seed, "rev-parse", "HEAD")))
         found.live([])

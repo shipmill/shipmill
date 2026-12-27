@@ -17,7 +17,6 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.host.git import state_dir as state_of
-from shipmill.host.hook_test import HookTest
 from shipmill.roles import resolve
 from shipmill.version import Version
 
@@ -278,21 +277,6 @@ def test_s173_24_a_session_gate_json_says_was_stopped_ended_stopped(checkout: Gi
     tick(checkout, Source({}), headless(1), started=lambda pid: None)
 
     assert [end["end"] for end in ends(state)] == ["stopped"]
-
-
-def test_s173_24_a_tick_whose_hooks_fail_still_journals_an_end(checkout: Git) -> None:
-    state = journalled(checkout, launched(OTHER))
-    log(state, OTHER, RESULT, written=NOW - 12 * MINUTE)
-
-    decision, _ = tick(
-        checkout,
-        Source({6: [NEW_ONE]}),
-        headless(1),
-        started=lambda pid: None,
-        hooks=lambda: HookTest("the hook refused nothing", "update the plugin", "self-test: failed"),
-    )
-
-    assert decision.action is Action.HOOKS_FAILED and [end["session"] for end in ends(state)] == [str(OTHER)]
 
 
 def test_s173_24_an_old_log_stays_while_handed_json_names_its_session(checkout: Git) -> None:

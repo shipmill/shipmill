@@ -10,7 +10,9 @@ from shipmill.domain.gate.gate_records import utc, within
 
 PAUSE_EVENTS = ("start", "lift")
 # spec 095's, then a preflight's (#2492, D-167), then a session end's (#2493)
+# hooks_failed: no gate writes it since #3739, but a journal a release before wrote still reads
 PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_auth", "network", "claude_refused")
+RETIRED = "hooks_failed"
 BUCKETED = ("github_limit", "github_auth", "network")  # the causes whose pause names its bucket
 
 
@@ -77,7 +79,8 @@ class PauseSpan:
 def pause_spans(lines: Sequence[PauseLine]) -> list[PauseSpan]:
     """Each start paired with the next lift of its cause and bucket. A second start of one still
     held is the same pause; a lift with no start in the journal ends a pause that started before
-    the journal, which spec 115 leaves out (Out of scope)"""
+    the journal, which spec 115 leaves out (Out of scope). So is a hooks_failed start with no
+    lift: no gate lifts one since #3739, so it would read as held for ever"""
     open_: dict[tuple[str, Bucket | None], PauseLine] = {}
     found: list[PauseSpan] = []
     for line in sorted(lines, key=lambda p: p.at):
@@ -88,7 +91,7 @@ def pause_spans(lines: Sequence[PauseLine]) -> list[PauseSpan]:
         start = open_.pop(key, None)
         if start is not None:
             found.append(PauseSpan(start, line))
-    found.extend(PauseSpan(start, None) for start in open_.values())
+    found.extend(PauseSpan(start, None) for start in open_.values() if start.cause != RETIRED)
     return sorted(found, key=lambda s: s.start.at)
 
 

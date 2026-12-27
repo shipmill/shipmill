@@ -22,7 +22,7 @@ from shipmill.store.precheck import PRECHECK
 
 from .old_tick import load_tick
 from .test_gate import HOST, checkout
-from .test_gate_precheck import Failing, Forge, Holds, at, first, kept, paths, stamp, stopped_by, tick
+from .test_gate_precheck import Failing, Forge, Holds, at, first, kept, stamp, tick
 from .test_gate_walk import INCIDENT, NOW, REPO, Source, cfg
 from .test_history import journal
 
@@ -89,22 +89,6 @@ def test_s138_13_a_change_check_whose_reads_failed_leaves_the_move_for_the_next_
     assert source.reads == []
 
 
-def test_s138_13_a_walk_stopped_before_it_settled_leaves_the_move_for_the_next_tick(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first(checkout, source, forge)
-    started = kept(checkout)["reads"]
-    forge.head = "h2"
-    source.tiers[1], source.signature = [INCIDENT], "s2"
-    stopped = tick(checkout, source, forge, at(5), **stopped_by("HOOKS_FAILED", checkout, passing=False))
-    assert stopped.action is Action.HOOKS_FAILED and source.reads[0] == "changes"
-    assert kept(checkout)["reads"] == started
-    source.reads.clear()
-    launched = tick(checkout, source, forge, at(10), **stopped_by("HOOKS_FAILED", checkout, passing=True))
-    assert launched.action is Action.LAUNCH and source.reads[0] == "changes"
-    assert launched.walk is not None and launched.walk.precheck is not None
-    assert launched.walk.precheck.moved == (paths()[1],)  # the head read, moved against the kept reads
-
-
 # -- S-138-14: no attribution read; precheck.json without pending, tried, writer; no due
 
 
@@ -124,9 +108,6 @@ def test_s138_14_no_tick_makes_the_attribution_read(checkout: Git) -> None:
 def test_s138_14_precheck_json_saves_no_pending_tried_or_writer(checkout: Git) -> None:
     source, forge = Source(), Forge()
     tick(checkout, source, forge, NOW, agents=cfg(identity=WriteAs.HOST))
-    assert not set(GONE) & set(kept(checkout))
-    forge.head = "h2"
-    tick(checkout, source, forge, at(5), **stopped_by("HOOKS_FAILED", checkout, passing=False))  # unsettled
     assert not set(GONE) & set(kept(checkout))
 
 

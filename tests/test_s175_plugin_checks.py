@@ -11,7 +11,6 @@ GONE = ("plugin", "plugin_clean", "hooks", "verify", "command_forms")
 CHECKS = {
     "commands/gate.py": {
         "shipmill.forge.plugin_release": "loaded",
-        "shipmill.host.hook_test": "self_test",
         "shipmill.host.verify": "plan",
         "shipmill.store.verified": "load_verified",
     },

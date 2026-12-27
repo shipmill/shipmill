@@ -260,7 +260,7 @@ The token goes only into the process env of the `claude -p` or `claude --bg` tha
 session, and of the preflight's `claude auth status --json`, as `CLAUDE_CODE_OAUTH_TOKEN`
 with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, dropping `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN`; never into argv, `--settings`, a log, `gate.json`, or a notification.
-`claude agents`, `claude stop`, `claude plugin`, and the hooks self-test keep the gate's own
+`claude agents`, `claude stop` and `claude plugin` keep the gate's own
 env. `--json` reports `"auth": "token-file"` or `"login"` (the preflight's verdict is under
 `preflight`), and a launch line ends ` as token file`.
 
