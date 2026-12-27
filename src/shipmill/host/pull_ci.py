@@ -4,8 +4,8 @@ import subprocess
 
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.grammar import PULL_REQUEST_EVENT
+from shipmill.domain.release.workflow_file import events
 from shipmill.host.merge_base import git, quiet
-from shipmill.workflows import events
 
 PULL_REQUEST_EVENTS = frozenset({"pull_request", "pull_request_target", "merge_group"})
 WORKFLOWS_DIR = ".github/workflows"

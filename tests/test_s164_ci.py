@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.release.workflow_file import jobs
 from shipmill.merge_checks import Kind, coverage, read
-from shipmill.workflows import jobs
 
 from . import selection
 from .selection import Checkout, misses

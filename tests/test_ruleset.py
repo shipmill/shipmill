@@ -2,16 +2,17 @@
 lets the App land"""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
+from shipmill.commands.ruleset import read
+from shipmill.domain.release.branch_ruleset import RELEASE_BRANCHES
 from shipmill.policy import Policy
-from shipmill.ruleset import RELEASE_BRANCHES, ruleset
 
 from .conftest import POLICY, Repo
+from .moved_commands import ran
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = 42
@@ -51,20 +52,27 @@ jobs:
 """
 
 
-def printed(repo: Repo, capsys: pytest.CaptureFixture[str], config: str = WITH_APP, ci: str = CI) -> dict[str, object]:
+def printed(repo: Repo, config: str = WITH_APP, ci: str = CI) -> dict[str, object]:
     repo.write(repo.policy_file, config)
     repo.write(".github/workflows/release.yml", CALLER)
     repo.write(".github/workflows/ci.yml", ci)
-    assert main(["--repo", str(repo.root), "ruleset"]) == 0
-    body = json.loads(capsys.readouterr().out)
+    done = ran("--repo", str(repo.root), "ruleset")
+    assert (done.code, done.err) == (0, "")
+    assert ran("ruleset", "--repo", str(repo.root), "--json").out == done.out  # one document in either form
+    body = json.loads(done.out)
     assert isinstance(body, dict)
     return body
 
 
-def test_s054_17_the_body_protects_the_default_branch_and_lets_the_app_land(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert printed(repo, capsys) == {
+def refused(repo: Repo, needle: str) -> None:
+    """Exit 2 with one line on stderr alone: gh reads stdout"""
+    done = ran("--repo", str(repo.root), "ruleset")
+    assert (done.code, done.out) == (2, "")
+    assert re.fullmatch(f"shipmill: .*{needle}.*\n", done.err), done.err
+
+
+def test_s054_17_the_body_protects_the_default_branch_and_lets_the_app_land(repo: Repo) -> None:
+    assert printed(repo) == {
         "name": "shipmill: protected default branch",
         "target": "branch",
         "enforcement": "active",
@@ -94,18 +102,16 @@ def test_s054_17_the_body_protects_the_default_branch_and_lets_the_app_land(
     }
 
 
-def test_s054_17_without_a_hotfix_lane_only_the_default_branch(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s054_17_without_a_hotfix_lane_only_the_default_branch(repo: Repo) -> None:
     config = WITH_APP.replace("[lanes.hotfix]\ngithub_release = true\n", "")
-    body = printed(repo, capsys, config)
+    body = printed(repo, config)
     assert body["conditions"] == {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}
 
 
-def test_s054_17_without_app_id_it_exits_2_naming_the_key(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s054_17_without_app_id_it_exits_2_naming_the_key(repo: Repo) -> None:
     repo.write(".github/workflows/release.yml", CALLER)
     repo.write(".github/workflows/ci.yml", CI)
-    with pytest.raises(ReleaseError, match=r"\[agents\] app_id"):  # run() turns it into exit 2
-        main(["--repo", str(repo.root), "ruleset"])
-    assert capsys.readouterr().out == ""
+    refused(repo, r"\[agents\] app_id")
 
 
 # proves: S-054-17
@@ -123,19 +129,15 @@ def test_s054_17_without_app_id_it_exits_2_naming_the_key(repo: Repo, capsys: py
         ("name: CI\non: pull_request\n", "has no jobs"),
     ],
 )
-def test_a_ci_whose_check_names_its_text_doesnt_tell_is_refused(
-    repo: Repo, capsys: pytest.CaptureFixture[str], ci: str, needle: str
-) -> None:
+def test_a_ci_whose_check_names_its_text_doesnt_tell_is_refused(repo: Repo, ci: str, needle: str) -> None:
     repo.write(repo.policy_file, WITH_APP)
     repo.write(".github/workflows/release.yml", CALLER)
     repo.write(".github/workflows/ci.yml", ci)
-    with pytest.raises(ReleaseError, match=needle):
-        main(["--repo", str(repo.root), "ruleset"])
-    assert capsys.readouterr().out == ""
+    refused(repo, needle)
 
 
-def test_a_quoted_name_keeps_its_hash(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    body = printed(repo, capsys, ci=CI.replace('name: "Lint"  # a plain name', 'name: "Lint #1"  # a comment'))
+def test_a_quoted_name_keeps_its_hash(repo: Repo) -> None:
+    body = printed(repo, ci=CI.replace('name: "Lint"  # a plain name', 'name: "Lint #1"  # a comment'))
     rules = body["rules"]
     assert isinstance(rules, list)
     assert rules[3]["parameters"]["required_status_checks"] == [{"context": "checks"}, {"context": "Lint #1"}]
@@ -152,7 +154,7 @@ def test_s054_20_this_repositorys_ruleset_requires_check_and_lets_only_the_app_p
     (#1180, #1082)"""
     policy = Policy.load(ROOT / ".github" / "shipmill.toml")
     assert policy.agents is not None and policy.release_app_id not in (None, policy.agents.app_id)
-    body = ruleset(policy, ROOT)
+    body = read(ROOT).body
     assert body["conditions"] == {"ref_name": {"include": ["~DEFAULT_BRANCH", RELEASE_BRANCHES], "exclude": []}}
     rules = {rule["type"]: rule.get("parameters") for rule in body["rules"]}
     assert set(rules) == {"deletion", "non_fast_forward", "pull_request", "required_status_checks"}
@@ -169,5 +171,12 @@ def test_a_release_workflow_without_one_ci_call_is_refused(repo: Repo) -> None:
     repo.write(
         ".github/workflows/release.yml", CALLER.replace("./.github/workflows/ci.yml", "o/r/.github/workflows/ci.yml@v1")
     )
-    with pytest.raises(ReleaseError, match="must call one local CI workflow .*; it calls none"):
-        main(["--repo", str(repo.root), "ruleset"])
+    refused(repo, "must call one local CI workflow .*; it calls none")
+
+
+def test_a_ci_indented_by_four_and_a_quoted_job_id_name_their_checks(repo: Repo) -> None:
+    """The one reader takes the forms GitHub does: `jobs` once took two spaces alone"""
+    ci = "on: pull_request\njobs:\n    checks:\n        steps: []\n    'lint':\n        name: Lint\n        steps: []\n"
+    rules = printed(repo, ci=ci)["rules"]
+    assert isinstance(rules, list)
+    assert rules[3]["parameters"]["required_status_checks"] == [{"context": "checks"}, {"context": "Lint"}]

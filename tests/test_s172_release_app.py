@@ -21,6 +21,7 @@ from shipmill.policy import Policy
 from shipmill.policy.settings import judged, load
 
 from .conftest import POLICY, Repo
+from .moved_commands import Ran, ran
 from .test_app import FakeSigner, key_file
 from .test_app_token import MintApi
 from .test_doctor_landing import APP, OPTED_IN, FakeRules, rule, ruleset
@@ -175,29 +176,28 @@ def test_s172_5_a_bad_or_missing_app_id_fails_naming_it_with_no_key_file(tmp_pat
 # shipmill ruleset
 
 
-def _ruleset_repo(repo: Repo, tables: str) -> list[str]:
+def _ruleset(repo: Repo, tables: str) -> Ran:
     repo.write(repo.policy_file, POLICY + tables)
     repo.write(".github/workflows/release.yml", RULESET_CALLER)
     repo.write(".github/workflows/ci.yml", CI)
-    return ["--repo", str(repo.root), "ruleset"]
+    return ran("--repo", str(repo.root), "ruleset")
 
 
 @pytest.mark.parametrize(
     ("tables", "app"), [(RELEASE_TABLE, RELEASE), (AGENTS + RELEASE_TABLE, RELEASE), (AGENTS, APP)]
 )
-def test_s172_6_the_rulesets_one_bypass_actor_is_the_landing_app(
-    repo: Repo, capsys: pytest.CaptureFixture[str], tables: str, app: int
-) -> None:
-    assert main(_ruleset_repo(repo, tables)) == 0
-    assert json.loads(capsys.readouterr().out)["bypass_actors"] == [
+def test_s172_6_the_rulesets_one_bypass_actor_is_the_landing_app(repo: Repo, tables: str, app: int) -> None:
+    done = _ruleset(repo, tables)
+    assert done.code == 0, done.err
+    assert json.loads(done.out)["bypass_actors"] == [
         {"actor_id": app, "actor_type": "Integration", "bypass_mode": "always"}
     ]
 
 
-def test_s172_6_with_neither_key_it_exits_2_naming_both(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(ReleaseError, match=BOTH_KEYS):
-        main(_ruleset_repo(repo, ""))
-    assert capsys.readouterr().out == ""
+def test_s172_6_with_neither_key_it_exits_2_naming_both(repo: Repo) -> None:
+    done = _ruleset(repo, "")
+    assert (done.code, done.out) == (2, "")
+    assert re.search(BOTH_KEYS, done.err)
 
 
 # shipmill init --caller --land-as-app

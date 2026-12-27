@@ -309,12 +309,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the shipped skills' folder, beside which the plugin's plugin.json names its release. Removed by 4.5, setup",
     ),
     (
-        "shipmill.host.pull_ci",
-        "shipmill.workflows",
-        ("events",),
-        "a workflow's events, as the release workflows' reader has them. Removed by 4.4, the releases",
-    ),
-    (
         "shipmill.host.session_sandbox",
         "shipmill.app",
         ("APP_KEY",),
@@ -473,12 +467,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " command never loads it (D-224 (5)). Removed by 4.6, with the old CLI",
     ),
     (
-        "shipmill.policy.change_base",
-        "shipmill.workflows",
-        ("WORKFLOWS_DIR",),
-        "the workflows' folder, as the release workflows' reader has it. Removed by 4.4, the releases",
-    ),
-    (
         "shipmill.host.change_base",
         "shipmill.cli_command",
         (),
@@ -492,10 +480,16 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "whether a REVIEW.md parses, as the review commands say (D-28). Removed by 4.5",
     ),
     (
-        "shipmill.host.change_base",
-        "shipmill.workflows",
-        ("is_workflow",),
-        "which paths are workflows, as the release workflows' reader has it. Removed by 4.4, the releases",
+        "shipmill.commands.ruleset",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form of `init`, which a missing release workflow's refusal names. Removed by 4.5, setup",
+    ),
+    (
+        "shipmill.ops.changelog_guard",
+        "shipmill.changelog",
+        ("fragment_entries",),
+        "a fragment's entries as a release reads them (spec 013). Removed by 4.4, when the changelog's text moves",
     ),
     (
         "shipmill.ops.upgrade_issue",
@@ -560,18 +554,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.release_marks",
         ("incident",),
         "the incident pair's reader, which operate writes and reads. Removed by 4.4, with operate",
-    ),
-    (
-        "shipmill.ops.classify",
-        "shipmill.workflows",
-        ("has_environment", "is_workflow"),
-        "whether a workflow deploys, as the release workflows' reader has it. Removed by 4.4, the releases",
-    ),
-    (
-        "shipmill.ops.deploy_step",
-        "shipmill.workflows",
-        ("Job", "is_workflow", "jobs"),
-        "a workflow's jobs, as the release workflows' reader has them. Removed by 4.4, the releases",
     ),
     (
         "shipmill.ops.spec_approval",
@@ -720,6 +702,10 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),
+    ("shipmill.domain.release.workflow_file", "a workflow file's YAML, read as lines (spec 063)"),
+    ("shipmill.domain.release.changelog_guard", "a changelog's lines and git's diff hunks"),
+    ("shipmill.domain.release.ready", "a changelog's headings and links, a manifest's version line"),
+    ("shipmill.ops.changelog_guard", "a branch's name that names a fragment"),
     ("shipmill.host.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
     ("shipmill.host.sandbox", "a settings file's permission rules, an allowlist's entries"),

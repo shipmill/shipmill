@@ -23,6 +23,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_text import patch_lines
 from shipmill.domain.gate.pull_change import FileChange, PullChange, RepoPath
 from shipmill.domain.release.area_record import area_of
+from shipmill.domain.release.workflow_file import has_environment, is_workflow
 from shipmill.ops import area_record
 from shipmill.ops.change_zones import Classification, Found, Pulls
 from shipmill.ops.config_zones import CONFIG, config_zones
@@ -31,7 +32,6 @@ from shipmill.ops.spec_approval import SpecWork, approval, is_spec, maintainers_
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.decide import Zone
 from shipmill.policy.settings import Settings
-from shipmill.workflows import has_environment, is_workflow
 
 DIRECTION = "docs/product.md"
 DIRECTION_DIR = "docs/product/"

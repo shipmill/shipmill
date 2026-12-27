@@ -1,11 +1,8 @@
-"""Check that a release commit is ready to tag. Its logic, and the docstring `--help` prints, is the
-package's shipmill.scripts.release_ready (src/shipmill/scripts/release_ready.py, spec 148,
-S-148-9).
+"""Whether a release commit is ready to tag: `shipmill script release-ready`, run
+with this script's arguments. Its `--help` is the usage.
 
-This file keeps the guard and the shim alone. A script, test or loader that loads it by its path
-gets the package module's names, private ones too, as the same objects; a rebinding through it is
-the package module's. Run as a program, or as `shipmill script release-ready`, it calls that
-module's main. Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -18,4 +15,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "release-ready"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.release_ready")
+_shipmill_guard.command(globals(), ("script", "release-ready"))

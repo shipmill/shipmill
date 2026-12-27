@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.workflows import events
+from shipmill.domain.release.workflow_file import events, has_environment, jobs
 
 PREPARE = Path(__file__).parent.parent / ".github" / "workflows" / "prepare.yml"
 
@@ -65,3 +65,23 @@ def test_on_reads_the_same_events_in_every_form(on: str) -> None:
 def test_a_column_0_on_sequence_ends_at_the_next_top_level_key() -> None:
     text = "on:\n- pull_request\nenv:\n- not_an_event\njobs:\n  a:\n    steps: []\n"
     assert events(text) == {"pull_request"}
+
+
+@pytest.mark.parametrize(
+    ("first", "read"),
+    [
+        ("build: &build", ["build", "deploy"]),
+        ("build: &build  # shared", ["build", "deploy"]),
+        ("build: !!map", ["deploy"]),
+        ("build:", ["build", "deploy"]),
+    ],
+)
+@pytest.mark.parametrize("indent", ["  ", "    "])
+def test_a_first_job_whose_line_holds_more_than_its_key(first: str, read: list[str], indent: str) -> None:
+    # The jobs' indentation is the first line's under `jobs:`, whether or not that line is read as a job
+    text = (
+        f"jobs:\n\n      # the jobs\n{indent}{first}\n{indent * 2}steps:\n{indent * 3}- run: make\n"
+        f"{indent}deploy:\n{indent * 2}environment: production\n{indent * 2}steps:\n{indent * 3}- run: ship\n"
+    )
+    assert [job.id for job in jobs(text)] == read
+    assert has_environment(text)

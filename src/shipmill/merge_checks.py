@@ -20,9 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.autonomy import Autonomy
-from shipmill.errors import ReleaseError
-from shipmill.landing import RulesReader
-from shipmill.workflows import (
+from shipmill.domain.release.workflow_file import (
     SUFFIXES,
     WORKFLOWS_DIR,
     Job,
@@ -35,6 +33,8 @@ from shipmill.workflows import (
     reported_name,
     steps,
 )
+from shipmill.errors import ReleaseError
+from shipmill.landing import RulesReader
 
 
 class Kind(StrEnum):

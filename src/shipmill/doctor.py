@@ -83,6 +83,7 @@ from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
+from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, events
 from shipmill.downstream import (
     INPUTS,
     RUN_NAME_RULE,
@@ -140,7 +141,6 @@ from shipmill.upgrades import offers, pending
 from shipmill.verify import VERIFY, Result, Verified
 from shipmill.verify import fix as verify_fix
 from shipmill.version import Part, Version
-from shipmill.workflows import SUFFIXES, WORKFLOWS_DIR, events
 
 CALLER = Path(".github") / "workflows" / "release.yml"
 DIRECTION_GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"  # the direction, for people
