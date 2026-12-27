@@ -36,6 +36,7 @@ from shipmill.domain.gate.spec_text import APPROVED_STATUSES, SPEC_PATH, spec_st
 from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, unkeyed
 from shipmill.domain.gate.zone_reads import WindowRead, ZoneFound
 from shipmill.domain.grammar import SHA
+from shipmill.domain.items import item_text
 from shipmill.domain.items.closing import title_closes
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.pull_plan import plan_problems, plan_serves
@@ -431,7 +432,7 @@ class Pull:
         # the agent marker on a line of its own makes it an agent's, whoever opened it (spec 055, D-62);
         # --agent names the ones judged, not a fork read beside them (D-219)
         handed = run.asked.agent and number in run.asked.prs
-        self.agent = handed or gate_review.by_agent(self.author, self.bot, self.body)
+        self.agent = handed or gate_review.by_agent(self.author, self.bot, item_text.by_agent(self.body))
 
     def early(self, read_at: datetime, reads: PassReads) -> Early:
         """The judgment up to the review. A draft's files and zones aren't read (D-67)"""

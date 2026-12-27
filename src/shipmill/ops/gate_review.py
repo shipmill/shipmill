@@ -10,7 +10,6 @@ from shipmill.domain import author
 from shipmill.domain.gate.merge_verdict import moment
 from shipmill.domain.gate.review_facts import GivenReview, PullCommit
 from shipmill.domain.grammar import SHA
-from shipmill.domain.items import item_text
 from shipmill.domain.marks import agent_marker, review_marks
 from shipmill.ops.gate_reason import Reason
 from shipmill.ops.refusal import Code
@@ -92,10 +91,11 @@ class HeadReview:
         return commit == self.head or self.covers(commit)
 
 
-def by_agent(author_login: str, bot_login: str | None, body: str) -> bool:
+def by_agent(author_login: str, bot_login: str | None, marked: bool) -> bool:
     """Whether a pull request is an agent's (spec 055, D-62): the --bot-login's own, or one whose body carries
-    the agent marker on a line of its own, whoever opened it. author_login is spelled as --bot-login is"""
-    return (bot_login is not None and author_login == bot_login) or item_text.by_agent(body)
+    the agent marker on a line of its own (marked, as the codec's item_text.by_agent reads it, S-160-21),
+    whoever opened it. author_login is spelled as --bot-login is"""
+    return (bot_login is not None and author_login == bot_login) or marked
 
 
 def owed(

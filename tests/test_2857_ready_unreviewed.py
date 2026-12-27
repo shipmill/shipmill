@@ -147,8 +147,8 @@ def test_2857_the_review_step_the_gate_and_the_watch_share_owes_nothing_for_a_pe
     assert gate_review.owed(True, docs(True), at_head, listed_reviews) == "" and asked == ["files"]
     assert gate_review.owed(True, docs(False), at_head, listed_reviews).startswith("no review of aaaaaaa")
     assert asked == ["files", "files", "reviews"]
-    assert gate_review.by_agent(BOT, BOT, "") and not gate_review.by_agent("amy", BOT, "By hand")
-    assert gate_review.by_agent("amy", None, "Fixes #7\n<!-- shipmill:agent -->")
+    assert gate_review.by_agent(BOT, BOT, False) and not gate_review.by_agent("amy", BOT, False)
+    assert gate_review.by_agent("amy", None, True) and not gate_review.by_agent(BOT, None, False)
 
 
 def rows_of(prs: list[dict[str, Any]], land: str | None, unreviewed: Callable[[int], bool]) -> list[tuple[str, str]]:

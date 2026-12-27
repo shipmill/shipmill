@@ -91,7 +91,7 @@ from shipmill.domain.gate.watch_snapshot import SNAPSHOT_FRESH, SNAPSHOT_KEYS, S
 from shipmill.domain.gate.watch_tiers import TIERS, BaseReading, Due
 from shipmill.domain.gate.watch_waits import Subject
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.items import item_rules
+from shipmill.domain.items import item_rules, item_text
 from shipmill.domain.items.answers import Maintainers, answerers
 from shipmill.domain.items.chain import ChainScope
 from shipmill.domain.items.label import HOLD as HOLD_LABEL
@@ -941,7 +941,8 @@ def review_owed(
 
         commits = functools.cache(functools.partial(pull_commits, number, repo))
         at_head = review_rules.HeadReview(number, head, bot_login, covers, commits)
-        agent = review_rules.by_agent(author_of(data.get("author") or {}), bot_login, str(data.get("body") or ""))
+        marked = item_text.by_agent(str(data.get("body") or ""))
+        agent = review_rules.by_agent(author_of(data.get("author") or {}), bot_login, marked)
         docs = functools.partial(docs_only, data, number, repo)
         return review_rules.owed(agent, docs, at_head, functools.partial(reviews_of, number, repo))
     finally:
