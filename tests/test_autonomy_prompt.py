@@ -144,7 +144,7 @@ _TELLS_THE_PROMPT_READING = (
     ROOT / "src" / "shipmill" / "doctor.py",
     ROOT / "src" / "shipmill" / "upgrades.py",
     ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py",
-    ROOT / "skills" / "shipmill-setup" / "scripts" / "setup_state.py",
+    ROOT / "src" / "shipmill" / "commands" / "state_setup.py",
     ROOT / "docs" / "specs" / "040-agent-autonomy.md",
 )
 

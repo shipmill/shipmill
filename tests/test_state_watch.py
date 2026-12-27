@@ -141,12 +141,6 @@ def test_s169_30_a_gate_read_of_a_bad_config_fails_before_any_github_call(tmp_pa
     assert failed.value.code == 2
 
 
-def test_s169_30_the_old_module_holds_only_imports() -> None:
-    tree = ast.parse((ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8"))
-    rest = [n for n in tree.body if not isinstance(n, ast.Import | ast.ImportFrom)]
-    assert [type(n) for n in rest] == [ast.Expr, ast.Assign]  # its docstring and __all__
-
-
 def test_s169_30_no_moved_read_is_started_as_a_child() -> None:
     """A process starts only through `spawn` and the reads of `forge` and `store`; none is given a moved
     command's words or Python's own path"""

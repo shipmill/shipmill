@@ -39,6 +39,7 @@ NOT_ON_ITEMS = {
     "here, and what a sweep files follows by `test_s173_command.py`'s test for S-158-23",
     "marker_render": "prints a pair, and writes nothing",
     "readings_show": "reads",
+    "state_setup": "creates labels and turns on a setting of the repository, which no item's row shows",
 }
 """The commands that hold a part a write needs, and write on no item or are held by another test"""
 

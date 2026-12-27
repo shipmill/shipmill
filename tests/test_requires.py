@@ -151,8 +151,8 @@ def test_s031_6_watch_state_and_setup_state_exit_2_on_an_unmet_requires(
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
     at_origin_head(tmp_path)
     done = run_script(script, "o/r", "--repo-dir", str(tmp_path))
-    said = watch_out.watched(done).stderr.removeprefix("error: ") if script == WATCH else done.stderr
-    assert done.returncode == 2
+    assert done.returncode == 2, done.stderr
+    said = json.loads(done.stdout)["refusals"][0]["message"]
     assert said.startswith(requires.unmet(TOO_NEW, ws.plugin_version()))
 
 

@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 from shipmill.commands._script_retro import proposals
 
 from . import asks
@@ -32,11 +30,6 @@ def load(path: Path, name: str) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    return load(SETUP / "scripts" / "setup_state.py", "setup_state_rule_proposal_docs")
 
 
 def text(path: Path) -> str:
@@ -176,13 +169,7 @@ def test_s077_13_needs_decision_md_takes_up_a_rule_proposal_issue() -> None:
 # -- S-077-14: setup creates the label -------------------------------------------------------
 
 
-def test_s077_14_setup_lists_and_creates_the_rule_proposal_label(ss: ModuleType, tmp_path: Path) -> None:
+def test_s077_14_the_setup_skill_names_the_rule_proposal_label() -> None:
     skill = flat(text(SETUP / "SKILL.md"))
     assert "`rule-proposal`, the weekly retro's proposed rule for a recurring finding, spec 077" in skill
     assert "and `rule-proposal` (the weekly retro's proposed rule for a recurring finding, spec 077)" in skill
-    (tmp_path / ".github").mkdir()
-    config = tmp_path / ".github" / "shipmill.toml"
-    config.write_text('mode = "off"\n\n[agents]\nprompt = "/t"\n', encoding="utf-8")
-    assert "rule-proposal" in ss.wanted_labels(tmp_path)
-    config.write_text('mode = "off"\n', encoding="utf-8")
-    assert "rule-proposal" not in ss.wanted_labels(tmp_path)  # without [agents] none is wanted

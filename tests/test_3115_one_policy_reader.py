@@ -1,13 +1,10 @@
 """#3115: `items show` reads [autonomy] land and [product] home through `policy.load` (spec 169), the one
-reader of .github/shipmill.toml, and never imports the watch script, shipmill.state.watch"""
+reader of .github/shipmill.toml, and never imports the watch script, shipmill.commands.state_watch"""
 
 import json
 import subprocess
 import sys
 from pathlib import Path
-
-from shipmill import config
-from shipmill.state import watch
 
 from .conftest import at_origin_head
 from .test_s158_item_cache import GIT_ENV, LOCAL, REPO
@@ -38,7 +35,7 @@ settings = ReadSettings.read(top)
 rules = triage_rules(host, execute=held)(settings, top, repo, cache, True)
 cache.close()
 found = {"land": rules.land, "home": rules.setup.home, "asked": len(asked)}
-print(json.dumps({**found, "watch": bool({"shipmill.state.watch", "shipmill.commands.state_watch"} & {*sys.modules})}))
+print(json.dumps({**found, "watch": "shipmill.commands.state_watch" in sys.modules}))
 """
 
 
@@ -58,10 +55,3 @@ def test_items_show_reads_the_config_without_the_watch(tmp_path: Path) -> None:
     found = subprocess.run([sys.executable, "-c", RULES_OF, *args], capture_output=True, text=True, check=False)
     assert found.returncode == 0, found.stderr
     assert json.loads(found.stdout) == {"land": "propose", "home": "acme/home", "asked": 1, "watch": False}
-
-
-def test_the_watch_reexports_the_moved_reader() -> None:
-    """The scripts that take the config's readers from the watch's old module get the same objects"""
-    for name in ("Refused", "agents_table", "product_home", "product_repos", "toml_tables"):
-        assert getattr(watch, name) is getattr(config, name)
-    assert config.INCIDENT_LABEL == "incident"  # the registry's default, the value the watch held

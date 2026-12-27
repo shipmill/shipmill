@@ -1,7 +1,7 @@
 # `state watch`
 
-Moved in spec 169's slice 19 (S-169-30) to `commands/state_watch.py`; `state/watch.py` holds only import lines. The
-rules went to `domain/gate/watch_*.py`, the reads to `forge/watch_reads.py`, `forge/pinned_cli.py` and
+Moved in spec 169's slice 19 (S-169-30) to `commands/state_watch.py`; `state/watch.py`, left with import lines
+alone, is gone since spec 175. The rules went to `domain/gate/watch_*.py`, the reads to `forge/watch_reads.py`, `forge/pinned_cli.py` and
 `store/watch_*.py`. The table lists each old test that ran the command, called a function of its module, or stood in
 for its run. A test that still gives a read as the JSON lines it once printed does so through `tests/watch_out.py`
 
@@ -27,8 +27,8 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_1995_open_by_number.py::test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not` | `tests/test_1995_open_by_number.py::test_1995_the_gates_walk_and_the_full_report_read_triage_page_by_page` |
 | `tests/test_2934_review_leftovers.py::test_the_remaining_login_checks_take_any_login_github_serves` | `tests/test_2934_review_leftovers.py::test_the_remaining_login_checks_take_any_login_github_serves` |
 | `tests/test_3076_spec_159_leftovers.py::test_s159_17_the_watchs_window_due_gives_what_it_gave` | `tests/test_3076_spec_159_leftovers.py::test_s159_17_the_watchs_window_due_gives_what_it_gave` |
-| `tests/test_3115_one_policy_reader.py::test_the_watch_reexports_the_moved_reader` | `tests/test_3115_one_policy_reader.py::test_the_watch_reexports_the_moved_reader` |
-| `tests/test_3178_items_show_imports.py::test_the_watch_reexports_the_moved_names` | `tests/test_3178_items_show_imports.py::test_the_watch_reexports_the_moved_names` |
+| `tests/test_3115_one_policy_reader.py::test_the_watch_reexports_the_moved_reader` | struck: `state/watch.py`, whose re-exports it held, is gone (spec 175) |
+| `tests/test_3178_items_show_imports.py::test_the_watch_reexports_the_moved_names` | struck: `state/watch.py`, whose re-exports it held, is gone (spec 175) |
 | `tests/test_3299_trust_by_write_access.py::test_3299_the_gates_in_process_sweep_trusts_an_opener_with_write_access` | `tests/test_3299_trust_by_write_access.py::test_3299_the_gates_in_process_sweep_trusts_an_opener_with_write_access` |
 | `tests/test_3299_trust_by_write_access.py::test_3299_a_run_entered_inside_a_run_of_the_same_repo_asks_no_login_again` | `tests/test_3299_trust_by_write_access.py::test_3299_a_run_entered_inside_a_run_of_the_same_repo_asks_no_login_again` |
 | `tests/test_agent_marker_readers.py::test_s050_8_watch_state_lists_the_waiting_issue_in_needs_decision_and_the_answered_one_in_issues` | `tests/test_agent_marker_readers.py::test_s050_8_watch_state_lists_the_waiting_issue_in_needs_decision_and_the_answered_one_in_issues` |
@@ -92,7 +92,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_chains_show.py::test_s017_20_the_watch_never_reads_or_follows_an_outsiders_issue` | `tests/test_chains_show.py::test_s017_20_the_watch_never_reads_or_follows_an_outsiders_issue` |
 | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` |
 | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk` |
-| `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` | `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` |
+| `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` | struck: the reader for Python 3.10 is gone (spec 175); `policy.load` parses the file, and refuses what is no TOML |
 | `tests/test_changelog_guard.py::test_union_keeps_a_blank_line_under_a_release_heading_and_move_fixes_the_rest` | `tests/test_changelog_guard.py::test_union_keeps_a_blank_line_under_a_release_heading_and_move_fixes_the_rest` |
 | `tests/test_changelog_guard.py::test_move_carries_entries_into_a_new_and_an_existing_heading_in_order` | `tests/test_changelog_guard.py::test_move_carries_entries_into_a_new_and_an_existing_heading_in_order` |
 | `tests/test_changelog_guard.py::test_move_puts_an_unknown_heading_after_the_known_ones` | `tests/test_changelog_guard.py::test_move_puts_an_unknown_heading_after_the_known_ones` |
@@ -388,9 +388,9 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_pinned_release.py::test_s031_2_a_marketplace_without_one_shipmill_entry_is_refused_naming_the_file` | `tests/test_pinned_release.py::test_s031_2_a_marketplace_without_one_shipmill_entry_is_refused_naming_the_file` |
 | `tests/test_pinned_release.py::test_s031_2_watch_state_reads_the_latest_release_from_the_marketplace` | `tests/test_pinned_release.py::test_s031_2_watch_state_reads_the_latest_release_from_the_marketplace` |
 | `tests/test_pinned_release.py::test_s031_4_watch_state_runs_every_command_pinned_and_keeps_tool` | `tests/test_pinned_release.py::test_s031_4_watch_state_runs_every_command_pinned_and_keeps_tool` |
-| `tests/test_pinned_release.py::test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without` | `tests/test_pinned_release.py::test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without` |
-| `tests/test_pinned_release.py::test_s050_7_a_config_the_reader_cannot_place_fails_rather_than_writing_with_plain_gh` | `tests/test_pinned_release.py::test_s050_7_a_config_the_reader_cannot_place_fails_rather_than_writing_with_plain_gh` |
-| `tests/test_pinned_release.py::test_s050_7_a_dotted_or_inline_agents_table_writes_through_shipmill_gh` | `tests/test_pinned_release.py::test_s050_7_a_dotted_or_inline_agents_table_writes_through_shipmill_gh` |
+| `tests/test_pinned_release.py::test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without` | `tests/test_s175_setup.py::test_s175_9_a_label_is_created_as_the_identity_agents_names` |
+| `tests/test_pinned_release.py::test_s050_7_a_config_the_reader_cannot_place_fails_rather_than_writing_with_plain_gh` | `tests/test_s175_setup.py::test_s175_7_a_config_policy_refuses_stops_setup_before_any_write` |
+| `tests/test_pinned_release.py::test_s050_7_a_dotted_or_inline_agents_table_writes_through_shipmill_gh` | struck: `gh_writer`, which read [agents] by a pattern, is gone (spec 175); `policy.load` reads every form of the table |
 | `tests/test_pinned_release.py::test_s031_4_a_broken_plugin_json_exits_2_naming_the_path` | `tests/test_pinned_release.py::test_s031_4_a_broken_plugin_json_exits_2_naming_the_path` |
 | `tests/test_pinned_release.py::test_s031_5_the_wheel_holds_plugin_json_at_the_package_version` | `tests/test_pinned_release.py::test_s031_5_the_wheel_holds_plugin_json_at_the_package_version` |
 | `tests/test_pr_waits_readers.py::test_s137_5_a_pull_request_waiting_on_an_open_pull_request_is_parked_as_waits_on` | `tests/test_pr_waits_readers.py::test_s137_5_a_pull_request_waiting_on_an_open_pull_request_is_parked_as_waits_on` |
@@ -478,7 +478,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_s3415_refusal_reason.py::test_3415_the_watch_names_why_window_refused` | `tests/test_s3415_refusal_reason.py::test_3415_the_watch_names_why_a_pinned_command_refused` |
 | `tests/test_script_commands.py::test_s148_1_a_commands_help_is_its_scripts` | `tests/test_script_commands.py::test_s148_1_a_commands_help_is_its_scripts` |
 | `tests/test_script_commands.py::test_s148_1_a_group_without_a_known_name_lists_its_commands` | `tests/test_script_commands.py::test_s148_1_a_group_without_a_known_name_lists_its_commands` |
-| `tests/test_script_commands.py::test_s148_1_shipmill_help_shows_both_groups` | `tests/test_script_commands.py::test_s148_1_shipmill_help_shows_both_groups` |
+| `tests/test_script_commands.py::test_s148_1_shipmill_help_shows_both_groups` | `tests/test_script_commands.py::test_s148_1_shipmill_help_shows_the_group` |
 | `tests/test_script_commands.py::test_s148_2_on_python_310_a_script_beside_the_package_runs_the_pinned_command` | `tests/test_script_commands.py::test_s148_2_on_python_310_a_script_beside_the_package_runs_the_pinned_command` |
 | `tests/test_scripts_all_in_package.py::test_s148_9_no_package_module_builds_a_scripts_path_but_the_reads_s148_10_moves` | `tests/test_scripts_all_in_package.py::test_s148_9_no_package_module_builds_a_scripts_path_but_the_reads_s148_10_moves` |
 | `tests/test_scripts_all_in_package.py::test_s148_9_fleet_runs_each_child_as_its_package_command` | `tests/test_scripts_all_in_package.py::test_s148_9_fleet_runs_each_child_as_its_package_command` |
@@ -538,7 +538,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` |
 | `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` | `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` |
 | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` |
-| `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` | `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` |
+| `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` | struck: the reader for Python 3.10 is gone (spec 175) |
 | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` |
 | `tests/test_ship_watch.py::test_694_a_branch_the_watch_cannot_use_is_refused` | `tests/test_ship_watch.py::test_694_a_branch_the_watch_cannot_use_is_refused` |
 | `tests/test_ship_watch.py::test_892_a_branch_git_refuses_is_refused_before_it_reaches_git` | `tests/test_ship_watch.py::test_892_a_branch_git_refuses_is_refused_before_it_reaches_git` |
@@ -735,7 +735,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_user_scope_plugin.py::test_s039_5_without_a_user_install_the_fix_installs_it_first` | `tests/test_user_scope_plugin.py::test_s039_5_without_a_user_install_the_fix_installs_it_first` |
 | `tests/test_user_scope_plugin.py::test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code` | `tests/test_user_scope_plugin.py::test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code` |
 | `tests/test_user_scope_plugin.py::test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix` | `tests/test_user_scope_plugin.py::test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix` |
-| `tests/test_user_scope_plugin.py::test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command` | `tests/test_user_scope_plugin.py::test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command` |
+| `tests/test_user_scope_plugin.py::test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command` | `tests/test_state_setup.py::test_s039_6_installs_behind_or_shadowing_take_the_place_of_an_ok` |
 | `tests/test_v2_derive_readers.py::test_the_readers_that_derive_or_read_alone_are_listed` | `tests/test_v2_derive_readers.py::test_the_readers_that_derive_or_read_alone_are_listed` |
 | `tests/test_v2_derive_readers.py::test_each_entry_names_its_reason_and_what_removes_it` | `tests/test_v2_derive_readers.py::test_each_entry_names_its_reason_and_what_removes_it` |
 | `tests/test_v2_derive_readers.py::test_a_module_deriving_with_an_old_derivation_is_found` | `tests/test_v2_derive_readers.py::test_a_module_deriving_with_an_old_derivation_is_found` |

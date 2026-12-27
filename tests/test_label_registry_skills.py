@@ -1,19 +1,15 @@
-"""Spec 128, "Skill scripts are checked against it": the skill scripts' label constants and
-setup_state.py's wanted labels agree with `shipmill.label_registry`. The scripts run on Python
+"""Spec 128, "Skill scripts are checked against it": the skill scripts' label constants agree
+with `shipmill.label_registry`. The scripts run on Python
 3.10 with no dependencies and can't import the registry, so this test holds them to it"""
 
 import ast
-import importlib.util
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-from shipmill.label_registry import REGISTRY, ConfigKey, Label, Prefix, Registry, Wanted
-from shipmill.model import LabelName
+from shipmill.label_registry import REGISTRY, Registry
 from shipmill.script_commands import MOVED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -190,100 +186,3 @@ def test_s128_3_a_form_the_check_cant_read_fails_rather_than_passes() -> None:
 
 
 # -- S-128-4: setup_state.py's wanted labels are the registry's -----------------------------------
-
-
-def load(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    return load("setup_state", SKILLS / "shipmill-setup" / "scripts" / "setup_state.py")
-
-
-@dataclass(frozen=True)
-class Config:
-    """What a test config sets that decides which labels the registry wants"""
-
-    text: str
-    agents: bool = False
-    app_id: bool = False
-    roles: tuple[str, ...] = ()
-    queued: str | None = None  # the land window's queued label, None without [land.window]
-    revert: bool = False  # [autonomy] revert above observe
-    blocker: str | None = None  # [gates] blocker_label, None for its default
-
-
-CONFIGS = {
-    "no [agents]": Config('mode = "release"\n'),
-    "[agents] with app_id and two roles": Config(
-        '[agents]\nprompt = "x"\napp_id = 123\n\n[agents.roles]\ninfra = ["octocat"]\nlegal = ["hubot"]\n',
-        agents=True,
-        app_id=True,
-        roles=("infra", "legal"),
-    ),
-    "[land.window] with a queued_label": Config(
-        '[land.window]\ntimezone = "UTC"\nqueued_label = "rollout:queued"\n', queued="rollout:queued"
-    ),
-    "[autonomy] revert propose": Config('[autonomy]\nrevert = "propose"\n', revert=True),
-    "[gates] blocker_label": Config('[gates]\nblocker_label = "stop-ship"\n', blocker="stop-ship"),
-}
-
-
-def wanted_by_registry(config: Config) -> dict[str, tuple[str, str]]:
-    """The labels the registry wants under a config, each with its color and description: a
-    record's `wanted` against the config, a config key's label under the config's name for it,
-    and the role prefix once for role:maintainer and once for each role [agents.roles] defines"""
-    when = {
-        Wanted.ALWAYS: True,
-        Wanted.AGENTS: config.agents,
-        Wanted.APP_ID: config.agents and config.app_id,
-        Wanted.LAND_WINDOW: config.queued is not None,
-        Wanted.REVERT: config.revert,
-        Wanted.BY_WRITER: False,
-        Wanted.NEVER: False,
-    }
-    wanted: dict[str, tuple[str, str]] = {}
-    for label in REGISTRY:
-        if when[label.wanted]:
-            wanted.update(names_of(label, config))
-    return wanted
-
-
-def names_of(label: Label, config: Config) -> dict[str, tuple[str, str]]:
-    style = (label.color.value, label.description.value)
-    identity = label.identity
-    if isinstance(identity, LabelName):
-        return {identity.value: style}
-    if isinstance(identity, ConfigKey):
-        named = {("gates", "blocker_label"): config.blocker, ("land.window", "queued_label"): config.queued}
-        key = (identity.section, identity.key)
-        assert key in named and identity.default is not None, f"a wanted config key this test doesn't read: {identity}"
-        return {named[key] or identity.default.value: style}
-    assert isinstance(identity, Prefix) and identity.value == "role:", (
-        f"a wanted prefix this test doesn't read: {identity}"
-    )
-    return {
-        f"role:{name}": (label.color.value, label.description.value.format(name=name))
-        for name in ("maintainer", *config.roles)
-    }
-
-
-@pytest.mark.parametrize("config", CONFIGS.values(), ids=CONFIGS.keys())
-def test_s128_4_setup_wants_exactly_the_registry_labels_with_its_colors(
-    ss: ModuleType, tmp_path: Path, config: Config
-) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(config.text, encoding="utf-8")
-    assert ss.wanted_labels(tmp_path) == wanted_by_registry(config)
-
-
-@pytest.mark.parametrize("condition", [Wanted.AGENTS, Wanted.APP_ID, Wanted.LAND_WINDOW, Wanted.REVERT])
-def test_s128_4_some_config_turns_on_each_condition(condition: Wanted) -> None:
-    styles = {(label.color.value, label.description.value) for label in REGISTRY if label.wanted is condition}
-    assert any(style in styles for config in CONFIGS.values() for style in wanted_by_registry(config).values())

@@ -1,6 +1,5 @@
 """Spec 128: the label registry, lifted into `domain.items.label_registry` (spec 166 section 1), which
-declares every record; this module imports each name back as the same object, so no importer
-changes, and keeps the docs' entry point, `python -m shipmill.label_registry docs`.
+declares every record; this module imports each name back as the same object, so no importer changes.
 """
 
 from shipmill.domain.items.label import BLOCKER as BLOCKER
@@ -55,8 +54,3 @@ from shipmill.domain.items.label_registry import color as color
 from shipmill.domain.items.label_registry import description as description
 from shipmill.domain.items.label_registry import look as look
 from shipmill.domain.items.label_registry import record as record
-
-if __name__ == "__main__":  # `python -m shipmill.label_registry docs` (spec 128, S-128-9)
-    from shipmill.label_docs import main
-
-    raise SystemExit(main())

@@ -441,7 +441,7 @@ the path, which reads `[agents] app_id` before the App's token is minted.
 A runner takes one job at a time. After each push the `settle` job holds the runner for up
 to `quiet_minutes` while it waits, so a deploy started on the same runner meanwhile queues
 behind it. Give shipmill a runner of its own (another label, or another instance), or drop
-`quiet_minutes` for a `schedule`. shipmill-setup's `setup_state.py` reports `RUNNER_SHARED`
+`quiet_minutes` for a `schedule`. `shipmill state setup` reports `RUNNER_SHARED`
 when a deploy workflow named by an environment's `workflow` or a lane's `dispatch` runs on
 the same runner labels.
 

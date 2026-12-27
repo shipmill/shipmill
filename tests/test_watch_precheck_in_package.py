@@ -13,11 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import doctor, script_commands, thread_output
+from shipmill import doctor, thread_output
 from shipmill.commands import MOVED, gate, script_precheck, state_triage
 from shipmill.domain import ShipmillError
-from shipmill.state import setup
-from shipmill.state import watch as watch_names
 
 from . import watch_out as watch
 
@@ -102,7 +100,6 @@ def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
     assert "state_watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
     assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
     assert vars(gate)["read_precheck"] is script_precheck.read  # S-173-16
-    assert setup.watch_module() is watch_names
 
 
 def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
@@ -129,9 +126,3 @@ def test_s148_7_run_as_a_program_the_script_runs_its_command() -> None:
     assert "--host-wide goes with --host shipmill" in ran.stdout + ran.stderr
     usage = subprocess.run([sys.executable, str(SKILLS / "precheck.py")], capture_output=True, text=True)
     assert usage.returncode == 2 and "usage: shipmill script precheck " in usage.stdout + usage.stderr
-
-
-def test_s148_7_the_command_calls_the_modules_main(capsys: pytest.CaptureFixture[str]) -> None:
-    """The commands still run: they read none"""
-    assert script_commands.run(script_commands.STATE, ["setup"]) == 2
-    assert capsys.readouterr().err.startswith("usage: setup_state.py ")

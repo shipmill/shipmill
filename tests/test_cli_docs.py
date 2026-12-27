@@ -148,7 +148,7 @@ MOVED_AS_THEY_WERE = {
         "shipmill decide classify",
     ],
     "src/shipmill/domain/gate/protected.py": ["shipmill review check"],
-    "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
+    "src/shipmill/commands/_state_setup/config_rows.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
     "src/shipmill/domain/gate/watch_operate.py": ["shipmill operate --approve {}", "shipmill init --operate"],
 }
 

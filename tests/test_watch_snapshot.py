@@ -411,18 +411,21 @@ def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> Non
 # -- every other state script reads fresh
 
 
+SETUP = Path("shipmill-setup", "scripts", "setup_state.py")
+
+
 def logic_of(script: Path) -> str:
     """A skill script's logic: the package module its command calls once it moved (specs 148, 169), else
     the script's own text"""
     commands = {
         **script_commands.COMMANDS,
-        "state": {**script_commands.COMMANDS["state"], "watch": WATCH.relative_to(SCRIPTS)},
+        "state": {"setup": SETUP, "watch": WATCH.relative_to(SCRIPTS)},
     }
     for group, named in commands.items():
         for name, path in named.items():
             if SCRIPTS / path == script:
                 here = f"shipmill.commands.{group}_{name.replace('-', '_')}"
-                module = importlib.import_module(script_commands.MOVED[group].get(name, here))
+                module = importlib.import_module(script_commands.MOVED.get(group, {}).get(name, here))
                 assert module.__file__ is not None
                 return Path(module.__file__).read_text(encoding="utf-8")
     return script.read_text(encoding="utf-8")

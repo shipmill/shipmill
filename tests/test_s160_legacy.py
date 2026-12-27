@@ -53,9 +53,9 @@ def docstrings(tree: ast.Module) -> set[int]:
 
 # -- S-160-5: only the codec spells a marker line ------------------------------------------------
 
-# The file markers spec 160 leaves outside the grammar: the label docs' `labels` lines and the
-# changelog's `cut` line, each read and written by its own module
-FILE_MARKERS = {"label_docs.py": "<!-- shipmill:labels", "github.py": "<!-- shipmill:cut -->"}
+# The file marker spec 160 leaves outside the grammar: the changelog's `cut` line, read and written by its
+# own module
+FILE_MARKERS = {"github.py": "<!-- shipmill:cut -->"}
 
 
 def spelled(name: str, tree: ast.Module) -> list[str]:

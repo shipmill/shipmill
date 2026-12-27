@@ -1,9 +1,10 @@
 """Spec 128, "The docs' label table is generated from it": the label blocks in the docs.
 
-A block sits between a `<!-- shipmill:labels <kind> -->` line and a `<!-- shipmill:labels end -->`
-line, indented as its start line is. `python -m shipmill.label_registry docs` rewrites every
-block of `DOC_FILES` from the registry; the rows are sorted by name, so the same registry always
-writes the same text (S-128-9).
+A block sits between a `<!-- label-table <kind> -->` line and a `<!-- label-table end -->`
+line, indented as its start line is: a fence of the docs' own and no `shipmill:` marker, which only
+`domain.marks.codec` spells (C-4). `python -m tests.label_docs` rewrites every block of `DOC_FILES`
+from the registry; the rows are sorted by name, so the same registry always writes the same text
+(S-128-9).
 """
 
 import argparse
@@ -13,13 +14,13 @@ from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
 
-from shipmill.label_registry import REGISTRY, ConfigKey, Label, Prefix, Registry, Wanted, WriterKind
-from shipmill.model import LabelName
+from shipmill.domain.items.label import LabelName
+from shipmill.domain.items.label_registry import REGISTRY, ConfigKey, Label, Prefix, Registry, Wanted, WriterKind
 
-COMMAND = "uv run python -m shipmill.label_registry docs"
+COMMAND = "uv run python -m tests.label_docs"
 DOC_FILES = ("docs/state-model.md", "docs/install.md")
-_START = re.compile(r"(?P<indent>[ \t]*)<!-- shipmill:labels (?P<kind>[a-z-]+) -->[ \t]*")
-_MARKER = re.compile(r"[ \t]*<!-- shipmill:labels\b.*")
+_START = re.compile(r"(?P<indent>[ \t]*)<!-- label-table (?P<kind>[a-z-]+) -->[ \t]*")
+_MARKER = re.compile(r"[ \t]*<!-- label-table\b.*")
 _END_KIND = "end"
 _WRITER_WORDS = {WriterKind.CODE: "code", WriterKind.SESSION: "a session", WriterKind.PERSON: "a person"}
 # The order setup's conditions are listed in docs/install.md, from the always wanted
@@ -122,12 +123,12 @@ def rewrite(text: str, where: str, registry: Registry = REGISTRY) -> str:
         start = _START.fullmatch(line)
         if start is None:
             if _MARKER.fullmatch(line):
-                raise BlockError(f"{where}:{index + 1}: a shipmill:labels marker with no block to start or end")
+                raise BlockError(f"{where}:{index + 1}: a label-table marker with no block to start or end")
             out.append(line)
             index += 1
             continue
         if start["kind"] == _END_KIND:
-            raise BlockError(f"{where}:{index + 1}: a shipmill:labels end with no block started")
+            raise BlockError(f"{where}:{index + 1}: a label-table end with no block started")
         try:
             kind = BlockKind(start["kind"])
         except ValueError:
@@ -139,10 +140,10 @@ def rewrite(text: str, where: str, registry: Registry = REGISTRY) -> str:
             if inner is not None and inner["kind"] == _END_KIND:
                 break
             if inner is not None or _MARKER.fullmatch(lines[end]):
-                raise BlockError(f"{where}:{end + 1}: a shipmill:labels marker inside the {kind} block")
+                raise BlockError(f"{where}:{end + 1}: a label-table marker inside the {kind} block")
             end += 1
         else:
-            raise BlockError(f"{where}:{index + 1}: the {kind} block has no shipmill:labels end")
+            raise BlockError(f"{where}:{index + 1}: the {kind} block has no label-table end")
         indent = start["indent"]
         body = [indent + row if row else "" for row in render(kind, registry)]
         out += [line, "", *body, "", lines[end]]
@@ -153,7 +154,7 @@ def rewrite(text: str, where: str, registry: Registry = REGISTRY) -> str:
 def stale(root: Path, registry: Registry = REGISTRY) -> list[str]:
     """One message per doc file whose label blocks differ from what the command writes"""
     return [
-        f"{name}: its shipmill:labels blocks differ from the registry; run `{COMMAND}`"
+        f"{name}: its label-table blocks differ from the registry; run `{COMMAND}`"
         for name in DOC_FILES
         if (text := (root / name).read_text(encoding="utf-8")) != rewrite(text, name, registry)
     ]
@@ -173,11 +174,10 @@ def write_docs(root: Path, registry: Registry = REGISTRY) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """`python -m shipmill.label_registry docs [--root DIR]`"""
-    parser = argparse.ArgumentParser(prog="python -m shipmill.label_registry", allow_abbrev=False)
-    commands = parser.add_subparsers(dest="command", required=True)
-    docs = commands.add_parser("docs", allow_abbrev=False, help="rewrite the docs' label blocks from the registry")
-    docs.add_argument("--root", type=Path, default=Path.cwd(), help="the repository's checkout (default: .)")
+    """`python -m tests.label_docs [--root DIR]`"""
+    about = "Rewrite the docs' label blocks from the registry"
+    parser = argparse.ArgumentParser(prog="python -m tests.label_docs", description=about, allow_abbrev=False)
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository's checkout (default: .)")
     args = parser.parse_args(argv)
     missing = [name for name in DOC_FILES if not (args.root / name).is_file()]
     if missing:
@@ -190,3 +190,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name in DOC_FILES:
         print(f"{name}: {'rewritten' if name in changed else 'current'}")
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

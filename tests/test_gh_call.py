@@ -19,7 +19,6 @@ from shipmill.commands import status as commands_status
 from shipmill.github import GhCli, Missing
 from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
-from shipmill.state import setup
 
 from . import intake_out
 from .conftest import at_origin_head
@@ -203,7 +202,6 @@ FAMILIES = {
     "github-issue-triage": ["github-issue-triage/scripts/triage_state.py", "o/r", "--json"],
     "github-pr-triage": ["github-pr-triage/scripts/failed_tests.py", "123", "-R", "o/r"],
     "product-intake": ["product-intake/scripts/intake_state.py", "o/r", "--json"],
-    "shipmill-setup": ["shipmill-setup/scripts/setup_state.py", "o/r", "--json"],
 }
 
 
@@ -214,8 +212,6 @@ def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
         return triage_lines(checkout, args)
     if family == "product-intake":
         return intake_out.in_process(args, checkout)
-    if family == "shipmill-setup":  # the checkout its process ran in, which --repo-dir defaults to
-        return script_run(Path(script).name, setup.main, *args, "--repo-dir", str(checkout))
     if family == "github-ship-watch":  # moved to shipmill.commands: a failure is JSON on stdout
         return script_run(Path(script).name, metrics, *args)
     return script_run(Path(script).name, failed_tests.main, *args)

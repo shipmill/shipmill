@@ -1235,7 +1235,7 @@ def path_cli(
 def shipmill_rows(repo: str, root: Path, *, host_wide: bool, home: Path | None = None) -> list[WatchRow]:
     """The host's shipmill plugin against shipmill's latest release, the marketplace's (S-031-2).
     host_wide counts every keyed install on the host in PLUGIN_SHADOWING, as shipmill factory
-    reports it; a repo's report (doctor, setup_state.py, status, the watch) counts only those
+    reports it; a repo's report (doctor, `state setup`, status, the watch) counts only those
     keyed on the repo's folders (repo_folders, #764). home: the home folder (default: this
     process's)"""
     environ = gh_call.environ()

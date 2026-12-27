@@ -4,7 +4,6 @@ gh` and `app-token` reading it, `app-token --check`, doctor's app-writes line, i
 key, the docs, and the skills' "Write as the App" rule. The hook's own criteria (S-033-5 to
 S-033-8) are in test_delivery_hooks.py, beside spec 026's"""
 
-import importlib.util
 import json
 import os
 import shutil
@@ -13,8 +12,6 @@ import sys
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
-from types import ModuleType
-from typing import Any
 
 import pytest
 
@@ -27,9 +24,9 @@ from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.init import init
 
-from .conftest import Repo, guarded_home, inited_checkout
-from .gh_fakes import ARGS
+from .conftest import Repo, guarded_home
 from .gh_main import main
+from .setup_out import CONFIG, Setups
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -51,22 +48,6 @@ SKILLS = [
 def folded(*parts: str) -> str:
     """A doc with its line wrapping folded, so a statement reads as one line"""
     return " ".join(ROOT.joinpath(*parts).read_text(encoding="utf-8").split())
-
-
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("setup_state_033", SETUP)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(scope="module")
-def ws(ss: ModuleType) -> ModuleType:
-    found: ModuleType = ss.watch_module()
-    return found
 
 
 def write(root: Path, rel: str, text: str) -> Path:
@@ -97,358 +78,6 @@ def test_s033_1_any_other_plugin_exits_2_naming_the_key_and_both_values(line: st
         agents(line + "\n")
     message = str(raised.value)
     assert '[agents] plugin must be "host" (the default) or "repo"' in message
-
-
-@pytest.mark.parametrize("line", BAD_PLUGINS)
-def test_s033_1_setup_state_refuses_the_same_values(
-    ss: ModuleType, ws: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], line: str
-) -> None:
-    write(tmp_path, ".github/shipmill.toml", f'[agents]\nprompt = "/t"\n{line}\n')
-    with pytest.raises(SystemExit) as exited:
-        ss.plugin_mode(tmp_path, ws)
-    assert exited.value.code == 2
-    assert '[agents] plugin must be "host" (the default) or "repo"' in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("config", "mode"),
-    [(None, "host"), ("[release]\n", "host"), ('[agents]\nprompt = "/t"\n', "host")]
-    + [('[agents]\nprompt = "/t"\nplugin = "host"\n', "host"), ('[agents]\nprompt = "/t"\nplugin = "repo"\n', "repo")],
-)
-def test_s033_1_setup_state_reads_the_mode(
-    ss: ModuleType, ws: ModuleType, tmp_path: Path, config: str | None, mode: str
-) -> None:
-    if config is not None:
-        write(tmp_path, ".github/shipmill.toml", config)
-    assert ss.plugin_mode(tmp_path, ws) == mode
-
-
-def test_s033_1_setup_state_reads_the_mode_loaded_by_path(
-    ss: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """ss is the script loaded by its path, called in this process (#3141)"""
-    write(tmp_path, "repo/.github/shipmill.toml", '[agents]\nprompt = "/t"\nplugin = "repo"\n')
-    write(tmp_path, "bad/.github/shipmill.toml", '[agents]\nprompt = "/t"\nplugin = "x"\n')
-    ws = ss.watch_module()
-    assert (ss.plugin_mode(tmp_path / "repo", ws), ss.plugin_mode(tmp_path / "none", ws)) == ("repo", "host")
-    with pytest.raises(SystemExit) as exited:
-        ss.plugin_mode(tmp_path / "bad", ws)
-    assert exited.value.code == 2
-    assert '[agents] plugin must be "host" (the default) or "repo", got "x"' in capsys.readouterr().err
-
-
-# --- S-033-2, S-033-3, S-033-4: the Plugin rows -------------------------------------------------
-
-PROJECT = Path("/work/demo")
-
-
-def listing(*installs: tuple[str, str | None]) -> list[dict[str, Any]]:
-    """`claude plugin list --json` with shipmill@shipmill at each (scope, projectPath)"""
-    found: list[dict[str, Any]] = [{"id": "other@mine", "scope": "user", "version": "1.0.0"}]
-    for scope, where in installs:
-        entry: dict[str, Any] = {"id": "shipmill@shipmill", "scope": scope, "version": "0.80.1"}
-        if where is not None:
-            entry["projectPath"] = where
-        found.append(entry)
-    return found
-
-
-def host_rows(
-    ss: ModuleType, settings: dict[str, Any], plugins: object, outdated: list[Any] | None = None
-) -> list[Any]:
-    def unread() -> list[Any]:
-        if outdated is None:
-            raise AssertionError("installs are read only for a PLUGIN_OK")
-        return outdated
-
-    rows: list[Any] = ss.host_plugin_rows(settings, lambda: plugins, PROJECT, unread)
-    return rows
-
-
-@pytest.mark.parametrize(
-    ("installs", "detail"),
-    [
-        ([("user", None)], "shipmill@shipmill 0.80.1 is installed at user scope"),
-        ([("local", str(PROJECT))], f"shipmill@shipmill 0.80.1 is installed at local scope for {PROJECT}"),
-        ([("project", str(PROJECT)), ("user", None)], f"0.80.1 is installed at project scope for {PROJECT}"),
-    ],
-)
-def test_s033_2_host_reads_ok_naming_the_install_that_applies(
-    ss: ModuleType, installs: list[tuple[str, str | None]], detail: str
-) -> None:
-    [row] = host_rows(ss, {}, listing(*installs), [])
-    assert row.state == "PLUGIN_OK" and detail in row.detail
-
-
-@pytest.mark.parametrize(
-    "installs",
-    [[], [("project", "/work/other")], [("local", f"{PROJECT}/tmp/shipmill-gate")], [("managed", None)]],
-)
-def test_s033_2_host_reads_missing_with_the_user_scope_install(
-    ss: ModuleType, installs: list[tuple[str, str | None]]
-) -> None:
-    [row] = host_rows(ss, {}, listing(*installs))
-    assert row.state == "PLUGIN_MISSING"
-    assert row.detail.endswith(
-        "claude plugin marketplace add shipmill/shipmill && claude plugin install shipmill@shipmill --scope user"
-    )
-    assert "PLUGIN_MISSING" not in ss.DONE
-
-
-def test_s033_2_host_without_claude_reads_ok_and_outdated_installs_replace_it(ss: ModuleType) -> None:
-    [row] = host_rows(ss, {}, None, [])
-    assert (row.state, row.detail) == ("PLUGIN_OK", "claude isn't on PATH, installs not read")
-    behind = [ss.Row("PLUGIN_OUTDATED", "plugin user: 0.70.0, latest v0.80.1; claude plugin marketplace update ...")]
-    assert host_rows(ss, {}, listing(("user", None)), behind) == behind
-
-
-@pytest.mark.parametrize("plugins", [{"not": "a list"}, [{"id": "shipmill@shipmill", "scope": 1, "version": "1"}]])
-def test_s033_2_a_malformed_listing_exits_2(ss: ModuleType, plugins: object) -> None:
-    with pytest.raises(SystemExit) as exited:
-        host_rows(ss, {}, plugins)
-    assert exited.value.code == 2
-
-
-SETTINGS_TEXT = '{\n  "permissions": {"allow": ["Bash(ls)"]},\n  "enabledPlugins": {"other@mine": true}\n}'
-
-
-@pytest.mark.parametrize("text", [None, SETTINGS_TEXT, '{"enabledPlugins": {"other@shipmill": true}}'])
-def test_s033_2_host_fix_leaves_the_settings_byte_for_byte(ss: ModuleType, tmp_path: Path, text: str | None) -> None:
-    path = tmp_path / ".claude" / "settings.json"
-    if text is not None:
-        write(tmp_path, ".claude/settings.json", text)
-    settings = ss.load_settings(path)
-    assert ss.fix_plugin(path, settings, "host") == settings
-    if text is None:
-        assert not path.exists() and not path.parent.exists()
-    else:
-        assert path.read_text(encoding="utf-8") == text
-
-
-def test_s033_3_a_committed_plugin_in_host_mode_reads_committed_and_is_not_done(ss: ModuleType) -> None:
-    [row] = host_rows(ss, {"enabledPlugins": {"shipmill@shipmill": True}}, listing(("user", None)))
-    assert row.state == "PLUGIN_COMMITTED"
-    assert '--fix removes "shipmill@shipmill" from enabledPlugins' in row.detail
-    assert 'or set plugin = "repo" in [agents] to keep it' in row.detail
-    assert ss.exit_code([row]) == 1
-
-
-MARKET = {"source": {"source": "github", "repo": "shipmill/shipmill"}, "autoUpdate": True}
-
-
-def committed(**extra: Any) -> dict[str, Any]:
-    """Settings that commit the plugin and its marketplace, with extra keys first"""
-    return {**extra, "extraKnownMarketplaces": {"shipmill": MARKET}, "enabledPlugins": {"shipmill@shipmill": True}}
-
-
-def test_s033_3_host_fix_removes_the_plugin_and_keeps_every_other_key_and_the_layout(
-    ss: ModuleType, tmp_path: Path
-) -> None:
-    settings = committed(permissions={"allow": ["Bash(ls)"]}, model="opus")
-    settings["enabledPlugins"]["other@mine"] = True
-    settings["extraKnownMarketplaces"]["mine"] = {"source": {"source": "github", "repo": "me/mine"}}
-    path = write(tmp_path, ".claude/settings.json", json.dumps(settings, indent=4))  # no trailing newline
-    kept = ss.fix_plugin(path, ss.load_settings(path), "host")
-    expected = {
-        "permissions": {"allow": ["Bash(ls)"]},
-        "model": "opus",
-        "extraKnownMarketplaces": {"mine": {"source": {"source": "github", "repo": "me/mine"}}},
-        "enabledPlugins": {"other@mine": True},
-    }
-    assert kept == expected
-    assert path.read_text(encoding="utf-8") == json.dumps(expected, indent=4)
-    [row] = host_rows(ss, kept, listing(("user", None)), [])
-    assert row.state == "PLUGIN_OK"
-
-
-def test_s033_3_host_fix_keeps_the_marketplace_while_another_shipmill_plugin_is_on(
-    ss: ModuleType, tmp_path: Path
-) -> None:
-    settings = committed()
-    settings["enabledPlugins"]["extra@shipmill"] = True
-    path = write(tmp_path, ".claude/settings.json", json.dumps(settings, indent="\t") + "\n")
-    kept = ss.fix_plugin(path, ss.load_settings(path), "host")
-    expected = {"extraKnownMarketplaces": {"shipmill": MARKET}, "enabledPlugins": {"extra@shipmill": True}}
-    assert kept == expected
-    assert path.read_text(encoding="utf-8") == json.dumps(expected, indent="\t") + "\n"
-
-
-def test_s033_3_host_fix_drops_the_marketplace_when_only_a_disabled_one_names_it(
-    ss: ModuleType, tmp_path: Path
-) -> None:
-    settings = committed(permissions={"deny": []})
-    settings["enabledPlugins"]["extra@shipmill"] = False
-    path = write(tmp_path, ".claude/settings.json", json.dumps(settings) + "\n")  # one line
-    kept = ss.fix_plugin(path, ss.load_settings(path), "host")
-    expected = {"permissions": {"deny": []}, "enabledPlugins": {"extra@shipmill": False}}
-    assert kept == expected
-    assert path.read_text(encoding="utf-8") == json.dumps(expected) + "\n"
-
-
-def test_s033_3_host_fix_drops_the_objects_left_empty(ss: ModuleType, tmp_path: Path) -> None:
-    path = write(tmp_path, ".claude/settings.json", json.dumps(committed(permissions={}), indent=2) + "\n")
-    kept = ss.fix_plugin(path, ss.load_settings(path), "host")
-    assert kept == {"permissions": {}}
-    assert path.read_text(encoding="utf-8") == '{\n  "permissions": {}\n}\n'
-
-
-@pytest.mark.parametrize("settings", [committed(), {"enabledPlugins": {"shipmill@shipmill": True}}])
-def test_s033_3_host_fix_deletes_the_file_left_with_no_keys(
-    ss: ModuleType, tmp_path: Path, settings: dict[str, Any]
-) -> None:
-    path = write(tmp_path, ".claude/settings.json", json.dumps(settings, indent=2) + "\n")
-    assert ss.fix_plugin(path, ss.load_settings(path), "host") == {}
-    assert not path.exists()
-
-
-def test_s033_4_repo_mode_fix_leaves_a_committed_plugin_byte_for_byte(ss: ModuleType, tmp_path: Path) -> None:
-    text = json.dumps(committed(permissions={"allow": []}), indent=4)
-    path = write(tmp_path, ".claude/settings.json", text)
-    settings = ss.load_settings(path)
-    assert ss.fix_plugin(path, settings, "repo") == settings
-    assert path.read_text(encoding="utf-8") == text
-
-
-def test_s033_4_repo_mode_reads_the_settings_and_fix_writes_them(ss: ModuleType, tmp_path: Path) -> None:
-    path = write(tmp_path, ".claude/settings.json", SETTINGS_TEXT)
-    settings = ss.load_settings(path)
-    assert [r.state for r in ss.plugin_rows(settings, lambda: [])] == ["PLUGIN_MISSING"]
-    merged = ss.fix_plugin(path, settings, "repo")
-    written = json.loads(path.read_text(encoding="utf-8"))
-    assert written == merged
-    assert written["permissions"] == {"allow": ["Bash(ls)"]}
-    assert written["enabledPlugins"] == {"other@mine": True, "shipmill@shipmill": True}
-    assert written["extraKnownMarketplaces"]["shipmill"]["source"] == {"source": "github", "repo": "shipmill/shipmill"}
-    assert [r.state for r in ss.plugin_rows(written, lambda: [])] == ["PLUGIN_OK"]
-    (tmp_path / "fresh").mkdir()
-    absent = tmp_path / "fresh" / ".claude" / "settings.json"
-    ss.fix_plugin(absent, {}, "repo")
-    assert json.loads(absent.read_text(encoding="utf-8"))["enabledPlugins"] == {"shipmill@shipmill": True}
-
-
-@pytest.mark.parametrize("mode", ["host", "repo"])
-def test_s033_4_disabled_reads_disabled_in_either_mode_and_fix_leaves_it(
-    ss: ModuleType, tmp_path: Path, mode: str
-) -> None:
-    text = '{"enabledPlugins": {"shipmill@shipmill": false}}'
-    path = write(tmp_path, ".claude/settings.json", text)
-    settings = ss.load_settings(path)
-    rows = ss.plugin_rows(settings, lambda: []) if mode == "repo" else host_rows(ss, settings, listing())
-    assert [r.state for r in rows] == ["PLUGIN_DISABLED"]
-    ss.fix_plugin(path, settings, mode)
-    assert path.read_text(encoding="utf-8") == text
-
-
-# setup_state.py as the skill runs it: a fake gh, no claude on PATH, a HOME of its own
-
-FAKE_SETUP_GH = (
-    """#!{python}
-import json, sys
-args = """
-    + ARGS
-    + """
-if args[:1] and args[0].startswith("shipmill=="):  # as uvx: `shipmill gh`, the writer with [agents] (spec 050)
-    args = args[args.index("gh") + 1 :]
-if args[:2] == ["label", "list"]:
-    print("[]")
-elif any(a.endswith("marketplace.json") for a in args):
-    entry = {{"name": "shipmill", "source": {{"source": "github", "repo": "shipmill/shipmill", "ref": "v0.80.1"}}}}
-    print(json.dumps({{"plugins": [entry]}}))
-elif args[:1] == ["api"] and "repos/romamo/demo" in args:
-    print("true")
-elif args[:2] == ["api", "users/romamo"]:  # the Identity row's siblings (spec 082): the owner's kind
-    print("User")
-elif args[:2] == ["api", "user"]:
-    print("romamo")
-elif args[:2] == ["api", "--paginate"]:  # the owner's repos: this one alone, so no sibling
-    print("false romamo/demo")
-elif args[:2] == ["label", "create"]:
-    pass
-else:
-    sys.stderr.write("unexpected gh " + " ".join(args) + "\\n")
-    sys.exit(1)
-"""
-)
-
-
-def setup_repo(tmp_path: Path, config: str, settings: str | None) -> Path:
-    root = inited_checkout(tmp_path / "demo", f"https://github.com/{REPO}.git").root
-    write(root, ".github/shipmill.toml", config)
-    write(root, "CONTRIBUTING.md", "# Contributing\n\nOpen an issue first.\n")
-    if settings is not None:
-        write(root, ".claude/settings.json", settings)
-    return root
-
-
-def run_setup(tmp_path: Path, root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir(exist_ok=True)
-    executable(fakes / "gh", FAKE_SETUP_GH.format(python=sys.executable))
-    executable(fakes / "uvx", FAKE_SETUP_GH.format(python=sys.executable))
-    home = tmp_path / "home"
-    home.mkdir(exist_ok=True)
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "HOME": str(home)}
-    command = [sys.executable, str(SETUP), REPO, "--repo-dir", str(root), "--json", *flags]
-    return subprocess.run(command, capture_output=True, text=True, check=False, env=env)
-
-
-def states(done: subprocess.CompletedProcess[str]) -> dict[str, str]:
-    assert done.returncode in (0, 1), done.stderr
-    return {row["state"]: row["detail"] for row in map(json.loads, done.stdout.splitlines())}
-
-
-GATE = '[agents]\nprompt = "/shipmill:github-issue-triage {repo}"\nmode = "headless"\n'
-
-
-@pytest.mark.parametrize("settings", [None, SETTINGS_TEXT])
-def test_s033_2_fix_in_host_mode_never_touches_settings_without_the_plugin(
-    tmp_path: Path, settings: str | None
-) -> None:
-    root = setup_repo(tmp_path, GATE, settings)
-    found = states(run_setup(tmp_path, root, "--fix"))
-    path = root / ".claude" / "settings.json"
-    if settings is None:
-        assert not (root / ".claude").exists()
-    else:
-        assert path.read_text(encoding="utf-8") == settings
-    assert found["PLUGIN_OK"] == "claude isn't on PATH, installs not read"
-
-
-COMMITTED_TEXT = (
-    '{\n  "permissions": {\n    "allow": ["Bash(ls)"]\n  },\n  "extraKnownMarketplaces": {\n'
-    '    "shipmill": {"source": {"source": "github", "repo": "shipmill/shipmill"}}\n  },\n'
-    '  "enabledPlugins": {\n    "shipmill@shipmill": true\n  }\n}\n'
-)
-LEFT_TEXT = '{\n  "permissions": {\n    "allow": [\n      "Bash(ls)"\n    ]\n  }\n}\n'
-
-
-def test_s033_3_fix_in_host_mode_removes_the_committed_plugin_end_to_end(tmp_path: Path) -> None:
-    root = setup_repo(tmp_path, GATE, COMMITTED_TEXT)
-    before = run_setup(tmp_path, root)
-    assert before.returncode == 1
-    assert '--fix removes "shipmill@shipmill"' in states(before)["PLUGIN_COMMITTED"]
-    path = root / ".claude" / "settings.json"
-    assert path.read_text(encoding="utf-8") == COMMITTED_TEXT  # a read changes nothing
-    found = states(run_setup(tmp_path, root, "--fix"))
-    assert "PLUGIN_COMMITTED" not in found
-    assert found["PLUGIN_OK"] == "claude isn't on PATH, installs not read"
-    assert path.read_text(encoding="utf-8") == LEFT_TEXT
-
-
-def test_s033_3_fix_in_host_mode_deletes_a_settings_file_left_empty_end_to_end(tmp_path: Path) -> None:
-    root = setup_repo(tmp_path, GATE, '{"enabledPlugins": {"shipmill@shipmill": true}}')
-    found = states(run_setup(tmp_path, root, "--fix"))
-    assert not (root / ".claude" / "settings.json").exists()
-    assert found["PLUGIN_OK"] == "claude isn't on PATH, installs not read"
-
-
-def test_s033_4_fix_in_repo_mode_writes_the_settings(tmp_path: Path) -> None:
-    root = setup_repo(tmp_path, GATE + 'plugin = "repo"\n', SETTINGS_TEXT)
-    assert "PLUGIN_MISSING" in states(run_setup(tmp_path, root))
-    assert "PLUGIN_OK" in states(run_setup(tmp_path, root, "--fix"))
-    written = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert written["enabledPlugins"] == {"other@mine": True, "shipmill@shipmill": True}
-    assert written["permissions"] == {"allow": ["Bash(ls)"]}
 
 
 # --- S-033-9: the gate hands every session the key it used -------------------------------------
@@ -698,16 +327,18 @@ def test_s033_13_init_writes_a_commented_plugin_line_and_still_parses(tmp_path: 
 
 
 def test_s033_14_init_and_setup_fix_leave_contributing_alone(tmp_path: Path) -> None:
-    root = setup_repo(tmp_path, GATE, None)
-    write(root, "CHANGELOG.md", CHANGELOG)
-    before = (root / "CONTRIBUTING.md").read_bytes()
-    init(root, "ci.yml", force=True)
-    states(run_setup(tmp_path, root, "--fix"))
-    assert (root / "CONTRIBUTING.md").read_bytes() == before
+    setups = Setups.at(tmp_path)
+    setups.write("CONTRIBUTING.md", "# Contributing\n\nOpen an issue first.\n")
+    setups.write("CHANGELOG.md", CHANGELOG)
+    before = (setups.root / "CONTRIBUTING.md").read_bytes()
+    init(setups.root, "ci.yml", force=True)
+    setups.write(".github/shipmill.toml", CONFIG)
+    setups.run("--fix")
+    assert (setups.root / "CONTRIBUTING.md").read_bytes() == before
 
 
 def test_s033_14_no_skill_or_package_file_holds_text_for_a_clients_contributing() -> None:
-    """Only two files name CONTRIBUTING.md: setup_state.py, which reads it for a stale rule
+    """Only two files name CONTRIBUTING.md: what `state setup` reads a checkout with, for a stale rule
     (D-42), and shipmill-setup's SKILL.md, which says never to edit it or draft text for it"""
     naming = sorted(
         str(path.relative_to(ROOT))
@@ -715,8 +346,7 @@ def test_s033_14_no_skill_or_package_file_holds_text_for_a_clients_contributing(
         for path in (ROOT / folder).rglob("*")
         if path.is_file() and path.suffix != ".pyc" and "CONTRIBUTING" in path.read_text(encoding="utf-8")
     )
-    # setup_state.py's logic is src/shipmill/state/setup.py since spec 148
-    assert naming == ["skills/shipmill-setup/SKILL.md", "src/shipmill/state/setup.py"]
+    assert naming == ["skills/shipmill-setup/SKILL.md", "src/shipmill/host/setup_tree.py"]
     assert "never edit CLAUDE.md, AGENTS.md, or CONTRIBUTING.md, nor draft text for them" in folded(
         "skills", "shipmill-setup", "SKILL.md"
     )

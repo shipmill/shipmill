@@ -1,21 +1,19 @@
-"""Spec 151's moved readers: triage, upstream, the pull request gate's land window and setup read a
+"""Spec 151's moved readers: triage, upstream, and the pull request gate's land window read a
 label spelled in another case as the lowercase one, since GitHub compares a label's name case-blind
 and keeps the spelling a person typed"""
 
 from __future__ import annotations
 
 import datetime as dt
-import json
 from typing import Any
 
 import pytest
 
-from shipmill import item_rules, model
+from shipmill import item_rules
 from shipmill.domain.gate.zone_reads import WindowRead
 from shipmill.domain.items import closed_rules, triage_text, upstream_reports
 from shipmill.domain.items.window import WindowNow, queued
 from shipmill.ops.gate_answer import label_names
-from shipmill.state import setup
 
 from . import questions, threads, triage_rules, verdicts
 
@@ -161,30 +159,3 @@ def test_s151_12_the_gate_reads_an_issues_labels_case_blind() -> None:
     assert "needs-decision" in labels
     assert labels.names == ("Needs-Decision",)
     assert not label_names({}, "#12")
-
-
-class FakeGh:
-    """Answers `gh label list` with the repo's labels and records every call"""
-
-    def __init__(self, names: list[str]) -> None:
-        self.names = names
-        self.calls: list[list[str]] = []
-
-    def __call__(self, cmd: list[str]) -> str:
-        self.calls.append(cmd)
-        return json.dumps([{"name": n} for n in self.names]) if cmd[1:3] == ["label", "list"] else ""
-
-
-def test_s151_13_setup_counts_needs_decision_in_another_case_as_there_and_creates_none() -> None:
-    wanted = {name: ("ededed", "d") for name in ("postponed", "needs-decision", "upstream")}
-    gh = FakeGh(["Needs-Decision", "Postponed", "bug"])
-    have = setup.existing_labels("me/demo", gh)
-    assert have.names == ("Needs-Decision", "Postponed", "bug")
-    missing = setup.missing_labels(wanted, have)
-    assert missing == ["upstream"]
-    setup.create_labels("me/demo", wanted, missing, ["gh"], gh)
-    created = [call[3] for call in gh.calls if call[1:3] == ["label", "create"]]
-    assert created == ["upstream"]
-    assert setup.labels_row(setup.missing_labels(wanted, model.Labels.of(["NEEDS-DECISION"])), wanted).detail == (
-        "postponed, upstream"
-    )

@@ -175,6 +175,7 @@ SITES = {
     ("host/sandbox.py", "_probe"): "the sandbox's bwrap and socat probes",
     ("store/files.py", "mounts"): "mount",
     ("store/watch_host.py", "answer_version"): "`<program> --version`, gh's too, which asks GitHub nothing",
+    ("host/setup_tree.py", "installs"): "claude plugin list",
     ("host/spec_tree.py", "SpecTree._specs"): "specs.py",
     ("forge/gate_gh.py", "tool_run"): "uvx shipmill",
     ("host/same_change.py", "own_merge"): "git",

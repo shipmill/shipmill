@@ -750,16 +750,10 @@ file = "README.md"
 def test_environments_and_the_incident_label_come_from_the_config(ws: ModuleType) -> None:
     policy = Path(".github/shipmill.toml")
     want = [ws.Environment("staging", None, 0), ws.Environment("production", "staging", 60)]
-    for envs, label in (
-        (ws.environments_310(CONFIG, policy), ws.incident_label_310(CONFIG, policy)),
-        (ws.config(CONFIG, policy).environments, ws.config(CONFIG, policy).incident_label),
-    ):
-        assert envs == want
-        assert label == "incident"
-    assert ws.environments_310('mode = "release"\n', policy) == []
-    assert ws.environments_310(CONFIG.replace("# [environments.example]", "[environments]"), policy) == want
+    assert ws.config(CONFIG, policy).environments == want
+    assert ws.config(CONFIG, policy).incident_label == "incident"
     sev1 = CONFIG + "\n[operate]\nincident_label = 'sev1'\n"
-    assert ws.incident_label_310(sev1, policy) == "sev1"
+    assert ws.config(sev1, policy).incident_label == "sev1"
     assert ws.config('mode = "release"\n', policy) == ws.Config([], "incident")
 
 
@@ -799,21 +793,6 @@ def test_deploy_autonomy_comes_from_the_config(ws: ModuleType, section: str) -> 
     assert [e.deploy for e in read.environments] == ["act", "observe"]
     with pytest.raises(SystemExit, match="must be one of") as refused:
         ws.config(CONFIG + section.replace("observe", "never"), policy)
-    assert refused.value.code == 2
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        INLINE,
-        'environments.staging.lane = "rc"\n',
-        "[environments.a.b]\n",
-        "[environments.prod]\nfrom = 'staging'\nbake_minutes = 1_000\n",
-    ],
-)
-def test_the_310_fallback_refuses_what_it_cannot_read(ws: ModuleType, config: str) -> None:
-    with pytest.raises(SystemExit, match=r"can't read \[environments\] on Python 3\.10: use 3\.11\+") as refused:
-        ws.environments_310(config, Path(".github/shipmill.toml"))
     assert refused.value.code == 2
 
 

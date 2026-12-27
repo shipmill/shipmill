@@ -9,7 +9,7 @@ from .test_label_name import ROOT, SRC, lowered_labels
 
 MOVED = ("state", "scripts")
 # The runs-on reads moved from setup_state.py: a runner's labels, no item's (spec 151, Out of scope)
-RUNNER_READS = {("state/setup.py", "shipmill_runners")}
+RUNNER_READS = {("commands/_state_setup/texts.py", "job_runner")}
 # The scripts spec 151 names as comparing a label's name before spec 148 moved their logic out
 NAMED_SCRIPTS = (
     "github-issue-triage/scripts/triage_state.py",
