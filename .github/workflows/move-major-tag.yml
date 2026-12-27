@@ -113,11 +113,12 @@ jobs:
           echo "app-id=$app_id" >> "$GITHUB_OUTPUT"
 
       # PyPI's simple index can list a release minutes after publish.yml's upload passed (#1470),
-      # and the token's check below resolves the release's shipmill inside git's credential
-      # helper, where uv's "no version" would read as a bad key. So the version resolves here
-      # first, past uv's cache (a restored one may predate the release), every 20 s for up to 10
-      # minutes: the references move only once PyPI serves it (D-50), and out of time the step
-      # fails naming the index, with nothing pushed
+      # and one answer that lists it says nothing about the next (#3734). So the release's shipmill
+      # is installed here, past uv's cache (a restored one may predate the release), tried every
+      # 20 s for up to 10 minutes, and git's credential helper below runs this install: no later
+      # step asks the index, where uv's "no version" would read as a bad key. The references move
+      # only once PyPI serves it (D-50), and out of time the step fails naming the index, with
+      # nothing pushed
       - name: Wait for PyPI to serve the release
         if: inputs.land-environment != '' && steps.check.outputs.newest == 'true'
         shell: bash
@@ -125,9 +126,10 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           version="${TAG#v}"
+          export UV_TOOL_DIR="$RUNNER_TEMP/shipmill-tool" UV_TOOL_BIN_DIR="$RUNNER_TEMP/shipmill-bin"
           for waited in $(seq 0 20 600); do
             if [ "$waited" -gt 0 ]; then sleep 20; fi
-            if uvx --refresh-package shipmill --from "shipmill==$version" shipmill --version; then
+            if uv tool install --refresh-package shipmill "shipmill==$version" && "$UV_TOOL_BIN_DIR/shipmill" --version; then
               echo "PyPI serves shipmill $version"
               exit 0
             fi
@@ -145,8 +147,8 @@ jobs:
       # cleared (an empty value resets the list), and the App's credential helper replaces any
       # other. The helper mints the token, limited to this repository and contents write (D-90,
       # #1189), so the check proves the same token the push uses, from the release's own
-      # shipmill, which the wait above saw PyPI serve (D-50), read past uv's cache as the wait
-      # reads it (#1470); git runs it through sh, so its words are quoted as shlex quotes them.
+      # shipmill, which the wait above installed (#3734); git runs it through sh, so its words are
+      # quoted as shlex quotes them.
       # The settings name the key's path and hold no token
       - name: Check the App's token
         id: app
@@ -155,11 +157,10 @@ jobs:
         env:
           APP_KEY: ${{ steps.key.outputs.path }}
           APP_ID: ${{ steps.key.outputs.app-id }}
-          TAG: ${{ inputs.tag }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           helper="!$(python3 -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' \
-            uvx --refresh-package shipmill --from "shipmill==${TAG#v}" shipmill app-token "$GITHUB_REPOSITORY" \
+            "$RUNNER_TEMP/shipmill-bin/shipmill" app-token "$GITHUB_REPOSITORY" \
             --permission contents=write --app-id "$APP_ID" --app-key "$APP_KEY" --git-credential)"
           config="$RUNNER_TEMP/shipmill-app-git.env"
           {
