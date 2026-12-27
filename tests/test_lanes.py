@@ -8,9 +8,9 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.domain.release.changelog import Changelog
+from shipmill.domain.release.deployment import WorkflowRun
 from shipmill.domain.release.plan import Decision, Event, Hotfix
 from shipmill.errors import ReleaseError
-from shipmill.github import WorkflowRun
 from shipmill.host.git import Git
 from shipmill.land import ActionsRun, Stop, cleanup, land, prepare, work_branch
 from shipmill.policy import Lane, Mode, Policy, Style

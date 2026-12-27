@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import github
+from shipmill.domain.items import label_registry
 from shipmill.label_registry import REGISTRY, Prefix, description, look
 
 from . import source_tree
@@ -168,7 +169,7 @@ CREATED_BEFORE = {
 
 @pytest.mark.parametrize(("name", "before"), sorted(CREATED_BEFORE.items()))
 def test_github_creates_each_label_with_the_description_it_gave_before(name: str, before: str) -> None:
-    assert github.created_description(name) == before
+    assert label_registry.created_description(name) == before
 
 
 def test_moves_create_their_labels_as_before() -> None:

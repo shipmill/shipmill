@@ -13,10 +13,12 @@ from shipmill.doctor import incident_checks
 from shipmill.domain.marks import intake_marks
 from shipmill.domain.marks.hand import held
 from shipmill.domain.release import release_marks
+from shipmill.domain.release.incident_issue import Incident, read_incident
 from shipmill.errors import ReleaseError
 from shipmill.github import PROPOSAL_LABEL, Issue
-from shipmill.operate import Incident, approve, deploy_marker, read_incident
 from shipmill.operations import Code, Refused
+from shipmill.ops.deploy_proposal import deploy_marker
+from shipmill.ops.operate_approve import approve
 from shipmill.ops.release_proposal import Outcome, close_released, marker, propose
 from shipmill.policy import Lane
 from shipmill.version import Version

@@ -14,6 +14,7 @@ from shipmill.agent_marker import marked
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
 from shipmill.domain.gate.worktrees import BranchPull, EndedPull
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, WorkflowRun
 from shipmill.domain.release.hub_items import (
     IssueClose,
     Milestone,
@@ -25,16 +26,12 @@ from shipmill.domain.release.hub_items import (
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     LABELLED_LIMIT,
-    Deployment,
-    DeploymentState,
-    DeploymentStatus,
     Forbidden,
     Issue,
     LabelledItems,
     MergeMethods,
     RepoLabel,
     RunState,
-    WorkflowRun,
 )
 from shipmill.host.git import Git
 from shipmill.host.release_files import ReleaseFiles

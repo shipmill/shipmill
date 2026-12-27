@@ -27,6 +27,7 @@ USERS = {
     "shipmill.commands.close__milestone",
     "shipmill.forge.release_writes",
     "shipmill.forge.upgrade_issues",
+    "shipmill.commands.operate",
 }
 """Every module that may import the writer: a release command of spec 174, `upgrade --propose` in the land job
 (S-174-3), or the adapter of one"""

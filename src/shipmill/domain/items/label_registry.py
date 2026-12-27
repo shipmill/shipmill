@@ -576,7 +576,7 @@ REGISTRY = Registry(
         Label(
             ConfigKey("operate", "incident_label", LabelName(INCIDENT)),
             "An environment's incident shipmill operate opened; it holds the blocker lanes while open.",
-            _writer([C, P], "operate.py through github.py"),
+            _writer([C, P], "operate.py through operate_gh.py"),
             ("gate.py", "pr_gate.py", "triage_state.py", "watch_state.py", "intake_state.py (skip)"),
             public=False,
             color=Color("b60205"),
@@ -708,6 +708,14 @@ def description(name: str) -> str:
         return label.description.value
     rest = name[len(label.identity.value) :]
     return LABEL_PLACEHOLDER.sub(lambda _: rest, label.description.value, count=1)
+
+
+def created_description(label: str) -> str:
+    """The description a label shipmill creates gets: its record's (spec 128). The one name no record holds is a
+    configured `[operate] incident_label`, which takes the incident record's"""
+    if REGISTRY.covering(label) is None:
+        return REGISTRY.by_key("operate", "incident_label").description.value
+    return description(label)
 
 
 def color(name: str) -> str:

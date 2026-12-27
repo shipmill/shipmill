@@ -8,8 +8,9 @@ import pytest
 
 from shipmill.commands import decide_record
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus
 from shipmill.errors import ReleaseError
-from shipmill.github import AuthoredIssue, Deployment, DeploymentState, DeploymentStatus, Issue, authored_of
+from shipmill.github import AuthoredIssue, Issue, authored_of
 
 from . import releases
 from .conftest import POLICY, Repo, at_day

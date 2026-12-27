@@ -107,7 +107,8 @@ The item as read:
 | `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
 | `domain/gate/spec_format.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `domain/gate/spec_format` | `domain/gate/spec_format` |
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `store/cache` | `cli`, `ops/item_answer`, `store/cache` |
-| `domain/items/labelled_issue.LabelledIssue` | `number`, `title`, `body`, `closed_at`, `labels`, `author` | `domain/items/labelled_issue` | `deprecations_report`, `operate`, `ops/release_proposal`, `policy/upgrade_issue` |
+| `domain/items/labelled_issue.LabelledIssue` | `number`, `title`, `body`, `closed_at`, `labels`, `author` | `domain/items/labelled_issue` | `deprecations_report`, `ops/release_proposal`, `policy/upgrade_issue` |
+| `domain/release/incident_issue.IncidentIssue` | `number`, `title`, `body`, `closed_at` of an issue with the incident label, open or closed | `forge/operate_gh` | `ops/incident` |
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
 | `domain/release/hub_items.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `domain/release/` | `reconcile/release_goal` |
 | `domain/release/hub_items.MilestoneIssues` | a milestone's issues, open and closed | `domain/release/` | `reconcile/release_goal` |
@@ -584,9 +585,9 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
 | `State` | `domain.gate.prompt.StateScripts`, `reconcile/state_read.StateRead`, `reconcile/state_read.WatchState` | how the gate runs and reads the state scripts |
 | `GateState` | `ops/host_checks.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
-| `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
+| `State` | `domain/release/deployment.DeploymentState`, `domain/release/deployment.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
-| `State` | `domain/release/release_marks.IncidentState`, `domain/release/release_marks.IncidentMark` (the state moved from `operate` with spec 160), `operate.Incident`, `operate.CommitIncident`, `operate.Rollback`, `operate.CommitRollback`, `operate.Compared` | an environment's incident and rollback |
+| `State` | `domain/release/release_marks.IncidentState`, `domain/release/release_marks.IncidentMark` (the state moved from `operate` with spec 160), `domain/release/incident_issue.Incident`, `domain/release/incident_issue.CommitIncident`, `ops/rollback.Rollback`, `ops/rollback.CommitRollback`, `ops/compare_incident.Compared` | an environment's incident and rollback |
 | `State` | `policy.land_window.WindowState` | whether a landing window is open |
 | `State` | `forge/tick_read.TickSettle` | the tick's read token |
 | `Wait` | `domain/release/milestone_goal.SpecWait`, `domain/release/plan.MilestoneWaiting` | what holds a milestone's spec, not an item's blocker |
@@ -605,7 +606,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chain.ChainItem.holds` |
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `gate_records.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
-| `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
+| `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `domain/release/deployment.DeploymentStatus` |
 | `State` | `domain/gate/red_base.BaseState`, `domain/gate/red_base.Ran` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
 | `State` | `commands/_state_setup/row.Row` | a setup check's row: `state`, `detail`, `warning` |
 | `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
@@ -890,7 +891,7 @@ the issue that splits it.
 | `forge.gh_merge` | Adapter | gh's words for a merge, read once into `domain.items.merge` and said again with the head, the body and the author the operation chose |
 | `domain/release/milestone_goal`, `domain/release/milestone_rows`, `reconcile/release_goal` | Model, Reconciler | whether a milestone's goal is done (spec 022) |
 | `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
-| `operate` | Reconciler | environments: promotes, records health, rolls back |
+| `reconcile/operate_pass` | Reconciler | environments: promotes, records health, rolls back |
 | `ops.permission_issue` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
 | `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair; declared in `domain/marks/plan_marks.py` since spec 169, which the flat module imports back |
 | `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts; declared in `domain/items/plan_rule.py` since spec 169, which the flat module imports back |

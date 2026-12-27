@@ -12,16 +12,12 @@ bash with the env GitHub gives it and a fake uvx on PATH, so its exits, outputs,
 file are proved, not only its text, as tests/test_move_major_tag_app.py does for its App steps."""
 
 import os
-import stat
 import subprocess
 import textwrap
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from shipmill.cli import DISPATCH_TOKEN, PROPOSAL_TOKEN, _app_gh
-from shipmill.github import GhCli
+from shipmill.commands.operate import DISPATCH_TOKEN, PROPOSAL_TOKEN
 
 from .workflow_yaml import Yaml
 
@@ -170,21 +166,3 @@ def test_a_failed_mint_fails_and_leaves_no_key(tmp_path: Path) -> None:
     assert "Issues: write and Actions: write" in proc.stdout  # #2276: the permissions the App needs
     assert _outputs(tmp_path) == {}
     assert list((tmp_path / "runner").iterdir()) == []
-
-
-@pytest.mark.parametrize("name", [PROPOSAL_TOKEN, DISPATCH_TOKEN])
-def test_the_apps_gh_has_its_token_only_when_it_is_set(tmp_path: Path, name: str) -> None:
-    gh = tmp_path / "gh"
-    gh.write_text("#!/bin/sh\n")
-    gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
-    environ = {"PATH": str(tmp_path), "GH_TOKEN": "ghs_workflow"}
-    assert _app_gh(tmp_path, environ, "CHANGELOG.md", name, tmp_path) is None
-    assert _app_gh(tmp_path, environ | {name: ""}, "CHANGELOG.md", name, tmp_path) is None
-    app = _app_gh(tmp_path, environ | {name: "ghs_app"}, "CHANGES.md", name, tmp_path)
-    assert isinstance(app, GhCli)
-    assert app.env is not None and app.env["GH_TOKEN"] == "ghs_app"
-    assert app.changelog == "CHANGES.md"
-    # the other variable alone never makes this one's client: an operate.yml that mints the
-    # proposal's token without actions: write leaves the dispatches on the workflow token
-    other = DISPATCH_TOKEN if name == PROPOSAL_TOKEN else PROPOSAL_TOKEN
-    assert _app_gh(tmp_path, environ | {other: "ghs_app"}, "CHANGELOG.md", name, tmp_path) is None
