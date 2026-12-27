@@ -13,10 +13,10 @@ from shipmill.domain.items.command_marks import WaitMark, wait_pair
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import TEXT_WAIT
 from shipmill.domain.items.link import LinkKind
-from shipmill.domain.items.relations import Linkable, RelationFailed, RelationHub
+from shipmill.domain.items.relations import ItemUnread, Linkable, RelationFailed, RelationHub
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.effect import Effect, Writes
-from shipmill.ops.product_edge import Edge, read_outside, same
+from shipmill.ops.product_bounds import Bounds, read_outside, same
 from shipmill.ops.refusal import Code, Refusal, collect, refuse
 from shipmill.ops.result import Result
 from shipmill.policy.table import CONFIG_PATH
@@ -89,7 +89,7 @@ def unlink(hub: RelationHub, given: Link) -> Effect[Linking]:
     """The link and every record of it gone. The relation goes first, since only its removal tells
     whether the forge refuses it, and one that stays still holds the item, so no comment says otherwise.
     That comment goes before the records, which a run that failed leaves for the next to find"""
-    one, other = _both(hub, given, Code.BAD_ARGUMENTS)
+    one, other = _both(hub, given, Code.BAD_ARGUMENTS, leaving=True)
     lines: list[str] = []
     failed, related, kept = None, False, False
     if one.kind is Kind.PULL:
@@ -229,17 +229,27 @@ def kept_plan(one: Linkable, failed: RelationFailed) -> Refusal | None:
 # -- a link's own steps ----------------------------------------------------------------------------
 
 
-def _both(hub: RelationHub, given: Link, on_pull: Code) -> tuple[Linkable, Linkable]:
-    """Both items read; a pull request may wait, on an issue or a pull request, and be nothing else"""
+def _both(hub: RelationHub, given: Link, on_pull: Code, *, leaving: bool = False) -> tuple[Linkable, Linkable]:
+    """Both items read; a pull request may wait, on an issue or a pull request, and be nothing else. A link
+    that leaves is taken off an outside item the host's login reads, once the App can't"""
     if given.item == given.other:
         raise refuse(Code.BAD_ARGUMENTS, f"{given.item} can't be linked to itself", rule="S-041-11")
     one = hub.item(given.item)
     if given.child and one.kind is Kind.PULL:
         raise refuse(Code.BAD_ARGUMENTS, f"{one.ref} is a pull request, not an issue")
-    other = read_outside(hub, given.other) if given.outside else hub.item(given.other)
+    other = _outside(hub, given.other, leaving=leaving) if given.outside else hub.item(given.other)
     if other.kind is Kind.PULL and one.kind is not Kind.PULL:
         raise refuse(on_pull, f"{other.ref} is a pull request, not an issue")
     return one, other
+
+
+def _outside(hub: RelationHub, ref: ItemRef, *, leaving: bool) -> Linkable:
+    if not leaving:
+        return read_outside(hub, ref)
+    try:
+        return hub.item(ref)
+    except ItemUnread:
+        return hub.item(ref, as_writer=True)
 
 
 def _hold_pull(hub: RelationHub, given: Link, one: Linkable, other: Linkable) -> Effect[Linking]:
@@ -301,34 +311,34 @@ def _record(
 # -- the product's limits --------------------------------------------------------------------------
 
 
-def refuse_across(given: Link, edge: Edge) -> None:
+def refuse_across(given: Link, bounds: Bounds) -> None:
     """Refuse a link that isn't the component's to make or take off, before any read of its items"""
-    collect(edge.refusal(given.item, given.other, child=given.child))
+    collect(bounds.refusal(given.item, given.other, child=given.child))
 
 
-def waits_outside(given: Link, edge: Edge, *, coordinated: bool) -> bool:
+def waits_outside(given: Link, bounds: Bounds, *, coordinated: bool) -> bool:
     """Whether the item waits on one outside the product; refused where the checkout's `[product]` doesn't
     allow the link, before any read of its items. With coordinated, the home links the product's items, and
     holds none of a component's on one of its own"""
-    item, other, product = given.item, given.other, edge.config
+    item, other, product = given.item, given.other, bounds.config
     if coordinated and (product is None or not product.repos):
         said = f"--product is the coordinator's: it needs [product] repos in {CONFIG_PATH}, which only the home has"
         raise refuse(Code.BAD_ARGUMENTS, said, rule="D-47")
-    refuse_across(given, edge)
-    if edge.outside(item):
+    refuse_across(given, bounds)
+    if bounds.outside(item):
         if not coordinated:
             return False
         said = (
             f"--product links only the items of the product's repos: {item} is in neither a repo [product] repos "
-            f"lists ({', '.join(product.repos if product else ())}) nor the home repo ({edge.own})"
+            f"lists ({', '.join(product.repos if product else ())}) nor the home repo ({bounds.own})"
         )
         raise refuse(Code.CROSS_REPO, said, rule="S-038-29")
-    if edge.outside(other):
+    if bounds.outside(other):
         if given.child:
             said = f"{other} is outside the product, so an item here may wait on it and never has it as a sub-issue"
             raise refuse(Code.CROSS_REPO, said, f"link {item} --blocked-by {other}", rule="S-038-29")
         return True
-    if coordinated and not given.child and same(other.repo, edge.own) and not same(item.repo, edge.own):
+    if coordinated and not given.child and same(other.repo, bounds.own) and not same(item.repo, bounds.own):
         said = (
             f"{item} is in a listed repo of the product and {other} in its home repo: no component issue "
             "waits on a home-repo item"

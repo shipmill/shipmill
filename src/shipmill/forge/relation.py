@@ -134,6 +134,7 @@ class Relations(ItemHub):
     def __init__(self, reach: Reach, bot_login: str | None = None) -> None:
         super().__init__(reach.writer)
         self._reach = reach
+        self._as_writer: set[str] = set()
         self._given = bot_login
         self.app = functools.cache(self._app)
 
@@ -145,7 +146,9 @@ class Relations(ItemHub):
     # -- reads ---------------------------------------------------------------------------------------
 
     def item(self, ref: ItemRef, *, as_writer: bool = False) -> Linkable:
-        run = self._reach.writer.graphql if as_writer else self._reach.reads(ref)
+        if as_writer:
+            self._as_writer.add(ref.repo.casefold())
+        run = self._reads(ref)
         owner, _, name = ref.repo.partition("/")
         answer = run(ITEM, {"owner": owner, "name": name, "number": ref.number})
         errors = answer.get("errors") or []
@@ -159,6 +162,13 @@ class Relations(ItemHub):
             raise ItemUnread(f"no issue {ref}")
         complete_thread(node, (owner, name), lambda query, names: run(query, dict(names)))
         return self._linkable(ItemRef(str(repository.get("nameWithOwner") or ref.repo), ref.number), node, repository)
+
+    def _reads(self, ref: ItemRef) -> Runner:
+        """What reads ref: the token that writes for a repo an item was once read with it in, else its reach's"""
+        return self._reach.writer.graphql if self._written(ref) else self._reach.reads(ref)
+
+    def _written(self, ref: ItemRef) -> bool:
+        return ref.repo.casefold() in self._as_writer
 
     def _linkable(self, ref: ItemRef, node: dict[str, Any], repository: Mapping[str, Any]) -> Linkable:
         owner, _, name = ref.repo.partition("/")
@@ -203,7 +213,8 @@ class Relations(ItemHub):
 
     def _blocking_reads(self, one: ItemRef, other: ItemRef) -> Runner:
         """The other's token sees a private blocker the host's login may not, where it covers one's repo"""
-        return self._reach.reads(other) if self._reach.covers(other) else self._reach.reads(one)
+        seen = self._written(other) or self._reach.covers(other)
+        return self._reads(other) if seen else self._reads(one)
 
     def _blockers(self, run: Runner, one: Linkable) -> frozenset[ItemRef]:
         found: set[ItemRef] = set()
@@ -248,8 +259,8 @@ class Relations(ItemHub):
         def read(refs: Sequence[ItemRef]) -> None:
             asked: dict[int, list[ItemRef]] = {}
             for ref in dict.fromkeys(ref for ref in refs if ref not in items):
-                token = self._reach.token(ref)
-                readers.setdefault(id(token), ChainReader(self._reach.reads(ref)))
+                token = self._reach.writer if self._written(ref) else self._reach.token(ref)
+                readers.setdefault(id(token), ChainReader(self._reads(ref)))
                 asked.setdefault(id(token), []).append(ref)
             for token_id, group in asked.items():
                 for ref, item in readers[token_id].read(group).items():

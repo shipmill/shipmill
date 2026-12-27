@@ -135,7 +135,7 @@ writes a dependency on another repo as a stand-in instead of a direct `Depends o
 
 `chains.py link` run from a component's checkout exits 2, before any write, when either
 reference names another repo than its own: an item there waits only on items in the same
-repo.
+repo. An issue outside the product, which `--blocked-by` names, is taken since D-238.
 
 ### Local triage reads a report as waiting outside
 
@@ -208,7 +208,8 @@ The coordinator's session (github-issue-triage's SKILL.md, Reports from other re
   through the session's own `shipmill gh` (the App's token over the home repo). Its reads of a listed repo (resolving each reference, checking whether
   the child is already linked) go through `shipmill gh --product <that repo>`, never the
   session's plain gh. It exits 2 before any read or write when the checkout has no
-  `[product] repos` or a reference is in neither a listed repo nor the home repo
+  `[product] repos` or a reference is in neither a listed repo nor the home repo, save an
+  issue outside the product that `--blocked-by` names (D-238)
 - **Ask:** when it can't tell which repos own the fault, it asks on the report through the
   needs-decision protocol (D-21), with `shipmill gh --product`
 - **Close:** for CLOSE_DUE, it comments a summary of what changed (each child, how it

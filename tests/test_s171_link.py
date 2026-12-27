@@ -332,6 +332,43 @@ def test_2862_no_text_of_a_public_item_names_a_private_one_outside(tmp_path: Pat
     assert world.steps == before and world.bodies == []
 
 
+# proves: S-038-29, S-081-18
+@pytest.mark.parametrize("item", [f"{REPO}#7", f"{API}#7"])
+def test_2862_the_link_a_refused_wait_names_is_one_that_works(tmp_path: Path, item: str) -> None:
+    world = product(tmp_path)
+    world.gh.api.granted[API] = GRANTED
+    world.state["private"].append(OUTSIDE)
+    waited = both(f"{OUTSIDE}#9")[1]
+    held = world.run(*waited, *(("-R", API) if item.startswith(API) else ()), "--json")
+    assert held.codes == ["PRIVATE_NAMED"]
+    named = held.json["refusals"][0]["fix"].partition(" link ")[2]
+    assert named.startswith(item)
+    assert world.run("link", *shlex.split(named)).code == 0
+    assert world.state["blocked_by"] == [[item, f"{OUTSIDE}#9"]]
+
+
+# proves: S-038-11
+def test_2862_a_wait_the_hosts_login_cant_see_is_found_and_taken_off(tmp_path: Path) -> None:
+    world = product(tmp_path, COMPONENT, hidden={HOST: {OUTSIDE}})
+    link, wait = both(f"{OUTSIDE}#9")
+    assert world.run(*link, "--json").json["link"] == "linked"
+    assert world.run(*link, "--json").json["link"] == "already linked"
+    assert world.run(*wait, "--json").json["link"] == "already linked"
+    assert world.gh.of("addBlockedBy") == [SESSION]
+    assert world.run("unlink", "#7", "--blocked-by", f"{OUTSIDE}#9").code == 0
+    assert world.state["blocked_by"] == []
+
+
+# proves: S-038-11
+def test_2862_a_wait_is_taken_off_an_issue_the_app_no_longer_reads(tmp_path: Path) -> None:
+    world = product(tmp_path, COMPONENT)
+    refusing(world, "addBlockedBy")
+    assert world.run(*both(f"{OUTSIDE}#9")[0], "--json").json["link"] == "text only"
+    world.gh.hidden[SESSION] = {OUTSIDE}
+    assert world.run("unlink", "#7", "--blocked-by", f"{OUTSIDE}#9").code == 0
+    assert OUTSIDE not in world.item["issue"]["body"] and world.labels == []
+
+
 # proves: S-038-11, S-038-29
 @pytest.mark.parametrize(
     ("config", "login", "argv"),

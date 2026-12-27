@@ -107,7 +107,7 @@ without `--home` or in the home itself, are read through plain gh as today.
 - `skills/github-issue-triage/SKILL.md`: a component's session reads the product's other
   repos with `shipmill gh --product` and writes only its own (D-84); a dependency on another
   repo's work is still a local stand-in, and `chains.py link` in a component still refuses
-  another repo's reference (S-038-11)
+  another repo's reference (S-038-11), save an issue outside the product to wait on (D-238)
 
 ### The superseded criterion
 
@@ -133,7 +133,7 @@ in a component, and updates its tests to this spec's behaviour.
 ## Out of scope
 
 - Writes across repos from a component: none, by D-84; filing and linking across repos stay the coordinator's (spec 038)
-- `chains.py link` in a component: it still refuses another repo's reference (S-038-11), so a dependency on another repo's work is still a stand-in
+- `chains.py link` in a component: it still refuses a reference to another repo of the product (S-038-11, D-238), so a dependency on another repo's work is still a stand-in
 - `chains.py show` and `upstream_state.py`: unchanged; their reads of other repos can take the read token in a later change
 - A clone or fetch of another repo's code with git: the read token never reaches git; a session reads files through the contents API
 - A `shipmill doctor` row for the read token: a failed read degrades to today's behaviour (the D-60 note, a refusal naming the fix), and the App already holds write on a connected product's repos; doctor can check it later if a failure shows up unseen

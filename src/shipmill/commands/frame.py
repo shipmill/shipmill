@@ -20,7 +20,7 @@ from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import OneCall, Writer
 from shipmill.host import checkout, repo_checkout
-from shipmill.ops.product_edge import Edge
+from shipmill.ops.product_bounds import Bounds
 from shipmill.ops.progress import Progress, progress
 from shipmill.ops.relay import AGENT, Relay, RelayHub
 from shipmill.policy.agents import RolesConfig
@@ -117,14 +117,14 @@ def desk(
     return Desk(command, top, target, hub, out, settings, functools.cache(maintainers), hub.bot)
 
 
-def edge_of(here: Desk[ItemHub]) -> Edge:
+def bounds_of(here: Desk[ItemHub]) -> Bounds:
     """The product of the desk's checkout, whose repo is the desk's own or, for another one's item, its origin"""
     found = here.settings()
     product = None if found is None else found.product
     own = here.repo if product is None else checkout.origin(here.top)
     if own is None:
         raise ShipmillError(f"{here.top}'s origin is no GitHub repo, so what is outside its product can't be told")
-    return Edge(own, product, functools.cache(here.writer.home_repos))
+    return Bounds(own, product, functools.cache(here.writer.home_repos))
 
 
 def status_comment(top: Path, writer: Writer, number: int, text: str) -> str:

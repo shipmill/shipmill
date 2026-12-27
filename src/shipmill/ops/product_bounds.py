@@ -17,7 +17,7 @@ they can't be read"""
 
 
 @dataclass(frozen=True, slots=True)
-class Edge:
+class Bounds:
     """The product of the checkout whose repo is `own`: its `[product]`, None where it stands alone"""
 
     own: str

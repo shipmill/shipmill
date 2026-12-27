@@ -15,7 +15,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.ops.done import NOTHING
 from shipmill.ops.effect import Effect, Recorded, Writes
 from shipmill.ops.link import LinkState, hold_text, kept_plan, mark_text_wait, refuse_cycle, tie, unholdable
-from shipmill.ops.product_edge import Edge, read_outside
+from shipmill.ops.product_bounds import Bounds, read_outside
 from shipmill.ops.refusal import Code, Refusal, collect
 
 NAME = "wait"
@@ -39,7 +39,7 @@ class Waited(Recorded):
     link: LinkState
 
 
-def wait(hub: RelationHub, given: Wait, edge: Edge) -> Effect[Waited]:
+def wait(hub: RelationHub, given: Wait, bounds: Bounds) -> Effect[Waited]:
     """The link, then the comment; every rule is checked before either"""
     broken = _broken(given)
     item = ItemRef(hub.repo, given.number)
@@ -51,10 +51,10 @@ def wait(hub: RelationHub, given: Wait, edge: Edge) -> Effect[Waited]:
     if given.turn and one.kind is not Kind.PULL:
         broken.append(_bad(f"--turn is a pull request's merge-order wait, and {one.ref} is an issue"))
     on = _reference(given.on)
-    barred = None if on is None else _barred(item, on, edge)
+    barred = None if on is None else _barred(item, on, bounds)
     other = None
     if on is not None and barred is None:
-        beyond = edge.outside(on) and not edge.outside(item)
+        beyond = bounds.outside(on) and not bounds.outside(item)
         other = read_outside(hub, on) if beyond else hub.item(on)
     broken.extend([] if barred is None else [barred])
     if other is None:
@@ -65,7 +65,7 @@ def wait(hub: RelationHub, given: Wait, edge: Edge) -> Effect[Waited]:
     linking = one.kind is Kind.ISSUE and other.kind is Kind.ISSUE
     refused = unholdable(one, other)
     if linking:
-        refused = [_related_alone(refusal, one, other) for refusal in refused]
+        refused = [_related_alone(refusal, one, other, bounds) for refusal in refused]
     collect(*broken, *refused)
     text = hold_text(other.ref, one.ref.repo, None if given.turn else given.why)
     hub.vet(text)
@@ -90,11 +90,12 @@ def _shown(one: Linkable, other: Linkable, text: str, linking: bool) -> Waited:
     return Waited(NAME, item=one.ref, comment=None, dry_run=True, lines=lines, link=state)
 
 
-def _related_alone(refusal: Refusal, one: Linkable, other: Linkable) -> Refusal:
+def _related_alone(refusal: Refusal, one: Linkable, other: Linkable, bounds: Bounds) -> Refusal:
     """A private item is named by no text, but GitHub's relation may hold the other issue on it"""
     if refusal.code is not Code.PRIVATE_NAMED:
         return refusal
-    alone = f"{cli_command()} link {one.ref} --blocked-by {other.ref} --no-text"
+    coordinated = bounds.config is not None and bounds.home is None and not bounds.outside(one.ref)
+    alone = f"{cli_command()} link {one.ref} --blocked-by {other.ref} --no-text{' --product' if coordinated else ''}"
     return replace(refusal, fix=f"make GitHub's relation alone, with no text beside it: {alone}")
 
 
@@ -127,9 +128,9 @@ def _broken(given: Wait) -> list[Refusal]:
     return found
 
 
-def _barred(item: ItemRef, on: ItemRef, edge: Edge) -> Refusal | None:
+def _barred(item: ItemRef, on: ItemRef, bounds: Bounds) -> Refusal | None:
     """Why the item may not wait on this one, whatever GitHub says of it"""
     if item == on:
         return Refusal(Code.WAITS_ON_ITSELF, f"{item} can't wait on itself", rule="S-041-11")
     report = f'{cli_command()} wait {item.number} --on {item.repo}#<report> --why "<what it waits for>"'
-    return edge.refusal(item, on, fix=report)
+    return bounds.refusal(item, on, fix=report)

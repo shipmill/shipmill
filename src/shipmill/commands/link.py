@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.commands.frame import At, desk, edge_of
+from shipmill.commands.frame import At, bounds_of, desk
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.relations import RelationHub
 from shipmill.domain.reference import ItemRef
@@ -59,13 +59,14 @@ class LinkCommand:
             child=args.child is not None,
             relation_only=getattr(args, "no_text", False),
         )
-        edge = edge_of(here)
+        bounds = bounds_of(here)
         coordinated = getattr(args, "product", False)
         if self.takes_off:
-            refuse_across(given, edge)
+            refuse_across(given, bounds)
+            given = replace(given, outside=bounds.outside(given.other))
         else:
-            given = replace(given, outside=waits_outside(given, edge, coordinated=coordinated))
-        reach = Reach.of(here.writer, (given.item, given.other), edge.config, coordinated=coordinated)
+            given = replace(given, outside=waits_outside(given, bounds, coordinated=coordinated))
+        reach = Reach.of(here.writer, (given.item, given.other), bounds.config, coordinated=coordinated)
         relations = hub(reach, getattr(args, "bot_login", None))
         return here.carry(lambda: self.operate(relations, given))
 
