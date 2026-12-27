@@ -1,5 +1,6 @@
 """The triage read's nodes as `domain.ItemFacts`: a closed issue's, a related item's, and each item
-source over what one read holds (ReadItems, RelationNodes) or over GitHub's states (StateReads).
+source over what one read holds (ReadItems, RelationNodes) or over GitHub's states (StateReads);
+and how far back a closed issue's comments are read (check_due, reading_due, closed_comments_due).
 
 Lifted from `state/triage.py` (spec 169, slice 7).
 """
@@ -11,12 +12,14 @@ from typing import Any
 
 from shipmill.domain.author import app_of
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items.closed_rules import CLOSED_COMMENTS_CAP
 from shipmill.domain.items.item import Closed, CloseEvent, ItemFacts
-from shipmill.domain.items.item_rules import timestamp
-from shipmill.domain.items.item_text import UTC, Ref, fold, issue_labels, login, ref_of
+from shipmill.domain.items.item_rules import DECISION_LABEL, UPSTREAM_LABEL, person_item, timestamp
+from shipmill.domain.items.item_text import UTC, Ref, by_agent, dig, fold, issue_labels, login, ref_of, trusted
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.source import Known, Unread
-from shipmill.domain.items.triage_text import node_labels
+from shipmill.domain.items.triage_text import moment_or_none, node_labels
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.item_facts import NATIVE_FIELDS, body_facts, issue_facts, remarks
 from shipmill.forge.repo_reads import Execute
@@ -204,6 +207,80 @@ def readable_closed(issue: dict[str, Any], repo: tuple[str, str], bot_login: str
         return closed_facts(issue, repo, bot_login)
     except ShipmillError, ValueError:
         return None
+
+
+# #3430: how far back the closed read reads a closed issue's comments, decided over its node before
+# the facts are built: GitHub's answer is forge's to read, so these moved here as they were from
+# `domain/items/closed_rules.py`
+
+
+def check_due(issue: dict[str, Any]) -> bool:
+    """fetch's read, before the --bot-login is known, of whether a closed issue owes a check
+    (checkable, check_closable), so its comments are read back to its close: closed as
+    completed, a person's item or neither one nor an upstream report, and shipmill's body (its
+    agent marker) with the `item check=yes` pair. A person's body says so by the `read
+    check=yes` reading in its readings comment, which complete_closed_comments reads back to
+    (reading_due)"""
+    if issue["stateReason"] != "COMPLETED":
+        return False
+    if not person_item(issue) and UPSTREAM_LABEL in issue_labels(issue):
+        return False
+    body = str(issue.get("body") or "")
+    if not by_agent(body):
+        return False
+    found = item_marks.read(body, item_marks.HOME)
+    return found is not None and found.check
+
+
+def shipmills_reading(node: object) -> bool:
+    """Whether a comment node is a readings comment shipmill could have written: the `readings`
+    pair opens it (readings.readings_comment), by a Bot (the App) or an OWNER, MEMBER or
+    COLLABORATOR (D-16: without the App shipmill writes as a person). An outsider's copy of the
+    pair is none, so it stops no read back; the read judges the rest (readings.facts)"""
+    if not isinstance(node, dict) or not readings.readings_comment(str(node.get("body") or "")):
+        return False
+    author = node.get("author")
+    bot = isinstance(author, dict) and author.get("__typename") == "Bot"
+    return bot or trusted(login(author if isinstance(author, dict) else None), str(node.get("authorAssociation")), None)
+
+
+def reading_due(issue: dict[str, Any]) -> bool:
+    """fetch's read of whether a closed issue's comments are read back to its readings comment
+    (spec 160): one that may owe a check (closed as completed, a person's item or neither one
+    nor an upstream report) whose body is a person's, so its `read check=yes` lives in the
+    readings comment, written at triage's first read, most often before the close; read back
+    only when the closed read's comments(last: 5) are full and hold no readings comment, as
+    fewer hold every comment there is. #2455: so is one labelled needs-decision, whatever its
+    close reason or body, save an upstream report (closed_decision): the reading of a reply to
+    its question lives there too"""
+    labels = issue_labels(issue)
+    asks = DECISION_LABEL in labels and UPSTREAM_LABEL not in labels
+    if not asks and (issue["stateReason"] != "COMPLETED" or by_agent(str(issue.get("body") or ""))):
+        return False
+    if not asks and not person_item(issue) and UPSTREAM_LABEL in labels:
+        return False
+    nodes = dig(issue, "comments", "nodes")
+    if not isinstance(nodes, list) or len(nodes) < CLOSED_COMMENTS_CAP:
+        return False
+    return not any(shipmills_reading(node) for node in nodes)
+
+
+def closed_comments_due(issue: dict[str, Any]) -> bool:
+    """Whether complete_closed_comments reads a closed issue's comments again, read without
+    failing: False where it would fail first, or on an answer of another shape"""
+    labels = dig(issue, "labels", "nodes")
+    if not isinstance(labels, list) or not all(isinstance(n, dict) and "name" in n for n in labels):
+        return False
+    if "stateReason" not in issue or not isinstance(issue.get("body"), (str, type(None))):
+        return False
+    if check_due(issue) or reading_due(issue):
+        return True
+    nodes = dig(issue, "comments", "nodes")
+    events = dig(issue, "timelineItems", "nodes")
+    if not isinstance(nodes, list) or len(nodes) < CLOSED_COMMENTS_CAP or not isinstance(events, list) or not events:
+        return False
+    newest, closed = moment_or_none(dig(nodes[0], "createdAt")), moment_or_none(dig(events[0], "createdAt"))
+    return newest is not None and closed is not None and newest > closed
 
 
 class ReadItems:

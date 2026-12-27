@@ -13,7 +13,6 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from typing import Any
 
-from shipmill.domain.items.closed_rules import closed_comments_due
 from shipmill.domain.items.item_rules import DIRECTION_PATHS
 from shipmill.domain.items.item_text import by_trusted, dig, loose_labels
 from shipmill.domain.items.repo_reads import TagDiff, no_checkout
@@ -32,6 +31,7 @@ from shipmill.forge.repo_reads import (
     compare_url,
 )
 from shipmill.forge.triage_answers import gh_graphql, graphql_cmd
+from shipmill.forge.triage_facts import closed_comments_due
 from shipmill.forge.triage_queries import COMMENTS_PAGE, NATIVE_PAGES, REFS_PAGE, TIMELINE_PAGE, VETOABLE_PAGE
 
 AHEAD_WORKERS = 8  # gh calls in flight at once: well under GitHub's limit on concurrent requests
