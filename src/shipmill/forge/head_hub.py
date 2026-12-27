@@ -1,5 +1,6 @@
 """`domain.items.head_hub` on GitHub, every call through one `Writer`"""
 
+import datetime as dt
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -35,6 +36,13 @@ class HeadHub:
             return PullHead(sha, _tally(view.get("statusCheckRollup") or []))
         except GateError as error:
             raise ShipmillError(f"the checks of #{number} can't be read: {error}") from None
+
+    def pull_updated(self, number: int) -> dt.datetime:
+        words = ("pr", "view", str(number), "-R", self.repo, "--json", "updatedAt")
+        try:
+            return dt.datetime.fromisoformat(json.loads(self._writer.read(*words))["updatedAt"]).astimezone(dt.UTC)
+        except ValueError, TypeError, KeyError:
+            raise ShipmillError(f"gh pr view {number} named no time it was updated at") from None
 
 
 def _tally(rollup: Sequence[Mapping[str, Any]]) -> HeadChecks:

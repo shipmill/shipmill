@@ -21,6 +21,9 @@ HEAD = "a" * 40
 POST = f"POST repos/{REPO}/issues/7/comments"
 LABEL = "EDIT issue 7"
 CHECKS = f"pr view 7 -R {REPO} --json headRefOid,statusCheckRollup"
+UPDATED = f"pr view 7 -R {REPO} --json updatedAt"
+PULL_CI = {".github/workflows/ci.yml": "name: ci\non:\n  pull_request:\njobs: {}\n"}
+PUSH_CI = {".github/workflows/ci.yml": "name: ci\non:\n  push:\njobs: {}\n"}
 KEEP, DROP = "Keep it: nothing breaks", "Drop it: one flag less"
 AGENTLESS = CONFIG[: CONFIG.index("[agents]")]
 URL = f"https://github.com/{REPO}/issues/7#issuecomment-"
@@ -392,6 +395,48 @@ def test_1028_checks_running_or_failed_come_before_a_question(tmp_path: Path, ch
     assert refused(done, world) == [code]
     assert ("--wait" if code == "CHECKS_PENDING" else "ci-failures.md") in message(done)
     assert "1 of 2 checks" in message(done)
+
+
+def unstarted(tmp_path: Path, updated: str, files: Mapping[str, str] = PULL_CI, **kw: Any) -> World:
+    """A pull request with no check on its head, last changed at this time of 2026-12-24; the run is at 12:00:30"""
+    world = pull(tmp_path, files=files, **kw)
+    world.replay.state["reads"][UPDATED] = json.dumps({"updatedAt": f"2026-12-24T{updated}Z"})
+    return world
+
+
+def test_3693_a_head_whose_checks_have_not_started_is_not_asked_about(tmp_path: Path) -> None:
+    world = unstarted(tmp_path, "12:00:10")
+    done = world.run(*argv())
+    assert refused(done, world) == ["CHECKS_PENDING"]
+    assert "script pr-gate 7 --wait" in message(done) and "after 2026-12-24T12:05:10Z" in message(done)
+
+
+@pytest.mark.parametrize(
+    ("updated", "files"),
+    [("12:00:10", {}), ("12:00:10", PUSH_CI), ("11:55:30", PULL_CI)],
+    ids=["no workflow", "none on pull requests", "none started in five minutes"],
+)
+def test_3693_a_pull_request_on_which_no_ci_runs_is_asked_about(
+    tmp_path: Path, updated: str, files: Mapping[str, str]
+) -> None:
+    world = unstarted(tmp_path, updated, files)
+    assert world.run(*argv()).code == 0
+    assert f"\nCI on {HEAD[:7]}: no checks ran\n" in world.bodies[0]
+
+
+def test_3693_a_question_already_posted_gets_its_label_whatever_its_comment_changed(tmp_path: Path) -> None:
+    world = unstarted(tmp_path, "11:00:00")
+    world.replay.state["labels"].append("needs-decision")
+    world.fail(1)
+    assert world.run(*argv()).code == 2
+    world.replay.state["reads"][UPDATED] = json.dumps({"updatedAt": "2026-12-24T12:00:20Z"})
+    done = world.run(*argv())
+    assert (done.code, world.labels, len(world.bodies)) == (0, ["needs-decision"], 1)
+
+
+def test_3693_it_is_told_with_every_other_broken_rule(tmp_path: Path) -> None:
+    world = unstarted(tmp_path, "12:00:10")
+    assert refused(world.run(*argv(options=(KEEP,))), world) == ["BAD_ARGUMENTS", "CHECKS_PENDING"]
 
 
 def test_s150_2_a_head_that_cant_be_read_is_refused(tmp_path: Path) -> None:
