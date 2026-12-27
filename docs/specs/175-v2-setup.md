@@ -38,7 +38,7 @@ already asks for (section 3). What a person sees change is in section 3, and not
 | `app-create`, `app-install` | `app_create.py`, `app_install.py` | 710 |
 | `launchd` | `launchd.py` | 290 |
 | `init` | `init.py`, `land_job.py`, `ticks.py` | 880 |
-| `plugin-clean`, and the checks of the plugin, the delivery hook and `[agents] verify` that the gate and `doctor` make | `plugin.py`, `plugin_clean.py`, `hooks.py`, `verify.py` | 2,140 |
+| `plugin-clean`, and the checks of the plugin and `[agents] verify` that the gate and `doctor` make, with `doctor`'s of the delivery hook | `plugin.py`, `plugin_clean.py`, `hooks.py`, `verify.py` | 2,140 |
 | `doctor` | `doctor.py`, `deploy_runner.py`, `agent_as_person.py` | 3,220 |
 
 Their arguments and glue in `src/shipmill/cli.py` are about 1,100 lines more. The page's `check`, `retire` and
@@ -268,8 +268,8 @@ The first three are the maintainer's. The rest are technical.
 - S-175-16: the `gh` helper that `app.py` writes starts the budget from `shipmill.forge.budget`, not from the old
   `shipmill.github_budget`, and a test that starts the helper as a process sees the stand-in `gh` called; `app-login` and `app-logout` run from `commands/`, and a login
   stored before the move is still read
-- S-175-17: the checks of the plugin, the delivery hook and `[agents] verify` run from v2's modules for the gate's
-  tick and for `doctor`
+- S-175-17: the checks of the plugin and `[agents] verify` run from v2's modules for the gate's tick and for
+  `doctor`, and the delivery hook's for `doctor` alone, since the gate runs none (D-239)
 - S-175-18: `plugin-clean` runs from `commands/`, and changes nothing without `--apply`, off a terminal, or with no
   user-scope install
 - S-175-19: `init`, with `--caller`, `--operate` and `--downstream`, runs from `commands/`, overwrites no file without
