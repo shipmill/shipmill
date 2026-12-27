@@ -57,7 +57,9 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     `domain.release.workflow_file`, `.changelog_guard` and `.ready` (a workflow's, a changelog's and a
     manifest's lines, repo files too), and since spec 175 `domain.gate`'s
     `spec_format`, `spec_names`, `spec_proofs`, `spec_split` (specs, code and tests of the repo), `proof` (a plan's
-    `Tests changed:` entries) and `run_failures` (a run's log)"""
+    `Tests changed:` entries) and `run_failures` (a run's log), and `domain.release`'s `caller`, `command_kind`,
+    `deploy_runner` and `workflow_pin` (a workflow's lines and its steps' commands) and `branch_rules` (a ref
+    pattern)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
@@ -76,6 +78,11 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
         "shipmill.domain.release.workflow_file",
         "shipmill.domain.release.changelog_guard",
         "shipmill.domain.release.ready",
+        "shipmill.domain.release.branch_rules",
+        "shipmill.domain.release.caller",
+        "shipmill.domain.release.command_kind",
+        "shipmill.domain.release.deploy_runner",
+        "shipmill.domain.release.workflow_pin",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",
         "shipmill.domain.items.pool_record",

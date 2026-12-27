@@ -2,9 +2,9 @@
 `merge-checks`, `decide classify` and doctor's rows read them"""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 
@@ -20,27 +20,6 @@ class Classic:
 
     exists: bool
     body: Mapping[str, Any] | None
-
-
-class RulesReader(Protocol):
-    """What the landing row reads, with the person's gh; each raises Unreadable on a 403 or a
-    404, another ShipmillError when gh fails otherwise"""
-
-    def branch_rules(self, repo: str, branch: str) -> Sequence[Mapping[str, Any]]:
-        """GET repos/<repo>/rules/branches/<branch>: every active rule on the branch"""
-        ...
-
-    def ruleset(self, repo: str, ruleset_id: int) -> Mapping[str, Any]:
-        """GET repos/<repo>/rulesets/<id>: its conditions, rules, and bypass actors"""
-        ...
-
-    def rulesets(self, repo: str) -> Sequence[Mapping[str, Any]]:
-        """GET repos/<repo>/rulesets: the repository's rulesets, its organization's included"""
-        ...
-
-    def protection(self, repo: str, branch: str) -> Classic:
-        """GET repos/<repo>/branches/<branch>/protection"""
-        ...
 
 
 def ref_matches(pattern: str, ref: str) -> bool:

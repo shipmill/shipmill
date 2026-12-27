@@ -5,9 +5,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.domain.release.command_kind import coverage
-from shipmill.domain.release.required_check import GatingCheck, Load, Reporter, reporters, required_contexts
+from shipmill.domain.release.required_check import UNMATCHED, GatingCheck, Load, Reporter, reporters
+from shipmill.ops.required_contexts import RulesReader, required_contexts
 from shipmill.policy.autonomy import Autonomy
 
 ROW = "merge-checks"
@@ -83,6 +83,28 @@ class Report:
 
     def lines(self) -> list[tuple[str, str]]:
         return [("PASS", check.line()) for check in self.checks] + [self.last()]
+
+
+def check_record(check: GatingCheck) -> dict[str, object]:
+    found = check.coverage
+    return {
+        "context": check.required.context,
+        "sources": list(check.required.sources),
+        "jobs": [_job_record(job) for job in check.jobs],
+        "kinds": [str(kind) for kind in found.kinds],
+        "reads": str(found),
+        "note": None if check.jobs else UNMATCHED,
+    }
+
+
+def _job_record(job: Reporter) -> dict[str, object]:
+    return {
+        "workflow": job.workflow,
+        "job": job.job,
+        "matrix": job.matrix,
+        "commands": [{"text": c.text, "kind": str(c.kind)} for c in job.reading.commands],
+        "actions": list(job.reading.actions),
+    }
 
 
 def unrequired_record(job: Reporter) -> dict[str, object]:

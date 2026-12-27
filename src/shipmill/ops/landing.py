@@ -7,9 +7,10 @@ from typing import Any
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.release.branch_rules import RulesReader, ref_matches
+from shipmill.domain.release.branch_rules import ref_matches
 from shipmill.domain.release.caller import BOT_LAND, ENVIRONMENT, OWNER, SECRET, other_owner
 from shipmill.land_job import LOCAL_LAND, REFRESH
+from shipmill.ops.required_contexts import RulesReader
 
 ROW = "landing"
 ACTIONS_ID = 15368  # the GitHub Actions integration, the workflow token's App

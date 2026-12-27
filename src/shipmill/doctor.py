@@ -83,7 +83,6 @@ from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.domain.release import command_kind, deploy_runner, required_check
-from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.domain.release.caller import CALLER as CALLER
 from shipmill.domain.release.caller import DOWNSTREAM_CALLER as DOWNSTREAM_CALLER
 from shipmill.domain.release.caller import OPERATE_CALLER as OPERATE_CALLER
@@ -119,6 +118,7 @@ from shipmill.model import ItemRef, LabelName, Labels
 from shipmill.ops import merge_checks as gating
 from shipmill.ops.landing import ROW as LANDING
 from shipmill.ops.landing import Branch, Landing, landing_checks
+from shipmill.ops.required_contexts import RulesReader
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles

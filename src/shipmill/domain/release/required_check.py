@@ -1,15 +1,13 @@
-"""The status checks a merge to a branch requires, and the jobs that report each on a pull request (spec 080):
-the contexts the rulesets and classic protection require, read through a `RulesReader`, which only
-reads (S-080-16), each matched to the jobs of the pull-request workflows"""
+"""The status checks a merge to a branch requires, and the jobs that report each on a pull request
+(spec 080): the contexts `ops.required_contexts` reads, each matched to the jobs of the pull-request
+workflows"""
 
 import functools
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.domain.release.command_kind import (
     PROVING,
     Command,
@@ -77,9 +75,6 @@ def read(text: str, job: Job, scripts: Load) -> Reading:
 
 # --- The required checks (S-080-1) -------------------------------------------------------------
 
-CLASSIC = "classic protection"
-STATUS_CHECKS = "required_status_checks"  # the ruleset rule, and classic protection's key
-
 
 @dataclass(frozen=True, slots=True)
 class Required:
@@ -88,90 +83,6 @@ class Required:
 
     context: str
     sources: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class Contexts:
-    """The required contexts that were read, and what couldn't be read, each said in a phrase"""
-
-    required: tuple[Required, ...]
-    unread: tuple[str, ...]
-
-
-def _contexts(found: object) -> list[str] | None:
-    """The contexts of a `required_status_checks` list of objects with a `context`; None when it
-    isn't one"""
-    if not isinstance(found, list) or not all(isinstance(c, Mapping) for c in found):
-        return None
-    contexts = [c.get("context") for c in found]
-    return [str(c) for c in contexts] if all(isinstance(c, str) for c in contexts) else None
-
-
-def required_contexts(reader: RulesReader | None, repo: str | None, branch: str) -> Contexts:
-    """The contexts every active ruleset's `required_status_checks` rule and classic protection
-    require on the branch, each listed once with its sources; reader None: gh isn't installed,
-    repo None: the origin isn't a GitHub repository. A read that fails, or an answer that isn't
-    the shape GitHub documents, is unread and the rest is still read"""
-    if reader is None:
-        return Contexts((), ("can't read the required checks: gh isn't installed",))
-    if repo is None:
-        return Contexts((), ("can't read the required checks: this checkout's origin isn't a GitHub repository",))
-    sources: dict[str, list[str]] = {}
-    unread: list[str] = []
-
-    def add(context: str, source: str) -> None:
-        listed = sources.setdefault(context, [])
-        if source not in listed:
-            listed.append(source)
-
-    try:
-        rules: Sequence[Mapping[str, Any]] = reader.branch_rules(repo, branch)
-    except ShipmillError as exc:
-        unread.append(f"can't read {branch}'s rulesets: {exc}")
-        rules = []
-    names: dict[int, str] = {}
-    for rule in rules:
-        if rule.get("type") != STATUS_CHECKS:
-            continue
-        label = _ruleset(reader, repo, rule.get("ruleset_id"), names, unread)
-        parameters = rule.get("parameters")
-        contexts = _contexts(parameters.get(STATUS_CHECKS) if isinstance(parameters, Mapping) else None)
-        if contexts is None:
-            unread.append(f"can't read the checks {label} requires: GitHub's answer lists none")
-            continue
-        for context in contexts:
-            add(context, label)
-    try:
-        classic = reader.protection(repo, branch)
-    except ShipmillError as exc:
-        unread.append(f"can't read {branch}'s classic protection: {exc}")
-        classic = None
-    status = classic.body.get(STATUS_CHECKS) if classic is not None and classic.body is not None else None
-    if isinstance(status, Mapping):
-        listed = status.get("contexts", [])
-        checks = _contexts(status.get("checks", []))
-        if not isinstance(listed, list) or not all(isinstance(c, str) for c in listed) or checks is None:
-            unread.append(f"can't read the checks {CLASSIC} requires: GitHub's answer isn't a list of them")
-        else:
-            for context in [*listed, *checks]:
-                add(context, CLASSIC)
-    return Contexts(tuple(Required(c, tuple(s)) for c, s in sources.items()), tuple(unread))
-
-
-def _ruleset(reader: RulesReader, repo: str, ruleset_id: object, names: dict[int, str], unread: list[str]) -> str:
-    """A ruleset as a source, `ruleset "<name>"`, its name read once per run; `ruleset <id>`
-    when the name can't be read, which is unread"""
-    if not isinstance(ruleset_id, int):
-        unread.append("can't tell which ruleset requires a check: GitHub's answer names no ruleset id")
-        return "a ruleset"
-    if ruleset_id not in names:
-        try:
-            name = reader.ruleset(repo, ruleset_id).get("name")
-        except ShipmillError as exc:
-            unread.append(f"can't read the name of ruleset {ruleset_id}: {exc}")
-            name = None
-        names[ruleset_id] = f'ruleset "{name}"' if isinstance(name, str) else f"ruleset {ruleset_id}"
-    return names[ruleset_id]
 
 
 # --- The jobs behind each (S-080-2) ------------------------------------------------------------
@@ -278,27 +189,6 @@ class GatingCheck:
             said.append(f"actions not read: {', '.join(actions)}")
         jobs_said = ", ".join(str(job) for job in self.jobs)
         return f"{head}: {jobs_said}: {'; '.join(said) if said else 'runs no command'}"
-
-    def record(self) -> dict[str, object]:
-        found = self.coverage
-        return {
-            "context": self.required.context,
-            "sources": list(self.required.sources),
-            "jobs": [_job_record(job) for job in self.jobs],
-            "kinds": [str(kind) for kind in found.kinds],
-            "reads": str(found),
-            "note": None if self.jobs else UNMATCHED,
-        }
-
-
-def _job_record(job: Reporter) -> dict[str, object]:
-    return {
-        "workflow": job.workflow,
-        "job": job.job,
-        "matrix": job.matrix,
-        "commands": [{"text": c.text, "kind": str(c.kind)} for c in job.reading.commands],
-        "actions": list(job.reading.actions),
-    }
 
 
 def _named(texts: Sequence[str]) -> str:

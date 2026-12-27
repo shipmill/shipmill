@@ -9,13 +9,14 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.commands import merge__checks
-from shipmill.domain.release.branch_rules import Classic, RulesReader, Unreadable
+from shipmill.domain.release.branch_rules import Classic, Unreadable
 from shipmill.domain.release.command_kind import Command, Kind, Reading, classify, coverage, parts
-from shipmill.domain.release.required_check import Required, read, required_contexts
+from shipmill.domain.release.required_check import Required, read
 from shipmill.domain.release.workflow_file import Step, events, jobs, steps
 from shipmill.errors import ReleaseError
 from shipmill.host.workflow_files import in_checkout, package_scripts
 from shipmill.ops.merge_checks import Report, report
+from shipmill.ops.required_contexts import RulesReader, required_contexts
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text

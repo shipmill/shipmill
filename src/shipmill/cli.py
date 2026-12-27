@@ -182,7 +182,6 @@ from shipmill.doctor import (
 )
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.domain.release.caller import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
@@ -264,6 +263,7 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.ops.checkout import refresh
+from shipmill.ops.required_contexts import RulesReader
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
     Runner,

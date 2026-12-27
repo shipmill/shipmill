@@ -10,10 +10,10 @@ from typing import Any
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.forge.branch_rules import GhRules
 from shipmill.host import checkout, workflow_files
 from shipmill.ops import merge_checks
+from shipmill.ops.required_contexts import RulesReader
 from shipmill.policy.autonomy import Autonomy, Stage, StageKind
 
 NAME = "merge-checks"
@@ -56,7 +56,7 @@ def read(top: Path, land: Autonomy | None, reader: RulesReader | None) -> MergeC
         land=found.land,
         status=status,
         summary=summary,
-        required=tuple({**check.record(), "line": check.line()} for check in found.checks),
+        required=tuple({**merge_checks.check_record(check), "line": check.line()} for check in found.checks),
         unrequired=tuple(merge_checks.unrequired_record(job) for job in found.unrequired),
         unread=found.unread,
     )

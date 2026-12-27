@@ -13,7 +13,6 @@ from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import Candidate
 from shipmill.domain.gate.pull_change import RepoPath
-from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.forge.branch_rules import GhRules
 from shipmill.github import GhCli
 from shipmill.host import change_base, checkout, workflow_files
@@ -24,6 +23,7 @@ from shipmill.ops.area_record import RecordReads
 from shipmill.ops.change_zones import Classification, Detected, Pulls
 from shipmill.ops.classify import classify_change, classify_paths, with_record
 from shipmill.ops.earned_landing import Evidence, Lowered
+from shipmill.ops.required_contexts import RulesReader
 from shipmill.policy.autonomy import Stage, StageKind
 from shipmill.policy.change_base import ChangeBase, PathSource
 from shipmill.policy.decide import Level, Zone
