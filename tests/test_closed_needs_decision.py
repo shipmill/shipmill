@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import closed_rules
-from shipmill.forge import triage_queries
+from shipmill.forge import triage_facts, triage_queries
 from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules
@@ -143,12 +143,12 @@ def test_2455_a_closed_issue_labelled_needs_decision_reads_its_comments_back_to_
             "labels": {"nodes": [{"name": "needs-decision"}]},
             "comments": {"nodes": later},
         }
-        assert closed_rules.reading_due(issue)
-        assert not closed_rules.reading_due(
+        assert triage_facts.reading_due(issue)
+        assert not triage_facts.reading_due(
             {**issue, "labels": {"nodes": [{"name": "needs-decision"}, {"name": "upstream"}]}}
         )
     plain = {"stateReason": "NOT_PLANNED", "body": "a body", "labels": {"nodes": []}, "comments": {"nodes": later}}
-    assert not closed_rules.reading_due(plain)
+    assert not triage_facts.reading_due(plain)
 
 
 def test_2455_an_outsider_s_or_an_agent_s_reply_never_decides_a_closed_issue() -> None:

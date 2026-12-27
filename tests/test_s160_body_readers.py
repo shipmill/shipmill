@@ -9,6 +9,7 @@ from shipmill import item_facts, item_marks
 from shipmill.domain.items import closed_rules, intake_answers, item_rules, item_text, upstream_reports
 from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.domain.items.upstream_reports import Child
+from shipmill.forge import triage_facts
 from shipmill.model import GoalRef
 from shipmill.ops import spec_approval
 from shipmill.ops.gate_thread import body_reading
@@ -151,7 +152,7 @@ def test_3018_a_reading_past_the_last_five_comments_still_owes_the_check() -> No
         full = closes.closed(*chatter(10, 11, 12, 40, 41), labels=labels, closer=closer)  # its reading at minute 1
         assert closes.classify(full, BOT) == line
         reading, *rest = full["comments"]["nodes"]
-        assert closed_rules.closed_comments_due({**full, "comments": {"nodes": rest}})
+        assert triage_facts.closed_comments_due({**full, "comments": {"nodes": rest}})
         found, calls = fetched_close(full, [reading])
         assert calls[-1] == ("COMMENTS_PAGE", 7, "c0")  # back past the close, to the readings comment
         assert closes.classify(found, BOT) == line
@@ -165,7 +166,7 @@ def test_3018_with_no_reading_the_fetch_reads_back_once_and_owes_no_check() -> N
     assert closes.classify(found, BOT) is None
     # fewer than five hold every comment there is: nothing to read back
     few = {**full, "comments": {"nodes": full["comments"]["nodes"][:3]}}
-    assert not closed_rules.reading_due(few)
+    assert not triage_facts.reading_due(few)
 
 
 # #3018 F-2: an outsider's copy of the readings pair stops no read back to shipmill's own
@@ -184,7 +185,7 @@ def test_3018_an_outsiders_readings_pair_stops_no_read_back() -> None:
         # among the last five: the read still goes back to the App's reading
         full = closes.closed(*chatter(10, 11, 12, 40), spoof(42), labels=labels, closer=closer)
         reading = full["comments"]["nodes"][0]
-        assert not closed_rules.shipmills_reading(spoof(42)) and closed_rules.shipmills_reading(reading)
+        assert not triage_facts.shipmills_reading(spoof(42)) and triage_facts.shipmills_reading(reading)
         found, calls = fetched_close(full, [reading])
         assert calls[-1] == ("COMMENTS_PAGE", 7, "c0") and closes.classify(found, BOT) == line
         # on a page newer than the App's reading: the read passes it
