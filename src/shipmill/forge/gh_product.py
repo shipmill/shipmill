@@ -9,26 +9,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill import cli_command
-from shipmill.app import (
-    HELPERS,
-    NotInstalled,
-    cached_read_token,
-    contents,
-    mint_read,
-    read_cache,
-    require_key,
-    resolve_gh,
-    save_product_token,
-    session_key,
-    with_home,
-)
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import session_key
+from shipmill.domain.gate.app_tokens import HELPERS, read_cache, with_home
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.grammar import is_plain_repo
+from shipmill.forge.app_api import contents
+from shipmill.forge.app_installation import NotInstalled
+from shipmill.forge.app_tokens import cached_read_token, mint_read
 from shipmill.forge.gh_kind import API_LONG, API_SHORT, METHOD_FLAGS, scan
 from shipmill.forge.gh_merge import named_repo
 from shipmill.forge.gh_run import GhRunner
 from shipmill.forge.writer import App, AppReach, Folder, as_app
+from shipmill.host.app_key import require_key
+from shipmill.host.gh_path import resolve_gh
 from shipmill.host.git import Git
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.table import CONFIG_PATH
@@ -326,7 +320,7 @@ def read_other(
     needed = (wanted,) if named is None or named.lower() == wanted.lower() else (wanted, named)
     cache = _state(top) / read_cache(owner)
     now = dt.datetime.now(dt.UTC)
-    cached = cached_read_token(cache, needed, app_id, now)
+    cached = cached_read_token(reach.kept, cache, needed, app_id, now)
     if cached is None:
         covered = _read_set(component, product_home, owner, reach, app_id, path)
         outside = [r for r in needed if r.lower() not in {c.lower() for c in covered}]
@@ -340,7 +334,7 @@ def read_other(
             cached = mint_read(app_id, covered, path, now, reach.signer, reach.api)
         except NotInstalled as exc:
             raise ShipmillError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
-        save_product_token(cache, cached)
+        reach.kept.save_product_token(cache, cached)
     bucket = Bucket.app(app_id, owner).name  # S-155-3: the read token's, the App's on wanted's owner
     env = {**as_app(environ, cached.value, bucket), "GH_REPO": target}
     return run([str(session_gh(top, environ)), *args], env)

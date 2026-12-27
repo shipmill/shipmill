@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.app import Answer
 from shipmill.app_install import Installed, Step, guide, steps
 from shipmill.cli import _app_install, _parser
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 
 from .test_app import APP_ID as IDENTITY_APP_ID
 from .test_app import REPO, key_file

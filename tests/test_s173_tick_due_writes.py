@@ -12,8 +12,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import Access, Identity
 from shipmill.deprecations_report import StateKind, upgrade_state
+from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.app_permissions import Access
 from shipmill.domain.gate.gate_records import upgrade_fix
 from shipmill.domain.gate.proposed import Proposes, WriteRun, WriteRuns
 from shipmill.domain.gate.sweep_writes import Notice, Outcome, Proposals, ProposedUpgrade

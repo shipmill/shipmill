@@ -13,7 +13,6 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, Credit, gh_identity_of
-from shipmill.app import Answer
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.domain.gate.pull_change import FileChange
 from shipmill.domain.items.credit import (
@@ -39,6 +38,7 @@ from shipmill.domain.items.credit import (
     with_trailers,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.credit_reads import (
     CLOSES_QUERY,
     GitHubCredit,

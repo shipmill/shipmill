@@ -27,7 +27,6 @@ from shipmill import cli_command, ops, policy
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agent_as_person import read as read_agent_as_person
-from shipmill.app import Identity
 from shipmill.commands import arguments
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
@@ -37,6 +36,7 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.start_record import start_of
@@ -120,6 +120,7 @@ from shipmill.store.gate_job import parse_job as parse_job
 from shipmill.store.gate_job import parse_waketime as parse_waketime
 from shipmill.store.gate_records import PRUNE, load_prune
 from shipmill.store.gates import app_login
+from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
 HELP = "say whether the factory works or is stuck, with a line per thing worth knowing (specs 008, 009)"
@@ -1137,13 +1138,17 @@ type Settle = Callable[[Path, str], person_reads.PersonReads]
 
 
 def settle(top: Path, repo: str) -> person_reads.PersonReads:
-    return person_reads.settled(top, repo, state_folder(top), os.environ, Path.home())
+    return person_reads.settled(top, repo, state_folder(top), os.environ, Path.home(), TokenFiles())
 
 
 def app_checks(repo: str, state: Path | None, home: Path) -> tuple[Callable[[int, Path], Identity], LoginOf]:
     """The App check the picture reads as (spec 005) and the App bot's login, each signed at the call
     (#694) and reading the gate's cached bot ids (#1034)"""
-    from shipmill.app import BOT_IDS, BotIds, Openssl, UrllibApi, app_check, app_login
+    from shipmill.domain.gate.app_tokens import BOT_IDS
+    from shipmill.forge.app_api import UrllibApi
+    from shipmill.forge.app_installation import app_check, app_login
+    from shipmill.host.app_key import Openssl
+    from shipmill.store.app_files import BotIds
 
     api, signer = UrllibApi(), Openssl()
 

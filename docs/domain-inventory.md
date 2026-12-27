@@ -814,11 +814,15 @@ the issue that splits it.
 | `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050); declared in `domain/marks/agent_marker.py` since spec 169, which the flat module imports back |
 | `agents` | Policy | `[agents]`: what the gate starts a session for, and the scope its prompt grants |
 | `ops/relay`, `ops/decision_answer`, `ops/decision_note`, `ops/decision_veto`, `ops/goal_plan_answer`, `ops/moves`, `ops/project_moves`, `ops/opportunity_moves` | Operations | the relay family (specs 107, 108, 143 and 144): `ops/relay` writes one, each other module holds its command's rules (spec 171) |
-| `app` | Adapter | the App's key, JWT and installation checks |
+| `domain/gate/app_permissions`, `domain/gate/app_identity`, `domain/gate/app_tokens`, `domain/gate/person_token`, `domain/gate/kept_tokens` | Model | the App's permissions and who it is, its tokens and a person's, and the ports their files are kept behind (specs 004, 051 and 175) |
+| `host/app_key`, `host/client_secret`, `host/gh_path` | Adapter | the App's private key and `openssl`, its client secret, and the real `gh` on PATH |
+| `forge/app_api`, `forge/app_installation`, `forge/app_tokens` | Adapter | GitHub's REST API as the App: its JWT, the installation checks and the minted tokens |
+| `store/app_files`, `store/person_files`, `store/token_files`, `store/session_helpers` | Adapter | the files that keep a token, mode 0600, and the `gh` and git helpers a session gets |
+| `commands/app__token` | Adapter | `shipmill app-token`: a token alone on stdout, or git's credential lines (spec 175) |
 | `app_create` | Adapter | setup: creates the App (spec 006) |
 | `commands/gh`, `forge/gh_run`, `forge/gh_product`, `forge/gh_status`, `forge/gh_route` | Adapter | `shipmill gh`'s passthrough to `gh`, sent by `forge.writer` as whom the config says; what a text or a merge may hold is `ops/text_write`'s and `ops/merge`'s (spec 171) |
 | `app_install` | Adapter | setup: installs the App on more repos (spec 007) |
-| `app_login` | Adapter | setup: a person's consent to the App writing as them (spec 051) |
+| `commands/app__login`, `commands/app__logout`, `forge/person_login` | Adapter | a person's consent to the App writing as them, given and taken back (spec 051) |
 | `area_record` | Model | an area's production record: failed releases and clean ones since (spec 083) |
 | `autonomy` | Policy | `[autonomy]` levels and the `shipmill-hold` stop switch |
 | `bundle` | Adapter | where the bundled skills live |
@@ -852,7 +856,7 @@ the issue that splits it.
 | `gate` | Reconciler | the tick: reads the state, launches a session when there is work, sweeps |
 | `gh_call` | Adapter | the package's way to run `gh`, with the retry policy (D-174); a shim over `forge.call` since spec 166 |
 | `github` | Adapter | the reads and writes of GitHub, behind a protocol |
-| `github_auth` | Adapter | the launch's GitHub preflight (spec 048) |
+| `forge/auth_preflight` | Adapter | the launch's GitHub preflight (spec 048) |
 | `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114); `forge.budget` since spec 166, this module its entry point and the state folder's reader |
 | `host/git` | Adapter | the git operations on a checkout |
 | `ops.text_write` | Guardrails | what a plain text write of `shipmill gh` may say, and what a close may leave behind (S-171-38, S-171-39) |

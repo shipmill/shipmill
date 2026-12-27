@@ -3,12 +3,12 @@ GitHub's device flow, `shipmill app-logout` deletes and revokes it (S-051-5, S-0
 is faked through the code's own seams: the Api for api.github.com, the Web for github.com's
 device flow and the revoke, a fake clock and sleep, and a temporary home"""
 
-import argparse
 import base64
 import datetime as dt
 import json
 import os
 import stat
+import subprocess
 import urllib.parse
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -16,20 +16,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import Answer
-from shipmill.app_login import (
-    ACCESS_TOKEN,
-    CLIENT_SECRET,
-    DEVICE_CODE,
-    DeviceFlowOff,
-    Unreachable,
-    UserLogin,
-    load_user_token,
-    user_file,
-)
-from shipmill.cli import _parser, _user_login, main
+from shipmill.commands import app__login
+from shipmill.commands.app__login import LoginStored, Place
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.gate.person_token import UserLogin, user_file
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
+from shipmill.forge.person_login import ACCESS_TOKEN, CLIENT_SECRET, DEVICE_CODE, DeviceFlowOff, Unreachable
+from shipmill.present import Format, render
+from shipmill.store.person_files import load_user_token
+
+from .conftest import POLICY
+from .gh_main import main
 
 APP_ID = 5209412
 CLIENT_ID = "Iv23liFakeClientId"
@@ -146,20 +144,20 @@ def key(tmp_path: Path) -> Path:
     return path
 
 
-def checkout(tmp_path: Path, config: str = f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n') -> Path:
+def checkout(tmp_path: Path, config: str = f'{POLICY}\n[agents]\nprompt = "/t"\napp_id = {APP_ID}\n') -> Path:
     root = tmp_path / "repo"
     (root / CONFIG_PATH).parent.mkdir(parents=True)
     (root / CONFIG_PATH).write_text(config, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
     return root
 
 
 def login(
     root: Path, home: Path, key: Path, api: FakeApi, web: FakeWeb, clock: Clock | None = None
-) -> tuple[int, Clock]:
+) -> tuple[LoginStored, Clock]:
     clock = clock or Clock()
-    args = argparse.Namespace(app_key=key)
-    code = _user_login(root, args, api, web, FakeSigner(), {}, home, clock, clock.sleep)
-    return code, clock
+    place = Place(environ={}, home=home, api=api, web=web, signer=FakeSigner(), now=clock, sleep=clock.sleep)
+    return app__login.run(["--repo", str(root), "--app-key", str(key)], place), clock
 
 
 def form(data: bytes | None) -> dict[str, str]:
@@ -173,8 +171,7 @@ def test_s051_5_app_login_stores_both_tokens_0600_and_prints_the_login(
     root = checkout(tmp_path)
     api, web = FakeApi(), FakeWeb()
     web.polls = [{"error": "authorization_pending"}, {"error": "slow_down", "interval": 10}, GRANTED]
-    code, clock = login(root, home, key, api, web)
-    assert code == 0
+    found, clock = login(root, home, key, api, web)
     path = home / ".config" / "shipmill" / f"user-{APP_ID}-octocat.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
@@ -189,7 +186,15 @@ def test_s051_5_app_login_stores_both_tokens_0600_and_prints_the_login(
         "refresh_token_expires_at": (T0 + dt.timedelta(seconds=20 + 15897600)).isoformat(),
     }
     out, err = capsys.readouterr()
-    assert out == f"stored the user access token of `@OctoCat` for the App {APP_ID} in {path}\n"
+    assert out == ""
+    assert render(found, Format.TEXT) == f"stored the user access token of `@OctoCat` for the App {APP_ID} in {path}\n"
+    assert json.loads(render(found, Format.JSON)) == {
+        "ok": True,
+        "command": "app-login",
+        "login": "OctoCat",
+        "app_id": APP_ID,
+        "path": str(path),
+    }
     assert "https://github.com/login/device" in err and "WDJB-MJHT" in err
     for secret in (ACCESS, REFRESH, "dev-code-secret"):
         assert secret not in out + err
@@ -254,7 +259,7 @@ def test_s051_5_polling_stops_when_the_code_expires(tmp_path: Path, home: Path, 
 
 
 def test_s051_5_a_config_without_app_id_exits_2(tmp_path: Path, home: Path, key: Path) -> None:
-    root = checkout(tmp_path, '[agents]\nprompt = "/t"\n')
+    root = checkout(tmp_path, f'{POLICY}\n[agents]\nprompt = "/t"\n')
     with pytest.raises(ReleaseError, match=r"app-login needs \[agents\] app_id"):
         main(["--repo", str(root), "app-login"], api=FakeApi(), web=FakeWeb(), signer=FakeSigner(), home=home)
     with pytest.raises(ReleaseError, match=r"app-logout needs \[agents\] app_id"):
@@ -307,7 +312,8 @@ def test_s051_6_app_logout_deletes_the_file_and_revokes_the_token(
     assert headers["Authorization"] == "Basic " + base64.b64encode(f"{CLIENT_ID}:{SECRET}".encode()).decode()
     assert json.loads(data or b"") == {"access_token": ACCESS}
     out, err = capsys.readouterr()
-    assert "`@OctoCat`" in out and err == ""
+    said = {"ok": True, "command": "app-logout", "login": "OctoCat", "app_id": APP_ID, "revoked": True, "why": None}
+    assert json.loads(out) == said and err == ""
     assert ACCESS not in out and SECRET not in out
 
 
@@ -333,10 +339,10 @@ def test_s051_6_a_failed_revoke_still_deletes_the_file_and_says_where_to_revoke(
     assert main(["--repo", str(root), "app-logout", "octocat"], web=web, home=home, environ=environ) == 1
     assert not path.exists()
     out, err = capsys.readouterr()
-    assert out == ""
-    assert why in err
-    assert "revoke the App under your GitHub settings, Applications, Authorized GitHub Apps" in err
-    assert ACCESS not in err and SECRET not in err
+    found = json.loads(out)
+    assert err == "" and found["revoked"] is False and why in found["why"]
+    assert "revoke the App under your GitHub settings, Applications, Authorized GitHub Apps" in found["why"]
+    assert ACCESS not in out and SECRET not in out
     if not environ:
         assert web.sent == []  # without a client secret nothing is sent
 
@@ -368,9 +374,3 @@ def test_s051_6_a_stored_client_id_cannot_steer_the_revoke_path(tmp_path: Path, 
     main(["--repo", str(root), "app-logout", "octocat"], web=web, home=home, environ={CLIENT_SECRET: SECRET})
     ((_, url, _, _),) = web.sent
     assert url == "https://api.github.com/applications/Iv1%2F..%2F..%2Fuser%2Frepos%3Fx%3D/token"
-
-
-def test_both_subcommands_are_registered() -> None:
-    parser = _parser()
-    assert parser.parse_args(["app-login"]).command == "app-login"
-    assert parser.parse_args(["app-logout", "octocat"]).login == "octocat"

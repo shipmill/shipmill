@@ -9,7 +9,7 @@ HEAVY = (
     "shipmill.commands.gate",
     "shipmill.reconcile.walk",
     "shipmill.ops.claim",
-    "shipmill.app",
+    "shipmill.forge.app_api",
     "shipmill.github",
     "shipmill.status",
 )

@@ -8,8 +8,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Answer, OptionalPermission, mint
 from shipmill.doctor import APP, doctor, optional_permission_checks, session_app_on_host
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS, OptionalPermission
+from shipmill.forge.app_api import Answer
+from shipmill.forge.app_tokens import mint
 from shipmill.forge.downstream_app import DISPATCH_PERMISSIONS
 from shipmill.policy import Policy
 

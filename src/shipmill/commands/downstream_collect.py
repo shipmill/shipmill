@@ -17,6 +17,7 @@ from shipmill.forge.writer import AppReach, Gh
 from shipmill.host import checkout
 from shipmill.ops.downstream_collect import NAME, DownstreamCollected, collect
 from shipmill.policy.table import CONFIG_PATH
+from shipmill.store.token_files import TokenFiles
 
 HELP = "read each downstream run start dispatched back into its check, once it ends or times out"
 ERRORS_AS_LINES = True  # the workflow's log
@@ -41,6 +42,6 @@ def run(
     if config is None:
         raise ShipmillError(f"{CONFIG_PATH} has no [downstream] section, so no downstream run to collect")
     library = GhLibrary(WorkflowWriter(top, NAME, environ=environ, gh=gh))
-    app = reach or AppReach.real()
+    app = reach or AppReach.real(TokenFiles())
     runs = AppRuns(config.app_id, args.app_key, app.signer, app.api, clock)
     return collect(config, library, runs, args.pr, args.head, clock, sleep)

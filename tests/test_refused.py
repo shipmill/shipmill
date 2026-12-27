@@ -132,7 +132,7 @@ def test_s052_5_app_login_says_the_refusal_once(repo: Repo) -> None:
     done = shipmill(repo, "app-login")
     assert done.returncode == 2
     assert done.stderr.count(f"shipmill: refused: {PLUGIN_UPDATE_REMOVED}\n") == 1
-    assert "app-login needs [agents] app_id" in done.stderr
+    assert "app-login needs [agents] app_id" in done.stdout
 
 
 def test_s052_3_both_keys_in_one_config_are_both_named(repo: Repo) -> None:

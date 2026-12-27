@@ -9,7 +9,6 @@ import pytest
 
 from shipmill import (
     agents,
-    app_login,
     command_marks,
     item_facts,
     question_family,
@@ -17,6 +16,7 @@ from shipmill import (
 )
 from shipmill.agent_marker import marked
 from shipmill.commands.gate import host_login
+from shipmill.domain.gate.person_token import UserLogin
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import assignee_logins
@@ -103,10 +103,10 @@ def test_a_mention_of_any_login_github_serves_is_read(login: str) -> None:
 
 @pytest.mark.parametrize("login", SERVED)
 def test_the_remaining_login_checks_take_any_login_github_serves(login: str) -> None:
-    assert str(app_login.UserLogin(login)) == login
+    assert str(UserLogin(login)) == login
     assert ws.LOGIN.fullmatch(login) is not None and status.LOGIN.fullmatch(login) is not None
 
 
 def test_a_user_login_is_still_no_bot() -> None:
     with pytest.raises(ReleaseError):
-        app_login.UserLogin("amy[bot]")
+        UserLogin("amy[bot]")

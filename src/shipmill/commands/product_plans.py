@@ -20,6 +20,7 @@ from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
 from shipmill.host import checkout
 from shipmill.host.origin_head import state_folder
+from shipmill.store.token_files import TokenFiles
 
 NAME = "product plans"
 HELP = (
@@ -42,7 +43,7 @@ type Settle = Callable[[Path, str], PersonReads]
 
 
 def settle(root: Path, repo: str) -> PersonReads:
-    return person_reads.settled(root, repo, state_folder(root), os.environ, Path.home())
+    return person_reads.settled(root, repo, state_folder(root), os.environ, Path.home(), TokenFiles())
 
 
 def read(

@@ -1,0 +1,3 @@
+### Changed
+
+- `app-token`, `app-login` and `app-logout` run from v2's modules. Their arguments, exit codes and stored files stay, and `app-token` still prints the token alone, or git's credential lines. `app-login` and `app-logout` now print JSON off a terminal like the other moved commands: `app-login` gives `login`, `app_id` and `path`; `app-logout` gives `login`, `app_id`, `revoked` and `why`, where `why` says what to do about a token GitHub didn't revoke, a line that was on stderr before. A session's `gh` helper starts the call budget from `shipmill.forge.budget`; a helper an earlier release wrote still works. No config change (#3708)

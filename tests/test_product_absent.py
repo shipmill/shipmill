@@ -15,8 +15,11 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import CACHE, Token, app_check, save_token, write_helpers
+from shipmill.domain.gate.app_tokens import CACHE, AppToken
+from shipmill.forge.app_installation import app_check
 from shipmill.host.git import Git, state_dir
+from shipmill.store.app_files import save_token
+from shipmill.store.session_helpers import write_helpers
 
 from . import questions, verdicts, watch_out
 from .conftest import guarded_home
@@ -140,14 +143,14 @@ def test_s038_4_the_gates_helpers_and_app_check_are_as_before(tmp_path: Path, co
     folder = state_dir(git) / "bin"
     path = f"{folder}:{fakes}:/usr/bin:/bin"
     key = tmp_path / "absent.pem"
-    helpers = write_helpers(folder, Path(sys.executable), root, REPO, APP_ID, key, path)
+    helpers = write_helpers(folder, Path(sys.executable), root, REPO, APP_ID, key, fakes / "gh")
     command = shlex.join(
         [sys.executable, "-m", "shipmill", "--repo", str(root.resolve()), "app-token", REPO]
         + ["--app-id", str(APP_ID), "--app-key", str(key.resolve())]
     )
     header = "#!/bin/sh\n# Written by shipmill gate (spec 004). It holds no token: each call mints or reuses one.\n"
     budget = shlex.join(  # spec 114 (S-114-3): the real gh through the App's bucket on the repo's owner
-        [sys.executable, "-m", "shipmill.github_budget", "run", "--bucket", f"app-{APP_ID}-{REPO.split('/')[0]}"]
+        [sys.executable, "-m", "shipmill.forge.budget", "run", "--bucket", f"app-{APP_ID}-{REPO.split('/')[0]}"]
         + ["--priority", "session", "--", str(fakes / "gh")]
     )
     assert helpers.gh.read_text(encoding="utf-8") == (
@@ -156,7 +159,7 @@ def test_s038_4_the_gates_helpers_and_app_check_are_as_before(tmp_path: Path, co
     assert helpers.git_credential.read_text(encoding="utf-8") == f'{header}exec {command} --git-credential "$1"\n'
     # run end to end through this shipmill, from a cached session token
     save_token(
-        state_dir(git) / CACHE, Token("cached-secret", dt.datetime.now(dt.UTC) + dt.timedelta(hours=1), REPO, APP_ID)
+        state_dir(git) / CACHE, AppToken("cached-secret", dt.datetime.now(dt.UTC) + dt.timedelta(hours=1), REPO, APP_ID)
     )
     env = {"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": path, "RECORD": str(record)}
     done = subprocess.run(

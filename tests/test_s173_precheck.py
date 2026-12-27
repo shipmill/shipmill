@@ -7,25 +7,29 @@ import inspect
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from shipmill import agents, app
+from shipmill import agents
 from shipmill.commands import gate, script_precheck, state_watch
 from shipmill.commands.gate import Prechecker
 from shipmill.commands.script_precheck import Outcome, Prechecked, kept_at
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_tokens import TICK_CACHE, ProductToken
 from shipmill.domain.gate.precheck import KeptRead, kept_reads
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import DEAD_STREAK, Deaths
 from shipmill.forge import tick_read
+from shipmill.forge.app_api import Answer
 from shipmill.forge.precheck import paths, read_all
 from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.precheck import side_reason
 from shipmill.store.launches import RECORD as LAUNCHES
 from shipmill.store.launches import load_launches
 from shipmill.store.precheck_side import GateSide
+from shipmill.store.token_files import TokenFiles
 from shipmill.views.script_precheck import VIEWS
 
 from .precheck_cases import (
@@ -77,7 +81,21 @@ def test_s173_16_the_tick_reads_and_decides_as_0_415_1_did(case: Case, tmp_path:
 
 @pytest.mark.parametrize("case", token_cases(), ids=lambda case: case.name)
 def test_s173_16_the_ticks_read_token_is_minted_as_0_415_1_minted_it(case: TokenCase, tmp_path: Path) -> None:
-    assert minted(case, tmp_path, tick_read, app, agents, ShipmillError) == TOKENS[case.name]
+    kept = TokenFiles()
+
+    def tick_token(*given: Any, **how: Any) -> ProductToken:
+        state, repo, product, app_id, key, now, signer, api, write = given
+        return tick_read.tick_token(state, repo, product, app_id, key, now, signer, api, kept, write, **how)
+
+    app = SimpleNamespace(
+        Answer=Answer,
+        ProductToken=ProductToken,
+        TICK_CACHE=TICK_CACHE,
+        load_product_token=kept.load_product_token,
+        save_product_token=kept.save_product_token,
+    )
+    reads = SimpleNamespace(tick_token=tick_token)
+    assert minted(case, tmp_path, reads, app, agents, ShipmillError) == TOKENS[case.name]
 
 
 # -- one read

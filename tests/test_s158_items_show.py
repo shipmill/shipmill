@@ -14,9 +14,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_list
-from shipmill.app import Openssl, UrllibApi
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import UrllibApi
+from shipmill.host.app_key import Openssl
 from shipmill.host.origin_head import state_folder
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
 from shipmill.ops import item_answer
@@ -412,7 +413,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
     """#2913: the rules' setup reads the host's login (`gh api user`, with no maintainer configured)
     and the App's bot login (GET /app, with its key on this host) once, then serves both from the
     cache's answers within D-196's hour, so a warm items show reads neither"""
-    from shipmill.app import default_key
+    from shipmill.domain.gate.app_identity import default_key
 
     from .test_app import APP_ID, BOT, FakeApi, FakeSigner
 

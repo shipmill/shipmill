@@ -16,39 +16,43 @@ a timeout, or GitHub unreachable. An outage pauses the gate's bucket on the host
 401, 403 or 404) stays the gate's own.
 """
 
-import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from shipmill import gh_call
-from shipmill.app import (
-    OPTIONAL_PERMISSIONS,
-    PERMISSIONS,
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import AuthFailure, Identity
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS
+from shipmill.forge.app_api import (
     Answer,
     Api,
-    AuthFailure,
     Clock,
     GitHubUnavailable,
-    Identity,
     RateLimited,
-    Signer,
-    install_fix,
-    mint,
     rate_limited,
     unavailable,
     utc_now,
 )
-from shipmill.errors import ReleaseError
-from shipmill.github_budget import TIMED_OUT
+from shipmill.forge.app_installation import install_fix
+from shipmill.forge.app_tokens import mint
+from shipmill.forge.budget import TIMED_OUT, host_budget
+from shipmill.forge.call_path import call
+from shipmill.forge.gh_output import GH_UNAVAILABLE
+from shipmill.host.app_key import Signer
 
 HOST_FIX = "gh auth login"
+
+
 # with gh missing, logging in can't help: the gate's PATH needs it (launchd builds that PATH)
 GH_MISSING_FIX = "install the GitHub CLI (https://cli.github.com), then rerun shipmill launchd"
+
+
 TIMEOUT = 60  # seconds `gh api repos/<repo>` may take
-UNREACHABLE = "GitHub's API is unreachable"  # how app.UrllibApi's failure to reach GitHub starts
-GH_UNAVAILABLE = re.compile(r"\(HTTP 5\d\d\)")  # gh's stderr for a 5xx, as `gh: Bad Gateway (HTTP 502)`
+
+
+UNREACHABLE = "GitHub's API is unreachable"  # how `forge.app_api.UrllibApi`'s failure to reach GitHub starts
+
 
 HostRunner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]  # (command, cwd) -> its result
 
@@ -81,13 +85,13 @@ class GitHubAuth:
         return cls(failure.problem, failure.fix, outage=isinstance(failure, GitHubUnavailable))
 
     @classmethod
-    def unnamed(cls, error: ReleaseError, who: str, repo: str, fix: str) -> GitHubAuth:
+    def unnamed(cls, error: ShipmillError, who: str, repo: str, fix: str) -> GitHubAuth:
         """Any other failure: its first line, naming who couldn't reach repo, with the fix given;
         GitHub unreachable is an outage"""
         return cls(f"{who} can't reach {repo}: {first_line(error)}", fix, outage=str(error).startswith(UNREACHABLE))
 
     @classmethod
-    def app_failed(cls, error: ReleaseError, app_id: int, repo: str) -> GitHubAuth:
+    def app_failed(cls, error: ShipmillError, app_id: int, repo: str) -> GitHubAuth:
         """The App's failure, the table's row when it names one, else its last row's fix"""
         if isinstance(error, AuthFailure):
             return cls.of(error)
@@ -117,7 +121,7 @@ class AppRead:
 def app_read(app_id: int, key: Path, repo: str, signer: Signer, api: Api, clock: Clock = utc_now) -> AppRead:
     """Mint the session's token for repo, then read `GET /repos/<repo>` with it; the token goes
     nowhere else, never printed or cached. A failure to mint, and the API's own failures
-    (unreachable, an answer that isn't JSON), are ReleaseErrors"""
+    (unreachable, an answer that isn't JSON), are ShipmillErrors"""
     token = mint(app_id, repo, key, clock(), signer, api, PERMISSIONS, OPTIONAL_PERMISSIONS)
     return AppRead(api.get(f"/repos/{repo}", token.value), token.notices)
 
@@ -128,7 +132,7 @@ def app_reach(identity: Identity, repo: str, signer: Signer, api: Api, clock: Cl
     path = f"/repos/{repo}"
     try:
         read = app_read(identity.app_id, identity.key, repo, signer, api, clock)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return GitHubAuth.app_failed(exc, identity.app_id, repo)
     answer = read.answer
     if answer.status == 200:
@@ -142,7 +146,7 @@ def app_reach(identity: Identity, repo: str, signer: Signer, api: Api, clock: Cl
 
 
 def run_host(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return gh_call.run(cmd, cwd, timeout=TIMEOUT)
+    return call(cmd, cwd, timeout=TIMEOUT, folder=host_budget)
 
 
 def host_reach(repo: str, cwd: Path, run: HostRunner = run_host) -> GitHubAuth:
@@ -155,16 +159,16 @@ def host_reach(repo: str, cwd: Path, run: HostRunner = run_host) -> GitHubAuth:
     except FileNotFoundError:
         return GitHubAuth(f"gh isn't on PATH, so {who} can't read {repo}", GH_MISSING_FIX)
     except OSError as exc:  # gh found but not runnable
-        return GitHubAuth.unnamed(ReleaseError(f"gh can't run: {exc}"), who, repo, HOST_FIX)
+        return GitHubAuth.unnamed(ShipmillError(f"gh can't run: {exc}"), who, repo, HOST_FIX)
     except subprocess.TimeoutExpired:  # an outage (#2492)
-        timed_out = ReleaseError(f"gh api repos/{repo} didn't answer in {TIMEOUT} s")
+        timed_out = ShipmillError(f"gh api repos/{repo} didn't answer in {TIMEOUT} s")
         return replace(GitHubAuth.unnamed(timed_out, who, repo, HOST_FIX), outage=True)
     if proc.returncode == 0:
         return GitHubAuth(None)
     lines = proc.stderr.strip().splitlines()
     said = f": {lines[0][:200]}" if lines else ""
     problem = f"{who} can't read {repo} (gh api repos/{repo} exited {proc.returncode}{said})"
-    # spec 155: gh_call.run's budget ends a run its timeout killed with TIMED_OUT, not TimeoutExpired
+    # spec 155: the budget ends a run its timeout killed with TIMED_OUT, not TimeoutExpired
     killed = proc.returncode == TIMED_OUT
     outage = killed or (bool(lines) and GH_UNAVAILABLE.search(lines[0]) is not None)
     return GitHubAuth(problem, HOST_FIX, outage=outage)

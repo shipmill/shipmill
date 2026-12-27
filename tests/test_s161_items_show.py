@@ -15,13 +15,14 @@ from typing import Any
 import pytest
 
 from shipmill import marker_text, model, present
-from shipmill.app import Openssl, UrllibApi
 from shipmill.commands.items_show import ItemsShown
 from shipmill.domain.gate import start as start_rules
 from shipmill.domain.gate.start_record import Hold, parse_start
 from shipmill.domain.items import item_rules, item_text
 from shipmill.domain.items.clause import Clause
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import UrllibApi
+from shipmill.host.app_key import Openssl
 from shipmill.host.git import Git
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer

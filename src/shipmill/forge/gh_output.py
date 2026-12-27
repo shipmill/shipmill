@@ -16,6 +16,7 @@ GH_TRANSIENT = re.compile(
 )
 GH_CLIENT_ERROR = re.compile(r"\bHTTP 4\d\d\b")  # auth, not found, a rate limit, a bad query: never retried
 # the status line gh prints first with --include: "HTTP/2.0 429 Too Many Requests"
+GH_UNAVAILABLE = re.compile(r"\(HTTP 5\d\d\)")  # gh's stderr for a 5xx, as `gh: Bad Gateway (HTTP 502)`
 GH_STATUS_LINE = re.compile(r"HTTP/\d+(?:\.\d+)? (\d{3})\b[^\n]*\n")
 GH_LIMIT_NAMED = re.compile(r"rate limited: resets in \d+ s$")
 # the gh budget shim's line (spec 114, S-114-6): it already ran the call again after a wait,
@@ -25,6 +26,7 @@ GH_BUDGET_WAITED = re.compile(r"GitHub's secondary limit refused gh on ")
 # -- GitHub's limits, lifted from github_budget.py (spec 114, spec 155) ---------------------------
 
 RATE_LIMITED = re.compile(r'"type"\s*:\s*"RATE_LIMITED"')  # a GraphQL answer refused on the primary limit
+LIMIT_SAID = re.compile(r"\brate limit\b", re.IGNORECASE)  # either limit, as the REST API's answer says it
 PRIMARY = re.compile(r"API rate limit (?:already )?exceeded", re.IGNORECASE)
 SECONDARY = re.compile(r"secondary rate limit", re.IGNORECASE)
 HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")  # the status gh names in its error

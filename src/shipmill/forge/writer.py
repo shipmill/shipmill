@@ -19,42 +19,33 @@ from typing import Any, NoReturn, TextIO
 
 from shipmill import cli_command
 from shipmill.agents import GhIdentity, gh_identity_of, identity_choices
-from shipmill.app import (
-    APP_KEY,
-    CACHE,
-    Api,
-    NotInstalled,
-    Openssl,
-    Signer,
-    UrllibApi,
-    app_login,
-    app_token,
-    bot_id,
-    product_cache,
-    product_token,
-    require_key,
-    session_key,
-    with_home,
-)
-from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, decider_token
-from shipmill.app_login import Writer as Person
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import APP_KEY, session_key
+from shipmill.domain.gate.app_tokens import CACHE, product_cache, with_home
 from shipmill.domain.gate.bucket import Bucket
+from shipmill.domain.gate.kept_tokens import KeptTokens
+from shipmill.domain.gate.person_token import PersonWriter as Person
+from shipmill.domain.gate.person_token import UserLogin
 from shipmill.domain.grammar import GITHUB_ORIGIN
 from shipmill.domain.items.credit import Account
 from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.leaks import Finding, Text, Visibility
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, marked
 from shipmill.domain.reference import ItemRef
+from shipmill.forge.app_api import Api, UrllibApi
+from shipmill.forge.app_installation import NotInstalled, app_login, bot_id
+from shipmill.forge.app_tokens import app_token, product_token
 from shipmill.forge.call_path import BUCKET_ENV, call
 from shipmill.forge.gh_kind import is_read, unsure
 from shipmill.forge.gh_run import Runs, admitted, budget_folder, inherited, stdin_bytes
 from shipmill.forge.gh_sent import sent_texts, write_repo
 from shipmill.forge.gh_text import BodyRead
+from shipmill.forge.person_login import AsApp, UrllibWeb, Web, decider_token
 from shipmill.forge.product_home import Component, HomeReach, product_repos
 from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
+from shipmill.host.app_key import Openssl, Signer, require_key
 from shipmill.host.git import REMOTE, Git
 from shipmill.host.push import Push, outgoing
 from shipmill.policy.agents import Author, WriteAs
@@ -95,15 +86,16 @@ def with_key(environ: Mapping[str, str], key: Path | None) -> Mapping[str, str]:
 @dataclass(frozen=True, slots=True)
 class AppReach:
     """What the App is reached through besides gh: GitHub's REST API, openssl for its JWT, and
-    github.com for the refresh of a person's token"""
+    github.com for the refresh of a person's token, and the tokens this host keeps"""
 
     api: Api
     signer: Signer
     web: Web
+    kept: KeptTokens
 
     @classmethod
-    def real(cls) -> AppReach:
-        return cls(UrllibApi(), Openssl(), UrllibWeb())
+    def real(cls, kept: KeptTokens) -> AppReach:
+        return cls(UrllibApi(), Openssl(), UrllibWeb(), kept)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,7 +201,8 @@ class App:
         """The App's installation token for the repo, the cached one while it lasts"""
         cache = Git(self._top).common_dir() / "shipmill" / CACHE
         try:
-            return app_token(cache, repo, self.app_id, self.key, self._clock(), self._reach.signer, self._reach.api)
+            at = self._reach
+            return app_token(at.kept, cache, repo, self.app_id, self.key, self._clock(), at.signer, at.api)
         except NotInstalled as exc:
             raise ShipmillError(f"{exc}; install it with `{cli_command()} app-install {repo}`") from None
 
@@ -217,9 +210,8 @@ class App:
         """The App's token over a product's repos of one owner, the cached one while it lasts"""
         cache = Git(self._top).common_dir() / "shipmill" / product_cache(repos[0].partition("/")[0])
         try:
-            return product_token(
-                cache, repos, self.app_id, self.key, self._clock(), self._reach.signer, self._reach.api
-            )
+            at = self._reach
+            return product_token(at.kept, cache, repos, self.app_id, self.key, self._clock(), at.signer, at.api)
         except NotInstalled as exc:
             raise ShipmillError(f"{exc}; install it with `{cli_command()} app-install {' '.join(repos)}`") from None
 
@@ -236,7 +228,8 @@ class App:
         except ShipmillError:
             return Speaker(dict(env), None, f"author: the App; `@{decided.login}` is no user who can run app-login")
         try:
-            person = decider_token(self.app_id, login, self._home, self._reach.api, self._reach.web, self._clock())
+            at = self._reach
+            person = decider_token(at.kept, self.app_id, login, self._home, at.api, at.web, self._clock())
         except AsApp as exc:
             return Speaker(dict(env), None, f"author: the App; {exc}")
         return Speaker(as_person(env, person.token.access_token), person, f"author: `@{login}`, who {decided.why}")
@@ -472,7 +465,7 @@ class Writer:
         *,
         environ: Mapping[str, str] = os.environ,
         home: Path | None = None,
-        reach: AppReach | None = None,
+        reach: AppReach,
         gh: Gh | None = None,
         once: OneCall | None = None,
     ) -> None:
@@ -481,7 +474,7 @@ class Writer:
         self.command = command
         self._environ = environ
         self._home = home or Path.home()
-        self._reach = reach or AppReach.real()
+        self._reach = reach
         self._call = gh or self._through_forge
         self._once = once
         self._over: tuple[str, ...] = ()
@@ -503,7 +496,7 @@ class Writer:
         """The repos that the config of this component's home lists, read with the App's read token"""
         state = Git(self._top).common_dir() / "shipmill"
         component = Component(self.repo, self._agents.app_id, state)
-        reach = HomeReach(self._environ, self._home, self._reach.api, self._reach.signer)
+        reach = HomeReach(self._environ, self._home, self._reach.api, self._reach.signer, self._reach.kept)
         return product_repos(home, component, reach, dt.datetime.now(dt.UTC))
 
     @property

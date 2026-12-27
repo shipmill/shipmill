@@ -26,7 +26,6 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import MARKER, PAIR, carries
-from shipmill.app_login import UrllibWeb
 from shipmill.commands import state_upstream
 from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.origin import Origin
@@ -35,8 +34,10 @@ from shipmill.forge.chain_reads import items_query
 from shipmill.forge.gh_merge import named_repo
 from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.item_hub import VIEWER
+from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.writer import AppReach
 from shipmill.ops.text_write import filed as filed_body
+from shipmill.store.token_files import TokenFiles
 from shipmill.views import View
 
 from . import verdicts, watch_out
@@ -502,7 +503,7 @@ class Product:
     def linking(self, repo: str, *argv: str) -> Answered:
         """`script chains link` in repo's checkout: a call with a token is the forge's to record"""
         landed(self.checkouts[repo], CONFIGS[repo])
-        reach = AppReach(self.api, FakeSigner(), UrllibWeb())
+        reach = AppReach(self.api, FakeSigner(), UrllibWeb(), TokenFiles())
         here = Linked(self.checkouts[repo], self.home, Replay({"repo": repo, "viewer": BOT}), self.environ(), reach)
         here.graphql, here.app = self.forge.graphql, self.forge.answered
         return here.run("script", "chains", "link", *argv, "--json")

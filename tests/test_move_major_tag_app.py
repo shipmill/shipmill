@@ -11,6 +11,8 @@ here as bash with the env GitHub gives them, so their exits, files, and the git 
 hand the push steps are proved, not only their text. The push steps themselves are run by
 tests/test_publish_first.py; actionlint accepting the file is CI's lint job."""
 
+import datetime as dt
+import io
 import os
 import stat
 import subprocess
@@ -20,10 +22,11 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import Access, Narrowing, Permission
-from shipmill.cli import _parser
 from shipmill.domain.release.caller import land_environment
 
+from .gh_main import main
+from .test_app import REPO, FakeSigner, key_file
+from .test_app_token_permission import GrantingApi
 from .workflow_yaml import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -396,11 +399,13 @@ def test_the_push_config_reaches_git(pushable: Path, tmp_path: Path) -> None:
     assert headers[-1] == ""  # git's rule: the last, empty, value resets the list
 
 
-def test_the_helper_asks_only_for_contents_write_through_sh(pushable: Path, tmp_path: Path) -> None:
+def test_the_helper_asks_only_for_contents_write_through_sh(
+    pushable: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """D-90, #1189: git runs the `!` helper through sh, and `shipmill app-token` gets
-    `--permission contents=write` as its own arguments, which its parser reads as a narrowing
-    to Contents: write alone"""
-    github_env = _settings(pushable, tmp_path, tmp_path / "k.pem", "o/r")
+    `--permission contents=write` as its own arguments, which mint a token of
+    Contents: write alone"""
+    github_env = _settings(pushable, tmp_path, key_file(tmp_path), REPO)
     argv_file = tmp_path / "argv"
     _fake(
         tmp_path / INSTALLED,
@@ -418,11 +423,10 @@ def test_the_helper_asks_only_for_contents_write_through_sh(pushable: Path, tmp_
     )
     assert "password=y" in filled.stdout
     argv = argv_file.read_text().splitlines()
-    args = _parser().parse_args(argv)
-    assert (args.command, args.slug, args.permission, args.git_credential) == (
-        "app-token",
-        "o/r",
-        ["contents=write"],
-        "get",
-    )
-    assert Narrowing.parse(tuple(args.permission)) == Narrowing((Permission("contents", "Contents", Access.WRITE),))
+    api = GrantingApi(expires_from=dt.datetime.now(dt.UTC))
+    asked = io.StringIO("protocol=https\nhost=github.com\n\n")
+    argv = ["--repo", str(pushable), *argv]
+    assert main(argv, api=api, signer=FakeSigner(), stdin=asked, environ={}, home=tmp_path) == 0
+    assert capsys.readouterr() == ("username=x-access-token\npassword=token-1\n", "")
+    [(_, _, body)] = api.posts
+    assert body["permissions"] == {"contents": "write"}

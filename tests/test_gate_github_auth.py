@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import Answer, AuthFailure, Identity, app_check, install_fix
-from shipmill.github_auth import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, host_reach
+from shipmill.domain.gate.app_identity import AuthFailure, Identity
+from shipmill.forge.app_api import Answer
+from shipmill.forge.app_installation import app_check, install_fix
+from shipmill.forge.auth_preflight import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, host_reach
 
 from .test_app import APP_ID, BOT, BOT_ID, GRANTED, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import NOW

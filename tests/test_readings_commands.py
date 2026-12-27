@@ -13,8 +13,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import readings
 from shipmill.domain.marks.codec import READ_KIND, READ_VERSION, Marker, render
 from shipmill.forge.item_texts import TextHub
-from shipmill.forge.writer import Writer
+from shipmill.forge.writer import AppReach, Writer
 from shipmill.host.git import Git
+from shipmill.store.token_files import TokenFiles
 
 from .write_world import ASKED_AT, BOT, CONFIG, REPO, World, comment
 
@@ -209,7 +210,9 @@ def pages(tmp_path: Path, cursor: str | None) -> TextHub:
         return subprocess.CompletedProcess(args, 0, json.dumps(answer), "")
 
     world = World.at(tmp_path)
-    return TextHub(Writer(world.root, REPO, "readings show", environ={}, home=world.home, gh=gh))
+    return TextHub(
+        Writer(world.root, REPO, "readings show", environ={}, home=world.home, reach=AppReach.real(TokenFiles()), gh=gh)
+    )
 
 
 def test_every_page_of_the_comments_is_read_and_a_page_with_no_cursor_is_refused(tmp_path: Path) -> None:

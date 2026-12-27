@@ -17,7 +17,6 @@ from typing import Any, cast
 import pytest
 
 from shipmill import cli_command, commands
-from shipmill.app import Identity
 from shipmill.commands import entry, status
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
@@ -25,6 +24,7 @@ from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.forge.person_reads import PersonReads

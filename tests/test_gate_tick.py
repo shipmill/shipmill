@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.gate_records import ERROR, Action, Failing, TickRecord
-from shipmill.github_auth import GitHubAuth
+from shipmill.forge.auth_preflight import GitHubAuth
 from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.store.gate_records import TICK, save_tick

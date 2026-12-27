@@ -14,10 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import Answer
 from shipmill.doctor import Check, direction_check
+from shipmill.forge.app_api import Answer
 from shipmill.forge.product_home import HomeReach
 from shipmill.policy.direction import DIRECTION
+from shipmill.store.token_files import TokenFiles
 
 from .line_files import read
 from .moved_commands import Ran, asked, refused_by
@@ -137,7 +138,7 @@ def run(root: Path, tmp_path: Path, api: object, *args: str, key: bool = True) -
     home.mkdir(exist_ok=True)
     environ = {"SHIPMILL_APP_KEY": str(key_file(tmp_path))} if key else {}
     if args[0] in ("show", "check"):
-        reach = HomeReach(environ, home, api, FakeSigner())  # type: ignore[arg-type]
+        reach = HomeReach(environ, home, api, FakeSigner(), TokenFiles())  # type: ignore[arg-type]
         return product_command(root, *args, reach=reach)
     return product_command(root, *args)
 

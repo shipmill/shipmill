@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import status
-from shipmill.app import Identity
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import doctor
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
     HEADLESS_ONLY,
     HEADLESS_ONLY_FIX,

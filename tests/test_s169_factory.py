@@ -16,10 +16,10 @@ from typing import cast
 import pytest
 
 from shipmill import commands
-from shipmill.app import Identity
 from shipmill.commands import entry, factory
 from shipmill.commands.status import LoginOf
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.worktrees import Judged, Worktree
 from shipmill.domain.gate.worktrees import TreeVerdict as Kept
 from shipmill.host.git import Git

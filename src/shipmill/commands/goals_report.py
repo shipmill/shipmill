@@ -19,6 +19,7 @@ from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
 from shipmill.host.origin_head import state_folder
 from shipmill.policy import goal_report
+from shipmill.store.token_files import TokenFiles
 
 NAME = "goals report"
 HELP = (
@@ -41,7 +42,7 @@ type Settle = Callable[[Path, str], PersonReads]
 
 
 def settle(checkout: Path, repo: str) -> PersonReads:
-    return person_reads.settled(checkout, repo, state_folder(checkout), os.environ, Path.home())
+    return person_reads.settled(checkout, repo, state_folder(checkout), os.environ, Path.home(), TokenFiles())
 
 
 def read(

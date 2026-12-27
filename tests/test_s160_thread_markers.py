@@ -12,8 +12,8 @@ import pytest
 
 from shipmill import item_rules, marker_text, thread_marks
 from shipmill.agent_marker import marked
-from shipmill.app import OPTIONAL_PERMISSIONS
 from shipmill.commands.marker_render import render
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS
 from shipmill.domain.measures import thread_answers
 from shipmill.model import ItemRef, Malformed, Marker
 from shipmill.operations import Code, Refused

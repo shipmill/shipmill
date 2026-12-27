@@ -11,11 +11,12 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.app import Answer, product_cache
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, ProductReads, doctor, product_on_host
+from shipmill.domain.gate.app_tokens import product_cache
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.downstream_setup import GhReader
 from shipmill.host.git import Git, state_dir
 

@@ -11,11 +11,13 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig, Author, gh_identity_of
-from shipmill.app_login import UserLogin, UserToken, client_secret_file, save_user_token
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import Check, doctor
+from shipmill.domain.gate.person_token import UserLogin, UserToken
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import with_body
+from shipmill.host.client_secret import client_secret_file
+from shipmill.store.person_files import save_user_token
 
 from .conftest import POLICY, Repo
 from .test_app import APP_ID, REPO

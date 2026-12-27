@@ -186,7 +186,7 @@ rebuild with the release's error).
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:
 
 - a marked write the session's gh helper or a tick's shim runs (`python -m
-  shipmill.github_budget run`) carries no `call` pair, so it runs as a once write, and so do
+  shipmill.forge.budget run`) carries no `call` pair, so it runs as a once write, and so do
   `shipmill gh`'s own reads and its writes not fed held stdin (`forge.gh_run.run_gh`, `_spawn`,
   `forge.budget.run_relayed`), admitted on the bucket and run outside `forge.call`; each other
   module that spawns gh itself moves to `forge.call` with its command (spec 166, F-8: 4.1 to

@@ -14,9 +14,9 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig, WriteAs, gh_identity_of
-from shipmill.app import Answer
 from shipmill.doctor import Check, doctor, identity_on_host
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 
 from .conftest import POLICY, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner, key_file

@@ -18,28 +18,12 @@ from pathlib import Path
 
 from shipmill import ops, refused
 from shipmill.agents import app_id_of, gh_identity_of
-from shipmill.app import (
-    APP_KEY,
-    BOT_IDS,
-    CACHE,
-    HELPERS,
-    Api,
-    BotIds,
-    Identity,
-    Openssl,
-    Signer,
-    UrllibApi,
-    app_check,
-    app_login,
-    app_token,
-    prepare_session,
-    session_key,
-)
-from shipmill.app_login import UrllibWeb, Web
 from shipmill.commands import Arguments, ahead, arguments
 from shipmill.commands.frame import status_comment
 from shipmill.commands.script_precheck import read as read_precheck
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import APP_KEY, Identity, session_key
+from shipmill.domain.gate.app_tokens import BOT_IDS, CACHE, HELPERS
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.change_check import Changes, Source, queued
 from shipmill.domain.gate.checkout import Detached
@@ -111,6 +95,10 @@ from shipmill.domain.items.item_rules import Roles
 from shipmill.domain.items.listing import Listing, ListingRead
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
+from shipmill.forge.app_api import Api, UrllibApi
+from shipmill.forge.app_installation import app_check, app_login
+from shipmill.forge.app_tokens import app_token
+from shipmill.forge.auth_preflight import GH_MISSING_FIX, GitHubAuth, github_auth
 from shipmill.forge.budget import HOST, SHIMS, BudgetRecord, Priority, write_shim
 from shipmill.forge.change_check import ChangeReads, through_gh
 from shipmill.forge.claim_refs import ClaimRefs
@@ -118,6 +106,7 @@ from shipmill.forge.command import run_command
 from shipmill.forge.host_rate import at_reserve, rate_probe
 from shipmill.forge.installation_reads import api_reads
 from shipmill.forge.open_pulls import open_pulls
+from shipmill.forge.person_login import UrllibWeb, Web
 from shipmill.forge.plugin_release import loaded
 from shipmill.forge.precheck import paths as precheck_paths
 from shipmill.forge.precheck import through_tick
@@ -127,12 +116,13 @@ from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.forge.writer import AppReach, Writer, as_host
 from shipmill.forge.writer import as_app as token_env
 from shipmill.github import GhCli, WriteThrough
-from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, github_auth
+from shipmill.host.app_key import Openssl, Signer
 from shipmill.host.claude import HOST as HOST_FILES
 from shipmill.host.claude import TokenFs, credential_id, inspect, named_source, preflight_auth, usage_probe
 from shipmill.host.claude_session import Claude, ClaudeCli, stop_group
 from shipmill.host.disk import free_space, mounts
 from shipmill.host.gate_checkout import GitCheckout, check_origin, clear_drafts, origin_head, shared_landing
+from shipmill.host.gh_path import resolve_gh
 from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
 from shipmill.host.origin_head import kept_folder
@@ -187,6 +177,7 @@ from shipmill.reconcile.tick_ports import Given, Ports
 from shipmill.reconcile.tick_ports import Identity as TickIdentity
 from shipmill.reconcile.walking import Proposal, WalkedTick, WalkMet
 from shipmill.store import gate_records, gate_snapshot, proposed, session_waits, walk_records
+from shipmill.store.app_files import BotIds
 from shipmill.store.cache import read_listing, recorded_waits
 from shipmill.store.credential_pauses import held_pause, noted_end, pauses_dir
 from shipmill.store.follow import follow
@@ -218,6 +209,7 @@ from shipmill.store.preflight_pauses import (
     start_preflight,
 )
 from shipmill.store.proposed import PROPOSED
+from shipmill.store.session_helpers import prepare_session
 from shipmill.store.session_log import (
     SESSIONS,
     SessionLog,
@@ -232,6 +224,7 @@ from shipmill.store.session_log import (
 from shipmill.store.session_waits import unread_sandboxed
 from shipmill.store.tick_journal import entry_record, log_result
 from shipmill.store.tick_reads import KNOWN, ReadsFolder
+from shipmill.store.token_files import TokenFiles
 from shipmill.store.verified import VERIFY, load_verified, save_verified
 from shipmill.store.walk_records import restored
 
@@ -1556,6 +1549,7 @@ class Wiring:
             here.now,
             here.signer,
             here.api,
+            TokenFiles(),
             write=not args.dry_run,
         )
 
@@ -1600,7 +1594,9 @@ class Wiring:
 
     def session_env(self, identity: Identity) -> Mapping[str, str]:
         """The App's helpers, in the state folder, running this very shipmill"""
-        return prepare_session(identity, self.state / HELPERS, Path(sys.executable), self.root, self.repo, self.path)
+        folder = self.state / HELPERS
+        real = resolve_gh(folder, self.path)
+        return prepare_session(identity, folder, Path(sys.executable), self.root, self.repo, self.path, real)
 
     def plugin(self) -> PluginHost:
         """Spec 031: what the launch reads the plugin with"""
@@ -1633,8 +1629,9 @@ class Wiring:
         """Spec 047: gh as the App, its token limited to the gate's repo and minted only when something is
         proposed. Its writes follow in the item cache (spec 158 section 11)"""
         here = self.here
+        cache = self.state / CACHE
         token = app_token(
-            self.state / CACHE, self.repo, identity.app_id, identity.key, here.now(), here.signer, here.api
+            TokenFiles(), cache, self.repo, identity.app_id, identity.key, here.now(), here.signer, here.api
         )
         bucket = Bucket.app(identity.app_id, self.repo.partition("/")[0]).name  # S-155-3
         return GhCli(self.root, env=token_env(here.env, token, bucket), through=self.followed(identity.app_id))
@@ -1671,7 +1668,7 @@ class Wiring:
         """`shipmill gh`'s way to write, with the key `--app-key` names, as this gate's sessions write"""
         here, key = self.here, self.args.app_key
         env = here.env if key is None else {**here.env, APP_KEY: str(key.expanduser())}
-        reach = AppReach(here.api, here.signer, here.web)
+        reach = AppReach(here.api, here.signer, here.web, TokenFiles())
         return here.writer(self.root, self.repo, NAME, environ=env, home=here.user_home, reach=reach)
 
     def claims(self) -> ClaimsHub | None:

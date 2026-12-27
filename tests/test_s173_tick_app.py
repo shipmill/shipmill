@@ -12,21 +12,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import (
-    CREDENTIAL_HELPER,
-    PERMISSIONS,
-    UNAVAILABLE_FIX,
-    Answer,
-    BotIds,
-    Identity,
-    Openssl,
-    app_check,
-    install_fix,
-    prepare_session,
-)
+from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.app_permissions import PERMISSIONS
 from shipmill.domain.gate.session_launch import background_command
 from shipmill.errors import ReleaseError
-from shipmill.github_auth import GitHubAuth, github_auth
+from shipmill.forge.app_api import UNAVAILABLE_FIX, Answer
+from shipmill.forge.app_installation import app_check, install_fix, kept_bot_id
+from shipmill.forge.auth_preflight import GitHubAuth, github_auth
+from shipmill.host.app_key import Openssl
+from shipmill.host.gh_path import resolve_gh
+from shipmill.store.app_files import BotIds
+from shipmill.store.session_helpers import CREDENTIAL_HELPER, prepare_session
 
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
 from .test_optional_permissions import PAGE, WITH_DEPLOYMENTS, Granting
@@ -147,7 +143,7 @@ def test_a_kept_id_is_used_with_no_read_of_the_account(tmp_path: Path) -> None:
 def test_ids_that_may_not_be_written_are_read_and_not_kept(tmp_path: Path) -> None:
     """A dry run's"""
     path, api = tmp_path / "bots.json", FakeApi()
-    assert BotIds(path, False).bot_id("demo-agent", APP_ID, api) == BOT_ID
+    assert kept_bot_id(BotIds(path, False), "demo-agent", APP_ID, api) == BOT_ID
     assert api.calls == [(BOT_PATH, None)] and not path.exists()
 
 
@@ -200,7 +196,8 @@ def tools(tmp_path: Path) -> str:
 
 def prepared(tmp_path: Path, path: str) -> dict[str, str]:
     identity = Identity(APP_ID, "demo-agent", BOT_ID, key_file(tmp_path))
-    return prepare_session(identity, tmp_path / "helpers", Path(sys.executable), tmp_path, REPO, path)
+    folder = tmp_path / "helpers"
+    return prepare_session(identity, folder, Path(sys.executable), tmp_path, REPO, path, resolve_gh(folder, path))
 
 
 # proves: S-062-10

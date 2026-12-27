@@ -111,6 +111,7 @@ NO_LIST = {
     "product_serves",
     *(f"review_{form}" for form in ("add__rule", "check", "protect", "retire", "set__cap", "show")),
     *("upgrade", "merge__checks"),
+    *("app__login", "app__logout", "app__token"),
 }
 """The commands of phases 4.4 and 4.5, which keep no list of old cases (specs 174 section 4 and 175 section 2)"""
 

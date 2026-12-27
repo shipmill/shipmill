@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import gh_call
-from shipmill.github_auth import host_reach
+from shipmill.forge.auth_preflight import host_reach
 
 # -- GITHUB_AUTH
 

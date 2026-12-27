@@ -15,9 +15,9 @@ import pytest
 from shipmill import agent_as_person, cli_command
 from shipmill.agent_as_person import Flagged, Record, read
 from shipmill.agent_marker import MARKER
-from shipmill.app import default_key
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
+from shipmill.domain.gate.app_identity import default_key
 from shipmill.errors import ReleaseError
 from tests import questions, test_app, verdicts
 from tests.conftest import Repo

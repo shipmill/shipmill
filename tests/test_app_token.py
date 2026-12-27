@@ -16,22 +16,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import (
-    CACHE,
-    PERMISSIONS,
-    Answer,
-    Token,
-    app_token,
-    credential,
-    load_token,
-    resolve_gh,
-    save_token,
-    write_helpers,
-)
-from shipmill.cli import main
+from shipmill.domain.gate.app_permissions import PERMISSIONS
+from shipmill.domain.gate.app_tokens import CACHE, AppToken, credential
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
+from shipmill.forge.app_tokens import app_token
+from shipmill.host.gh_path import resolve_gh
 from shipmill.host.git import Git, state_dir
+from shipmill.store.app_files import load_token, save_token
+from shipmill.store.session_helpers import write_helpers
+from shipmill.store.token_files import TokenFiles
 
+from .gh_main import main
 from .test_app import APP_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import NOW
 
@@ -80,7 +76,7 @@ def cache_of(git: Git) -> Path:
 
 
 def mint_at(git: Git, tmp_path: Path, api: MintApi, now: dt.datetime) -> str:
-    return app_token(cache_of(git), REPO, APP_ID, key_file(tmp_path), now, FakeSigner(), api)
+    return app_token(TokenFiles(), cache_of(git), REPO, APP_ID, key_file(tmp_path), now, FakeSigner(), api)
 
 
 # S-004-8
@@ -126,14 +122,14 @@ def test_s004_8_reused_while_10_minutes_remain_then_minted(
     assert mint_at(checkout, tmp_path, api, NOW + later) == token
     assert len(api.posts) == int(token[-1])
     expires = NOW + HOUR if token == "token-1" else NOW + later + HOUR
-    assert load_token(cache_of(checkout)) == Token(token, expires, REPO, APP_ID)
+    assert load_token(cache_of(checkout)) == AppToken(token, expires, REPO, APP_ID)
 
 
 def test_s004_8_reuse_reads_no_key_and_asks_github_nothing(checkout: Git, tmp_path: Path) -> None:
-    save_token(cache_of(checkout), Token("cached", NOW + HOUR, REPO, APP_ID))
+    save_token(cache_of(checkout), AppToken("cached", NOW + HOUR, REPO, APP_ID))
     api = MintApi()
     key = tmp_path / "missing.pem"
-    assert app_token(cache_of(checkout), REPO, APP_ID, key, NOW, FakeSigner(), api) == "cached"
+    assert app_token(TokenFiles(), cache_of(checkout), REPO, APP_ID, key, NOW, FakeSigner(), api) == "cached"
     assert (api.calls, api.posts) == ([], [])
 
 
@@ -141,7 +137,7 @@ def test_s004_8_reuse_reads_no_key_and_asks_github_nothing(checkout: Git, tmp_pa
 def test_s004_8_a_token_for_another_repo_or_app_is_not_reused(
     checkout: Git, tmp_path: Path, repo: str, app_id: int
 ) -> None:
-    save_token(cache_of(checkout), Token("cached", NOW + HOUR, repo, app_id))
+    save_token(cache_of(checkout), AppToken("cached", NOW + HOUR, repo, app_id))
     assert mint_at(checkout, tmp_path, MintApi(), NOW) == "token-1"
 
 
@@ -194,7 +190,7 @@ def test_s004_8_a_failed_mint_exits_2_and_caches_nothing(
 def test_s004_8_a_bad_key_mints_nothing(checkout: Git, tmp_path: Path) -> None:
     api = MintApi()
     with pytest.raises(ReleaseError, match="readable by group or others"):
-        app_token(cache_of(checkout), REPO, APP_ID, key_file(tmp_path, 0o644), NOW, FakeSigner(), api)
+        app_token(TokenFiles(), cache_of(checkout), REPO, APP_ID, key_file(tmp_path, 0o644), NOW, FakeSigner(), api)
     assert (api.calls, api.posts) == ([], [])
 
 
@@ -204,7 +200,7 @@ def test_s004_8_helpers_minting_at_once_each_end_with_a_valid_token(checkout: Gi
     got: list[str] = []
 
     def call() -> None:
-        got.append(app_token(cache_of(checkout), REPO, APP_ID, key, NOW, FakeSigner(), api))
+        got.append(app_token(TokenFiles(), cache_of(checkout), REPO, APP_ID, key, NOW, FakeSigner(), api))
 
     threads = [threading.Thread(target=call) for _ in range(8)]
     for thread in threads:
@@ -250,11 +246,11 @@ def test_a_bad_app_id_is_refused(checkout: Git, app_id: str, message: str) -> No
 @pytest.mark.parametrize("repo", ["demo", "romamo/", "/demo", "a/b/c"])
 def test_a_repo_that_is_not_owner_name_is_refused(checkout: Git, tmp_path: Path, repo: str) -> None:
     with pytest.raises(ReleaseError, match="the repo is owner/name"):
-        app_token(cache_of(checkout), repo, APP_ID, key_file(tmp_path), NOW, FakeSigner(), MintApi())
+        app_token(TokenFiles(), cache_of(checkout), repo, APP_ID, key_file(tmp_path), NOW, FakeSigner(), MintApi())
 
 
 def test_a_tokens_repr_leaves_the_value_out() -> None:
-    assert "secret" not in repr(Token("secret", NOW, REPO, APP_ID))
+    assert "secret" not in repr(AppToken("secret", NOW, REPO, APP_ID))
 
 
 # S-004-9
@@ -315,7 +311,7 @@ exit 7
 """
 
 FAKE_PYTHON = """#!/bin/sh
-if [ "$2" = "shipmill.github_budget" ]; then  # spec 114: the budget runs the gh after --
+if [ "$2" = "shipmill.forge.budget" ]; then  # spec 114: the budget runs the gh after --
   while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
 fi
 printf '%s\\n' "$@" > "$RECORD/python-args"
@@ -352,7 +348,13 @@ def host(tmp_path: Path) -> Host:
 
 def helpers_for(host: Host, tmp_path: Path, python: Path | None = None) -> tuple[Path, Path]:
     helpers = write_helpers(
-        host.folder, python or host.fakes / "python", tmp_path / "checkout", REPO, APP_ID, tmp_path / "k.pem", host.path
+        host.folder,
+        python or host.fakes / "python",
+        tmp_path / "checkout",
+        REPO,
+        APP_ID,
+        tmp_path / "k.pem",
+        host.fakes / "gh",
     )
     return helpers.gh, helpers.git_credential
 
@@ -460,9 +462,9 @@ def test_s004_10_a_missing_gh_is_named(host: Host) -> None:
 
 def test_s004_10_the_helpers_run_this_shipmill_through_python_m(checkout: Git, host: Host, tmp_path: Path) -> None:
     """End to end, with no network: a cached token, the real `python -m shipmill`, and the fake gh"""
-    save_token(cache_of(checkout), Token("cached-secret", dt.datetime.now(dt.UTC) + HOUR, REPO, APP_ID))
+    save_token(cache_of(checkout), AppToken("cached-secret", dt.datetime.now(dt.UTC) + HOUR, REPO, APP_ID))
     helpers = write_helpers(
-        host.folder, Path(sys.executable), checkout.root, REPO, APP_ID, tmp_path / "absent.pem", host.path
+        host.folder, Path(sys.executable), checkout.root, REPO, APP_ID, tmp_path / "absent.pem", host.fakes / "gh"
     )
     done = run_helper(helpers.git_credential, host, ["get"], GET)
     assert (done.returncode, done.stdout, done.stderr) == (0, "username=x-access-token\npassword=cached-secret\n", "")

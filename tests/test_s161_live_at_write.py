@@ -13,11 +13,12 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.claim_refs import ClaimRefs
-from shipmill.forge.writer import OneCall, Writer
+from shipmill.forge.writer import AppReach, OneCall, Writer
 from shipmill.host.origin_head import state_folder
 from shipmill.model import AS_IS
 from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
 from shipmill.store.cache import Cache
+from shipmill.store.token_files import TokenFiles
 from shipmill.views.claim import claimed_lines
 
 from . import item_commands
@@ -87,7 +88,16 @@ class Claims:
     def __init__(self, checkout: Path, forge: Forge) -> None:
         self.replay = Replay({"repo": REPO, "viewer": "amy"})
         once = OneCall("claim", (), as_host=True)
-        writer = Writer(checkout, REPO, "claim", environ={}, home=checkout, gh=self.replay.gh, once=once)
+        writer = Writer(
+            checkout,
+            REPO,
+            "claim",
+            environ={},
+            home=checkout,
+            gh=self.replay.gh,
+            once=once,
+            reach=AppReach.real(TokenFiles()),
+        )
         self.hub = ClaimRefs.of(writer)
         self._desk = Desk[object](
             "claim", checkout, REPO, None, writer, settings=lambda: None, maintainers=lambda: frozenset()

@@ -16,18 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import (
-    CACHE,
-    PERMISSIONS,
-    READ_PERMISSIONS,
-    Answer,
-    load_product_token,
-    product_cache,
-    read_cache,
-)
+from shipmill.domain.gate.app_permissions import PERMISSIONS, READ_PERMISSIONS
+from shipmill.domain.gate.app_tokens import CACHE, product_cache, read_cache
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.gh_product import read_refusal
 from shipmill.host.git import Git, state_dir
+from shipmill.store.app_files import load_product_token
 
 from .gh_main import main
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file

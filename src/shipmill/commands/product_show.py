@@ -24,6 +24,7 @@ from shipmill.policy.direction import (
     Section,
     Unit,
 )
+from shipmill.store.token_files import TokenFiles
 
 NAME = "product show"
 HELP = "the product's direction: its mission, users, goals, non-goals and quality bar (spec 024)"
@@ -207,5 +208,5 @@ def run(argv: Sequence[str], reach: HomeReach | None = None, now: dt.datetime | 
     )
     args = parser.parse_args(argv)
     sections = tuple(Section.named(option) for option in args.section)
-    at = reach or HomeReach.of_host(os.environ, Path.home())
+    at = reach or HomeReach.of_host(os.environ, Path.home(), TokenFiles())
     return show(checkout.top(args.repo), sections, args.local, at, now or dt.datetime.now(dt.UTC))

@@ -16,6 +16,7 @@ from shipmill.host.git import Git
 from shipmill.host.ref_tree import GitRef, RefTree
 from shipmill.policy import direction
 from shipmill.policy.direction import DIRECTION, Direction, DirectionReading, Problem
+from shipmill.store.token_files import TokenFiles
 
 NAME = "product check"
 HELP = f"exit 1 naming the file, line, and rule {DIRECTION} breaks (spec 024)"
@@ -76,5 +77,5 @@ def run(argv: Sequence[str], reach: HomeReach | None = None, now: dt.datetime | 
         "--local", action="store_true", help="read only this checkout's direction, not its product's home (spec 071)"
     )
     args = parser.parse_args(argv)
-    at = reach or HomeReach.of_host(os.environ, Path.home())
+    at = reach or HomeReach.of_host(os.environ, Path.home(), TokenFiles())
     return check(checkout.top(args.repo), args.ref, args.local, at, now or dt.datetime.now(dt.UTC))

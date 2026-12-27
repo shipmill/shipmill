@@ -162,7 +162,7 @@ SITES = {
     ("forge/gh_run.py", "_spawn"): "F-8: `shipmill gh`'s read, admitted by `gh_run.admitted`",
     ("host/claude_session.py", "run_command"): "claude; the gate's run_command sends gh to gh_call.run first",
     ("host/claude_session.py", "spawn_detached"): "a headless claude session",
-    ("app.py", "Openssl.sign"): "openssl",
+    ("host/app_key.py", "Openssl.sign"): "openssl",
     ("host/claude.py", "run_auth"): "claude",
     ("host/claude.py", "run_auth_in"): "claude",
     ("host/worktrees.py", "ClaudeSessions.live"): "claude",

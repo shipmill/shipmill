@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, Mode
-from shipmill.app import Identity, default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.commands.factory import config_of
 from shipmill.commands.status import Host, LoginOf
+from shipmill.domain.gate.app_identity import Identity, default_key
 from shipmill.domain.items import triage_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow

@@ -5,7 +5,7 @@ bucket has a ledger record, `$XDG_STATE_HOME/shipmill/host/github/<bucket>.json`
 bucket's own token.
 
 Every gh call shipmill makes or hands out goes through `call`: the session's gh helper and a
-tick's `gh` shim run `python -m shipmill.github_budget run --bucket B --priority P -- GH ARGS`,
+tick's `gh` shim run `python -m shipmill.forge.budget run --bucket B --priority P -- GH ARGS`,
 and `shipmill gh` calls it in process. A call is refused while a resource it spends is at its
 priority's reserve with its reset ahead; it waits out a reset at most WAIT_MAX away and exits
 REFUSED_EXIT for a later one. A write holds the bucket's lock while gh runs, a second after the
@@ -16,8 +16,8 @@ failure, a write once, saying when it may have gone through (`run_by_policy`, #2
 Spec 166 lifted it from `github_budget.py` (F-1 to F-5): the per-bucket record folder is
 `BudgetRecord` (F-3, `github_budget.Ledger` before, so it isn't confused with the call ledger), a
 call it holds back is a `BudgetHold` (O-9, `github_budget.Refusal` before), its patterns are
-`forge.gh_output`'s (F-9), and the host's state folder is passed in (F-5): `github_budget`
-keeps `ledger_dir`, which reads it, and the `python -m shipmill.github_budget` entry point"""
+`forge.gh_output`'s (F-9). The host's budget folder is `host_budget`'s unless a caller passes its own
+(F-5). `python -m shipmill.github_budget` still runs it for a helper an earlier release wrote"""
 
 import argparse
 import datetime as dt
@@ -41,7 +41,17 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import HOST as HOST
 from shipmill.domain.gate.bucket import Bucket as Bucket
 from shipmill.forge import gh_call
-from shipmill.forge.call_ledger import CallLedger, CallLine, CostFrom, Result, Wait, Why, caller_of, command_words
+from shipmill.forge.call_ledger import (
+    CallLedger,
+    CallLine,
+    CostFrom,
+    Result,
+    Wait,
+    Why,
+    caller_of,
+    command_words,
+    host_ledger,
+)
 from shipmill.forge.gh_kind import (
     WRITE_UNSURE,
     Kind,
@@ -1092,7 +1102,7 @@ def rate_budget(body: str, headers: Mapping[str, str], now: dt.datetime) -> Budg
 def shim_text(python: Path, gh: Path, bucket: Bucket, priority: Priority) -> str:
     """S-114-3: a `gh` that runs the real gh through bucket's budget at priority"""
     command = shlex.join(
-        [str(python), "-m", "shipmill.github_budget", "run", "--bucket", bucket.name, "--priority", priority.value]
+        [str(python), "-m", "shipmill.forge.budget", "run", "--bucket", bucket.name, "--priority", priority.value]
     )
     return (
         "#!/bin/sh\n# Written by shipmill (spec 114): gh through the host's GitHub budget\n"
@@ -1107,19 +1117,24 @@ def write_shim(folder: Path, python: Path, gh: Path, bucket: Bucket, priority: P
     return folder
 
 
+def host_budget(environ: Mapping[str, str]) -> Path:
+    """The host's budget folder, the one its call ledger is in"""
+    return host_ledger(environ, Path.home()).folder.parent
+
+
 def main(
     argv: Sequence[str] | None = None,
     environ: Mapping[str, str] | None = None,
     *,
     pause: Callable[[float], None] = time.sleep,
     terminal: Callable[[], bool] | None = None,
-    folder: StateFolder,
+    folder: StateFolder = host_budget,
 ) -> int:
-    """`python -m shipmill.github_budget run --bucket B --priority P -- GH ARGS`: gh run through
+    """`python -m shipmill.forge.budget run --bucket B --priority P -- GH ARGS`: gh run through
     the budget by spec 155's policy (`call_ran`, one run at a time by `run_by_policy`), save
     inside another call, which counts it (S-114-3). folder is the host's budget folder for the
-    call's environment, passed in (F-5)"""
-    parser = argparse.ArgumentParser(prog="python -m shipmill.github_budget", allow_abbrev=False)
+    call's environment (F-5)"""
+    parser = argparse.ArgumentParser(prog="python -m shipmill.forge.budget", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", allow_abbrev=False, help="run gh through a bucket's budget")
     run.add_argument("--bucket", required=True, type=Bucket)
@@ -1156,3 +1171,7 @@ def main(
     except ShipmillError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)
         return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -17,10 +17,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import Identity
 from shipmill.commands import Found, entry
 from shipmill.commands.gate import STATE_FILES, Facts, Pauses, Preflights, Writes, version_of
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import KEY_PREFIX, TOKEN_DEFAULT, TOKEN_PREFIX
 from shipmill.domain.gate.proposed import WriteRun, WriteRuns
 from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS, SANDBOX_REFUSED

@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import LAND_PERMISSIONS
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.gate.app_permissions import LAND_PERMISSIONS
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.land import AppPush, cleanup, land, mint_land, prepare

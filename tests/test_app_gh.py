@@ -18,12 +18,13 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import PAIR, marked
-from shipmill.app import CACHE, cache_outside, load_token
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_tokens import CACHE
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import named_repo
 from shipmill.host.git import Git, state_dir
 from shipmill.operations import Code, Refused
+from shipmill.store.app_files import cache_outside, load_token
 
 from . import questions, threads
 from .conftest import TEMPLATES, guarded_home

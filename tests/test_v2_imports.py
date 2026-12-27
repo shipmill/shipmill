@@ -103,10 +103,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "the read token a person's read commands mint (spec 112): the App's id, its key and API, and the"
             " tick's settling, shared with the gate and `status`. Removed when those move, 4.4 and 4.5",
         )
-        for old, names in (
-            ("agents", ("app_id_of",)),
-            ("app", ("APP_KEY", "Api", "Openssl", "Signer", "UrllibApi")),
-        )
+        for old, names in (("agents", ("app_id_of",)),)
     ),
     *(
         (
@@ -116,16 +113,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "the read token of the gate's App (spec 093): the App's id, its key, its API and the minting, shared"
             " with a session's own token. Removed when the App's module moves, 4.4 and 4.5",
         )
-        for old, names in (
-            ("agents", ("app_id_of",)),
-            (
-                "app",
-                (
-                    *("Api", "OtherOwner", "ProductToken", "REUSE_FOR", "Signer", "TICK_CACHE", "contents"),
-                    *("default_key", "load_product_token", "mint_tick", "save_product_token"),
-                ),
-            ),
-        )
+        for old, names in (("agents", ("app_id_of",)),)
     ),
     (
         "shipmill.store.gates",
@@ -163,33 +151,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("agent_as_person", ("NAME",), "spec 012's check of agent-marked items under a person's login", "4.5"),
             ("agent_as_person", ("Flagged",), "spec 012's check of agent-marked items under a person's login", "4.5"),
             ("agent_as_person", ("read",), "spec 012's check of agent-marked items under a person's login", "4.5"),
-            (
-                "app",
-                ("Identity", "default_key"),
-                "the App check's identity and the key it reads, the App reader's (spec 005)",
-                "4.5, with setup's App commands",
-            ),
-            (
-                "app",
-                ("BOT_IDS", "BotIds", "Openssl", "UrllibApi", "app_check", "app_login"),
-                "the App check and the bot's login, signed at the call (#694) with the gate's cached bot ids"
-                " (#1034), imported inside the function that needs them",
-                "4.5, with setup's App commands",
-            ),
         )
     ),
     *(
         (f"shipmill.{module}", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for module, old, names, why, phase in (
-            ("policy.gate_job", "app", ("Identity",), "the App check's identity (spec 005)", "4.5"),
             ("ops.host_checks", "launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5"),
-            (
-                "store.gate_job",
-                "app",
-                ("Identity", "default_key"),
-                "the App check's identity and the key it reads (spec 005)",
-                "4.5, with setup's App commands",
-            ),
             ("store.gate_job", "launchd", ("label",), "the gate job's label, which names its plist", "4.5"),
             (
                 "store.gate_job",
@@ -201,13 +168,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.upgrade", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
         )
-    ),
-    (
-        "shipmill.store.gates",
-        "shipmill.app",
-        ("default_key",),
-        "where the App's key lives when the gate's job names none, imported inside the function that needs it."
-        " Removed by 4.5, with setup's App commands",
     ),
     (
         "shipmill.commands.marker_render",
@@ -225,16 +185,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("shipmill.commands.gate", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for old, names, why, phase in (
             ("agents", ("app_id_of", "gh_identity_of"), "whether the repo's config lets the gate write (D-14)", "4.5"),
-            (
-                "app",
-                (
-                    *("APP_KEY", "BOT_IDS", "CACHE", "HELPERS", "Api", "BotIds", "Identity", "Openssl", "Signer"),
-                    *("UrllibApi", "app_check", "app_login", "app_token", "prepare_session", "session_key"),
-                ),
-                "the App's check, tokens and session helpers (specs 005, 047)",
-                "4.5",
-            ),
-            ("app_login", ("UrllibWeb", "Web"), "the web `shipmill gh` signs a person in by", "4.5"),
             ("commands.script_pr__gate", ("listing_verdicts",), "the merge gate's verdicts of a listing", "4.6"),
             (
                 "commands.state_watch",
@@ -243,7 +193,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.6",
             ),
             ("github", ("GhCli", "WriteThrough"), "the proposals' issues, written as the App (spec 047)", "4.5"),
-            ("github_auth", ("GH_MISSING_FIX", "GitHubAuth", "github_auth"), "spec 048's check of GitHub", "4.5"),
             ("launchd", ("gate_cli", "read_job"), "the version the gate's job runs", "4.5"),
             ("refused", (), "a refused key's records (spec 052)", "4.6"),
         )
@@ -260,20 +209,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.bundle",
         ("skills_dir",),
         "the shipped skills' folder, beside which the plugin's plugin.json names its release. Removed by 4.5, setup",
-    ),
-    (
-        "shipmill.host.session_sandbox",
-        "shipmill.app",
-        ("APP_KEY",),
-        "the variable that names the App's key, which a sandboxed session may read. Removed by 4.5, with setup's App"
-        " commands",
-    ),
-    (
-        "shipmill.commands.item_read",
-        "shipmill.app",
-        ("Openssl", "UrllibApi", "app_login"),
-        "the App's own login, `GET /app` signed with its key, imported inside the function that needs it. Removed by"
-        " 4.5, with setup's App commands",
     ),
     *(
         (
@@ -316,8 +251,18 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.forge.gh_merge",
             "shipmill.forge.gh_landing",
             "shipmill.forge.gh_product",
+            "shipmill.forge.app_installation",
+            "shipmill.forge.person_login",
+            "shipmill.host.app_key",
             "shipmill.commands.gh",
         )
+    ),
+    (
+        "shipmill.commands.app__token",
+        "shipmill.agents",
+        ("identity_choices",),
+        "the three choices of whom agents write as, which `--check` names as a refused write does. Removed by 4.6,"
+        " with the old tree",
     ),
     (
         "shipmill.commands.gh",
@@ -338,25 +283,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "gh found on PATH, and the reads of the pull request a merge names and of who decided it. Removed by 4.4,"
         " with the last caller of `GhCli`",
     ),
-    (
-        "shipmill.forge.gh_product",
-        "shipmill.app",
-        (
-            "HELPERS",
-            "NotInstalled",
-            "cached_read_token",
-            "contents",
-            "mint_read",
-            "read_cache",
-            "require_key",
-            "resolve_gh",
-            "save_product_token",
-            "session_key",
-            "with_home",
-        ),
-        "the tokens over a product's repos (specs 038 and 065), and the gh behind the session's helper. Removed by"
-        " 4.5, with setup's App commands",
-    ),
     *(
         ("shipmill.forge.writer", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for old, names, why, phase in (
@@ -366,35 +292,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "whom the repo's config lets agents write as (specs 012 and 037), read by the old reader",
                 "4.5, with setup's commands",
             ),
-            (
-                "app",
-                (
-                    "APP_KEY",
-                    "CACHE",
-                    "Api",
-                    "NotInstalled",
-                    "Openssl",
-                    "Signer",
-                    "UrllibApi",
-                    "app_login",
-                    "app_token",
-                    "bot_id",
-                    "product_cache",
-                    "product_token",
-                    "require_key",
-                    "session_key",
-                    "with_home",
-                ),
-                "the App's key, its login and the installation token a write goes out with (spec 005)",
-                "4.5, with setup's App commands",
-            ),
-            (
-                "app_login",
-                ("AsApp", "UrllibWeb", "UserLogin", "Web", "decider_token"),
-                "the decider's own token (spec 051)",
-                "4.5, with `app-login`",
-            ),
-            ("app_login", ("Writer",), "the same", "4.5, with `app-login`"),
         )
     ),
     (
@@ -460,33 +357,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the CLI's form of `init`, which a missing release workflow's refusal names. Removed by 4.5, setup",
     ),
     (
-        "shipmill.ops.permission_issue",
-        "shipmill.app",
-        ("OPTIONAL_PERMISSIONS", "AppRecord", "Installation", "OptionalPermission", "missing"),
-        "the App's optional permissions and its installation (spec 060). Removed by 4.5, with setup's App commands",
-    ),
-    (
-        "shipmill.forge.installation_reads",
-        "shipmill.app",
-        (
-            "Api",
-            "AppRecord",
-            "Clock",
-            "Identity",
-            "Installation",
-            "Signer",
-            "app_record",
-            "check_key",
-            "contents",
-            "installed",
-            "jwt",
-            "mint_installation",
-            "utc_now",
-        ),
-        "the App's key, its installation and the token the permission notice reads it with (S-060-14). Removed by"
-        " 4.5, with setup's App commands",
-    ),
-    (
         "shipmill.ops.area_record",
         "shipmill.github",
         ("AuthoredIssue", "Deployment", "DeploymentState", "DeploymentStatus"),
@@ -515,28 +385,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.github",
         ("GhCli",),
         "the incidents' and deployments' reads, which operate makes too. Removed by 4.4, with operate",
-    ),
-    (
-        "shipmill.forge.product_home",
-        "shipmill.app",
-        (
-            "APP_KEY",
-            "Api",
-            "NotInstalled",
-            "Openssl",
-            "Signer",
-            "UrllibApi",
-            "cached_read_token",
-            "contents",
-            "install_fix",
-            "mint_read",
-            "read_cache",
-            "require_key",
-            "save_product_token",
-            "session_key",
-        ),
-        "the App's token over the product's home, minted and cached by the App's reader (spec 065). Removed by"
-        " 4.5, setup and the rest",
     ),
     (
         "shipmill.forge.product_gh",
@@ -589,28 +437,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.script_commands",
         ("SCRIPT", "STATE", "child", "child_failure"),
         "the command line of a shipmill command run in a child, and why one failed. Removed by 4.6, with the old CLI",
-    ),
-    (
-        "shipmill.forge.downstream_app",
-        "shipmill.app",
-        (
-            "Access",
-            "Answer",
-            "Api",
-            "Lacks",
-            "NotInstalled",
-            "Permission",
-            "Signer",
-            "Token",
-            "app_slug",
-            "check_key",
-            "default_key",
-            "installation",
-            "jwt",
-            "mint",
-        ),
-        "the App's token on each downstream, and its key's checks (spec 032). Removed by 4.5, with setup's App"
-        " commands",
     ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each

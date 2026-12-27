@@ -15,21 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import cli_command
-from shipmill.app import (
-    Api,
-    GitHubUnavailable,
-    Lacks,
-    MintRefused,
-    NotInstalled,
-    RateLimited,
-    Signer,
-    check_key,
-    jwt,
-    rate_limited,
-    unavailable,
-)
 from shipmill.errors import ReleaseError
-from shipmill.github_auth import app_read
+from shipmill.forge.app_api import Api, GitHubUnavailable, RateLimited, jwt, rate_limited, unavailable
+from shipmill.forge.app_installation import Lacks, NotInstalled
+from shipmill.forge.app_tokens import MintRefused
+from shipmill.forge.auth_preflight import app_read
+from shipmill.host.app_key import Signer, check_key
 
 POLL_SECONDS = 5
 WAIT_SECONDS = 600
