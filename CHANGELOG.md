@@ -7,6 +7,23 @@ bot.
 
 ## [Unreleased]
 
+## [0.425.0] - 2026-12-27
+
+### Changed
+
+- The triage read's decisions of how far back a closed issue's comments are read (`check_due`, `reading_due`, `closed_comments_due` and `shipmills_reading`) moved as they were from `domain/items/closed_rules.py` to `forge/triage_facts.py`, since they read GitHub's answer; `state triage` prints the same rows (#3430)
+- Spec 176 lists its four build issues (#3689)
+- v2: `shipmill downstream start` and `shipmill downstream collect` run on the v2 packages, and `shipmill.downstream` is gone. They write their checks with the workflow's own token through a writer of their own, so they now run only in a GitHub Actions job with `GH_TOKEN` set, and refuse an agent's session. `downstream.yml` calls them as before. When the pull request's head has moved, the line that says so is on stdout, still with exit 1 (#3695)
+- `product check` and its edits (`add`, `edit`, `retire`, `measure`, `goal`, `held`, `serves`, `met`, `drop`), and `review check`, `add-rule`, `protect`, `set-cap` and `retire`, print one JSON object off a terminal, and a refusal as a JSON object on stdout with exit 2; on a terminal or with `--text` they print the lines they printed. `review show` prints Markdown unless `--json` is given, as before. They run in a git checkout only. The delivery hook and `state watch` read the checks' JSON, and a check that crashed is no finding (#3703)
+- `script specs`, `script decisions`, `script test-proof` and `script failed-tests` print one JSON object when stdout is not a terminal, a refusal too, and their lines with `--text`; `script suite-lock` still prints its command's output alone and exits with its code. `script specs check` holds the `serves:` lines to the direction as `product check` reads it, so a `docs/product.md` that breaks its grammar fails the check (#3704)
+
+### Fixed
+
+- `review check`, `review show` and the edits of REVIEW.md read its sections as the merge gate does: a heading with closing hashes counts, and one inside a fence doesn't (#3541)
+- `script decisions check` fails on a git conflict marker left in the log (#2916), and `script decisions find` finds a path written in backticks or with a note after it (#3063) and exits 0 in a repo with no log
+- `script specs contradictions` no longer reports a file the repo's own command keeps on its host (#2814) or a flag that a skill script's package module holds (#2905), and reports a subcommand that the code only quotes elsewhere (#2763)
+- `script test-proof` reads a module of the package named `test_*.py` as no test (#3263)
+
 ## [0.424.0] - 2026-12-27
 
 ### Changed
@@ -6212,7 +6229,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.424.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.0...HEAD
+[0.425.0]: https://github.com/shipmill/shipmill/compare/v0.424.0...v0.425.0
 [0.424.0]: https://github.com/shipmill/shipmill/compare/v0.423.0...v0.424.0
 [0.423.0]: https://github.com/shipmill/shipmill/compare/v0.422.0...v0.423.0
 [0.422.0]: https://github.com/shipmill/shipmill/compare/v0.421.0...v0.422.0
