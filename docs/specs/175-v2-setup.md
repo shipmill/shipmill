@@ -323,4 +323,14 @@ The first three are the maintainer's. The rest are technical.
 
 ## Issues
 
+- shipmill/shipmill#3703: S-175-1, S-175-2, S-175-3
+- shipmill/shipmill#3704: S-175-4, S-175-5, S-175-6
+- shipmill/shipmill#3706: S-175-7, S-175-8, S-175-9
+- shipmill/shipmill#3707: S-175-10, S-175-11, S-175-12, S-175-13
+- shipmill/shipmill#3708: S-175-14, S-175-15, S-175-16
+- shipmill/shipmill#3709: S-175-17, S-175-18
+- shipmill/shipmill#3710: S-175-19, S-175-20, S-175-21, S-175-22
+- shipmill/shipmill#3711: S-175-23, S-175-24, S-175-25
+- shipmill/shipmill#3712: S-175-26, S-175-27, S-175-28, S-175-29, S-175-30
+
 ## Verification
