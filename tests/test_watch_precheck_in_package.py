@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import doctor, script_commands, thread_output
+from shipmill import doctor, thread_output
 from shipmill.commands import MOVED, gate, script_precheck, state_triage
 from shipmill.domain import ShipmillError
 
