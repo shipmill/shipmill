@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.proof import Change, Ran
+from shipmill.domain.gate.proof import Change, ProofRun
 from shipmill.host.git import Git
 
 TESTS_WORD = "{tests}"
@@ -69,7 +69,7 @@ class ProofRuns:
 
     # -- a run ---------------------------------------------------------------------------------------
 
-    def run(self, commit: str, tests: Sequence[str]) -> Ran:
+    def run(self, commit: str, tests: Sequence[str]) -> ProofRun:
         words = [each for word in self._command for each in (tests if word == TESTS_WORD else (word,))]
         if not words:
             raise ShipmillError(
@@ -86,7 +86,7 @@ class ProofRuns:
             if not removed:  # a tree the command broke: its record goes once the folder has
                 self._git.ok("worktree", "prune")
 
-    def _ran(self, words: Sequence[str], tree: Path, commit: str) -> Ran:
+    def _ran(self, words: Sequence[str], tree: Path, commit: str) -> ProofRun:
         """The words run without a shell in the tree"""
         try:
             started = subprocess.Popen(
@@ -113,4 +113,4 @@ class ProofRuns:
                 f"{' '.join(words)} ran past --timeout {self._timeout}s on {commit[:7]}; raise --timeout or narrow "
                 "the command to the touched tests"
             ) from None
-        return Ran(started.returncode, tuple(out.decode("utf-8", errors="replace").splitlines()[-TAIL:]))
+        return ProofRun(started.returncode, tuple(out.decode("utf-8", errors="replace").splitlines()[-TAIL:]))

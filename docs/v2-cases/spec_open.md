@@ -44,7 +44,7 @@
 | `tests/test_spec_open_contradictions.py::test_s099_15_an_amendment_whose_every_finding_the_default_branch_has_opens` | `tests/test_spec_open_contradictions.py::test_s099_15_an_amendment_whose_every_finding_the_default_branch_has_opens` |
 | `tests/test_spec_open_contradictions.py::test_s099_15_a_finding_the_amendment_adds_exits_2_printing_only_it` | `tests/test_spec_open_contradictions.py::test_s099_15_a_finding_the_amendment_adds_is_refused_naming_only_it` |
 | `tests/test_spec_open_contradictions.py::test_contradictions_that_cant_run_raise_rather_than_read_as_none` | `tests/test_spec_open_contradictions.py::test_contradictions_that_cant_run_raise_rather_than_read_as_none` |
-| `tests/test_spec_open_contradictions.py::test_contradictions_that_crash_with_exit_1_raise_rather_than_read_as_none` | `tests/test_spec_open_contradictions.py::test_contradictions_that_crash_with_exit_1_raise_rather_than_read_as_none` |
+| `tests/test_spec_open_contradictions.py::test_contradictions_that_crash_with_exit_1_raise_rather_than_read_as_none` | `tests/test_spec_open_contradictions.py::test_code_that_is_no_text_raises_rather_than_read_as_none` |
 | `tests/test_spec_open_contradictions.py::test_s099_9_through_the_cli_a_finding_exits_2_printing_each_and_writes_nothing` | `tests/test_spec_open_contradictions.py::test_s099_9_a_finding_stops_spec_open_before_any_write` |
 | `tests/test_agent_identity.py::test_s082_5_spec_open_refuses_identity_none_before_its_first_write` | `tests/test_spec_open.py::test_s082_5_identity_none_is_the_owners_choice` |
 | `tests/test_agent_identity.py::test_s082_5_spec_open_not_chosen_names_the_choices_and_no_one_call` | `tests/test_spec_open.py::test_s082_5_not_chosen_names_the_choices_and_no_one_call` |

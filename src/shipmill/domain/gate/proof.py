@@ -34,7 +34,7 @@ class Kind(StrEnum):
     REFACTOR = "refactor"
 
 
-class Verdict(StrEnum):
+class ProofVerdict(StrEnum):
     """NO_TEST: a fix that touches no test file. BASELINE_RED: a refactor whose base fails its own tests"""
 
     PROVEN = "PROVEN"
@@ -44,7 +44,7 @@ class Verdict(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class Check:
+class ProofCheck:
     """One check: whether it holds, why, and the last lines of a run that failed or passed unexpectedly"""
 
     name: str
@@ -57,10 +57,10 @@ class Check:
 class Proof:
     """The verdict, a fix's first commit, the change's test files, and each check made"""
 
-    verdict: Verdict
+    verdict: ProofVerdict
     first_commit: str | None
     test_files: tuple[str, ...]
-    checks: tuple[Check, ...]
+    checks: tuple[ProofCheck, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +73,7 @@ class Change:
 
 
 @dataclass(frozen=True, slots=True)
-class Ran:
+class ProofRun:
     """A run's exit code and its last lines"""
 
     code: int
@@ -95,7 +95,7 @@ class History(Protocol):
         """The lines of path the commit removed or changed; None for a binary file"""
         ...
 
-    def run(self, commit: str, tests: Sequence[str]) -> Ran:
+    def run(self, commit: str, tests: Sequence[str]) -> ProofRun:
         """The command on the commit's tree, `{tests}` in it standing for these files"""
         ...
 
@@ -153,8 +153,8 @@ def touched(change: Sequence[Change]) -> set[str]:
     return {path for c in change for path in (c.old, c.new)}
 
 
-def _verdict(checks: Sequence[Check]) -> Verdict:
-    return Verdict.PROVEN if all(check.ok for check in checks) else Verdict.UNPROVEN
+def _verdict(checks: Sequence[ProofCheck]) -> ProofVerdict:
+    return ProofVerdict.PROVEN if all(check.ok for check in checks) else ProofVerdict.UNPROVEN
 
 
 def fix(commits: Sequence[str], history: History, tests: Tests, exempt: Mapping[str, str]) -> Proof:
@@ -165,40 +165,42 @@ def fix(commits: Sequence[str], history: History, tests: Tests, exempt: Mapping[
     first, first_change = per_commit[0]
     short = first[:7]
     if not any(tests(path) for _, change in per_commit for path in touched(change)):
-        return Proof(Verdict.NO_TEST, first, (), ())
+        return Proof(ProofVerdict.NO_TEST, first, (), ())
     files = sorted({c.new for c in first_change if c.status != "D" and tests(c.new)})
-    checks: list[Check] = []
+    checks: list[ProofCheck] = []
 
     others = sorted(path for path in touched(first_change) if not tests(path))
     if not first_change:
         checks.append(
-            Check("first-commit-tests-only", False, f"{short} changes no file; commit the failing test first")
+            ProofCheck("first-commit-tests-only", False, f"{short} changes no file; commit the failing test first")
         )
     elif others:
         checks.append(
-            Check(
+            ProofCheck(
                 "first-commit-tests-only", False, f"{short} changes files that aren't test files: {', '.join(others)}"
             )
         )
     else:
-        checks.append(Check("first-commit-tests-only", True, f"{short} changes only test files: {', '.join(files)}"))
+        checks.append(
+            ProofCheck("first-commit-tests-only", True, f"{short} changes only test files: {', '.join(files)}")
+        )
 
     named = ", ".join(files) if files else "no test file"
     before = history.run(first, files)
     if before.code != 0:
         detail = f"{short} ({named}): the command exits {before.code} on the first commit's tree"
-        checks.append(Check("fails-before", True, detail, before.tail))
+        checks.append(ProofCheck("fails-before", True, detail, before.tail))
     else:
         detail = f"{short} ({named}): the command exits 0 on the first commit's tree; the test doesn't fail first"
-        checks.append(Check("fails-before", False, detail, before.tail))
+        checks.append(ProofCheck("fails-before", False, detail, before.tail))
 
     head = commits[-1]
     after = history.run(head, files)
     if after.code == 0:
-        checks.append(Check("passes-after", True, f"{head[:7]} ({named}): the command exits 0 on the head's tree"))
+        checks.append(ProofCheck("passes-after", True, f"{head[:7]} ({named}): the command exits 0 on the head's tree"))
     else:
         detail = f"{head[:7]} ({named}): the command exits {after.code} on the head's tree"
-        checks.append(Check("passes-after", False, detail, after.tail))
+        checks.append(ProofCheck("passes-after", False, detail, after.tail))
 
     first_files = touched(first_change)
     broken: list[str] = []
@@ -223,12 +225,12 @@ def fix(commits: Sequence[str], history: History, tests: Tests, exempt: Mapping[
             else:
                 broken.append(what)
     if broken:
-        checks.append(Check("tests-kept", False, "; ".join(broken)))
+        checks.append(ProofCheck("tests-kept", False, "; ".join(broken)))
     else:
         detail = "later commits only add lines to the first commit's files"
         if exempted:
             detail += "; exempt on Tests changed: " + ", ".join(f"{p} ({exempt[p]})" for p in sorted(exempted))
-        checks.append(Check("tests-kept", True, detail))
+        checks.append(ProofCheck("tests-kept", True, detail))
     return Proof(_verdict(checks), first, tuple(files), tuple(checks))
 
 
@@ -240,8 +242,10 @@ def refactor(base: str, commits: Sequence[str], history: History, tests: Tests, 
     baseline = history.run(base, ())
     if baseline.code != 0:
         detail = f"{base[:7]}: the command exits {baseline.code} on the merge base's tree"
-        return Proof(Verdict.BASELINE_RED, None, tuple(files), (Check("baseline-green", False, detail, baseline.tail),))
-    checks = [Check("baseline-green", True, f"{base[:7]}: the command exits 0 on the merge base's tree")]
+        return Proof(
+            ProofVerdict.BASELINE_RED, None, tuple(files), (ProofCheck("baseline-green", False, detail, baseline.tail),)
+        )
+    checks = [ProofCheck("baseline-green", True, f"{base[:7]}: the command exits 0 on the merge base's tree")]
 
     per_commit = [(commit, touched(history.changed(commit))) for commit in commits]
     broken: list[str] = []
@@ -256,10 +260,10 @@ def refactor(base: str, commits: Sequence[str], history: History, tests: Tests, 
         by = ", ".join(commit[:7] for commit, paths in per_commit if c.old in paths) or head[:7]
         broken.append(f"{by} {verb} {c.old}")
     if broken:
-        checks.append(Check("tests-unchanged", False, "; ".join(broken)))
+        checks.append(ProofCheck("tests-unchanged", False, "; ".join(broken)))
     else:
         detail = "the change modifies, deletes, or renames no test file of the merge base"
         if exempted:
             detail += "; exempt on Tests changed: " + ", ".join(f"{p} ({exempt[p]})" for p in sorted(exempted))
-        checks.append(Check("tests-unchanged", True, detail))
+        checks.append(ProofCheck("tests-unchanged", True, detail))
     return Proof(_verdict(checks), None, tuple(files), tuple(checks))

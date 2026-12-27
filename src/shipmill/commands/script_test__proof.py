@@ -17,7 +17,7 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import proof
-from shipmill.domain.gate.proof import Check, Kind, Verdict
+from shipmill.domain.gate.proof import Kind, ProofCheck, ProofVerdict
 from shipmill.host.proof_runs import ProofRuns
 
 NAME = "script test-proof"
@@ -31,11 +31,11 @@ class TestProof(ops.Result):
 
     __test__ = False  # no test class, whatever pytest reads in its name
 
-    verdict: Verdict
+    verdict: ProofVerdict
     kind: Kind
     first_commit: str | None
     test_files: tuple[str, ...]
-    checks: tuple[Check, ...]
+    checks: tuple[ProofCheck, ...]
 
 
 def exempted(root: Path, plan: Path | None) -> dict[str, str]:

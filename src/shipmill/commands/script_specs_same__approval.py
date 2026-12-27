@@ -69,5 +69,5 @@ def run(argv: Sequence[str]) -> SameApproval:
         raise ShipmillError(str(exc)) from None
     assert found is not None  # both commits hold the file, and its name is a spec's
     changes = tuple(SectionChange(section, tuple(lines)) for section, lines in found.differences.items())
-    outcome = Outcome.CHANGED if changes else Outcome.LANDED if found.landed else Outcome.SAME
+    outcome = Outcome.CHANGED if not found.same else Outcome.LANDED if changes else Outcome.SAME
     return SameApproval(NAME, outcome, args.spec, args.answered, args.head, changes)
