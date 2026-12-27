@@ -11,8 +11,6 @@
                   its open issues to the lowest stable milestone above it, on a lane with
                   close_milestone (spec 068); exits 1 naming the command of a write left undone
   cleanup         delete a release commit's work branch
-  sync            bring a stable release made off main into main's CHANGELOG (recovery)
-  notes           print a release's notes
   operate         check environment health, promote after the bake, roll back; approve a proposal
   doctor          check that the repository is ready for the bot
   milestones      read-only: with a lane that sets milestone = true, print MILESTONE_WAITING for a goal's
@@ -111,7 +109,6 @@ from shipmill import (
     cli_command,
     deprecations,
     deprecations_report,
-    fragments,
     model,
     operations,
     refused,
@@ -267,7 +264,6 @@ from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.policy import Lane, Policy
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
-from shipmill.stamp import notes, sync
 from shipmill.store import files
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
@@ -394,13 +390,6 @@ def _parser() -> argparse.ArgumentParser:
     _release_args(p)
 
     p = sub.add_parser("cleanup", help="delete a release commit's work branch")
-    p.add_argument("--version", required=True, type=Version.parse)
-
-    p = sub.add_parser("sync", help="bring a stable release made off main into the checkout of main")
-    p.add_argument("--version", required=True, type=Version.parse)
-    p.add_argument("--date", type=dt.date.fromisoformat, help="YYYY-MM-DD (default: today, UTC)")
-
-    p = sub.add_parser("notes", help="print a release's notes, from its tag")
     p.add_argument("--version", required=True, type=Version.parse)
 
     p = sub.add_parser("operate", help="check environment health, promote after the bake")
@@ -853,7 +842,7 @@ def main(
     policy = Policy.load(config_path(root))
 
     def hub() -> GitHub:
-        """gh, built only by the commands that read GitHub, so settle-minutes, sync, notes, and
+        """gh, built only by the commands that read GitHub, so settle-minutes and
         cleanup run on a host without it (#1000)"""
         if github is not None:
             return github
@@ -944,13 +933,6 @@ def main(
             return 1
     elif args.command == "cleanup":
         print("deleted the work branch" if cleanup(git, args.version) else "no work branch to delete")
-    elif args.command == "sync":
-        released = git.show(args.version.tag, policy.changelog)
-        if released is None:
-            raise ReleaseError(f"no {policy.changelog} at {args.version.tag}")
-        newest = all(t.version <= args.version for t in git.tags() if t.version.is_stable)
-        for changed in sync(git, policy, args.version, released, args.date or today, newest):
-            print(f"synced {changed}")
     elif args.command == "operate":
         operated = hub()  # before git reads the tags: no gh fails first, with the fix
         dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN, user_home)
@@ -974,14 +956,6 @@ def main(
                 out.write(report)
         if not_started is not None:
             raise not_started
-    elif args.command == "notes":
-        text = git.show(args.version.tag, policy.changelog)
-        if text is None:
-            raise ReleaseError(f"no {policy.changelog} at {args.version.tag}")
-        stable = [t.version for t in git.tags() if t.version.is_stable and t.version < args.version]
-        pending = [] if args.version.is_stable else fragments.at_revision(git, policy, args.version.tag)
-        since = max(stable) if stable else None
-        sys.stdout.write(notes(policy, text, args.version, since, fragments.entries(pending)))
     return 0
 
 

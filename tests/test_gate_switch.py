@@ -14,10 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import fragments
 from shipmill import history as journal
 from shipmill.autonomy import Hold
-from shipmill.changelog import Changelog
 from shipmill.commands.gate import ANSWER_TIMEOUT, Machine, answered
 from shipmill.commands.gate import run as gate_command
 from shipmill.domain.gate.gate_records import (
@@ -34,9 +32,12 @@ from shipmill.domain.gate.gate_records import (
     Action,
     Switch,
 )
+from shipmill.domain.release.changelog import Changelog
+from shipmill.domain.release.fragments import entries
 from shipmill.errors import ReleaseError
 from shipmill.forge.command import run_command
 from shipmill.forge.plugin_release import loaded
+from shipmill.host import fragments
 from shipmill.host.git import Git, state_dir
 from shipmill.host.hook_test import run_hook, self_test
 from shipmill.host.plugin import SWITCHED, PluginHost, switch
@@ -324,7 +325,7 @@ def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
         pytest.skip("#2497 has shipped: SWITCH_FLOOR names a released version")
     policy = Policy.load(ROOT / ".github" / "shipmill.toml")
     changelog = Changelog((ROOT / policy.changelog).read_text(encoding="utf-8"), policy.style)
-    pending = changelog.pending(fragments.entries(fragments.in_checkout(ROOT, policy)))
+    pending = changelog.pending(entries(fragments.in_checkout(ROOT, policy)))
     # the planner's own part for the pending entries, so the test can't drift from it (#2594)
     part = Planner(Git(ROOT), policy, FakeGitHub(), NOW)._part(pending, "HEAD", None)
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))

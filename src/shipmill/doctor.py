@@ -20,7 +20,6 @@ from shipmill import (
     cli_command,
     config_marks,
     deprecations,
-    fragments,
     gh_call,
     label_registry,
     release_marks,
@@ -62,7 +61,6 @@ from shipmill.app_install import Checked
 from shipmill.app_install import check as app_reads
 from shipmill.app_login import client_secret_file, secret_refused, stored_logins
 from shipmill.autonomy import AGENT_STAGES, HOLD_LABEL, Autonomy, Hold, Stage
-from shipmill.changelog import Changelog
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
 from shipmill.domain import ShipmillError
@@ -92,7 +90,9 @@ from shipmill.domain.release.caller import CALLER as CALLER
 from shipmill.domain.release.caller import DOWNSTREAM_CALLER as DOWNSTREAM_CALLER
 from shipmill.domain.release.caller import OPERATE_CALLER as OPERATE_CALLER
 from shipmill.domain.release.caller import land_environment, opts_in_to_bot_land
+from shipmill.domain.release.changelog import Changelog
 from shipmill.domain.release.downstream import INPUTS, RUN_NAME_RULE, declares_sha
+from shipmill.domain.release.fragments import entries
 from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, events
 from shipmill.errors import ReleaseError
 from shipmill.forge.downstream_app import Installed, not_installed
@@ -101,7 +101,7 @@ from shipmill.forge.plugin_release import Fetch
 from shipmill.forge.plugin_release import pypi as ask_pypi
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
-from shipmill.host import workflow_files
+from shipmill.host import fragments, workflow_files
 from shipmill.host.checkout import working_tree
 from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git, state_dir
@@ -126,6 +126,7 @@ from shipmill.ops import merge_checks as gating
 from shipmill.ops.landing import ROW as LANDING
 from shipmill.ops.landing import Branch, Landing, landing_checks
 from shipmill.ops.required_contexts import RulesReader
+from shipmill.ops.stamp import project_of
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.policy import direction as grammar
 from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
@@ -138,7 +139,6 @@ from shipmill.policy.workflows_major import WorkflowsMajor
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires, running
 from shipmill.requires import check as check_requires
-from shipmill.stamp import project_version
 from shipmill.store.credential_pauses import load_pause, pauses_dir
 from shipmill.store.files import synced
 from shipmill.store.gates import for_mode
@@ -482,7 +482,7 @@ def doctor(
         try:
             changelog = Changelog(path.read_text(encoding="utf-8"), policy.style)
             pieces = fragments.in_checkout(root, policy)
-            pending = changelog.pending(fragments.entries(pieces))
+            pending = changelog.pending(entries(pieces))
             unknown = (
                 sorted({str(e.heading) for e in pending if e.heading not in policy.bump_headings})
                 if policy.bump_config is not None and policy.bump_from is BumpFrom.HEADINGS
@@ -515,7 +515,7 @@ def doctor(
         add(True, "version", f"{RELEASES_OFF}: no version_files")
     elif policy.version_files is VersionFiles.PYPROJECT:
         try:
-            _, version = project_version(root)
+            _, version = project_of((root / "pyproject.toml").read_text(encoding="utf-8"))
             tagged = {max(t.version for t in tags), max(stable)} if stable else set()
             add(
                 not tagged or version in tagged,

@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import fragments
-from shipmill.changelog import Changelog, Entry, fragment_entries
-from shipmill.cli import main
 from shipmill.doctor import doctor
+from shipmill.domain.release.changelog import Changelog, Entry, fragment_entries
+from shipmill.domain.release.fragments import entries
 from shipmill.errors import ReleaseError
+from shipmill.host import fragments
 from shipmill.land import prepare
 from shipmill.planner import Decision, Event, Hotfix, Proposal
 from shipmill.policy import Lane, Policy, Style
@@ -21,6 +21,7 @@ from shipmill.propose import propose
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
+from .moved_commands import ran, text
 from .test_lanes import _tag_on_main, plan, release
 
 FOLDER = "changelog.d"
@@ -211,9 +212,7 @@ def test_s013_8_a_promotion_folds_unreleased_fragments_and_rc_sections_once(repo
     assert folder_files(repo, sha) == ["changelog.d/README.md"]
 
 
-def test_s013_9_dev_and_rc_releases_leave_the_folder_and_notes_list_fragments(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s013_9_dev_and_rc_releases_leave_the_folder_and_notes_list_fragments(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, use_fragments)
     repo.merge(1, "Fixed", "Fix U")
     add_fragment(repo, "2-a.md", "### Added\n\n- Feature A (#2)\n")
@@ -223,8 +222,7 @@ def test_s013_9_dev_and_rc_releases_leave_the_folder_and_notes_list_fragments(
     assert repo.git.run("diff", "--name-only", rc.base, rc_sha, "--", FOLDER) == ""
     notes = "Changes since v1.0.0:\n\n### Fixed\n\n- Fix U (#1)\n\n### Added\n\n- Feature A (#2)\n"
     assert repo.github.releases[-1][2] == notes
-    assert main(["--repo", str(repo.root), "notes", "--version", "1.1.0rc1"], repo.github) == 0
-    assert capsys.readouterr().out == notes
+    assert text(ran("--repo", str(repo.root), "notes", "--version", "1.1.0rc1")) == notes
 
     add_fragment(repo, "3-b.md", "### Fixed\n\n- Fix B (#3)\n")
     dev = plan(repo, at_day(1, 10), event=Event.MANUAL, lane=Lane.DEV)
@@ -232,8 +230,7 @@ def test_s013_9_dev_and_rc_releases_leave_the_folder_and_notes_list_fragments(
     dev_sha = release(repo, dev)
     assert repo.git.run("diff", "--name-only", dev.base, dev_sha, "--", FOLDER) == ""
     assert folder_files(repo, dev_sha) == ["changelog.d/2-a.md", "changelog.d/3-b.md", "changelog.d/README.md"]
-    assert main(["--repo", str(repo.root), "notes", "--version", str(dev.version)], repo.github) == 0
-    assert capsys.readouterr().out == (
+    assert text(ran("--repo", str(repo.root), "notes", "--version", str(dev.version))) == (
         "Changes since v1.0.0:\n\n### Fixed\n\n- Fix U (#1)\n- Fix B (#3)\n\n### Added\n\n- Feature A (#2)\n"
     )
 
@@ -399,7 +396,7 @@ def test_s013_11_sync_deletes_on_main_the_fragments_the_hotfix_released(repos: R
     on_main = Changelog(repo.main_text("CHANGELOG.md"), Style.KEEP_A_CHANGELOG)
     assert on_main.section(Version.parse("1.0.1")) == "### Fixed\n\n- Fix B (#2)\n- Fix C (#3)\n"
     left = fragments.at_revision(repo.git, repo.policy, synced)
-    assert [e.text for e in on_main.pending(fragments.entries(left))] == ["- Feature A, not ready (#1)", "- Fix D (#4)"]
+    assert [e.text for e in on_main.pending(entries(left))] == ["- Feature A, not ready (#1)", "- Fix D (#4)"]
 
 
 def test_s013_11_sync_exits_2_naming_an_entry_main_no_longer_holds(repos: Repos, tmp_path: Path) -> None:
@@ -460,7 +457,7 @@ def test_s013_10_a_hotfix_ships_the_entry_its_merge_added_to_another_fragment(re
     on_main = Changelog(repo.main_text("CHANGELOG.md"), Style.KEEP_A_CHANGELOG)
     left = fragments.at_revision(repo.git, repo.policy, repo.git.sha("origin/main"))
     assert [f.path for f in left] == [f"{FOLDER}/1-a.md"]
-    assert [e.text for e in on_main.pending(fragments.entries(left))] == ["- Feature A, not ready (#1)"]
+    assert [e.text for e in on_main.pending(entries(left))] == ["- Feature A, not ready (#1)"]
 
 
 def rc_before_fragments(repo: Repo) -> Decision:
@@ -500,12 +497,12 @@ def test_s013_17_a_stable_stamp_whose_base_config_sets_the_key_still_needs_the_f
         prepare(repo.git, repo.policy, Lane.STABLE, Version.parse("1.1.0"), base, at_day(1).date(), (), (), commit=True)
 
 
-def test_s013_17_notes_run_against_a_tag_older_than_the_folder(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s013_17_notes_run_against_a_tag_older_than_the_folder(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, rc_before_fragments)
-    assert main(["--repo", str(repo.root), "notes", "--version", "1.1.0rc1"], repo.github) == 0
-    assert capsys.readouterr().out == "Changes since v1.0.0:\n\n### Added\n\n- Feature A (#1)\n"
+    assert (
+        text(ran("--repo", str(repo.root), "notes", "--version", "1.1.0rc1"))
+        == "Changes since v1.0.0:\n\n### Added\n\n- Feature A (#1)\n"
+    )
 
 
 def test_s013_17_a_revision_whose_config_sets_the_key_still_needs_the_folder(repos: Repos, tmp_path: Path) -> None:
@@ -605,4 +602,4 @@ def test_s013_16_shipmill_itself_adds_fragments() -> None:
     assert "adds its own entry under `## [Unreleased]`" not in rules
     # the folder reads, alongside the entries still under Unreleased
     changelog = Changelog((ROOT / policy.changelog).read_text(encoding="utf-8"), policy.style)
-    changelog.pending(fragments.entries(fragments.in_checkout(ROOT, policy)))
+    changelog.pending(entries(fragments.in_checkout(ROOT, policy)))

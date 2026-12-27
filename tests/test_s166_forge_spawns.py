@@ -170,7 +170,7 @@ SITES = {
     ("host/gitleaks.py", "Gitleaks.find"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks._report"): "gitleaks",
     ("host/hook_test.py", "run_hook"): "the repo's own hook command",
-    ("stamp.py", "run_after_stamp"): "the repo's own after_stamp command",
+    ("host/release_files.py", "ReleaseFiles.run_after_stamp"): "the repo's own after_stamp command",
     ("host/verify.py", "run_shell"): "the repo's own check command",
     ("host/sandbox.py", "_probe"): "the sandbox's bwrap and socat probes",
     ("store/files.py", "mounts"): "mount",

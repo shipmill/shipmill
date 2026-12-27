@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, cli_command
-from shipmill.changelog import fragment_entries
 from shipmill.cli import main
 from shipmill.config import config_path
 from shipmill.doctor import doctor
+from shipmill.domain.release.changelog import fragment_entries
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.init import init
@@ -16,6 +16,7 @@ from shipmill.policy.upgrade_catalogue import FRAGMENTS_README
 from shipmill.roadmap import RoadmapConfig
 
 from .conftest import Repo
+from .moved_commands import ran, text
 
 CI = """\
 name: CI
@@ -429,9 +430,8 @@ def test_cli_plan_and_prepare(repo: Repo, tmp_path: Path, capsys: pytest.Capture
     assert 'version = "1.1.0rc1"' in repo.read("pyproject.toml")
 
 
-def test_cli_notes(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--repo", str(repo.root), "notes", "--version", "1.0.0"]) == 0
-    assert capsys.readouterr().out == "### Added\n\n- The first release\n"
+def test_cli_notes(repo: Repo) -> None:
+    assert text(ran("--repo", str(repo.root), "notes", "--version", "1.0.0")) == "### Added\n\n- The first release\n"
 
 
 def test_init_ignores_a_placeholder_version(repo: Repo) -> None:

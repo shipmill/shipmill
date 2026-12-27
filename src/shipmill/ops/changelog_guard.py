@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill import policy
-from shipmill.changelog import fragment_entries
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.changelog import fragment_entries
 from shipmill.domain.release.changelog_guard import (
     Changes,
     breaking_problems,

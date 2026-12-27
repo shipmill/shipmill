@@ -5,14 +5,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from shipmill import fragments, release_marks
+from shipmill import release_marks
 from shipmill.agent_marker import ROOM as MARKER_ROOM
 from shipmill.agent_marker import unmarked
 from shipmill.autonomy import HOLD_LABEL, Autonomy
-from shipmill.changelog import Changelog, Entry
 from shipmill.doctor import CALLER
+from shipmill.domain.release.changelog import Changelog, Entry
+from shipmill.domain.release.fragments import entries as entries_of
+from shipmill.domain.release.fragments import where
 from shipmill.errors import ReleaseError
 from shipmill.github import BODY_LIMIT, OPEN_LIMIT, PROPOSAL_LABEL, GitHub, Issue, cut_from
+from shipmill.host import fragments
 from shipmill.host.git import Git
 from shipmill.planner import BREAKING, Proposal
 from shipmill.policy import Lane, Policy
@@ -76,7 +79,7 @@ def body(policy: Policy, proposal: Proposal, entries: list[Entry]) -> str:
             lines += [f"#### {heading}", ""]
         lines.append(entry.text)
     if not entries:
-        lines.append(f"Nothing pending under {fragments.where(policy)}.")
+        lines.append(f"Nothing pending under {where(policy.fragments)}.")
     lines += [
         "",
         how,
@@ -98,7 +101,7 @@ def propose(git: Git, policy: Policy, github: GitHub, proposals: tuple[Proposal,
             raise ReleaseError(f"no {policy.changelog} at {proposal.base[:12]}")
         changelog = Changelog(text, policy.style)
         # the fragments at the base are pending too (spec 013); a stable release holds its rc sections (D-25)
-        found = fragments.entries(fragments.at_revision(git, policy, proposal.base))
+        found = entries_of(fragments.at_revision(git, policy, proposal.base))
         entries = (
             changelog.promoted(proposal.version, found) if proposal.version.is_stable else changelog.pending(found)
         )
