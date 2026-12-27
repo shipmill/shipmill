@@ -12,6 +12,7 @@ import pytest
 
 from shipmill import UVX, status
 from shipmill.commands.factory import config_of
+from shipmill.domain.gate import preflight_pause
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item import MergeState
@@ -262,6 +263,15 @@ def test_3739_a_gate_paused_by_a_self_test_that_only_timed_out_waits_on_nobody()
     assert "paused on this host by hooks_timeout until it ends by itself at 2026-12-26T09:15+00:00" in "\n".join(
         checked(found)
     )
+
+
+def test_3739_a_gate_paused_by_a_third_timeout_in_a_row_waits_on_you() -> None:
+    at = dt.datetime(2026, 12, 26, 9, 0, tzinfo=dt.UTC)
+    first = PreflightPause(Preflight.SLOW, None, at, "acme/web", "the Stop hook timed out", TIMED_OUT_FIX, "1.2.3")
+    pause = dataclasses.replace(first, timeouts=3)
+    found = facts(gate=gate(job=job(last=f"PAUSED: {pause.reason()}")))
+    assert report(found).verdict is status.Verdict.WAITS
+    assert [r.fix for r in report(found).reasons] == [preflight_pause.SLOW_AGAIN_FIX]
 
 
 def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() -> None:

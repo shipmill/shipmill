@@ -5,6 +5,7 @@ whole-tick cases stay in `tests/test_gate_*.py`"""
 
 import datetime as dt
 import fcntl
+import json
 import shutil
 import threading
 from dataclasses import replace
@@ -12,16 +13,22 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.autonomy import Hold
+from shipmill.commands import gate
 from shipmill.doctor import host_pause_check
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate import preflight_pause
 from shipmill.domain.gate.bucket import Bucket
+from shipmill.domain.gate.change_check import Source
 from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.host_pause import DISK_FLOOR, HostHeld, HostPause, Rate, still_held
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause, PreflightReads, check_key, network_pause
+from shipmill.hooks import HookTest
 from shipmill.host.disk import free_space
 from shipmill.ops.host_checks import HOST_PREFLIGHT
 from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.reconcile.state_read import StateRead
 from shipmill.store.host_pause import HostSeams, host_paused, lift_host_pause, load_host_pause, noted_host
 from shipmill.store.preflight_pauses import (
     PREFLIGHT_LOCK,
@@ -37,10 +44,14 @@ from shipmill.store.preflight_pauses import (
     noted_refused,
     preflight_held,
     start_preflight,
+    timeouts_over,
 )
 
 from .old_cases import holds
 from .old_tick import bucket_held
+from .test_gate import NO_PRUNE, FakeClaude
+from .test_gate_host_preflight import checkout_of
+from .test_gate_plugin import FakeRunner, plugin_host
 
 FIXTURES = Path(__file__).parent / "fixtures" / "host_pauses"
 FILES = FIXTURES / "files"
@@ -305,3 +316,107 @@ def test_3739_doctor_names_a_timed_pause_until_its_end(tmp_path: Path) -> None:
         return found.status, found.detail
 
     assert held is not None and row(1) == ("WARN", held.reason) and row(15)[0] == "PASS"
+
+
+def slow_again(folder: Path, times: int, version: str = "0.417.0", since: int = 0) -> HostHeld:
+    """The pause a gate reads after the self-test timed out ``times`` times, each once the last pause ended"""
+    held = None
+    for n in range(times):
+        minutes = since + n * 20
+        assert start_preflight(folder, replace(refusal(Preflight.SLOW, None, version), at=NOW + minutes * MINUTE))
+        held = held_at(folder, minutes + 1, version)
+        assert held is not None and held_at(folder, minutes + 15, version) is None
+    assert held is not None
+    return held
+
+
+def test_3739_the_third_timeout_in_a_row_asks_the_maintainer_and_still_ends_by_itself(tmp_path: Path) -> None:
+    second = slow_again(tmp_path, 2)
+    assert "in a row" not in second.reason and second.fix == "a made-up fix"
+    third = slow_again(tmp_path, 1, since=40)
+    assert "timed out 3 times in a row" in third.reason and "until it ends by itself at " in third.reason
+    assert third.fix == preflight_pause.SLOW_AGAIN_FIX and third.reason.endswith(
+        f"; fix: {preflight_pause.SLOW_AGAIN_FIX}"
+    )
+    assert "timed out 4 times in a row" in slow_again(tmp_path, 1, since=60).reason
+    shown = HOST_PREFLIGHT.match(f"PAUSED: {third.reason}")
+    assert shown is not None and shown.group(1) == "hooks_timeout"
+
+
+def test_3739_a_timeout_found_while_the_pause_holds_counts_once(tmp_path: Path) -> None:
+    slow_pause(tmp_path)
+    assert not start_preflight(tmp_path, replace(refusal(Preflight.SLOW, None, "0.417.0"), at=NOW + MINUTE))
+    kept = load_preflight(tmp_path, Preflight.SLOW)
+    assert kept is not None and kept.timeouts == 1
+
+
+def test_3739_a_pass_or_a_new_plugin_version_starts_the_count_again(tmp_path: Path) -> None:
+    slow_again(tmp_path, 2)
+    timeouts_over(tmp_path, lambda: "0.417.0")
+    assert "in a row" not in slow_again(tmp_path, 2, since=40).reason
+    assert "in a row" not in slow_again(tmp_path, 2, version="0.418.0", since=80).reason
+
+
+@pytest.mark.parametrize("version", [None, "0.416.0"], ids=["a projects install", "another version"])
+def test_3739_a_pass_of_another_install_leaves_the_count(tmp_path: Path, version: str | None) -> None:
+    slow_again(tmp_path, 2)
+    timeouts_over(tmp_path, lambda: version)
+    assert "timed out 3 times in a row" in slow_again(tmp_path, 1, since=40).reason
+
+
+def test_3739_a_pass_with_no_count_reads_no_plugin(tmp_path: Path) -> None:
+    def unread() -> str | None:
+        raise AssertionError("the plugin was read with no count to end")
+
+    timeouts_over(tmp_path, unread)
+    slow_again(tmp_path, 1)
+    timeouts_over(tmp_path, lambda: "0.417.0")
+    timeouts_over(tmp_path, unread)
+
+
+@pytest.mark.parametrize("count", ["3", True, -1, None])
+def test_3739_a_count_shipmill_does_not_write_fails_the_read(tmp_path: Path, count: object) -> None:
+    slow_pause(tmp_path)
+    path = tmp_path / "hooks_timeout.json"
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"timeouts": count}), encoding="utf-8")
+    with pytest.raises(ShipmillError, match="timeouts"):
+        load_preflight(tmp_path, Preflight.SLOW)
+
+
+@pytest.mark.parametrize("scope", ["user", "project"])
+def test_3739_a_gates_passing_self_test_ends_the_count_of_the_install_it_loads(tmp_path: Path, scope: str) -> None:
+    folder, git = tmp_path / "host", checkout_of(tmp_path, "demo", "romamo/demo")
+    slow_again(folder, 2, version="0.32.2")
+    user = scope == "user"
+    runner = FakeRunner(git.root, version=None if user else "0.32.2", user="0.32.2" if user else None)
+    plugin = plugin_host(runner)
+
+    def walks_nothing(_: StateRead) -> Source:
+        raise AssertionError("a self-test walked")
+
+    def after(found: HookTest, dry_run: bool = False) -> int:
+        """The count once a gate's launch tested the hooks and got ``found``"""
+        agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
+        tick = gate.Tick(
+            git,
+            "romamo/demo",
+            lambda: agents,
+            FakeClaude(),
+            walks_nothing,
+            NOW,
+            Hold,
+            NO_PRUNE,
+            dry_run=dry_run,
+            plugin=plugin,
+            hooks=lambda: found,
+            host_seams=seams(folder),
+        )
+        assert gate.Preflights(tick, gate.Pauses(tick)).hooks() is found
+        kept = load_preflight(folder, Preflight.SLOW)
+        assert kept is not None
+        return kept.timeouts
+
+    passed = HookTest(None, None, "refused each")
+    assert after(HookTest("the settings can't be read", "fix them", unread=True)) == 2
+    assert after(passed, dry_run=True) == 2
+    assert after(passed) == (0 if scope == "user" else 2)
