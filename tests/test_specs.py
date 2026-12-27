@@ -4,8 +4,9 @@ import json
 import subprocess
 from pathlib import Path
 
-from shipmill import product
+from shipmill.policy.direction import GoalForm
 
+from . import line_files
 from .repo_scripts import script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -673,10 +674,10 @@ def test_s024_6_goals_moved_to_docs_product_are_read_from_their_file(tmp_path: P
 
 def test_s024_6_reads_the_same_goals_as_shipmill_product(tmp_path: Path) -> None:
     ours = (ROOT / "docs" / "product.md").read_text()
-    listed = product.read(ROOT).goals
+    listed = line_files.read(ROOT).goals
     goals = [str(item.id) for item in listed]
     # an approved spec serves only a goal still open (S-106-3), so a met or dropped one gets none
-    open_goals = [str(i.id) for i in listed if not (isinstance(i.form, product.GoalForm) and i.form.end is not None)]
+    open_goals = [str(i.id) for i in listed if not (isinstance(i.form, GoalForm) and i.form.end is not None)]
     files = {f"{k:03d}-g.md": serving(spec(f"{k:03d}"), g) for k, g in enumerate(open_goals, 1)}
     root = direction(repo(tmp_path, **files), ours)
     assert specs(root, "check").stdout == ""
@@ -688,7 +689,7 @@ def test_s024_6_reads_the_same_goals_as_shipmill_product(tmp_path: Path) -> None
 def test_s024_6_a_heading_after_a_tab_is_read_as_shipmill_product_reads_it(tmp_path: Path) -> None:
     tabbed = DIRECTION.replace("## Goals\n", "##\tGoals\n")
     root = direction(repo(tmp_path, **{"001-tab.md": serving(spec("001"), "G-3")}), tabbed)
-    assert [str(item.id) for item in product.read(root).goals] == ["G-1", "G-3"]
+    assert [str(item.id) for item in line_files.read(root).goals] == ["G-1", "G-3"]
     assert specs(root, "check").stdout == ""
 
 

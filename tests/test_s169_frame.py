@@ -9,13 +9,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_type_hints
 
 import pytest
 
 from shipmill import commands, ops, present
 from shipmill.commands import Words, entry
 from shipmill.ops import Failure, Result
+from shipmill.ops.line_edit import LineEdited
 from shipmill.views import Exits, Rows, View
 
 from .moved_commands import Run, moved
@@ -58,19 +59,28 @@ def check(**fields: Any) -> Run:
 # -- S-169-3: one view module per command
 
 
+def returned(name: str) -> object:
+    """The result type a command's `run` declares"""
+    return get_type_hints(entry.load_module(name).run).get("return")
+
+
 def test_s169_3_views_holds_one_module_per_moved_command() -> None:
     """S-169-3: `views/`'s modules are the moved commands', beside `base.py` and the graph's, which
     `items show` takes when it moves (slice 6). A command that records one comment has none: `base.py`
     holds the view they share (spec 171 section 2). `unlink` and the `script chains` forms print `link`'s
     result, so its view (S-171-27). `text_write`'s view is that of `gh`, which moves in spec 171's slice 25.
-    The three `script changelog-guard` forms print one operation's result, so `changelog_guard`'s view (S-174-2)"""
+    The three `script changelog-guard` forms print one operation's result, so `changelog_guard`'s view (S-174-2).
+    The edits of docs/product.md and REVIEW.md share the view of `line_edit`, the operation whose result each
+    returns (spec 175's slice 1)"""
     shared = {name for name in commands.MOVED.values() if hasattr(entry.load_module(name), "relay_arguments")}
     shared |= {"unlink", "script_chains_link", "script_chains_unlink"}
     shared |= {f"script_changelog__guard_{form}" for form in ("check", "move", "union")}
+    edits = {name for name in commands.MOVED.values() if returned(name) is LineEdited}
+    assert len(edits) == 13
+    shared |= edits
     held = {path.stem for path in VIEWS.glob("*.py")} - {"__init__", "base"}
-    assert (
-        held - {"items_show", "text_write", "changelog_guard"} == set(commands.MOVED.values()) - {"items_show"} - shared
-    )
+    named = {"items_show", "text_write", "changelog_guard", "line_edit"}
+    assert held - named == set(commands.MOVED.values()) - {"items_show"} - shared
 
 
 # -- S-169-4: exits

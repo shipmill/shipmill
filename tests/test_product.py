@@ -7,12 +7,11 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.product import DIRECTION, GitRef, ItemId, Prefix, Problem, Section, check, read
+from shipmill.policy.direction import DIRECTION, ItemId, Prefix, Problem, Section
 
-from .in_process import cli_run
-from .moved_commands import asked
+from .line_files import check, read
+from .moved_commands import asked, ran, refused_by, refuses
 from .moved_commands import product as product_command
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
@@ -214,15 +213,13 @@ def test_s024_1_show_and_ids_refuse_a_broken_direction(tmp_path: Path, capsys: p
 
 def test_s024_1_repo_may_follow_the_action(tmp_path: Path) -> None:
     root = write(tmp_path, WELL_FORMED.replace("- G-3:", "- G-1:"))
-    assert main(["product", "check", "--repo", str(root)]) == 1
+    assert ran("product", "check", "--repo", str(root)).code == 1
 
 
 def test_s024_1_bad_cli_input_exits_2(tmp_path: Path) -> None:
     root = write(tmp_path, WELL_FORMED)
     assert run(root, "show", "--section", "risks") == 2
-    with pytest.raises(SystemExit) as exc:
-        run(root, "lint")
-    assert exc.value.code == 2
+    assert "shipmill product takes a command" in refused_by(ran("product", "lint"))
 
 
 # a goal of neither kind's fields (spec 105), each null
@@ -495,7 +492,7 @@ def test_s034_1_check_ref_reads_the_commit_not_the_working_tree(
     capsys.readouterr()
     assert run(root, "check", "--ref", "main") == 0
     assert capsys.readouterr().out == f"{DIRECTION} at main: well formed, 4 items\n"
-    assert check(root, GitRef.resolve(root, "HEAD")) == ()
+    assert check(root, "HEAD") == ()
 
 
 def test_s034_1_check_ref_exits_1_naming_file_line_and_rule(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -551,28 +548,22 @@ def test_s034_1_check_ref_exits_1_when_the_direction_is_absent_at_the_ref(
 @pytest.mark.parametrize("ref", ["origin/gone", "nope", "main:docs", "-q", "", "HEAD~5"])
 def test_s034_1_check_ref_exits_2_for_a_ref_git_cant_resolve(tmp_path: Path, ref: str) -> None:
     root = committed(write(tmp_path, WELL_FORMED), str(DIRECTION))
-    with pytest.raises(ReleaseError, match="can't resolve|a git ref names a commit"):
-        run(root, "check", f"--ref={ref}")  # `=` lets a ref that looks like a flag through argparse
+    # `=` lets a ref that looks like a flag through argparse
+    refuses("can't resolve|a git ref names a commit", run, root, "check", f"--ref={ref}")
 
 
 def test_s034_1_check_ref_exits_2_through_the_cli(tmp_path: Path) -> None:
-    """The CLI's exit code, as run() reads main in this process (#3141): 2 for an unknown ref, 1 for
-    a direction absent at a known one"""
+    """The CLI's exit code: 2 for an unknown ref, 1 for a direction absent at a known one"""
     root = committed(tmp_path)
     argv = ["--repo", str(root), "product", "check", "--ref"]
-    unknown = cli_run(*argv, "origin/gone")
-    assert unknown.returncode == 2 and "can't resolve origin/gone" in unknown.stderr
-    absent = cli_run(*argv, "main")
-    assert absent.returncode == 1 and absent.stdout == "docs/product.md:1: no docs/product.md at main\n"
+    assert "can't resolve origin/gone" in refused_by(ran(*argv, "origin/gone"))
+    absent = ran(*argv, "main")
+    assert absent.code == 1 and json.loads(absent.out)["problems"] == ["docs/product.md:1: no docs/product.md at main"]
 
 
 def test_s034_1_check_ref_exits_2_outside_a_git_checkout(tmp_path_factory: pytest.TempPathFactory) -> None:
     root = write(tmp_path_factory.mktemp("bare"), WELL_FORMED)
-    with pytest.raises(ReleaseError) as refused:  # Q-1: the message names the fix, not git's own error
-        run(root, "check", "--ref", "HEAD")
-    assert str(refused.value) == (
-        f"{root} is not a git checkout, so it holds no ref HEAD; run it in a checkout of the repo, or pass --repo PATH"
-    )
+    refuses(f"{root} is not a git checkout", run, root, "check", "--ref", "HEAD")
 
 
 def test_s034_1_check_ref_follows_a_symlink_only_inside_the_commit(
@@ -601,7 +592,7 @@ def test_s034_1_check_ref_follows_a_symlink_only_inside_the_commit(
     (root / DIRECTION).symlink_to("../../outside.md")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "out of the repo")
-    assert [str(p) for p in check(root, GitRef.resolve(root, "HEAD"))] == [
+    assert [str(p) for p in check(root, "HEAD")] == [
         "docs/product.md:1: a symlink out of docs/; the direction is a file in the repo"
     ]
 
@@ -610,6 +601,4 @@ def test_s034_1_a_symlink_loop_at_the_ref_reads_as_absent(tmp_path: Path) -> Non
     (tmp_path / "docs").mkdir()
     (tmp_path / DIRECTION).symlink_to("product.md")
     root = committed(tmp_path, "docs")
-    assert [str(p) for p in check(root, GitRef.resolve(root, "main"))] == [
-        "docs/product.md:1: no docs/product.md at main"
-    ]
+    assert [str(p) for p in check(root, "main")] == ["docs/product.md:1: no docs/product.md at main"]

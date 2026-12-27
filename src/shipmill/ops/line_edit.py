@@ -1,17 +1,51 @@
 """Line edits of the structured Markdown files agents change through commands (spec 024):
 docs/product.md and REVIEW.md. An edit inserts, rewrites, or removes whole lines and leaves
 every other line byte for byte as it was, line endings included. The ids an edit hands out
-come from the file's git history, so a retired id is never handed out again"""
+come from the file's git history, so a retired id is never handed out again.
 
-import os
-import re
-import stat
+It writes in the working tree alone, never a commit and nothing on GitHub, so an edit gives its
+result and no `Done`"""
+
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from enum import StrEnum
+from pathlib import PurePosixPath
+from typing import Protocol
 
-from shipmill.errors import ReleaseError
-from shipmill.host.git import Git
+from shipmill.domain.errors import ShipmillError
+from shipmill.ops.result import Result
+
+
+class Files(Protocol):
+    """The checkout's files as an edit takes them, each named relative to its top"""
+
+    def text(self, path: str, /) -> str | None:
+        """The file's text, its line endings kept; None when there is no such file"""
+
+    def write(self, path: str, text: str, /) -> None:
+        """The file with this text, all of it or nothing"""
+
+    def numbers(self, paths: Sequence[PurePosixPath], prefix: str, /) -> frozenset[int]:
+        """Every n of a `- <prefix>-n: ` line the paths ever held on the current branch"""
+
+
+class Act(StrEnum):
+    """What an edit did"""
+
+    WRITTEN = "written"
+    REMOVED = "removed"
+    NOTHING = "nothing"
+
+
+@dataclass(frozen=True, slots=True)
+class LineEdited(Result):
+    """The line an edit wrote or removed, the file it is in and its number there. With nothing to
+    remove, `text` says so, and the file and the number are null"""
+
+    act: Act
+    file: str | None
+    line: int | None
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +56,7 @@ class LineText:
 
     def __post_init__(self) -> None:
         if not self.value or self.value != self.value.strip() or len(self.value.splitlines()) != 1:
-            raise ReleaseError(f"the text is one line, not empty, without surrounding whitespace; got {self.value!r}")
+            raise ShipmillError(f"the text is one line, not empty, without surrounding whitespace; got {self.value!r}")
 
     def __str__(self) -> str:
         return self.value
@@ -31,22 +65,9 @@ class LineText:
 class Document:
     """A file's lines, each with its own line ending; only the lines an edit touches change"""
 
-    def __init__(self, path: Path, lines: list[str]) -> None:
-        self.path = path
-        self.lines = lines
-        self.eol = next((_ending(line) for line in lines if _ending(line)), "\n")  # the file's own
-
-    @classmethod
-    def read(cls, path: Path) -> Document:
-        try:
-            text = path.read_bytes().decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ReleaseError(f"{path} is not UTF-8 text: {exc}") from None
-        return cls(path, text.splitlines(keepends=True))
-
-    @classmethod
-    def new(cls, path: Path) -> Document:
-        return cls(path, [])
+    def __init__(self, text: str) -> None:
+        self.lines = text.splitlines(keepends=True)
+        self.eol = next((_ending(line) for line in self.lines if _ending(line)), "\n")  # the file's own
 
     def text(self) -> str:
         return "".join(self.lines)
@@ -95,49 +116,6 @@ class Document:
         under = heading + 1
         return under + 1 if under < len(self.lines) and self.blank(under) else under
 
-    def write(self) -> None:
-        """Write atomically: a temporary file beside the target, renamed over it, so a reader
-        never sees half a file. A symlink keeps pointing at the file it names, which gets the
-        new text with its permissions kept"""
-        target = self.path.resolve()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(f".{target.name}.shipmill-{os.getpid()}.tmp")
-        try:
-            temporary.write_bytes(self.text().encode("utf-8"))
-            if target.exists():
-                os.chmod(temporary, stat.S_IMODE(target.stat().st_mode))
-            os.replace(temporary, target)
-        finally:
-            temporary.unlink(missing_ok=True)
-
 
 def _ending(line: str) -> str:
-    for eol in ("\r\n", "\n", "\r"):
-        if line.endswith(eol):
-            return eol
-    return ""
-
-
-def history_numbers(root: Path, paths: Sequence[PurePosixPath], prefix: str) -> set[int]:
-    """Every n of a `- <prefix>-n: ` line the paths ever held on the current branch: the lines
-    each commit added, removed, or kept (`git log -p`); none before the first commit"""
-    git = Git(root)
-    git.run("rev-parse", "--git-dir")  # refuses a folder that isn't a git checkout
-    if git.run("rev-parse", "--is-shallow-repository").strip() == "true":
-        raise ReleaseError(
-            f"{root} is a shallow clone, so its history may lack a retired id; run `git fetch --unshallow` first"
-        )
-    if not git.ok("rev-parse", "--verify", "-q", "HEAD"):
-        return set()
-    patch = git.run_bytes(
-        "log",
-        "-p",
-        "--format=",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-renames",
-        "--",
-        *(f":(literal){p}" for p in paths),
-    ).decode("utf-8", errors="replace")
-    line = re.compile(rf"^[-+ ]- {re.escape(prefix)}-([1-9][0-9]*): ", re.MULTILINE)
-    return {int(m.group(1)) for m in line.finditer(patch)}
+    return next((eol for eol in ("\r\n", "\n", "\r") if line.endswith(eol)), "")

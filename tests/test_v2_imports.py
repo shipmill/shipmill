@@ -337,9 +337,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.decision_decide",
             "shipmill.ops.decision_note",
             "shipmill.ops.decision_veto",
+            "shipmill.ops.direction_edit",
             "shipmill.ops.moves",
             "shipmill.ops.opportunity_moves",
             "shipmill.ops.project_moves",
+            "shipmill.ops.rubric_edit",
+            "shipmill.commands.review_show",
             "shipmill.ops.label_move",
             "shipmill.ops.text_write",
             "shipmill.ops.progress",
@@ -465,12 +468,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         (),
         "the CLI's form the refusal of a broken REVIEW.md or a missing ref names. Removed when the hint's form"
         " moves with setup's commands, 4.5",
-    ),
-    (
-        "shipmill.host.change_base",
-        "shipmill.review",
-        ("parse",),
-        "whether a REVIEW.md parses, as the review commands say (D-28). Removed by 4.5",
     ),
     (
         "shipmill.commands.ruleset",
@@ -759,6 +756,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
             ("land_window", "a land window's entry"),
             ("release", "a version line's pattern, a notice's placeholder"),
             ("requires", "a version bound"),
+            ("rubric", "a line of a REVIEW.md, a file of its own (spec 024, D-224)"),
             ("sandbox", "a host, a user, a port"),
             ("schedule", "a lane's window"),
         )

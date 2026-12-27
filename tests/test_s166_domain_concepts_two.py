@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import lanes, model, ops, present, product, version, views
+from shipmill import lanes, model, ops, present, version, views
 from shipmill.commands import items_show
 from shipmill.commands.items_show import ItemsShown, shown
 from shipmill.domain.items import goal, goal_state, graph, graph_filter
@@ -92,11 +92,11 @@ def test_s166_32_each_filters_json_and_text_equal_their_output_before_4_0() -> N
 
 def test_s166_8_goal_facts_hold_the_end_as_typed_fields() -> None:
     """S-166-8 (M-1): a goal's end is its date and its reason (None for met), parsed once by the
-    direction's reader into the domain's `GoalEnd`, which `product` imports back"""
+    direction's reader into the domain's `GoalEnd`"""
     assert [f.name for f in dataclasses.fields(goal.GoalEnd)] == ["on", "reason"]
     assert typing.get_type_hints(goal.GoalFacts)["end"] == goal.GoalEnd | None
     assert typing.get_type_hints(goal.GoalEnd) == {"on": dt.date, "reason": str | None}
-    assert product.GoalEnd is goal.GoalEnd is model.GoalEnd
+    assert goal.GoalEnd is model.GoalEnd
     assert direction.parse_end(". Met: 2026-10-01") == MET
     assert direction.parse_end(". Dropped: 2026-10-01: no demand") == DROPPED
     assert (MET.state, DROPPED.state) == ("met", "dropped")

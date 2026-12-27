@@ -6,13 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import ops, product
+from shipmill import ops
 from shipmill.commands import script_plans
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.host import spec_check
 from shipmill.host.checkout import working_tree
 from shipmill.host.merge_base import direction_ids
 from shipmill.policy.direction import DirectionReading, GoalKind, ItemId, Metric, OutsideRepo, Prefix, Section, read
+
+from . import line_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,7 +84,7 @@ def test_s169_13_the_repos_own_direction_is_read_whole() -> None:
     texts = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in paths}
     found = read(texts.get)
     assert found.problems == ()
-    assert found.direction == product.read(ROOT)
+    assert found.direction == line_files.read(ROOT)
 
 
 @pytest.mark.parametrize(

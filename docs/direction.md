@@ -147,7 +147,10 @@ still lands through a pull request:
 Run each as `uvx shipmill==<plugin version> product ...`, the plugin's release (D-160).
 
 Each takes `--repo DIR` (default: the current directory). An edit command exits 2 without
-writing when the file doesn't pass `check` first. In a session with the shipmill plugin,
+writing when the file doesn't pass `check` first. Off a terminal, or with `--json`, `check` and the
+edits print one JSON object: `check` gives `well_formed` and `problems`, a line for each rule
+broken, and an edit its `act` (`written`, `removed` or `nothing`), `file`, `line` and `text`. On a
+terminal, or with `--text`, they print the lines alone. In a session with the shipmill plugin,
 an edit of the direction runs `shipmill product check --local` right away and shows a broken line
 with its number. A goal you retire that an unbuilt spec still serves makes `specs.py check`
 fail for that spec, which lists the specs to revisit.
@@ -161,4 +164,5 @@ the model; three sections are structured, since the gate acts on them: `## Impor
 nits a review raises, 5 by default), and `## Protected areas` (``- `<glob>`: <why>``,
 paths whose changes wait for you). `shipmill review check` validates it, and
 `shipmill review add-rule`, `protect`, `set-cap`, and `retire` edit it as the product
-commands do. A repository without one is reviewed as before.
+commands do, with the same output. It reads the sections as the merge gate does, so a file it passes
+is one the gate reads alike. A repository without one is reviewed as before.

@@ -103,7 +103,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "argv",
     [
-        ("product", "check"),
+        ("app-token",),
         ("--repo", ".", "settle-minutes"),
         ("script", "gh-call", "--help"),
         ("--version",),
@@ -243,7 +243,7 @@ def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
 
 
 def test_s169_2_knows_reads_the_old_parser() -> None:
-    for words in ((), ("milestones",), ("product",), ("product", "check"), ("script",)):
+    for words in ((), ("milestones",), ("app-token",), ("script",), ("script", "gh-call")):
         assert cli.knows(words), words
     for words in (("nope",), ("product", "nope"), ("status", "nope")):
         assert not cli.knows(words), words
@@ -276,7 +276,7 @@ def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
         ran, _ = console(*flags, home=tmp_path)
         assert ran.returncode == 0
         old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
-        assert "\n    milestones " in old and "\n    product " in old
+        assert "\n    milestones " in old and "\n    merge-checks " in old
         assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
 
 

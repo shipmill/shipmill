@@ -12,7 +12,7 @@ The caller gives the files' texts, from a checkout, a commit or GitHub, so this 
 and runs no git. What needs more than the texts stays with the caller, over `DirectionReading.served`:
 whether this repo may carry a serves line, and whether the product's home lists the goal it names.
 
-`product.py`, which holds `product check` and the edits until they move, reads through this module"""
+`read_own` adds the first of them, for `product check` and the edits of `ops.direction_edit`"""
 
 import datetime as dt
 import re
@@ -636,6 +636,13 @@ def misplaced(reading: DirectionReading, product: Callable[[], ProductConfig | N
     return (
         () if reason is None else tuple(Problem(s.path, s.line, f"{reason}; delete the line") for s in reading.served)
     )
+
+
+def read_own(text: Text, product: Callable[[], ProductConfig | None], at: str | None = None) -> DirectionReading:
+    """`read` for the repo's own direction, each serves line it may not carry a problem too (S-071-2)"""
+    found = read(text, at)
+    more = misplaced(found, product)
+    return replace(found, direction=None, problems=(*found.problems, *more)) if more else found
 
 
 class _Parser:

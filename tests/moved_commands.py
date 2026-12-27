@@ -2,8 +2,10 @@
 function from its arguments to its result, its view given or found as the runner finds it. And the
 shipped ones, `command`, run the same way with stand-ins for what they read outside the checkout"""
 
+import importlib
 import io
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import redirect_stdout
 from dataclasses import dataclass
@@ -13,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, ops
-from shipmill.commands import Words, entry, product_ids, product_show
+from shipmill import ops
+from shipmill.commands import Words, entry
 from shipmill.views import View
 
 type Run = Callable[[Sequence[str]], ops.Result | ops.Effect[Any] | Iterable[ops.Result]]
@@ -123,18 +125,33 @@ def refused_by(ran: Ran) -> str:
 
 
 def product(root: Path, *argv: str, **given: Any) -> int:
-    """`product <argv>` with what it prints on stdout: `show` and `ids`, moved, by their modules, as
-    text without `--json`, and every other by the old CLI. given goes to `show`'s `run`"""
-    match argv[0]:
-        case "show":
-            how = () if "--json" in argv else ("--text",)
-            found = command(product_show, "--repo", str(root), *argv[1:], *how, **given)
-        case "ids":
-            found = command(product_ids, "--repo", str(root), *argv[1:])
-        case _:
-            return cli.main(["--repo", str(root), "product", *argv])
+    """`product <argv>` by its module, with what it prints on stdout: as text, but `--json` where it is
+    asked. given goes to the command's `run`"""
+    return _printed("product", root, argv, given)
+
+
+def review(root: Path, *argv: str) -> int:
+    """`review <argv>` the same way"""
+    return _printed("review", root, argv, {})
+
+
+def _printed(area: str, root: Path, argv: Sequence[str], given: Mapping[str, Any]) -> int:
+    module = importlib.import_module(f"shipmill.commands.{area}_{argv[0].replace('-', '__')}")
+    how = () if "--json" in argv or argv[0] == "ids" else ("--text",)
+    found = command(module, "--repo", str(root), *how, *argv[1:], **given)
     print(found.out, end="")
     return found.code
+
+
+def refuses(pattern: str, run: Callable[..., int], *argv: Any) -> str:
+    """The refusal of a run that exits 2 printing nothing else, its message and its fix, which hold the
+    pattern"""
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = run(*argv)
+    said = refused_by(Ran(code, out.getvalue(), ""))
+    assert re.search(pattern, said), said
+    return said
 
 
 def asked(shown: dict[str, Any]) -> dict[str, Any]:

@@ -1,5 +1,6 @@
 """`shipmill product ids` (spec 024): the id and text of every item of the checkout's own direction"""
 
+import functools
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -7,7 +8,6 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.product_show import ItemShown
 from shipmill.host import checkout
-from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import Direction
 
 NAME = "product ids"
@@ -31,9 +31,4 @@ def read(found: Direction) -> ProductIds:
 
 def run(argv: Sequence[str]) -> ProductIds:
     root = checkout.top(arguments(NAME, f"Print {HELP}.").parse_args(argv).repo)
-
-    def product() -> ProductConfig | None:
-        found = checkout.settings(root)
-        return None if found is None else found.product
-
-    return read(checkout.own_direction(root, product))
+    return read(checkout.own_direction(root, functools.partial(checkout.product, root)))

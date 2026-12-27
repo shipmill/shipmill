@@ -10,7 +10,7 @@ from pathlib import Path
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
-from shipmill.forge.product_home import Component, HomeReach, home_direction, home_texts
+from shipmill.forge.product_home import HomeReach, inherited
 from shipmill.host import checkout
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import (
@@ -24,7 +24,6 @@ from shipmill.policy.direction import (
     Section,
     Unit,
 )
-from shipmill.store.files import state_folder
 
 NAME = "product show"
 HELP = "the product's direction: its mission, users, goals, non-goals and quality bar (spec 024)"
@@ -176,13 +175,8 @@ def of_home(
     now: dt.datetime,
 ) -> HomeShown | None:
     """The product's part for the component at root; None in a repo whose config names no home"""
-    config = settings()
-    if config is None or config.product is None or config.product.home is None:
-        return None
-    home = config.product.home
-    app_id = None if config.agents is None else config.agents.app_id
-    component = Component(checkout.origin(root), app_id, state_folder(root))
-    return home_of(home, home_direction(home, home_texts(home, component, reach, now)), wanted, now.date())
+    found = inherited(root, settings(), reach, now)
+    return None if found is None else home_of(*found, wanted, now.date())
 
 
 def show(root: Path, sections: Sequence[Section], local: bool, reach: HomeReach, now: dt.datetime) -> ProductShow:
