@@ -66,19 +66,15 @@ def outside_end(events: Sequence[Mapping[str, object]]) -> End | None:
     return None
 
 
-def unreached(event: Mapping[str, object]) -> bool:
-    """#3719: a failed result whose api_error says that Claude's API couldn't be reached"""
-    return event["type"] == "result" and event.get("is_error") is not False and event.get("api_error") == UNREACHED
-
-
 def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
-    """#2493 (D-183): the network stopped a session: a failed result's api_error as unreached reads
-    it, or CLAUDE_UNREACHED in Claude Code's own error, on stderr or in a failed result as
+    """#2493 (D-183): the network stopped a session: a failed result's api_error is UNREACHED
+    (#3719), or CLAUDE_UNREACHED in Claude Code's own error, on stderr or in a failed result as
     stream_says reads it, or a Bash call of its tail that network_call reads as a network call's
     alone whose last run's result failed with the network failure it reads: a call run again with
     the same command that then went through, or failed otherwise, was not stopped by the network. Any
     other command's output, a test run's included, is the project's, never the network's"""
-    if any(unreached(e) for e in events) or stream_says(lines, CLAUDE_UNREACHED, failed=True):
+    failed = (e for e in events if e["type"] == "result" and e.get("is_error") is not False)
+    if any(e.get("api_error") == UNREACHED for e in failed) or stream_says(lines, CLAUDE_UNREACHED, failed=True):
         return True
     calls: dict[str, tuple[str, Pattern]] = {}
     stopped: set[str] = set()  # the commands whose last run failed on the network
