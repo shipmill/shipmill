@@ -17,16 +17,17 @@ from shipmill.domain.gate.session_log import content_blocks, failed_results, fir
 from shipmill.domain.grammar import (
     AUTH_FAILURE,
     CLAUDE_REFUSED,
+    CLAUDE_UNREACHED,
     CREDIT_EXHAUSTED,
     DISK_FULL,
     GITHUB_LIMITED,
     ITEM_URL,
-    NETWORK,
     Pattern,
 )
 
 LIMITED = 429  # a stream-json event's api_error_status when a usage limit refused the request
 UNAUTHORIZED = 401  # and when the credential was refused
+UNREACHED = "connection_failed"  # a failed result's api_error when Claude's API couldn't be reached (#3719)
 FORBIDDEN = 403  # and when Claude's API refused the account, such as an organization's disabled access (#2493)
 
 
@@ -65,14 +66,19 @@ def outside_end(events: Sequence[Mapping[str, object]]) -> End | None:
     return None
 
 
+def unreached(event: Mapping[str, object]) -> bool:
+    """#3719: a failed result whose api_error says that Claude's API couldn't be reached"""
+    return event["type"] == "result" and event.get("is_error") is not False and event.get("api_error") == UNREACHED
+
+
 def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
-    """#2493 (D-183): the network stopped a session: NETWORK in Claude Code's own error, on stderr
-    or in a failed result as stream_says reads it, or a Bash call of its tail that network_call
-    reads as a network call's alone whose last run's result failed with the network failure it
-    reads: a call run again with the same command that then went through, or failed otherwise,
-    was not stopped by the network. Any other command's output, a test run's included, is the
-    project's, never the network's"""
-    if stream_says(lines, NETWORK, failed=True):
+    """#2493 (D-183): the network stopped a session: a failed result's api_error as unreached reads
+    it, or CLAUDE_UNREACHED in Claude Code's own error, on stderr or in a failed result as
+    stream_says reads it, or a Bash call of its tail that network_call reads as a network call's
+    alone whose last run's result failed with the network failure it reads: a call run again with
+    the same command that then went through, or failed otherwise, was not stopped by the network. Any
+    other command's output, a test run's included, is the project's, never the network's"""
+    if any(unreached(e) for e in events) or stream_says(lines, CLAUDE_UNREACHED, failed=True):
         return True
     calls: dict[str, tuple[str, Pattern]] = {}
     stopped: set[str] = set()  # the commands whose last run failed on the network
