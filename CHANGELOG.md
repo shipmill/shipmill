@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.422.0] - 2026-12-27
+
+### Changed
+
+- `shipmill gate` runs v2's gate, and the old one is gone with its module `shipmill.gate`. A tick decides, launches, prints and records as before, and reads the state the old gate left. Two texts differ: a malformed argument is told as every v2 command tells it (`shipmill: BAD_ARGUMENTS: …`, exit 2 as before), and `--help` is laid out anew (#3634)
+
 ## [0.421.0] - 2026-12-26
 
 ### Changed
@@ -6186,7 +6192,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.421.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.422.0...HEAD
+[0.422.0]: https://github.com/shipmill/shipmill/compare/v0.421.0...v0.422.0
 [0.421.0]: https://github.com/shipmill/shipmill/compare/v0.420.0...v0.421.0
 [0.420.0]: https://github.com/shipmill/shipmill/compare/v0.419.0...v0.420.0
 [0.419.0]: https://github.com/shipmill/shipmill/compare/v0.418.0...v0.419.0
