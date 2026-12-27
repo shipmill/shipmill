@@ -26,6 +26,7 @@ from shipmill.forge.app_tokens import app_token, product_token
 from shipmill.forge.gh_product import coordinator
 from shipmill.forge.writer import Folder, owners_choice
 from shipmill.host.app_key import Openssl, Signer, availability
+from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.policy.agents import ProductConfig, WriteAs
 from shipmill.policy.table import CONFIG_PATH
@@ -131,8 +132,9 @@ def _folder(root: Path) -> Path:
 
 
 def _cache(root: Path, repo: str, place: Place) -> Path:
-    """Spec 004's cache in the checkout's state folder; spec 012's under XDG_CACHE_HOME outside one"""
-    state = state_folder(_folder(root))
+    """Spec 004's cache in the checkout's state folder; spec 012's under XDG_CACHE_HOME outside one, and where
+    git can't read the checkout, such as one another user owns"""
+    state = state_folder(root) if Git(_folder(root)).ok("rev-parse", "--git-common-dir") else None
     return cache_outside(repo, place.environ, place.home) if state is None else state / CACHE
 
 

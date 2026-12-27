@@ -7,6 +7,7 @@ FakeWeb, the records FakeCredit"""
 import datetime as dt
 import io
 import json
+import tempfile
 import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -584,7 +585,9 @@ def winner(login: str = "octocat", app_id: int = APP_ID) -> UserToken:
 
 
 def saved(token: UserToken) -> bytes:
-    return json.dumps(token.record()).encode()
+    """The token's file, as app-login writes it"""
+    with tempfile.TemporaryDirectory() as folder:
+        return save_user_token(Path(folder), token).read_bytes()
 
 
 def test_s051_8_a_refresh_refused_after_another_won_keeps_the_winners_file(tmp_path: Path) -> None:

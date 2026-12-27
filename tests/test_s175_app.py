@@ -160,6 +160,16 @@ def test_s175_14_a_cache_that_cant_be_read_exits_2_without_quoting_it(host: Host
     assert str(host.cache()) in done.stderr and TOKEN not in done.stderr
 
 
+def test_s175_14_a_checkout_git_cant_read_keeps_its_token_in_the_cache_folder(host: Host) -> None:
+    git = host.root / ".git"
+    git.rename(host.root / "moved")
+    git.write_text("no gitdir here\n", encoding="utf-8")  # git refuses it, as it does another user's checkout
+    kept = host.home / ".cache" / "shipmill" / REPO / CACHE
+    save_token(kept, AppToken(TOKEN, dt.datetime.now(dt.UTC) + HOUR, REPO, APP_ID))
+    done = host.shipmill("app-token", REPO, "--app-id", str(APP_ID))
+    assert (done.returncode, done.stdout, done.stderr) == (0, f"{TOKEN}\n", "")
+
+
 def test_s175_15_each_file_that_holds_a_token_is_made_0600(host: Host, umask_0: None) -> None:
     host.keep_token()
     login = save_user_token(host.home, UserToken(APP_ID, "Iv1", UserLogin("amy"), ACCESS, None, REFRESH, None))
@@ -239,7 +249,8 @@ def test_s175_16_a_login_stored_before_the_move_is_read_and_removed(host: Host) 
     path.write_text(json.dumps(STORED, indent=2) + "\n", encoding="utf-8")
     found = load_user_token(path)
     assert (str(found.login), found.access_token, found.refresh_token) == ("OctoCat", ACCESS, REFRESH)
-    assert found.record() == STORED
+    save_user_token(host.home, found)
+    assert json.loads(path.read_text(encoding="utf-8")) == STORED  # and written back the same
     web = Revokes()
     place = app__logout.Place(environ={"SHIPMILL_APP_CLIENT_SECRET": "made-up"}, home=host.home, web=web)
     gone = app__logout.run(["--repo", str(host.root), "OctoCat"], place)

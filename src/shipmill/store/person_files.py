@@ -29,12 +29,26 @@ def stored_logins(app_id: int, home: Path) -> list[UserLogin]:
     return sorted(logins, key=lambda login: login.key)
 
 
+def _record(token: UserToken) -> dict[str, object]:
+    """The token as its file holds it"""
+    refresh_until = token.refresh_token_expires_at
+    return {
+        "app_id": token.app_id,
+        "client_id": token.client_id,
+        "login": token.login.value,
+        "access_token": token.access_token,
+        "expires_at": None if token.expires_at is None else token.expires_at.isoformat(),
+        "refresh_token": token.refresh_token,
+        "refresh_token_expires_at": None if refresh_until is None else refresh_until.isoformat(),
+    }
+
+
 def save_user_token(home: Path, token: UserToken) -> Path:
     """Write the token's file: its folder created 0700 when missing, the file created 0600 and
     renamed into place, so it is never readable by others, even for a moment"""
     path = user_file(token.app_id, token.login, home)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    write_atomic(path, (json.dumps(token.record(), indent=2) + "\n").encode(), 0o600)
+    write_atomic(path, (json.dumps(_record(token), indent=2) + "\n").encode(), 0o600)
     return path
 
 

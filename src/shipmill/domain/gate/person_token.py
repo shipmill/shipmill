@@ -54,19 +54,6 @@ class UserToken:
     refresh_token: str | None = field(repr=False)
     refresh_token_expires_at: dt.datetime | None
 
-    def record(self) -> dict[str, object]:
-        return {
-            "app_id": self.app_id,
-            "client_id": self.client_id,
-            "login": self.login.value,
-            "access_token": self.access_token,
-            "expires_at": None if self.expires_at is None else self.expires_at.isoformat(),
-            "refresh_token": self.refresh_token,
-            "refresh_token_expires_at": (
-                None if self.refresh_token_expires_at is None else self.refresh_token_expires_at.isoformat()
-            ),
-        }
-
 
 @dataclass(frozen=True, slots=True)
 class PersonWriter:
