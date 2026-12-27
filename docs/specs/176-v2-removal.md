@@ -276,4 +276,9 @@ The first five are the maintainer's. The rest are technical.
 
 ## Issues
 
+- shipmill/shipmill#3726: S-176-1
+- shipmill/shipmill#3727: S-176-2, S-176-3
+- shipmill/shipmill#3729: S-176-4, S-176-5, S-176-6, S-176-7, S-176-8
+- shipmill/shipmill#3731: S-176-9, S-176-10, S-176-11, S-176-12
+
 ## Verification
