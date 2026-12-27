@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.423.0] - 2026-12-27
+
+### Changed
+
+- Decisions: a tick paused on the GitHub bucket still renews its running session's claims, once v2's tick is the gate's (D-238, #3666)
+- Spec 175 lists its nine build issues (#3686)
+- v2 plan: spec 176 says how the old tree goes in ordinary releases and how 1.0.0 follows, with the new major tag `v1` (#3689)
+
 ## [0.422.0] - 2026-12-27
 
 ### Changed
@@ -6192,7 +6200,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.422.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.423.0...HEAD
+[0.423.0]: https://github.com/shipmill/shipmill/compare/v0.422.0...v0.423.0
 [0.422.0]: https://github.com/shipmill/shipmill/compare/v0.421.0...v0.422.0
 [0.421.0]: https://github.com/shipmill/shipmill/compare/v0.420.0...v0.421.0
 [0.420.0]: https://github.com/shipmill/shipmill/compare/v0.419.0...v0.420.0
