@@ -1,7 +1,9 @@
 """#2492 (D-167): a launch preflight that refuses for a cause of the host writes a pause every tick of every
 gate reads before its first GitHub read: `hooks_failed` with the plugin version whose self-test failed,
 `claude_auth` keyed on a credential as spec 089's pauses are, and `github_auth` for an outage on a spec 114
-bucket.
+bucket. A self-test that only timed out writes `hooks_timeout` instead (#3739), which also ends by
+itself SLOW_FOR after it: a busy host is no broken hook. It is a record of its own, since a gate of an older
+release refuses a key it doesn't know.
 
 #2493: a session's end writes two more, each naming that session, so the same end never writes it again:
 `network` for a `network` end, which lifts as `github_auth` does, once GitHub answers; and `claude_refused`
@@ -26,6 +28,7 @@ class Preflight(enum.StrEnum):
     name them, and the session ends that pause it the same way (#2493)"""
 
     HOOKS = "hooks_failed"
+    SLOW = "hooks_timeout"  # the self-test only timed out (#3739)
     CLAUDE = "claude_auth"
     GITHUB = "github_auth"
     NETWORK = "network"  # a session's network end, on the gate's bucket
@@ -34,6 +37,8 @@ class Preflight(enum.StrEnum):
 
 PROBE_EVERY = dt.timedelta(minutes=5)  # a github_auth or network pause asks GitHub at most this often across the host
 REFUSED_EVERY = dt.timedelta(minutes=30)  # a claude_refused pause starts a probe at most this often across the host
+SLOW_FOR = dt.timedelta(minutes=15)  # a hooks_timeout pause ends by itself this long after it was written
+HOOK_CAUSES = (Preflight.HOOKS, Preflight.SLOW)  # the pauses that name the plugin's version, for headless gates alone
 ASKED = (Preflight.GITHUB, Preflight.NETWORK, Preflight.REFUSED)  # the pauses that record when they last asked
 ANSWERED = (Preflight.GITHUB, Preflight.NETWORK)  # the pauses keyed on a bucket, which lift once GitHub answers
 ENDED = (Preflight.NETWORK, Preflight.REFUSED)  # the pauses a session's end writes, naming it
@@ -47,11 +52,11 @@ REFUSED_FIX = (
 
 
 def check_key(cause: Preflight, key: str | None) -> None:
-    """The key a pause's cause takes, none for hooks_failed, a credential's name or a bucket's; any
+    """The key a pause's cause takes, none for hooks_failed and hooks_timeout, a credential's name or a bucket's; any
     other is refused"""
-    if cause is Preflight.HOOKS:
+    if cause in HOOK_CAUSES:
         if key is not None:
-            raise ValueError("a hooks_failed pause is keyed on nothing")
+            raise ValueError(f"a {cause.value} pause is keyed on nothing")
         return
     if key is None:
         raise ValueError(f"a {cause.value} pause is keyed on its credential or bucket")
@@ -63,9 +68,9 @@ def check_key(cause: Preflight, key: str | None) -> None:
 
 @dataclass(frozen=True, slots=True)
 class PreflightPause:
-    """A preflight's pause of the host: its cause, what it is keyed on (none for hooks_failed,
-    the credential's id for claude_auth, the bucket's name for github_auth), when and by which
-    gate's repo it was written, the preflight's problem and fix, for hooks_failed the plugin
+    """A preflight's pause of the host: its cause, what it is keyed on (none for hooks_failed and
+    hooks_timeout, the credential's id for claude_auth, the bucket's name for github_auth), when and
+    by which gate's repo it was written, the preflight's problem and fix, for the first two the plugin
     version whose self-test failed, for github_auth, network, and claude_refused when it was last
     asked, and when it lifted, None while it holds. A network or claude_refused pause names the
     session whose end wrote it (#2493), and a claude_refused one the repo of the gate whose next
@@ -86,8 +91,8 @@ class PreflightPause:
 
     def __post_init__(self) -> None:
         check_key(self.cause, self.key)
-        if (self.version is None) is (self.cause is Preflight.HOOKS):
-            raise ValueError("only a hooks_failed pause names the plugin version, and it must")
+        if (self.version is None) is (self.cause in HOOK_CAUSES):
+            raise ValueError("only a hooks_failed or hooks_timeout pause names the plugin version, and it must")
         if self.checked is not None and self.cause not in ASKED:
             raise ValueError("only a github_auth, network, or claude_refused pause records when it last asked")
         if (self.session is None) is (self.cause in ENDED):
@@ -102,6 +107,15 @@ class PreflightPause:
     @property
     def holds(self) -> bool:
         return self.lifted is None
+
+    def ends_at(self) -> dt.datetime | None:
+        """When a hooks_timeout pause ends by itself; None for the others, which wait for what lifts them"""
+        return self.at + SLOW_FOR if self.cause is Preflight.SLOW else None
+
+    def holds_at(self, now: dt.datetime) -> bool:
+        """Whether it holds a gate at now: not lifted, and not past its own end"""
+        ends = self.ends_at()
+        return self.holds and (ends is None or now < ends)
 
     @property
     def bucket(self) -> Bucket | None:
@@ -143,6 +157,12 @@ class PreflightPause:
             return (
                 f"the installed {PLUGIN_NAMED} is no longer {self.version}, and the next launch tests its hooks again"
             )
+        ends = self.ends_at()
+        if ends is not None:
+            return (
+                f"it ends by itself at {ends.isoformat(timespec='minutes')}, or once the installed {PLUGIN_NAMED} is no"
+                f" longer {self.version}, and the next launch tests its hooks again"
+            )
         if self.cause is Preflight.CLAUDE:
             return "claude auth status passes with this credential, asked by each tick"
         when = self.asks_at().isoformat(timespec="minutes")
@@ -158,7 +178,7 @@ class PreflightPause:
     def reason(self) -> str:
         """The PAUSED reason: the cause, the problem, the gate that found it, what lifts it, and
         the fix after "fix: " """
-        scope = "" if self.cause is Preflight.HOOKS else " on this credential"
+        scope = "" if self.cause in HOOK_CAUSES else " on this credential"
         if self.cause in ANSWERED:
             scope = f" on {self.key}"
         found = self.at.isoformat(timespec="minutes")
@@ -178,7 +198,7 @@ def kept_out(found: PreflightPause | None, pause: PreflightPause) -> bool:
     launch, and two gates on one bucket would otherwise pause it anew for each other for ever"""
     if found is None:
         return False
-    if found.holds:
+    if found.holds_at(pause.at):
         return True
     if pause.session is None:
         return False

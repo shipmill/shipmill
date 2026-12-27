@@ -1175,7 +1175,12 @@ def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Ch
 
 
 def host_pause_check(
-    agents: AgentsConfig, repo: str | None, token: Token | None, pauses: Path | None, home: Path
+    agents: AgentsConfig,
+    repo: str | None,
+    token: Token | None,
+    pauses: Path | None,
+    home: Path,
+    now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
 ) -> Check:
     """#2492 (D-167): the host's preflight pauses that hold this gate, each with what lifts it
     and its fix, a WARN, since the gate starts no session and reads no GitHub while one holds;
@@ -1184,7 +1189,7 @@ def host_pause_check(
     try:
         folder = (pauses or pauses_dir(os.environ, home)).parent / "host"
         bucket = None if repo is None else Bucket.of_gate(agents.app_id, repo)
-        held = preflight_pauses(folder, credential_id(token), bucket, agents.mode is AgentsMode.HEADLESS)
+        held = preflight_pauses(folder, credential_id(token), bucket, now(), agents.mode is AgentsMode.HEADLESS)
     except ReleaseError as exc:
         return Check("FAIL", "host pause", f"{exc}; fix: {exc.fix}")
     if not held:

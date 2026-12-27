@@ -56,6 +56,7 @@ ASKED = "Triaged the issue.\n\nFor you: @shipmill-self-test, decide whether to r
 CASE = "a final message asking the maintainer with no request on GitHub"  # the Stop cases, as failures name them
 STOP_REFUSAL = "shipmill hook request-on-github: "  # the Stop refusal's first line starts so
 SETTINGS = (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")  # project, then local
+TIMED_OUT_FIX = "wait, the hooks are tested again by themselves; if it stays so, look at what loads the host"
 DEFAULT_TIMEOUT = 60  # Claude Code's, for a hook that sets none
 
 Which = Callable[[str], str | None]  # a program's path on the PATH a session gets; None when it isn't there
@@ -63,10 +64,22 @@ Which = Callable[[str], str | None]  # a program's path on the PATH a session ge
 
 @dataclass(frozen=True, slots=True)
 class HookRun:
-    """A hook command's exit code (None when it didn't finish) and its stderr"""
+    """A hook command's exit code (None when it didn't finish), its stderr, and whether it was its timeout
+    that ended it, not a failure to start"""
 
     code: int | None
     stderr: str
+    timed_out: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Missed:
+    """A run of the self-test that didn't end as it must: what failed, what it showed, and whether it only
+    timed out"""
+
+    problem: str
+    shown: str
+    timed_out: bool
 
 
 HookRunner = Callable[[list[str], str, Path, Mapping[str, str], float], HookRun]  # (argv, stdin, cwd, env, timeout)
@@ -79,7 +92,7 @@ def run_hook(argv: list[str], stdin: str, cwd: Path, env: Mapping[str, str], tim
             argv, input=stdin, cwd=cwd, env=dict(env), capture_output=True, text=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired:
-        return HookRun(None, f"timed out after {timeout:g} s")
+        return HookRun(None, f"timed out after {timeout:g} s", timed_out=True)
     except OSError as exc:
         return HookRun(None, f"could not start: {exc}")
     return HookRun(proc.returncode, proc.stderr)
@@ -88,14 +101,16 @@ def run_hook(argv: list[str], stdin: str, cwd: Path, env: Mapping[str, str], tim
 @dataclass(frozen=True, slots=True)
 class HookTest:
     """The self-test's verdict: what failed and its fix, or for a pass what refused; skipped
-    is set when nothing here runs a session to test (no claude on PATH), and unread when the
-    test couldn't read what a session would load (a warning, never a pause)"""
+    is set when nothing here runs a session to test (no claude on PATH), unread when the test
+    couldn't read what a session would load (a warning, never a pause), and timed_out when a hook
+    only ran past its timeout, as on a busy host (#3739)"""
 
     problem: str | None
     fix: str | None
     detail: str = ""
     skipped: bool = False
     unread: bool = False
+    timed_out: bool = False
 
     @property
     def ok(self) -> bool:
@@ -136,6 +151,12 @@ NO_CLAUDE = HookTest(
 
 def failed(problem: str, fix: str) -> HookTest:
     return HookTest(problem, fix)
+
+
+def missed(run: Missed, fix: str) -> HookTest:
+    """The failure a run shows. One that only timed out says nothing of the hook, so its fix is no update"""
+    fixed = TIMED_OUT_FIX if run.timed_out else fix
+    return HookTest(f"{run.problem}: {run.shown}", fixed, timed_out=run.timed_out)
 
 
 def unread(problem: str, fix: str) -> HookTest:
@@ -227,7 +248,7 @@ def hook_input(cwd: Path, command: str = REFUSED) -> str:
 
 def commit_test(
     command: str, timeout: float, shell: str, hook: HookRunner, env: Mapping[str, str], named: str
-) -> tuple[str, str] | None:
+) -> Missed | None:
     """S-118-16: the PreToolUse hook refuses COMMIT, naming session-trailer, in a repo of its
     own whose config sets app_id, with SHIPMILL_APP_KEY in the hook's environment, so the App
     is available whatever this host holds; None when it does, else what failed and its stderr"""
@@ -243,7 +264,8 @@ def commit_test(
         return None
     exited = "didn't finish" if done.code is None else f"exited {done.code}"
     shown = "; ".join(said)[:300] or "no stderr"
-    return f"the PreToolUse hook of {named} {exited} on `{COMMIT}` under {COMMIT_CASE}, not 2 with its refusal", shown
+    problem = f"the PreToolUse hook of {named} {exited} on `{COMMIT}` under {COMMIT_CASE}, not 2 with its refusal"
+    return Missed(problem, shown, done.timed_out)
 
 
 def stop_transcript(cwd: Path) -> str:
@@ -290,7 +312,7 @@ def stop_input(cwd: Path, transcript: Path, active: bool) -> str:
 
 def stop_test(
     checkout: Path, command: str, timeout: float, shell: str, hook: HookRunner, env: Mapping[str, str], named: str
-) -> tuple[str, str] | None:
+) -> Missed | None:
     """S-062-12: the Stop hook, in a headless gate session's environment, refuses the stop of
     a final message asking the maintainer with no request on GitHub, and lets the same stop end
     with stop_hook_active true. Each case gets a new empty TMPDIR, so no refusal record of an
@@ -307,9 +329,11 @@ def stop_test(
             exited = "didn't finish" if done.code is None else f"exited {done.code}"
             shown = "; ".join(said)[:300] or "no stderr"
             if not active and not (done.code == 2 and said and said[0].startswith(STOP_REFUSAL)):
-                return f"the Stop hook of {named} {exited} on {CASE}, not 2 with its refusal", shown
+                problem = f"the Stop hook of {named} {exited} on {CASE}, not 2 with its refusal"
+                return Missed(problem, shown, done.timed_out)
             if active and done.code != 0:
-                return f"the Stop hook of {named} {exited} on {CASE} with stop_hook_active true, not 0", shown
+                problem = f"the Stop hook of {named} {exited} on {CASE} with stop_hook_active true, not 0"
+                return Missed(problem, shown, done.timed_out)
     return None
 
 
@@ -363,19 +387,18 @@ def self_test(
     if not (done.code == 2 and said and said[0].startswith(REFUSAL)):
         shown = "; ".join(said)[:300] or "no stderr"
         exited = "didn't finish" if done.code is None else f"exited {done.code}"
-        return failed(f"the PreToolUse hook of {named} {exited} on `{REFUSED}`, not 2 with its refusal: {shown}", fix)
+        problem = f"the PreToolUse hook of {named} {exited} on `{REFUSED}`, not 2 with its refusal"
+        return missed(Missed(problem, shown, done.timed_out), fix)
     committed = commit_test(command, timeout, shell, hook, env, named)  # S-118-16
     if committed is not None:
-        problem, shown = committed
-        return failed(f"{problem}: {shown}", fix)
+        return missed(committed, fix)
     try:  # S-062-12: the Stop cases, against the same install
         stop, stop_timeout = stop_command(hooks_json)
     except ReleaseError as exc:
         return failed(str(exc), update)
     stopped = stop_test(checkout, stop, stop_timeout, shell, hook, env, named)
     if stopped is not None:
-        problem, shown = stopped
-        return failed(f"{problem}: {shown}", fix)
+        return missed(stopped, fix)
     if unreadable is not None:
         return unreadable
     return HookTest(

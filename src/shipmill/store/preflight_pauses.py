@@ -1,6 +1,7 @@
 """The preflights' pauses of the host (#2492, D-167) and those a session's end writes beside them (#2493):
-`hooks_failed.json`, and `claude_auth/`, `claude_refused/`, `github_auth/` and `network/`, a file per
-credential or bucket, in the host's folder. What each is and when it lifts is `domain.gate.preflight_pause`'s.
+`hooks_failed.json`, `hooks_timeout.json`, and `claude_auth/`, `claude_refused/`, `github_auth/` and
+`network/`, a file per credential or bucket, in the host's folder. What each is and when it lifts is
+`domain.gate.preflight_pause`'s.
 Every gate on the host shares these files, a gate of an older release too, so each write is made under one
 flock, and an ask that gates share is recorded before it is made"""
 
@@ -19,6 +20,7 @@ from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import (
     ANSWERED,
+    HOOK_CAUSES,
     PLUGIN_NAMED,
     PROBLEM_SHOWN,
     Preflight,
@@ -246,15 +248,22 @@ def preflight_held(
     """#2492 (D-167): the host's hooks_failed pause, read by a headless gate alone, since a
     failed self-test pauses no interactive one (S-026-16), then the credential's claude_auth
     pause; both leave GitHub answering, so a tick reads them after its running session's
-    decision, which renews its claims (S-102-9). hooks_failed is written for a user- or
+    decision, which renews its claims (S-102-9). hooks_timeout, a self-test that only timed out, is
+    read the same way and is lifted by the first tick past its end too (#3739). hooks_failed is written for a user- or
     managed-scope install's version, so it holds a gate whose sessions load that version and
     lifts once one loads another; a gate with no such install read (a project or local install,
     none, or a failed read) is neither held by it nor lifts it. claude_auth lifts once `claude
     auth status` passes. A lifted pause is kept, marked lifted; a dry run lifts nothing. Then
     the credential's claude_refused pause (#2493, refused_held). The first that still holds;
     None when none holds"""
-    found = load_preflight(folder, Preflight.HOOKS) if headless else None
-    if found is not None and found.holds:
+    for cause in HOOK_CAUSES if headless else ():
+        found = load_preflight(folder, cause)
+        if found is None or not found.holds:
+            continue
+        if not found.holds_at(now):
+            if not dry_run:
+                lift_preflight(folder, found, now, "its time is over: the next launch tests the hooks again")
+            continue
         version = reads.version()
         if version == found.version:
             return found.held()
@@ -354,18 +363,18 @@ def bucket_answered(
 
 
 def preflight_pauses(
-    folder: Path, credential: str | None, bucket: Bucket | None, headless: bool = True
+    folder: Path, credential: str | None, bucket: Bucket | None, now: dt.datetime, headless: bool = True
 ) -> list[PreflightPause]:
-    """The preflight pauses that hold a gate on credential and bucket, as doctor names them,
-    hooks_failed for a headless gate alone, as preflight_held reads it, and the pauses a
+    """The preflight pauses that hold a gate on credential and bucket at now, as doctor names them,
+    hooks_failed and hooks_timeout for a headless gate alone, as preflight_held reads it, and the pauses a
     session's end wrote (#2493); reads the records, never writes one"""
-    found = [load_preflight(folder, Preflight.HOOKS) if headless else None]
+    found = [load_preflight(folder, cause) for cause in (HOOK_CAUSES if headless else ())]
     if credential is not None:
         found.append(load_preflight(folder, Preflight.CLAUDE, credential))
         found.append(load_preflight(folder, Preflight.REFUSED, credential))
     if bucket is not None:
         found.extend(load_preflight(folder, cause, bucket.name) for cause in ANSWERED)
-    return [p for p in found if p is not None and p.holds]
+    return [p for p in found if p is not None and p.holds_at(now)]
 
 
 def end_reads(state: Path, launch: Launch) -> EndReads:

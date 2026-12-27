@@ -42,7 +42,8 @@ class GitHubVerdict(ProbeVerdict, Protocol):
 
 
 class HookVerdict(Protocol):
-    """What the delivery hooks' self-test found: skipped, no claude on PATH; failed, one of S-026-15's"""
+    """What the delivery hooks' self-test found: skipped, no claude on PATH; failed, one of S-026-15's;
+    timed_out, a failure that is a hook past its timeout and no more"""
 
     @property
     def problem(self) -> str | None: ...
@@ -56,6 +57,8 @@ class HookVerdict(Protocol):
     def ok(self) -> bool: ...
     @property
     def unread(self) -> bool: ...
+    @property
+    def timed_out(self) -> bool: ...
     def reason(self) -> str: ...
     def line(self) -> str: ...
     def record(self) -> dict[str, object]: ...
@@ -158,7 +161,8 @@ def hooks_version(found: LoadedPlugin | None, problem: str | None, checkout: Col
 def host_wide_pause(refused: LaunchRefusal, by: PausedBy, now: dt.datetime) -> PreflightPause | None:
     """#2492 (D-167): the pause a launch refused for a cause of the host writes: CLAUDE_AUTH for the
     credential, named by its hash; GITHUB_AUTH from an outage for the gate's bucket; HOOKS_FAILED with the
-    version of the user- or managed-scope install whose self-test failed. A refusal of the gate's own stays
+    version of the user- or managed-scope install whose self-test failed, as hooks_timeout when it only timed
+    out (#3739). A refusal of the gate's own stays
     its own, None: a GITHUB_AUTH refusal (a 401, 403 or 404), a self-test failure that names the gate's
     checkout (its settings or config), a project- or local-scope install's, one with no install read, and a
     skipped or unread test"""
@@ -171,7 +175,8 @@ def host_wide_pause(refused: LaunchRefusal, by: PausedBy, now: dt.datetime) -> P
     elif refused.action is Action.HOOKS_FAILED and hooks is not None and hooks.failed:
         version = hooks_version(refused.loaded, hooks.problem, by.checkout)
         if version is not None and hooks.problem is not None and hooks.fix is not None:
-            return PreflightPause(Preflight.HOOKS, None, now, by.repo, hooks.problem, hooks.fix, version)
+            cause = Preflight.SLOW if hooks.timed_out else Preflight.HOOKS
+            return PreflightPause(cause, None, now, by.repo, hooks.problem, hooks.fix, version)
     return None
 
 

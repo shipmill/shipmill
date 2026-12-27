@@ -10,7 +10,16 @@ from shipmill.domain.gate.gate_records import utc, within
 
 PAUSE_EVENTS = ("start", "lift")
 # spec 095's, then a preflight's (#2492, D-167), then a session end's (#2493)
-PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_auth", "network", "claude_refused")
+PAUSE_CAUSES = (
+    "github_limit",
+    "disk",
+    "hooks_failed",
+    "hooks_timeout",
+    "claude_auth",
+    "github_auth",
+    "network",
+    "claude_refused",
+)
 BUCKETED = ("github_limit", "github_auth", "network")  # the causes whose pause names its bucket
 
 

@@ -2001,3 +2001,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A claim that lapses while its session still works lets a second holder take the item, which costs more than one read and one write per live claim; the reserve exists to keep such writes possible, and under a holding pause a refused renewal is no worse than today
 - Applies to: src/shipmill/commands/gate.py, src/shipmill/reconcile/*, src/shipmill/ops/claim.py, the gate's tick order, claims
 - Enforced by: review
+
+## D-239: A pause for a hooks self-test that only timed out ends by itself after 15 minutes
+
+- Decided: 2026-12-27, in shipmill/shipmill#3739
+- Rule: Refines D-167, which stands otherwise. A launch refused because a hook of the self-test ran past its timeout, in any of the test's runs, pauses the host as hooks_timeout, in hooks_timeout.json with the plugin version, for a user- or managed-scope install alone. It holds the gates hooks_failed holds and is read beside it. It ends by itself 15 minutes after it was written, or once the version a session would load differs, whichever comes first; the first tick past its end lifts it, and the next launch tests the hooks again. Its line names the time it ends and no record to remove, and status counts it as waiting on nobody. A hook that answers wrongly, or can't start, stays hooks_failed and keeps D-167's rule until the plugin's version changes
+- Why: Decided by the coordinating session under the maintainer's delegation. A timeout on a busy host says nothing of the plugin, yet the pause waited for a new version or a person removing its file, so one slow minute stopped every headless gate of the host. A pause of 15 minutes keeps D-167's point, that refused launches don't make every gate walk again and again. The record is a file of its own because a gate of an older release refuses a key it doesn't know in hooks_failed.json; such a gate reads nothing of this one and tests the hooks itself
+- Applies to: src/shipmill/hooks.py, src/shipmill/domain/gate/preflight_pause.py, src/shipmill/domain/gate/launch_preflight.py, src/shipmill/store/preflight_pauses.py, src/shipmill/ops/host_checks.py, src/shipmill/doctor.py, docs/gate-walk.md, hooks_timeout.json
+- Enforced by: tests/test_s173_host_pauses.py, tests/test_hooks_selftest.py, tests/test_launch_preflight.py (test_3739_*)

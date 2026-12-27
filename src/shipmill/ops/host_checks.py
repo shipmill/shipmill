@@ -38,7 +38,8 @@ NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
 # #2492: a PAUSED line of a preflight's pause of the host, as preflight_pause.PreflightPause.reason writes it
 # #2492's preflight pauses, and #2493's that a session's end writes
 HOST_PREFLIGHT = re.compile(
-    r"^PAUSED: (hooks_failed|claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$"
+    r"^PAUSED: (hooks_failed|hooks_timeout|claude_auth|github_auth|network|claude_refused):"
+    r" .*? reads GitHub until (.*)$"
 )
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as gate.credential
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
@@ -304,6 +305,9 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         lifts = shown_preflight.group(2).rpartition("; fix: ")[0] or shown_preflight.group(2)
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
         shown = f"paused on this host by {shown_preflight.group(1)} until {lifts}"
+        if shown_preflight.group(1) == "hooks_timeout":  # #3739: it ends by itself, so it waits on nobody
+            found.append(JobProblem(None, "", shown, None))
+            return found
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, named or _log_fix(job, repo)))
     elif last.startswith("SESSION_DEAD"):  # #500: the gate's sessions end right after they start
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last, after the log's line
