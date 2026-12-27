@@ -1,25 +1,22 @@
 """The decisions log script shared by github-issue-triage and github-pr-triage"""
 
-import functools
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from shipmill.commands import script_decisions_add
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.decide import DecisionPolicy, Level, Zone
 from shipmill.policy.table import Table, raw
-from shipmill.scripts import decisions as decisions_script
 
-from .in_process import script_run
-
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "decisions.py"
+from .repo_scripts import script
 
 
 def decisions(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """The script run in cwd, its main called in this process (#3141); test_script_commands runs it
-    as a process"""
-    return script_run(SCRIPT.name, functools.partial(decisions_script.main, cwd=cwd), *args)
+    """`script decisions <args>` run on cwd in this process"""
+    return script(cwd, "decisions", *args)
 
 
 def add(cwd: Path, title: str, applies: str, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -168,10 +165,10 @@ protected = "act"
 # proves: S-171-10, S-030-17, S-057-10, S-067-3, S-083-2
 def test_s171_10_the_logs_script_reads_decisions_by_the_policys_parser(tmp_path: Path) -> None:
     path = written(tmp_path, SETS)
-    found = decisions_script.policy(path)
+    found = script_decisions_add.policy(path, path)
     assert found == DecisionPolicy.parse(Table(raw(SETS, str(path)), str(path)).table("decisions"))
     assert (int(found.veto_hours), found.level(Zone.TRIAGE_VERDICT)) == (12, Level.ASK)
-    assert decisions_script.policy(tmp_path / "none.toml") == DecisionPolicy()
+    assert script_decisions_add.policy(tmp_path / "none.toml", Path("none.toml")) == DecisionPolicy()
 
 
 # proves: S-171-10, S-057-10, S-067-3, S-083-2
@@ -187,7 +184,7 @@ def test_s171_10_the_logs_script_reads_decisions_by_the_policys_parser(tmp_path:
 )
 def test_s171_10_a_malformed_table_is_the_scripts_refusal(tmp_path: Path, text: str, message: str) -> None:
     path = written(tmp_path, text)
-    with pytest.raises(decisions_script.LogError, match=re.escape(message)):
-        decisions_script.policy(path)
+    with pytest.raises(ShipmillError, match=re.escape(message)):
+        script_decisions_add.policy(path, path)
     refused = add(tmp_path, "A reading", "src/a.py", "--zone", "interpretation", "--config", str(path))
     assert refused.returncode == 2 and message in refused.stderr

@@ -1,49 +1,16 @@
-"""Spec 148, S-148-9 for github-pr-triage's two scripts whose command has not moved (specs 169, 171 and 174):
-each one's logic is the package's shipmill.scripts.<stem>; the file at its path holds the guard and
-the shim alone, and no module under src/shipmill/ loads or runs it. The whole-tree check waits until
-every skill's slice has landed"""
+"""Spec 148, S-148-9 for github-pr-triage's four scripts whose commands moved last (specs 174 and 175): no module
+under src/shipmill/ loads or runs one, and a command run as a child runs the package's module"""
 
 import ast
-import importlib
-import importlib.util
-import inspect
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType
-
-import pytest
 
 from shipmill import script_commands
 
 from . import source_tree
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "skills" / "github-pr-triage" / "scripts"
-SRC = ROOT / "src" / "shipmill"
-STEMS = ("test_proof", "failed_tests")
-
-
-def command(stem: str) -> str:
-    return stem.replace("_", "-")
-
-
-def package(stem: str) -> ModuleType:
-    return importlib.import_module(f"shipmill.scripts.{stem}")
-
-
-@pytest.mark.parametrize("stem", STEMS)
-def test_s148_9_each_pr_triage_script_is_the_guard_and_the_shim(stem: str) -> None:
-    text = (SCRIPTS / f"{stem}.py").read_text(encoding="utf-8")
-    assert len(text.splitlines()) < 40
-    tree = ast.parse(text, feature_version=(3, 10))
-    assert not [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.ClassDef | ast.Assign)]
-    *_, check, shim = tree.body
-    assert f"_shipmill_guard.check(__file__, ('script', '{command(stem)}')" in ast.unparse(check)
-    assert ast.unparse(shim) == f"_shipmill_guard.shim(globals(), 'shipmill.scripts.{stem}')"
-    module = package(stem)
-    assert Path(inspect.getfile(module)) == SRC / "scripts" / f"{stem}.py"
-    assert inspect.isfunction(module.main) and module.main.__module__ == module.__name__
+SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
+STEMS = ("changelog_guard", "failed_tests", "release_ready", "test_proof")
 
 
 def strings(tree: ast.AST) -> set[str]:
@@ -69,55 +36,18 @@ def paths_named(texts: set[str]) -> set[str]:
 
 
 def test_s148_9_no_src_module_loads_or_runs_a_pr_triage_script() -> None:
-    """No module names a path to one of the files, so none loads or runs it; the command table
-    names each, and each command calls its module's main instead"""
+    """No module names a path to one of the files, so none loads or runs it; each
+    script runs its command (specs 174 and 175)"""
     named = {
         str(path.relative_to(SRC)): found
         for path in source_tree.files()
-        if path.name != "script_commands.py" and (found := paths_named(strings(source_tree.tree(path))))
+        if (found := paths_named(strings(source_tree.tree(path))))
     }
     assert named == {}
-    assert paths_named({"github-pr-triage", "scripts", "test_proof.py"}) == {"test_proof.py"}
-    assert paths_named({"x/github-pr-triage/scripts/test_proof.py"}) == {"x/github-pr-triage/scripts/test_proof.py"}
-    for stem in STEMS:
-        assert script_commands.MOVED[script_commands.SCRIPT][command(stem)] == f"shipmill.scripts.{stem}"
-
-
-@pytest.mark.parametrize("stem", STEMS)
-def test_s148_9_a_script_loaded_by_its_path_gets_the_package_modules_names(stem: str) -> None:
-    name = f"shipmill_test_by_path_{stem}"
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{stem}.py")
-    assert spec is not None and spec.loader is not None
-    loaded = importlib.util.module_from_spec(spec)
-    sys.modules[name] = loaded
-    try:
-        spec.loader.exec_module(loaded)
-    finally:
-        sys.modules.pop(name, None)
-    module = package(stem)
-    names = [n for n in vars(module) if not (n.startswith("__") and n.endswith("__"))]
-    assert "main" in names
-    for each in names:
-        assert getattr(loaded, each) is getattr(module, each), each
-
-
-@pytest.mark.parametrize("stem", STEMS)
-def test_s148_9_the_command_calls_the_modules_main_loading_no_file(
-    stem: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """`shipmill script <name> --help` prints the script's
-    own usage, its prog the file's name as when the file ran"""
-    assert script_commands.run(script_commands.SCRIPT, [command(stem), "--help"]) == 0
-    assert capsys.readouterr().out.startswith(f"usage: {stem}.py ")
-
-
-@pytest.mark.parametrize("stem", STEMS)
-def test_s148_9_the_script_run_as_a_program_calls_the_modules_main(stem: str) -> None:
-    ran = subprocess.run(
-        [sys.executable, str(SCRIPTS / f"{stem}.py"), "--help"], capture_output=True, text=True, cwd=ROOT
-    )
-    assert (ran.returncode, ran.stderr) == (0, "")
-    assert ran.stdout.startswith(f"usage: {stem}.py ")
+    assert paths_named({"github-pr-triage", "scripts", "release_ready.py"}) == {"release_ready.py"}
+    assert paths_named({"x/github-pr-triage/scripts/release_ready.py"}) == {
+        "x/github-pr-triage/scripts/release_ready.py"
+    }
 
 
 def test_s148_9_a_child_of_the_package_runs_the_package_module(tmp_path: Path) -> None:

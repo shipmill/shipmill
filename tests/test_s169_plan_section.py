@@ -6,10 +6,10 @@ import itertools
 
 import pytest
 
+from shipmill.domain.gate import proof
 from shipmill.domain.items import plan_rows
 from shipmill.domain.items.plan_section import PlanField, PlanSection, plan, plans
 from shipmill.domain.measures import goal_work
-from shipmill.scripts import test_proof
 
 PLAN = "- Serves: G-1\n- Files: `a.py`\n- Order: one\n- Proof: S-001-1"
 GATE = (PlanField.SERVES, PlanField.FILES, PlanField.ORDER, PlanField.PROOF)
@@ -100,16 +100,18 @@ def test_s169_12_changed_a_fence_is_commonmarks(body: str, read: bool) -> None:
 
 
 def test_s169_12_changed_two_plans_for_intake_and_test_proof() -> None:
-    """The changed case of `state intake` and `script test-proof`: each reads both plans"""
+    """The changed case of `state intake`, which reads both plans; `script test-proof` read both too and
+    now reads none, as the gate does"""
     body = "## Plan\nServes: G-1\n\n## Plan\nServes: G-2"
     assert plan_rows.plan_serves(body) == {"G-1", "G-2"}
-    assert test_proof.plan_lines(body) == ["Serves: G-1", "", "Serves: G-2"]
+    changed = "Tests changed: `tests/a.py`: why"
+    assert proof.tests_changed(f"## Plan\n{changed}\n\n## Plan\n{changed}") == {}
     assert plan(body) is None
 
 
 def test_s169_12_changed_a_fenced_field_for_test_proof() -> None:
-    """The changed case of `script test-proof`: it skips a field in a fence inside the plan, which
-    the gate reads"""
+    """The changed case of `script test-proof`: a field in a fence inside the plan is read, as the
+    gate reads it"""
     body = "## Plan\n```\nServes: G-1\n```"
-    assert test_proof.plan_lines(body) == []
+    assert proof.tests_changed("## Plan\n```\nTests changed: `tests/a.py`: why\n```") == {"tests/a.py": "why"}
     assert fields(body) == {"Serves": ["G-1"]}

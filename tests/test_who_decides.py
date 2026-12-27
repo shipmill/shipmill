@@ -11,6 +11,8 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
+from shipmill.commands import script_decisions_add
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.measures import thread_answers
 from shipmill.policy.decide import ZONES, Level, ReleaseZone
 
@@ -98,12 +100,11 @@ def test_the_flow_zone_table_names_every_zone_with_its_default_and_floor() -> No
     ]
 
 
-def test_s040_12_decisions_py_refuses_the_agent_stages_in_decisions_as_the_package_does(tmp_path: Path) -> None:
-    decisions = load("shipmill_decisions_660", SKILLS / "github-issue-triage" / "scripts" / "decisions.py")
+def test_s040_12_decisions_add_refuses_the_agent_stages_in_decisions_as_the_package_does(tmp_path: Path) -> None:
     config = tmp_path / "shipmill.toml"
     config.write_text('[decisions]\nland = "ask"\n', encoding="utf-8")
-    with pytest.raises(decisions.LogError, match=r"land is set in \[autonomy\] land"):
-        decisions.policy(config)
+    with pytest.raises(ShipmillError, match=r"land is set in \[autonomy\] land"):
+        script_decisions_add.policy(config, config)
 
 
 def test_s030_21_the_four_paths() -> None:

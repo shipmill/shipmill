@@ -1,6 +1,5 @@
 """The suite lock of the github-issue-triage skill: full test suites queue for a machine-wide slot"""
 
-import importlib.util
 import os
 import signal
 import subprocess
@@ -8,13 +7,12 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-from shipmill.scripts import suite_lock
-
-from .in_process import script_run
+from shipmill import ops
+from shipmill.commands import script_suite__lock
+from shipmill.host import suite_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "suite_lock.py"
@@ -60,14 +58,6 @@ def hold(
     )
     wait_for(marker.exists, "the holder never started")
     return holder
-
-
-def load_script() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("suite_lock", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_the_command_runs_and_its_exit_code_is_returned(tmp_path: Path) -> None:
@@ -161,12 +151,11 @@ def alive(pid: int) -> bool:
 def test_windows_locks_the_same_byte_whoever_holds_the_slot(tmp_path: Path) -> None:
     locks, marker, release = tmp_path / "locks", tmp_path / "marker", tmp_path / "release"
     holder = hold(locks, marker, release)
-    script = load_script()
     try:
         handle = open(locks / "slot-0.lock", "a+")  # noqa: SIM115 - closed below
         try:
-            assert not script.try_lock(handle), "a second process locked the slot its holder holds"
-            assert script.holder_of(handle) == ""
+            assert not suite_lock.try_lock(handle), "a second process locked the slot its holder holds"
+            assert suite_lock.holder_of(handle) == ""
         finally:
             handle.close()
     finally:
@@ -175,7 +164,8 @@ def test_windows_locks_the_same_byte_whoever_holds_the_slot(tmp_path: Path) -> N
 
 
 def test_no_command_or_no_slot_is_a_usage_error(tmp_path: Path) -> None:
-    # argparse refuses before any lock is taken: main in this process (#3141)
+    # refused before any lock is taken: the command in this process (#3141)
     for args in (["--"], [], ["--slots", "0", "--", "true"]):
-        out = script_run(SCRIPT.name, suite_lock.main, *lock(tmp_path, *args)[2:])
-        assert out.returncode == 2, args
+        with pytest.raises(ops.Refused):
+            script_suite__lock.run(["--dir", str(tmp_path / "locks"), *args])
+    assert not (tmp_path / "locks").exists()

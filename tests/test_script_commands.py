@@ -62,7 +62,7 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 6
+    assert len(named) == len(set(named)) == 1
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
@@ -77,6 +77,10 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
     moved |= {Path("github-ship-watch", "scripts", "precheck.py")}  # spec 173, slice 12
     moved |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("changelog_guard", "release_ready")}  # 174
     moved |= {Path("shipmill-setup", "scripts", "setup_state.py")}  # spec 175, slice 3
+    moved |= {
+        Path("github-issue-triage", "scripts", f"{name}.py") for name in ("specs", "decisions", "suite_lock")
+    }  # spec 175, slice 2
+    moved |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("test_proof", "failed_tests")}
     assert set(named) | moved == on_disk
     for name, path in COMMANDS[SCRIPT].items():
         assert name == path.stem.replace("_", "-")
@@ -95,13 +99,14 @@ def test_s148_1_a_commands_help_is_its_scripts(group: str, name: str, path: Path
         ("script", "specs", "check"),
         ("script", "decisions", "check"),
         ("script", "specs", "coverage", "--spec", "148"),
-        ("script", "specs", "no-such-command"),  # an exit 2 from the script's own argparse
+        ("script", "specs", "no-such-command"),  # an exit 2: no such command
     ],
     ids=" ".join,
 )
 def test_s148_1_a_command_prints_and_exits_as_its_script_on_the_repos_files(words: tuple[str, ...]) -> None:
     group, name, *args = words
-    ran, want = cli(group, name, *args), direct(SKILLS / COMMANDS[group][name], *args)
+    script = SKILLS / "github-issue-triage" / "scripts" / f"{name}.py"
+    ran, want = cli(group, name, *args), direct(script, *args)
     assert (ran.returncode, ran.stdout, ran.stderr) == (want.returncode, want.stdout, want.stderr)
 
 

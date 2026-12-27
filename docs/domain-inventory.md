@@ -106,7 +106,7 @@ The item as read:
 | `domain.items.repo_reads.TagDiff` | the files changed in a repo between two tags as the checkout has them, none when it can't say; asked before `RepoReads.compare` and never kept (#3167, D-196) | `host.checkout.TagDiffs` | `domain.items.item_rules.RepoRevisits`, `forge.triage_ahead.RevisitsAhead` |
 | `commands/items_show.Sources` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `commands/items_show`, `cli` | `commands/items_show`, `cli` |
 | `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
-| `scripts/specs.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `scripts/specs` | `scripts/specs` |
+| `domain/gate/spec_format.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `domain/gate/spec_format` | `domain/gate/spec_format` |
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `store/cache` | `cli`, `ops/item_answer`, `store/cache` |
 | `github.Issue` | `number`, `title`, `body`, `closed_at`, `labels` | `github` | `deprecations_report`, `operate`, `propose`, `upgrades` |
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
@@ -618,7 +618,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `State` | `commands/_state_setup/row.Row` | a setup check's row: `state`, `detail`, `warning` |
 | `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
 | `Step` | `commands/_script_fleet/steps.RepoError` | a fleet repo whose read failed, and the `step` that failed |
-| Number-shaped | `scripts/specs.Spec`, `scripts/specs.Criterion` | a spec file and one of its criteria (`S-NNN-n`) |
+| Number-shaped | `domain/gate/spec_format.Spec`, `domain/gate/spec_format.Criterion` | a spec file and one of its criteria (`S-NNN-n`) |
 | Item-shaped | `domain/items/pool_record.PoolRecord` | the pool review's record issue as read, shipmill's own store, not an item's facts |
 
 ## Part 4: Fields every item declaration repeats
@@ -939,19 +939,19 @@ from the package; #2645 moves the state scripts' logic into the package:
 | Script | Place | What its code does |
 |---|---|---|
 | `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and the reads of a chain (spec 017), all of which run from `commands/script_chains_*` (spec 171), the script a guard and the command |
-| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `src/shipmill/scripts/decisions.py` since spec 148, the script a guard and a shim |
-| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `src/shipmill/scripts/specs.py` since spec 148, the script a guard and a shim |
-| `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |
+| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `domain/gate/decision_log`, `host/decision_file` and `ops/decision_add` since spec 175, the script a guard and the command |
+| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `domain/gate/spec_*`, `host/spec_*` and `ops/spec_new` since spec 175, the script a guard and the command |
+| `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `host/suite_lock` since spec 175, the script a guard and the command |
 | `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its command is `src/shipmill/commands/state_triage.py`, its rules `domain/items/triage_*.py` and `domain/items/closed_rules.py` and its reads `forge/triage_*.py` since spec 169; `src/shipmill/state/triage.py` keeps the names `walk.py`, `label_waits.py`, `item_cache.py` and `items show` still import (#3585); the script runs the command |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; it runs `state upstream`, `commands/state_upstream.py` since spec 169, over `domain/items/upstream_reports.py` and `forge/upstream_reads.py` |
 | `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079); the command is `src/shipmill/commands/script_base__red.py` since spec 171's slice 7, the script a guard that runs it |
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments; it runs `script changelog-guard check`, `move` and `union` (spec 174) |
-| `github-pr-triage/failed_tests.py` | Adapter | a report: the failing tests of a run; its logic is `src/shipmill/scripts/failed_tests.py` since spec 148, the script a guard and a shim |
+| `github-pr-triage/failed_tests.py` | Adapter | a report: the failing tests of a run; its logic is `domain/gate/run_failures` and `forge/run_log` since spec 175, the script a guard and the command |
 | `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id; it runs `script landed`, `src/shipmill/commands/script_landed.py` since spec 171 |
 | `github-pr-triage/pr_gate.py` | Guardrails | the merge gate: CI, review, plan, allowed files, approved specs, questions; the command is `src/shipmill/commands/script_pr__gate.py` since spec 171's slice 8, the script a guard that runs it |
 | `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag; it runs `script release-ready` (spec 174) |
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; it runs `script shipped`, `commands/script_shipped.py` since spec 169, over `domain/release/shipped.py`, `domain/items/closing.py` and `forge/shipped_reads.py` |
-| `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |
+| `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `domain/gate/proof` and `host/proof_runs` since spec 175, the script a guard and the command |
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos; it runs `script fleet report`, `queue` and `overview`, `commands/script_fleet_*.py` since spec 169, over `commands/_script_fleet/` and `forge/fleet_reads.py` |
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; it runs `script metrics`, `commands/script_metrics.py` since spec 169, over `domain/measures/weekly.py` and `forge/measure_reads.py` |

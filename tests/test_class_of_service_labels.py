@@ -44,5 +44,5 @@ def test_s070_15_the_spec_gate_files_build_issues_with_no_class_label() -> None:
     step = flat(split.split("2. **File them in order.**", 1)[1].split("\n3. ", 1)[0])
     assert "File a build issue with no class label, `expedite` or `fixed-date`, even when the feature issue" in step
     assert "never copy it onto them" in step
-    specs = (ROOT / "skills" / "github-issue-triage" / "scripts" / "specs.py").read_text(encoding="utf-8")
+    specs = (ROOT / "src" / "shipmill" / "domain" / "gate" / "spec_split.py").read_text(encoding="utf-8")
     assert not any(label in specs for label in CLASSES)  # split prints no label for a build issue

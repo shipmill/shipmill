@@ -1,6 +1,7 @@
 """#2117: every shipmill script runs gh through one module, gh_call.py, which runs a read that
 failed on a transient error once more (spec 011, S-011-11)"""
 
+import functools
 import json
 import os
 import re
@@ -17,7 +18,6 @@ from shipmill import gh_call as bridge
 from shipmill.commands import entry, state_watch
 from shipmill.commands import status as commands_status
 from shipmill.github import GhCli, Missing
-from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
 
 from . import intake_out
@@ -212,14 +212,14 @@ def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
         return triage_lines(checkout, args)
     if family == "product-intake":
         return intake_out.in_process(args, checkout)
-    if family == "github-ship-watch":  # moved to shipmill.commands: a failure is JSON on stdout
-        return script_run(Path(script).name, metrics, *args)
-    return script_run(Path(script).name, failed_tests.main, *args)
+    # both moved to shipmill.commands: a failure is JSON on stdout
+    words = ["metrics"] if family == "github-ship-watch" else ["failed-tests"]
+    return script_run(Path(script).name, functools.partial(moved, words), *args)
 
 
-def metrics(args: list[str]) -> int:
-    """`shipmill script metrics`, as the CLI's runner runs it"""
-    found = commands.find(["script", "metrics", *args])
+def moved(words: list[str], args: list[str]) -> int:
+    """`shipmill script <words>`, as the CLI's runner runs it"""
+    found = commands.find(["script", *words, *args])
     assert found is not None
     return entry.execute(found, sys.stdout, sys.stderr)
 

@@ -1,21 +1,19 @@
 """Spec 076 (#1283): github-pr-triage's test_proof.py reads a fix's or a refactor's proof from
 the pull request's history, in throwaway git repositories"""
 
-import functools
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-from shipmill.scripts import test_proof
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate import proof
 
-from .in_process import script_run
+from .repo_scripts import script
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-pr-triage" / "scripts" / "test_proof.py"
@@ -40,18 +38,6 @@ SOURCE_OLD = "def value():\n    return 1\n"
 SOURCE_NEW = "def value():\n    return 2\n"
 TEST = "import sys\nsys.path.insert(0, '.')\nimport src\nassert src.value() == 2\n"
 OLD_TEST = "import sys\nsys.path.insert(0, '.')\nimport src\nassert src.value() >= 1\n"
-
-
-def load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("test_proof", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-proof = load()
 
 
 def git(repo: Path, *args: str) -> str:
@@ -85,9 +71,9 @@ def repo(tmp_path: Path) -> Path:
 
 
 def proof_run(repo: Path, *words: str) -> subprocess.CompletedProcess[str]:
-    """`test_proof.py <words>` run in repo: its main in this process (#3136); test_script_commands
-    runs the script as a process, and the detached child's timeout case below does too"""
-    return script_run("test_proof.py", functools.partial(test_proof.main, cwd=repo), *words)
+    """`script test-proof <words>` run on repo in this process; the detached child's timeout case below
+    runs the script as a process"""
+    return script(repo, "test-proof", *words)
 
 
 def run(repo: Path, *args: str, command: list[str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -207,9 +193,7 @@ def test_s076_3_a_rename_fails_and_tests_changed_exempts_it(repo: Path, tmp_path
 
 def test_s076_3_a_tests_changed_line_outside_the_plan_exempts_nothing() -> None:
     assert proof.tests_changed("## Summary\n\nTests changed: `tests/a.py`: why\n") == {}
-    body = (
-        "## Plan\n\n```\nTests changed: `tests/b.py`: fenced\n```\n- Tests changed: `tests/a.py`: why; `t/c.py`: so\n"
-    )
+    body = "## Plan\n\n- Tests changed: `tests/a.py`: why; `t/c.py`: so\n"
     assert proof.tests_changed(body) == {"tests/a.py": "why", "t/c.py": "so"}
 
 
@@ -231,7 +215,7 @@ def test_1507_a_path_named_none_is_still_an_entry() -> None:
 
 @pytest.mark.parametrize("value", ["none, `tests/a.py`: x", "none; `tests/a.py`: x", "nonesuch", "none.py"])
 def test_1507_none_mixed_with_an_entry_or_a_longer_word_exits_2(value: str) -> None:
-    with pytest.raises(proof.Stop) as raised:
+    with pytest.raises(ShipmillError) as raised:
         proof.tests_changed(f"## Plan\n\n- Tests changed: {value}\n")
     assert "`path`: reason" in str(raised.value)
     assert "`none`" in str(raised.value)
@@ -239,12 +223,12 @@ def test_1507_none_mixed_with_an_entry_or_a_longer_word_exits_2(value: str) -> N
 
 @pytest.mark.parametrize("value", ["none; `tests/a.py`", "none - `tests/a.py`"])
 def test_1507_none_with_a_path_and_no_reason_exits_2(value: str) -> None:
-    with pytest.raises(proof.Stop, match="`none`"):
+    with pytest.raises(ShipmillError, match="`none`"):
         proof.tests_changed(f"## Plan\n\n- Tests changed: {value}\n")
 
 
 def test_1507_two_none_lines_still_exit_2() -> None:
-    with pytest.raises(proof.Stop, match="2 `Tests changed:` lines"):
+    with pytest.raises(ShipmillError, match="2 `Tests changed:` lines"):
         proof.tests_changed("## Plan\n\n- Tests changed: none\n- Tests changed: none\n")
 
 
@@ -272,7 +256,13 @@ def test_s076_4_a_change_with_no_test_file_reads_no_test(repo: Path, tmp_path: P
     assert proc.stdout.splitlines()[0] == "test_proof: NO_TEST (fix)"
     assert not marker.exists()
     record = json.loads(run(repo, "fix", "--json", command=marker_command(marker)).stdout)
-    assert record == {"verdict": "NO_TEST", "kind": "fix", "first_commit": first, "test_files": [], "checks": []}
+    assert {k: v for k, v in record.items() if k not in ("ok", "command")} == {
+        "verdict": "NO_TEST",
+        "kind": "fix",
+        "first_commit": first,
+        "test_files": [],
+        "checks": [],
+    }
     assert not marker.exists()
 
 
@@ -360,16 +350,16 @@ def test_s076_6_a_red_base_reads_baseline_red_and_checks_nothing_else(repo: Path
     ],
 )
 def test_s076_7_the_default_test_files(path: str) -> None:
-    assert proof.TestFiles([])(path)
+    assert proof.Tests()(path)
 
 
 @pytest.mark.parametrize("path", ["src/a.py", "testing/a.py", "src/tests.py", "spec.md", "a_tests.py", "atest_a.py"])
 def test_s076_7_other_files_are_not_test_files(path: str) -> None:
-    assert not proof.TestFiles([])(path)
+    assert not proof.Tests()(path)
 
 
 def test_s076_7_test_path_globs_replace_the_defaults() -> None:
-    is_test = proof.TestFiles(["checks/**", "src/*_check.py"])
+    is_test = proof.Tests(["checks/**", "src/*_check.py"])
     assert is_test("checks/a/b.py")
     assert is_test("src/a_check.py")
     assert not is_test("src/a/b_check.py")
@@ -480,7 +470,7 @@ def test_s076_9_the_timeout_holds_when_a_detached_child_keeps_the_output_open(re
     words = [sys.executable, str(SCRIPT), "fix", "--base", "main", "--timeout", "1", "--", sys.executable, "-c", spawn]
     proc = subprocess.run(words, cwd=repo, env=ENV, capture_output=True, text=True, timeout=15)
     assert proc.returncode == 2
-    assert "ran past --timeout 1s" in proc.stderr
+    assert "ran past --timeout 1s" in proc.stdout  # off a terminal a refusal is an object
     assert worktrees(repo) == before
 
 

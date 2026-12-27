@@ -20,11 +20,6 @@ SCRIPT = "script"
 # (spec 169); a test holds both to skills/*/scripts/*.py
 COMMANDS: Mapping[str, Mapping[str, Path]] = {
     SCRIPT: {
-        "decisions": Path("github-issue-triage/scripts/decisions.py"),
-        "specs": Path("github-issue-triage/scripts/specs.py"),
-        "suite-lock": Path("github-issue-triage/scripts/suite_lock.py"),
-        "failed-tests": Path("github-pr-triage/scripts/failed_tests.py"),
-        "test-proof": Path("github-pr-triage/scripts/test_proof.py"),
         "gh-call": Path("github-ship-watch/scripts/gh_call.py"),
     },
 }
@@ -34,13 +29,7 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 # file; a test holds its names to COMMANDS' (S-148-9)
 MOVED: Mapping[str, Mapping[str, str]] = {
     SCRIPT: {
-        "decisions": "shipmill.scripts.decisions",
         "gh-call": "shipmill.scripts.gh_call",
-        "suite-lock": "shipmill.scripts.suite_lock",
-        "specs": "shipmill.scripts.specs",
-        # github-pr-triage's (S-148-9)
-        "failed-tests": "shipmill.scripts.failed_tests",
-        "test-proof": "shipmill.scripts.test_proof",
     },
 }
 

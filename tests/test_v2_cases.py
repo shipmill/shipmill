@@ -102,8 +102,12 @@ NO_LIST = {
     *(f"script_changelog__guard_{form}" for form in ("check", "move", "union")),
     *("downstream_start", "downstream_collect"),
     "state_setup",
+    *(f"script_decisions_{form}" for form in ("add", "check", "find")),
+    *(f"script_specs_{form}" for form in ("check", "contradictions", "coverage", "criteria", "find", "new")),
+    *("script_specs_same__approval", "script_specs_split"),
+    *("script_failed__tests", "script_suite__lock", "script_test__proof"),
 }
-"""The commands of phases 4.4 and 4.5, which keep no list of old cases (spec 174 section 4, spec 175)"""
+"""The commands of phases 4.4 and 4.5, which keep no list of old cases (specs 174 section 4 and 175 section 2)"""
 
 
 def test_s169_8_each_moved_command_has_a_case_list() -> None:

@@ -55,13 +55,21 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     lines), `domain.gate.same_spec` (a spec file's) and `domain.gate.spec_text`
     (a spec's lines and the tests that prove it, repo files), and since spec 174
     `domain.release.workflow_file`, `.changelog_guard` and `.ready` (a workflow's, a changelog's and a
-    manifest's lines, repo files too)"""
+    manifest's lines, repo files too), and since spec 175 `domain.gate`'s
+    `spec_format`, `spec_names`, `spec_proofs`, `spec_split` (specs, code and tests of the repo), `proof` (a plan's
+    `Tests changed:` entries) and `run_failures` (a run's log)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
         "shipmill.domain.gate.claim",
         "shipmill.domain.gate.decision_log",
         "shipmill.domain.gate.spec_text",
+        "shipmill.domain.gate.spec_format",
+        "shipmill.domain.gate.spec_names",
+        "shipmill.domain.gate.spec_proofs",
+        "shipmill.domain.gate.spec_split",
+        "shipmill.domain.gate.proof",
+        "shipmill.domain.gate.run_failures",
         "shipmill.domain.gate.patch",
         "shipmill.domain.gate.same_spec",
         "shipmill.domain.release.version",
