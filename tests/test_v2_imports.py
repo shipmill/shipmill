@@ -177,18 +177,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.5, with setup's App commands",
             ),
             ("plugin", ("GateCli",), "the version the gate last ran as, with its fix (S-031-17)", "4.4, the gate"),
-            (
-                "upgrades",
-                ("Offer", "offers", "pending"),
-                "spec 014's pending config upgrades",
-                "4.5, with `upgrade`",
-            ),
-            (
-                "github",
-                ("UPGRADE_LABEL", "labelled_command", "parse_labelled"),
-                "the shipmill-upgrade issues' read, imported inside the function",
-                "4.5, with `upgrade`",
-            ),
         )
     ),
     *(
@@ -222,6 +210,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.4, the gate's pass",
             ),
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
+            ("commands.upgrade", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.factory", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
         )
     ),
@@ -444,6 +433,36 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
     ),
     (
+        "shipmill.ops.landing",
+        "shipmill.cli_command",
+        (),
+        "the command as this shipmill was started, in a row's fix. Removed by 4.5, with `doctor`",
+    ),
+    (
+        "shipmill.ops.landing",
+        "shipmill.land_job",
+        ("LOCAL_LAND", "REFRESH"),
+        "the local copy of the land job (spec 121). Removed by 4.5, with `init`, whose slice moves the module",
+    ),
+    (
+        "shipmill.ops.upgrade_apply",
+        "shipmill.land_job",
+        ("LOCAL_LAND", "calls_local_land", "text"),
+        "the local copy of the land job, which `workflows-major` writes anew. Removed by 4.5, with `init`",
+    ),
+    (
+        "shipmill.policy.upgrade_catalogue",
+        "shipmill.UVX",
+        (),
+        "the pinned command in an upgrade's text. Removed by 4.6, with the package's own names",
+    ),
+    (
+        "shipmill.policy.upgrade_issue",
+        "shipmill.UVX",
+        (),
+        "the pinned command in an upgrade issue. Removed by 4.6, with the package's own names",
+    ),
+    (
         "shipmill.forge.item_hub",
         "shipmill.github",
         ("comment_edited", "commented", "created", "item_closed", "write_answer"),
@@ -480,31 +499,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.changelog",
         ("fragment_entries",),
         "a fragment's entries as a release reads them (spec 013). Removed by 4.4, when the changelog's text moves",
-    ),
-    (
-        "shipmill.ops.upgrade_issue",
-        "shipmill.upgrades",
-        (
-            "CATALOGUE",
-            "WITHDRAWN",
-            "UpgradeId",
-            "ahead",
-            "body",
-            "issues_of",
-            "marked",
-            "offers",
-            "pending",
-            "renewed",
-            "title",
-        ),
-        "the config upgrades and what their issues say, which `upgrade` lists and applies (spec 014). Removed by 4.5,"
-        " with `upgrade`",
-    ),
-    (
-        "shipmill.ops.upgrade_issue",
-        "shipmill.github",
-        ("Issue",),
-        "the upgrade issues as `GhCli` returns them. Removed by 4.5, with `upgrade`",
     ),
     (
         "shipmill.ops.permission_issue",
@@ -550,18 +544,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.github",
         ("Missing",),
         "the 404 `GhCli` raises for an issue that is gone. Removed by 4.4, with the last caller of `GhCli`",
-    ),
-    (
-        "shipmill.commands.decide_classify",
-        "shipmill.merge_checks",
-        (),
-        "the required checks' reading, which `merge-checks` prints (spec 080). Removed by 4.5, with that command",
-    ),
-    (
-        "shipmill.commands.decide_classify",
-        "shipmill.landing",
-        ("GhRules", "RulesReader"),
-        "the branch rules' reader, which `merge-checks` shares. Removed by 4.5, with that command",
     ),
     (
         "shipmill.commands.decide_classify",
@@ -676,6 +658,14 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 named with the phase that removes it (spec 166 section 3)"""
 
 RE_ALLOWED: tuple[tuple[str, str], ...] = (
+    ("shipmill.domain.release.branch_rules", "a ruleset's ref patterns, a fnmatch GitHub defines (spec 054)"),
+    ("shipmill.domain.release.caller", "the calling workflow's text, a file of the repository (specs 050, 054)"),
+    ("shipmill.domain.release.command_kind", "a workflow step's shell commands, a file's (spec 080)"),
+    ("shipmill.domain.release.deploy_runner", "a deploy workflow's text, a file of the repository"),
+    ("shipmill.domain.release.workflow_pin", "the major version a `uses:` line pins (S-175-12)"),
+    ("shipmill.policy.upgrade", "an upgrade's id, and a bare TOML key"),
+    ("shipmill.policy.upgrade_edit", "the config's lines, which an upgrade edits in place (spec 014)"),
+    ("shipmill.forge.branch_rules", "gh's own words for a 404 or a 403 on a branch's rules (spec 054)"),
     ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.gate.decision_log", "the decisions log's lines, a repo file and not GitHub text"),

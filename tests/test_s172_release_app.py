@@ -14,8 +14,9 @@ from shipmill.app import Answer
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, Check
+from shipmill.domain.release.branch_rules import Classic
+from shipmill.domain.release.caller import land_environment
 from shipmill.errors import ReleaseError
-from shipmill.landing import Classic, land_environment
 from shipmill.planner import Decision
 from shipmill.policy import Policy
 from shipmill.policy.settings import judged, load

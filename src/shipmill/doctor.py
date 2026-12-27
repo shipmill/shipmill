@@ -12,13 +12,13 @@ import sys
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill import (
     cli_command,
     config_marks,
-    deploy_runner,
     deprecations,
     fragments,
     gh_call,
@@ -26,7 +26,6 @@ from shipmill import (
     release_marks,
     ticks,
 )
-from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
@@ -83,6 +82,12 @@ from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
+from shipmill.domain.release import command_kind, deploy_runner, required_check
+from shipmill.domain.release.branch_rules import RulesReader
+from shipmill.domain.release.caller import CALLER as CALLER
+from shipmill.domain.release.caller import DOWNSTREAM_CALLER as DOWNSTREAM_CALLER
+from shipmill.domain.release.caller import OPERATE_CALLER as OPERATE_CALLER
+from shipmill.domain.release.caller import land_environment, opts_in_to_bot_land
 from shipmill.domain.release.downstream import INPUTS, RUN_NAME_RULE, declares_sha
 from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, events
 from shipmill.errors import ReleaseError
@@ -91,6 +96,7 @@ from shipmill.forge.downstream_setup import SECRET, Reader, Unreadable
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest
+from shipmill.host import workflow_files
 from shipmill.host.checkout import working_tree
 from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git, state_dir
@@ -108,10 +114,11 @@ from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, P
 from shipmill.label_waits import ANY_APP, BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
-from shipmill.landing import ROW as LANDING
-from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
 from shipmill.model import ItemRef, LabelName, Labels
+from shipmill.ops import merge_checks as gating
+from shipmill.ops.landing import ROW as LANDING
+from shipmill.ops.landing import Branch, Landing, landing_checks
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
@@ -120,8 +127,11 @@ from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Z
 from shipmill.policy.direction import DIRECTION, DirectionReading
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 from shipmill.policy.sandbox import GrantKind, SandboxConfig, Tunnel
+from shipmill.policy.upgrade_catalogue import pending
+from shipmill.policy.upgrade_issue import offers
+from shipmill.policy.workflows_major import WorkflowsMajor
 from shipmill.requires import FILE as CONFIG_FILE
-from shipmill.requires import Requires
+from shipmill.requires import Requires, running
 from shipmill.requires import check as check_requires
 from shipmill.stamp import project_version
 from shipmill.store.credential_pauses import load_pause, pauses_dir
@@ -129,15 +139,11 @@ from shipmill.store.files import synced
 from shipmill.store.gates import for_mode
 from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.preflight_pauses import preflight_pauses
-from shipmill.upgrades import offers, pending
 from shipmill.verify import VERIFY, Result, Verified
 from shipmill.verify import fix as verify_fix
 from shipmill.version import Part, Version
 
-CALLER = Path(".github") / "workflows" / "release.yml"
 DIRECTION_GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"  # the direction, for people
-OPERATE_CALLER = Path(".github") / "workflows" / "operate.yml"  # calls shipmill's operate.yml on a schedule
-DOWNSTREAM_CALLER = Path(".github") / "workflows" / "downstream.yml"  # calls shipmill's downstream.yml (spec 032)
 _BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 REFUSED = "refused"  # doctor's row for a key shipmill refuses (spec 052)
 RELEASES_OFF = 'releases off (mode = "off")'  # a check's note on what an agents-only repo needs no more (#852, #856)
@@ -435,7 +441,7 @@ def doctor(
         checks.append(veto)
     autonomy, hold = _autonomy(policy, github, root / CALLER)
     checks.extend(autonomy)
-    upgrades, proposed = _upgrades(policy, raw, github, repo)
+    upgrades, proposed = _upgrades(root, policy, raw, github, repo)
     checks.extend(upgrades)
     if (land_grant := _land_grant(policy, proposed, root / CALLER)) is not None:
         checks.append(land_grant)
@@ -572,7 +578,10 @@ def doctor(
         else:
             checks.append(_deploy(deploy_file, env.name, operate_caller, watched))
     named = {env.workflow for env in policy.environments.values()}
-    checks.extend(Check(status, deploy_runner.ROW, detail) for status, detail in deploy_runner.check(root, named))
+    checks.extend(
+        Check(status, deploy_runner.ROW, detail)
+        for status, detail in deploy_runner.check(workflow_files.in_checkout(root), named)
+    )
     if policy.trends is not None:  # D-9: no trends line without [trends] (spec 078)
         add(True, "trends", str(policy.trends))
     if policy.downstream is not None:  # D-9: no downstream line without [downstream]
@@ -1941,7 +1950,14 @@ def merge_checks_rows(root: Path, policy: Policy, repo: str | None, reader: Rule
     land, never the hold's, as its rows; reader None: gh isn't installed. The row is never a
     FAIL: a checkout whose workflows or package.json can't be read is a WARN naming the file"""
     try:
-        found = gating.report(root, repo, policy.branch, policy.autonomy.land, reader)
+        found = gating.report(
+            workflow_files.in_checkout(root),
+            partial(workflow_files.package_scripts, root),
+            repo,
+            policy.branch,
+            policy.autonomy.land,
+            reader,
+        )
     except ReleaseError as exc:
         return [Check("WARN", gating.ROW, f"can't read the checks gating a merge: {exc}")]
     return [Check(status, gating.ROW, detail) for status, detail in found.lines()]
@@ -2166,25 +2182,25 @@ _UV_RUN = ("uv", "run")
 _OPTION_RUNNERS = frozenset({("node", "--test")})
 
 
-def _test_words(command: gating.Command) -> tuple[list[str], list[str]] | None:
+def _test_words(command: command_kind.Command) -> tuple[list[str], list[str]] | None:
     """A command's words as its step writes them, and those of what it runs: the same, but for a
     package manager's script, whose command reads `<part>: <a part of the script's command>`;
     None when shlex can't split them"""
     head, sep, inner = command.text.partition(": ")
     if sep:
-        words = gating._words(head)
-        if words is not None and gating._script(gating._program(words)[0]) is not None:
-            runs = gating._words(inner)
+        words = command_kind.words_of(head)
+        if words is not None and command_kind.script_of(command_kind.program_of(words)[0]) is not None:
+            runs = command_kind.words_of(inner)
             return None if runs is None else (words, runs)
-    words = gating._words(command.text)
+    words = command_kind.words_of(command.text)
     return None if words is None else (words, words)
 
 
-def _runs_tests(command: gating.Command, runs: list[str]) -> bool:
+def _runs_tests(command: command_kind.Command, runs: list[str]) -> bool:
     """Whether merge_checks reads the command as tests, or it runs a runner chosen by an option"""
-    if command.kind is gating.Kind.TESTS:
+    if command.kind is command_kind.Kind.TESTS:
         return True
-    rest = gating._program(runs)[0]
+    rest = command_kind.program_of(runs)[0]
     return any(tuple(rest[:1]) == (program,) and option in rest[1:] for program, option in _OPTION_RUNNERS)
 
 
@@ -2193,12 +2209,12 @@ def _proof_program(words: list[str]) -> str | None:
     command's own program, or the one after its `uv run`; None for a command the headless
     allowlist runs as a call of its own (uvx, a uv command other than run)"""
     rest = list(words)
-    while rest and gating._ASSIGNMENT.match(rest[0]):
+    while rest and command_kind.ASSIGNMENT.match(rest[0]):
         rest = rest[1:]
     if not rest:
         return None
     if tuple(rest[:2]) == _UV_RUN:
-        after = gating._past_options(rest[2:], gating.WRAPPERS[_UV_RUN])
+        after = command_kind.past_options(rest[2:], command_kind.WRAPPERS[_UV_RUN])
         return after[0] if after else None
     return None if rest[0] in _RUNS_ITSELF else rest[0]
 
@@ -2225,7 +2241,7 @@ def pr_ci_check(root: Path) -> Check:
             return Check(
                 "FAIL", "ci", f"{WORKFLOWS_DIR}/{path.name} is not UTF-8 ({exc}), so its triggers can't be read"
             )
-        if found := sorted(events(text) & gating.PULL_REQUEST_EVENTS):
+        if found := sorted(events(text) & required_check.PULL_REQUEST_EVENTS):
             running.append(f"{path.name} ({', '.join(found)})")
     if running:
         return Check("PASS", "ci", f"pull-request CI: {', '.join(running)}")
@@ -2246,7 +2262,9 @@ def runner_checks(root: Path, policy: Policy) -> list[Check]:
     if agents is None or agents.mode is not AgentsMode.HEADLESS:
         return []
     try:
-        found = gating.reporters(root)
+        found = required_check.reporters(
+            workflow_files.in_checkout(root), partial(workflow_files.package_scripts, root)
+        )
     except ReleaseError as exc:
         return [Check("WARN", "hooks", f"uv-run can't read the test command: {exc}")]
     listed = policy.hooks.uv_run
@@ -2538,18 +2556,19 @@ def _land_grant(policy: Policy, upgrades: int, caller: Path) -> Check | None:
 
 
 def _upgrades(
-    policy: Policy, raw: Mapping[str, Any], github: GitHub | None, repo: str | None
+    root: Path, policy: Policy, raw: Mapping[str, Any], github: GitHub | None, repo: str | None
 ) -> tuple[list[Check], int]:
     """Spec 014: each pending upgrade with its fix, the open issue's link or the --apply
     command, as a PASS: an upgrade is an offer, never a failure; a WARN when the issues can't
     be read. With the count of pending upgrades land.yml's upgrade job proposes, under
     `upgrade` propose or act, whose grant _land_grant checks"""
-    if not pending(raw):
+    major = WorkflowsMajor.of(running(), partial(workflow_files.in_checkout, root))
+    if not pending(raw) and (major is None or not major.pending):
         return [], 0
     if github is None:
         return [Check("WARN", "upgrades", f"can't read the {UPGRADE_LABEL} issues: gh isn't installed")], 0
     try:
-        found = offers(raw, github.labelled_issues(UPGRADE_LABEL))
+        found = offers(raw, github.labelled_issues(UPGRADE_LABEL), major)
     except ReleaseError as exc:
         return [Check("WARN", "upgrades", f"can't read the {UPGRADE_LABEL} issues: {exc}")], 0
     checks = []

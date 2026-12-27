@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from shipmill.domain.release.branch_ruleset import RELEASE_BRANCHES
-from shipmill.landing import ENVIRONMENT, SECRET
+from shipmill.domain.release.caller import ENVIRONMENT, SECRET
 
 ROOT = Path(__file__).parent.parent
 LANES = ROOT / "docs" / "release-lanes.md"

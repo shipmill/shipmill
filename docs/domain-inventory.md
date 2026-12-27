@@ -108,7 +108,7 @@ The item as read:
 | `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
 | `domain/gate/spec_format.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `domain/gate/spec_format` | `domain/gate/spec_format` |
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `store/cache` | `cli`, `ops/item_answer`, `store/cache` |
-| `github.Issue` | `number`, `title`, `body`, `closed_at`, `labels` | `github` | `deprecations_report`, `operate`, `propose`, `upgrades` |
+| `domain/items/labelled_issue.LabelledIssue` | `number`, `title`, `body`, `closed_at`, `labels` | `domain/items/labelled_issue` | `deprecations_report`, `operate`, `propose`, `policy/upgrade_issue` |
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
 | `github.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `github` | `milestones` |
 | `github.MilestoneIssues` | a milestone's issues, open and closed | `github` | `milestones` |
@@ -375,7 +375,7 @@ record.
 package: `model.LabelName` (`model.py:642`) and `model.Labels` (`model.py:676`) are the one
 comparison, and the moved scripts and `script pr-gate` read labels through them too. The case below no longer reproduces: `status.Pull`'s two labels and the change check's `Pull.asked`
 compare through `model.Labels`. No item label's name is lowercased by hand in `src/shipmill/`
-(`deploy_runner.py:31` lowercases a runner's labels, another concept).
+(`domain/release/deploy_runner.py` lowercases a runner's labels, another concept).
 
 `status.Pull.maintainer`, `domain/gate/depends.py` (`MAINTAINER_LABELS`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
@@ -844,7 +844,7 @@ the issue that splits it.
 | `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
 | `ops.label_move` | Guardrails | when the needs-decision label goes on and off an item, read from its thread (`held`) |
-| `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
+| `domain/release/deploy_runner` | Model | a doctor row on self-hosted deploy runners (spec 063), from the workflows' text |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
 | `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
 | `doctor` | Adapter | a report: whether a repo is ready |
@@ -880,14 +880,16 @@ the issue that splits it.
 | `land` | Operations | tags a release commit, puts it on its lane, publishes it |
 | `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
 | `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056); `policy/land_window.py` since spec 171, its last held merge read by `forge/held_merges.py` |
-| `landing` | Adapter | a doctor row: whether the rules refuse land's pushes (spec 054) |
+| `ops/landing`, `domain/release/caller` | Operations | a doctor row: whether the rules refuse land's pushes (spec 054), and what the calling workflow opts in to |
 | `lanes` | Model | the release lanes |
 | `launchd` | Adapter | setup: the host's launchd job for the gate |
 | `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
 | `link` | Operations | `shipmill link` and `unlink`, one operation, `ops/link` (spec 041, S-171-27) |
 | `commands/marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
-| `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
+| `ops/merge_checks`, `domain/release/required_check`, `domain/release/command_kind` | Operations | what the checks gating a merge prove (spec 080) |
+| `forge/branch_rules`, `domain/release/branch_rules` | Adapter | the one reader of a branch's rules, for `merge-checks`, `decide classify` and `doctor` |
+| `host/workflow_files` | Adapter | a repository's workflow files, from the working tree or at a commit |
 | `ops.merge` | Guardrails | `shipmill gh pr merge` as the App: the holds of spec 030 and S-072-6, `script pr-gate`'s verdict read in this process, the head it judged READY alone merged (spec 055, S-171-40), the queued label (spec 056), and the body's credit and origin (specs 049, 051, 119) |
 | `forge.gh_landing` | Adapter | What a gh call would land on a branch, by any form of a merge but `gh pr merge` or a direct write; refused, as is a call it can't read for certain |
 | `forge.gh_merge` | Adapter | gh's words for a merge, read once into `domain.items.merge` and said again with the head, the body and the author the operation chose |
@@ -920,7 +922,9 @@ the issue that splits it.
 | `forge/tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127); it reads `STATES` from `domain/items/item_rules.py` since spec 169, where the triage rules are declared and which the flat `item_rules` imports back |
-| `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
+| `ops/upgrade_issue`, `ops/upgrade_apply`, `forge/upgrade_issues` | Operations | proposes and applies upgrades (spec 014) |
+| `policy/upgrade`, `policy/upgrade_catalogue`, `policy/upgrade_edit`, `policy/upgrade_issue` | Policy | the config upgrades, their edits and their issues' text |
+| `policy/workflows_major`, `domain/release/workflow_pin` | Policy | the upgrade that moves the major version the workflows pin (spec 175) |
 | `verdict_row` | Model | the codec between a `model.StoredVerdict` with its `model.VerdictKey` and a row of the item cache's `verdicts` table (spec 159), as `store.codec` is for facts; it imports neither `store.cache` nor `sqlite3` |
 | `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair; declared in `domain/marks/verdicts.py` since spec 169, which the flat module imports back |
 | `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |

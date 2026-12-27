@@ -614,7 +614,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys` | `tests/test_refused_rows.py::test_s052_11_gate_json_lists_the_checkouts_refused_keys` |
 | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read` | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read` |
 | `tests/test_refused_rows.py::test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses` | `tests/test_refused_rows.py::test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses` |
-| `tests/test_refused_rows.py::test_s052_11_a_json_list_stays_a_list` | `tests/test_refused_rows.py::test_s052_11_a_json_list_stays_a_list` |
+| `tests/test_refused_rows.py::test_s052_11_a_json_list_stays_a_list` | struck: `upgrade --json` prints an object since spec 175, as every v2 command does (S-161-19) |
 | `tests/test_refused_rows.py::test_s052_11_found_reads_the_raw_tables_and_skips_one_that_isnt_a_table` | `tests/test_refused_rows.py::test_s052_11_found_reads_the_raw_tables_and_skips_one_that_isnt_a_table` |
 | `tests/test_roles_wiring.py::test_s036_5_the_gate_passes_one_role_flag_per_resolved_role_to_watch_state` | `tests/test_roles_wiring.py::test_s036_5_the_gate_passes_one_role_flag_per_resolved_role_to_watch_state` |
 | `tests/test_roles_wiring.py::test_s036_5_a_gate_that_never_set_roles_passes_the_maintainer_only_and_ticks_as_before` | `tests/test_roles_wiring.py::test_s036_5_a_gate_that_never_set_roles_passes_the_maintainer_only_and_ticks_as_before` |

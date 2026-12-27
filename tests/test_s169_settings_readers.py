@@ -23,7 +23,7 @@ from shipmill.commands import (
     window,
 )
 from shipmill.policy.table import raw
-from shipmill.upgrades import pending
+from shipmill.policy.upgrade_catalogue import pending
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text

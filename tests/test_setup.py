@@ -12,8 +12,8 @@ from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.init import init
 from shipmill.policy import Lane, Policy, Style
+from shipmill.policy.upgrade_catalogue import FRAGMENTS_README
 from shipmill.roadmap import RoadmapConfig
-from shipmill.upgrades import FRAGMENTS_README
 
 from .conftest import Repo
 

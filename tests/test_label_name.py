@@ -381,7 +381,9 @@ def test_s151_9_no_module_but_the_model_and_the_runner_s_lowers_a_label_s_name()
         and (lines := lowered_labels(source_tree.tree(path)))
     }
     assert found == {}
-    assert lowered_labels(source_tree.tree(source_tree.SRC / "deploy_runner.py"))  # the scan reads it
+    assert lowered_labels(
+        source_tree.tree(source_tree.SRC / "domain" / "release" / "deploy_runner.py")
+    )  # the scan reads it
 
 
 # -- S-151-14: the inventory ------------------------------------------------------------------

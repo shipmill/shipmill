@@ -26,9 +26,11 @@ from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
 from shipmill.ops.upgrade_issue import Upgrader
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import Offer, marker, title
 from shipmill.store.gate_job import with_tick
 from shipmill.store.walk_records import SWEEP, load_swept, save_swept
-from shipmill.upgrades import Offer, UpgradeId, find, marker, title
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, inited_checkout

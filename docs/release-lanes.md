@@ -352,9 +352,15 @@ upgrade, save `drop-agents-plugin-update`, whose key is refused, so the sweeps p
 a config sets the key. Accept them: a coming release's commands read the config strictly and exit 2
 on any of these keys (spec 169 section 4). `shipmill upgrade` still runs on such a config.
 
+One upgrade edits workflows instead of the config. A shipmill whose major version is above the one a
+workflow pins (`uses: shipmill/shipmill/.github/workflows/land.yml@v0`) offers `workflows-major`:
+`shipmill upgrade --apply workflows-major` moves those `uses:` lines to its own major version, writes
+`.github/workflows/shipmill-land.yml` anew where a workflow calls it, and changes nothing else. No
+0.x release offers it, and an exact tag, a commit or a branch after the `@` is left alone.
+
 To retire a key:
 
-1. Release the upgrade that migrates a config off it, an entry in `src/shipmill/upgrades.py`
+1. Release the upgrade that migrates a config off it, an entry in `src/shipmill/policy/upgrade_catalogue.py`
    that the deprecation names
 2. Let the gates' sweeps propose it: each opens the upgrade's `shipmill-upgrade` issue in its
    repo within `[agents] sweep_hours`, and the maintainer of each repo accepts or declines

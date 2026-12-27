@@ -24,10 +24,12 @@ from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.ops.due_writes import Proposing
 from shipmill.ops.permission_issue import LABEL, ROLE_LABEL, Seams, SweptPermissions, sweep_permissions
 from shipmill.ops.upgrade_issue import SweptUpgrades, Upgrader, config_digest, digest_of, sweep_upgrades
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import marked, marker, title
 from shipmill.store import proposed
 from shipmill.store.gate_job import with_tick
 from shipmill.store.walk_records import SWEEP, save_swept
-from shipmill.upgrades import UpgradeId, find, marked, marker, title
 from shipmill.version import Version
 
 from . import configs, source_tree

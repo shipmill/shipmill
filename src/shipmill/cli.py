@@ -26,9 +26,6 @@
                   repo's config on its default branch and its shipmill-upgrade issues; the repos of
                   this host's gate jobs, or --repo owner/name (repeatable) and --fleet FILE, with
                   --host adding the gate jobs' back; <id> for one deprecation; --json for one object
-  upgrade         list the config upgrades this repo hasn't decided or declined (spec 014); --apply <id>
-                  makes one's edit in the checkout and commits nothing; --propose opens or updates
-                  one shipmill-upgrade issue per pending upgrade, as land.yml runs it after a release
   init            write a starting policy, the calling workflow, and changelog.d/README.md for changelog
                   fragments (--no-fragments: no fragments; --operate: only the operate workflow,
                   adding rollback and each deploy.<env> to the existing policy's [autonomy];
@@ -115,7 +112,6 @@ from shipmill import (
     deprecations,
     deprecations_report,
     fragments,
-    merge_checks,
     model,
     operations,
     plugin_clean,
@@ -167,10 +163,8 @@ from shipmill.app_create import (
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
 from shipmill.app_login import UrllibWeb, UserLogin, Web, remove_login, store_login
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.commands import entry
-from shipmill.config import CONFIG_PATH, Table, config_path
-from shipmill.config import read as read_config
+from shipmill.config import CONFIG_PATH, config_path
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -188,8 +182,11 @@ from shipmill.doctor import (
 )
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.release.branch_rules import RulesReader
+from shipmill.domain.release.caller import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
+from shipmill.forge.branch_rules import GhRules
 from shipmill.forge.command import run_command
 from shipmill.forge.downstream_app import app_on_host
 from shipmill.forge.downstream_setup import GhReader, Reader
@@ -203,7 +200,6 @@ from shipmill.forge.writer import (
 )
 from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.github import (
-    UPGRADE_LABEL,
     GhCli,
     GitHub,
     WriteThrough,
@@ -239,8 +235,6 @@ from shipmill.land import (
 )
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import REFRESH as LOCAL_LAND_REFRESH
-from shipmill.landing import ENVIRONMENT as LAND_ENVIRONMENT
-from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
     CHECK_EVERY_FLAG,
     DEFAULT_CHECK_EVERY,
@@ -270,7 +264,6 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.ops.checkout import refresh
-from shipmill.ops.upgrade_issue import propose as propose_upgrades
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
     Runner,
@@ -284,7 +277,6 @@ from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.gates import NEEDS_SANDBOX, job_credential
-from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.version import Version
 
 
@@ -447,20 +439,6 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
-        "merge-checks",
-        help="print the checks a merge to the default branch waits for and what each proves: tests, a type check,"
-        " a lint, or only a build (spec 080)",
-    )
-    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    p.add_argument(
-        "--land",
-        metavar="LEVEL",
-        help="judge the checks as if [autonomy] land were LEVEL: observe, propose, or act (default: the configured"
-        " level, never the one a hold lowers it to)",
-    )
-    p.add_argument("--json", action="store_true", help="print the reading as one JSON object")
-
-    p = sub.add_parser(
         "milestones",
         help=(
             "print the milestones a lane with milestone = true waits on, a stable tag overtook or shipped,"
@@ -486,22 +464,6 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--fleet", type=Path, metavar="FILE", help="github-ship-watch's fleet file: the repos to read")
     p.add_argument("--host", action="store_true", help="read this host's gate jobs' repos too, with --repo or --fleet")
     p.add_argument("--json", action="store_true", help="print the report as one JSON object")
-
-    p = sub.add_parser("upgrade", help=f"list the config upgrades {CONFIG_PATH} hasn't decided (spec 014)")
-    acts = p.add_mutually_exclusive_group()
-    acts.add_argument(
-        "--apply",
-        metavar="ID",
-        help="make the upgrade's edit in the checkout: the config line and its files; no commit",
-    )
-    acts.add_argument(
-        "--propose",
-        action="store_true",
-        help="open or update one shipmill-upgrade issue per pending upgrade (none under observe), taking"
-        " shipmill-upgrade-later off one whose upgrade is newer than its marker's version, and close the issue"
-        " of each upgrade the config decided",
-    )
-    p.add_argument("--json", action="store_true", help="print the result as JSON")
 
     p = sub.add_parser("init", help=f"write {CONFIG_PATH} and {CALLER}")
     p.add_argument("--ci", default="ci.yml", help="the CI workflow a release commit must pass (default: ci.yml)")
@@ -796,11 +758,6 @@ def main(
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
         reads = deprecation_reads or deprecations_report.GhReads(state or _run_gh)
         return _deprecations(args, reads, user_home, today or dt.datetime.now(dt.UTC).date())
-    if args.command == "upgrade":
-        written = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
-        return _upgrade(root, args, github or GhCli(root, through=written))
-    if args.command == "merge-checks":
-        return _merge_checks(root, args, rules_reader or (GhRules(root) if shutil.which("gh") is not None else None))
     if args.command == "init":
         # checked before any write, on every path (spec 015)
         runs_on = None if args.runs_on is None else RunsOn.parse(args.runs_on)
@@ -1699,22 +1656,6 @@ def _user_logout(root: Path, args: argparse.Namespace, web: Web, environ: Mappin
     return 0
 
 
-def _merge_checks(root: Path, args: argparse.Namespace, reader: RulesReader | None) -> int:
-    """Spec 080: the required checks on the default branch and what each proves, judged at
-    --land or the configured [autonomy] land, never the hold's; exit 0 whatever the reading says,
-    2 for a --land that isn't a level or a config that doesn't load. Reads no [agents] key"""
-    level = None if args.land is None else merge_checks.land_level(args.land)
-    policy = Policy.load(config_path(root))
-    land = level or policy.autonomy.configured(Stage(StageKind.LAND))
-    found = merge_checks.report(root, _known_origin(root), policy.branch, land, reader)
-    if args.json:
-        print(json.dumps(found.record(), indent=2))
-        return 0
-    for verdict, detail in found.lines():
-        print(f"{verdict} {merge_checks.ROW}: {detail}")
-    return 0
-
-
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -1741,88 +1682,6 @@ def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None
     if repo is None or not PLAIN_SLUG.fullmatch(repo):  # an origin URL's text reaches no message as is
         repo = "owner/name"
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
-
-
-def _upgrade(root: Path, args: argparse.Namespace, github: GitHub) -> int:
-    """List the pending upgrades, apply one (its edit in the checkout, nothing committed), or
-    propose them as issues; the list and the proposals leave out a declined upgrade"""
-    if args.apply is not None:
-        applied = apply(root, find(UpgradeId(args.apply)))
-        upgrade = applied.upgrade
-        if args.json:
-            record = {
-                "id": str(upgrade.id),
-                "config": CONFIG_PATH.as_posix(),
-                "line": "\n".join(applied.lines) if applied.added else None,
-                "lines": list(applied.lines) if applied.added else [],
-                "into": upgrade.target,  # the table the lines went in
-                "removed": upgrade.removes,
-                "dropped": upgrade.table if upgrade.drops else None,
-                "removed_lines": list(applied.removed),  # as the file wrote them
-                "created": [p.as_posix() for p in applied.created],
-                "kept": [p.as_posix() for p in applied.kept],
-                "refused": refused.records(refused.in_checkout(root)),  # S-052-11: as the edit leaves the config
-            }
-            print(json.dumps(record, indent=2))
-            return 0
-        if upgrade.drops:
-            print(f"removed [{upgrade.table}] from {CONFIG_PATH}, these lines:")
-            for line in applied.removed:
-                print(f"  {line}")
-        elif upgrade.removes is not None:
-            print(f"removed {upgrade.removes} from [{upgrade.table}] in {CONFIG_PATH}")
-        if applied.added:
-            for line in applied.lines:
-                print(f"added {line} to [{upgrade.target}] in {CONFIG_PATH}")
-        elif upgrade.key is None or upgrade.drops:  # a delete-only edit says so
-            print(f"added no line to {CONFIG_PATH}")
-        for path in applied.created:
-            print(f"wrote {path.as_posix()}")
-        for path in applied.kept:
-            print(f"kept {path.as_posix()}: it already exists")
-        print("next: review the diff, commit it on a branch, and open a pull request")
-        return 0
-    raw = read_config(config_path(root))
-    if args.propose:
-        autonomy = Table(raw, str(CONFIG_PATH)).table("autonomy", optional=True)
-        level = AutonomyPolicy.parse(autonomy).upgrade
-        fix = f"grant `issues: write` to the job in {CALLER} that calls shipmill's land.yml"
-        done = propose_upgrades(raw, level, github, fix)
-        if args.json:
-            records = [{"id": str(d.id), "issue": d.issue, "outcome": str(d.outcome)} for d in done]
-            print(json.dumps(records, indent=2))
-            return 0
-        for d in done:
-            print(f"{d.outcome} #{d.issue}: {d.id}")
-        if level is Autonomy.OBSERVE:
-            print("upgrade autonomy is observe: no upgrade issue opened or updated")
-        elif not done:
-            print("no pending upgrades")
-        return 0
-    # GitHub is read only when an upgrade is pending, to leave out the declined ones
-    found = offers(raw, github.labelled_issues(UPGRADE_LABEL)) if pending(raw) else ()
-    if args.json:
-        print(json.dumps([o.upgrade.record(raw) | {"issue": o.issue} for o in found], indent=2))
-        return 0
-    if not found:
-        print("no pending upgrades")
-    for offer in found:
-        upgrade = offer.upgrade
-        print(f"{upgrade.id} (shipmill {upgrade.version}): {upgrade.changes}")
-        if upgrade.drops:
-            print(f"  removes: [{upgrade.table}], the whole table")
-        elif upgrade.removes is not None:
-            print(f"  removes: [{upgrade.table}] {upgrade.removes}")
-        if upgrade.adds(raw):
-            for line in upgrade.lines(raw):
-                print(f"  adds: [{upgrade.target}] {line}")
-        elif upgrade.key is None or upgrade.drops:
-            print("  adds: nothing")
-        print(f"  off: {upgrade.off}")
-        if offer.issue is not None:
-            print(f"  proposed: #{offer.issue}")
-        print(f"  apply: `{cli_command()} upgrade --apply {upgrade.id}`")
-    return 0
 
 
 def _job_key(given: Path | None) -> Path | None:

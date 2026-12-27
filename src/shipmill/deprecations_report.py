@@ -40,9 +40,10 @@ from shipmill.github import (
     parse_labelled,
 )
 from shipmill.policy import Policy
+from shipmill.policy.upgrade import Upgrade, UpgradeId
+from shipmill.policy.upgrade_catalogue import find as find_upgrade
+from shipmill.policy.upgrade_issue import held_back, marked, unread
 from shipmill.status import gh_read
-from shipmill.upgrades import Upgrade, UpgradeId, held_back, marked, unread
-from shipmill.upgrades import find as find_upgrade
 
 FLEET_KEYS = ("repo", "incident_label")  # the keys of a fleet file's [[repos]] entry, as fleet.py reads it
 UPGRADE_BRANCH = "shipmill/upgrade-"  # the branch github-ship-watch opens an upgrade's pull request from, then its id

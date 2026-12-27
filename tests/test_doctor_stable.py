@@ -2,7 +2,6 @@
 (S-029-7), and min_soak_days, deprecated in 0.53.0 (S-029-8) and refused since, the stable lane
 off while it is set (spec 052)"""
 
-from shipmill.cli import main
 from shipmill.doctor import CALLER, doctor
 from shipmill.planner import Event
 from shipmill.policy import Lane
@@ -10,6 +9,7 @@ from shipmill.refused import MIN_SOAK_DAYS
 
 from .conftest import POLICY, Repo, at_day
 from .test_lanes import plan, release
+from .upgrading import upgraded
 
 NO_GRANTS = """\
 jobs:
@@ -88,7 +88,7 @@ def soaked(days: int = 3, promote: bool = True) -> str:
 def test_s029_8_the_upgrade_takes_the_refused_key_out(repo: Repo) -> None:
     repo.write(repo.policy_file, soaked(0))
     assert repo.policy.refused == (MIN_SOAK_DAYS,)
-    assert main(["--repo", str(repo.root), "upgrade", "--apply", "stable-every-batch"]) == 0
+    assert upgraded(repo.root, "--apply", "stable-every-batch") == 0
     assert "min_soak_days" not in repo.read(repo.policy_file)
     assert not repo.policy.refused
     assert repo.policy.rule(Lane.STABLE).promote  # promote_from stays, with no age (S-029-10)

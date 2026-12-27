@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
@@ -19,12 +18,15 @@ from shipmill.doctor import doctor
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
 from shipmill.policy import Policy
-from shipmill.upgrades import Upgrade, UpgradeId, body, find, marked, marker
+from shipmill.policy.upgrade import Upgrade, UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import body, marked, marker
 
 from .conftest import POLICY, FakeGitHub, Repo
 from .in_process import cli_run
 from .test_gate import checkout
 from .test_gate_upgrades import setup, swept_tick
+from .upgrading import refusal, upgraded
 
 __all__ = ["checkout"]  # the fixture, imported for the sweep's test
 
@@ -44,11 +46,11 @@ def write_config(root: Path, text: str) -> Path:
 
 
 def apply(root: Path, upgrade: Upgrade, *flags: str) -> None:
-    assert main(["--repo", str(root), "upgrade", "--apply", str(upgrade.id), *flags]) == 0
+    assert upgraded(root, "--apply", str(upgrade.id), *flags) == 0
 
 
 def listed(root: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    assert main(["--repo", str(root), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(root, "--json", github=FakeGitHub()) == 0
     return [u["id"] for u in json.loads(capsys.readouterr().out)]
 
 
@@ -115,11 +117,11 @@ def test_s047_18_listing_and_the_issue_show_the_line_it_takes_out(
 ) -> None:
     text = BASE + '\n[agents]\nprompt = "/t"\nprs = true\n'
     write_config(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(tmp_path, github=FakeGitHub()) == 0
     out = capsys.readouterr().out
     assert out.startswith("drop-agents-prs (shipmill 0.113.0): ")
     assert "  removes: [agents] prs\n  adds: nothing\n" in out
-    assert main(["--repo", str(tmp_path), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(tmp_path, "--json", github=FakeGitHub()) == 0
     (record,) = json.loads(capsys.readouterr().out)
     assert (record["lines"], record["removes"], record["removed_lines"]) == ([], "prs", ["prs = true"])
     text_body = body(DROP_PRS, tomllib.loads(text))
@@ -142,7 +144,7 @@ def test_s047_18_closing_its_issue_unaccepted_keeps_the_key_and_the_listing(
     path = write_config(tmp_path, text)
     github = FakeGitHub()
     github.close_issue(github.create_issue("t", f"{marker(DROP_PRS)}\n", (UPGRADE_LABEL,)), "")
-    assert main(["--repo", str(tmp_path), "upgrade", "--json"], github=github) == 0
+    assert upgraded(tmp_path, "--json", github=github) == 0
     assert json.loads(capsys.readouterr().out) == []  # declined: never proposed again
     assert path.read_text(encoding="utf-8") == text
     policy = Policy.load(path)
@@ -154,9 +156,8 @@ def test_s047_18_closing_its_issue_unaccepted_keeps_the_key_and_the_listing(
 def test_s047_18_refuses_a_config_without_prs_and_writes_nothing(tmp_path: Path) -> None:
     text = '[agents]\nprompt = "/t"\n'
     path = write_config(tmp_path, text)
-    done = shipmill(tmp_path, "upgrade", "--apply", "drop-agents-prs")
-    assert done.returncode == 2
-    assert "upgrade drop-agents-prs doesn't apply: [agents] in .github/shipmill.toml sets no prs" in done.stderr
+    done = refusal(tmp_path, "--apply", "drop-agents-prs")
+    assert "upgrade drop-agents-prs doesn't apply: [agents] in .github/shipmill.toml sets no prs" in done
     assert path.read_text(encoding="utf-8") == text
 
 
@@ -273,10 +274,10 @@ def test_s047_19_the_issue_names_the_limit_it_turns_on(tmp_path: Path, capsys: p
     ) in issue
     assert "```diff\n-[roadmap]\n-wip = 3\n-cadence = 2\n [agents]\n+wip = 3\n```" in issue
     assert "closes it once `.github/shipmill.toml` has no `[roadmap]` table." in issue
-    assert main(["--repo", str(tmp_path), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(tmp_path, github=FakeGitHub()) == 0
     out = capsys.readouterr().out
     assert "  removes: [roadmap], the whole table\n  adds: [agents] wip = 3\n" in out
-    assert main(["--repo", str(tmp_path), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(tmp_path, "--json", github=FakeGitHub()) == 0
     (record,) = json.loads(capsys.readouterr().out)
     assert (record["drops"], record["into"], record["lines"]) == ("roadmap", "agents", ["wip = 3"])
     assert record["removed_lines"] == ["[roadmap]", "wip = 3", "cadence = 2"]
@@ -285,11 +286,11 @@ def test_s047_19_the_issue_names_the_limit_it_turns_on(tmp_path: Path, capsys: p
 def test_s047_19_a_decided_config_closes_its_issue(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     github = FakeGitHub()
     write_config(tmp_path, BASE + "\n[roadmap]\nwip = 3\n")
-    assert main(["--repo", str(tmp_path), "upgrade", "--propose"], github=github) == 0
+    assert upgraded(tmp_path, "--propose", github=github) == 0
     [(number, _)] = github.issues.items()
     apply(tmp_path, DROP_ROADMAP)
     capsys.readouterr()
-    assert main(["--repo", str(tmp_path), "upgrade", "--propose"], github=github) == 0
+    assert upgraded(tmp_path, "--propose", github=github) == 0
     assert github.closed[number] == (
         "`.github/shipmill.toml` has no `[roadmap]` table: drop-roadmap is decided, so this issue is done."
     )
@@ -306,9 +307,8 @@ def test_s047_19_a_decided_config_closes_its_issue(tmp_path: Path, capsys: pytes
 )
 def test_s047_19_refuses_a_table_it_cannot_take_out_and_writes_nothing(tmp_path: Path, text: str, error: str) -> None:
     path = write_config(tmp_path, text)
-    done = shipmill(tmp_path, "upgrade", "--apply", "drop-roadmap")
-    assert done.returncode == 2
-    assert error in done.stderr
+    done = refusal(tmp_path, "--apply", "drop-roadmap")
+    assert error in done
     assert path.read_text(encoding="utf-8") == text
 
 

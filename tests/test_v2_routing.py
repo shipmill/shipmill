@@ -107,7 +107,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
         ("--repo", ".", "settle-minutes"),
         ("script", "gh-call", "--help"),
         ("--version",),
-        ("merge-checks", "--help"),
+        ("deprecations", "--help"),
         ("no-such-command",),
         ("--repo",),
         ("--repo", ".", "script", "gh-call"),

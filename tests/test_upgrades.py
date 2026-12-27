@@ -9,21 +9,22 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
 from shipmill.policy import Style
-from shipmill.upgrades import CATALOGUE, FRAGMENTS_README, UpgradeId, find, fragments_readme_text
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import CATALOGUE, FRAGMENTS_README, find, fragments_readme_text
 
 from .conftest import POLICY, FakeGitHub, Repo
 from .in_process import cli_run
+from .upgrading import refusal, upgraded
 
 AGENTS = '\n[agents]\nprompt = "triage {repo}"\n\n[autonomy]\nland = "propose"\n'  # agent-autonomy decided
 HELD = Hold(("#7 Investigating",))
 
 
 def listed(root: Path, capsys: pytest.CaptureFixture[str], github: FakeGitHub | None = None) -> list[str]:
-    assert main(["--repo", str(root), "upgrade", "--json"], github=github or FakeGitHub()) == 0
+    assert upgraded(root, "--json", github=github or FakeGitHub()) == 0
     return [u["id"] for u in json.loads(capsys.readouterr().out)]
 
 
@@ -84,25 +85,25 @@ def test_s031_21_upgrade_no_longer_lists_plugin_update(repo: Repo, capsys: pytes
     assert listed(repo.root, capsys) == []
     write_config(repo.root, POLICY + AGENTS)
     assert listed(repo.root, capsys) == ["changelog-fragments"]
-    assert main(["--repo", str(repo.root), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(repo.root, github=FakeGitHub()) == 0
     assert "plugin-update" not in capsys.readouterr().out
     assert "plugin-update" not in [str(u.id) for u in CATALOGUE]
 
 
 def test_s014_1_lists_for_people_with_the_apply_command(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     write_config(repo.root, POLICY + AGENTS)
-    assert main(["--repo", str(repo.root), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(repo.root, github=FakeGitHub()) == 0
     out = capsys.readouterr().out
     assert out.startswith("changelog-fragments (shipmill ")
     assert '  adds: [changelog] fragments = "changelog.d"\n' in out
     assert "upgrade --apply changelog-fragments`" in out
     write_config(repo.root, POLICY.replace("[changelog]\n", '[changelog]\nfragments = "x"\n'))
-    assert main(["--repo", str(repo.root), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(repo.root, github=FakeGitHub()) == 0
     assert capsys.readouterr().out == "no pending upgrades\n"
 
 
 def test_listing_json_carries_the_proposal_text(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--repo", str(repo.root), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(repo.root, "--json", github=FakeGitHub()) == 0
     (record,) = json.loads(capsys.readouterr().out)
     assert record["id"] == "changelog-fragments"
     assert record["table"] == "changelog" and record["line"] == 'fragments = "changelog.d"'
@@ -143,7 +144,7 @@ def test_s014_2_apply_adds_the_line_and_the_readme_and_commits_nothing(repo: Rep
     repo.git.run("commit", "-q", "-am", "commented config")
     head = repo.git.sha()
     before = path.read_bytes()
-    assert main(["--repo", str(repo.root), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(repo.root, "--apply", "changelog-fragments") == 0
     after = path.read_bytes()
     marker = b'style = "keep-a-changelog"  # the style\n'
     assert after == before.replace(marker, marker + b'fragments = "changelog.d"\n')
@@ -156,7 +157,7 @@ def test_s014_2_apply_adds_the_line_and_the_readme_and_commits_nothing(repo: Rep
 
 def test_s014_2_apply_keeps_every_other_byte(tmp_path: Path) -> None:
     path = write_config(tmp_path, COMMENTED)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     expected = COMMENTED.replace(
         'style = "keep-a-changelog"\n', 'style = "keep-a-changelog"\nfragments = "changelog.d"\n'
     )
@@ -166,7 +167,7 @@ def test_s014_2_apply_keeps_every_other_byte(tmp_path: Path) -> None:
 def test_s014_2_apply_keeps_crlf_and_a_missing_last_newline(tmp_path: Path) -> None:
     text = 'name = "demo"\r\n\r\n[changelog]\r\npath = "CHANGELOG.md"'
     path = write_config(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert path.read_bytes() == (text + '\r\nfragments = "changelog.d"\r\n').encode()
 
 
@@ -175,14 +176,14 @@ def test_s014_2_apply_splits_lines_only_on_toml_newlines(tmp_path: Path, separat
     # str.splitlines also breaks on these; TOML doesn't, so a comment holding one is one line
     text = f'[changelog]\npath = "CHANGELOG.md"  # a{separator}# b\n'
     path = write_config(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert path.read_text(encoding="utf-8") == text + 'fragments = "changelog.d"\n'
 
 
 def test_apply_reads_past_a_multiline_string_that_looks_like_a_table(tmp_path: Path) -> None:
     text = '[agents]\nprompt = """\ntriage\n[changelog]\n"""\n\n[changelog]\npath = "CHANGELOG.md"\n'
     path = write_config(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert path.read_text(encoding="utf-8") == (
         '[agents]\nprompt = """\ntriage\n[changelog]\n"""\n\n'
         '[changelog]\npath = "CHANGELOG.md"\nfragments = "changelog.d"\n'
@@ -196,7 +197,7 @@ def test_apply_under_an_empty_table_and_keeps_an_existing_readme(
     readme = tmp_path / "changelog.d" / "README.md"
     readme.parent.mkdir()
     readme.write_text("ours\n", encoding="utf-8")
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments", "--json"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments", "--json") == 0
     record = json.loads(capsys.readouterr().out)
     assert record["created"] == [] and record["kept"] == ["changelog.d/README.md"]
     assert path.read_text(encoding="utf-8") == '[changelog]\nfragments = "changelog.d"\n\n[bump]\n'
@@ -209,7 +210,7 @@ def test_apply_writes_the_readme_in_the_configs_style_as_init_does(tmp_path: Pat
     write_config(dash, '[changelog]\nstyle = "dash"\n')
     write_config(keep, '[changelog]\nstyle = "keep-a-changelog"\n')
     for root in (dash, keep):
-        assert main(["--repo", str(root), "upgrade", "--apply", "changelog-fragments"]) == 0
+        assert upgraded(root, "--apply", "changelog-fragments") == 0
     dash_readme = (dash / "changelog.d" / "README.md").read_text(encoding="utf-8")
     assert dash_readme == fragments_readme_text(Style.DASH)
     block = "### Worktrees: a branch whose tip was a merged PR's head landed (#244)\n\nIt lands no more.\n"
@@ -224,7 +225,7 @@ def test_apply_keeps_an_existing_readme_in_a_dash_repo(tmp_path: Path) -> None:
     readme = tmp_path / "changelog.d" / "README.md"
     readme.parent.mkdir()
     readme.write_text("ours\n", encoding="utf-8")
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert readme.read_text(encoding="utf-8") == "ours\n"
 
 
@@ -232,7 +233,7 @@ def test_apply_refuses_an_unknown_style_and_writes_nothing(tmp_path: Path) -> No
     text = '[changelog]\nstyle = "plain"\n'
     path = write_config(tmp_path, text)
     with pytest.raises(ReleaseError, match=r"style must be one of keep-a-changelog, dash; got 'plain'"):
-        main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"])
+        upgraded(tmp_path, "--apply", "changelog-fragments")
     assert path.read_text(encoding="utf-8") == text
     assert not (tmp_path / "changelog.d" / "README.md").exists()
 
@@ -244,7 +245,7 @@ def test_apply_refuses_an_unknown_style_and_writes_nothing(tmp_path: Path) -> No
 def test_apply_refuses_a_table_without_a_header_line_it_can_edit(tmp_path: Path, text: str) -> None:
     path = write_config(tmp_path, text)
     with pytest.raises(ReleaseError, match=r"changelog-fragments.*\[changelog\]"):
-        main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"])
+        upgraded(tmp_path, "--apply", "changelog-fragments")
     assert path.read_text(encoding="utf-8") == text
     assert not (tmp_path / "changelog.d").exists()
 
@@ -281,9 +282,8 @@ def test_apply_refuses_a_table_without_a_header_line_it_can_edit(tmp_path: Path,
 )
 def test_s014_3_apply_exits_2_naming_the_id(tmp_path: Path, config: str, upgrade: str, error: str) -> None:
     path = write_config(tmp_path, config)
-    done = shipmill(tmp_path, "upgrade", "--apply", upgrade)
-    assert done.returncode == 2
-    assert error in done.stderr
+    done = refusal(tmp_path, "--apply", upgrade)
+    assert error in done
     assert path.read_text(encoding="utf-8") == config
     assert not (tmp_path / "changelog.d").exists()
 

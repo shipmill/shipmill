@@ -3,6 +3,7 @@ the lines `shipmill merge-checks` prints, judged at the configured land, only wi
 (S-080-15, S-080-17)"""
 
 import re
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,8 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.cli import main
 from shipmill.doctor import CALLER, Check, doctor
-from shipmill.merge_checks import ROW, report
+from shipmill.host.workflow_files import in_checkout, package_scripts
+from shipmill.ops.merge_checks import ROW, report
 
 from .conftest import POLICY, Repo
 from .test_doctor_deploy_runner import PUBLISH, RELEASE
@@ -39,7 +41,9 @@ def test_s080_15_doctor_prints_the_merge_checks_lines_at_the_configured_land(rep
     configure(repo, POLICY + AGENTS + '\n[autonomy]\nland = "act"\n')
     repo.github.holds = ["88 hold everything"]  # the configured level counts, never the hold's
     found = rows(repo, build_only())
-    expected = report(repo.root, SLUG, "main", Autonomy.ACT, build_only()).lines()
+    expected = report(
+        in_checkout(repo.root), partial(package_scripts, repo.root), SLUG, "main", Autonomy.ACT, build_only()
+    ).lines()
     assert [(c.status, c.detail) for c in found] == expected
     assert found[-1].status == "WARN"
     assert found[-1].detail.startswith("main requires 1 check and none runs tests")
@@ -115,11 +119,11 @@ def _autonomy_step(setup: str) -> str:
 def test_s080_17_setup_runs_merge_checks_before_its_question_and_shows_it_with_land() -> None:
     # proves: S-080-17
     step = _autonomy_step((ROOT / "skills" / "shipmill-setup" / "SKILL.md").read_text(encoding="utf-8"))
-    run = step.index("Before you ask, run `$CR merge-checks --land act`")
+    run = step.index("Before you ask, run `$CR merge-checks --land act --text`")
     assert run < step.index('Recommend "Recommended for the first weeks"')
     assert "Show its lines with the `land` lines below, in a gate session inside the needs-decision question" in step
     land = re.search(r"- \*\*land:\*\* (.*?)(?= - \*\*|$)", step)
-    assert land is not None and "show the output of `$CR merge-checks --land act`" in land.group(1)
+    assert land is not None and "show the output of `$CR merge-checks --land act --text`" in land.group(1)
     assert (
         'When its last line is a WARN, put that warning beside every option that sets `land = "act"`: the "Ship by'
         ' itself" profile and Custom\'s `land = "act"`'

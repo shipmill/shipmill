@@ -12,7 +12,6 @@ import pytest
 
 from shipmill import plugin_pin, requires
 from shipmill.agents import AgentsConfig
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Refused, loads
 from shipmill.errors import ReleaseError
 from shipmill.init import init
@@ -22,6 +21,7 @@ from shipmill.version import Version
 
 from . import watch_out
 from .conftest import POLICY, Repo, at_origin_head
+from .upgrading import upgraded, with_git
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 WATCH = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -77,6 +77,7 @@ def test_s031_6_a_requires_the_cli_meets_reads_as_before(bound: str) -> None:
 
 def test_s031_6_an_unmet_requires_exits_2_with_the_bound_the_version_and_both_updates(tmp_path: Path) -> None:
     write_config(tmp_path, with_requires(NEWER, TOO_NEW))
+    with_git(tmp_path)
     done = run_cli(tmp_path, "upgrade")
     assert done.returncode == 2
     assert done.stderr == f"shipmill: {requires.unmet(TOO_NEW, str(requires.running()))}\n"
@@ -101,6 +102,7 @@ def test_s031_6_any_other_requires_exits_2_naming_the_key(tmp_path: Path, value:
     write_config(tmp_path, f"requires = {value}\n{POLICY}")
     with pytest.raises(ReleaseError, match=r'requires must be ">=X.Y" or ">=X.Y.Z"'):
         Policy.load(tmp_path / CONFIG_PATH)
+    with_git(tmp_path)
     done = run_cli(tmp_path, "upgrade")
     assert done.returncode == 2 and "requires must be" in done.stderr
 
@@ -181,7 +183,7 @@ def test_s031_7_init_writes_requires_at_its_own_major_minor(repo: Repo) -> None:
 def test_s031_7_apply_raises_a_lower_requires_and_leaves_a_higher_one(tmp_path: Path, bound: str, after: str) -> None:
     before = f'# the policy\nrequires = \'{bound}\'   # kept comment\nname = "demo"\n\n[changelog]\npath = "C.md"\n'
     path = write_config(tmp_path, before)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0  # its version: 0.37.0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0  # its version: 0.37.0
     edited = before + 'fragments = "changelog.d"\n'
     if after != bound:
         edited = edited.replace(f"'{bound}'", f'"{after}"')
@@ -190,7 +192,7 @@ def test_s031_7_apply_raises_a_lower_requires_and_leaves_a_higher_one(tmp_path: 
 
 def test_s031_7_apply_leaves_a_config_without_requires_without_it(tmp_path: Path) -> None:
     path = write_config(tmp_path, '[changelog]\npath = "C.md"\n')
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"]) == 0
+    assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert "requires" not in tomllib.loads(path.read_text(encoding="utf-8"))
 
 
@@ -198,5 +200,5 @@ def test_s031_7_apply_refuses_a_config_its_cli_does_not_meet(tmp_path: Path) -> 
     path = write_config(tmp_path, with_requires('[changelog]\npath = "C.md"\n', TOO_NEW))
     before = path.read_bytes()
     with pytest.raises(ReleaseError, match="requires shipmill >=999.0"):
-        main(["--repo", str(tmp_path), "upgrade", "--apply", "changelog-fragments"])
+        upgraded(tmp_path, "--apply", "changelog-fragments")
     assert path.read_bytes() == before

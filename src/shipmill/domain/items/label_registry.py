@@ -406,7 +406,7 @@ REGISTRY = Registry(
         Label(
             LabelName(UPGRADE),
             "An issue shipmill opened proposing a config upgrade for the maintainer to decide.",
-            _writer([C], "the upgrade workflow", "upgrades.py through github.py"),
+            _writer([C], "the upgrade workflow", "upgrade_issue.py through github.py and upgrade_issues.py"),
             ("triage_state.py", "doctor.py"),
             public=True,
             color=Color("c5def5"),

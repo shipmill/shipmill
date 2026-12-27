@@ -13,18 +13,18 @@ from pathlib import Path
 from shipmill import UVX, cli_command, label_registry, requires
 from shipmill.autonomy import DEPLOY_DEFAULT, Autonomy, AutonomyPolicy
 from shipmill.config import CONFIG_PATH, config_path, loads
-from shipmill.doctor import CALLER, DOWNSTREAM_CALLER, OPERATE_CALLER
+from shipmill.domain.release.caller import CALLER, DOWNSTREAM_CALLER, ENVIRONMENT, OPERATE_CALLER, other_owner
+from shipmill.domain.release.caller import land_environment as named_environment
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import text as local_land_text
-from shipmill.landing import ENVIRONMENT, other_owner
-from shipmill.landing import land_environment as named_environment
 from shipmill.policy import Policy, Style, Unparsed, VersionFiles
 from shipmill.policy import raw as raw_config
+from shipmill.policy.upgrade_catalogue import FRAGMENTS, fragments_readme_text
+from shipmill.policy.upgrade_edit import append_to_table
 from shipmill.requires import Requires
 from shipmill.ticks import HOURLY_TICKS, Ticks, needed
-from shipmill.upgrades import FRAGMENTS, append_to_table, fragments_readme_text
 
 BOT_REPO = "shipmill/shipmill"
 BOT_REF = "v0"

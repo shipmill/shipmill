@@ -22,7 +22,7 @@ import pytest
 
 from shipmill.app import Access, Narrowing, Permission
 from shipmill.cli import _parser
-from shipmill.landing import land_environment
+from shipmill.domain.release.caller import land_environment
 
 from .workflow_yaml import Yaml
 

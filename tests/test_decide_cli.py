@@ -20,9 +20,9 @@ from shipmill.domain.gate.pull_change import (
     RunJob,
     SpecIssue,
 )
+from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, spec_issue_of
-from shipmill.landing import RulesReader
 from shipmill.model import Kind, Labels
 from shipmill.ops.area_record import RecordReads
 from shipmill.ops.change_zones import Pulls
