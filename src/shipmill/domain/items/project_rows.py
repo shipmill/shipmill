@@ -65,7 +65,7 @@ PROJECT_ACTION = frozenset({"PROJECT_IDLE", "PROJECT_STOP_DUE", "PROJECT_START_D
 IDLE_DAYS = 14  # S-106-17: a tree with no update this long reads PROJECT_IDLE
 # S-106-29: the pull requests linked to an open head of the checkout's own, as triage_state.py's
 # linked_prs reads them (a closing reference, a part it covers, or a link by hand), its work
-# done once they merged; a head with more refuses the read
+# done once they merged; a head with more is read to its last page (#3738, project_reads.work_in_full)
 HEAD_PRS = 100  # GitHub's page limit
 
 
@@ -194,13 +194,14 @@ def head_work(head: dict[str, Any], parts: list[dict[str, Any]], bot_login: str 
     """S-106-29: a started project's work as triage_state.py's started_projects reads it
     (item_rules.work_rule), from the head's linked pull requests (WORK) and comments; None for a head
     read without them (a closed head's). A revert is read closed unmerged
-    only when the head links it so; otherwise its merged pull request counts for nothing"""
+    only when the head links it so; otherwise its merged pull request counts for nothing. A head given
+    with a part of its linked pull requests is refused, never read done"""
     prs = head.get("prs")
     if prs is None:
         return None
-    if (prs.get("pageInfo") or {}).get("hasNextPage"):
-        fail(f"project #{head['number']} has more than {HEAD_PRS} cross-references, more than intake_state.py reads")
     nodes = prs.get("nodes") or []
+    if (prs.get("pageInfo") or {}).get("hasNextPage"):
+        fail(f"project #{head['number']} has more cross-references than were read ({len(nodes)})")
     closed = {
         int(pr["number"])
         for node in nodes

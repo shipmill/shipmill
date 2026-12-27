@@ -186,11 +186,21 @@ PROJECT_PARTS = 10
 LINKED = "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { updatedAt } }"
 WORK = (
     f"prs: timelineItems(itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT], first: {HEAD_PRS}) {{"
-    " pageInfo { hasNextPage } nodes {"
+    " pageInfo { hasNextPage endCursor } nodes {"
     " ... on CrossReferencedEvent { willCloseTarget isCrossRepository"
     " source { ... on PullRequest { number state title body mergedAt updatedAt } } }"
     " ... on ConnectedEvent { subject { ... on PullRequest { number state mergedAt updatedAt } } } } }"
 )
+
+
+def more_work(number: int) -> str:
+    """#3738: the page of head #number's linked pull requests (WORK) after $cursor. The number stands in the
+    query, since `shipmill gh --product` sends each variable as a string"""
+    return (
+        "query($owner: String!, $name: String!, $cursor: String!) { repository(owner: $owner, name: $name) {"
+        f" issue(number: {number}) {{ {WORK.replace(f'first: {HEAD_PRS}', f'first: {HEAD_PRS}, after: $cursor')} }}"
+        " } }"
+    )
 
 
 PART_FIELDS = "number state updatedAt"  # a check issue's part's fields

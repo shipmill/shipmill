@@ -12,9 +12,10 @@ from typing import Any, Protocol
 from shipmill.domain.items.intake_text import fail
 from shipmill.domain.items.item_rules import PROJECT_LABEL
 from shipmill.domain.items.label_registry import GOAL_PLAN as PLAN_LABEL
-from shipmill.domain.items.project_rows import Outcomes, Product, ProjectRow, Projects, project_row
+from shipmill.domain.items.project_rows import Outcomes, Product, ProjectRow, Projects, is_head, project_row
 from shipmill.forge.intake_queries import COUNT_FIELDS, OPEN_PLAN_ISSUES, PRODUCT_HEADS
 from shipmill.forge.intake_runs import split_repo
+from shipmill.forge.project_reads import work_in_full
 from shipmill.forge.whole_reads import to_end
 
 
@@ -77,6 +78,16 @@ def heads_query(repos: list[str]) -> str:
     return "query { " + " ".join(parts) + " }"
 
 
+def head_page(gh: ProductReads, via: str, repo: str, step: str, query: str, cursor: str) -> dict[str, Any]:
+    """The repository a follow-up query on one head of repo reads at cursor (#3738, work_in_full)"""
+    owner, name = split_repo(repo)
+    try:
+        data = gh.graphql(via, query, {"owner": owner, "name": name, "cursor": cursor}, step)
+    except Unreadable as failed:
+        fail(str(failed))
+    return data.get("repository") or {}
+
+
 def projects_active(
     product: Product,
     local: list[ProjectRow],
@@ -86,7 +97,8 @@ def projects_active(
 ) -> Projects | None:
     """S-106-28: the product's heads reading active or in focus: the checkout's own, local, and
     every other repo's, read with one `shipmill gh --product` per owner (its repo the home when
-    the owner's repos include it, else the owner's first) and read as fetch_projects reads them.
+    the owner's repos include it, else the owner's first) and read as fetch_projects reads them, a head's
+    linked pull requests past the first page by a query more on that head (#3738).
     A read that fails exits 2 naming the repos, never counted as empty. None without a limit,
     and then nothing is read. seen, when given, gets each other repo's heads (spec 106's start
     order reads them)"""
@@ -110,6 +122,8 @@ def projects_active(
             if issues["totalCount"] > len(issues.get("nodes") or []):
                 fail(f"{step}: {repo} has {issues['totalCount']} open heads, more than intake_state.py reads")
             for head in issues.get("nodes") or []:
+                if is_head(head, bot_login):  # an issue that is no head costs no follow-up query
+                    work_in_full(head, repo, partial(head_page, gh, via, repo, step))
                 read = project_row(head, bot_login)
                 if read is not None and seen is not None:
                     seen.setdefault(repo, []).append(read)
