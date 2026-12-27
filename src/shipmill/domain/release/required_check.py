@@ -246,7 +246,7 @@ SHOWN_KINDS = (*PROVING, Kind.BUILD)
 
 
 @dataclass(frozen=True, slots=True)
-class Check:
+class GatingCheck:
     """A required context and the jobs that report it, none when no job matches"""
 
     required: Required

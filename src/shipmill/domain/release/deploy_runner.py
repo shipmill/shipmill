@@ -19,7 +19,7 @@ _CHECKOUT = re.compile(r"actions/checkout@\S+")
 
 
 @dataclass(frozen=True, slots=True)
-class Job:
+class DeployJob:
     file: str  # the workflow's path, relative to the checkout
     id: str
     labels: tuple[str, ...] | None  # its runs-on labels; None: not compared (${{, a group only, none)
@@ -30,7 +30,7 @@ class Job:
         """Whether it runs on a self-hosted runner, which keeps its workspace between jobs"""
         return self.labels is not None and not any(label.lower().startswith(_HOSTED) for label in self.labels)
 
-    def fits(self, other: Job) -> bool:
+    def fits(self, other: DeployJob) -> bool:
         """Whether any runner that takes the other job can take this one: its labels are a
         subset of the other's (GitHub matches labels without case)"""
         if self.labels is None or other.labels is None:
@@ -68,7 +68,7 @@ def check(workflows: Mapping[str, str], environment_workflows: Collection[str]) 
     return [(PASS, f"no plain actions/checkout shares a self-hosted runner with a deploy job; checked {checked}")]
 
 
-def read(path: str, text: str, environment_workflows: Collection[str]) -> list[Job]:
+def read(path: str, text: str, environment_workflows: Collection[str]) -> list[DeployJob]:
     """The jobs of one workflow file, by its path in the repository"""
     named = PurePosixPath(path).name in environment_workflows
     found = _JOBS.search(text)
@@ -86,7 +86,7 @@ def read(path: str, text: str, environment_workflows: Collection[str]) -> list[J
         keys = _keys(block.splitlines())
         runs_on = keys.get("runs-on")
         jobs.append(
-            Job(
+            DeployJob(
                 file=path,
                 id=start["id"],
                 labels=None if runs_on is None else _labels(*runs_on),

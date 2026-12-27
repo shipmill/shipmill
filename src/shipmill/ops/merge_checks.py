@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.branch_rules import RulesReader
 from shipmill.domain.release.command_kind import coverage
-from shipmill.domain.release.required_check import Check, Load, Reporter, reporters, required_contexts
+from shipmill.domain.release.required_check import GatingCheck, Load, Reporter, reporters, required_contexts
 from shipmill.policy.autonomy import Autonomy
 
 ROW = "merge-checks"
@@ -33,12 +33,12 @@ class Report:
 
     branch: str
     land: Autonomy
-    checks: tuple[Check, ...]
+    checks: tuple[GatingCheck, ...]
     unrequired: tuple[Reporter, ...]
     unread: tuple[str, ...]
 
     @property
-    def proving(self) -> tuple[Check, ...]:
+    def proving(self) -> tuple[GatingCheck, ...]:
         return tuple(c for c in self.checks if c.coverage.proves)
 
     def _facts(self) -> str:
@@ -105,7 +105,7 @@ def report(
     writes nothing (S-080-16)"""
     contexts = required_contexts(reader, repo, branch)
     found = reporters(workflows, scripts)
-    checks = tuple(Check(r, tuple(job for job in found if job.reports(r.context))) for r in contexts.required)
+    checks = tuple(GatingCheck(r, tuple(job for job in found if job.reports(r.context))) for r in contexts.required)
     matched = {job for check in checks for job in check.jobs}
     unrequired = tuple(job for job in found if job not in matched and coverage(job.reading.commands).proves)
     return Report(branch, land, checks, unrequired, contexts.unread)
