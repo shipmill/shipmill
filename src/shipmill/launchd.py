@@ -19,8 +19,8 @@ from xml.parsers.expat import ExpatError
 
 from shipmill import cli_command
 from shipmill.domain.gate.credential import KEY_FLAG
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.errors import ReleaseError
-from shipmill.plugin import GateCli
 from shipmill.version import Version
 
 TOOLS = ("claude", "gh", "git", "uvx")

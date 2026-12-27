@@ -80,7 +80,12 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.domain.gate.launch import Launch
+from shipmill.domain.gate.plugin_install import GateCli, PyPI, publish_fix
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
+from shipmill.domain.gate.verified import Result
+from shipmill.domain.gate.verified import fix as verify_fix
+from shipmill.domain.gate.watch_plugin import USER_UPDATE
+from shipmill.domain.gate.watch_release import PLUGIN
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.domain.release import command_kind, deploy_runner, required_check
 from shipmill.domain.release.caller import CALLER as CALLER
@@ -92,13 +97,15 @@ from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, event
 from shipmill.errors import ReleaseError
 from shipmill.forge.downstream_app import Installed, not_installed
 from shipmill.forge.downstream_setup import SECRET, Reader, Unreadable
+from shipmill.forge.plugin_release import Fetch
+from shipmill.forge.plugin_release import pypi as ask_pypi
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
-from shipmill.hooks import HookTest
 from shipmill.host import workflow_files
 from shipmill.host.checkout import working_tree
 from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git, state_dir
+from shipmill.host.hook_test import HookTest
 from shipmill.host.sandbox import (
     DEFAULT_DOMAINS,
     EXPERIMENTAL,
@@ -119,8 +126,6 @@ from shipmill.ops import merge_checks as gating
 from shipmill.ops.landing import ROW as LANDING
 from shipmill.ops.landing import Branch, Landing, landing_checks
 from shipmill.ops.required_contexts import RulesReader
-from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
-from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.policy import direction as grammar
 from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
@@ -139,8 +144,7 @@ from shipmill.store.files import synced
 from shipmill.store.gates import for_mode
 from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.preflight_pauses import preflight_pauses
-from shipmill.verify import VERIFY, Result, Verified
-from shipmill.verify import fix as verify_fix
+from shipmill.store.verified import VERIFY, load_verified
 from shipmill.version import Part, Version
 
 DIRECTION_GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"  # the direction, for people
@@ -843,7 +847,7 @@ def verify_checks(commands: tuple[str, ...], path: Path) -> list[Check]:
     if not commands:
         return []
     try:
-        found = Verified.load(path)
+        found = load_verified(path)
     except ReleaseError as exc:
         return [Check("FAIL", VERIFY_ROW, str(exc))]
     if found is None or tuple(e.command for e in found.entries) != commands:

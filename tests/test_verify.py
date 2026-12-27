@@ -17,30 +17,14 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.config import CONFIG_PATH, Table
+from shipmill.domain.gate.command_rules import Allowlist, Part, flag_rules, matches, rules, substitutions
 from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS
+from shipmill.domain.gate.verified import WORKTREES, Result, VerifyEntry
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV, SessionId
 from shipmill.errors import ReleaseError
 from shipmill.forge.command import run_command
-from shipmill.verify import (
-    PREFIX,
-    TIMEOUT,
-    WORKTREES,
-    Allowlist,
-    DeliveryHook,
-    Entry,
-    Headless,
-    Part,
-    Ran,
-    Result,
-    Shell,
-    check,
-    flag_rules,
-    matches,
-    rules,
-    run_shell,
-    substitutions,
-)
+from shipmill.host.verify import PREFIX, TIMEOUT, DeliveryHook, Headless, Ran, Shell, check, run_shell
 
 from .conftest import Repo
 
@@ -187,7 +171,7 @@ def verify(
     claude_args: tuple[str, ...] = (),
     shell: Shell = run_shell,
     timeout: float = TIMEOUT,
-) -> list[Entry]:
+) -> list[VerifyEntry]:
     hook = DeliveryHook(ROOT)
     return check(commands, repo.root, "main", session(home, claude_args), hook, run_command, shell, timeout)
 
@@ -202,8 +186,8 @@ def worktrees(repo: Repo) -> list[str]:
 def test_s064_2_a_part_no_rule_allows_is_denied_naming_it(checkout: Repo, tmp_path: Path) -> None:
     ran = Recorded()
     found = verify(checkout, ["pnpm --dir web api", "pnpm api test"], tmp_path / "home", shell=ran)
-    assert found[0] == Entry("pnpm --dir web api", Result.DENIED, "no allow rule matches `pnpm --dir web api`")
-    assert found[1] == Entry("pnpm api test", Result.OK, "")
+    assert found[0] == VerifyEntry("pnpm --dir web api", Result.DENIED, "no allow rule matches `pnpm --dir web api`")
+    assert found[1] == VerifyEntry("pnpm api test", Result.OK, "")
     assert ran.commands == ["pnpm api test"]
 
 
@@ -225,7 +209,7 @@ def test_s064_2_every_part_is_judged_and_a_deny_rule_wins(checkout: Repo, tmp_pa
         (Result.DENIED, "`FOO=bar git push origin HEAD` matches the deny rule Bash(git push:*)")
     ]
     widened = verify(checkout, ["git log -1 && make build"], home, ("--allowedTools", "Bash(make:*)"), shell=ran)
-    assert widened == [Entry("git log -1 && make build", Result.OK, "")]
+    assert widened == [VerifyEntry("git log -1 && make build", Result.OK, "")]
     assert ran.commands == ["git log -1 && make build"]
 
 
@@ -237,7 +221,7 @@ def test_s064_3_a_part_the_hook_refuses_is_refused_by_hook_and_not_run(checkout:
     found = verify(checkout, ["git status && uv run env", "uv run pytest -q"], tmp_path / "home", shell=ran)
     assert found[0].result is Result.REFUSED
     assert found[0].detail.startswith("the hook's uv-run rule refuses `uv run env`; Instead: ")
-    assert found[1] == Entry("uv run pytest -q", Result.OK, "")
+    assert found[1] == VerifyEntry("uv run pytest -q", Result.OK, "")
     assert ran.commands == ["uv run pytest -q"]
     assert ran.calls[0][2][GATE_SESSION] == "1"
 
@@ -256,7 +240,7 @@ def test_s064_4_the_run_is_in_a_worktree_at_origin_default_through_shell_with_th
     environ = {**os.environ, "SHELL": "/bin/zsh", "PATH": "/opt/gate/bin:/usr/bin:/bin"}
     headless = Headless.of((), environ, tmp_path / "home")
     found = check(["git status"], checkout.root, "main", headless, DeliveryHook(ROOT), run_command, shell=ran)
-    assert found == [Entry("git status", Result.OK, "")]
+    assert found == [VerifyEntry("git status", Result.OK, "")]
     (argv, cwd, env) = ran.calls[0]
     assert argv == ["/bin/zsh", "-c", "git status"]
     assert cwd.parent == checkout.root / WORKTREES and cwd.name.startswith(PREFIX) and len(cwd.name) == len(PREFIX) + 8
@@ -274,12 +258,12 @@ def test_s064_4_exit_0_127_another_and_past_the_limit(checkout: Repo, tmp_path: 
     found = verify(checkout, commands, tmp_path / "home", allow)
     path = os.environ["PATH"]
     assert found == [
-        Entry(commands[0], Result.OK, ""),
-        Entry(commands[1], Result.NOT_FOUND, f"no-such-tool-064 is not on the gate's PATH: {path}"),
-        Entry(commands[2], Result.FAILED, "exit 3: boom"),
+        VerifyEntry(commands[0], Result.OK, ""),
+        VerifyEntry(commands[1], Result.NOT_FOUND, f"no-such-tool-064 is not on the gate's PATH: {path}"),
+        VerifyEntry(commands[2], Result.FAILED, "exit 3: boom"),
     ]
     stopped = verify(checkout, ["sleep 30"], tmp_path / "home", timeout=0.5)
-    assert stopped == [Entry("sleep 30", Result.TIMED_OUT, f"stopped after {0.5 / 60:g} minutes")]
+    assert stopped == [VerifyEntry("sleep 30", Result.TIMED_OUT, f"stopped after {0.5 / 60:g} minutes")]
 
 
 def test_s064_4_the_check_waits_30_minutes_by_default(checkout: Repo, tmp_path: Path) -> None:
@@ -290,7 +274,7 @@ def test_s064_4_the_check_waits_30_minutes_by_default(checkout: Repo, tmp_path: 
         return Ran(None, "")
 
     found = verify(checkout, ["git status"], tmp_path / "home", shell=shell)
-    assert timeouts == [30 * 60] and found == [Entry("git status", Result.TIMED_OUT, "stopped after 30 minutes")]
+    assert timeouts == [30 * 60] and found == [VerifyEntry("git status", Result.TIMED_OUT, "stopped after 30 minutes")]
 
 
 # --- S-064-5: order, one worktree, and its removal ----------------------------------------------
@@ -359,7 +343,7 @@ def test_a_denied_command_inside_a_substitution_is_denied_and_not_run(
     ran = Recorded()
     found = verify(checkout, [command], tmp_path / "home", ("--allowedTools", "Bash(echo:*)"), shell=ran)
     assert found == [
-        Entry(command, Result.DENIED, "`git push --dry-run origin HEAD` matches the deny rule Bash(git push:*)")
+        VerifyEntry(command, Result.DENIED, "`git push --dry-run origin HEAD` matches the deny rule Bash(git push:*)")
     ]
     assert ran.commands == []
 

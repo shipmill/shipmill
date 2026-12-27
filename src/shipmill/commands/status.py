@@ -38,6 +38,7 @@ from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.start_record import start_of
 from shipmill.domain.gate.triage_line import TriageIssue, kept_of
 from shipmill.domain.gate.watch_row import WatchRow
@@ -93,7 +94,6 @@ from shipmill.ops.host_checks import prune_check as prune_check
 from shipmill.ops.host_checks import row_fix as row_fix
 from shipmill.ops.host_checks import sessions_check as sessions_check
 from shipmill.ops.host_checks import shipmill_check as shipmill_check
-from shipmill.plugin import GateCli
 from shipmill.policy import requires, role_table
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Filler, Mode, RolesConfig
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, EnvironmentName, Hold, Source, StageKind, StageLevel

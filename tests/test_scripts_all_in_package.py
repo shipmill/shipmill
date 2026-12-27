@@ -73,13 +73,13 @@ def test_s148_9_every_script_is_the_guard_and_the_shim(path: Path) -> None:
 
 
 def test_s148_9_no_package_module_loads_a_skill_script_from_its_file() -> None:
-    """verify.py's loader is the one left: it loads the delivery hook, which is no skill script"""
+    """host/verify.py's loader is the one left: it loads the delivery hook, which is no skill script"""
     loading = sorted(
         path.relative_to(SRC).as_posix()
         for path in source_tree.files()
         if "spec_from_file_location" in source_tree.source(path)
     )
-    assert loading == ["verify.py"]
+    assert loading == ["host/verify.py"]
 
 
 def path_parts(tree: ast.Module) -> set[str]:

@@ -17,8 +17,9 @@ from types import ModuleType
 import pytest
 
 from shipmill import UVX, requires
+from shipmill.domain.gate.watch_release import marketplace_release
 from shipmill.errors import ReleaseError
-from shipmill.plugin import READ_MARKETPLACE, latest_release, loaded, marketplace_release
+from shipmill.forge.plugin_release import READ_MARKETPLACE, latest_release, loaded
 from shipmill.policy import Policy
 from shipmill.stamp import write_version
 from shipmill.version import Version
@@ -87,7 +88,7 @@ def test_s031_1_the_marketplace_entry_names_a_release_tag_no_newer_than_plugin_j
     assert {k: v for k, v in entry["source"].items() if k != "ref"} == {"source": "github", "repo": "shipmill/shipmill"}
     # D-50 (#617): the ref moves after publish, so the release commit, which CI checks before it
     # lands, still names the previous release; it never names one newer than plugin.json's
-    assert marketplace_release(MARKETPLACE.read_text(encoding="utf-8")) <= Version.parse(version())
+    assert Version.of_tag(marketplace_release(MARKETPLACE.read_text(encoding="utf-8"))) <= Version.parse(version())
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["version"] == version()  # the package and the plugin move together
 
@@ -140,8 +141,8 @@ UNREADABLE = ["{", "[]", '{"plugins": {}}', marketplace({"source": "./"}, name="
 def test_s031_2_the_repo_marketplace_reads_the_same_in_the_cli_and_watch_state(ws: ModuleType) -> None:
     text = MARKETPLACE.read_text(encoding="utf-8")
     # D-50 (#617): on a release commit the ref still names the previous release, never a newer one
-    assert marketplace_release(text) <= Version.parse(version())
-    assert ws.marketplace_release(text) == f"v{marketplace_release(text)}"
+    assert Version.of_tag(marketplace_release(text)) <= Version.parse(version())
+    assert ws.marketplace_release(text) == marketplace_release(text)
 
 
 def test_s031_2_the_cli_reads_the_marketplace_from_the_default_branch_not_gh_release() -> None:

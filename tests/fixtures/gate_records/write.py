@@ -40,6 +40,7 @@ from shipmill.domain.gate.gate_records import (
     Running,
     SandboxRefused,
     SweepMark,
+    Switch,
     TickRecord,
     Unpushed,
     Waits,
@@ -51,7 +52,6 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.state import StateName
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP
 from shipmill.model import Holder, ItemRef, Step
-from shipmill.plugin import Switch
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.store.gate_records import HANDED, TICK, load_handed, save_handed, save_tick
 from shipmill.store.launches import RECORD, save_launches

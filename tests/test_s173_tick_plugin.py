@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.plugin import INSTALLED, READ_MARKETPLACE, GateCli, Listed, Loaded, Scope, loaded
+from shipmill.domain.gate.plugin_install import INSTALLED, GateCli, Installed, Scope
+from shipmill.forge.plugin_release import READ_MARKETPLACE, loaded
+from shipmill.policy.plugin import Loaded
 from shipmill.requires import Requires, running
 from shipmill.version import Version
 
@@ -61,7 +63,7 @@ def test_a_current_user_install_says_nothing_after_the_two_reads() -> None:
     """`found` holds the reads: a list and the marketplace, for every test here"""
     read = found(user(LATEST))
     assert read.lines() == []
-    assert read.install == Listed(Scope.USER, None, Version.parse(LATEST))
+    assert read.install == Installed(Scope.USER, None, Version.parse(LATEST))
     assert read.record() == {
         "project": str(MAIN),
         "scope": "user",

@@ -3,7 +3,6 @@ listed, deepest folder first, and with --apply, from a terminal, removed in thei
 each folder's settings files restored byte for byte. Claude Code is a fake here: no real
 `claude plugin` command runs"""
 
-import io
 import json
 import subprocess
 from dataclasses import dataclass, field
@@ -11,9 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
-from shipmill.plugin import INSTALLED, READ_MARKETPLACE, USER_INSTALL, USER_UPDATE
+from shipmill.commands import MOVED, plugin__clean
+from shipmill.commands.plugin__clean import Machine
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.plugin_install import INSTALLED
+from shipmill.domain.gate.watch_plugin import USER_INSTALL, USER_UPDATE
+from shipmill.forge.plugin_release import READ_MARKETPLACE
+from shipmill.host.plugin import Runner
+
+from .moved_commands import Ran, answer, command, refused_by
 
 PLUGIN = "shipmill@shipmill"
 LIST = ["claude", "plugin", "list", "--json"]
@@ -77,13 +82,16 @@ class FakeClaude:
         return [cmd for cmd, _ in self.calls if cmd[0] == "claude"]
 
 
-class Tty(io.StringIO):
-    def isatty(self) -> bool:
-        return True
+def cleaned(run: Runner, home: Path, *args: str, terminal: bool = True, tty: bool = True) -> Ran:
+    """`plugin-clean` as the CLI runs it: terminal is its standard input, tty its standard output"""
+    machine = Machine(run, lambda: home, lambda: terminal)
+    return command(plugin__clean, *args, tty=tty, machine=machine)
 
 
 def clean(fake: FakeClaude, home: Path, *args: str, terminal: bool = True) -> int:
-    return main(["plugin-clean", *args], stdin=Tty() if terminal else io.StringIO(), claude=fake, home=home)
+    found = cleaned(fake, home, *args, terminal=terminal)
+    print(found.out, end="")
+    return found.code
 
 
 def tree(root: Path) -> dict[str, bytes | None]:
@@ -164,23 +172,20 @@ def test_s039_8_a_missing_claude_or_gh_is_a_failed_command_exit_2(home: Path, ab
             raise FileNotFoundError(2, "No such file or directory", absent)
         return fake(cmd, cwd)
 
-    with pytest.raises(ReleaseError, match=f"{absent} is not on PATH"):
-        main(["plugin-clean"], stdin=Tty(), claude=run, home=home)
+    assert f"{absent} is not on PATH" in refused_by(cleaned(run, home))
 
 
 def test_s039_9_apply_without_a_terminal_refuses_before_any_change(host: dict[str, Path], home: Path) -> None:
     fake = FakeClaude([entry("user", "0.82.0"), entry("project", "0.25.0", host["other"])])
-    with pytest.raises(ReleaseError, match="only from a person's terminal"):
-        clean(fake, home, "--apply", terminal=False)
+    assert "only from a person's terminal" in refused_by(cleaned(fake, home, "--apply", terminal=False))
     assert fake.uninstalls == [] and fake.calls == []
 
 
 def test_s039_9_apply_without_a_user_install_refuses_naming_it(host: dict[str, Path], home: Path) -> None:
     fake = FakeClaude([entry("project", "0.25.0", host["other"])])
-    with pytest.raises(ReleaseError) as refused:
-        clean(fake, home, "--apply")
+    said = refused_by(cleaned(fake, home, "--apply"))
     assert USER_INSTALL == "claude plugin install shipmill@shipmill --scope user"
-    assert USER_INSTALL in str(refused.value)
+    assert USER_INSTALL in said
     assert fake.uninstalls == []
     assert (host["other"] / ".claude" / "settings.json").read_text(encoding="utf-8") == SETTINGS
 
@@ -217,9 +222,7 @@ def test_s039_11_an_unexpected_listing_stops_the_run_after_restoring_the_folder(
         keep=broken == "keep",
         also=bystander if broken == "also" else None,
     )
-    with pytest.raises(ReleaseError) as stopped:
-        clean(fake, home, "--apply")
-    said = str(stopped.value)
+    said = refused_by(cleaned(fake, home, "--apply"))
     assert ("it is still listed" in said) if broken == "keep" else ('gone: ["other@mine", "project"' in said)
     assert "no further uninstall" in said
     assert fake.uninstalls == [("project", host["other"])]  # the shallower entry was never reached
@@ -281,3 +284,56 @@ def test_s039_14_only_the_plugins_keyed_installs_are_removed_and_the_last_line_u
     assert USER_UPDATE == (
         "claude plugin marketplace update shipmill && claude plugin update shipmill@shipmill --scope user"
     )
+
+
+# -- S-175-18: from commands/, and nothing changed without --apply, off a terminal, or with no user install
+
+
+def test_s175_18_the_command_is_moved_and_its_json_names_each_install(host: dict[str, Path], home: Path) -> None:
+    assert MOVED[("plugin-clean",)] == "plugin__clean"
+    fake = FakeClaude([entry("user", "0.80.0"), entry("project", "0.73.1", host["other"])])
+    assert answer(cleaned(fake, home, terminal=False, tty=False)) == {
+        "outcome": "listed",
+        "installs": [
+            {
+                "action": "remove",
+                "scope": "project",
+                "version": "0.73.1",
+                "folder": str(host["other"]),
+                "note": "restores .claude/settings.json",
+                "left": None,
+            }
+        ],
+        "step": f"then: {USER_UPDATE}",
+    }
+
+
+@pytest.mark.parametrize(
+    ("args", "terminal", "user"),
+    [((), True, True), (("--apply",), False, True), (("--apply",), True, False)],
+    ids=["no --apply", "off a terminal", "no user install"],
+)
+def test_s175_18_nothing_changes(
+    host: dict[str, Path], home: Path, tmp_path: Path, args: tuple[str, ...], terminal: bool, user: bool
+) -> None:
+    entries = [entry("project", "0.73.1", host["other"]), entry("local", "0.58.0", host["gone"])]
+    entries += [entry("user", "0.82.0")] if user else []
+    fake = FakeClaude(list(entries))
+    before = tree(tmp_path)
+    assert cleaned(fake, home, *args, terminal=terminal).code == (2 if args else 0)
+    assert tree(tmp_path) == before
+    assert fake.entries == entries and fake.uninstalls == []
+
+
+def test_s175_18_a_removal_that_fails_names_those_made_before_it(host: dict[str, Path], home: Path) -> None:
+    shallow = host["other"].parent
+    entries = [entry("user", "0.82.0"), entry("project", "0.73.1", host["other"]), entry("project", "0.2.0", shallow)]
+    fake = FakeClaude(entries)
+
+    def run(cmd: list[str], cwd: Path) -> str:
+        if cmd[2] == "uninstall" and cwd == shallow:
+            raise ShipmillError("claude plugin uninstall failed: busy")
+        return fake(cmd, cwd)
+
+    said = refused_by(cleaned(run, home, "--apply"))
+    assert "busy" in said and f"removed before it: {host['other']}" in said

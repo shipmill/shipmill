@@ -25,6 +25,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.gate_records import PruneRecord
 from shipmill.domain.gate.launch import StartTime
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.gate.worktrees import Judged, TreeVerdict, judge, tree_session
 from shipmill.forge import gh_call
@@ -50,7 +51,6 @@ from shipmill.ops.host_checks import (
     sessions_check,
     shipmill_check,
 )
-from shipmill.plugin import GateCli
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick

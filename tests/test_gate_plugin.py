@@ -17,25 +17,16 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.gate_records import Action
+from shipmill.domain.gate.plugin_install import INSTALLED, GateCli, Installed, effective, update_command
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
+from shipmill.forge.plugin_release import READ_MARKETPLACE
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
-from shipmill.plugin import (
-    CLI_RECORD,
-    INSTALLED,
-    READ_MARKETPLACE,
-    GateCli,
-    Listed,
-    PluginHost,
-    effective,
-    listed_installs,
-    load_cli,
-    session_project,
-    update_command,
-)
+from shipmill.host.plugin import PluginHost, listed_installs, session_project
 from shipmill.requires import Requires, running
+from shipmill.store.gate_cli import CLI_RECORD, load_cli
 from shipmill.version import Version
 
 from .conftest import TEMPLATES, inited_checkout, no_auto_maintenance
@@ -131,7 +122,7 @@ def tick(git: Git, runner: FakeRunner, dry: bool = False) -> Tick:
 def test_a_stale_installs_fix_refreshes_the_marketplace_first() -> None:
     # #477: the marketplace refresh, then the update, in that order; spec 039: at user scope only
     installs = listing({"scope": "user", "version": "0.1.0"})
-    assert update_command(installs[0], installs) == (
+    assert update_command(installs[0], installs, running()) == (
         "claude plugin marketplace update shipmill && claude plugin update shipmill@shipmill --scope user"
     )
 
@@ -144,7 +135,7 @@ def test_a_keyed_installs_fix_is_plugin_clean_even_with_one_nested(scope: str) -
         {"scope": scope, "version": "0.1.0", "projectPath": "/w/r"},
         {"scope": scope, "version": "0.1.0", "projectPath": "/w/r/tmp/shipmill-gate"},
     )
-    assert update_command(installs[1], installs) == f"uvx shipmill=={running()} plugin-clean"
+    assert update_command(installs[1], installs, running()) == f"uvx shipmill=={running()} plugin-clean"
 
 
 def test_a_tick_that_launches_nothing_checks_nothing(checkout: Git) -> None:
@@ -437,7 +428,7 @@ def test_with_no_install_the_session_starts_and_the_tick_says_so(checkout: Git) 
     ) in lines
 
 
-def listing(*entries: dict[str, str]) -> list[Listed]:
+def listing(*entries: dict[str, str]) -> list[Installed]:
     return listed_installs(json.dumps([{"id": "shipmill@shipmill", **e} for e in entries]))
 
 

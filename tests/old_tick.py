@@ -85,12 +85,12 @@ from shipmill.forge.open_pulls import open_pulls
 from shipmill.forge.tick_read import TickReads
 from shipmill.github import GhCli
 from shipmill.github_auth import GitHubAuth
-from shipmill.hooks import HookTest
 from shipmill.host.git import Git
+from shipmill.host.hook_test import HookTest
 from shipmill.ops import gate_prune
-from shipmill.plugin import Loaded
 from shipmill.policy.agents import AgentsConfig, Mode
 from shipmill.policy.autonomy import Autonomy, Hold
+from shipmill.policy.plugin import Loaded
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.requires import running
 from shipmill.reconcile import walking

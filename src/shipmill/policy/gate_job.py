@@ -16,8 +16,8 @@ from shipmill.domain.gate.gate_records import (
     PruneRecord,
     TickRecord,
 )
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.sweep_writes import Proposals
-from shipmill.plugin import GateCli
 from shipmill.policy.agents import AgentsConfig
 
 

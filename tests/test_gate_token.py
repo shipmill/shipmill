@@ -41,10 +41,10 @@ from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, Session, headle
 from shipmill.domain.gate.session_waits import Wait
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.grammar import TOKEN_REJECTED
-from shipmill.hooks import HookTest
 from shipmill.host.claude import COMMAND, inspect, key_source, preflight_auth, read_token, token_auth, token_source
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import HookTest
 from shipmill.launchd import build, cli_fix
 from shipmill.store.credential_pauses import save_pause
 from shipmill.store.gate_records import HANDED

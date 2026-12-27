@@ -21,7 +21,7 @@ from shipmill.domain.gate.launch_preflight import (
 )
 from shipmill.domain.gate.preflight_pause import Preflight
 from shipmill.github_auth import GitHubAuth
-from shipmill.hooks import HookTest
+from shipmill.host.hook_test import HookTest
 
 NOW = dt.datetime(2026, 12, 25, 9, 0, tzinfo=dt.UTC)
 BY = PausedBy("acme/widget", "login", Bucket("host"), ("/gates/widget",))

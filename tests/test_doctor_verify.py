@@ -5,8 +5,9 @@ import json
 
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
+from shipmill.domain.gate.verified import Result, Verified, VerifyEntry
 from shipmill.host.git import Git, state_dir
-from shipmill.verify import VERIFY, Entry, Result, Verified
+from shipmill.store.verified import VERIFY, save_verified
 
 from .conftest import Repo
 
@@ -24,15 +25,15 @@ def rows(repo: Repo) -> list[Check]:
     return [c for c in doctor(repo.root, repo.github) if c.name == "verify command"]
 
 
-def record(repo: Repo, *entries: Entry) -> None:
+def record(repo: Repo, *entries: VerifyEntry) -> None:
     path = state_dir(Git(repo.root)) / VERIFY
     path.parent.mkdir(parents=True, exist_ok=True)
-    Verified("f" * 64, AT, entries, None).save(path)
+    save_verified(path, Verified("f" * 64, AT, entries, None))
 
 
 def test_s064_9_no_list_prints_no_row(repo: Repo) -> None:
     configure(repo, ())
-    record(repo, Entry("pnpm test", Result.FAILED, "exit 1: boom"))  # a result left from an older list
+    record(repo, VerifyEntry("pnpm test", Result.FAILED, "exit 1: boom"))  # a result left from an older list
     assert rows(repo) == []
 
 
@@ -41,7 +42,7 @@ def test_s064_9_no_result_yet_warns_not_checked_for_each_command(repo: Repo) -> 
     later = "not checked yet: the gate checks it before its next headless session"
     expected = [Check("WARN", "verify command", f"{c}: {later}") for c in COMMANDS[:2]]
     assert rows(repo) == expected
-    record(repo, Entry(COMMANDS[0], Result.OK, ""))  # checked for an older list: not this one's result
+    record(repo, VerifyEntry(COMMANDS[0], Result.OK, ""))  # checked for an older list: not this one's result
     assert rows(repo) == expected
 
 
@@ -50,13 +51,15 @@ def test_s064_9_one_row_per_command_pass_for_ok_and_fail_with_its_fix(repo: Repo
     configure(repo, commands)
     record(
         repo,
-        Entry(commands[0], Result.OK, ""),
-        Entry(commands[1], Result.DENIED, "no allow rule matches `pnpm --dir web test`"),
-        Entry(commands[2], Result.REFUSED, "the hook's uv-run rule refuses `uv run env`; Instead: set [hooks] uv_run"),
-        Entry(commands[3], Result.NOT_FOUND, "psql is not on the gate's PATH: /usr/bin:/bin"),
-        Entry(commands[4], Result.FAILED, "exit 2: no rule to make target db"),
-        Entry(commands[5], Result.TIMED_OUT, "stopped after 30 minutes"),
-        Entry(commands[6], Result.DENIED, "`pnpm lint` matches the deny rule Bash(pnpm lint)"),
+        VerifyEntry(commands[0], Result.OK, ""),
+        VerifyEntry(commands[1], Result.DENIED, "no allow rule matches `pnpm --dir web test`"),
+        VerifyEntry(
+            commands[2], Result.REFUSED, "the hook's uv-run rule refuses `uv run env`; Instead: set [hooks] uv_run"
+        ),
+        VerifyEntry(commands[3], Result.NOT_FOUND, "psql is not on the gate's PATH: /usr/bin:/bin"),
+        VerifyEntry(commands[4], Result.FAILED, "exit 2: no rule to make target db"),
+        VerifyEntry(commands[5], Result.TIMED_OUT, "stopped after 30 minutes"),
+        VerifyEntry(commands[6], Result.DENIED, "`pnpm lint` matches the deny rule Bash(pnpm lint)"),
     )
     found = rows(repo)
     assert [c.status for c in found] == ["PASS", "FAIL", "FAIL", "FAIL", "FAIL", "FAIL", "FAIL"]

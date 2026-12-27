@@ -176,16 +176,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 " (#1034), imported inside the function that needs them",
                 "4.5, with setup's App commands",
             ),
-            ("plugin", ("GateCli",), "the version the gate last ran as, with its fix (S-031-17)", "4.4, the gate"),
         )
     ),
     *(
         (f"shipmill.{module}", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for module, old, names, why, phase in (
             ("policy.gate_job", "app", ("Identity",), "the App check's identity (spec 005)", "4.5"),
-            ("policy.gate_job", "plugin", ("GateCli",), "the version the gate last ran as (S-031-17)", "4.4, the gate"),
             ("ops.host_checks", "launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5"),
-            ("ops.host_checks", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
             (
                 "store.gate_job",
                 "app",
@@ -201,17 +198,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "the gate's own CLI's install, read from its job (S-031-17), imported inside the function",
                 "4.5, with setup's `launchd`",
             ),
-            ("store.gate_job", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
-            (
-                "store.gate_job",
-                "plugin",
-                ("CLI_RECORD", "load_cli"),
-                "the gate's record of that version, imported inside the function that reads it",
-                "4.4, the gate's pass",
-            ),
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.upgrade", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
-            ("commands.factory", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
         )
     ),
     (
@@ -256,11 +244,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ),
             ("github", ("GhCli", "WriteThrough"), "the proposals' issues, written as the App (spec 047)", "4.5"),
             ("github_auth", ("GH_MISSING_FIX", "GitHubAuth", "github_auth"), "spec 048's check of GitHub", "4.5"),
-            ("hooks", (), "spec 026's self-test of the plugin's hooks", "4.5"),
             ("launchd", ("gate_cli", "read_job"), "the version the gate's job runs", "4.5"),
-            ("plugin", (), "the plugin a session loads, and the switch to its version (D-164)", "4.5"),
             ("refused", (), "a refused key's records (spec 052)", "4.6"),
-            ("verify", (), "spec 064's check of [agents] verify", "4.5"),
         )
     ),
     (
@@ -296,12 +281,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("APP_KEY",),
         "the variable that names the App's key, which a sandboxed session may read. Removed by 4.5, with setup's App"
         " commands",
-    ),
-    (
-        "shipmill.host.session_sandbox",
-        "shipmill.plugin",
-        ("session_project",),
-        "the project Claude Code loads a checkout as, whose memory the session writes. Removed by 4.5, setup",
     ),
     (
         "shipmill.commands.items_show",
@@ -724,6 +703,12 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.host.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
     ("shipmill.host.sandbox", "a settings file's permission rules, an allowlist's entries"),
+    (
+        "shipmill.domain.gate.command_rules",
+        "a tool list's rules and a Bash rule's pattern, as Claude Code's flags and settings write them (spec 064)",
+    ),
+    ("shipmill.host.verify", "the delivery hook's own first stderr line, the rule it names (spec 064)"),
+    ("shipmill.host.plugin_folders", "the `gitdir:` line of a linked worktree's `.git` file (spec 039)"),
     ("shipmill.host.push", "git's patch hunks and remote URLs (S-081-9)"),
     ("shipmill.policy.private_file", "a TOML key's first part, to name an unknown key's line (S-081-4)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),

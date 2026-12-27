@@ -8,8 +8,9 @@ import pytest
 
 from shipmill.cli import _doctor_repo
 from shipmill.doctor import Check, PluginRow, PluginRows, doctor, plugin_checks
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.errors import ReleaseError
-from shipmill.plugin import Fetch, GateCli
+from shipmill.forge.plugin_release import Fetch
 from shipmill.requires import Requires
 from shipmill.version import Version
 from tests.conftest import Repo

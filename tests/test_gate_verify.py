@@ -15,10 +15,12 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.gate_records import Action
+from shipmill.domain.gate.verified import Planned, Result, Verified, VerifyEntry
 from shipmill.errors import ReleaseError
-from shipmill.hooks import HookTest
 from shipmill.host.git import Git, state_dir
-from shipmill.verify import VERIFY, Entry, Headless, Planned, Result, Verified, fingerprint, plan, plugin_root
+from shipmill.host.hook_test import HookTest
+from shipmill.host.verify import Headless, fingerprint, plan, plugin_root
+from shipmill.store.verified import VERIFY, load_verified, save_verified
 
 from .old_tick import Decision, tick_lines
 from .test_gate import NO_PRUNE, NOW, FakeClaude
@@ -26,8 +28,8 @@ from .test_gate_headless import SESSION, Reads, login, same
 from .tick_cases import gate
 
 COMMANDS = ("pnpm install --frozen-lockfile", "pnpm test")
-PASS = [Entry(c, Result.OK, "") for c in COMMANDS]
-FAIL = [PASS[0], Entry("pnpm test", Result.NOT_FOUND, "pnpm is not on the gate's PATH: /usr/bin")]
+PASS = [VerifyEntry(c, Result.OK, "") for c in COMMANDS]
+FAIL = [PASS[0], VerifyEntry("pnpm test", Result.NOT_FOUND, "pnpm is not on the gate's PATH: /usr/bin")]
 Tick = tuple[Decision, str | None]
 
 
@@ -52,7 +54,7 @@ class Planner:
 
     claude: FakeClaude
     fp: str = "a" * 64
-    entries: list[Entry] = field(default_factory=lambda: list(PASS))
+    entries: list[VerifyEntry] = field(default_factory=lambda: list(PASS))
     order: list[str] = field(default_factory=list)
     planned: list[tuple[str, ...]] = field(default_factory=list)
     ran: int = 0
@@ -63,7 +65,7 @@ class Planner:
         before = len(self.claude.started)
         return Planned(self.fp, lambda: self.run(before))
 
-    def run(self, before: int) -> list[Entry]:
+    def run(self, before: int) -> list[VerifyEntry]:
         assert len(self.claude.started) == before, "the check runs before the session starts"
         self.order.append("check")
         self.ran += 1
@@ -206,7 +208,7 @@ def test_s064_7_a_passing_result_is_not_checked_again_until_the_fingerprint_chan
 @pytest.mark.parametrize(("hours", "ran"), [(23, 0), (24, 1)])
 def test_s064_7_a_failing_result_is_checked_again_when_retry_hours_old(checkout: Git, hours: int, ran: int) -> None:
     planner = Planner(FakeClaude(), entries=list(FAIL))
-    Verified(planner.fp, NOW - dt.timedelta(hours=hours), tuple(FAIL), planner.fp).save(verify_json(checkout))
+    save_verified(verify_json(checkout), Verified(planner.fp, NOW - dt.timedelta(hours=hours), tuple(FAIL), planner.fp))
     decision, launched = tick(checkout, config(), planner)
     assert planner.ran == ran and launched == str(SESSION)
     assert (decision.verify is not None) == bool(ran)
@@ -216,9 +218,9 @@ def test_2487_a_rewritten_result_drops_an_older_files_notified(checkout: Git) ->
     """D-161: verify.json's notified is null on every result written since, so a check that
     rewrites a file an older gate wrote with notified set does not carry it forward"""
     planner = Planner(FakeClaude(), entries=list(FAIL))
-    Verified(planner.fp, NOW - dt.timedelta(hours=24), tuple(FAIL), planner.fp).save(verify_json(checkout))
+    save_verified(verify_json(checkout), Verified(planner.fp, NOW - dt.timedelta(hours=24), tuple(FAIL), planner.fp))
     tick(checkout, config(), planner)
-    written = Verified.load(verify_json(checkout))
+    written = load_verified(verify_json(checkout))
     assert planner.ran == 1 and written is not None and written.notified is None
 
 
@@ -314,7 +316,7 @@ def test_2487_a_failing_result_is_recorded_and_sends_no_notification(checkout: G
     decision, launched = tick(checkout, config(), planner)
     lines = tick_lines(decision, launched, (), (), dry_run=False)
     assert not [line for line in lines if "notified" in line or "notify failed" in line]
-    written = Verified.load(verify_json(checkout))
+    written = load_verified(verify_json(checkout))
     assert written is not None and written.notified is None and launched == str(SESSION)
     tick(checkout, config(), planner, now=later(25))  # retry_hours: checked again, still failing
     assert planner.ran == 2
@@ -322,7 +324,7 @@ def test_2487_a_failing_result_is_recorded_and_sends_no_notification(checkout: G
 
 def test_2487_a_result_not_yet_retry_hours_old_is_not_checked_again(checkout: Git) -> None:
     planner = Planner(FakeClaude(), entries=list(FAIL))
-    Verified(planner.fp, NOW - dt.timedelta(hours=1), tuple(FAIL), None).save(verify_json(checkout))
+    save_verified(verify_json(checkout), Verified(planner.fp, NOW - dt.timedelta(hours=1), tuple(FAIL), None))
     before = verify_json(checkout).read_text(encoding="utf-8")
     decision, _ = tick(checkout, config(), planner)
     assert planner.ran == 0 and decision.verify is None
@@ -332,12 +334,13 @@ def test_2487_a_result_not_yet_retry_hours_old_is_not_checked_again(checkout: Gi
 def test_s064_6_verify_json_round_trips_and_a_malformed_one_fails(tmp_path: Path) -> None:
     path = tmp_path / VERIFY
     result = Verified("e" * 64, NOW, tuple(FAIL), None)
-    result.save(path)
-    assert Verified.load(path) == result
-    path.write_text(json.dumps(result.record() | {"at": "2026-10-04T12:00:00"}), encoding="utf-8")
+    save_verified(path, result)
+    assert load_verified(path) == result
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(saved | {"at": "2026-10-04T12:00:00"}), encoding="utf-8")
     with pytest.raises(ReleaseError, match="at has no time zone"):
-        Verified.load(path)
+        load_verified(path)
     entry = {"command": "x", "result": "maybe", "detail": ""}
-    path.write_text(json.dumps(result.record() | {"entries": [entry]}), encoding="utf-8")
+    path.write_text(json.dumps(saved | {"entries": [entry]}), encoding="utf-8")
     with pytest.raises(ReleaseError, match="malformed"):
-        Verified.load(path)
+        load_verified(path)

@@ -33,7 +33,7 @@ How to read the tables:
   named by the JSON it is
 - The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
   `domain/gate/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
-  `gate`, `history`, `plugin` and `forge/tick_read` keep
+  `gate`, `history` and `forge/tick_read` keep
   the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types
 - The gate's walk is `reconcile/walk.py` since spec 173's slice 14 (#3629), its inputs one `WalkInput`. What
   it goes by is in `domain/gate/`: the tiers' kinds and the order in `walk_order.py`, over the watch's table in
@@ -579,14 +579,13 @@ any text, since an interactive session's id is no UUID (spec 173).
 | Name | Declaration | What it is |
 |---|---|---|
 | `Holder` | `claim_lease.Holder` (moved from `claims.Holder`) | the writer of a claim (`gate <session id>`), not `model.Holder`, who takes an item's next step (1.3) |
-| `Listed` | `plugin.Listed` | an install of the plugin, not an open item |
 | `ListedRepo` | `domain.leaks.ListedRepo` | a repo the private file lists |
 | `Item` | `domain.items.area_history`'s `Revert`, `SettledDecision`, `Incident`, `OpenPullRequest` | one history item a reviewer reads |
 | `PlanItem` | `goal_plan.PlanItem` | an item of a goal's plan (1.12), not an issue until it is filed |
 | `Step` | `ops.relay.Step` | a write a relay makes after its comment: how a dry run says it, and the write |
 | `Step` | `workflows.Step` | a step of a GitHub Actions job |
 | `Step` | `app_install.Step` | what one account needs to install the App |
-| `Step` | `plugin_clean.Step` | one install `plugin-clean` removes |
+| `Step` | `domain.gate.plugin_clean.Step` | one install `plugin-clean` removes |
 | `Step` | `gate.PrecheckStep`, `reconcile/precheck.Prechecked` | what the pre-check needs, and what it decided |
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
@@ -603,7 +602,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `Decision` | `planner.Decision` | a release plan's decision |
 | `Decision` | `domain.measures.measured.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
 | `Plan` | `app_create.Plan` | the App to create |
-| `Plan` | `planner.Planner`, `verify.Planned` | a release plan, and a planned verification |
+| `Plan` | `planner.Planner`, `domain.gate.verified.Planned` | a release plan, and a planned verification |
 | `Check` | `ops/host_checks.Check` | one check of the host's machinery |
 | `Request` | `ops.project_check.Check` | a project's check issue to file |
 | Session-shaped | `host.sandbox.Where`, `host.sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
@@ -839,7 +838,6 @@ the issue that splits it.
 | `domain/gate/usage_windows` | Model | the windows `/usage` names, and whether a session may fan out (spec 157) |
 | `store/credential_pauses` | Adapter | the pauses' files, shared by every gate on the host (spec 089) |
 | `cli` | Mixed: Adapter and Guardrails, #2727 | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs, and holds one of its own, `_hold_never`, on `gh pr merge` (S-030-13, S-030-23, S-072-6) |
-| `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
 | `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
@@ -865,7 +863,7 @@ the issue that splits it.
 | `host/git` | Adapter | the git operations on a checkout |
 | `ops.text_write` | Guardrails | what a plain text write of `shipmill gh` may say, and what a close may leave behind (S-171-38, S-171-39) |
 | `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
-| `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
+| `domain/gate/hook_test`, `host/hook_test` | Guardrails | the delivery hooks' self-test (spec 026): what it shows a hook and its verdict, and its run |
 | `domain/gate/host_pause` | Model | the host's pause on a rate limit or a full disk: when an end writes one and when it lifts (spec 095) |
 | `domain/gate/preflight_pause` | Model | the host's pauses a launch preflight or a session's end writes (D-167, D-183) |
 | `store/host_pause`, `store/preflight_pauses` | Adapter | those pauses' files, shared by every gate on the host |
@@ -900,8 +898,9 @@ the issue that splits it.
 | `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair; declared in `domain/marks/plan_marks.py` since spec 169, which the flat module imports back |
 | `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts; declared in `domain/items/plan_rule.py` since spec 169, which the flat module imports back |
 | `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
-| `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
-| `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |
+| `domain/gate/plugin_install`, `policy/plugin` | Model | the plugin's installs, the one a session would load, and what lags or shadows it (spec 031) |
+| `host/plugin`, `forge/plugin_release`, `store/gate_cli` | Adapter | those installs as Claude Code lists them and the gate's switch to their version (D-164), the latest release and PyPI's answer, and the version the gate last ran as |
+| `ops/plugin__clean`, `domain/gate/plugin_clean`, `host/plugin_folders` | Operations | `plugin-clean`: removes shadowing plugin installs (spec 039), its listing, and one removal in its folder |
 | `policy` | Policy | the release policy: lanes, triggers, gates, what a release rewrites |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
 | `ops.readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/items/readings.py` since spec 169, and the flat module is gone since spec 171 slice 11 |
@@ -927,7 +926,8 @@ the issue that splits it.
 | `policy/workflows_major`, `domain/release/workflow_pin` | Policy | the upgrade that moves the major version the workflows pin (spec 175) |
 | `verdict_row` | Model | the codec between a `model.StoredVerdict` with its `model.VerdictKey` and a row of the item cache's `verdicts` table (spec 159), as `store.codec` is for facts; it imports neither `store.cache` nor `sqlite3` |
 | `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair; declared in `domain/marks/verdicts.py` since spec 169, which the flat module imports back |
-| `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
+| `domain/gate/command_rules`, `domain/gate/verified` | Model | a command line's parts and the rules that allow them, and what the check of `[agents] verify` found (spec 064) |
+| `host/verify`, `store/verified` | Adapter | checks `[agents] verify` as a headless session would run it, and `verify.json` (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
 | `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
 | `reconcile/walk` | Reconciler | the walk of the tiers, over `domain/gate/walk_order`, `hands` and `walked` (#3629) |

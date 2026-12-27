@@ -16,9 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property, partial
 from pathlib import Path
 
-from shipmill import hooks, ops, refused
-from shipmill import plugin as plugins
-from shipmill import verify as verifying
+from shipmill import ops, refused
 from shipmill.agents import app_id_of, gh_identity_of
 from shipmill.app import (
     APP_KEY,
@@ -85,6 +83,7 @@ from shipmill.domain.gate.launch_preflight import (
 )
 from shipmill.domain.gate.listing import LISTING_VIEWS, ListingReads, VerdictRead, Verdicts
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
+from shipmill.domain.gate.plugin_install import Installed, effective
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Prechecks, Transport
 from shipmill.domain.gate.preflight_pause import PreflightPause, PreflightReads
 from shipmill.domain.gate.prompt import StateScripts, product_gh
@@ -97,6 +96,7 @@ from shipmill.domain.gate.sweep_writes import Notice, Proposals
 from shipmill.domain.gate.tick_answer import answer
 from shipmill.domain.gate.tick_journal import LogResult, TickEntry
 from shipmill.domain.gate.tick_report import FAILING, TickReport, TickTold
+from shipmill.domain.gate.verified import Planned, Planner, Verified
 from shipmill.domain.gate.walk_records import (
     CURSOR_OVERLAP,
     Cursor,
@@ -122,6 +122,7 @@ from shipmill.forge.command import run_command
 from shipmill.forge.host_rate import at_reserve, rate_probe
 from shipmill.forge.installation_reads import api_reads
 from shipmill.forge.open_pulls import open_pulls
+from shipmill.forge.plugin_release import loaded
 from shipmill.forge.precheck import paths as precheck_paths
 from shipmill.forge.precheck import through_tick
 from shipmill.forge.repo_gh import RepoGh
@@ -137,11 +138,24 @@ from shipmill.host.claude_session import Claude, ClaudeCli, stop_group
 from shipmill.host.disk import free_space
 from shipmill.host.gate_checkout import GitCheckout, check_origin, clear_drafts, origin_head, shared_landing
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import run_hook, self_test
 from shipmill.host.landing_config import head_config
+from shipmill.host.plugin import (
+    LIST,
+    SWITCHED,
+    Exec,
+    PluginHost,
+    Runner,
+    listed_installs,
+    plugin_version,
+    session_project,
+    switch,
+)
 from shipmill.host.replaced import replace_process
 from shipmill.host.sandbox import EXPERIMENTAL, Sandbox
 from shipmill.host.sandbox_grant import Deferred, Grant, GrantReads
 from shipmill.host.session_sandbox import Sandboxer, item_granting, sandbox_for
+from shipmill.host.verify import Headless, plan, plugin_root
 from shipmill.host.watch_checkout import watched
 from shipmill.host.workflow_files import at_landing_head
 from shipmill.host.worktrees import ClaudeSessions, GitTreeReads, GitWorktrees
@@ -162,6 +176,7 @@ from shipmill.policy.environments import OperateConfig
 from shipmill.policy.gate_job import CHECK_FAILURES
 from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as read_window
+from shipmill.policy.plugin import Loaded
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.requires import running
 from shipmill.policy.roles import LoginReader, ResolvedRole, resolve
@@ -180,6 +195,7 @@ from shipmill.store import gate_records, gate_snapshot, proposed, session_waits,
 from shipmill.store.cache import read_listing
 from shipmill.store.credential_pauses import held_pause, noted_end, pauses_dir
 from shipmill.store.follow import follow
+from shipmill.store.gate_cli import CLI_RECORD, save_cli
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.gates import gate_credential, origin_repo
 from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host
@@ -212,6 +228,7 @@ from shipmill.store.session_log import (
 from shipmill.store.session_waits import unread_sandboxed
 from shipmill.store.tick_journal import entry_record, log_result
 from shipmill.store.tick_reads import KNOWN, ReadsFolder
+from shipmill.store.verified import VERIFY, load_verified, save_verified
 from shipmill.store.walk_records import restored
 
 NAME = "gate"
@@ -232,7 +249,7 @@ STATE_FILES = (
     gate_records.PRUNE,
     gate_records.TICK,
     session_waits.LAST_RESULT,
-    verifying.VERIFY,
+    VERIFY,
     session_waits.SANDBOX_READ,
     session_waits.DENIED_RECORD,
     PRECHECK,
@@ -248,7 +265,7 @@ STATE_FILES = (
     PROPOSED,
     gate_records.TICKS,
     gate_records.SESSIONS_JOURNAL,
-    plugins.CLI_RECORD,
+    CLI_RECORD,
     BOT_IDS,
     HELPERS,
     SHIMS,
@@ -316,7 +333,7 @@ class Tick:
     app_key_named: bool = False
     app_env: Callable[[Identity], Mapping[str, str]] | None = None
     login: Callable[[], str] | None = None
-    plugin: plugins.PluginHost | None = None
+    plugin: PluginHost | None = None
     hooks: Callable[[], HookVerdict] | None = None
     auth: Callable[[Token | None], ClaudeAuth] | None = None
     roles: Callable[[RolesConfig, LoginReader], Sequence[ResolvedRole]] | None = None
@@ -328,7 +345,7 @@ class Tick:
     stop: Stop | None = None
     catch_up: Callable[[], bool] | None = None
     upgrades: Upgrader[Identity] | None = None
-    verify: verifying.Planner | None = None
+    verify: Planner | None = None
     permissions: Seams[Identity] | None = None
     pauses: Path | None = None
     usage: UsageProbe | None = None
@@ -590,7 +607,7 @@ class Files:
 
     def keep_cli(self) -> None:
         if self.tick.plugin is not None and not self.tick.dry_run:
-            plugins.save_cli(self.state / plugins.CLI_RECORD, self.tick.plugin.cli.version)
+            save_cli(self.state / CLI_RECORD, self.tick.plugin.cli.version)
 
     def check_held(self) -> None:
         walk_records.load_held(self.state / walk_records.HELD)
@@ -857,7 +874,7 @@ class GitHub:
 class Plugin:
     """The install a session here would load, or why it can't be told (spec 031)"""
 
-    raw: plugins.Loaded
+    raw: Loaded
 
     def loads(self) -> LoadedPlugin | None:
         return None if self.raw.error is not None else as_loaded(self.raw.install, self.raw.project)
@@ -888,7 +905,7 @@ class Preflights:
         if host is None:
             return None
         root = self.tick.git.root
-        return Plugin(plugins.loaded(root, project_of(self.tick.git), host.run, host.cli, host.bound()))
+        return Plugin(loaded(root, project_of(self.tick.git), host.run, host.cli, host.bound()))
 
     def hooks(self) -> HookVerdict | None:
         return None if self.tick.hooks is None else self.tick.hooks()
@@ -918,21 +935,21 @@ def read_credential(tick: Tick, read: Callable[[], Credential]) -> Credential:
     return found
 
 
-def as_loaded(install: plugins.Listed | None, project: Path) -> LoadedPlugin | None:
+def as_loaded(install: Installed | None, project: Path) -> LoadedPlugin | None:
     return None if install is None else LoadedPlugin(str(install.version), install.scope.keyed, str(project))
 
 
 def project_of(git: Git) -> Path:
     """The folder Claude Code keys a session's project settings by: the main checkout's"""
     common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
-    return plugins.session_project(git.root, common)
+    return session_project(git.root, common)
 
 
-def loads_now(git: Git, host: plugins.PluginHost) -> LoadedPlugin | None:
+def loads_now(git: Git, host: PluginHost) -> LoadedPlugin | None:
     """#2492: the install a session in the checkout would load now, read on the host alone, with no GitHub"""
-    installs = plugins.listed_installs(host.run(["claude", "plugin", "list", "--json"], git.root))
+    installs = listed_installs(host.run(LIST, git.root))
     project = project_of(git)
-    return as_loaded(plugins.effective(installs, project), project)
+    return as_loaded(effective(installs, project), project)
 
 
 def first_read(tick: Tick, reads: Prechecker, sessions: Sequence[Session], walk: bool, sweep: bool) -> Prechecked:
@@ -1078,19 +1095,19 @@ def version_of(plugin: PluginRead | None) -> Version | None:
 
 @dataclass(frozen=True, slots=True)
 class Made:
-    found: verifying.Verified
+    found: Verified
     path: Path
 
     def line(self) -> str:
         return self.found.line()
 
     def save(self) -> None:
-        self.found.save(self.path)
+        save_verified(self.path, self.found)
 
 
 @dataclass(frozen=True, slots=True)
 class PlannedCheck:
-    planned: verifying.Planned
+    planned: Planned
     path: Path
     now: dt.datetime
 
@@ -1099,20 +1116,20 @@ class PlannedCheck:
         return self.planned.fingerprint
 
     def run(self) -> Made:
-        return Made(verifying.Verified(self.fingerprint, self.now, tuple(self.planned.run()), None), self.path)
+        return Made(Verified(self.fingerprint, self.now, tuple(self.planned.run()), None), self.path)
 
 
 @dataclass(frozen=True, slots=True)
 class Verify:
     tick: Tick
-    planner: verifying.Planner
+    planner: Planner
 
     @property
     def path(self) -> Path:
-        return self.tick.state / verifying.VERIFY
+        return self.tick.state / VERIFY
 
-    def prior(self) -> verifying.Verified | None:
-        return verifying.Verified.load(self.path)
+    def prior(self) -> Verified | None:
+        return load_verified(self.path)
 
     def plan(self, commands: tuple[str, ...]) -> PlannedCheck:
         return PlannedCheck(self.planner(commands), self.path, self.tick.now)
@@ -1301,9 +1318,9 @@ class Machine:
     pulls: Callable[[Path], TreePulls] = WorktreePulls
     sessions: Callable[[Path], OpenSessions] = ClaudeSessions
     writer: Callable[..., Writer] = Writer
-    run: plugins.Runner = answered
+    run: Runner = answered
     files: TokenFs = HOST_FILES
-    execute: plugins.Exec = replace_process
+    execute: Exec = replace_process
     now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC)
 
     @property
@@ -1397,7 +1414,7 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
         raise ShipmillError(f"--view orders the listing of `gate --dry-run --walk` alone; drop --view {args.view}")
     switched = as_the_plugin(argv, args.repo, here)
     if here.environ is None:  # read once: the sessions this tick starts don't inherit the marker
-        os.environ.pop(plugins.SWITCHED, None)
+        os.environ.pop(SWITCHED, None)
     if args.sandbox:  # #2082: once a tick
         to_stderr(EXPERIMENTAL)
     report = tick(Wiring(args, here).tick(switched))
@@ -1424,11 +1441,11 @@ def as_the_plugin(argv: Sequence[str], root: Path, here: Machine) -> Switch | No
     git = Git(root)
 
     def target() -> Version | None:
-        return plugins.plugin_version(root, project_of(git), here.run)
+        return plugin_version(root, project_of(git), here.run)
 
     repo, rest = ahead(argv)  # `--repo` stands before the command, where every release reads it
     words = [*repo, NAME, *rest]
-    return plugins.switch(words, dict(here.env), running(), target, lambda cmd: here.run(cmd, root), here.execute)
+    return switch(words, dict(here.env), running(), target, lambda cmd: here.run(cmd, root), here.execute)
 
 
 class Wiring:
@@ -1586,32 +1603,32 @@ class Wiring:
         """The App's helpers, in the state folder, running this very shipmill"""
         return prepare_session(identity, self.state / HELPERS, Path(sys.executable), self.root, self.repo, self.path)
 
-    def plugin(self) -> plugins.PluginHost:
+    def plugin(self) -> PluginHost:
         """Spec 031: what the launch reads the plugin with"""
         here = self.here
         job = read_job(self.repo, here.user_home)
         bound = lambda: requires.check(raw(self.config_text()))  # noqa: E731
-        return plugins.PluginHost(here.run, gate_cli(running(), job, self.repo), bound, here.user_home)
+        return PluginHost(here.run, gate_cli(running(), job, self.repo), bound, here.user_home)
 
     def hook_test(self) -> Callable[[], HookVerdict]:
         """Spec 026's self-test, its programs looked up on the gate's PATH"""
         here = self.here
         which: Callable[[str], str | None] = partial(shutil.which, path=self.path)
-        return partial(hooks.self_test, self.root, here.run, hooks.run_hook, which, here.user_home, here.env)
+        return partial(self_test, self.root, here.run, run_hook, which, here.user_home, here.env)
 
     def session_plugin(self) -> Callable[[], tuple[Path, str]]:
         """Spec 064: the install a session in the checkout loads"""
-        return partial(verifying.plugin_root, self.root, self.here.run, self.here.user_home)
+        return partial(plugin_root, self.root, self.here.run, self.here.user_home)
 
-    def verifier(self, confine: Sandboxer | None) -> verifying.Planner:
+    def verifier(self, confine: Sandboxer | None) -> Planner:
         """Spec 064's check of [agents] verify as a headless session here meets it, in its sandbox with
         `--sandbox` (S-087-16)"""
         here, git = self.here, self.git
-        session = verifying.Headless.of(self.args.claude_arg, here.env, here.user_home)
+        session = Headless.of(self.args.claude_arg, here.env, here.user_home)
         boxed = None if confine is None else partial(confine, None)
 
-        def planned(commands: tuple[str, ...]) -> verifying.Planned:
-            return verifying.plan(
+        def planned(commands: tuple[str, ...]) -> Planned:
+            return plan(
                 commands, self.root, session, git.default_branch, git.show, self.session_plugin(), run_command, boxed
             )
 

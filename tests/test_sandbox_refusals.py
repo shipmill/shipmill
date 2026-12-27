@@ -16,36 +16,22 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.commands.gate import STATE_FILES
 from shipmill.doctor import verify_checks
+from shipmill.domain.gate.command_rules import Allowlist, HookRefusal, Part
 from shipmill.domain.gate.gate_records import Action, Hand, Handed, SandboxRefused
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.sandbox_refusal import Violation, violations
+from shipmill.domain.gate.verified import SRT_INSTALL, Result, Verified, VerifyEntry, fix
 from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
+from shipmill.host.verify import NO_SRT, Confined, Headless, Ran, fingerprint, judge, plan, srt_settings
 from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.gate_records import HANDED, TICK, save_handed
 from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.session_log import SessionLog
 from shipmill.store.session_waits import SANDBOX_READ, unread_sandboxed
-from shipmill.verify import (
-    NO_SRT,
-    SRT_INSTALL,
-    Allowlist,
-    Confined,
-    Entry,
-    Headless,
-    Part,
-    Ran,
-    Refusal,
-    Result,
-    Verified,
-    fingerprint,
-    fix,
-    judge,
-    plan,
-    srt_settings,
-)
+from shipmill.store.verified import save_verified
 
 from .old_tick import Decision, load_tick, tick_lines
 from .test_gate import FakeClaude
@@ -209,7 +195,7 @@ class Hook:
     def parts(self, command: str, cwd: Path) -> list[Part]:
         return [Part(command, command.split()[0], command)]
 
-    def refusal(self, part: Part, cwd: Path, env: Mapping[str, str]) -> Refusal | None:
+    def refusal(self, part: Part, cwd: Path, env: Mapping[str, str]) -> HookRefusal | None:
         return None
 
 
@@ -240,7 +226,7 @@ def a_sandbox(tmp_path: Path, config: SandboxConfig = NONE_DECLARED) -> Sandbox:
     return launch(where, config, None, ())
 
 
-def run(tmp_path: Path, shell: Shell, confined: Confined | None, settings: Path | None = None) -> Entry:
+def run(tmp_path: Path, shell: Shell, confined: Confined | None, settings: Path | None = None) -> VerifyEntry:
     session = headless_session(tmp_path)
     return judge(CURL, tmp_path, ALL, session, Hook(), shell, 60.0, confined, settings)
 
@@ -252,7 +238,7 @@ def test_s087_16_each_command_runs_through_srt_with_the_sessions_rules_and_env(t
     with srt_settings(confined) as settings:
         assert settings is not None
         written = json.loads(settings.read_text(encoding="utf-8"))
-        assert run(tmp_path, shell, confined, settings) == Entry(CURL, Result.OK, "")
+        assert run(tmp_path, shell, confined, settings) == VerifyEntry(CURL, Result.OK, "")
     assert not settings.exists()  # gone once the check ends
     [(argv, env)] = shell.calls
     assert argv == ["/opt/bin/srt", "--settings", str(settings), CURL]
@@ -265,7 +251,7 @@ def test_s087_16_each_command_runs_through_srt_with_the_sessions_rules_and_env(t
 def test_s087_16_a_command_the_sandbox_refused_reads_refused_by_sandbox_naming_the_host(tmp_path: Path) -> None:
     confined = Confined("/opt/bin/srt", a_sandbox(tmp_path))
     entry = run(tmp_path, Shell(Ran(56, REFUSAL_TEXT)), confined, tmp_path / "s.json")
-    assert entry == Entry(CURL, Result.SANDBOX_REFUSED, "the sandbox refused a connection to example.com")
+    assert entry == VerifyEntry(CURL, Result.SANDBOX_REFUSED, "the sandbox refused a connection to example.com")
     assert str(entry.result) == "refused by sandbox"
     assert fix(entry) == FIX  # an [agents.sandbox] entry, never an allowlist change
     blocked = run(tmp_path, Shell(Ran(56, "Connection blocked by network allowlist")), confined, tmp_path / "s.json")
@@ -273,9 +259,9 @@ def test_s087_16_a_command_the_sandbox_refused_reads_refused_by_sandbox_naming_t
 
 
 def test_s087_16_doctor_names_the_refusal_and_its_sandbox_fix(tmp_path: Path) -> None:
-    entry = Entry(CURL, Result.SANDBOX_REFUSED, "the sandbox refused a connection to example.com")
+    entry = VerifyEntry(CURL, Result.SANDBOX_REFUSED, "the sandbox refused a connection to example.com")
     path = tmp_path / "verify.json"
-    Verified("f" * 64, NOW, (entry,)).save(path)
+    save_verified(path, Verified("f" * 64, NOW, (entry,)))
     [row] = verify_checks((CURL,), path)
     assert row.status == "FAIL"
     assert row.detail == f"{CURL}: refused by sandbox: the sandbox refused a connection to example.com; {FIX}"
@@ -285,7 +271,7 @@ def test_s087_16_doctor_names_the_refusal_and_its_sandbox_fix(tmp_path: Path) ->
 def test_s087_16_without_srt_on_the_path_each_command_reads_not_checked(tmp_path: Path) -> None:
     shell = Shell(Ran(0, ""))
     entry = run(tmp_path, shell, Confined(None, a_sandbox(tmp_path)))
-    assert entry == Entry(CURL, Result.NOT_CHECKED, NO_SRT)
+    assert entry == VerifyEntry(CURL, Result.NOT_CHECKED, NO_SRT)
     assert f"{entry.result}: {entry.detail}" == "not checked: srt is not on the gate's PATH"
     assert shell.calls == []  # step 3 doesn't run
     assert SRT_INSTALL in fix(entry)

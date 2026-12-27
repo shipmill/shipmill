@@ -114,7 +114,6 @@ from shipmill import (
     fragments,
     model,
     operations,
-    plugin_clean,
     refused,
     script_commands,
     status,
@@ -203,7 +202,6 @@ from shipmill.github import (
     GitHub,
     WriteThrough,
 )
-from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host.claude import (
     absolute,
     inspect,
@@ -215,6 +213,7 @@ from shipmill.host.claude import (
 )
 from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import HookTest, run_hook, self_test
 from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
@@ -265,9 +264,6 @@ from shipmill.operate import (
 from shipmill.ops.checkout import refresh
 from shipmill.ops.required_contexts import RulesReader
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
-from shipmill.plugin import (
-    Runner,
-)
 from shipmill.policy import Lane, Policy
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
@@ -564,22 +560,6 @@ def _parser() -> argparse.ArgumentParser:
         p = sub.add_parser(group, add_help=False, help=script_commands.HELP[group])
         p.add_argument("words", nargs=argparse.REMAINDER)
 
-    p = sub.add_parser(
-        "plugin-clean",
-        help=(
-            "list the project- and local-scope installs of shipmill@shipmill that shadow the user install;"
-            " with --apply, remove them (spec 039)"
-        ),
-    )
-    p.add_argument(
-        "--apply",
-        action="store_true",
-        help=(
-            "uninstall each in its folder, restoring the folder's .claude/settings.json and settings.local.json;"
-            " only from a terminal, and only with a user-scope install on the host"
-        ),
-    )
-
     p = sub.add_parser("app-create", help="create the gate's GitHub App in one click (spec 006)")
     p.add_argument(
         "--owner", help="the personal account or org that owns the App (default: asked, else your personal account)"
@@ -700,7 +680,6 @@ def main(
     home: Path | None = None,
     downstream_reader: Reader | None = None,
     login: LoginReader | None = None,
-    claude: Runner | None = None,
     web: Web | None = None,
     deprecation_reads: deprecations_report.Reads | None = None,
     today: dt.date | None = None,
@@ -714,8 +693,7 @@ def main(
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
     downstream_reader for
     what doctor reads of the secrets and the downstream workflows, login for the
-    host's gh login, claude for the `claude plugin` and `gh api` commands
-    plugin-clean runs, web for github.com's device flow and the token revoke app-login and
+    host's gh login, web for github.com's device flow and the token revoke app-login and
     app-logout send (spec 051), deprecation_reads for what `deprecations` reads of each repo and
     today for the date its report names (spec 047), now for the moment a command reads
     the clock at, rules_reader for the branch rules doctor's landing row reads (spec 054), git_env
@@ -739,9 +717,6 @@ def main(
     # S-081-16: the private file's home is the account's, never $HOME, which a session can set
     private_home = home if home is not None else account_home()
 
-    if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
-        where = stdin or sys.stdin
-        return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
     if args.command == "app-token":
         return _app_token(root, args, api or UrllibApi(), signer or Openssl(), stdin or sys.stdin, env, user_home)
     if args.command == "app-install":

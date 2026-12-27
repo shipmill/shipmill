@@ -21,9 +21,9 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
 from shipmill.github_auth import GitHubAuth
-from shipmill.hooks import HookTest
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import HookTest
 from shipmill.ops.checkout import require_dedicated
 from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.reconcile.state_read import StateRead

@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.command_forms import (
+from shipmill.host.verify import DeliveryHook
+
+from .command_forms import (
     EXEMPT,
     LEAKS,
     Form,
@@ -21,7 +23,6 @@ from shipmill.command_forms import (
     session_runner,
     version,
 )
-from shipmill.verify import DeliveryHook
 
 ROOT = Path(__file__).resolve().parents[1]  # this repo is a plugin install's folder: hooks/ and .claude-plugin/
 VERSION = version(ROOT)

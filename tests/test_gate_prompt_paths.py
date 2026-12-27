@@ -18,9 +18,12 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.plugin_install import CACHE, GateCli, Installed, Scope
 from shipmill.domain.gate.prompt import StateScripts, headless_paragraph
+from shipmill.forge.plugin_release import READ_MARKETPLACE
 from shipmill.host.git import Git, state_dir
-from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
+from shipmill.host.plugin import PluginHost
+from shipmill.policy.plugin import Loaded
 from shipmill.requires import running
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.version import Version
@@ -146,7 +149,7 @@ def test_2219_without_an_install_path_the_gates_version_is_named_over_an_older_i
 
 
 def loaded(version: str) -> Loaded:
-    return Loaded(Path("/w"), Listed(Scope.USER, None, Version.parse(version)), None)
+    return Loaded(Path("/w"), Installed(Scope.USER, None, Version.parse(version)), None)
 
 
 def test_s148_3_the_pin_is_the_plugins_unless_it_is_older_than_the_gate() -> None:

@@ -12,6 +12,7 @@ import pytest
 
 from shipmill import UVX, status
 from shipmill.commands.factory import config_of
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
@@ -19,7 +20,6 @@ from shipmill.forge.landing_branch import landing_branch
 from shipmill.gh_call import pause_seconds
 from shipmill.host.git import Git
 from shipmill.launchd import label
-from shipmill.plugin import GateCli
 from shipmill.status import (
     STUCK_ROWS,
     YOURS_ROWS,

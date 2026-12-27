@@ -18,9 +18,9 @@ from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.hooks import HookTest
 from shipmill.host.disk import free_space
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import HookTest
 from shipmill.item_list import Listed, Listing
 from shipmill.model import Kind, Labels
 from shipmill.store.host_pause import HostSeams

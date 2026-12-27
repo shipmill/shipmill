@@ -29,19 +29,22 @@ from shipmill.domain.gate.gate_records import (
     SANDBOX_GRANT,
     SANDBOX_REFUSALS,
     SWEPT_KEY,
+    SWITCH_FLOOR,
     SWITCHED_KEY,
     Action,
+    Switch,
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge.command import run_command
-from shipmill.hooks import run_hook, self_test
+from shipmill.forge.plugin_release import loaded
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import run_hook, self_test
+from shipmill.host.plugin import SWITCHED, PluginHost, switch
+from shipmill.host.verify import plugin_root
 from shipmill.planner import Planner
-from shipmill.plugin import SWITCH_FLOOR, SWITCHED, PluginHost, Switch, loaded, switch
 from shipmill.policy import Policy
 from shipmill.requires import running
 from shipmill.store.gate_records import AFTER_KEYS, LIVE_KEYS, TICK, TICK_KEYS, save_tick
-from shipmill.verify import plugin_root
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
