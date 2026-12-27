@@ -36,7 +36,6 @@ from shipmill.domain.gate.spec_text import APPROVED_STATUSES, SPEC_PATH, spec_st
 from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, unkeyed
 from shipmill.domain.gate.zone_reads import WindowRead, ZoneFound
 from shipmill.domain.grammar import SHA
-from shipmill.domain.items import item_text
 from shipmill.domain.items.closing import title_closes
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.pull_plan import plan_problems, plan_serves
@@ -432,7 +431,7 @@ class Pull:
         # the agent marker on a line of its own makes it an agent's, whoever opened it (spec 055, D-62);
         # --agent names the ones judged, not a fork read beside them (D-219)
         handed = run.asked.agent and number in run.asked.prs
-        self.agent = handed or self.own or item_text.by_agent(self.body)
+        self.agent = handed or gate_review.by_agent(self.author, self.bot, self.body)
 
     def early(self, read_at: datetime, reads: PassReads) -> Early:
         """The judgment up to the review. A draft's files and zones aren't read (D-67)"""
@@ -717,11 +716,17 @@ class Pull:
         return replace(gate, base_red=found.red, base_repairs=found.repairs, base_pending=found.pending)
 
     def review(self) -> str:
-        """Why an agent's code has no review record covering its head (spec 055), "" when none is owed"""
-        return "" if not self.agent or docs_only(self.data, self.number, self.repo) else self.unreviewed()
+        """Why an agent's code has no review record covering its head (spec 055), "" when none is owed: the
+        step `shipmill state watch` asks too (gate_review.owed, #2857)"""
+        docs = functools.partial(docs_only, self.data, self.number, self.repo)
+        return gate_review.owed(self.agent, docs, self.at_head(), functools.partial(reviews_of, self.number, self.repo))
 
     def unreviewed(self, approvals: bool = True) -> str:
-        """Why no review on record covers the head: one covers the head it names and, in a checkout of the
+        """Why no review on record covers the head"""
+        return self.at_head().missing(reviews_of(self.number, self.repo), approvals)
+
+    def at_head(self) -> gate_review.HeadReview:
+        """Its head as its reviews are read against: one covers the head it names and, in a checkout of the
         repo, a head whose own change is the same"""
 
         @functools.cache
@@ -733,8 +738,7 @@ class Pull:
         def commits() -> tuple[PullCommit, ...]:
             return once(self.run.commits, (self.number, self.head), lambda: pull_commits(self.number, self.repo))
 
-        at_head = gate_review.HeadReview(self.number, self.head, self.bot, covers, commits)
-        return at_head.missing(reviews_of(self.number, self.repo), approvals)
+        return gate_review.HeadReview(self.number, self.head, self.bot, covers, commits)
 
 
 def asks(gate: Gate) -> bool:

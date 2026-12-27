@@ -3,7 +3,8 @@
 S-118-11): for an agent's code pull request, a review record covering its head that names a writer.
 Otherwise the watch lists it in PRS_OPEN, so a session reviews and records it, and `shipmill status`
 no longer tells the maintainer to merge what `shipmill gh pr merge` refuses. The watch asks the gate's
-own check (`pr_gate.review_owed`), here with a stand-in gh passed in"""
+own check (`state_watch.review_owed`, the gate's reads and its review step `ops.gate_review.owed`), here
+with a stand-in gh passed in"""
 
 import json
 import subprocess
@@ -17,7 +18,7 @@ from shipmill.commands import state_watch
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.items.item import MergeState
-from shipmill.scripts import pr_gate
+from shipmill.ops import gate_review
 from shipmill.status import Pull, Row, Verdict, report
 
 from . import reviews, watch_out
@@ -46,7 +47,7 @@ def listed(number: int, *labels: str, author: str = "app/shipmill-demo") -> dict
 
 
 def viewed(author: str = "app/shipmill-demo", body: str = "Fixes #7") -> dict[str, Any]:
-    """The pull request as the merge gate's `gh pr view` reads it (pr_gate.FIELDS): one code file"""
+    """The pull request as the merge gate's `gh pr view` reads it (`forge.gate_pulls.FIELDS`): one code file"""
     return {
         "state": "OPEN",
         "isDraft": False,
@@ -104,7 +105,7 @@ class Gh:
 
 def owed(gh: Gh, checkout: Path) -> Callable[[int], bool]:
     """The watch's unreviewed read through the gate's own check, on gh"""
-    return lambda number: bool(pr_gate.review_owed(number, REPO, BOT, str(checkout), execute=gh))
+    return lambda number: bool(state_watch.review_owed(number, REPO, BOT, str(checkout), execute=gh))
 
 
 def test_2857_the_gates_check_reads_an_agents_pr_without_a_record_naming_a_writer_at_its_head(
@@ -115,14 +116,39 @@ def test_2857_the_gates_check_reads_an_agents_pr_without_a_record_naming_a_write
         {7: [record(writer=None)], 8: [record(OLDER)], 9: [], 10: [record()]},
     )
     for number in (7, 8, 9):  # no writer, an older head, no record at all
-        assert pr_gate.review_owed(number, REPO, BOT, str(tmp_path), execute=gh) != "", number
-    assert pr_gate.review_owed(10, REPO, BOT, str(tmp_path), execute=gh) == ""
+        assert state_watch.review_owed(number, REPO, BOT, str(tmp_path), execute=gh) != "", number
+    assert state_watch.review_owed(10, REPO, BOT, str(tmp_path), execute=gh) == ""
 
 
 def test_2857_a_persons_pr_needs_no_record_and_its_reviews_are_not_read(tmp_path: Path) -> None:
     gh = Gh({4: viewed(author="amy", body="A fix by hand")}, {})
-    assert pr_gate.review_owed(4, REPO, BOT, str(tmp_path), execute=gh) == ""
+    assert state_watch.review_owed(4, REPO, BOT, str(tmp_path), execute=gh) == ""
     assert [c[1:3] for c in gh.calls] == [["pr", "view"]]  # one read: the pull request itself
+
+
+def test_2857_the_review_step_the_gate_and_the_watch_share_owes_nothing_for_a_persons_or_docs_alone() -> None:
+    """`ops.gate_review.owed`, which `script pr-gate`'s review and `state_watch.review_owed` both ask: a
+    person's reads neither its files nor its reviews, documentation alone reads no review, else the head's"""
+    asked: list[str] = []
+
+    def docs(answer: bool) -> Callable[[], bool]:
+        def read() -> bool:
+            asked.append("files")
+            return answer
+
+        return read
+
+    def listed_reviews() -> list[Any]:
+        asked.append("reviews")
+        return []
+
+    at_head = gate_review.HeadReview(7, HEAD, BOT, lambda commit: False, lambda: ())
+    assert gate_review.owed(False, docs(False), at_head, listed_reviews) == "" and asked == []
+    assert gate_review.owed(True, docs(True), at_head, listed_reviews) == "" and asked == ["files"]
+    assert gate_review.owed(True, docs(False), at_head, listed_reviews).startswith("no review of aaaaaaa")
+    assert asked == ["files", "files", "reviews"]
+    assert gate_review.by_agent(BOT, BOT, "") and not gate_review.by_agent("amy", BOT, "By hand")
+    assert gate_review.by_agent("amy", None, "Fixes #7\n<!-- shipmill:agent -->")
 
 
 def rows_of(prs: list[dict[str, Any]], land: str | None, unreviewed: Callable[[int], bool]) -> list[tuple[str, str]]:
@@ -175,10 +201,10 @@ def test_2857_the_watch_asks_the_gates_check_for_its_repo_and_bot_and_refuses_wh
     def stops(number: int, repo: str, bot_login: str | None, checkout: str) -> str:
         raise GateError("origin/main is not in the checkout")
 
-    def exits(number: int, repo: str, bot_login: str | None, checkout: str) -> str:
-        raise SystemExit("pr_gate: gh failed for #7: HTTP 502")
+    def fails(number: int, repo: str, bot_login: str | None, checkout: str) -> str:
+        raise GateError("gh failed for #7: HTTP 502")
 
-    for failing in (stops, exits):
+    for failing in (stops, fails):
         with pytest.raises(WatchRefused, match="review read of #7"):
             state_watch.gate_review(w, failing)(7)
 

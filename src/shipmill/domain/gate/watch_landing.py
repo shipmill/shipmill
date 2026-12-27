@@ -170,6 +170,15 @@ type Waits = Callable[[Sequence[Comment], str | None], bool]
 
 HoldStates = Callable[[set[Ref]], dict[Ref, str]]  # each held-on item's state, as triage_state.py's ref_state reads it
 
+type Unreviewed = Callable[[int], bool]
+"""#2857: whether the merge gate reads open pull request N UNREVIEWED (an agent's code pull request no
+review record naming a writer covers at its head), as the caller reads it with the gate's own check"""
+
+
+def none_unreviewed(number: int) -> bool:
+    """`placed`'s default: no pull request read UNREVIEWED, so a caller that asks nothing places as before"""
+    return False
+
 
 def head_sha(pr: dict[str, Any]) -> str:
     """An open pull request's headRefOid, 40 lowercase hex characters, or refused (#546)"""
@@ -328,6 +337,7 @@ def placed(
     land: str | None = None,
     queue: Queue | None = None,
     maintainers: answers.Maintainers = None,
+    unreviewed: Unreviewed = none_unreviewed,
 ) -> Placed:
     """The one place of each open pull request (number, isDraft, isCrossRepository, labels, headRefOid,
     assignees, author, depends): UNTRUSTED (with trusted_only, a head in a fork), else waiting on a
@@ -339,8 +349,9 @@ def placed(
     still open (states_of) or its question waits too, else nowhere when a person's draft, else
     waiting on an open item it depends on (S-160-23), else parked with a person (pr_people, #853),
     else to merge when land is propose and it is labelled shipmill-ready, in the land window's queue
-    or not (S-061-11, #3417), else in that queue, else ready, with its reply's time when its
-    question was answered, from the comments already read (S-122-4)"""
+    or not (S-061-11, #3417), and the merge gate wouldn't read it UNREVIEWED (unreviewed, asked only
+    then, #2857: its merge would be refused, so a session reviews it first), else in that queue, else
+    ready, with its reply's time when its question was answered, from the comments already read (S-122-4)"""
     untrusted: list[int] = []
     waiting: list[int] = []
     vetoed: list[int] = []
@@ -385,7 +396,7 @@ def placed(
             waits.append((number, linked[number]))  # spec 041: never handed to land while it waits
         elif people := pr_people(pr):
             parked.append((number, people))
-        elif land == "propose" and READY in labels:
+        elif land == "propose" and READY in labels and not unreviewed(number):
             to_merge.append(number)  # S-061-11: a person's merge, in the land window's queue or not (#3417)
         elif queue is not None and number in queue.entries:
             in_queue.append(number)

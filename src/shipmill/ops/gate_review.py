@@ -10,6 +10,7 @@ from shipmill.domain import author
 from shipmill.domain.gate.merge_verdict import moment
 from shipmill.domain.gate.review_facts import GivenReview, PullCommit
 from shipmill.domain.grammar import SHA
+from shipmill.domain.items import item_text
 from shipmill.domain.marks import agent_marker, review_marks
 from shipmill.ops.gate_reason import Reason
 from shipmill.ops.refusal import Code
@@ -89,6 +90,24 @@ class HeadReview:
 
     def _covers(self, commit: str) -> bool:
         return commit == self.head or self.covers(commit)
+
+
+def by_agent(author_login: str, bot_login: str | None, body: str) -> bool:
+    """Whether a pull request is an agent's (spec 055, D-62): the --bot-login's own, or one whose body carries
+    the agent marker on a line of its own, whoever opened it. author_login is spelled as --bot-login is"""
+    return (bot_login is not None and author_login == bot_login) or item_text.by_agent(body)
+
+
+def owed(
+    agent: bool, docs: Callable[[], bool], at_head: HeadReview, reviews: Callable[[], Sequence[GivenReview]]
+) -> str:
+    """The gate's review step (spec 055): why an agent's code pull request has no review on record covering its
+    head (at_head.missing), or "" when none is owed: a person's (agent false) needs no read, and one touching
+    documentation alone (docs) owes none; its reviews are read only past its files. The merge gate's review and
+    `shipmill state watch`'s read of a shipmill-ready pull request under propose (#2857) both ask this"""
+    if not agent or docs():
+        return ""
+    return at_head.missing(reviews())
 
 
 def record_of(review: GivenReview, bot_login: str | None) -> str | None:
