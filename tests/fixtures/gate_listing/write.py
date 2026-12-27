@@ -4,6 +4,9 @@ wheel, never this checkout, whose `walk.py` is gone:
 
     uvx --from shipmill==0.417.0 python tests/fixtures/gate_listing/write.py
 
+Slice 20 (#3636) then changed one answer in the file: #28, which a `found` hold keeps, is the maintainer's
+(S-173-32), which that release said was the agent's.
+
 `tests/test_s173_listing.py` builds the same cases with v2's types and compares its answers"""
 
 import datetime as dt

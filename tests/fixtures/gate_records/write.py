@@ -68,6 +68,9 @@ SHA = "5f3c" * 10
 ITEM = {"number": 12, "state": "NEW", "reason": "no walk this tick"}
 
 
+WAITED = ItemRef("octo/other", 5)  # what an idle hand waits on, which 0.385.0 left out of tick.json
+
+
 def minutes(count: float) -> dt.timedelta:
     return dt.timedelta(minutes=count)
 
@@ -95,7 +98,7 @@ def whole_tick() -> TickRecord:
             handed=(
                 HandedPull(772, NOW + minutes(90), HandWhy.RETRY),
                 HandedPull(774, None, HandWhy.RUNNING),
-                HandedPull(778, None, HandWhy.IDLE, ItemRef("octo/other", 5)),
+                HandedPull(778, None, HandWhy.IDLE, WAITED),
             ),
         ),
         (MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal("[agents.sandbox]", "hosts", "087", "the host", "fix it", why="is bad")),
@@ -220,6 +223,15 @@ def read(state: Path) -> str:
     lines = [repr(line) for line in history.load_ticks(state / history.TICKS)]
     ends = [repr(end) for end in history.load_sessions(state / history.SESSIONS_JOURNAL).values()]
     return "\n".join([*map(repr, ticks), *hands, *lines, *ends]) + "\n"
+
+
+def rewritten(kept: str, waited: str | None = None) -> str:
+    """The text of a tick.json of 0.385.0 as this tree writes it: each handed pull request has `waits`
+    (S-138-11), null as that release kept none, save waited, what the idle one of `whole_tick` waits on"""
+    tick = json.loads(kept)
+    for entry in (tick["in_flight"] or {}).get("handed", ()):
+        entry["waits"] = waited if entry["why"] == HandWhy.IDLE else None
+    return json.dumps(tick, indent=2) + "\n"
 
 
 if __name__ == "__main__":

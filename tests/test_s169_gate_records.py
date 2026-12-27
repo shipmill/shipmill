@@ -1,8 +1,8 @@
 """S-169-21: the types of the gate's records (the tick, the ticks, the sessions, the handed list) are
 in `domain.gate.gate_records`, their codec in `store.gate_records`, and the files the previous release
 wrote read the same. `tests/fixtures/gate_records` holds what shipmill 0.385.0 wrote and read back
-(its `write.py` says how); a file this tree writes from the same values is those bytes again, so a
-host that goes back to that release reads it as its own"""
+(its `write.py` says how); a file this tree writes from the same values is those bytes again, save
+tick.json's `waits` on each handed pull request (S-138-11), which `fixture.rewritten` adds"""
 
 import json
 import subprocess
@@ -43,11 +43,12 @@ def test_s169_21_the_tick_reads_and_writes_as_the_previous_release_did(tmp_path:
     names = ("tick.json", "tick-quiet.json", "tick-below-floor.json")
     found = [codec.load_tick(FILES / name, CATALOGUE) for name in names]
     assert [repr(t) for t in found] == read_by_0_385("TickRecord")
-    assert found[0] is not None and found[0].record() == fixture.whole_tick().record()
+    whole = fixture.rewritten(text(codec.TICK), str(fixture.WAITED))
+    assert json.loads(whole) == json.loads(json.dumps(fixture.whole_tick().record()))
     for name, tick in zip(names, found, strict=True):
         assert tick is not None and type(tick) is records.TickRecord
         codec.save_tick(tmp_path / name, tick)
-        assert (tmp_path / name).read_text(encoding="utf-8") == text(name)
+        assert (tmp_path / name).read_text(encoding="utf-8") == fixture.rewritten(text(name))
 
 
 def test_s169_21_the_ticks_read_as_the_previous_release_read_them(tmp_path: Path) -> None:
@@ -82,11 +83,16 @@ def test_s169_21_the_handed_list_reads_and_writes_as_the_previous_release_did(tm
 
 def test_s169_21_a_gate_writes_the_files_the_previous_release_wrote(tmp_path: Path) -> None:
     """The same values through the gate's own writers, `history_step` included, give the same bytes,
-    so the previous release reads this one's files as it reads its own"""
+    save tick.json's `waits`, which reads back as the item the idle hand waits on"""
     fixture.write(tmp_path)
     written = {p.name: p.read_text(encoding="utf-8") for p in tmp_path.iterdir()}
-    assert written == {name: text(name) for name in written} and len(written) == 6
-    assert fixture.read(tmp_path).splitlines() == READ
+    kept = {name: text(name) for name in written}
+    assert (
+        written == kept | {codec.TICK: fixture.rewritten(kept[codec.TICK], str(fixture.WAITED))} and len(written) == 6
+    )
+    idle = f"why={records.HandWhy.IDLE!r}, waits="
+    assert sum(f"{idle}None" in line for line in READ) == 1
+    assert fixture.read(tmp_path).splitlines() == [r.replace(f"{idle}None", f"{idle}{fixture.WAITED!r}") for r in READ]
 
 
 def test_s169_21_a_tick_with_a_key_of_a_later_release_reads_without_it(tmp_path: Path) -> None:
