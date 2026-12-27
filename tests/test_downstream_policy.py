@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli
-from shipmill.downstream import Downstream, DownstreamConfig
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
+from shipmill.policy.downstream import Downstream, DownstreamConfig
 
 from .conftest import POLICY
 

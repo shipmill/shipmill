@@ -89,19 +89,13 @@
                   (then --body-file's text), comments the feature verdict holding #N on it, and
                   prints its URL; run again, it finishes what a failed run left; it never files the
                   feature issue
-  downstream      the downstream repositories' tests on a pull request (spec 032): start writes a
-                  check per [downstream] repository on the head and dispatches each one's workflow
-                  as the App; a fork's pull request waits for a person's workflow_dispatch,
-                  pinned with --sha to the head they read; collect finds each run by its
-                  shipmill-id and concludes its check
 
 Exit codes: 0 done (a plan may skip); 1 doctor found a failure, status found a row that needs
 action, factory found a problem or a check that failed to run, app-create or app-install left
 a repo without the App, app-logout deleted a token it couldn't revoke, deprecations found a
 repo relying on a deprecation, product check found a
-broken rule, review check found a malformed REVIEW.md, or downstream start's --sha is no longer
-the pull request's head; 2 bad input or a refused state, such as an edit of a file its check
-refuses, or a repo deprecations can't read.
+broken rule, or review check found a malformed REVIEW.md; 2 bad input or a refused state, such as an
+edit of a file its check refuses, or a repo deprecations can't read.
 """
 
 import argparse
@@ -205,23 +199,11 @@ from shipmill.doctor import (
 )
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
-from shipmill.downstream import (
-    AppDispatcher,
-    AppRuns,
-    GhLibrary,
-    GhReader,
-    HeadMoved,
-    Library,
-    Reader,
-    app_on_host,
-    collect,
-    dispatched_sha,
-    key_problem,
-    start,
-)
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
 from shipmill.forge.command import run_command
+from shipmill.forge.downstream_app import app_on_host
+from shipmill.forge.downstream_setup import GhReader, Reader
 from shipmill.forge.gh_call import Execute
 from shipmill.forge.gh_product import coordinator
 from shipmill.forge.writer import (
@@ -820,30 +802,6 @@ def _parser() -> argparse.ArgumentParser:
     ):  # also after it: `product check --repo DIR`
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
-    p = sub.add_parser("downstream", help="run the downstream repositories' tests on a pull request (spec 032)")
-    acting = p.add_subparsers(dest="downstream", required=True)
-    q = acting.add_parser(
-        "start", help="write a check per downstream on the pull request's head and dispatch each one's workflow"
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("--pr", required=True, type=int, help="the library's pull request")
-    q.add_argument("--app-key", required=True, type=Path, help="the private key of the App in [downstream] app_id")
-    q.add_argument(
-        "--actor",
-        help="who started a workflow_dispatch run ($GITHUB_TRIGGERING_ACTOR); omitted on pull_request_target",
-    )
-    q.add_argument(
-        "--sha",
-        help="with --actor: the full head SHA the person read; start refuses any other head with exit 1",
-    )
-    q = acting.add_parser(
-        "collect", help="read each downstream run start dispatched back into its check, once it ends or times out"
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("--pr", required=True, type=int, help="the library's pull request")
-    q.add_argument("--head", required=True, help="the full head SHA start wrote the checks on")
-    q.add_argument("--app-key", required=True, type=Path, help="the private key of the App in [downstream] app_id")
-
     p = sub.add_parser("launchd", help="run the gate for a dedicated checkout every few minutes (macOS)")
     p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its gate checkout")
     p.add_argument(
@@ -908,7 +866,6 @@ def main(
     state: Execute | None = None,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
-    library: Library | None = None,
     downstream_reader: Reader | None = None,
     login: LoginReader | None = None,
     claude: Runner | None = None,
@@ -923,8 +880,7 @@ def main(
     """github stands in for gh, http for the health checks, api for GitHub's REST API,
     signer for openssl, stdin for git's credential request, state for watch_state.py (and
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
-    library for the library's repository
-    `downstream start` and `collect` write checks on, downstream_reader for
+    downstream_reader for
     what doctor reads of the secrets and the downstream workflows, login for the
     host's gh login, claude for the `claude plugin` and `gh api` commands
     plugin-clean runs, web for github.com's device flow and the token revoke app-login and
@@ -979,10 +935,6 @@ def main(
         return _review(root, args)
     if args.command == "merge-checks":
         return _merge_checks(root, args, rules_reader or (GhRules(root) if shutil.which("gh") is not None else None))
-    if args.command == "downstream":
-        if args.downstream == "collect":
-            return _downstream_collect(root, args, library or GhLibrary(root), api or UrllibApi(), signer or Openssl())
-        return _downstream_start(root, args, library or GhLibrary(root), api or UrllibApi(), signer or Openssl())
     if args.command == "init":
         # checked before any write, on every path (spec 015)
         runs_on = None if args.runs_on is None else RunsOn.parse(args.runs_on)
@@ -1692,53 +1644,6 @@ def _milestones(root: Path, args: argparse.Namespace, github: GitHub | None) -> 
         print(f"not read: {error}")
     elif not rows:
         print("no milestone waits or was overtaken")
-    return 0
-
-
-def _downstream_start(root: Path, args: argparse.Namespace, library: Library, api: Api, signer: Signer) -> int:
-    """Spec 032: `downstream start`, run by the reusable downstream.yml on the default branch's
-    checkout, never the pull request's"""
-    if args.pr < 1:
-        raise ReleaseError(f"--pr is a pull request's number, got {args.pr}")
-    actor: str | None = args.actor
-    if actor is not None and not actor.strip():
-        raise ReleaseError("--actor names who started the run; omit it on pull_request_target")
-    # a person's start is pinned to the head they read (S-032-19); pull_request_target needs none
-    pinned = dispatched_sha(args.sha) if actor is not None or args.sha is not None else None
-    config = Policy.load(config_path(root)).downstream
-    if config is None:
-        raise ReleaseError(f"{CONFIG_PATH} has no [downstream] section, so no downstream repository to test")
-
-    def clock() -> dt.datetime:
-        return dt.datetime.now(dt.UTC)
-
-    dispatcher = AppDispatcher(config.app_id, args.app_key, signer, api, clock)
-    key = key_problem(config.app_id, args.app_key, signer, api, clock)
-    try:
-        lines = start(config, library, dispatcher, key, args.pr, actor, _doctor_repo(root), clock, pinned)
-    except HeadMoved as exc:
-        print(f"shipmill: {exc}", file=sys.stderr)
-        return 1
-    for line in lines:
-        print(line)
-    return 0
-
-
-def _downstream_collect(root: Path, args: argparse.Namespace, library: Library, api: Api, signer: Signer) -> int:
-    """Spec 032: `downstream collect`, run by the reusable downstream.yml on the default
-    branch's checkout once start has dispatched the downstream runs"""
-    if args.pr < 1:
-        raise ReleaseError(f"--pr is a pull request's number, got {args.pr}")
-    config = Policy.load(config_path(root)).downstream
-    if config is None:
-        raise ReleaseError(f"{CONFIG_PATH} has no [downstream] section, so no downstream run to collect")
-
-    def clock() -> dt.datetime:
-        return dt.datetime.now(dt.UTC)
-
-    runs = AppRuns(config.app_id, args.app_key, signer, api, clock)
-    for line in collect(config, library, runs, args.pr, args.head, clock, time.sleep):
-        print(line, flush=True)
     return 0
 
 

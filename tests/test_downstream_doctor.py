@@ -11,9 +11,11 @@ from shipmill import cli_command
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import DOWNSTREAM_CALLER, doctor, downstream_lacks
-from shipmill.downstream import SECRET, Downstream, Found, Unreadable, app_on_host
 from shipmill.errors import ReleaseError
+from shipmill.forge.downstream_app import app_on_host
+from shipmill.forge.downstream_setup import SECRET, Found, Unreadable
 from shipmill.init import downstream_caller_text
+from shipmill.policy.downstream import Downstream
 
 from .conftest import POLICY, Repo
 from .test_app import FakeSigner, key_file

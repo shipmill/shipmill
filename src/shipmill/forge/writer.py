@@ -554,7 +554,7 @@ class Writer:
             raise ValueError(f"gh {' '.join(args[:2])} is a write")
         done = self._gh(args, self._env(False))
         if done.returncode != 0:
-            raise ShipmillError(f"gh {' '.join(args[:3])} exited {done.returncode}: {_said(done)}")
+            raise ShipmillError(f"gh {' '.join(args[:3])} exited {done.returncode}: {said(done)}")
         return done.stdout
 
     def graphql(self, query: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
@@ -573,7 +573,7 @@ class Writer:
         done = self._gh(args, env)
         found = _answered(done)
         if found is None:
-            raise ShipmillError(f"gh api graphql exited {done.returncode}: {_said(done)}")
+            raise ShipmillError(f"gh api graphql exited {done.returncode}: {said(done)}")
         return found
 
     def mutate(self, ref: ItemRef, mutation: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
@@ -598,9 +598,9 @@ class Writer:
         what = f"gh {' '.join(args[:2])}"
         killed = done.returncode < 0  # by a signal, so nobody read GitHub's answer
         if killed or unsure(["gh", *args], done.returncode, done.stderr):
-            why = f"{what} on {ref or self.repo} failed and may have gone through: {_said(done)}"
+            why = f"{what} on {ref or self.repo} failed and may have gone through: {said(done)}"
             raise Unsettled(ref, why, landed=False)
-        raise ShipmillError(f"{what} exited {done.returncode}: {_said(done)}")
+        raise ShipmillError(f"{what} exited {done.returncode}: {said(done)}")
 
     def sent(self, body: str) -> str:
         """A body as it is sent: marked as an agent's, within GitHub's size and with no leak; refused
@@ -661,17 +661,17 @@ class Writer:
     def _through_forge(
         self, args: list[str], env: Mapping[str, str], stdin: str | None
     ) -> subprocess.CompletedProcess[str]:
-        found = shutil.which("gh", path=env.get("PATH", ""))
-        if found is None:
-            raise ShipmillError("gh is not on PATH", INSTALL)
-        return call(
-            [found, *args],
-            self._top,
-            env,
-            stdin,
-            caller=self._name,
-            folder=lambda given: budget_folder(given, self._home),
-        )
+        return through_forge(args, env, stdin, top=self._top, caller=self._name, home=self._home)
+
+
+def through_forge(
+    args: Sequence[str], env: Mapping[str, str], stdin: str | None, *, top: Path, caller: str, home: Path
+) -> subprocess.CompletedProcess[str]:
+    """gh run in the checkout by `forge.call`, which budgets, retries and records it"""
+    found = shutil.which("gh", path=env.get("PATH", ""))
+    if found is None:
+        raise ShipmillError("gh is not on PATH", INSTALL)
+    return call([found, *args], top, env, stdin, caller=caller, folder=lambda given: budget_folder(given, home))
 
 
 def _graphql(query: str, variables: Mapping[str, str | int]) -> list[str]:
@@ -688,5 +688,6 @@ def _answered(done: subprocess.CompletedProcess[str]) -> dict[str, Any] | None:
     return found if isinstance(found, dict) and (done.returncode == 0 or found.get("errors")) else None
 
 
-def _said(done: subprocess.CompletedProcess[str]) -> str:
+def said(done: subprocess.CompletedProcess[str]) -> str:
+    """What gh said of a failure"""
     return (done.stderr or done.stdout).strip()[:500]

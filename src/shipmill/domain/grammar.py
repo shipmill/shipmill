@@ -614,3 +614,18 @@ REFS_NAMED = re.compile(rf"#({NUMBER})(?!\d)")  # each `#N` a row names
 REFS_ONLY = re.compile(rf"#{NUMBER}(?: #{NUMBER})*")  # a row's detail that is only `#N` tokens (#1972)
 MARKDOWN_LEAD = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker (S-138-2)
 UNPRINTED = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # control characters, C0 and C1
+
+# Downstream tests (spec 032): what a job's name and a check's title are cleaned of, so neither breaks a code span
+# or a line of a log, and a workflow file's comments and its workflow_dispatch block, read as text
+LINE_UNSAFE = re.compile(r"[`\x00-\x1f\x7f]+")
+YAML_COMMENT = re.compile(r"(?:^|\s)#.*$", re.MULTILINE)
+DISPATCH_BLOCK = re.compile(
+    r"^(?P<indent>[ \t]*)workflow_dispatch:[ \t]*$(?P<body>(?:\n(?:(?P=indent)[ \t]+.*|[ \t]*$))*)", re.MULTILINE
+)
+SHA_INPUT = re.compile(r"^\s+sha:", re.MULTILINE)
+
+
+def run_named(shipmill_id: str) -> re.Pattern[str]:
+    """A run-name that carries the shipmill-id: not the id of a downstream named longer, nor of a library whose
+    owner's name ends with this one's"""
+    return re.compile(rf"(?<![A-Za-z0-9-]){re.escape(shipmill_id)}(?![a-z0-9-])")
