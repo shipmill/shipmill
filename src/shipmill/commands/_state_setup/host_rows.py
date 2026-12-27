@@ -6,9 +6,9 @@ from pathlib import Path
 
 from shipmill.commands._state_setup.row import Row, State
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.plugin_settings import FILE, PluginSettings
 from shipmill.domain.gate.watch_release import PLUGIN, SHIPMILL_REPO
 from shipmill.policy.agents import Plugin
+from shipmill.policy.plugin_settings import FILE, PluginSettings
 from shipmill.policy.wanted_labels import WantedLabel
 
 INSTALL = f"claude plugin marketplace add {SHIPMILL_REPO} && claude plugin install {PLUGIN} --scope user"

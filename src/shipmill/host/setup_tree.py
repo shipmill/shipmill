@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.plugin_settings import FILE
+from shipmill.policy.plugin_settings import FILE
 from shipmill.policy.table import CONFIG_PATH
 
 RULES = ("CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md")

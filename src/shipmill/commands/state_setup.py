@@ -41,7 +41,6 @@ from shipmill.commands.frame import MakeWriter
 from shipmill.commands.state_watch import Asked
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.plugin_settings import PluginSettings
 from shipmill.domain.grammar import RepoName
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.setup_hub import PersonGh, SetupHub
@@ -50,6 +49,7 @@ from shipmill.host import repo_checkout, watch_checkout
 from shipmill.host.setup_tree import SetupTree, app_keys, installs
 from shipmill.ops.setup import Lacking, fix, settings_fix
 from shipmill.policy.agents import Plugin
+from shipmill.policy.plugin_settings import PluginSettings
 from shipmill.policy.wanted_labels import wanted_labels
 from shipmill.store import watch_host
 

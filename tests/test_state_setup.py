@@ -11,9 +11,9 @@ from shipmill.commands._state_setup import config_rows, host_rows, texts
 from shipmill.commands._state_setup.config_rows import Config, Sibling
 from shipmill.commands._state_setup.row import DONE, Row, State
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.plugin_settings import PluginSettings
 from shipmill.host.setup_tree import RULES, SetupTree, app_keys
 from shipmill.policy.agents import Plugin
+from shipmill.policy.plugin_settings import PluginSettings
 from shipmill.store.watch_host import skill_names
 
 from .conftest import POLICY

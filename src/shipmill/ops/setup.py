@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.plugin_settings import FILE, PluginSettings
 from shipmill.ops.effect import RETRY
 from shipmill.policy.agents import Plugin
+from shipmill.policy.plugin_settings import FILE, PluginSettings
 from shipmill.policy.wanted_labels import WantedLabel
 
 
