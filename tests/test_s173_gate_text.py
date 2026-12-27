@@ -83,6 +83,7 @@ class Verdict:
 
     problem: str | None = None
     unread: bool = False
+    timed_out: bool = False
     notices: tuple[str, ...] = ()
     fix: str | None = "mend it"
     outage: bool = False

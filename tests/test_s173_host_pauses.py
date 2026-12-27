@@ -7,6 +7,7 @@ import datetime as dt
 import fcntl
 import shutil
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -244,3 +245,63 @@ def test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing(tmp_p
     assert shown.group(2).startswith("the installed shipmill@shipmill is no longer 0.417.0")
     kept = load_preflight(folder, Preflight.HOOKS)
     assert kept is not None and kept.holds
+
+
+# -- a self-test that only timed out (#3739)
+
+
+def slow_pause(folder: Path) -> None:
+    assert start_preflight(folder, refusal(Preflight.SLOW, None, "0.417.0"))
+
+
+def held_at(folder: Path, minutes: int, version: str | None = "0.417.0", dry_run: bool = False) -> HostHeld | None:
+    reads = PreflightReads(lambda: version, lambda: True)
+    return preflight_held(folder, "login", reads, NOW + minutes * MINUTE, dry_run, repo=REPO)
+
+
+def test_3739_a_timed_out_self_test_pauses_the_host_for_15_minutes_and_no_longer(tmp_path: Path) -> None:
+    slow_pause(tmp_path)
+    held = held_at(tmp_path, 14)
+    assert held is not None and "until it ends by itself at 2026-12-26T09:30+00:00" in held.reason
+    assert held.reason.startswith("hooks_timeout: ") and "rm " not in held.reason
+    assert held_at(tmp_path, 15, dry_run=True) is None
+    kept = load_preflight(tmp_path, Preflight.SLOW)
+    assert kept is not None and kept.holds  # a dry run lifts nothing
+    assert held_at(tmp_path, 15) is None
+    lifted = load_preflight(tmp_path, Preflight.SLOW)
+    assert lifted is not None and lifted.lifted == NOW + 15 * MINUTE
+    again = replace(refusal(Preflight.SLOW, None, "0.417.0"), at=NOW + 16 * MINUTE)
+    assert start_preflight(tmp_path, again) and held_at(tmp_path, 30) is not None  # it timed out once more
+
+
+def test_3739_the_timed_pause_holds_and_lifts_by_the_plugins_version_as_d_167_says(tmp_path: Path) -> None:
+    slow_pause(tmp_path)
+    assert held_at(tmp_path, 1, version=None) is None  # a gate on a project's install
+    assert held_at(tmp_path, 1) is not None
+    assert held_at(tmp_path, 1, version="0.418.0") is None
+    assert held_at(tmp_path, 1) is None  # lifted
+
+
+def test_3739_a_hook_that_answers_wrongly_holds_past_the_15_minutes(tmp_path: Path) -> None:
+    start_preflight(tmp_path, refusal(Preflight.HOOKS, None, "0.417.0"))
+    held = held_at(tmp_path, 24 * 60)
+    assert held is not None and held.reason.startswith("hooks_failed: ")
+
+
+def test_3739_a_gate_of_an_older_release_reads_nothing_of_a_timed_pause(tmp_path: Path) -> None:
+    """It refuses a key it doesn't know in `hooks_failed.json`, so the timed pause is a file of its own"""
+    slow_pause(tmp_path)
+    assert (tmp_path / "hooks_timeout.json").is_file() and not (tmp_path / "hooks_failed.json").exists()
+
+
+def test_3739_doctor_names_a_timed_pause_until_its_end(tmp_path: Path) -> None:
+    agents, folder = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS), tmp_path / "host"
+    slow_pause(folder)
+    held = held_at(folder, 1)
+
+    def row(minutes: int) -> tuple[str, str]:
+        at = NOW + minutes * MINUTE
+        found = host_pause_check(agents, REPO, None, tmp_path / "claude", tmp_path, lambda: at)
+        return found.status, found.detail
+
+    assert held is not None and row(1) == ("WARN", held.reason) and row(15)[0] == "PASS"

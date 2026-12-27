@@ -12,11 +12,13 @@ import pytest
 
 from shipmill import UVX, status
 from shipmill.commands.factory import config_of
+from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.forge.landing_branch import landing_branch
 from shipmill.gh_call import pause_seconds
+from shipmill.hooks import TIMED_OUT_FIX
 from shipmill.host.git import Git
 from shipmill.launchd import label
 from shipmill.plugin import GateCli
@@ -46,6 +48,7 @@ from tests.test_status_picture import (
     OBSERVE,
     REPO,
     URL,
+    checked,
     facts,
     gate,
     job,
@@ -249,6 +252,16 @@ def test_s026_16_a_gate_paused_on_a_failed_hook_self_test_waits_on_you_with_the_
     found = facts(gate=gate(job=job(last=last)))
     assert [(r.text, r.fix) for r in report(found).reasons] == [(f"the gate: {last}", update)]
     assert status.DECISION.match(last) is not None
+
+
+def test_3739_a_gate_paused_by_a_self_test_that_only_timed_out_waits_on_nobody() -> None:
+    at = dt.datetime(2026, 12, 26, 9, 0, tzinfo=dt.UTC)
+    pause = PreflightPause(Preflight.SLOW, None, at, "acme/web", "the Stop hook timed out", TIMED_OUT_FIX, "1.2.3")
+    found = facts(gate=gate(job=job(last=f"PAUSED: {pause.reason()}")))
+    assert report(found).reasons == []
+    assert "paused on this host by hooks_timeout until it ends by itself at 2026-12-26T09:15+00:00" in "\n".join(
+        checked(found)
+    )
 
 
 def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() -> None:

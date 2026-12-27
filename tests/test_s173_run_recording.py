@@ -193,6 +193,7 @@ class Probe:
     failed: bool = True
     ok: bool = False
     unread: bool = False
+    timed_out: bool = False
     notices: tuple[str, ...] = ()
 
     def reason(self) -> str:

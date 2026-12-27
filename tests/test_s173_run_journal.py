@@ -296,6 +296,7 @@ class Failed:
     failed = True
     ok = False
     unread = False
+    timed_out = False
 
     def reason(self) -> str:
         return "the hooks' self-test failed"

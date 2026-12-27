@@ -227,7 +227,7 @@ def test_a_network_pause_lifts_once_github_answers_asked_at_most_every_5_minutes
     assert github_held(tmp_path, HOST, answers, NOW + dt.timedelta(minutes=10), False) is None  # GitHub answered
     found = load_preflight(tmp_path, Preflight.NETWORK, HOST.name)
     assert found is not None and found.lifted == NOW + dt.timedelta(minutes=10) and len(asked) == 2
-    assert preflight_pauses(tmp_path, None, HOST) == []
+    assert preflight_pauses(tmp_path, None, HOST, NOW + dt.timedelta(minutes=10)) == []
 
 
 # -- Claude's API 403: auth, and the host pauses until one probe session passes

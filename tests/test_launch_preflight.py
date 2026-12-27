@@ -27,6 +27,7 @@ NOW = dt.datetime(2026, 12, 25, 9, 0, tzinfo=dt.UTC)
 BY = PausedBy("acme/widget", "login", Bucket("host"), ("/gates/widget",))
 USER = LoadedPlugin("1.2.3", keyed=False, project="/work/widget")
 FAILED = HookTest("the hook let a push through", "update the plugin")
+SLOW = HookTest("the Stop hook didn't finish: timed out after 10 s", "wait", timed_out=True)
 OUTAGE = GitHubAuth("GitHub answers 502", "wait", outage=True)
 
 
@@ -47,6 +48,7 @@ def refusal(
         (refusal(Action.CLAUDE_AUTH, auth=ClaudeAuth("not logged in")), Preflight.CLAUDE, "login", None),
         (refusal(Action.GITHUB_AUTH, github=OUTAGE), Preflight.GITHUB, "host", None),
         (refusal(Action.HOOKS_FAILED, hooks=FAILED), Preflight.HOOKS, None, "1.2.3"),
+        (refusal(Action.HOOKS_FAILED, hooks=SLOW), Preflight.SLOW, None, "1.2.3"),  # #3739
     ],
 )
 def test_a_cause_of_the_host_pauses_it(

@@ -286,6 +286,7 @@ class Probe:
     outage: bool = False
     fix: str | None = None
     unread: bool = False
+    timed_out: bool = False
     notices: tuple[str, ...] = ()
 
     @property

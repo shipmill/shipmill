@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.hooks import NO_CLAUDE, REFUSED, HookRun, HookTest, Which, run_hook, self_test
+from shipmill.hooks import NO_CLAUDE, REFUSED, TIMED_OUT_FIX, HookRun, HookTest, Which, run_hook, self_test
 from shipmill.host.git import Git
 from shipmill.plugin import CACHE, Listed, Scope, listed_installs
 from shipmill.version import Version
@@ -321,7 +322,31 @@ def test_s026_15_the_listing_reads_install_path() -> None:
 
 def test_run_hook_reports_a_timeout(tmp_path: Path) -> None:
     done = run_hook(["/bin/sh", "-c", "sleep 5"], "", tmp_path, {"PATH": "/usr/bin:/bin"}, 0.2)
-    assert done == HookRun(None, "timed out after 0.2 s")
+    assert done == HookRun(None, "timed out after 0.2 s", timed_out=True)
+    absent = run_hook([str(tmp_path / "absent")], "", tmp_path, {}, 5)
+    assert absent.code is None and not absent.timed_out
+
+
+@pytest.mark.parametrize("nth", [1, 2, 3, 4], ids=["refused", "commit", "stop", "stop-active"])
+def test_3739_a_hook_that_only_timed_out_is_told_from_one_that_fails(
+    agents_repo: Repo, tmp_path: Path, nth: int
+) -> None:
+    """Whichever of the self-test's four runs it is. A run that can't start stays a failure of the hook"""
+    files = install_copy(tmp_path / "install")
+
+    def tested(late: HookRun) -> HookTest:
+        calls = iter(range(1, 5))
+
+        def hook(argv: list[str], stdin: str, cwd: Path, env: Mapping[str, str], timeout: float) -> HookRun:
+            return late if next(calls) == nth else run_hook(argv, stdin, cwd, env, timeout)
+
+        return self_test(agents_repo.root, Host(files), hook, which(), tmp_path / "home", os.environ)
+
+    slow = tested(HookRun(None, "timed out after 10 s", timed_out=True))
+    assert slow.failed and slow.timed_out and slow.fix == TIMED_OUT_FIX
+    assert slow.problem is not None and slow.problem.endswith("timed out after 10 s")
+    broken = tested(HookRun(None, "could not start: no such file"))
+    assert broken.failed and not broken.timed_out and broken.fix is not None and "plugin update" in broken.fix
 
 
 # --- S-026-16: the gate's self-test ---------------------------------------------------------
