@@ -50,6 +50,7 @@ from shipmill.domain.items.label_registry import Wanted as Wanted
 from shipmill.domain.items.label_registry import Writer as Writer
 from shipmill.domain.items.label_registry import WriterKind as WriterKind
 from shipmill.domain.items.label_registry import color as color
+from shipmill.domain.items.label_registry import created_description as created_description
 from shipmill.domain.items.label_registry import description as description
 from shipmill.domain.items.label_registry import look as look
 from shipmill.domain.items.label_registry import record as record

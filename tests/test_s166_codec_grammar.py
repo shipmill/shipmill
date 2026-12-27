@@ -89,6 +89,8 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
         "shipmill.domain.release.version_text",
         "shipmill.domain.release.milestone_goal",
         "shipmill.domain.release.plan",
+        "shipmill.domain.release.health",
+        "shipmill.domain.release.answers",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",
         "shipmill.domain.items.pool_record",
