@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.424.0] - 2026-12-27
+
+### Changed
+
+- v2: `ruleset`, `script changelog-guard` and `script release-ready` run from v2's commands, and one reader of workflow files serves every module (spec 174). A refusal of the two scripts is now a `shipmill: …` line on stderr, still with exit 2, and both take `--json`. `script changelog-guard check` reads the whole config as the merge gate does, so a config the gate refuses stops it with exit 2. `ruleset` also reads a CI workflow whose jobs are indented by other than two spaces (#3694)
+- v2: `state setup` runs from `commands/` and reads the config through `policy` alone, so a config another command refuses is refused here too, with its fix. Its JSON is one object with the rows in it. `--fix` writes the missing labels, the plugin's lines of `.claude/settings.json` and the branch setting, and nothing at all when `[agents]` names no identity (#3706)
+
+### Fixed
+
+- `state setup` reports `CHANGELOG_RULES` for a config whose `[changelog]` is an inline table too (#3250)
+- A project's head with 51 to 100 cross-references no longer fails `state intake`, and with it the gate's sweep: the read takes GitHub's full page of 100. Past that it is still refused (#3737)
+
 ## [0.423.0] - 2026-12-27
 
 ### Changed
@@ -6200,7 +6212,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.423.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.424.0...HEAD
+[0.424.0]: https://github.com/shipmill/shipmill/compare/v0.423.0...v0.424.0
 [0.423.0]: https://github.com/shipmill/shipmill/compare/v0.422.0...v0.423.0
 [0.422.0]: https://github.com/shipmill/shipmill/compare/v0.421.0...v0.422.0
 [0.421.0]: https://github.com/shipmill/shipmill/compare/v0.420.0...v0.421.0
