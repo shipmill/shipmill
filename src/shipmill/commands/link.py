@@ -15,6 +15,7 @@ from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.relation import Reach, Relations
 from shipmill.forge.writer import AS_HOST, OneCall
 from shipmill.ops.link import Link, Linking, link, refuse_across, waits_outside
+from shipmill.ops.product_bounds import same
 
 NAME = "link"
 HELP = "record that an item waits on another, or is its sub-issue: GitHub's relation, or a record of the wait"
@@ -63,7 +64,8 @@ class LinkCommand:
         coordinated = getattr(args, "product", False)
         if self.takes_off:
             refuse_across(given, bounds)
-            given = replace(given, outside=bounds.outside(given.other))
+            alone = bounds.config is None and not same(given.item.repo, given.other.repo)
+            given = replace(given, outside=alone or bounds.outside(given.other))
         else:
             given = replace(given, outside=waits_outside(given, bounds, coordinated=coordinated))
         reach = Reach.of(here.writer, (given.item, given.other), bounds.config, coordinated=coordinated)
