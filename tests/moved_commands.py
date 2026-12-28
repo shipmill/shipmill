@@ -11,6 +11,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -54,26 +55,26 @@ def moved(
     argv: Sequence[str],
     view: View[Any] | None = None,
     old: Callable[[list[str]], int] = no_old,
-    knows: Callable[[Words], bool] = lambda words: False,
+    left: Mapping[Words, str] = MappingProxyType({}),
     tty: bool = False,
     as_lines: bool = False,
     out: io.StringIO | None = None,
 ) -> Ran:
-    """argv through `entry.route` with commands the moved ones: the exit code and what was
-    printed. view is every result's, else each type's own. as_lines: each prints its errors as lines.
-    out: the stdout they write to, in place of a terminal's or a plain one"""
+    """argv through `entry.answered` with commands the moved ones: the exit code and what was
+    printed. left are the commands `old` runs. view is every result's, else each type's own. as_lines: each
+    prints its errors as lines. out: the stdout they write to, in place of a terminal's or a plain one"""
     names = {words: "_".join(words) for words in commands}
     by_name = {names[words]: StandIn(f"help of {' '.join(words)}", run, as_lines) for words, run in commands.items()}
     out, err = out or (Terminal() if tty else io.StringIO()), io.StringIO()
     view_of = View.of if view is None else lambda answer: view
-    code = entry.route(argv, old, knows, names, out, err, by_name.__getitem__, view_of)
+    code = entry.answered(argv, old, left, names, out, err, by_name.__getitem__, view_of)
     return Ran(code, out.getvalue(), err.getvalue())
 
 
 def ran(*argv: str, tty: bool = False) -> Ran:
-    """argv through `entry.route` as the CLI runs it, a command of `commands/` it must name"""
+    """argv through `entry.answered` as the CLI runs it, a command of `commands/` it must name"""
     out, err = Terminal() if tty else io.StringIO(), io.StringIO()
-    code = entry.route(argv, no_old, lambda words: False, out=out, err=err)
+    code = entry.answered(argv, no_old, out=out, err=err)
     return Ran(code, out.getvalue(), err.getvalue())
 
 
