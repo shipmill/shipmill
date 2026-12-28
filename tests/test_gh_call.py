@@ -17,8 +17,9 @@ from shipmill import commands
 from shipmill import gh_call as bridge
 from shipmill.commands import entry, state_watch
 from shipmill.commands import status as commands_status
-from shipmill.github import GhCli, Missing
-from shipmill.scripts import gh_call as gc_module
+from shipmill.domain.release.workflow_run import Missing
+from shipmill.forge import gh_call
+from shipmill.forge.issue_gh import GhCli
 
 from . import intake_out
 from .conftest import at_origin_head
@@ -233,9 +234,9 @@ def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, famil
 
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         """gh the fake, every other command as the script's process ran it, in its checkout"""
-        return gc_module.spawn([str(gh), *cmd[1:]] if cmd[0] == "gh" else cmd, checkout, env)
+        return gh_call.spawn([str(gh), *cmd[1:]] if cmd[0] == "gh" else cmd, checkout, env)
 
-    with gc_module.executing(execute, pause=lambda seconds: None):  # no real sleep before the rerun
+    with gh_call.executing(execute, pause=lambda seconds: None):  # no real sleep before the rerun
         proc = family_run(family, checkout)
     assert proc.returncode != 0, proc.stdout  # the rerun failed too, on a 404
     counts = Counter(tuple(call) for call in logged(log))

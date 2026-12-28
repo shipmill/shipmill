@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import PLUGIN_UPDATE_REMOVED, AgentsConfig, app_id_of
+from shipmill.agents import PLUGIN_UPDATE_REMOVED, app_id_of
 from shipmill.config import config_path
 from shipmill.policy import Policy
+from shipmill.policy.agents import AgentsConfig
 from shipmill.refused import PLUGIN_UPDATE
 
 from .conftest import POLICY, Repo

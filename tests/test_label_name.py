@@ -11,16 +11,15 @@ from typing import Any
 import pytest
 
 import shipmill
-from shipmill import github, item_list, model
+from shipmill.commands.status import Pull, read_pulls
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import pull_change
+from shipmill.domain.items import kind as items_kind
+from shipmill.domain.items import labelled_issue, listing
 from shipmill.domain.items.credit import FiledIssue
-from shipmill.domain.items.pool_item import PoolItem
-from shipmill.domain.release import hub_items
-from shipmill.errors import ReleaseError
-from shipmill.forge.credit_reads import issue_of
-from shipmill.label_registry import (
+from shipmill.domain.items.label import NEEDS_DECISION, LabelName, Labels
+from shipmill.domain.items.label_registry import (
     NAME_LIMIT,
-    NEEDS_DECISION,
     REGISTRY,
     Color,
     Description,
@@ -30,9 +29,11 @@ from shipmill.label_registry import (
     Writer,
     WriterKind,
 )
-from shipmill.model import LabelName, Labels
+from shipmill.domain.items.pool_item import PoolItem
+from shipmill.domain.release import hub_items
+from shipmill.forge import item_list
+from shipmill.forge.credit_reads import issue_of
 from shipmill.policy.land_window import LandWindow
-from shipmill.status import Pull, read_pulls
 
 from . import source_tree
 from .conftest import Repo
@@ -199,9 +200,9 @@ def test_s151_5_an_updated_issue_labelled_needs_decision_in_any_case_is_asked() 
     assert changed(answer).asked
 
 
-def listed(pull_request: bool, *names: str) -> item_list.Listed:
-    kind = model.Kind.PULL if pull_request else model.Kind.ISSUE  # S-153-2
-    return item_list.Listed(5, kind, "t", WHEN, Labels.of(names))
+def listed(pull_request: bool, *names: str) -> listing.Listed:
+    kind = items_kind.Kind.PULL if pull_request else items_kind.Kind.ISSUE  # S-153-2
+    return listing.Listed(5, kind, "t", WHEN, Labels.of(names))
 
 
 def test_s151_5_the_list_read_s_asked_reads_any_case() -> None:
@@ -214,17 +215,17 @@ def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
     node = {"number": 5, "title": "t", "updatedAt": "2026-12-13T00:00:00Z", "labels": {"nodes": [{"name": "Bug"}]}}
     node |= {"headRefOid": "a" * 40, "commits": {"nodes": []}}  # S-158-27: a pull request's head
     node |= {"headRefName": "fix/x", "isCrossRepository": False}  # S-161-4: its head branch
-    found = item_list.listed(node, model.Kind.PULL)
+    found = item_list.listed(node, items_kind.Kind.PULL)
     assert found.labels == Labels.of(["bug"]) and found.labels.names == ("Bug",)
 
 
 # -- S-151-6: the item declarations carry Labels ------------------------------------------------
 
 DECLARED: list[tuple[type, object]] = [
-    (item_list.Listed, Labels),
+    (listing.Listed, Labels),
     (FiledIssue, Labels),
     (PoolItem, Labels),
-    (github.Issue, Labels),
+    (labelled_issue.LabelledIssue, Labels),
     (hub_items.OpenIssue, Labels),
     (hub_items.Outcome, Labels),
     (pull_change.SpecIssue, Labels | None),
@@ -267,7 +268,7 @@ def test_s151_7_a_merge_as_the_app_of_a_pr_labelled_needs_decision_exits_2(
 ) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((CODE,), labels=("bug", label))), Runner()
-    with pytest.raises(ReleaseError, match="is labelled needs-decision"):  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError, match="is labelled needs-decision"):  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, MERGES[0], reader, runner)
     assert runner.calls == []
 

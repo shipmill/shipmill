@@ -10,12 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands.status import host_checks, report
 from shipmill.domain.gate.gate_records import ERROR, Failing, InFlight, Landed, LastResult, Running, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.host.git import Git, state_dir
+from shipmill.ops.host_checks import Check, Verdict
+from shipmill.policy.gate_job import Gate
 from shipmill.reconcile.recording import DRY_RUN_FIX
-from shipmill.status import Check, Gate, Verdict, host_checks, parse_job, report
-from shipmill.store.gate_job import with_tick
+from shipmill.store.gate_job import parse_job, with_tick
 from shipmill.store.gate_records import TICK, load_tick
 from tests.test_factory import answer, fake_host, run_checks
 from tests.test_status_picture import FILES, NOW, facts, gate, job, lines

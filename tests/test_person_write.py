@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command
-from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.credit import Actor, ThreadComment, answers, issue_deciders
 from shipmill.domain.items.origin import Origin
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.forge import item_facts
 from shipmill.forge.app_api import Answer
 from shipmill.forge.credit_reads import comment_of, issue_of
@@ -132,7 +132,7 @@ def test_s051_10_a_body_the_line_would_push_past_githubs_limit_exits_2(
 ) -> None:
     body = marked("x" * 65_370)  # with its `filed` pair, under the limit until the line is added
     assert len(marked(filed_body(body, Origin.STEERED))) <= 65_536
-    with pytest.raises(ReleaseError, match="over GitHub's limit of 65,536, which would cut the marker off"):
+    with pytest.raises(ShipmillError, match="over GitHub's limit of 65,536, which would cut the marker off"):
         written(repo, tmp_path, capsys, ["issue", "create", "--title", "t", "--body", body, "--decided-in", "9"])
 
 

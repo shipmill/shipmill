@@ -15,12 +15,12 @@ import pytest
 
 from shipmill import commands
 from shipmill.domain.items.label_registry import PROPOSAL
+from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.marks.agent_marker import PAIR
 from shipmill.domain.release.hub_items import OpenMilestone, ShippedPull
 from shipmill.domain.release.lane import Lane
 from shipmill.domain.release.release_marks import lane_mark
 from shipmill.domain.release.version import Version
-from shipmill.github import Issue
 from shipmill.ops.release_proposal import Outcome, find_proposal, marker, upsert
 
 from .conftest import FakeGitHub, Repo, at_day
@@ -165,7 +165,7 @@ def _incident(repo: Repo) -> None:
     merged(repo, policy=HEAD + HEADINGS + EVERY_BATCH + deploys)
     label = repo.policy.incident_label
     assert label
-    repo.github.issues[9] = Issue(9, "prod is failing", "")
+    repo.github.issues[9] = LabelledIssue(9, "prod is failing", "")
     repo.github.labels[9] = (label,)
 
 
@@ -345,7 +345,7 @@ def hub(author: str | None) -> FakeGitHub:
     """One open issue, labelled as a proposal and holding the lane's marker, that author opened"""
     found = FakeGitHub()
     found.apps = {"shipmill": APP, "other": 9}
-    found.issues[5] = Issue(5, "t", f"{PASTED}\nx", author=author)
+    found.issues[5] = LabelledIssue(5, "t", f"{PASTED}\nx", author=author)
     found.labels[5] = (PROPOSAL,)
     return found
 
@@ -373,7 +373,7 @@ def test_s174_11_anybody_elses_issue_with_the_marker_is_no_proposal(who: str, la
 def test_s174_11_close_proposal_leaves_a_persons_issue_open(repo: Repo) -> None:
     proposing(repo)
     version = Version.parse("1.1.0")
-    repo.github.issues[5] = Issue(5, "t", f"{PASTED}\n{version.tag}", author="octocat")
+    repo.github.issues[5] = LabelledIssue(5, "t", f"{PASTED}\n{version.tag}", author="octocat")
     repo.github.labels[5] = (PROPOSAL,)
     done = release(repo, "close-proposal", *WRITES["close-proposal"])
     assert text(done) == "no open proposal for the stable lane\n"

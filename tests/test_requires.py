@@ -10,15 +10,14 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import requires
-from shipmill.agents import AgentsConfig
-from shipmill.config import CONFIG_PATH, loads
 from shipmill.domain import ShipmillError
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError as ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.host import plugin_pin
-from shipmill.policy import Policy
-from shipmill.requires import Requires
-from shipmill.version import Version
+from shipmill.policy import Policy, requires
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.requires import Requires
+from shipmill.policy.table import CONFIG_PATH, loads
 
 from . import watch_out
 from .conftest import OFF, POLICY, Repo, at_origin_head

@@ -23,27 +23,23 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill.config import CONFIG_PATH, loads
 from shipmill.deprecations import CATALOGUE, Deprecation
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.worktrees import BranchPull as PullRequest
 from shipmill.domain.grammar import OWNER_NAME
 from shipmill.domain.grammar import RepoName as RepoName  # R-7: moved into domain.grammar
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.label_registry import UPGRADE, UPGRADE_LATER
+from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.forge.gh_call import Execute
+from shipmill.forge.labelled_issues import labelled_command, parse_labelled
+from shipmill.forge.landing_branch import gh_read
 from shipmill.forge.worktree_pulls import open_pulls_command, parse_open_pulls
-from shipmill.github import (
-    UPGRADE_LABEL,
-    UPGRADE_LATER_LABEL,
-    Issue,
-    labelled_command,
-    parse_labelled,
-)
 from shipmill.policy import Policy
+from shipmill.policy.table import CONFIG_PATH, loads
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find as find_upgrade
 from shipmill.policy.upgrade_issue import held_back, marked, unread
-from shipmill.status import gh_read
 
 FLEET_KEYS = ("repo", "incident_label")  # the keys of a fleet file's [[repos]] entry, as fleet.py reads it
 UPGRADE_BRANCH = "shipmill/upgrade-"  # the branch github-ship-watch opens an upgrade's pull request from, then its id
@@ -61,37 +57,37 @@ def fleet_repos(path: Path) -> tuple[RepoName, ...]:
     """The repos of github-ship-watch's fleet file, in order, read as fleet.py reads it:
     [[repos]] tables of repo and an optional incident_label, nothing else, no repo twice"""
     if not path.is_file():
-        raise ReleaseError(f"{path}: no such fleet file")
+        raise ShipmillError(f"{path}: no such fleet file")
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        raise ReleaseError(f"{path}: not TOML: {exc}") from None
+        raise ShipmillError(f"{path}: not TOML: {exc}") from None
     unknown = sorted(set(raw) - {"repos"})
     if unknown:
-        raise ReleaseError(f"{path}: unknown key {unknown[0]!r}: a fleet file holds only [[repos]] tables")
+        raise ShipmillError(f"{path}: unknown key {unknown[0]!r}: a fleet file holds only [[repos]] tables")
     tables = raw.get("repos")
     if not isinstance(tables, list) or not tables:
-        raise ReleaseError(f"{path}: no [[repos]]")
+        raise ShipmillError(f"{path}: no [[repos]]")
     repos = []
     for index, table in enumerate(tables):
         where = f"{path}: repos[{index}]"
         if not isinstance(table, dict):
-            raise ReleaseError(f"{where} is not a table")
+            raise ShipmillError(f"{where} is not a table")
         extra = sorted(set(table) - set(FLEET_KEYS))
         if extra:
-            raise ReleaseError(f"{where} has an unknown key {extra[0]!r}: only repo and incident_label")
+            raise ShipmillError(f"{where} has an unknown key {extra[0]!r}: only repo and incident_label")
         if "repo" not in table:
-            raise ReleaseError(f"{where} has no repo")
+            raise ShipmillError(f"{where} has no repo")
         repo = table["repo"]
         if not isinstance(repo, str) or not OWNER_NAME.fullmatch(repo):
-            raise ReleaseError(f"{where}: repo {repo!r} is not in owner/name form")
+            raise ShipmillError(f"{where}: repo {repo!r} is not in owner/name form")
         label = table.get("incident_label")
         if label is not None and (not isinstance(label, str) or not label.strip()):
-            raise ReleaseError(f"{where}: incident_label must be a non-empty string")
+            raise ShipmillError(f"{where}: incident_label must be a non-empty string")
         repos.append(RepoName(repo))
     if len(unique(repos)) != len(repos):
         twice = next(r for i, r in enumerate(repos) if r.key in {s.key for s in repos[:i]})
-        raise ReleaseError(f"{path}: lists {twice} twice")
+        raise ShipmillError(f"{path}: lists {twice} twice")
     return tuple(repos)
 
 
@@ -128,7 +124,7 @@ NOT_PROPOSED = UpgradeState(StateKind.NOT_PROPOSED)
 
 
 def upgrade_state(
-    upgrade: Upgrade, raw: Mapping[str, Any], issues: Sequence[Issue], pulls: Sequence[PullRequest]
+    upgrade: Upgrade, raw: Mapping[str, Any], issues: Sequence[LabelledIssue], pulls: Sequence[PullRequest]
 ) -> UpgradeState:
     """The upgrade's state in a repo, from its config (raw), its shipmill-upgrade issues, open and
     closed, and its open pull requests: a pull request open from the upgrade's branch; else the
@@ -145,7 +141,7 @@ def upgrade_state(
         return UpgradeState(StateKind.PULL_OPEN, first, pull)
     if opened:
         labels = opened[0].labels
-        if UPGRADE_LATER_LABEL in labels:
+        if UPGRADE_LATER in labels:
             return UpgradeState(StateKind.LATER, first)
         if DECISION_LABEL in labels:
             return UpgradeState(StateKind.ASKED, first)
@@ -166,7 +162,7 @@ class Reads(Protocol):
         """.github/shipmill.toml's text on the default branch"""
         ...
 
-    def upgrade_issues(self, repo: RepoName) -> Sequence[Issue]:
+    def upgrade_issues(self, repo: RepoName) -> Sequence[LabelledIssue]:
         """The shipmill-upgrade issues, open and closed"""
         ...
 
@@ -184,8 +180,8 @@ class GhReads:
         cmd = ["gh", "api", "-H", "Accept: application/vnd.github.raw+json", path]
         return gh_read(cmd, self._run, f"gh api {path}", self._pause)
 
-    def upgrade_issues(self, repo: RepoName) -> Sequence[Issue]:
-        cmd = ["gh", *labelled_command(UPGRADE_LABEL), "-R", str(repo)]
+    def upgrade_issues(self, repo: RepoName) -> Sequence[LabelledIssue]:
+        cmd = ["gh", *labelled_command(UPGRADE), "-R", str(repo)]
         return parse_labelled(gh_read(cmd, self._run, "gh issue list", self._pause))
 
     def open_pulls(self, repo: RepoName) -> Sequence[PullRequest]:
@@ -264,7 +260,7 @@ def report(repos: Sequence[RepoName], asked: Sequence[Deprecation], reads: Reads
     whose config doesn't parse, raises one error naming every such repo after all were tried"""
     repos = unique(repos)
     if not repos:
-        raise ReleaseError("no repos to read: no gate job on this host, and no --repo or --fleet")
+        raise ShipmillError("no repos to read: no gate job on this host, and no --repo or --fleet")
     found: dict[RepoName, tuple[tuple[Deprecation, ...], dict[UpgradeId, UpgradeState]]] = {}
     unread: list[str] = []
     for repo in repos:
@@ -274,11 +270,11 @@ def report(repos: Sequence[RepoName], asked: Sequence[Deprecation], reads: Reads
             policy = Policy.parse(raw, where)
             relied = tuple(d for d in asked if d.relies(policy))
             found[repo] = (relied, _states(repo, raw, relied, reads))
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             unread.append(f"{repo}: {exc}")
     if unread:
         lines = "\n".join(f"  {line}" for line in unread)
-        raise ReleaseError(
+        raise ShipmillError(
             f"can't read {len(unread)} of {len(repos)} repos, and an unread repo never counts as relying on"
             f" nothing:\n{lines}"
         )

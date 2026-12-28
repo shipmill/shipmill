@@ -14,11 +14,11 @@ from typing import Any
 import pytest
 
 from shipmill import refused
-from shipmill.agents import AgentsConfig
-from shipmill.config import Table
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.sandbox import DEFAULT_DOMAINS, Where, launch
+from shipmill.policy import refused_key
+from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.sandbox import (
     CREDENTIALS,
     GRANT_TABLE,
@@ -32,6 +32,7 @@ from shipmill.policy.sandbox import (
     SshDestination,
     Tunnel,
 )
+from shipmill.policy.table import Table
 from tests.test_gate_headless import LOGIN, NAME, SESSION, Spawned
 from tests.test_gate_refused import REPO, checkout
 
@@ -59,7 +60,7 @@ def parse(text: str, platform: str = "darwin") -> AgentsConfig:
     return AgentsConfig.parse(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"), platform)
 
 
-def sandbox(text: str, home: Path) -> tuple[SandboxConfig, tuple[refused.Refusal, ...]]:
+def sandbox(text: str, home: Path) -> tuple[SandboxConfig, tuple[refused_key.RefusedKey, ...]]:
     raw = tomllib.loads(AGENTS + text)["agents"]["sandbox"]
     return SandboxConfig.parse(raw, "shipmill.toml [agents]", home)
 
@@ -230,7 +231,7 @@ def test_s087_9_a_grant_that_isnt_a_table_grants_nothing() -> None:
 
 @pytest.mark.parametrize("key", ["domain", "grant", "allowUnixSockets"])
 def test_s087_9_a_key_shipmill_never_knew_in_the_grant_fails_the_load(key: str) -> None:
-    with pytest.raises(ReleaseError, match=rf"unknown keys \['{key}'\]"):
+    with pytest.raises(ShipmillError, match=rf"unknown keys \['{key}'\]"):
         parse(f"{GRANT_TABLE}\n{key} = []\n")
 
 
@@ -353,7 +354,7 @@ def test_s087_27_no_launch_opens_a_unix_socket_or_an_unsandboxed_command(
 @pytest.mark.parametrize("table", ["[agents.sandbox]", GRANT_TABLE])
 @pytest.mark.parametrize("key", ["allowUnixSockets", "allowAllUnixSockets", "allowUnsandboxedCommands"])
 def test_s087_27_no_key_of_either_table_declares_a_socket_or_an_unsandboxed_command(table: str, key: str) -> None:
-    with pytest.raises(ReleaseError, match=rf"unknown keys \['{key}'\]"):
+    with pytest.raises(ShipmillError, match=rf"unknown keys \['{key}'\]"):
         parse(f"{table}\n{key} = true\n")
 
 

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import present
-from shipmill.errors import ReleaseError
-from shipmill.model import ItemRef
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import Cache
 
 from .test_s158_item_cache import DAY, LOCAL, MINUTE, REPO, T0, Clock, Forge, issue, ref
@@ -58,7 +58,7 @@ def test_s161_15_list_age_bounds_the_list_read_and_defaults_to_max_age(tmp_path:
         clock.at = T0 + 30 * MINUTE
         cache.read([ref(1)], max_age=DAY, list_age=dt.timedelta(hours=1))
         assert forge.list_reads == [REPO, REPO]
-        with pytest.raises(ReleaseError, match="list_age is 0 or more"):
+        with pytest.raises(ShipmillError, match="list_age is 0 or more"):
             cache.read([ref(1)], max_age=DAY, list_age=-MINUTE)
     finally:
         cache.close()

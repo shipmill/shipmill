@@ -5,7 +5,7 @@ import tomllib
 import pytest
 
 from shipmill.commands import decide_levels
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Policy
 from shipmill.policy.decide import DecisionPolicy, Level, Part, Zone
 
@@ -26,7 +26,7 @@ def decisions(text: str) -> DecisionPolicy:
 
 
 def refused(text: str) -> str:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         decisions(text)
     return str(caught.value)
 
@@ -188,11 +188,11 @@ def test_s057_4_globs_inside_their_zones_paths_are_accepted() -> None:
 
 
 def test_s057_4_a_part_built_in_code_holds_the_same_rules() -> None:
-    with pytest.raises(ReleaseError, match="is below its floor notify"):
+    with pytest.raises(ShipmillError, match="is below its floor notify"):
         Part(Zone.SECURITY, ".github/workflows/**", Level.ACT)
-    with pytest.raises(ReleaseError, match="a security glob starts .github/"):
+    with pytest.raises(ShipmillError, match="a security glob starts .github/"):
         Part(Zone.SECURITY, "src/**", Level.ASK)
-    with pytest.raises(ReleaseError, match=f"scope takes no paths: {TAKES}"):
+    with pytest.raises(ShipmillError, match=f"scope takes no paths: {TAKES}"):
         Part(Zone.SCOPE, "src/**", Level.ASK)
 
 

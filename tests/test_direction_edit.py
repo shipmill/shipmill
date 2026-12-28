@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.host.line_files import direction_files
 from shipmill.ops.line_edit import LineText
 
@@ -437,9 +437,9 @@ def test_s024_17_a_review_symlinked_out_of_the_repo_is_never_written_through(tmp
 
 def test_line_text_and_documents_refuse_what_they_cannot_write(tmp_path: Path) -> None:
     for bad in ("", " x", "x ", "a\nb", "a\rb"):
-        with pytest.raises(ReleaseError, match="the text is one line"):
+        with pytest.raises(ShipmillError, match="the text is one line"):
             LineText(bad)
     root = repo(tmp_path, {DIRECTION: WELL_FORMED})
     (root / DIRECTION).write_bytes(b"\xff\n")
-    with pytest.raises(ReleaseError, match="not UTF-8 text"):
+    with pytest.raises(ShipmillError, match="not UTF-8 text"):
         direction_files(root).text(DIRECTION)

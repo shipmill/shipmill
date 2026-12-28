@@ -9,9 +9,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
 from shipmill.domain.gate.zone_reads import WindowRead
-from shipmill.domain.items import closed_rules, triage_text, upstream_reports
+from shipmill.domain.items import closed_rules, item_rules, triage_text, upstream_reports
 from shipmill.domain.items.window import WindowNow, queued
 from shipmill.ops.gate_answer import label_names
 

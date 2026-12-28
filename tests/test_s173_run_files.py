@@ -31,6 +31,7 @@ from shipmill.domain.gate.tick_journal import LaunchedItem, LogResult, Noted, Ti
 from shipmill.domain.gate.tick_report import TickTold
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.state import StateName
+from shipmill.domain.release.version import Version
 from shipmill.forge.plugin_release import loaded
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.refused_key import RefusedKey
@@ -40,7 +41,6 @@ from shipmill.store.gate_records import append, load_tick, load_ticks, save_tick
 from shipmill.store.host_pause import HostSeams, host_paused, noted_host
 from shipmill.store.host_pauses import PAUSES, load_pauses
 from shipmill.store.tick_journal import entry_record, log_result
-from shipmill.version import Version
 
 from .run_world import ENDED, ONE, TWO, RunWorld
 from .tick_world import MINUTE, NOW

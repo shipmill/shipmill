@@ -15,14 +15,24 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_list, item_marks, model
-from shipmill.agent_marker import marked
+from shipmill import item_facts
 from shipmill.commands._doctor.checkout_rows import cache_row
-from shipmill.errors import ReleaseError
+from shipmill.domain import author as domain_author
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item as items_item
+from shipmill.domain.items import item_marks
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.source import Known, Unread
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.question_family import relay_pair
+from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 from shipmill.forge.reads import GitHubReads
 from shipmill.host.origin_head import state_folder
-from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
-from shipmill.question_family import relay_pair
 from shipmill.store import cache as store_cache
 from shipmill.store import files
 from shipmill.store.cache import BUSY_MS, CURSOR_OVERLAP, Cache, Mode, Reads
@@ -111,18 +121,18 @@ class Forge:
 
     def __init__(self) -> None:
         self.facts: dict[ItemRef, ItemFacts] = {}
-        self.listed: dict[str, dict[int, item_list.Listed]] = {}
+        self.listed: dict[str, dict[int, items_listing.Listed]] = {}
         self.item_reads: list[ItemRef] = []
         self.list_reads: list[str] = []
         self.broken: set[ItemRef] = set()
         self.batches: list[list[ItemRef]] = []
 
-    def put(self, facts: ItemFacts, *, blockers: tuple[item_list.Blocker, ...] = ()) -> None:
+    def put(self, facts: ItemFacts, *, blockers: tuple[items_listing.Blocker, ...] = ()) -> None:
         self.facts[facts.ref] = facts
         if facts.open:
             assert facts.updated_at is not None
             pull = facts.pull
-            self.listed.setdefault(facts.ref.repo.casefold(), {})[facts.ref.number] = item_list.Listed(
+            self.listed.setdefault(facts.ref.repo.casefold(), {})[facts.ref.number] = items_listing.Listed(
                 facts.ref.number,
                 facts.kind,
                 facts.title or "",
@@ -137,14 +147,14 @@ class Forge:
         else:
             self.listed.get(facts.ref.repo.casefold(), {}).pop(facts.ref.number, None)
 
-    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> items_listing.Listing:
         self.list_reads.append(repo)
-        return item_list.Listing(dict(self.listed.get(repo.casefold(), {})))
+        return items_listing.Listing(dict(self.listed.get(repo.casefold(), {})))
 
     def item(self, ref: ItemRef) -> ItemFacts:
         self.item_reads.append(ref)
         if ref in self.broken:
-            raise ReleaseError(f"{ref} can't be read: HTTP 502")
+            raise ShipmillError(f"{ref} can't be read: HTTP 502")
         return self.facts[ref]
 
     def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
@@ -161,8 +171,8 @@ def issue(number: int, at: dt.datetime = T0, repo: str = REPO, **fields: object)
     return ItemFacts(ItemRef(repo, number), Kind.ISSUE, title=f"issue {number}", updated_at=iso(at), **fields)  # type: ignore[arg-type]
 
 
-def pull(number: int, head: str = HEAD_A, rollup: model.Rollup | None = model.Rollup.PENDING) -> ItemFacts:
-    facts = model.PullFacts(head, "main", False, model.MergeState.BLOCKED, rollup)
+def pull(number: int, head: str = HEAD_A, rollup: items_item.Rollup | None = items_item.Rollup.PENDING) -> ItemFacts:
+    facts = items_item.PullFacts(head, "main", False, items_item.MergeState.BLOCKED, rollup)
     return ItemFacts(ref(number), Kind.PULL, title=f"pull {number}", updated_at=iso(T0), pull=facts)
 
 
@@ -227,12 +237,12 @@ GIT_ENV = {
     "GIT_COMMITTER_EMAIL": "t@example.com",
 }
 
-APP = model.Author("app[bot]", model.Association.NONE, bot=True)
+APP = domain_author.Author("app[bot]", domain_author.Association.NONE, bot=True)
 DERIVED = {"state", "holder", "own", "chain", "walk", "verdict", "trusted", "due", "until_due", "body", "text", "note"}
 
 
 def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge: Forge) -> None:
-    owner = model.Author("roman", model.Association.OWNER)
+    owner = domain_author.Author("roman", domain_author.Association.OWNER)
     said = threads.remark(verdicts.verdict("implement", serves=("G-23",), repo=REPO), owner, T0, repo=REPO, id=11)
     body = threads.item_body(owner, T0, repo=REPO, serves=["G-15"])
     forge.put(issue(1, comments=(said,), labels=Labels.of(["bug"]), body=body))
@@ -259,7 +269,7 @@ def test_s158_3_the_list_read_deletes_exactly_the_three_stale_rows(cache: Cache,
     blocker_closes = T0 + 30 * MINUTE
     forge.put(issue(1))  # its updatedAt moves
     forge.put(issue(2))  # it leaves the open set
-    forge.put(issue(3), blockers=(item_list.Blocker(REPO, 9, False, None),))  # its blocker closes
+    forge.put(issue(3), blockers=(items_listing.Blocker(REPO, 9, False, None),))  # its blocker closes
     forge.put(issue(4))  # unchanged: kept
     cache.read([ref(n) for n in (1, 2, 3, 4)], max_age=DAY)
     listed = cache.listed_at(REPO)
@@ -267,7 +277,7 @@ def test_s158_3_the_list_read_deletes_exactly_the_three_stale_rows(cache: Cache,
     clock.at = T0 + 2 * DAY
     forge.put(issue(1, T0 + DAY))
     forge.put(issue(2, open=False, closed_at=iso(T0 + DAY)))
-    forge.put(issue(3), blockers=(item_list.Blocker(REPO, 9, True, blocker_closes),))
+    forge.put(issue(3), blockers=(items_listing.Blocker(REPO, 9, True, blocker_closes),))
     cache.refresh(REPO)
     assert {n for n in (1, 2, 3, 4) if cache.known(ref(n)) is not None} == {4}
     assert cache.listed_at(REPO) == clock.at - CURSOR_OVERLAP
@@ -372,7 +382,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
     # S-160-19: what each text says is its marks rows, its keys as its line spells them
     kinds = [(seq, kind) for _, seq, _, kind, _, _, _, head in encoded.marks if head]
     assert kinds == [(0, "item"), (1, "needs-decision"), (2, "verdict"), (3, "handoff"), (4, "relay")]
-    assert item_marks.goal_of(facts, None) == model.GoalRef.parse("G-2")
+    assert item_marks.goal_of(facts, None) == reference.GoalRef.parse("G-2")
     assert [(dst, kind) for _, dst, kind, _, _ in links] == [("acme/lib#4", "waits_on")]
 
 
@@ -541,7 +551,7 @@ def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(
         children=(ref(11), ref(10)),
         closes=(ref(20),),
         labels=Labels.of(["Bug", "role:maintainer"]),
-        author=model.Author("roman", model.Association.OWNER),
+        author=domain_author.Author("roman", domain_author.Association.OWNER),
         comments=(
             threads.remark(questions.note("ship it", by="roman", until="the next release"), APP, T0, repo=REPO, id=12),
             threads.remark(threads.waits_on(str(ref(9)), repo=REPO), APP, T0, repo=REPO),
@@ -554,18 +564,18 @@ def test_item_cache_the_codec_round_trips_facts_and_refuses_what_a_type_refuses(
     assert cache.known(ref(20)) == Known(forge.facts[ref(20)], T0)
     encoded = encode(facts, T0)
     bad = {**encoded.row, "facts": str(encoded.row["facts"]).replace('"acme/widget#7"', '"acme/widget#seven"')}
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         decoded(encoded, bad)
     wrong = [("acme/widget#7", "acme/widget#9", "blocks", 0, "acme/widget#9")]
-    with pytest.raises(ReleaseError, match="doesn't parse"):
+    with pytest.raises(ShipmillError, match="doesn't parse"):
         decoded(replace(encoded, links=wrong))
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         decoded(replace(encoded, texts=[(*t[:4], "OWNERS", *t[5:]) for t in encoded.texts]))
 
 
 @pytest.mark.parametrize("login", ["legacy-", "old--name", "jane_acme"])
 def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge, login: str) -> None:
-    author = model.Author(login, model.Association.CONTRIBUTOR)
+    author = domain_author.Author(login, domain_author.Association.CONTRIBUTOR)
     remark = threads.remark(questions.note("ship it", by=login), author, T0, repo=REPO)
     facts = issue(8, author=author, comments=(remark,))
     forge.put(facts)
@@ -577,12 +587,12 @@ def test_item_cache_a_login_github_serves_round_trips(cache: Cache, forge: Forge
 def test_3041_a_row_missing_its_last_comments_texts_row_fails_its_read() -> None:
     """#3041: the facts record the comment count, so a texts row lost from the end, which leaves
     the places in order, still fails the read rather than reading a shorter thread"""
-    author = model.Author("jane", model.Association.MEMBER)
+    author = domain_author.Author("jane", domain_author.Association.MEMBER)
     said = tuple(threads.remark(questions.note(f"note {n}", by="jane"), author, T0, repo=REPO) for n in (1, 2))
     encoded = encode(issue(8, author=author, comments=said), T0)
     last = max(int(str(t[1])) for t in encoded.texts)
     assert decoded(encoded).facts.comments == said
-    with pytest.raises(ReleaseError, match="holds 1 comments' texts rows, its facts say 2"):
+    with pytest.raises(ShipmillError, match="holds 1 comments' texts rows, its facts say 2"):
         texts = [t for t in encoded.texts if t[1] != last]
         decoded(replace(encoded, texts=texts, marks=[m for m in encoded.marks if m[1] != last]))
 
@@ -607,7 +617,7 @@ def test_s158_27_a_pull_whose_head_or_rollup_moved_is_deleted_with_its_updated_a
     cache.read([ref(20), ref(21), ref(22)], max_age=DAY)
     clock.at = T0 + 2 * DAY
     forge.put(pull(20, head=HEAD_B))  # a push
-    forge.put(pull(21, rollup=model.Rollup.SUCCESS))  # a CI run finished
+    forge.put(pull(21, rollup=items_item.Rollup.SUCCESS))  # a CI run finished
     cache.refresh(REPO)
     assert [n for n in (20, 21, 22) if cache.known(ref(n)) is not None] == [22]
     assert "headRefOid" in item_list.PULL_NODES and "statusCheckRollup { state }" in item_list.PULL_NODES
@@ -625,13 +635,13 @@ def test_s158_27_the_list_read_reads_a_pulls_head_and_rollup() -> None:
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
     }
     found = item_list.listed(node, Kind.PULL)
-    assert (found.head, found.rollup) == (HEAD_A, model.Rollup.FAILURE)
+    assert (found.head, found.rollup) == (HEAD_A, items_item.Rollup.FAILURE)
     assert (found.branch, found.fork) == ("fix/x", False)  # S-161-4: the stack clause's head branch
     bare = item_list.listed({**node, "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}, Kind.PULL)
     assert bare.rollup is None
-    with pytest.raises(ReleaseError, match="headRefOid"):
+    with pytest.raises(ShipmillError, match="headRefOid"):
         item_list.listed({**node, "headRefOid": "nope"}, Kind.PULL)
-    with pytest.raises(ReleaseError, match="headRefName and isCrossRepository"):
+    with pytest.raises(ShipmillError, match="headRefName and isCrossRepository"):
         item_list.listed({**node, "isCrossRepository": "no"}, Kind.PULL)
 
 
@@ -694,7 +704,7 @@ def test_s158_5_a_write_between_a_rows_reads_gives_no_mixed_facts(tmp_path: Path
     trace hook, is not seen by that read, and the next read sees all of it"""
     folder = tmp_path / "shipmill"
     reader, writer = cache_in(folder, forge, clock), cache_in(folder, forge, clock)
-    jane = model.Author("jane", model.Association.MEMBER)
+    jane = domain_author.Author("jane", domain_author.Association.MEMBER)
     said = threads.remark(questions.note("one", by="jane"), jane, T0, repo=REPO)
     again = threads.remark(questions.note("two", by="jane"), jane, T0 + MINUTE, repo=REPO)
     before = issue(1, waits_on=(ref(2),), comments=(said,))
@@ -721,8 +731,8 @@ def test_s158_5_a_write_between_a_rows_reads_gives_no_mixed_facts(tmp_path: Path
 
 
 def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None:
-    from shipmill.agents import CACHE_DAYS, AgentsConfig
-    from shipmill.config import Table
+    from shipmill.policy.agents import CACHE_DAYS, AgentsConfig
+    from shipmill.policy.table import Table
 
     def parsed(extra: str) -> AgentsConfig:
         import tomllib
@@ -733,7 +743,7 @@ def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None
     assert CACHE_DAYS == 7 and parsed("").cache_days == 7
     assert parsed("cache_days = 1").cache_days == 1 and parsed("cache_days = 90").cache_days == 90
     for bad in ("cache_days = 0", "cache_days = 91", 'cache_days = "7"', "cache_days = true", "cache_days = 1.5"):
-        with pytest.raises(ReleaseError, match="cache_days"):
+        with pytest.raises(ShipmillError, match="cache_days"):
             parsed(bad)
 
 
@@ -789,7 +799,7 @@ class Runner:
             node = self.found.get((repo, int(single[1])))
             return {"data": {"repository": {"issueOrPullRequest": json.loads(json.dumps(node))}}}
         if any(k in self.failing for _, k in aliased):
-            raise ReleaseError("gh api graphql exited 1: HTTP 502")
+            raise ShipmillError("gh api graphql exited 1: HTTP 502")
         data: dict[str, Any] = {}
         errors = []
         for alias, k in aliased:
@@ -914,7 +924,7 @@ def test_3173_sub_issues_and_blockers_past_fifty_are_paged_and_counted() -> None
 def test_3173_a_relation_cursor_that_does_not_advance_fails_the_item() -> None:
     capped = {**open_node(7), "subIssues": connection(range(1, 51), "s50")}
     runner = Runner({("o/r", 7): capped}, later={"s50": connection(range(51, 61), "s50")})
-    with pytest.raises(ReleaseError, match=r"o/r#7.*sub-issues.*did not advance"):
+    with pytest.raises(ShipmillError, match=r"o/r#7.*sub-issues.*did not advance"):
         github_reads(runner).item(ItemRef("o/r", 7))
 
 
@@ -956,7 +966,7 @@ def test_3344_a_pull_request_linked_past_the_first_fifty_events_is_read(batched:
 def test_3344_a_timeline_cursor_that_does_not_advance_fails_the_item() -> None:
     capped = {**open_node(7), "timelineItems": linking(range(100, 150), "t50")}
     runner = Runner({("o/r", 7): capped}, later={"t50": linking(range(150, 151), "t50")})
-    with pytest.raises(ReleaseError, match=r"o/r#7.*timeline events.*did not advance"):
+    with pytest.raises(ShipmillError, match=r"o/r#7.*timeline events.*did not advance"):
         github_reads(runner).item(ItemRef("o/r", 7))
 
 
@@ -1059,7 +1069,7 @@ class Extracting:
     def __init__(self, node: dict[str, object], forge: Forge, login: str | None) -> None:
         self.node, self.forge, self.login = node, forge, login
 
-    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> items_listing.Listing:
         return self.forge.listing(repo)
 
     def item(self, ref: ItemRef) -> ItemFacts:

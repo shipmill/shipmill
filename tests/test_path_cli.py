@@ -14,7 +14,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.status import Row, Verdict, report
+from shipmill.commands.status import Row, report
+from shipmill.ops.host_checks import Verdict
 from tests.test_status_picture import facts, lines, shipmill_line
 
 from . import watch_out

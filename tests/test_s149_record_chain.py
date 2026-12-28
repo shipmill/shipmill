@@ -11,9 +11,13 @@ from typing import Any
 import pytest
 
 import shipmill
-from shipmill import model
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
+from shipmill.domain.items import state
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import Item, ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.state import PullRow, waiting_holder
+from shipmill.domain.reference import ItemRef
 
 from .test_gate_walk import REPO, Source
 from .test_gate_walk import checkout as checkout
@@ -56,7 +60,7 @@ def facts(number: int, kind: Kind) -> Item:
 
 
 def test_s149_2_the_model_holds_spec_141s_waiting_rows() -> None:
-    assert dict(model.WAITING) == ROWS
+    assert dict(state.WAITING) == ROWS
 
 
 @pytest.mark.parametrize(

@@ -18,6 +18,7 @@ from shipmill import gh_call
 from shipmill.commands import worktrees
 from shipmill.commands.factory import Worktrees, worktrees_check
 from shipmill.commands.worktrees import Machine
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.worktrees import (
     BranchPull,
     EndedPull,
@@ -30,7 +31,6 @@ from shipmill.domain.gate.worktrees import (
     judge,
     pull_number,
 )
-from shipmill.errors import ReleaseError
 from shipmill.forge.worktree_pulls import BRANCHES_PER_QUERY, WorktreePulls
 from shipmill.host.git import Git
 from shipmill.host.worktrees import (
@@ -513,7 +513,7 @@ def test_697_a_malformed_branch_at_origins_default_is_refused_naming_the_ref(rep
     (repo.root / ".github").mkdir()
     repo.commit(repo.root, {".github/shipmill.toml": "branch = 1\n"}, "Bad config")
     repo.push_main()
-    with pytest.raises(ReleaseError, match=r"^\.github/shipmill\.toml at origin/main: branch must be a non-empty"):
+    with pytest.raises(ShipmillError, match=r"^\.github/shipmill\.toml at origin/main: branch must be a non-empty"):
         repo.git().landing_branch()
 
 
@@ -928,10 +928,10 @@ def test_s002_11_a_merged_pr_answer_shipmill_cannot_read_is_refused(
     out = tmp_path / "out.json"
     out.write_text(json.dumps(answer), encoding="utf-8")
     bin_dir = fake_tool(tmp_path, "gh", f'cat "{out}"\n')
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         gh_at(tmp_path, bin_dir).ended(["a", "b"])
     bin_dir = fake_tool(tmp_path, "gh", "echo 'HTTP 401' >&2\nexit 1\n")
-    with pytest.raises(ReleaseError, match="HTTP 401"):
+    with pytest.raises(ShipmillError, match="HTTP 401"):
         gh_at(tmp_path, bin_dir).ended(["a"])
 
 
@@ -1011,7 +1011,7 @@ def test_s002_11_1207_any_other_error_on_a_number_is_refused(tmp_path: Path, ans
     out.write_text(json.dumps(answer), encoding="utf-8")
     code = "exit 1\n" if "errors" in answer else ""
     bin_dir = fake_tool(tmp_path, "gh", f'cat "{out}"\necho boom >&2\n{code}')
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         gh_at(tmp_path, bin_dir).ended([], [5])
 
 
@@ -1073,12 +1073,12 @@ def fake_tool(tmp_path: Path, name: str, script: str) -> Path:
 )
 def test_s002_11_a_failing_claude_agents_is_refused(tmp_path: Path, script: str, message: str) -> None:
     bin_dir = fake_tool(tmp_path, "claude", script)
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         ClaudeSessions(tmp_path, str(bin_dir / "claude")).live()
 
 
 def test_s002_11_a_missing_claude_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="not on PATH"):
+    with pytest.raises(ShipmillError, match="not on PATH"):
         ClaudeSessions(tmp_path, str(tmp_path / "no-claude")).live()
 
 
@@ -1115,10 +1115,10 @@ def test_s002_11_a_failing_gh_pr_list_judges_nothing(repo: Checkout) -> None:
 
 def test_s002_11_gh_pr_list_fails_or_prints_bad_rows(tmp_path: Path) -> None:
     bin_dir = fake_tool(tmp_path, "gh", "echo 'HTTP 401' >&2\nexit 1\n")
-    with pytest.raises(ReleaseError, match="HTTP 401"):
+    with pytest.raises(ShipmillError, match="HTTP 401"):
         gh_at(tmp_path, bin_dir).open()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": "7", "headRefName": "a"}]\'\n')
-    with pytest.raises(ReleaseError, match="needs a number and a headRefName"):
+    with pytest.raises(ShipmillError, match="needs a number and a headRefName"):
         gh_at(tmp_path, bin_dir).open()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": 9, "headRefName": "b"}, {"number": 7, "headRefName": "a"}]\'\n')
     assert gh_at(tmp_path, bin_dir).open() == [
@@ -1163,7 +1163,7 @@ def test_worktree_list_parses_every_kind_of_record() -> None:
     ],
 )
 def test_a_worktree_list_shipmill_cannot_read_is_refused(text: str) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         parse_worktrees(text)
 
 
@@ -1269,7 +1269,7 @@ def test_s002_14_a_worktree_git_refuses_to_remove_stops_the_prune(repo: Checkout
     judged = judge(GitTreeReads(repo.git()), repo.pulls, repo.sessions, dt.datetime.now(dt.UTC))
     (second / "late.txt").write_text("written after the check\n", encoding="utf-8")
     rel = os.path.relpath(second, repo.root.resolve())
-    with pytest.raises(ReleaseError, match=rf"prune stopped at {rel} \(.+\): git worktree remove .+ failed: .+"):
+    with pytest.raises(ShipmillError, match=rf"prune stopped at {rel} \(.+\): git worktree remove .+ failed: .+"):
         prune(GitWorktrees(repo.git()), judged, dry_run=False)
     assert not first.exists()
     assert (second / "late.txt").is_file() and third.is_dir()

@@ -31,8 +31,8 @@ from shipmill.host_pause import (  # type: ignore[import-not-found]
     start_preflight,
 )
 
+from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import End
-from shipmill.github_budget import Bucket
 
 NOW = dt.datetime(2026, 12, 26, 9, 15, tzinfo=dt.UTC)
 MINUTE = dt.timedelta(minutes=1)

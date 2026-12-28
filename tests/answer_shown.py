@@ -5,18 +5,12 @@ open pull request's stored verdict, each by the function the answer calls"""
 import datetime as dt
 from dataclasses import dataclass
 
-from shipmill.model import (
-    GateRecord,
-    ItemFacts,
-    ItemRef,
-    Kind,
-    Placement,
-    Reading,
-    Rules,
-    Unread,
-    chain,
-    derive,
-)
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.source import Unread
+from shipmill.domain.items.state import Rules
+from shipmill.domain.items.walk import GateRecord, Placement, Reading, chain, derive
+from shipmill.domain.reference import ItemRef
 from shipmill.ops.item_answer import (
     Drilled,
     ItemStore,

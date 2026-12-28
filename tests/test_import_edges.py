@@ -5,8 +5,9 @@ nor the gate and the walk"""
 import subprocess
 import sys
 
-from shipmill import agents, claim_lease, model
+from shipmill.domain import grammar
 from shipmill.domain.gate import claim
+from shipmill.policy import agents as policy_agents
 
 HEAVY = (
     "shipmill.forge.app_api",
@@ -32,17 +33,17 @@ def test_start_and_agents_load_no_claims_app_gate_or_walk() -> None:
 
 def test_a_config_without_claim_minutes_takes_the_claims_default() -> None:
     assert (claim.CLAIM_MINUTES, claim.MINUTES_MIN, claim.MINUTES_MAX) == (60, 15, 24 * 60)
-    assert agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claim.CLAIM_MINUTES
+    assert policy_agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claim.CLAIM_MINUTES
 
 
 def test_a_claim_reads_as_before_the_move() -> None:
     message = "shipmill claim #3178\nholder: gate d09b\nuntil: 2026-12-20T13:14Z"
     found = claim.Claim.parse(message)
-    assert found is not None and isinstance(found, claim_lease.Claim)
+    assert found is not None and isinstance(found, claim.Claim)
     assert found.message == message and found.number.ref == "refs/shipmill/claims/3178"
     assert claim.Claim.parse("shipmill claim #3178\nholder: gate\nuntil: 2026-13-01T00:00Z") is None
 
 
 def test_the_plain_repo_rule_reads_as_before_the_move() -> None:
-    assert model.is_plain_repo("other-org/sdk.js")
-    assert not any(model.is_plain_repo(r) for r in ("acme", "/api", "acme/", "a/b/c", "./api", "acme/..", "a b/c"))
+    assert grammar.is_plain_repo("other-org/sdk.js")
+    assert not any(grammar.is_plain_repo(r) for r in ("acme", "/api", "acme/", "a/b/c", "./api", "acme/..", "a b/c"))

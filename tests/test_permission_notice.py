@@ -10,17 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli_command, config_marks, thread_marks
-from shipmill.agent_marker import marked
+from shipmill import cli_command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import AppRecord, Identity, Installation
 from shipmill.domain.gate.app_permissions import NOTICE_PERMISSIONS, OPTIONAL_PERMISSIONS, PERMISSIONS, Access
 from shipmill.domain.gate.sweep_writes import Notice
 from shipmill.domain.items import item_marks
+from shipmill.domain.items.label_registry import PROPOSAL
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks import config_marks, thread_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.release.workflow_run import Forbidden
 from shipmill.forge.app_api import Answer
 from shipmill.forge.installation_reads import open_reads
-from shipmill.github import PROPOSAL_LABEL, Forbidden
 from shipmill.ops.permission_issue import (
     Candidate,
     Seams,
@@ -119,10 +121,10 @@ def run(reads: FakeReads, repo: str = REPO, dry_run: bool = False) -> tuple[Noti
 
 def test_s060_2_gh_assigns_the_issue_as_it_creates_it(tmp_path: Path) -> None:
     gh = test_units.TestLongBodies.gh(tmp_path)
-    assert gh.create_issue("t", f"{PAIR}\nbody", (PROPOSAL_LABEL,), ("amy", "bob")) == 7
+    assert gh.create_issue("t", f"{PAIR}\nbody", (PROPOSAL,), ("amy", "bob")) == 7
     [created] = [line for line in (tmp_path / "args").read_text().splitlines() if "/issues -f title=" in line]
     # spec 155: the budget reads each gh api call's headers
-    assert created.endswith(f"-f labels[]={PROPOSAL_LABEL} -f assignees[]=amy -f assignees[]=bob --include")
+    assert created.endswith(f"-f labels[]={PROPOSAL} -f assignees[]=amy -f assignees[]=bob --include")
     assert (tmp_path / "stdin").read_text().startswith(f"{PAIR}\n")
 
 
@@ -331,7 +333,7 @@ def test_s060_14_the_installation_wide_token_asks_only_metadata_contents_and_iss
 def test_s060_14_a_token_granting_more_is_refused(tmp_path: Path, granted: dict[str, object]) -> None:
     api = InstallationApi(minted={"metadata": "read", **granted})
     identity = Identity(APP_ID, "demo-agent", 99, key_file(tmp_path))
-    with pytest.raises(ReleaseError, match="broader than the notice asks; refusing it"):
+    with pytest.raises(ShipmillError, match="broader than the notice asks; refusing it"):
         open_reads(identity, REPO, FakeSigner(), api, lambda: NOW)
 
 
@@ -339,7 +341,7 @@ def test_s060_15_a_refused_read_files_nothing() -> None:
     @dataclass
     class Unreadable(FakeReads):
         def repos(self) -> tuple[InstalledRepo, ...]:
-            raise ReleaseError("GET /installation/repositories?per_page=100&page=1 answered 403: refused")
+            raise ShipmillError("GET /installation/repositories?per_page=100&page=1 answered 403: refused")
 
     reads = Unreadable({REPO: NEEDING})
     writer = FakeWriter(reads, REPO)

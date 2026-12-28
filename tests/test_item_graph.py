@@ -14,27 +14,21 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_list, marker_text, model, present
+from shipmill import item_facts, present
 from shipmill.domain.gate import start
 from shipmill.domain.gate.start_record import Start, parse_start
-from shipmill.domain.items import graph_build
+from shipmill.domain.items import graph as items_graph
+from shipmill.domain.items import graph_build, label
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.goal import GoalFacts
+from shipmill.domain.items.graph import Action, Answer, Because, Edge, EdgeType, ItemGraph, Node, Take
 from shipmill.domain.items.graph_build import DEPTH
-from shipmill.model import (
-    Action,
-    Answer,
-    Because,
-    Edge,
-    EdgeType,
-    GoalFacts,
-    Holder,
-    ItemFacts,
-    ItemGraph,
-    ItemRef,
-    Kind,
-    Node,
-    Take,
-    Unread,
-)
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.source import Unread
+from shipmill.domain.marks import codec
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 
 from . import items, source_tree, threads
@@ -123,7 +117,7 @@ def test_s162_1_an_edge_refuses_a_self_edge_and_a_cycle_that_is_no_bool() -> Non
 
 
 def graph_of(nodes: Mapping[ItemRef, Node], found: tuple[Edge, ...] = (), root: ItemRef | None = None) -> ItemGraph:
-    return ItemGraph(root or next(iter(nodes)), T0, nodes, found, model.Detail())
+    return ItemGraph(root or next(iter(nodes)), T0, nodes, found, items_graph.Detail())
 
 
 def test_s162_2_the_graph_refuses_what_doesnt_fit() -> None:
@@ -232,8 +226,8 @@ def hold(kind: str, number: int, state: str = "open", **more: object) -> dict[st
     return {"kind": kind, "on": f"{REPO}#{number}", "state": state, **more}
 
 
-def listed(number: int, kind: Kind, labels: tuple[str, ...] = (), branch: str | None = None) -> item_list.Listed:
-    return item_list.Listed(number, kind, f"#{number}", T0, model.Labels.of(labels), branch=branch)
+def listed(number: int, kind: Kind, labels: tuple[str, ...] = (), branch: str | None = None) -> items_listing.Listed:
+    return items_listing.Listed(number, kind, f"#{number}", T0, label.Labels.of(labels), branch=branch)
 
 
 def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
@@ -252,7 +246,7 @@ def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
         hold("veto", 24, until=past),
         hold("veto", 25, until=past, vetoed="amy"),
     )
-    listing = item_list.Listing(
+    listing = items_listing.Listing(
         {
             18: listed(18, Kind.PULL, branch="feat/parser"),
             30: listed(30, Kind.ISSUE, ("shipmill-hold",)),
@@ -262,15 +256,15 @@ def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
     )
     facts = start.gather(REPO, [start.OpenPull(18, "feat/parser", False, False)], ())
     bases = {ref(10): [h.on for h in start.stack_bases(start.Candidate(10, candidate), facts)]}
-    relay = model.Marker.of(
-        model.READ_KIND, REPO, of="body", edited="2026-12-14T00:00:00Z", v=1, answer="accept", goal="G-1"
+    relay = codec.Marker.of(
+        codec.READ_KIND, REPO, of="body", edited="2026-12-14T00:00:00Z", v=1, answer="accept", goal="G-1"
     )
     rows = [
         root,
         issue(40, parent=ref(10)),
         plan(50, "G-1", author=APP),
         plan(51, "G-1", labelled=False, author=APP),  # an unlabelled issue whose body opens `plan goal=G-1`
-        issue(52, labels=model.Labels.of(["goal-plan"]), body=body("\n".join(marker_text.render(relay)))),
+        issue(52, labels=label.Labels.of(["goal-plan"]), body=body("\n".join(codec.render(relay)))),
         issue(60, closes=(ref(61),)),
     ]
     found = graph_build.edges_of(
@@ -357,7 +351,7 @@ def test_s162_4_an_edge_is_found_whichever_module_it_comes_from(text: str) -> No
 def project_family() -> dict[ItemRef, graph_build.Facts]:
     """#3114 waits on #3113 (a blocked-by relation), both sub-issues of #2889 beside #3115"""
     return keyed(
-        issue(2889, children=(ref(3113), ref(3114), ref(3115)), labels=model.Labels.of(["project"])),
+        issue(2889, children=(ref(3113), ref(3114), ref(3115)), labels=label.Labels.of(["project"])),
         issue(3113, parent=ref(2889)),
         issue(3114, parent=ref(2889), waits_on=(ref(3113),), blocked_by=(ref(3113),)),
         issue(3115, parent=ref(2889)),
@@ -388,7 +382,7 @@ def test_s162_5_a_goal_has_its_plans_projects_and_their_sub_issues_as_members() 
     rows = keyed(
         goal(),
         plan(40, "G-1", author=AMY),
-        issue(60, labels=model.Labels.of(["project"]), parent=ref(40)),
+        issue(60, labels=label.Labels.of(["project"]), parent=ref(40)),
         issue(61, parent=ref(60), closes=(ref(70),)),
         pull(70),
     )
@@ -402,7 +396,7 @@ def test_s162_5_a_goal_whose_only_plan_is_closed_passes_it_to_its_open_project()
     rows = keyed(
         goal("G-2"),
         plan(41, "G-2", opened=False),
-        issue(62, labels=model.Labels.of(["project"]), parent=ref(41)),
+        issue(62, labels=label.Labels.of(["project"]), parent=ref(41)),
         issue(63, parent=ref(41)),  # the closed plan's other sub-issue
         issue(64, parent=ref(62)),
     )
@@ -569,7 +563,7 @@ def test_s162_8_graph_build_imports_nothing_that_reads_github_the_cache_or_the_c
 
 
 def test_s162_24_labels_are_sorted_on_every_node_and_none_on_a_goal_or_an_unread_one() -> None:
-    labels = model.Labels.of(["zeta", "Alpha", "bug"])
+    labels = label.Labels.of(["zeta", "Alpha", "bug"])
     rows: dict[ItemRef, graph_build.Facts] = {
         **keyed(issue(1, waits_on=(ref(9),), parent=ref(2), labels=labels), issue(2, labels=labels)),
         ref(9): Unread(ref(9), "gone"),
@@ -584,7 +578,7 @@ def test_s162_24_a_goals_plan_carries_both_sub_issues_and_project_on_one_alone()
     rows = keyed(
         goal(),
         plan(40, "G-1", author=AMY),
-        issue(60, labels=model.Labels.of(["project"]), parent=ref(40)),
+        issue(60, labels=label.Labels.of(["project"]), parent=ref(40)),
         issue(65, parent=ref(40)),
     )
     graph = build(rows, G1)

@@ -14,14 +14,24 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, plan_marks, question_family
-from shipmill.agent_marker import marked
 from shipmill.commands import marker_render, script_plans
-from shipmill.domain.items import goal_plan, goal_state_rows, intake_text, plan_answers, plan_rows, plan_rule, readings
+from shipmill.domain.items import (
+    goal_plan,
+    goal_state_rows,
+    intake_text,
+    item_marks,
+    plan_answers,
+    plan_rows,
+    plan_rule,
+    readings,
+)
+from shipmill.domain.marks import plan_marks, question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Marker
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import goal_reads
 from shipmill.forge.goal_plan import filed_plan
-from shipmill.model import ItemRef, Marker
-from shipmill.operations import Code, Refused
+from shipmill.ops.refusal import Code, Refused
 
 from . import pairs, plans
 from .moved_commands import pair_printed
@@ -85,13 +95,13 @@ def test_s160_3_goal_overdue_takes_exactly_one_of_by_and_release(keys: tuple[str
 
 
 def test_s160_7_a_goal_overdue_line_with_both_or_neither_is_malformed() -> None:
-    from shipmill import marker_text
+    from shipmill.domain.marks import codec
 
     for line in (
         "<!-- shipmill:goal-overdue goal=G-1 -->",
         "<!-- shipmill:goal-overdue goal=G-1 by=2026-12-31 release=yes -->",
     ):
-        (found,) = marker_text.opening(marked(f"G-1 is overdue.\n{line}"), REPO)
+        (found,) = codec.opening(marked(f"G-1 is overdue.\n{line}"), REPO)
         assert not isinstance(found, Marker)
         assert "exactly one of by, release" in found.why
 

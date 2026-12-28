@@ -14,13 +14,13 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label import Labels
 from shipmill.domain.release.hub_items import MilestoneIssues, OpenIssue, OpenMilestone
-from shipmill.errors import ReleaseError
-from shipmill.model import Labels
+from shipmill.domain.release.version import Version
 from shipmill.ops.milestone_close import Rollover, close_milestone
 from shipmill.ops.release_land import Landed
 from shipmill.policy import Lane
-from shipmill.version import Version
 
 from .conftest import FakeGitHub, Repo, Repos, at_day
 from .moved_commands import text
@@ -229,7 +229,7 @@ class UnreadIssues(FakeGitHub):
 
     def milestone_issues(self, title: str) -> MilestoneIssues:
         self.milestone_reads.append(title)
-        raise ReleaseError(f"gh issue list failed for milestone {title}")
+        raise ShipmillError(f"gh issue list failed for milestone {title}")
 
 
 def test_s068_6_a_failed_read_fails_the_job_after_the_release(

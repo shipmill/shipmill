@@ -12,15 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import PROPOSAL
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import TextRecord
+from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
 from shipmill.domain.release.cut_text import CUT_MARK
-from shipmill.errors import ReleaseError
 from shipmill.forge.gh_run import body_reader
 from shipmill.forge.gh_text import BodyRead, TextCall, text_call
 from shipmill.forge.text_hub import TextHub
-from shipmill.github import PROPOSAL_LABEL
 from shipmill.ops.release_proposal import Outcome, marker, upsert
 from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy import Lane
@@ -86,7 +86,7 @@ def run(root: Path, args: list[str], host: Host, stdin: str = "") -> Runner:
 def refused(root: Path, args: list[str], host: Host, match: str) -> None:
     """exit 2 (cli.run prints a ReleaseError and exits 2), gh never ran"""
     runner = Runner()
-    with pytest.raises(ReleaseError, match=match):
+    with pytest.raises(ShipmillError, match=match):
         main(
             ["--repo", str(root), "gh", *args],
             api=MintApi(),
@@ -165,7 +165,7 @@ def test_s050_1_a_body_file_on_stdin_is_read_and_marked() -> None:
 
 
 def test_s050_1_a_body_file_that_cant_be_read_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="--body-file .*missing.md can't be read: No such file"):
+    with pytest.raises(ShipmillError, match="--body-file .*missing.md can't be read: No such file"):
         checked(["issue", "comment", "1", "--body-file", str(tmp_path / "missing.md")], read=body_reader(io.StringIO()))
 
 
@@ -211,7 +211,7 @@ def test_s050_1_an_approval_without_a_body_gets_the_marker_alone() -> None:
 @pytest.mark.parametrize("kind", ["--comment", "-r", None])
 def test_s050_1_a_review_other_than_an_approval_needs_a_body(kind: str | None) -> None:
     """gh would ask for it in an editor, or refuse it blank: never an unmarked review"""
-    with pytest.raises(ReleaseError, match="--body-file"):
+    with pytest.raises(ShipmillError, match="--body-file"):
         checked(["pr", "review", "7", *([kind] if kind else [])])
 
 
@@ -265,13 +265,13 @@ def test_s050_1_through_the_real_gh_the_marked_body_is_one_argument(tmp_path: Pa
     ],
 )
 def test_s050_2_a_create_it_cant_mark_exits_2_naming_body_file(args: list[str]) -> None:
-    with pytest.raises(ReleaseError, match="--body-file"):
+    with pytest.raises(ShipmillError, match="--body-file"):
         checked(args)
 
 
 @pytest.mark.parametrize("command", ["issue", "pr"])
 def test_s050_2_edit_last_names_the_api_edit(command: str) -> None:
-    with pytest.raises(ReleaseError, match=r"gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id>"):
+    with pytest.raises(ShipmillError, match=r"gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id>"):
         checked([command, "comment", "1", "--edit-last", "--body", "b"])
 
 
@@ -430,7 +430,7 @@ def test_s050_3_placeholders_and_a_missing_repo_take_the_repo_gh_works_on() -> N
     edit = edit_of(["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/5", "-f", "body=x"], default="o/r")
     assert edit.record == "repos/o/r/issues/5"
     assert edit_of(["issue", "edit", "5", "-b", "x"], default="o/r").record == "repos/o/r/issues/5"
-    with pytest.raises(ReleaseError, match="can't tell its repo here; name it with -R owner/name"):
+    with pytest.raises(ShipmillError, match="can't tell its repo here; name it with -R owner/name"):
         edit_of(["issue", "edit", "5", "-b", "x"], default=None)
 
 
@@ -447,7 +447,7 @@ def test_s050_3_placeholders_and_a_missing_repo_take_the_repo_gh_works_on() -> N
     ],
 )
 def test_s050_3_an_edit_whose_record_cant_be_named_exits_2(args: list[str], match: str) -> None:
-    with pytest.raises(ReleaseError, match=match):
+    with pytest.raises(ShipmillError, match=match):
         text_call(args, REPO, no_read)
 
 
@@ -493,7 +493,7 @@ def record_of(current: Current) -> TextRecord:
     ],
 )
 def test_s050_3_a_current_body_that_cant_be_read_exits_2(current: Current, match: str) -> None:
-    with pytest.raises(ReleaseError, match=f"gh api repos/o/r/issues/5 {match}, so the write didn't run"):
+    with pytest.raises(ShipmillError, match=f"gh api repos/o/r/issues/5 {match}, so the write didn't run"):
         record_of(current)
 
 
@@ -555,7 +555,7 @@ def test_s050_3_when_the_current_body_cant_be_read_the_edit_doesnt_run(
     root = checkout(tmp_path, HOST_IDENTITY)
     runner = Runner()
     with pytest.raises(
-        ReleaseError,
+        ShipmillError,
         match="gh api repos/romamo/demo/pulls/7 .*so the write didn't run",
     ):
         main(
@@ -574,7 +574,7 @@ def test_s050_3_when_the_current_body_cant_be_read_the_edit_doesnt_run(
 def test_s050_3_an_agents_edit_marked_past_the_limit_exits_2_and_runs_no_edit(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
     runner = Runner()
-    with pytest.raises(ReleaseError, match="over GitHub's limit"):
+    with pytest.raises(ShipmillError, match="over GitHub's limit"):
         main(
             ["--repo", str(root), "gh", "issue", "edit", "5", "--body", "x" * BODY_LIMIT],
             api=MintApi(),
@@ -633,7 +633,7 @@ def test_s050_4_a_body_field_from_a_file_is_read_and_marked(tmp_path: Path) -> N
     assert out == ["api", COMMENTS, "-f", f"body=from a file\n\n{PAIR}"]
     out = checked(["api", COMMENTS, "-F", "body=@-"], read=body_reader(io.StringIO("from stdin")))
     assert out == ["api", COMMENTS, "-f", f"body=from stdin\n\n{PAIR}"]
-    with pytest.raises(ReleaseError, match="can't be read"):
+    with pytest.raises(ShipmillError, match="can't be read"):
         checked(["api", COMMENTS, "-F", f"body=@{tmp_path / 'missing'}"], read=body_reader(io.StringIO()))
 
 
@@ -658,7 +658,7 @@ def test_s050_4_a_create_without_a_body_field_gets_the_marker_alone() -> None:
 
 
 def test_s050_4_an_api_create_with_input_exits_2() -> None:
-    with pytest.raises(ReleaseError, match="--input is refused"):
+    with pytest.raises(ShipmillError, match="--input is refused"):
         checked(["api", COMMENTS, "--input", "body.json"])
 
 
@@ -683,13 +683,13 @@ MUTATIONS = [
 @pytest.mark.parametrize("mutation", MUTATIONS)
 def test_s050_4_a_graphql_mutation_writing_a_body_exits_2_naming_rest(tmp_path: Path, mutation: str) -> None:
     query = f"mutation {{ {mutation}(input: {{subjectId: $id, body: $b}}) {{ clientMutationId }} }}"
-    with pytest.raises(ReleaseError, match=f"{mutation} is refused.*REST form"):
+    with pytest.raises(ShipmillError, match=f"{mutation} is refused.*REST form"):
         checked(["api", "graphql", "-f", f"query={query}"])
     path = tmp_path / "q.graphql"
     path.write_text(query, encoding="utf-8")
-    with pytest.raises(ReleaseError, match=f"{mutation} is refused"):
+    with pytest.raises(ShipmillError, match=f"{mutation} is refused"):
         checked(["api", "graphql", "-F", f"query=@{path}"], read=body_reader(io.StringIO()))
-    with pytest.raises(ReleaseError, match="from stdin is refused"):
+    with pytest.raises(ShipmillError, match="from stdin is refused"):
         checked(["api", "graphql", "-F", "query=@-"], read=body_reader(io.StringIO(query)))
 
 
@@ -733,7 +733,7 @@ def test_s050_5_ghcli_writes_end_with_the_marker_a_cut_body_included(tmp_path: P
     assert bodies.sent(tmp_path) == f"Released v1.0.0.\n\n{PAIR}"
     gh.close_issue(7, "Closed.")
     assert bodies.sent(tmp_path) == f"Closed.\n\n{PAIR}"
-    assert gh.create_issue("t", "Opened.", (PROPOSAL_LABEL,)) == 7
+    assert gh.create_issue("t", "Opened.", (PROPOSAL,)) == 7
     assert bodies.sent(tmp_path) == f"Opened.\n\n{PAIR}"
     for edit in (True, False):
         long = bodies.big(BODY_LIMIT - 5)  # within GitHub's limit, but not with the marker after it

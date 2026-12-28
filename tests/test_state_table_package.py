@@ -10,14 +10,14 @@ from typing import Any
 import pytest
 
 import shipmill
-from shipmill import triage_states
-from shipmill.autonomy import StageKind
-from shipmill.domain.items import item_rules
-from shipmill.errors import ReleaseError
-from shipmill.model import Holder, Step
+from shipmill.commands.status import CLOSED_STATES, Issue, report
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item_rules, triage_states
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.stage import StageKind
+from shipmill.domain.items.step import Step
+from shipmill.domain.items.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from shipmill.state import triage
-from shipmill.status import CLOSED_STATES, Issue, report
-from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from tests.test_status_picture import facts
 
 # the bucket each state read on main at 6c0df490, status.py's ISSUE_LINES then; any other: open
@@ -138,11 +138,11 @@ def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() 
 def test_s127_11_a_row_with_an_unknown_holder_or_step_raises_at_load(change: dict[str, object], fault: str) -> None:
     rows: list[Any] = list(item_rules.STATES)  # a row of any value, as a loader would read one
     rows[0] = dataclasses.replace(rows[0], **change)
-    with pytest.raises(ReleaseError, match=fault):
+    with pytest.raises(ShipmillError, match=fault):
         triage_states.parse(rows)
 
 
 def test_s127_11_a_state_named_twice_raises_at_load() -> None:
     rows = list(item_rules.STATES)
-    with pytest.raises(ReleaseError, match="names a state twice"):
+    with pytest.raises(ShipmillError, match="names a state twice"):
         triage_states.parse([*rows, rows[0]])

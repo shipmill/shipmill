@@ -13,8 +13,11 @@ import pytest
 from shipmill import present
 from shipmill.commands.items_show import FILTERS, shown
 from shipmill.domain.items import graph_filter
+from shipmill.domain.items.graph import Action, Answer, Because, Detail, Edge, EdgeType, ItemGraph, Node, Take
 from shipmill.domain.items.graph_filter import ItemGraphFilter as GraphView  # spec 166 build 4 renamed it (P-1)
-from shipmill.model import Action, Answer, Because, Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Take
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import Cache
 
 from .test_s158_item_cache import REPO, T0, Forge

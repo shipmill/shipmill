@@ -13,8 +13,8 @@ from typing import Never
 
 import pytest
 
-from shipmill import item_rules
 from shipmill.commands import Found, entry
+from shipmill.domain.items import item_rules
 from shipmill.forge.plan_reads import read_plan_state
 from shipmill.forge.repo_reads import GitHubRepoReads
 from shipmill.forge.work_reads import LiveWork

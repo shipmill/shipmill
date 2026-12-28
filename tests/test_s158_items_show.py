@@ -13,13 +13,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
-from shipmill.errors import ReleaseError
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.source import Known, Unread
+from shipmill.domain.items.state import PullRow, Triaged
+from shipmill.domain.items.walk import GateRecord, Walk
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.app_api import UrllibApi
 from shipmill.host.app_key import Openssl
 from shipmill.host.origin_head import state_folder
-from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
 from shipmill.ops import item_answer
 from shipmill.store.cache import Cache
 from shipmill.store.codec import DRILL, EXTRACTION
@@ -234,7 +240,7 @@ def test_s158_17_an_unread_link_is_named_and_an_unread_n_raises() -> None:
     store = Store([issue(1, waits_on=(ref(2),))], broken=[ref(2)])
     shown = answer_shown.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
     assert shown.unread == (Unread(ref(2), "HTTP 502"),)
-    with pytest.raises(ReleaseError, match="acme/widget#2 can't be read: HTTP 502"):
+    with pytest.raises(ShipmillError, match="acme/widget#2 can't be read: HTTP 502"):
         answer_shown.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
 
 
@@ -345,10 +351,10 @@ class Unlisted(Forge):
         super().__init__()
         self.gone = gone
 
-    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> items_listing.Listing:
         if repo.casefold() == self.gone:
             self.list_reads.append(repo)
-            raise ReleaseError("Could not resolve to a Repository with the name 'other/gone'.")
+            raise ShipmillError("Could not resolve to a Repository with the name 'other/gone'.")
         return super().listing(repo)
 
 
@@ -389,7 +395,7 @@ def test_s158_17_the_cli_exits_2_when_ns_own_repo_cant_be_listed(
 
 def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
     record = {"number": 1, "walk": "backoff", "reason": "r", "own": "agent", "until": "soon"}
-    with pytest.raises(ReleaseError, match="tick.json: an item's until is an ISO time, got 'soon'"):
+    with pytest.raises(ShipmillError, match="tick.json: an item's until is an ISO time, got 'soon'"):
         walk_reading(record)
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import settle__minutes
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Policy
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 
@@ -204,13 +204,13 @@ REFUSALS: dict[str, tuple[str, str]] = {
 @pytest.mark.parametrize("name", REFUSALS)
 def test_s032_2_a_bad_downstream_section_is_refused_naming_the_key(name: str) -> None:
     text, message = REFUSALS[name]
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         downstream(text)
     assert str(caught.value) == message
 
 
 def test_s032_2_a_downstream_key_that_is_not_a_table_is_refused() -> None:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         Policy.parse(tomllib.loads("downstream = 1\n" + POLICY), "shipmill.toml")
     assert str(caught.value) == "shipmill.toml: downstream must be a table, got 1"
 

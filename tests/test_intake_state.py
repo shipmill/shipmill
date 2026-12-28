@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import verdicts as verdict_marks
-from shipmill.agent_marker import marked
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
+from shipmill.domain.marks import verdicts as marks_verdicts
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import intake_queries, intake_reads
 
 from . import items, plans, threads, verdicts
@@ -264,7 +264,7 @@ def test_2047_a_goal_proposal_is_never_feedback() -> None:
 def test_s074_1_a_postponed_issue_is_feedback_again_only_after_a_newer_opportunity() -> None:
     """proves: S-074-1"""
     postponed = triage_template("Postpone")
-    assert verdict_marks.word(postponed) == "postponed"
+    assert marks_verdicts.word(postponed) == "postponed"
     handed = triage_template("Opportunity")
     reopened = issue(2)
     reopened["comments"]["nodes"] = [said(postponed, "2026-10-01T10:00:00Z"), said(handed, "2026-10-05T10:00:00Z")]
@@ -636,7 +636,7 @@ def triage_template(section: str, index: int = 0) -> str:
 
 def test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it() -> None:
     handed = triage_template("Opportunity")
-    assert verdict_marks.word(handed) == "opportunity"
+    assert marks_verdicts.word(handed) == "opportunity"
     covered = triage_template("Feature", 1)  # an accepted opportunity covers it: triage's
     fake = Fake([issue(1, handed), issue(2, handed), issue(3, covered)], [opportunity(10, "- #2")])
     found = states(fake)

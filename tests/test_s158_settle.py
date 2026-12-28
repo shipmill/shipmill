@@ -12,8 +12,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import operations
-from shipmill.errors import ReleaseError
-from shipmill.model import Change, ItemRef, Known, Unread
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.change import Change
+from shipmill.domain.items.source import Known, Unread
+from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import Cache, NoReads
 
 from . import writes as wt
@@ -147,9 +149,9 @@ class Source:
 def test_s158_23_done_requires_touched_and_settle_forgets_exactly_those() -> None:
     with pytest.raises(TypeError, match="touched"):
         operations.Done("u", False, False)  # type: ignore[call-arg]
-    with pytest.raises(ReleaseError, match="ItemRefs alone"):
+    with pytest.raises(ShipmillError, match="ItemRefs alone"):
         operations.Done("u", False, False, touched=("o/r#7",))  # type: ignore[arg-type]
-    with pytest.raises(ReleaseError, match="a dry run writes nothing"):
+    with pytest.raises(ShipmillError, match="a dry run writes nothing"):
         operations.Done(None, True, False, touched=(ItemRef("o/r", 7),))
     source = Source()
     done = operations.Done("u", False, False, touched=(ItemRef("o/r", 7), ItemRef("o/r", 8)))

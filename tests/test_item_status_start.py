@@ -6,10 +6,10 @@ import json
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.items.clause import HoldState, Kind
-from shipmill.errors import ReleaseError
-from shipmill.status import parse_issues
 from tests.test_status_picture import REPO
 
 
@@ -25,9 +25,9 @@ def test_2659_triage_state_lines_give_the_start_record_in_flight_and_the_wip_lin
         (3, Start("NEEDS_PR", (Hold(Kind.BLOCKER, f"{REPO}#4", HoldState.OPEN, pr=10),)), False),
         (5, None, True),
     ]
-    with pytest.raises(ReleaseError, match="in_flight"):
+    with pytest.raises(ShipmillError, match="in_flight"):
         parse_issues(json.dumps({"number": 5, "state": "IN_PROGRESS", "note": "", "in_flight": "yes"}) + "\n")
-    with pytest.raises(ReleaseError, match="unheld"):
+    with pytest.raises(ShipmillError, match="unheld"):
         parse_issues(
             json.dumps({"number": 3, "state": "BLOCKED", "note": "", "start": {"unheld": "NEW", "holds": []}}) + "\n"
         )

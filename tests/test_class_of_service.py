@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.status import Row, Verdict, report
+from shipmill.commands.status import Row, report
+from shipmill.ops.host_checks import Verdict
 
 from . import watch_out
 from .conftest import at_origin_head

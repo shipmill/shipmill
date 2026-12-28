@@ -12,8 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import status
-from shipmill.config import CONFIG_PATH
+from shipmill.commands import status
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
     HEADLESS_ONLY,
@@ -28,6 +27,8 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.launchd_job import SANDBOX_FLAG, label
 from shipmill.host.claude import inspect
+from shipmill.policy import gate_job as policy_gate_job
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gates import job_credential
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
@@ -72,7 +73,7 @@ def no_app(app_id: int, key: Path) -> Identity:
     raise AssertionError("no app_id: no App check")
 
 
-def read_gate(root: Path, home: Path) -> status.Gate:
+def read_gate(root: Path, home: Path) -> policy_gate_job.Gate:
     return gate_at(REPO, root, home, "darwin", unloaded, no_app, os.getuid())
 
 

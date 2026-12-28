@@ -10,14 +10,16 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.agents import RolesConfig
+from shipmill.commands.status import Issue, report
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action
-from shipmill.errors import ReleaseError
+from shipmill.domain.gate.item_status import parse_issues
+from shipmill.domain.grammar import TEAM
 from shipmill.host.skills import skills_dir
-from shipmill.requires import running
-from shipmill.roles import resolve
+from shipmill.policy.agents import RolesConfig
+from shipmill.policy.requires import running
+from shipmill.policy.roles import resolve
 from shipmill.state import triage as triage_state
-from shipmill.status import TEAM, Issue, parse_issues, report
 
 from . import watch_out
 from .prompt_text import headless_prompt, interactive_prompt, role_line
@@ -70,7 +72,7 @@ class Logins:
     def __call__(self) -> str:
         self.reads += 1
         if self.unreadable:
-            raise ReleaseError("gh api user failed: HTTP 401")
+            raise ShipmillError("gh api user failed: HTTP 401")
         return HOST
 
 

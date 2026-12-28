@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_permissions import PERMISSIONS
 from shipmill.domain.gate.app_tokens import CACHE, AppToken, credential
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_tokens import app_token
 from shipmill.host.gh_path import resolve_gh
@@ -159,7 +159,7 @@ def test_s004_8_a_malformed_cache_exits_2_naming_its_path(
     cache.parent.mkdir(parents=True)
     cache.write_text(text, encoding="utf-8")
     api = MintApi()
-    with pytest.raises(ReleaseError, match=reason) as raised:
+    with pytest.raises(ShipmillError, match=reason) as raised:
         main(cli_args(checkout, tmp_path), api=api, signer=FakeSigner())
     assert str(cache) in str(raised.value)
     assert "delete it" in str(raised.value)
@@ -180,7 +180,7 @@ def test_s004_8_a_malformed_cache_exits_2_naming_its_path(
 def test_s004_8_a_failed_mint_exits_2_and_caches_nothing(
     checkout: Git, tmp_path: Path, capsys: pytest.CaptureFixture[str], api: MintApi, message: str
 ) -> None:
-    with pytest.raises(ReleaseError, match=message) as raised:
+    with pytest.raises(ShipmillError, match=message) as raised:
         main(cli_args(checkout, tmp_path), api=api, signer=FakeSigner())
     assert "token-" not in str(raised.value)
     assert not cache_of(checkout).exists()
@@ -189,7 +189,7 @@ def test_s004_8_a_failed_mint_exits_2_and_caches_nothing(
 
 def test_s004_8_a_bad_key_mints_nothing(checkout: Git, tmp_path: Path) -> None:
     api = MintApi()
-    with pytest.raises(ReleaseError, match="readable by group or others"):
+    with pytest.raises(ShipmillError, match="readable by group or others"):
         app_token(TokenFiles(), cache_of(checkout), REPO, APP_ID, key_file(tmp_path, 0o644), NOW, FakeSigner(), api)
     assert (api.calls, api.posts) == ([], [])
 
@@ -239,13 +239,13 @@ def test_s004_8_the_command_prints_the_token_alone(
 
 @pytest.mark.parametrize(("app_id", "message"), [("0", "--app-id must be 1 or more, got 0")])
 def test_a_bad_app_id_is_refused(checkout: Git, app_id: str, message: str) -> None:
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         main(["--repo", str(checkout.root), "app-token", REPO, "--app-id", app_id], api=MintApi(), signer=FakeSigner())
 
 
 @pytest.mark.parametrize("repo", ["demo", "romamo/", "/demo", "a/b/c"])
 def test_a_repo_that_is_not_owner_name_is_refused(checkout: Git, tmp_path: Path, repo: str) -> None:
-    with pytest.raises(ReleaseError, match="the repo is owner/name"):
+    with pytest.raises(ShipmillError, match="the repo is owner/name"):
         app_token(TokenFiles(), cache_of(checkout), repo, APP_ID, key_file(tmp_path), NOW, FakeSigner(), MintApi())
 
 
@@ -278,7 +278,7 @@ def test_s175_27_a_push_gets_no_token_past_an_unknown_agents_key_and_one_past_a_
     api = MintApi(expires_from=dt.datetime.now(dt.UTC))
     args = cli_args(checkout, tmp_path, "--git-credential", "get")
     if refuses:
-        with pytest.raises(ReleaseError, match="identiy: no key shipmill reads"):
+        with pytest.raises(ShipmillError, match="identiy: no key shipmill reads"):
             main(args, api=api, signer=FakeSigner(), stdin=io.StringIO(GET))
         assert api.posts == []
     else:
@@ -314,7 +314,7 @@ def test_s004_9_get_reads_the_request_up_to_its_blank_line() -> None:
 
 
 def test_s004_9_a_request_line_without_equals_is_refused() -> None:
-    with pytest.raises(ReleaseError, match="not key=value"):
+    with pytest.raises(ShipmillError, match="not key=value"):
         credential("get", "protocol=https\ngithub.com\n\n", lambda: "t")
 
 
@@ -473,7 +473,7 @@ def test_s004_10_the_real_gh_is_the_path_entry_not_its_symlink_target(tmp_path: 
 
 
 def test_s004_10_a_missing_gh_is_named(host: Host) -> None:
-    with pytest.raises(ReleaseError, match="gh not found on PATH"):
+    with pytest.raises(ShipmillError, match="gh not found on PATH"):
         resolve_gh(host.folder, os.pathsep.join([str(host.folder), str(host.record)]))
 
 

@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, ProductConfig
 from shipmill.commands import plan
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import is_plain_repo
-from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
+from shipmill.policy.agents import AgentsConfig, ProductConfig
 
 from .conftest import POLICY, Repo
 from .gh_main import main
@@ -43,7 +43,7 @@ def planned(repo: Repo) -> None:
     plan.run(["--repo", str(repo.root)], environ={}, hub=repo.github)
 
 
-def _readers(repo: Repo) -> list[ReleaseError]:
+def _readers(repo: Repo) -> list[ShipmillError]:
     """What `shipmill plan` and the gate's loader each raise for the repo's config"""
     errors = []
     for read in (
@@ -51,7 +51,7 @@ def _readers(repo: Repo) -> list[ReleaseError]:
         lambda: AgentsConfig.load(repo.root),
         lambda: ProductConfig.load(repo.root),
     ):
-        with pytest.raises(ReleaseError) as caught:
+        with pytest.raises(ShipmillError) as caught:
             read()
         errors.append(caught.value)
     return errors
@@ -157,12 +157,12 @@ def test_s038_1_the_repo_rule_is_the_token_caches() -> None:
 def test_s038_2_repos_without_the_app_exits_2_saying_the_coordinator_needs_it(repo: Repo, agents: str) -> None:
     text = POLICY + agents + '\n[product]\nrepos = ["acme/api"]\n'
     repo.write(repo.policy_file, text)
-    with pytest.raises(ReleaseError, match=r"repos needs \[agents\] app_id; the coordinator"):
+    with pytest.raises(ShipmillError, match=r"repos needs \[agents\] app_id; the coordinator"):
         planned(repo)
-    with pytest.raises(ReleaseError, match=r"repos needs \[agents\] app_id; the coordinator"):
+    with pytest.raises(ShipmillError, match=r"repos needs \[agents\] app_id; the coordinator"):
         ProductConfig.load(repo.root)
     if agents:
-        with pytest.raises(ReleaseError, match=r"repos needs \[agents\] app_id; the coordinator"):
+        with pytest.raises(ShipmillError, match=r"repos needs \[agents\] app_id; the coordinator"):
             AgentsConfig.load(repo.root)
 
 
@@ -182,7 +182,7 @@ def test_s101_2_a_component_that_sets_the_outcomes_limit_is_refused_naming_the_h
         lambda: planned(repo),
         lambda: AgentsConfig.load(repo.root),
     ):
-        with pytest.raises(ReleaseError, match=rf"\[agents\] outcomes is set in a component of {HOME}") as caught:
+        with pytest.raises(ShipmillError, match=rf"\[agents\] outcomes is set in a component of {HOME}") as caught:
             read()
         assert f"set it in {HOME}'s .github/shipmill.toml" in str(caught.value)
 
@@ -209,7 +209,7 @@ def test_s106_28_a_component_that_sets_the_projects_limit_is_refused_naming_the_
         lambda: planned(repo),
         lambda: AgentsConfig.load(repo.root),
     ):
-        with pytest.raises(ReleaseError, match=rf"\[agents\] projects is set in a component of {HOME}") as caught:
+        with pytest.raises(ShipmillError, match=rf"\[agents\] projects is set in a component of {HOME}") as caught:
             read()
         assert f"set it in {HOME}'s .github/shipmill.toml" in str(caught.value)
 
@@ -250,7 +250,7 @@ def test_s065_7_a_components_gh_naming_another_repo_exits_2_naming_d84_before_a_
     key_file(tmp_path)
     api = MintApi()
     runner = Runner()
-    with pytest.raises(ReleaseError, match="D-84") as raised:
+    with pytest.raises(ShipmillError, match="D-84") as raised:
         gh(root, ["--app-key", str(tmp_path / "app.pem"), "issue", "create", *flag], host, api, runner)
     assert f"component of {HOME}" in str(raised.value)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
@@ -266,7 +266,7 @@ def test_s065_7_a_components_gh_with_r_bundled_after_another_flag_exits_2_naming
     key_file(tmp_path)
     api = MintApi()
     runner = Runner()
-    with pytest.raises(ReleaseError, match="D-84") as raised:
+    with pytest.raises(ShipmillError, match="D-84") as raised:
         gh(root, ["--app-key", str(tmp_path / "app.pem"), "pr", "merge", "1", *flag], host, api, runner)
     assert "-R owner/name on its own" in str(raised.value)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
@@ -284,7 +284,7 @@ def test_s065_7_a_components_gh_on_its_own_repo_runs(tmp_path: Path, host: Host,
 def test_s065_7_the_origin_is_compared_case_ignored() -> None:
     component = ProductConfig(home=HOME)
     component.refuse_outside("ROMAMO/Demo", REPO, "gh's -R ROMAMO/Demo")
-    with pytest.raises(ReleaseError, match="D-84"):
+    with pytest.raises(ShipmillError, match="D-84"):
         component.refuse_outside("romamo/demo2", REPO, "gh's -R romamo/demo2")
     ProductConfig(repos=(OTHER,)).refuse_outside(OTHER, REPO, "gh's -R")  # a home repo isn't limited here
 
@@ -307,7 +307,7 @@ def test_s065_7_a_components_app_token_for_another_repo_exits_2_naming_d84(
 ) -> None:
     root = checkout(tmp_path, WITH_APP + COMPONENT)
     api = MintApi()
-    with pytest.raises(ReleaseError, match="D-84") as raised:
+    with pytest.raises(ShipmillError, match="D-84") as raised:
         _token(root, tmp_path, other, api, host)
     assert f"app-token {other} names {other}" in str(raised.value)
     assert (api.calls, api.posts) == ([], [])
@@ -321,7 +321,7 @@ def test_s065_7_a_component_checkout_git_cant_read_gets_no_app_token(tmp_path: P
     shutil.rmtree(root / ".git")
     (root / ".git").write_text(f"gitdir: {tmp_path / 'gone'}\n")
     api = MintApi()
-    with pytest.raises(ReleaseError, match=f"component of {HOME}.*git -C"):
+    with pytest.raises(ShipmillError, match=f"component of {HOME}.*git -C"):
         _token(root, tmp_path, other, api, host)
     assert (api.calls, api.posts) == ([], [])
 
@@ -345,7 +345,7 @@ def test_s038_4_app_token_and_its_git_helper_mint_as_before_under_a_newer_requir
 def test_s065_7_a_newer_requires_still_keeps_a_component_to_its_repo(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, NEWER + WITH_APP + COMPONENT)
     api = MintApi()
-    with pytest.raises(ReleaseError, match="D-84"):
+    with pytest.raises(ShipmillError, match="D-84"):
         _token(root, tmp_path, OTHER, api, host)
     assert api.calls == []
 
@@ -354,7 +354,7 @@ def test_s065_7_a_config_that_isnt_toml_still_stops_app_token(tmp_path: Path, ho
     # the guard can't tell a component from a broken file, so it fails closed, as `shipmill gh` does
     root = checkout(tmp_path, WITH_APP + "\nbroken = [\n")
     api = MintApi()
-    with pytest.raises(ReleaseError, match="shipmill.toml: Invalid value"):
+    with pytest.raises(ShipmillError, match="shipmill.toml: Invalid value"):
         _token(root, tmp_path, REPO, api, host)
     assert api.calls == []
 
@@ -370,13 +370,13 @@ def test_s065_7_a_components_app_token_for_its_own_repo_mints(
 def test_s065_7_a_component_whose_origin_isnt_github_gets_no_token(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, WITH_APP + COMPONENT, origin="https://example.com/romamo/demo.git")
     api = MintApi()
-    with pytest.raises(ReleaseError, match="writes only the checkout's origin and .*\\(D-84\\)"):
+    with pytest.raises(ShipmillError, match="writes only the checkout's origin and .*\\(D-84\\)"):
         _token(root, tmp_path, REPO, api, host)
     assert api.calls == []
 
 
 def test_s065_7_app_token_product_is_refused_in_a_component() -> None:
     # app-token --product calls this before it mints; a component's gh --product takes spec 065's path
-    with pytest.raises(ReleaseError, match="app-token --product is the coordinator's.*D-84"):
+    with pytest.raises(ShipmillError, match="app-token --product is the coordinator's.*D-84"):
         ProductConfig(home=HOME).refuse_product()
     ProductConfig(repos=("romamo/api",)).refuse_product()  # the home repo's coordinator may

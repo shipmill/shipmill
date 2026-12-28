@@ -9,8 +9,9 @@ import pytest
 from shipmill import cli_command
 from shipmill.commands._doctor.agent_rows import DIRECTION_GUIDE, GOALS_ROW
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH, config_path
+from shipmill.config import config_path
 from shipmill.policy import Policy
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import a_row, direction_check, doctor, main

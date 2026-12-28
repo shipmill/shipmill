@@ -5,7 +5,8 @@ from collections.abc import Callable
 
 import pytest
 
-from shipmill.model import Condition, Step, Who
+from shipmill.domain.items.holder import Condition, Who
+from shipmill.domain.items.step import Step
 
 
 @pytest.mark.parametrize("who", [Who.MAINTAINER, Who.AGENT, Who.PERSON])

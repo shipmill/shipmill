@@ -14,17 +14,26 @@ from typing import Any
 
 import pytest
 
-from shipmill import marker_text, model, present
+from shipmill import present
 from shipmill.commands.items_show import ItemsShown
+from shipmill.domain import author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import start as start_rules
 from shipmill.domain.gate.start_record import Hold, parse_start
-from shipmill.domain.items import item_rules, item_text
+from shipmill.domain.items import item, item_rules, item_text, label, state
+from shipmill.domain.items import walk as items_walk
 from shipmill.domain.items.clause import Clause
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.graph import EdgeType, ItemGraph, Node
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.state import PullRow, Triaged
+from shipmill.domain.items.walk import GateRecord
+from shipmill.domain.marks import codec
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.app_api import UrllibApi
 from shipmill.host.app_key import Openssl
 from shipmill.host.git import Git
-from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache, Mode
@@ -49,11 +58,11 @@ NO_LIMITS = item_answer.Limits()
 NO_TICK = GateRecord()
 
 
-def candidate(derivation: model.Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
+def candidate(derivation: state.Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
     return lambda facts: CANDIDATE if facts.number == ISSUE else None
 
 
-def never(derivation: model.Derivation) -> Callable[[ItemFacts], None]:
+def never(derivation: state.Derivation) -> Callable[[ItemFacts], None]:
     return lambda facts: None
 
 
@@ -65,7 +74,7 @@ def only(number: int, record: Mapping[str, object]) -> item_answer.StartOf:
 def answer(
     cache: Cache,
     number: int,
-    rules: model.Rules = S149_3,
+    rules: state.Rules = S149_3,
     *,
     start_of: item_answer.StartOf = never,
     limits: item_answer.Limits = NO_LIMITS,
@@ -123,13 +132,13 @@ def kept_open(found: ItemGraph) -> dict[ItemRef, Node]:
     return {r: found.nodes[r] for r in ends if found.nodes[r].open is not False}
 
 
-def handoff(step: str, login: str, association: model.Association, minute: int = 0) -> model.Remark:
-    who = model.Author(login, association, login.endswith("[bot]"))
+def handoff(step: str, login: str, association: author.Association, minute: int = 0) -> item.Remark:
+    who = author.Author(login, association, login.endswith("[bot]"))
     at = T0 + dt.timedelta(minutes=minute)
     body = threads.handoff("> go", step=step, repo=REPO)
-    parsed = marker_text.parse(body, who, at, REPO)  # no App set: D-62 reads the marker on its line
-    marks = tuple(m for m in parsed if isinstance(m, model.Marker))
-    return model.Remark(who, at, agent=True, marks=marks)
+    parsed = codec.parse(body, who, at, REPO)  # no App set: D-62 reads the marker on its line
+    marks = tuple(m for m in parsed if isinstance(m, codec.Marker))
+    return item.Remark(who, at, agent=True, marks=marks)
 
 
 # -- S-161-1, S-161-6, S-161-8: the reads
@@ -160,7 +169,7 @@ def test_s161_1_items_show_runs_no_gate_watch_state_or_pr_gate() -> None:
 def test_s161_6_a_moved_updated_at_reads_n_again_with_no_fresh(cache: Cache, forge: Forge) -> None:
     answer(cache, ISSUE)
     del forge.item_reads[:]
-    forge.put(issue(ISSUE, T0 + dt.timedelta(minutes=2), waits_on=(ref(BLOCKER),), labels=model.Labels.of(["moved"])))
+    forge.put(issue(ISSUE, T0 + dt.timedelta(minutes=2), waits_on=(ref(BLOCKER),), labels=label.Labels.of(["moved"])))
     found = answer(cache, ISSUE)
     assert forge.item_reads == [ref(ISSUE)] and "moved" in str(found.detail.facts)
 
@@ -282,7 +291,7 @@ def test_s162_16_the_open_set_is_read_through_the_cache_always(cache: Cache, lon
 
 def test_s162_10_a_hold_opened_after_the_kept_answers_holds_the_next_call(cache: Cache, lone: Forge) -> None:
     assert taken(answer(cache, ISSUE, WIP, start_of=candidate)) == ("yes", "build")
-    lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+    lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
     found = answer(cache, ISSUE, WIP, start_of=candidate)
     # who: the holder of #77's own node (spec 162 section 3), here the fixture's agent
     assert held(found) == {"hold": ("agent", "#77 closing", "the release hold #77 is open")}
@@ -292,7 +301,7 @@ def test_s162_10_a_hold_opened_after_the_kept_answers_holds_the_next_call(cache:
 
 
 def test_s161_23_the_hold_clause_is_start_py_s_own() -> None:
-    assert Clause.HOLD.value == "hold" and "hold" in model.DIRECT_CLAUSES
+    assert Clause.HOLD.value == "hold" and "hold" in items_walk.DIRECT_CLAUSES
 
 
 # -- S-161-5 and S-161-7, amended by spec 162: the verdict and the walk in the root's detail
@@ -359,10 +368,10 @@ def test_s162_19_what_keeps_it_open_names_the_open_and_unread_items_and_not_the_
 
 @pytest.mark.parametrize(
     ("login", "association", "step"),
-    [("amy", model.Association.OWNER, "run the migration"), ("eve", model.Association.NONE, None)],
+    [("amy", author.Association.OWNER, "run the migration"), ("eve", author.Association.NONE, None)],
 )
 def test_s161_24_the_step_is_the_newest_trusted_hand_offs(
-    login: str, association: model.Association, step: Any
+    login: str, association: author.Association, step: Any
 ) -> None:
     facts = issue(ISSUE, assignees=("bob",), comments=(handoff("run the migration", login, association),))
     assert item_answer.step_of(facts, BOT) == step
@@ -370,9 +379,9 @@ def test_s161_24_the_step_is_the_newest_trusted_hand_offs(
 
 def test_s162_19_the_newest_trusted_hand_off_is_detail_step(cache: Cache, forge: Forge) -> None:
     comments = (
-        handoff("old step", "amy", model.Association.OWNER, 0),
-        handoff("run the migration", "amy", model.Association.OWNER, 1),
-        handoff("untrusted", "eve", model.Association.NONE, 2),
+        handoff("old step", "amy", author.Association.OWNER, 0),
+        handoff("run the migration", "amy", author.Association.OWNER, 1),
+        handoff("untrusted", "eve", author.Association.NONE, 2),
     )
     forge.put(issue(ISSUE, assignees=("bob",), comments=comments))
     assert answer(cache, ISSUE).detail.step == "run the migration"
@@ -421,7 +430,7 @@ def test_s162_9_only_start_py_builds_a_start_hold() -> None:
 def test_s162_16_the_graph_refuses_a_field_of_the_wrong_type(cache: Cache) -> None:
     found = answer(cache, ISSUE)
     for name, wrong in (("root", 3), ("edges", [1]), ("as_of", "2026-12-15"), ("detail", {}), ("cache", None)):
-        with pytest.raises((ValueError, TypeError, ReleaseError)):
+        with pytest.raises((ValueError, TypeError, ShipmillError)):
             dataclasses.replace(found, **{name: wrong})  # type: ignore[arg-type]
 
 
@@ -482,7 +491,7 @@ def test_s161_1_n_s_repo_is_listed_first_and_the_drill_lists_other_repos_by_the_
 
 def test_s162_10_under_fresh_a_hold_opened_since_still_holds(cache: Cache, lone: Forge) -> None:
     """F-2: --fresh (max_age 0) reads no list in the cache's read, and the hold is still read live"""
-    lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+    lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
     found = answer(cache, ISSUE, WIP, start_of=candidate, max_age=dt.timedelta(0))
     assert set(held(found)) == {"hold"}
 
@@ -498,7 +507,7 @@ def test_s162_10_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Fo
         cache = Cache(folder, lone, clock, listed_mounts=network)
         assert cache.mode is Mode.READ_ONLY
         lists = len(lone.list_reads)
-        lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+        lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
         assert set(held(answer(cache, ISSUE, WIP, start_of=candidate))) == {"hold"}
         assert len(lone.list_reads) == lists + 1
         cache.close()
@@ -509,7 +518,7 @@ def test_s162_10_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Fo
 def test_s161_1_a_failed_list_read_of_n_s_repo_fails_the_answer(cache: Cache) -> None:
     from .test_s158_items_show import Unlisted
 
-    with pytest.raises(ReleaseError, match="acme/widget#4 can't be read: the list read of acme/widget failed"):
+    with pytest.raises(ShipmillError, match="acme/widget#4 can't be read: the list read of acme/widget failed"):
         item_answer.answer(
             cache,
             ref(ISSUE),
@@ -568,7 +577,7 @@ def test_s161_4_an_unread_open_item_fails_the_start_answer(cache: Cache, lone: F
     """F-7: the predicate never counts an item it couldn't read as absent"""
     lone.put(issue(33))
     lone.broken.add(ref(33))
-    with pytest.raises(ReleaseError, match="can't count the open acme/widget#33"):
+    with pytest.raises(ShipmillError, match="can't count the open acme/widget#33"):
         answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=5))
 
 
@@ -577,7 +586,7 @@ def test_s162_10_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache:
     base whose pull request waits on the maintainer holds by the stack clause, not the blocker;
     its entry is on the base's pull request, over the `stack` edge"""
     lone.put(issue(BLOCKER))
-    lone.put(dataclasses.replace(pull(PULL), labels=model.Labels.of(["needs-decision"])))
+    lone.put(dataclasses.replace(pull(PULL), labels=label.Labels.of(["needs-decision"])))
     base = {"kind": "blocker", "on": f"{REPO}#{BLOCKER}", "state": "open", "until": None, "vetoed": None}
     record = {"unheld": "NEEDS_PR", "holds": [{**base, "pr": f"#{PULL}"}]}
     found = answer(cache, ISSUE, WIP, start_of=only(ISSUE, record))
@@ -610,7 +619,7 @@ def test_s161_4_triage_rules_start_gives_the_triage_reads_start_record(tmp_path:
     known = {f.ref: f for f in found_held}
     rule = rules(group)
     for number, row in rows.items():
-        found = rule.start(known[ItemRef("o/r", number)], model.Derivation(known, now, {}))
+        found = rule.start(known[ItemRef("o/r", number)], state.Derivation(known, now, {}))
         assert found == row.get("start"), (number, row.get("start"), found)
 
 
@@ -622,7 +631,7 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
         found_held = held_facts(group, now, None)
         known = {f.ref: f for f in found_held}
         rule = rules(group)
-        derived = model.Derivation(known, now, {})
+        derived = state.Derivation(known, now, {})
         records += [rule.start(known[ItemRef("o/r", int(n["number"]))], derived) for n in group.nodes]
     found = [r for r in records if r is not None]
     assert found and any(r["holds"] for r in found)
@@ -633,10 +642,10 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
 
 def test_s162_10_a_persons_issue_in_progress_is_not_agents_work(cache: Cache, lone: Forge) -> None:
     """F-6: as `triage.wip_room` counts (S-130-9), a person's item never counts in progress"""
-    lone.put(issue(BLOCKER, closes=(ref(PULL),), labels=model.Labels.of(["human"])))
+    lone.put(issue(BLOCKER, closes=(ref(PULL),), labels=label.Labels.of(["human"])))
     found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert taken(found) == ("yes", "build")
-    lone.put(issue(BLOCKER, T0 + dt.timedelta(minutes=1), closes=(ref(PULL),), labels=model.Labels.of(["role:design"])))
+    lone.put(issue(BLOCKER, T0 + dt.timedelta(minutes=1), closes=(ref(PULL),), labels=label.Labels.of(["role:design"])))
     assert "wip" not in held(answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1)))
 
 
@@ -660,7 +669,7 @@ def test_s162_10_a_held_clauses_item_is_a_blocking_edge_from_the_root(cache: Cac
     """F-8: the item a holding start clause names (here a blocker the start record holds on, and
     an open release hold) keeps the candidate open, with its own derived reading"""
     lone.put(issue(40))
-    lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+    lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
     base = {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
     closed = {**base, "on": f"{REPO}#41", "state": "closed"}
     record = {"unheld": "NEEDS_PR", "holds": [base, closed]}
@@ -699,7 +708,7 @@ def test_3065_items_show_refuses_a_hold_the_start_predicate_refuses(
     """A start record's hold is read by start's own parser, so `items show` and the gate accept and
     refuse the same records: a malformed hold is a ReleaseError (exit 2), never a KeyError"""
     lone.put(issue(40))
-    with pytest.raises(ReleaseError, match="a hold"):
+    with pytest.raises(ShipmillError, match="a hold"):
         answer(cache, ISSUE, WIP, start_of=lambda derivation: lambda facts: {"unheld": "NEEDS_PR", "holds": [hold]})
 
 
@@ -747,11 +756,11 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
     from . import verdicts
 
     check, head, goal = 70, 71, 72
-    owner = model.Author("amy", model.Association.OWNER)
+    owner = author.Author("amy", author.Association.OWNER)
     postpone = threads.remark(verdicts.verdict("postponed", repo=REPO), owner, T0, repo=REPO, id=41)
     forge.put(issue(goal, children=(ref(head),)))
     forge.put(issue(head, children=(ref(check),), parent=ref(goal)))
-    forge.put(issue(check, parent=ref(head), labels=model.Labels.of(["postponed"]), comments=(postpone,)))
+    forge.put(issue(check, parent=ref(head), labels=label.Labels.of(["postponed"]), comments=(postpone,)))
     rules = item_rules.TriageRules(item_rules.Setup(), triage_rules.Answers(), dt.timedelta(hours=4))
     found = answer(cache, check, rules)
     assert (root(found).state, root(found).holder, found.detail.own) == ("POSTPONED", Holder.POSTPONED, "postponed")
@@ -769,15 +778,15 @@ def test_3062_a_parents_parent_that_cant_be_read_is_named_with_why(cache: Cache,
     forge.put(issue(check, parent=ref(head)))
     forge.broken.add(ref(goal))
     rules = item_rules.TriageRules(item_rules.Setup(), triage_rules.Answers(), dt.timedelta(hours=4))
-    with pytest.raises(ReleaseError, match=r"acme/widget#71: its parent acme/widget#72 can't be read: "):
+    with pytest.raises(ShipmillError, match=r"acme/widget#71: its parent acme/widget#72 can't be read: "):
         answer(cache, check, rules)
 
 
 def test_3062_a_real_disagreement_names_both_parents() -> None:
 
-    with pytest.raises(ReleaseError, match="the read gives none, the facts name acme/widget#6$"):
+    with pytest.raises(ShipmillError, match="the read gives none, the facts name acme/widget#6$"):
         item_text.person_facts(issue(5, parent=ref(6)), None, None)
-    with pytest.raises(ReleaseError, match=r"the read gives a parent \(OPEN\), the facts name none$"):
+    with pytest.raises(ShipmillError, match=r"the read gives a parent \(OPEN\), the facts name none$"):
         item_text.person_facts(issue(5), None, item_text.Parent("OPEN", None, None))
 
 
@@ -886,7 +895,7 @@ def test_3096_a_missing_or_malformed_direction_exits_2_naming_it(
     from . import verdicts
 
     directed(checkout, committed, working)
-    owner = model.Author("roman", model.Association.OWNER)
+    owner = author.Author("roman", author.Association.OWNER)
     said = threads.remark(verdicts.verdict("implement", serves=("G-7",), repo=REPO), owner, T0, repo=REPO, id=11)
     forge.put(issue(ISSUE, comments=(said,)))
     code = item_commands.main(
@@ -954,7 +963,7 @@ def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(
     assert [(h["on"], h["pr"]) for h in rows[DEPENDENT]["start"]["holds"]] == [(f"o/r#{BUSY}", f"#{CLOSER}")]
     now = dt.datetime.now(dt.UTC)
     known = {f.ref: f for f in held_facts(group, now, None)}
-    rule, derived = rules(group), model.Derivation(known, now, {})
+    rule, derived = rules(group), state.Derivation(known, now, {})
     for number in (PARENT, DEPENDENT):
         assert rule.start(known[ItemRef("o/r", number)], derived) == rows[number]["start"], number
 

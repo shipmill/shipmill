@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, RolesConfig, app_id_of
+from shipmill.agents import app_id_of
 from shipmill.commands import roles as roles_command
-from shipmill.errors import ReleaseError
-from shipmill.roles import GATE_MAINTAINER
+from shipmill.domain.errors import ShipmillError
+from shipmill.policy.agents import AgentsConfig, RolesConfig
+from shipmill.policy.roles import GATE_MAINTAINER
 
 from .conftest import POLICY, Repo, at_origin_head
 from .doctoring import doctor
@@ -38,7 +39,7 @@ HOST = host("hostuser")
 
 
 def unreadable() -> str:
-    raise ReleaseError("gh api user -q failed: HTTP 401: Bad credentials")
+    raise ShipmillError("gh api user -q failed: HTTP 401: Bad credentials")
 
 
 def ran(repo: Repo, *flags: str, login: Callable[[], str] = HOST, environ: dict[str, str] | None = None) -> Ran:
@@ -182,7 +183,7 @@ def test_s036_2_every_reader_of_agents_refuses_it(repo: Repo, case: str) -> None
         lambda: repo.policy,
     )
     for read in readers:
-        with pytest.raises(ReleaseError) as caught:
+        with pytest.raises(ShipmillError) as caught:
             read()
         assert str(caught.value).startswith(message)
 

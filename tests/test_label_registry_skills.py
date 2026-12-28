@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.label_registry import REGISTRY, Registry
+from shipmill.domain.items.label_registry import REGISTRY, Registry
 from shipmill.script_commands import MOVED
 
 ROOT = Path(__file__).resolve().parents[1]

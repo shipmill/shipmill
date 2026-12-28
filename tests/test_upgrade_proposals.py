@@ -10,22 +10,26 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import UVX, config_marks
-from shipmill.agent_marker import marked
+from shipmill import UVX
 from shipmill.commands._doctor.row import Row
 from shipmill.commands.status import Config, read_upgrades
-from shipmill.config import CONFIG_PATH
+from shipmill.commands.status import Issue as StatusIssue
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.label_registry import UPGRADE, UPGRADE_LATER
+from shipmill.domain.items.labelled_issue import LabelledIssue
+from shipmill.domain.marks import config_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.release.caller import CALLER
-from shipmill.errors import ReleaseError
-from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, Forbidden, Issue, parse_labelled
-from shipmill.model import Labels
+from shipmill.domain.release.version import Version
+from shipmill.domain.release.workflow_run import Forbidden
+from shipmill.forge.labelled_issues import parse_labelled
 from shipmill.policy import Style, VersionFiles
 from shipmill.policy.callers import Detected, caller_text
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import Offer, asked, body, marker, renewed
-from shipmill.status import Issue as StatusIssue
-from shipmill.version import Version
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, Repo
@@ -54,10 +58,10 @@ def propose(root: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]) 
     return capsys.readouterr().out.splitlines()
 
 
-def by_id(github: FakeGitHub) -> dict[str, Issue]:
+def by_id(github: FakeGitHub) -> dict[str, LabelledIssue]:
     """The open shipmill-upgrade issues by the id their upgrade pair names"""
     found = {}
-    for issue in github.open_labelled_issues(UPGRADE_LABEL):
+    for issue in github.open_labelled_issues(UPGRADE):
         mark = config_marks.upgrade(issue.body)
         assert mark is not None, f"#{issue.number} opens with no upgrade pair"
         found[mark.id] = issue
@@ -83,7 +87,7 @@ def test_s014_5_propose_opens_one_issue_per_pending_upgrade_with_its_pair_first(
         issue = issues[str(upgrade.id)]
         pair = f"Upgrade {upgrade.id} from 0.37.0.\n<!-- shipmill:upgrade id={upgrade.id} version=0.37.0 -->"
         assert issue.body.startswith(f"{pair}\n") and marker(upgrade) == pair
-        assert repo.github.labels[issue.number] == (UPGRADE_LABEL,)
+        assert repo.github.labels[issue.number] == (UPGRADE,)
         assert f"opened #{issue.number}: {upgrade.id}" in out
     text = issues["changelog-fragments"].body
     assert '```toml\n[changelog]\nfragments = "changelog.d"\n```' in text
@@ -151,13 +155,15 @@ def test_s014_6_a_reopened_issue_is_proposed_again(repo: Repo, capsys: pytest.Ca
     (number,) = repo.github.issues
     repo.github.close_issue(number, "")
     reopened = repo.github.closed_issues.pop(number)
-    repo.github.issues[number] = Issue(number, reopened.title, reopened.body)
+    repo.github.issues[number] = LabelledIssue(number, reopened.title, reopened.body)
     assert propose(repo.root, repo.github, capsys) == [f"unchanged #{number}: changelog-fragments"]
 
 
 def test_s014_6_an_issue_its_pair_doesnt_open_is_not_a_proposal(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    number = repo.github.create_issue("about fragments", f"see below\n{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
-    repo.github.issues[number] = Issue(number, "about fragments", f"see below\n{marker(FRAGMENTS)}\n")  # a person's
+    number = repo.github.create_issue("about fragments", f"see below\n{marker(FRAGMENTS)}\n", (UPGRADE,))
+    repo.github.issues[number] = LabelledIssue(
+        number, "about fragments", f"see below\n{marker(FRAGMENTS)}\n"
+    )  # a person's
     repo.github.close_issue(number, "")
     out = propose(repo.root, repo.github, capsys)
     assert len(out) == 1 and out[0].startswith("opened #")
@@ -188,7 +194,7 @@ def test_s031_21_propose_closes_an_open_plugin_update_issue_as_withdrawn(
 ) -> None:
     # 0.37.0 to 0.59.1 proposed plugin-update; its open issue names an id `upgrade --apply` no longer knows
     old = configs.upgrade_pair("plugin-update", "0.37.0") + "\nshipmill 0.37.0 offers **plugin-update**\n"
-    number = repo.github.create_issue("shipmill upgrade: turn on plugin-update", old, (UPGRADE_LABEL,))
+    number = repo.github.create_issue("shipmill upgrade: turn on plugin-update", old, (UPGRADE,))
     write_config(repo.root, DECIDED + AGENTS + f'upgrade = "{level}"\n')  # AGENTS ends in [autonomy]
     out = propose(repo.root, repo.github, capsys)
     assert out[0] == f"withdrawn #{number}: plugin-update"
@@ -207,8 +213,8 @@ def later(repo: Repo, capsys: pytest.CaptureFixture[str], recorded: str) -> int:
     (number,) = repo.github.issues
     issue = repo.github.issues[number]
     stale = configs.asked_again(issue.body, "changelog-fragments", "0.37.0", recorded)
-    repo.github.issues[number] = Issue(number, issue.title, stale)
-    repo.github.labels[number] = (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
+    repo.github.issues[number] = LabelledIssue(number, issue.title, stale)
+    repo.github.labels[number] = (UPGRADE, UPGRADE_LATER)
     return number
 
 
@@ -221,7 +227,7 @@ def test_s014_14_propose_keeps_the_later_label_while_the_upgrade_is_not_newer(
     number = later(repo, capsys, recorded)
     for _ in range(2):  # the label holds on the next run too
         assert propose(repo.root, repo.github, capsys) == [f"unchanged #{number}: changelog-fragments"]
-        assert repo.github.labels[number] == (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
+        assert repo.github.labels[number] == (UPGRADE, UPGRADE_LATER)
 
 
 @pytest.mark.parametrize("recorded", ["0.36.0", "0.9.0", "0.37.0rc2", "0.37.0.dev1"])
@@ -231,7 +237,7 @@ def test_s014_14_propose_takes_the_later_label_off_once_the_upgrade_is_newer(
     # 0.9.0 sorts after 0.37.0 as text and before it as a version
     number = later(repo, capsys, recorded)
     assert propose(repo.root, repo.github, capsys) == [f"renewed #{number}: changelog-fragments"]
-    assert repo.github.labels[number] == (UPGRADE_LABEL,)
+    assert repo.github.labels[number] == (UPGRADE,)
     assert repo.github.issues[number].body == marked(body(FRAGMENTS))  # the pair now records 0.37.0
     assert propose(repo.root, repo.github, capsys) == [f"unchanged #{number}: changelog-fragments"]
 
@@ -239,26 +245,26 @@ def test_s014_14_propose_takes_the_later_label_off_once_the_upgrade_is_newer(
 def test_s014_14_an_unreadable_recorded_version_keeps_the_label(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     number = later(repo, capsys, "someday")
     assert propose(repo.root, repo.github, capsys) == [f"updated #{number}: changelog-fragments"]
-    assert repo.github.labels[number] == (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
+    assert repo.github.labels[number] == (UPGRADE, UPGRADE_LATER)
 
 
 def test_s014_14_only_an_issue_with_the_label_renews(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     number = later(repo, capsys, "0.36.0")
-    repo.github.labels[number] = (UPGRADE_LABEL,)  # never answered "not now": no label to take off
+    repo.github.labels[number] = (UPGRADE,)  # never answered "not now": no label to take off
     assert propose(repo.root, repo.github, capsys) == [f"updated #{number}: changelog-fragments"]
     newer = dataclasses.replace(FRAGMENTS, version=Version.parse("0.38.0"))
-    waiting = Issue(number, "t", marked(marker(FRAGMENTS)), labels=Labels.of([UPGRADE_LABEL, UPGRADE_LATER_LABEL]))
+    waiting = LabelledIssue(number, "t", marked(marker(FRAGMENTS)), labels=Labels.of([UPGRADE, UPGRADE_LATER]))
     assert asked(waiting) == Version.parse("0.37.0")
     assert renewed(newer, waiting)
     assert not renewed(FRAGMENTS, waiting)
-    assert not renewed(newer, dataclasses.replace(waiting, labels=Labels.of([UPGRADE_LABEL])))
+    assert not renewed(newer, dataclasses.replace(waiting, labels=Labels.of([UPGRADE])))
 
 
 # -- two shipmills on one issue (spec 047) ---------------------------------------------------
 
 
 @pytest.mark.parametrize("recorded", ["0.38.0", "0.100.0", "1.0.0rc1"])
-@pytest.mark.parametrize("labels", [(UPGRADE_LABEL,), (UPGRADE_LABEL, UPGRADE_LATER_LABEL)])
+@pytest.mark.parametrize("labels", [(UPGRADE,), (UPGRADE, UPGRADE_LATER)])
 def test_s047_7_an_issue_a_newer_shipmill_wrote_keeps_its_title_body_and_labels(
     repo: Repo, capsys: pytest.CaptureFixture[str], recorded: str, labels: tuple[str, ...]
 ) -> None:
@@ -267,7 +273,7 @@ def test_s047_7_an_issue_a_newer_shipmill_wrote_keeps_its_title_body_and_labels(
     (number,) = repo.github.issues
     issue = repo.github.issues[number]
     newer = configs.asked_again(issue.body, "changelog-fragments", "0.37.0", recorded).replace("Why:", "Why (newer):")
-    repo.github.issues[number] = Issue(number, "shipmill upgrade: a newer title", newer)
+    repo.github.issues[number] = LabelledIssue(number, "shipmill upgrade: a newer title", newer)
     repo.github.labels[number] = labels
     edits = repo.github.edits
     for _ in range(2):
@@ -288,7 +294,7 @@ def test_s047_8_an_issue_naming_an_id_shipmill_doesnt_know_stays_open_and_unchan
 ) -> None:
     # a newer shipmill's upgrade: neither the catalogue nor WITHDRAWN names it
     text = configs.upgrade("some-future-upgrade", "9.0.0", "shipmill 9.0.0 offers **some-future-upgrade**\n")
-    labels = (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
+    labels = (UPGRADE, UPGRADE_LATER)
     number = repo.github.create_issue("shipmill upgrade: turn on some-future-upgrade", text, labels)
     edits = repo.github.edits
     write_config(repo.root, DECIDED + AGENTS + f'upgrade = "{level}"\n')  # AGENTS ends in [autonomy]
@@ -302,10 +308,10 @@ def test_s047_8_an_issue_naming_an_id_shipmill_doesnt_know_stays_open_and_unchan
 
 
 def test_s014_14_the_labels_are_read_with_the_issues() -> None:
-    labels = [{"name": UPGRADE_LABEL}, {"name": UPGRADE_LATER_LABEL}]
+    labels = [{"name": UPGRADE}, {"name": UPGRADE_LATER}]
     found = [{"number": 7, "title": "t", "body": "b", "state": "OPEN", "closedAt": None, "labels": labels}]
     (issue,) = parse_labelled(json.dumps(found))
-    assert issue.labels.names == (UPGRADE_LABEL, UPGRADE_LATER_LABEL)
+    assert issue.labels.names == (UPGRADE, UPGRADE_LATER)
 
 
 # -- the release workflow (S-014-8) ----------------------------------------------------------
@@ -354,24 +360,24 @@ class Refusing(FakeGitHub):
 
 
 def test_s014_8_a_failure_names_the_upgrade_and_the_fix(repo: Repo) -> None:
-    with pytest.raises(ReleaseError, match=r"^upgrade changelog-fragments: gh issue create .*HTTP 403.*") as found:
+    with pytest.raises(ShipmillError, match=r"^upgrade changelog-fragments: gh issue create .*HTTP 403.*") as found:
         upgraded(repo.root, "--propose", github=Refusing())
     assert f"grant `issues: write` to the job in {CALLER} that calls shipmill's land.yml" in str(found.value)
     refusing = Refusing()
-    number = FakeGitHub.create_issue(refusing, "t", f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
+    number = FakeGitHub.create_issue(refusing, "t", f"{marker(FRAGMENTS)}\n", (UPGRADE,))
     write_config(repo.root, DECIDED)
-    with pytest.raises(ReleaseError, match=r"^upgrade changelog-fragments: gh issue close"):
+    with pytest.raises(ShipmillError, match=r"^upgrade changelog-fragments: gh issue close"):
         upgraded(repo.root, "--propose", github=refusing)
     assert number in refusing.issues
 
 
 class Unreadable(FakeGitHub):
-    def labelled_issues(self, label: str) -> list[Issue]:
-        raise ReleaseError("gh issue list --label failed: HTTP 401: Bad credentials")
+    def labelled_issues(self, label: str) -> list[LabelledIssue]:
+        raise ShipmillError("gh issue list --label failed: HTTP 401: Bad credentials")
 
 
 def test_s014_8_a_failed_read_names_the_pending_upgrades(repo: Repo) -> None:
-    with pytest.raises(ReleaseError, match=r"^can't read the shipmill-upgrade issues \(changelog-fragments\): "):
+    with pytest.raises(ShipmillError, match=r"^can't read the shipmill-upgrade issues \(changelog-fragments\): "):
         upgraded(repo.root, "--propose", github=Unreadable())
 
 
@@ -416,7 +422,7 @@ def test_s014_9_doctor_warns_about_issues_write_only_when_upgrades_propose_and_o
     write_config(repo.root, DECIDED.replace('major = ["Breaking"]\n', ""))  # nothing pending
     assert upgrade_checks(repo) == []
     write_config(repo.root, NO_MAJOR)
-    repo.github.close_issue(repo.github.create_issue("t", f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,)), "")
+    repo.github.close_issue(repo.github.create_issue("t", f"{marker(FRAGMENTS)}\n", (UPGRADE,)), "")
     assert upgrade_checks(repo) == []  # declined: nothing pending either
     repo.github.closed_issues.clear()
     repo.write(str(CALLER), LAND_JOB.format(issues="write"))
@@ -441,14 +447,14 @@ def test_s014_9_pending_upgrades_alone_never_make_doctor_exit_1(repo: Repo, caps
     assert shown[0].detail.startswith(f"changelog-fragments pending (shipmill 0.37.0): {FRAGMENTS.changes}; fix: ")
     fixes = (f"{form} upgrade --apply changelog-fragments" for form in ("shipmill", UVX))
     assert shown[0].detail.endswith(tuple(fixes))  # bare or the uvx form
-    number = repo.github.create_issue("t", f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
+    number = repo.github.create_issue("t", f"{marker(FRAGMENTS)}\n", (UPGRADE,))
     shown = [c for c in doctor(repo.root, repo.github, repo=REPO) if c.name == "upgrade"]
     assert shown[0].detail.endswith(f"fix: https://github.com/{REPO}/issues/{number}")
 
 
 def test_doctor_says_when_it_cant_read_the_upgrade_issues(repo: Repo) -> None:
     (check,) = [c for c in doctor(repo.root, None) if c.name == "upgrades"]
-    assert check == a_row("WARN", "upgrades", f"can't read the {UPGRADE_LABEL} issues: gh isn't installed")
+    assert check == a_row("WARN", "upgrades", f"can't read the {UPGRADE} issues: gh isn't installed")
 
 
 # -- status (S-014-15) -----------------------------------------------------------------------
@@ -494,11 +500,11 @@ def committed(root: Path) -> Config:
 def test_s014_15_status_reads_the_issues_and_leaves_out_a_declined_upgrade(tmp_path: Path) -> None:
     write_config(tmp_path, POLICY + AGENTS)
     opened = {"number": 5, "title": "t", "body": marked(marker(FRAGMENTS)), "state": "OPEN", "closedAt": None}
-    opened["labels"] = [{"name": UPGRADE_LABEL}]
+    opened["labels"] = [{"name": UPGRADE}]
     gh = Gh([opened])
     assert read_upgrades(REPO, committed(tmp_path), gh) == (Offer(FRAGMENTS, 5),)
     (cmd,) = gh.seen
-    assert cmd[:3] == ["gh", "issue", "list"] and cmd[-2:] == ["-R", REPO] and UPGRADE_LABEL in cmd
+    assert cmd[:3] == ["gh", "issue", "list"] and cmd[-2:] == ["-R", REPO] and UPGRADE in cmd
     closed = {"number": 3, "title": "t", "body": marked(marker(FRAGMENTS)), "state": "CLOSED", "labels": []}
     closed["closedAt"] = "2026-10-01T00:00:00Z"
     declined = Gh([closed])

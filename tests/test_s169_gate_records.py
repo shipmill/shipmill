@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import gate_records as records
-from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
 from shipmill.store import gate_records as codec
 
@@ -101,7 +101,7 @@ def test_s169_21_a_tick_with_a_key_of_a_later_release_reads_without_it(tmp_path:
     path.write_text(json.dumps(kept | {"of_a_later_release": 1}), encoding="utf-8")
     assert codec.load_tick(path, CATALOGUE) == codec.load_tick(FILES / codec.TICK, CATALOGUE)
     path.write_text(json.dumps(kept | {"failing": {"since": None}}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"tick\.json is malformed \(failing: expected exactly since and count"):
+    with pytest.raises(ShipmillError, match=r"tick\.json is malformed \(failing: expected exactly since and count"):
         codec.load_tick(path, CATALOGUE)
 
 

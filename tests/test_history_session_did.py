@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import history as command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import SessionEnd, utc
 from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.domain.gate.tick_journal import summary_of
-from shipmill.errors import ReleaseError
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append, load_sessions
 
 from .host_commands import main
@@ -160,7 +160,7 @@ def test_s138_4_a_line_with_only_one_of_them_or_a_wrong_type_fails_naming_it(
     path = tmp_path / SESSIONS_JOURNAL
     append(path, session_line())
     append(path, session_line(session="new", **more))
-    with pytest.raises(ReleaseError, match="line 2 is malformed"):
+    with pytest.raises(ShipmillError, match="line 2 is malformed"):
         load_sessions(path)
 
 

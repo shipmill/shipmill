@@ -10,13 +10,14 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.agents import AgentsConfig, Author, gh_identity_of
+from shipmill.agents import gh_identity_of
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH, Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.person_token import UserLogin, UserToken
-from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import with_body
 from shipmill.host.client_secret import client_secret_file
+from shipmill.policy.agents import AgentsConfig, Author
+from shipmill.policy.table import CONFIG_PATH, Table
 from shipmill.store.person_files import save_user_token
 
 from .conftest import POLICY, Repo
@@ -61,7 +62,7 @@ class EnvRunner(Runner):
 
 @pytest.mark.parametrize("value", ["App", "person", "", "off", True, 1])
 def test_s051_1_any_other_author_fails_to_load_naming_the_key_and_both_values(value: object) -> None:
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         AgentsConfig.parse(agents(app_id=APP_ID, author=value))
     message = str(raised.value)
     assert "[agents] author" in message and '"app"' in message and '"decider"' in message
@@ -70,7 +71,7 @@ def test_s051_1_any_other_author_fails_to_load_naming_the_key_and_both_values(va
 
 @pytest.mark.parametrize("value", ["app", "decider"])
 def test_s051_1_author_without_app_id_fails_to_load_naming_the_key_and_both_values(value: str) -> None:
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         AgentsConfig.parse(agents(author=value))
     message = str(raised.value)
     assert f'[agents] author = "{value}" needs [agents] app_id' in message
@@ -85,7 +86,7 @@ def test_s051_1_author_reads_as_set_and_as_none_without_the_key(tmp_path: Path) 
     (tmp_path / CONFIG_PATH).write_text(POLICY + WITH_APP + 'author = "decider"\n', encoding="utf-8")
     assert gh_identity_of(tmp_path).author is Author.DECIDER
     (tmp_path / CONFIG_PATH).write_text(POLICY + '\n[agents]\nprompt = "/t"\nauthor = "app"\n', encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"needs \[agents\] app_id"):  # every reader refuses it, gh too
+    with pytest.raises(ShipmillError, match=r"needs \[agents\] app_id"):  # every reader refuses it, gh too
         gh_identity_of(tmp_path)
 
 
@@ -140,7 +141,7 @@ def test_s051_3_the_apis_merge_refusal_names_author(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + WITH_APP + 'author = "app"\ncredit = "off"\n')
     reader, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         gh(repo, tmp_path, key, ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"], runner, reader)
     assert '[agents] author = "app"' in str(raised.value)
     assert (runner.calls, reader.envs) == ([], [])

@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, cli_command
-from shipmill.agents import AgentsConfig, WriteAs
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge.gh_kind import is_read
+from shipmill.policy.agents import AgentsConfig, WriteAs
 
 from .conftest import guarded_home
 from .gh_main import main
@@ -86,7 +86,7 @@ def run(
 def refusal(root: Path, args: list[str], host: Host) -> list[str]:
     """The refusal's lines; gh never ran and no token was minted"""
     api, signer, runner = MintApi(), FakeSigner(), Runner()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it after `shipmill: ` and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it after `shipmill: ` and exits 2
         main(
             ["--repo", str(root), "gh", *args],
             api=api,
@@ -354,7 +354,7 @@ def test_s037_7_any_other_identity_exits_2_naming_the_key_and_both_values(
             gh_runner=runner,
         ),
     ):
-        with pytest.raises(ReleaseError) as raised:
+        with pytest.raises(ShipmillError) as raised:
             load()
         message = str(raised.value)
         assert '[agents] identity must be "app" (the default), "host", or "none"' in message
@@ -369,7 +369,7 @@ def test_s037_8_identity_host_with_app_id_exits_2_naming_both(tmp_path: Path, ho
     root = checkout(tmp_path, f'{WITH_APP}identity = "host"\n')
     key_file(tmp_path)
     runner = Runner()
-    with pytest.raises(ReleaseError, match=r'\[agents\] identity = "host" and \[agents\] app_id'):
+    with pytest.raises(ShipmillError, match=r'\[agents\] identity = "host" and \[agents\] app_id'):
         main(
             ["--repo", str(root), "gh", "--app-key", str(tmp_path / "app.pem"), "pr", "view", "1"],
             api=MintApi(),
@@ -379,7 +379,7 @@ def test_s037_8_identity_host_with_app_id_exits_2_naming_both(tmp_path: Path, ho
             gh_runner=runner,
         )
     assert runner.calls == []
-    with pytest.raises(ReleaseError, match=r'\[agents\] identity = "host" and \[agents\] app_id'):
+    with pytest.raises(ShipmillError, match=r'\[agents\] identity = "host" and \[agents\] app_id'):
         AgentsConfig.load(root)
 
 
@@ -414,7 +414,7 @@ def test_s037_9_as_host_allows_one_write_and_the_next_is_refused(tmp_path: Path,
 def test_s037_9_as_host_with_app_key_exits_2_in_either_order(tmp_path: Path, host: Host, leading: list[str]) -> None:
     root = checkout(tmp_path, AGENTS_NO_APP)
     runner = Runner()
-    with pytest.raises(ReleaseError, match="--as-host .* --app-key"):
+    with pytest.raises(ShipmillError, match="--as-host .* --app-key"):
         main(
             ["--repo", str(root), "gh", *leading, *PR_CREATE],
             api=MintApi(),
@@ -439,7 +439,7 @@ def test_s037_9_as_host_after_ghs_first_argument_reaches_gh(tmp_path: Path, host
 
 def test_s037_9_as_host_twice_exits_2(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, AGENTS_NO_APP)
-    with pytest.raises(ReleaseError, match="--as-host is given twice"):
+    with pytest.raises(ShipmillError, match="--as-host is given twice"):
         run(root, ["--as-host", "--as-host", *PR_CREATE], host)
 
 
@@ -451,7 +451,7 @@ def test_s037_10_as_host_with_app_id_exits_2_and_runs_no_gh(tmp_path: Path, host
     root = checkout(tmp_path, WITH_APP)
     key_file(tmp_path)
     api, signer, runner = MintApi(), FakeSigner(), Runner()
-    with pytest.raises(ReleaseError, match=r"--as-host is refused: .* sets \[agents\] app_id"):
+    with pytest.raises(ShipmillError, match=r"--as-host is refused: .* sets \[agents\] app_id"):
         main(
             ["--repo", str(root), "gh", "--as-host", *args],
             api=api,
@@ -476,7 +476,7 @@ def test_s037_10_with_app_id_reads_and_writes_run_as_the_app(tmp_path: Path, hos
 def test_s037_10_with_app_id_a_token_failure_still_exits_2(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, WITH_APP)
     runner = Runner()
-    with pytest.raises(ReleaseError, match="no App private key at"):  # S-012-3, unchanged
+    with pytest.raises(ShipmillError, match="no App private key at"):  # S-012-3, unchanged
         main(
             ["--repo", str(root), "gh", "pr", "view", "1"],
             api=MintApi(),

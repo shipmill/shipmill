@@ -8,10 +8,10 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
-from shipmill.errors import ReleaseError
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.session_log import SessionLog
 
@@ -61,7 +61,7 @@ def test_s089_2_a_hand_records_its_end_and_one_without_it_loads_as_written_befor
     assert load_handed(path) == Handed(hands)
     for bad in ("dead", None, 1):
         path.write_text(json.dumps({item_key(INCIDENT): before | {"ended": bad}}), encoding="utf-8")
-        with pytest.raises(ReleaseError, match="malformed"):
+        with pytest.raises(ShipmillError, match="malformed"):
             load_handed(path)
 
 

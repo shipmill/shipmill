@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.credit import Actor
-from shipmill.errors import ReleaseError
 from shipmill.host.sandbox_grant import Deferred, Grant, LabelEvent, granted
 from shipmill.policy.sandbox import Domain, GrantKind, SandboxConfig, SandboxPath
 
@@ -33,8 +33,8 @@ class FakeGrantReads:
     permission; a missing entry, or one set to an error, fails as gh does"""
 
     labels: dict[int, tuple[str, ...]] = field(default_factory=dict)
-    events: dict[int, tuple[LabelEvent, ...] | ReleaseError] = field(default_factory=dict)
-    permissions: dict[str, str | ReleaseError] = field(default_factory=dict)
+    events: dict[int, tuple[LabelEvent, ...] | ShipmillError] = field(default_factory=dict)
+    permissions: dict[str, str | ShipmillError] = field(default_factory=dict)
     asked: list[str] = field(default_factory=list)
 
     def item_labels(self, number: int) -> tuple[str, ...]:
@@ -44,14 +44,14 @@ class FakeGrantReads:
     def label_events(self, number: int) -> tuple[LabelEvent, ...]:
         self.asked.append(f"events #{number}")
         found = self.events.get(number, ())
-        if isinstance(found, ReleaseError):
+        if isinstance(found, ShipmillError):
             raise found
         return found
 
     def credit_permission(self, login: str) -> str:
         self.asked.append(f"permission {login}")
-        found = self.permissions.get(login, ReleaseError(f"gh api collaborators/{login}/permission failed: HTTP 404"))
-        if isinstance(found, ReleaseError):
+        found = self.permissions.get(login, ShipmillError(f"gh api collaborators/{login}/permission failed: HTTP 404"))
+        if isinstance(found, ShipmillError):
             raise found
         return found
 
@@ -80,9 +80,9 @@ def test_s087_22_the_newest_labeled_event_decides() -> None:
 def test_s087_22_a_labels_read_that_fails_fails_the_tick() -> None:
     class Failing(FakeGrantReads):
         def item_labels(self, number: int) -> tuple[str, ...]:
-            raise ReleaseError("gh api failed: HTTP 502")
+            raise ShipmillError("gh api failed: HTTP 502")
 
-    with pytest.raises(ReleaseError, match="HTTP 502"):
+    with pytest.raises(ShipmillError, match="HTTP 502"):
         granted(7, DECLARED.grant, Failing())
 
 

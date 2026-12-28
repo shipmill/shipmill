@@ -16,14 +16,16 @@ from shipmill.commands.factory import CheckName, Reads
 from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
-from shipmill.commands.status import LoginOf
+from shipmill.commands.status import LoginOf, Row
 from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER, PruneRecord
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.host.git import Git
-from shipmill.status import Gate, GateState, Main, Row, gate_check, load_fix
+from shipmill.ops.host_checks import GateState, gate_check, load_fix
+from shipmill.policy.gate_job import Gate
 from tests import test_app
 from tests.test_factory import LABELS, exit_code, fake_host
 from tests.test_gate_api_key_report import gate_job

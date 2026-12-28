@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
-from shipmill.operations import Code, Refused
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.ops.refusal import Code, Refused
 
 from .conftest import guarded_home
 from .gh_main import main

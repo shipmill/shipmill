@@ -17,12 +17,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules, question_family
-from shipmill.autonomy import Autonomy
 from shipmill.commands import state_watch
 from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.items import triage_rows, triage_text
+from shipmill.domain.items import item_rules, triage_rows, triage_text
+from shipmill.domain.marks import question_family
 from shipmill.forge import triage_queries
+from shipmill.policy.autonomy import Autonomy
 from shipmill.state import triage as triage_state
 from tests import questions
 from tests import test_pr_gate as pg

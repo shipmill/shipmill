@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from shipmill.commands import review_show
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.rubric import DEFAULT_CAP, Glob, Rubric, RuleId, parse
 
 from .line_files import review_problems as check
@@ -247,20 +247,20 @@ def test_s024_14_show_free_text_before_first_heading(tmp_path: Path) -> None:
 def test_show_refuses_malformed_and_outside_paths(tmp_path: Path) -> None:
     root = _git_repo(tmp_path / "repo")
     _write(root, "REVIEW.md", "## Nits\n\ncap: 2\ncap: 3\n")
-    with pytest.raises(ReleaseError, match="REVIEW.md:4: a second `cap:` line"):
+    with pytest.raises(ShipmillError, match="REVIEW.md:4: a second `cap:` line"):
         show(root, [])
     _write(root, "REVIEW.md", ROOT_REVIEW)
-    with pytest.raises(ReleaseError, match="relative to its root"):
+    with pytest.raises(ShipmillError, match="relative to its root"):
         show(root, ["../elsewhere.py"])
-    with pytest.raises(ReleaseError, match="outside the repository"):
+    with pytest.raises(ShipmillError, match="outside the repository"):
         show(root, [str(tmp_path / "elsewhere.py")])
 
 
 def test_value_objects_validate() -> None:
     assert str(RuleId.parse("I-12")) == "I-12"
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         RuleId.parse("I-01")
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         Glob("a`b")
 
 
@@ -271,9 +271,9 @@ def test_review_md_symlinked_outside_the_repo_is_refused(tmp_path: Path) -> None
     (outside / "secret").write_text("SECRET=1\n", encoding="utf-8")
     (outside / "REVIEW.md").write_text("SECRET=1\n", encoding="utf-8")
     (root / "REVIEW.md").symlink_to(outside / "secret")
-    with pytest.raises(ReleaseError, match="outside the repository"):
+    with pytest.raises(ShipmillError, match="outside the repository"):
         check(root)
-    with pytest.raises(ReleaseError, match="outside the repository"):
+    with pytest.raises(ShipmillError, match="outside the repository"):
         show(root, [])
     (root / "REVIEW.md").unlink()
     (root / "linked").symlink_to(outside)  # git lists the link, never a REVIEW.md behind it

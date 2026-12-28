@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.forge.budget import Priority, write_shim
 from shipmill.forge.gh_run import feed_gh, run_gh
-from shipmill.github_budget import Priority, write_shim
 
 from .test_github_budget import APP
 from .test_github_budget_retry import GH as BUDGETED_GH

@@ -12,24 +12,16 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import model
-from shipmill.domain.items.triage_text import spec_status_of
-from shipmill.errors import ReleaseError
-from shipmill.forge import plan_reads, triage_answers, triage_reads
-
-# #3113: the item codec moved to item_facts; each name re-exported for the readers that still take it here
-from shipmill.item_facts import ANY_APP as ANY_APP
-from shipmill.item_facts import MAINTAINER
-from shipmill.item_facts import PULL_DEPENDS as PULL_DEPENDS
-from shipmill.item_facts import WINDOW_INFO as WINDOW_INFO
-from shipmill.item_facts import ThreadRead as ThreadRead
-from shipmill.item_facts import complete_thread as complete_thread
-from shipmill.item_facts import item_depends as item_depends
-from shipmill.item_facts import pull_depends as pull_depends
+from shipmill.domain import grammar
+from shipmill.domain.errors import ShipmillError
 
 # #3114: the item rules moved to item_rules; held_by as `walk` reads it here
-from shipmill.item_rules import Roles, unique
-from shipmill.item_rules import held_by as held_by
+from shipmill.domain.items.item_rules import Roles, unique
+
+# #3113: the item codec moved to item_facts; each name re-exported for the readers that still take it here
+from shipmill.domain.items.item_text import MAINTAINER
+from shipmill.domain.items.triage_text import spec_status_of
+from shipmill.forge import plan_reads, triage_answers, triage_reads
 
 Variables = dict[str, str | int]
 # Runs one GraphQL query with its variables and returns the parsed JSON response
@@ -42,7 +34,7 @@ ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
 # An organization's login in @org/team keeps the sign-up grammar: the shapes GitHub serves past it
 # (#2926) are users' logins, which model.LOGIN reads (#2934)
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-USER = model.PERSON  # a role is filled by people, never an App's bot
+USER = grammar.PERSON  # a role is filled by people, never an App's bot
 TEAM = re.compile(r"@" + LOGIN_PATTERN + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 
 
@@ -149,7 +141,7 @@ class LiveWork:
         if key not in self._plans:
             try:
                 self._plans[key] = plan_reads.read_plan_state(self.run, repo, number, maintainers)
-            except ReleaseError as error:
+            except ShipmillError as error:
                 sys.stderr.write(f"plan {repo}#{number} can't be read, so its items stay held: {error}\n")
                 self._plans[key] = None
         return self._plans[key]
@@ -159,5 +151,5 @@ def read_or_fail[Found](read: Callable[[], Found]) -> Found:
     """A repo read forge makes, whose refusal fails this read: `error: <message>`, exit 2"""
     try:
         return read()
-    except ReleaseError as error:
+    except ShipmillError as error:
         fail(str(error))

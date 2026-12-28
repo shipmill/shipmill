@@ -4,11 +4,12 @@ reads back through today's readers (a remark's opening marker, `thread_marks`, `
 
 import datetime as dt
 
-from shipmill import command_marks, thread_marks
-from shipmill.agent_marker import carries
-from shipmill.command_marks import RevertMark
-from shipmill.model import ItemRef
-from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
+from shipmill.domain.items import command_marks
+from shipmill.domain.items.command_marks import RevertMark
+from shipmill.domain.marks import thread_marks
+from shipmill.domain.marks.agent_marker import carries
+from shipmill.domain.marks.thread_marks import CheckKind, CheckMark, HandOffMark
+from shipmill.domain.reference import ItemRef
 
 from . import threads
 

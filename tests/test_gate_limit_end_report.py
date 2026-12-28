@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import history as command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import UNPUSHED, SessionEnd, Unpushed
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.host.worktrees import unpushed
 from shipmill.ops.limit_report import limit_status
@@ -119,7 +119,7 @@ def test_s157_5_a_malformed_unpushed_fails_naming_its_line(tmp_path: Path, more:
     end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
     path = tmp_path / SESSIONS_JOURNAL
     append(path, end.record() | more)
-    with pytest.raises(ReleaseError, match="line 1 is malformed"):
+    with pytest.raises(ShipmillError, match="line 1 is malformed"):
         load_sessions(path)
 
 
@@ -156,5 +156,5 @@ def test_3492_a_cost_that_is_no_finite_number_fails_naming_its_line(tmp_path: Pa
     end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, cost, "limit", None, None, None)
     path = tmp_path / SESSIONS_JOURNAL
     append(path, end.record())
-    with pytest.raises(ReleaseError, match="line 1 is malformed.*cost_usd"):
+    with pytest.raises(ShipmillError, match="line 1 is malformed.*cost_usd"):
         load_sessions(path)

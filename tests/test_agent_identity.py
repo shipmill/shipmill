@@ -13,10 +13,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.agents import AgentsConfig, WriteAs, gh_identity_of
+from shipmill.agents import gh_identity_of
 from shipmill.commands._doctor.row import Row
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge.app_api import Answer
+from shipmill.policy.agents import AgentsConfig, WriteAs
 
 from .conftest import POLICY, guarded_home
 from .doctoring import a_row, doctor, identity_on_host
@@ -65,7 +66,7 @@ def test_s082_1_agents_config_reads_the_three_values(tmp_path: Path, extra: str,
 def test_s082_1_any_other_identity_exits_2_naming_the_key_and_the_three_values(tmp_path: Path, value: str) -> None:
     root = checkout(tmp_path, f"{AGENTS}identity = {value}\n")
     for load in (lambda: AgentsConfig.load(root), lambda: gh_identity_of(root)):
-        with pytest.raises(ReleaseError) as raised:
+        with pytest.raises(ShipmillError) as raised:
             load()
         assert f"[agents] identity must be {VALUES}" in str(raised.value)
 
@@ -74,7 +75,7 @@ def test_s082_1_any_other_identity_exits_2_naming_the_key_and_the_three_values(t
 def test_s082_1_none_or_host_with_app_id_exits_2_naming_both_keys(tmp_path: Path, value: str) -> None:
     root = checkout(tmp_path, f'{WITH_APP}identity = "{value}"\n')
     for load in (lambda: AgentsConfig.load(root), lambda: gh_identity_of(root)):
-        with pytest.raises(ReleaseError, match=rf'\[agents\] identity = "{value}" and \[agents\] app_id'):
+        with pytest.raises(ShipmillError, match=rf'\[agents\] identity = "{value}" and \[agents\] app_id'):
             load()
 
 
@@ -307,7 +308,7 @@ def test_s082_6_check_with_identity_none_exits_2_with_the_owners_choice(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = checkout(tmp_path, NONE)
-    with pytest.raises(ReleaseError) as raised:  # NoNetwork and NoSigner fail on any call
+    with pytest.raises(ShipmillError) as raised:  # NoNetwork and NoSigner fail on any call
         check(root, {"SHIPMILL_APP_KEY": "/k.pem"}, tmp_path / "home")
     assert str(raised.value).split("\n") == owners_choice(REPO)
     assert capsys.readouterr() == ("", "")
@@ -318,7 +319,7 @@ def test_s082_6_check_not_chosen_exits_2_naming_the_choices_and_setup(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str | None
 ) -> None:
     root = checkout(tmp_path, text)
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         check(root, {"SHIPMILL_APP_KEY": "/k.pem"}, tmp_path / "home")
     first, *rest = str(raised.value).split("\n")
     assert first == f"the App isn't available here: no [agents] app_id in {root / '.github' / 'shipmill.toml'}"
@@ -330,7 +331,7 @@ def test_s082_6_check_with_app_id_answers_as_s033_16(tmp_path: Path, capsys: pyt
     root = checkout(tmp_path, WITH_APP)
     assert check(root, {"SHIPMILL_APP_KEY": "/nowhere/app.pem"}, tmp_path / "home") == 0
     assert capsys.readouterr() == (f"the App {APP_ID} is available here: SHIPMILL_APP_KEY is set\n", "")
-    with pytest.raises(ReleaseError, match=f"the App {APP_ID} isn't available here: no key at"):
+    with pytest.raises(ShipmillError, match=f"the App {APP_ID} isn't available here: no key at"):
         check(root, {}, tmp_path / "home")
     assert not (root / ".git" / "shipmill").exists()
 

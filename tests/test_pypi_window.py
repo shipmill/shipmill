@@ -16,21 +16,20 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import status as shipmill_status
-from shipmill.commands import state_upstream
+from shipmill.commands import state_upstream, status
 from shipmill.commands.state_watch import Watch
+from shipmill.commands.status import report
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.launchd_job import DEFAULT_TOOL, OLD_TOOL
 from shipmill.domain.gate.plugin_install import GateCli, publish_fix
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call
 from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.host.launchd import build
-from shipmill.status import report
 from shipmill.store.gate_job import gate_cli
 from shipmill.store.launchd_jobs import read_job
-from shipmill.version import Version
 from tests.test_status_picture import facts, lines
 
 from . import watch_out
@@ -186,7 +185,7 @@ def test_status_reads_the_row_under_other_with_its_fix_and_no_verdict(ws: Module
     row = ws.pypi_wait_row(version, "worktrees")
     parsed = [WatchRow.of(row.json())]
     assert (parsed[0].state, parsed[0].agent, parsed[0].fix) == ("PYPI_WAIT", False, row.fix)
-    assert "PYPI_WAIT" not in {*shipmill_status.STUCK_ROWS, *shipmill_status.YOURS_ROWS, *shipmill_status.PLACED}
+    assert "PYPI_WAIT" not in {*status.STUCK_ROWS, *status.YOURS_ROWS, *status.PLACED}
     found = facts(parsed[0])
     assert report(found).reasons == []
     text = lines(found)

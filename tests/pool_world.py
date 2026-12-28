@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import (
@@ -33,6 +32,7 @@ from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.domain.items.relations import Linkable, RelationFailed
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.pool_hub import PoolReader
 from shipmill.ops import Refused

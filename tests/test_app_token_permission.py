@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS, Access, Narrowing, Permission
 from shipmill.domain.gate.app_tokens import CACHE, AppToken, product_cache, read_cache
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_tokens import app_token
 from shipmill.host.git import Git
@@ -104,7 +104,7 @@ def test_an_optional_permission_is_asked_for_only_where_the_installation_grants_
         Permission("deployments", "Deployments", Access.READ, OPTIONAL_PERMISSIONS[0].serves),
     )
     lacking = GrantingApi()
-    with pytest.raises(ReleaseError, match="lacks these permissions: Deployments: read"):
+    with pytest.raises(ShipmillError, match="lacks these permissions: Deployments: read"):
         narrowed(checkout, tmp_path, lacking, deployments)
     assert lacking.posts == []
     granting = GrantingApi(permissions=GRANTED | {"deployments": "read"})
@@ -130,7 +130,7 @@ def test_a_token_broader_than_asked_is_refused_and_not_cached(
     checkout: Git, tmp_path: Path, granted: dict[str, str] | None
 ) -> None:
     api = GrantingApi(granted=granted) if granted is not None else MintApi()
-    with pytest.raises(ReleaseError, match="broader than it asked|without its permissions"):
+    with pytest.raises(ShipmillError, match="broader than it asked|without its permissions"):
         narrowed(checkout, tmp_path, api, CONTENTS_WRITE)
     assert not cache_of(checkout).parent.exists() or list(cache_of(checkout).parent.iterdir()) == []
 
@@ -209,20 +209,20 @@ def test_a_bad_permission_exits_2_before_any_request(
 ) -> None:
     api = GrantingApi()
     extra = [arg for each in given for arg in ("--permission", each)]
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         main(cli_args(checkout, tmp_path, *extra), api=api, signer=FakeSigner())
     assert (api.calls, api.posts, capsys.readouterr().out) == ([], [], "")
     assert not cache_of(checkout).parent.exists()
 
 
 def test_the_flag_is_refused_with_check(checkout: Git) -> None:
-    with pytest.raises(ReleaseError, match="app-token --check takes no --permission"):
+    with pytest.raises(ShipmillError, match="app-token --check takes no --permission"):
         main(["--repo", str(checkout.root), "app-token", "--check", "--permission", "contents=write"])
 
 
 def test_the_flag_is_refused_with_product(checkout: Git, tmp_path: Path) -> None:
     api = GrantingApi()
-    with pytest.raises(ReleaseError, match="never --product's"):
+    with pytest.raises(ShipmillError, match="never --product's"):
         main(cli_args(checkout, tmp_path, "--product", "--permission", "contents=read"), api=api, signer=FakeSigner())
     assert (api.calls, api.posts) == ([], [])
 
@@ -238,5 +238,5 @@ def test_the_flag_is_refused_with_product(checkout: Git, tmp_path: Path) -> None
     ],
 )
 def test_a_narrowing_holds_only_known_sorted_unique_permissions(permissions: tuple[Permission, ...]) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         Narrowing(permissions)

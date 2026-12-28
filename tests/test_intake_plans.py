@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import plan_marks, question_family
-from shipmill.agent_marker import marked, stripped
 from shipmill.domain.items import intake_rows, plan_answers, plan_rows
+from shipmill.domain.marks import plan_marks, question_family
+from shipmill.domain.marks.agent_marker import marked, stripped
 from shipmill.forge import intake_reads, plan_filing, plan_reads
 
 from . import intake_out, items, pairs, plans, questions, threads, verdicts

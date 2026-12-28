@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.launchd_job import OLD_TOOL, label
-from shipmill.errors import ReleaseError
 from shipmill.host.launchd import build
 from shipmill.ops.refusal import Refused
 from shipmill.store.launchd_jobs import cli_fix, read_job
@@ -42,7 +42,7 @@ def test_s138_15_gate_every_is_accepted_within_5_to_1440_and_has_no_default() ->
 
 @pytest.mark.parametrize("check", [0, 1441, -5])
 def test_s138_15_launchd_refuses_an_interval_outside_1_to_1440(tmp_path: Path, check: int) -> None:
-    with pytest.raises(ReleaseError, match="--interval must be 1..1440"):
+    with pytest.raises(ShipmillError, match="--interval must be 1..1440"):
         job(tmp_path, check)
 
 

@@ -37,10 +37,10 @@ from shipmill.domain.gate.tick_report import TickTold
 from shipmill.domain.gate.walk_records import Snapshot, SweepFailed
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.state import StateName
+from shipmill.domain.release.version import Version
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.reconcile.recording import DRY_RUN_FIX, PhaseClock, UnreadSandbox
-from shipmill.version import Version
 
 from .run_world import ONE, RunWorld, Seconds, refused_in
 from .tick_world import HOUR, MINUTE, NOW, State, an_issue, config, issue, launched, moved, prechecked, runs, walk_of

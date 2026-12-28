@@ -10,7 +10,6 @@ from types import ModuleType
 from typing import Any
 
 import shipmill
-from shipmill import model
 from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.tick_items import still_items, tick_items
@@ -18,9 +17,13 @@ from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import PLAN_ROWS
 from shipmill.domain.gate.walk_records import ListedMark, Snapshot
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.item_list import Blocker, Listing
-from shipmill.item_list import Listed as ListedItem
-from shipmill.model import Holder, Kind, Labels, Reading, Walk
+from shipmill.domain.items import state, walk
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Blocker, Listing
+from shipmill.domain.items.listing import Listed as ListedItem
+from shipmill.domain.items.walk import Reading, Walk
 from shipmill.store.gate_snapshot import snapshot_of, snapshot_roles
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
@@ -85,7 +88,7 @@ def test_s149_7_a_held_candidates_record_carries_its_clause_and_its_own(tmp_path
     assert (held["walk"], held["clause"]) == ("held", "blocker")
     # a blocker clause gives no holder of its own: own is the waiting one, and the chain places it
     facts_own = next(r for r in found.readings if r.number == 12).item
-    assert held["own"] == model.waiting_holder(facts_own, held_by=Holder(held["own"])).value
+    assert held["own"] == state.waiting_holder(facts_own, held_by=Holder(held["own"])).value
     assert (held["holder"], held["chain"], held["root"]) == ("maintainer", [40], "#40")
     assert all(r["clause"] is None for n, r in items.items() if n != 12)
 
@@ -164,8 +167,8 @@ def test_s149_9_next_frees_what_moves_behind_the_maintainers_root() -> None:
     readings = blocked_behind_a_question(
         Reading(facts(10, waits_on=(f"acme/widget#{11}",)), own=Holder.POSTPONED, walk=Walk.WAITING, reason="BLOCKED")
     )
-    placed = model.chain(readings, "acme/widget")
-    found = model.next_of(readings, placed, ())
+    placed = walk.chain(readings, "acme/widget")
+    found = walk.next_of(readings, placed, ())
     assert found.record() == {"takes": [], "frees": [{"root": "#12", "frees": ["#11", "#10"]}]}
     assert found.lines() == ["  next: takes nothing", "  after #12 moves, #11 and #10 move"]
 

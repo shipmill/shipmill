@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.session_launch import SETTING_SOURCES
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV
-from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import ClaudeCli, UserCarried
 from shipmill.host.verify import Headless
 from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
@@ -140,7 +140,7 @@ def test_s139_4_a_malformed_carried_key_starts_no_session(tmp_path: Path, settin
     home = home_with(tmp_path, settings)
     spawned = Spawned()
     claude = ClaudeCli([], run=spawned.runner, spawn=spawned, home=home)
-    with pytest.raises(ReleaseError, match=key) as raised:
+    with pytest.raises(ShipmillError, match=key) as raised:
         claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", maintainer="m")
     assert str(home / ".claude" / "settings.json") in str(raised.value)
     assert spawned.commands == []
@@ -150,7 +150,7 @@ def test_s139_4_a_file_that_cant_be_read_starts_no_session(tmp_path: Path) -> No
     path = home_with(tmp_path, {}) / ".claude" / "settings.json"
     path.chmod(0)
     try:
-        with pytest.raises(ReleaseError, match="can't be read"):
+        with pytest.raises(ShipmillError, match="can't be read"):
             UserCarried.read(tmp_path)
     finally:
         path.chmod(0o600)
@@ -159,7 +159,7 @@ def test_s139_4_a_file_that_cant_be_read_starts_no_session(tmp_path: Path) -> No
 def test_s139_4_a_file_that_isnt_json_starts_no_session(tmp_path: Path) -> None:
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / "settings.json").write_text("{", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="is not JSON"):
+    with pytest.raises(ShipmillError, match="is not JSON"):
         UserCarried.read(tmp_path)
 
 

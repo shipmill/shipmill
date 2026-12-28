@@ -11,24 +11,26 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import config_marks, marker_text, model
-from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
-from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.label_registry import UPGRADE
+from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.items.permission_item import PermissionItem
+from shipmill.domain.marks import codec, config_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.hand import held
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.forge import item_facts
-from shipmill.github import UPGRADE_LABEL, Issue
-from shipmill.model import Labels
-from shipmill.operations import Code, Refused
 from shipmill.ops import permission_issue
+from shipmill.ops.refusal import Code, Refused
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import LEGACY_THROUGH, held_back, marker, offers
 from shipmill.policy.upgrade_issue import marked as marked_id
-from shipmill.version import Version
 
 from . import configs, pairs
 from . import test_permission_notice as notices
@@ -75,11 +77,11 @@ def edit_of(body: str, path: str = "issues/12") -> list[str]:
 
 
 def test_s160_7_the_config_kinds_are_out_of_the_legacy_kinds() -> None:
-    assert all(kind in model.MARKS for kind in KINDS)
+    assert all(kind in codec.MARKS for kind in KINDS)
 
 
 def test_s160_18_item_facts_hold_no_upgrade() -> None:
-    assert "upgrade" not in {f.name for f in fields(model.ItemFacts)}
+    assert "upgrade" not in {f.name for f in fields(item.ItemFacts)}
 
 
 # -- the writers: only the grammar ---------------------------------------------------------------
@@ -134,9 +136,9 @@ def test_the_reader_reads_only_an_opening_pair_of_shipmills_own_text() -> None:
     assert config_marks.upgrade(f"{pair}\ntext") is None  # no agent marker: a person's prose (D-62)
     assert config_marks.upgrade(marked(f"Quoted:\n{pair}")) is None  # a pair further down says nothing
     assert config_marks.direction(configs.direction()) and not config_marks.direction(configs.legacy_direction())
-    with pytest.raises(ReleaseError, match="read or write"):
+    with pytest.raises(ShipmillError, match="read or write"):
         config_marks.PermissionMark("deployments", "admin")
-    with pytest.raises(ReleaseError, match="no config upgrade's id"):
+    with pytest.raises(ShipmillError, match="no config upgrade's id"):
         config_marks.UpgradeMark("Not An Id", "1.0.0")
 
 
@@ -161,7 +163,7 @@ def test_s160_d3_no_second_upgrade_issue_is_filed_beside_an_open_legacy_one(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_config(repo.root, POLICY + AGENTS)
-    number = repo.github.create_issue("shipmill upgrade: turn on changelog-fragments", LEGACY, (UPGRADE_LABEL,))
+    number = repo.github.create_issue("shipmill upgrade: turn on changelog-fragments", LEGACY, (UPGRADE,))
     for _ in range(2):
         assert propose(repo, capsys) == ["no pending upgrades"]  # as a declined upgrade reads
         assert list(repo.github.issues) == [number] and repo.github.edits == 0
@@ -173,28 +175,30 @@ def test_s160_d3_a_closed_legacy_upgrade_issue_keeps_its_decline(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_config(repo.root, POLICY + AGENTS)
-    declined = repo.github.create_issue("t", LEGACY, (UPGRADE_LABEL,))
+    declined = repo.github.create_issue("t", LEGACY, (UPGRADE,))
     repo.github.close_issue(declined, "not for us")
     assert propose(repo, capsys) == ["no pending upgrades"] and repo.github.issues == {}
     raw = {"changelog": {"style": "keep-a-changelog"}}
-    assert offers(raw, repo.github.labelled_issues(UPGRADE_LABEL)) == ()
+    assert offers(raw, repo.github.labelled_issues(UPGRADE)) == ()
     repo.github.labels[declined] = ()  # its label taken off: the upgrades it held back are offered
-    assert [o.upgrade.id for o in offers(raw, repo.github.labelled_issues(UPGRADE_LABEL))] == [FRAGMENTS.id]
+    assert [o.upgrade.id for o in offers(raw, repo.github.labelled_issues(UPGRADE))] == [FRAGMENTS.id]
 
 
 def test_s160_d3_an_upgrade_newer_than_the_legacy_spelling_is_still_offered() -> None:
-    legacy = Issue(5, "t", LEGACY, NOW, Labels.of([UPGRADE_LABEL]))
+    legacy = LabelledIssue(5, "t", LEGACY, NOW, Labels.of([UPGRADE]))
     newer = dataclasses.replace(FRAGMENTS, version=Version.parse("0.400.0"))
     assert Version.parse("0.336.0") == LEGACY_THROUGH
     assert held_back(FRAGMENTS, [legacy]) and not held_back(newer, [legacy])
-    person = Issue(6, "t", "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", None, Labels.of([UPGRADE_LABEL]))
+    person = LabelledIssue(
+        6, "t", "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", None, Labels.of([UPGRADE])
+    )
     assert not held_back(FRAGMENTS, [person])  # a person's text, with no agent marker, holds nothing back
-    read = Issue(7, "t", marked(marker(FRAGMENTS)), None, Labels.of([UPGRADE_LABEL]))
+    read = LabelledIssue(7, "t", marked(marker(FRAGMENTS)), None, Labels.of([UPGRADE]))
     assert not held_back(FRAGMENTS, [read]) and marked_id(read) == FRAGMENTS.id
 
 
 def test_s160_d3_the_deprecations_report_names_the_unread_issue() -> None:
-    legacy = Issue(5, "t", LEGACY, NOW, Labels.of([UPGRADE_LABEL]))
+    legacy = LabelledIssue(5, "t", LEGACY, NOW, Labels.of([UPGRADE]))
     raw = {"changelog": {"style": "keep-a-changelog"}}
     assert upgrade_state(FRAGMENTS, raw, [legacy], []) == UpgradeState(StateKind.UNREAD, 5)
     assert UpgradeState(StateKind.UNREAD, 5).text() == "unread issue #5"
@@ -202,7 +206,7 @@ def test_s160_d3_the_deprecations_report_names_the_unread_issue() -> None:
 
 def test_s160_d3_the_watch_owns_an_unread_upgrade_issue_with_no_row() -> None:
     def issue(number: int, body: str) -> watch.Issue:
-        return watch.Issue(number, "t", body, NOW, "github-actions[bot]", (UPGRADE_LABEL,), ())
+        return watch.Issue(number, "t", body, NOW, "github-actions[bot]", (UPGRADE,), ())
 
     found = watch.upgrade_rows(
         [issue(5, LEGACY), issue(6, "<!-- shipmill-upgrade: x 1.0.0 -->\n")],
@@ -221,7 +225,7 @@ def test_s160_d3_d30_a_legacy_workflow_upgrade_issue_is_not_trusted_by_its_legac
     node = {
         "body": LEGACY,
         "author": {"__typename": "Bot", "login": "github-actions"},
-        "labels": {"nodes": [{"name": UPGRADE_LABEL}]},
+        "labels": {"nodes": [{"name": UPGRADE}]},
     }
     assert not item_facts.upgrade_node(node)
     assert item_facts.upgrade_node(node | {"body": configs.upgrade("changelog-fragments", "0.37.0")})
@@ -290,7 +294,7 @@ def test_s160_d17_shipmill_gh_refuses_a_legacy_spelling(line: str) -> None:
     with pytest.raises(Refused):
         checked(edit_of(f"{line}\ntext"))
     kind = line.removeprefix("<!-- shipmill-").split(":", 1)[0].split(" ", 1)[0]
-    assert [(n, claimed) for n, claimed, _ in marker_text.written(line, REPO)] == [(1, kind)]
+    assert [(n, claimed) for n, claimed, _ in codec.written(line, REPO)] == [(1, kind)]
 
 
 def test_s160_d17_a_shipmill_spelling_of_no_registered_kind_still_passes() -> None:

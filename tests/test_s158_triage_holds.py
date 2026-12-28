@@ -11,8 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_rules, model
-from shipmill.errors import ReleaseError
+from shipmill import item_facts
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item, item_rules, kind
 from shipmill.forge import triage_facts
 from shipmill.store.codec import encode
 
@@ -69,7 +71,7 @@ def held(
     first = (said(TRIAGED, minute=0),) if triaged else ()
     node = issue(*first, *comments, body=body)
     node.update(blockedBy=forward(list(blocked)), subIssues=forward(list(children)))
-    return read_as(node, depends=tuple(model.ItemRef.parse(d, home="o/r") for d in depends)) if depends else node
+    return read_as(node, depends=tuple(reference.ItemRef.parse(d, home="o/r") for d in depends)) if depends else node
 
 
 CLOSED_EARLY = "2026-12-15T08:30:00Z"  # before every comment: before the triage verdict
@@ -144,7 +146,7 @@ ISSUES = frozenset({("o", "r", 4), ("o", "r", 5), ("o", "r", 9)})  # #8 is a pul
 BOTS = (None, BOT)
 
 
-def facts_holds(facts: model.ItemFacts, node: dict[str, Any], bot: str | None) -> item_rules.Holds:
+def facts_holds(facts: item.ItemFacts, node: dict[str, Any], bot: str | None) -> item_rules.Holds:
     return item_rules.holds_facts(
         facts, bot, item_rules.relation_reads(facts, triage_facts.RelationNodes(node, T0), item_rules.HOLD_AGE)
     )
@@ -189,13 +191,13 @@ def test_the_fixtures_reach_every_state_the_holds_decide() -> None:
 
 def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
     facts = item_facts.issue_facts(NODES["a Depends on line"], REPO, bot_login=BOT)
-    assert item_rules.recorded_facts(facts, BOT) == [model.ItemRef("o/r", 5), model.ItemRef("x/lib", 6)]
+    assert item_rules.recorded_facts(facts, BOT) == [reference.ItemRef("o/r", 5), reference.ItemRef("x/lib", 6)]
     for prose in ("a malformed Depends on line", "an unfilled placeholder", "a Depends on line, unread"):
         assert item_rules.recorded_facts(item_facts.issue_facts(NODES[prose], REPO, bot_login=BOT), BOT) == [], prose
     both = item_facts.issue_facts(NODES["a sub-issue also blocking"], REPO)
-    assert both.blocked_by == both.children == (model.ItemRef("o/r", 5),)
+    assert both.blocked_by == both.children == (reference.ItemRef("o/r", 5),)
     unlinked = item_facts.issue_facts(NODES["the bot's hold, unlinked"], REPO)
-    assert item_rules.facts_holds(unlinked, BOT)[1] == (model.ItemRef("o/r", 9),)
+    assert item_rules.facts_holds(unlinked, BOT)[1] == (reference.ItemRef("o/r", 9),)
 
 
 def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
@@ -215,19 +217,19 @@ def test_s160_23_a_malformed_or_unfilled_line_reads_as_prose() -> None:
 
 def test_a_relation_without_its_state_is_refused() -> None:
     node = NODES["blocked by an open issue"]
-    with pytest.raises(ReleaseError, match="no state was read"):
+    with pytest.raises(ShipmillError, match="no state was read"):
         item_rules.holds_facts(item_facts.issue_facts(node, REPO), BOT, {})
 
 
 def test_model_a_blocked_by_relation_is_in_waits_on() -> None:
-    with pytest.raises(ReleaseError, match="not in waits_on"):
-        model.ItemFacts(model.ItemRef("o/r", 1), model.Kind.ISSUE, blocked_by=(model.ItemRef("o/r", 2),))
+    with pytest.raises(ShipmillError, match="not in waits_on"):
+        item.ItemFacts(reference.ItemRef("o/r", 1), kind.Kind.ISSUE, blocked_by=(reference.ItemRef("o/r", 2),))
 
 
 def test_an_outsiders_hold_is_in_the_facts_but_holds_nothing() -> None:
     node = NODES["a waits-on pair by an outsider"]
     facts = item_facts.issue_facts(node, REPO)
-    assert item_rules.facts_holds(facts, BOT)[1] == (model.ItemRef("o/r", 5),)
+    assert item_rules.facts_holds(facts, BOT)[1] == (reference.ItemRef("o/r", 5),)
     assert facts_holds(facts, node, BOT).named == {}
 
 
@@ -235,9 +237,9 @@ def test_one_hold_spelled_two_ways_is_one_hold() -> None:
     """GitHub's owner and repo names ignore case: o/r#4 and O/R#4 are one issue (#2921), so a
     reading names it once, the registry refusing it twice, and a pair spelling it in another case
     holds on it"""
-    with pytest.raises(ReleaseError, match="names a value twice"):
+    with pytest.raises(ShipmillError, match="names a value twice"):
         threads.reading(31, "2026-12-15T09:01:00Z", holds=("o/r#4", "O/R#4"), repo="o/r")
     node = held(said(wait("O/R#4"), minute=1))
     facts = item_facts.issue_facts(node, REPO)
-    assert item_rules.facts_holds(facts, BOT)[1] == (model.ItemRef("o/r", 4),)
+    assert item_rules.facts_holds(facts, BOT)[1] == (reference.ItemRef("o/r", 4),)
     assert classify(node, BOT, facts_holds(facts, node, BOT))[0] == "UNBLOCKED"

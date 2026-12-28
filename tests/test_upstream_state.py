@@ -18,9 +18,9 @@ from shipmill.commands import Words, state_upstream
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items.upstream_reports import ACTION, ReportRow, ReportState
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import upstream_reads
 from shipmill.forge.upstream_reads import product_readers
-from shipmill.model import ItemRef
 
 from . import questions, threads, watch_out
 from .conftest import at_origin_head, inited_checkout

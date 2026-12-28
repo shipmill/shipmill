@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.items import label_registry
-from shipmill.label_registry import REGISTRY, Prefix, description, look
+from shipmill.domain.items.label_registry import REGISTRY, Prefix, description, look
 
 from . import source_tree
 

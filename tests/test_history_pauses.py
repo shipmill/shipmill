@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands._history import chart
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import host_pauses
+from shipmill.domain.gate.bucket import HOST, Bucket
 from shipmill.domain.gate.gate_records import End, utc
 from shipmill.domain.gate.host_pause import HostPause
 from shipmill.domain.gate.host_pauses import PauseLine
-from shipmill.errors import ReleaseError
-from shipmill.github_budget import HOST, Bucket
 from shipmill.store import host_pauses as pause_store
 from shipmill.store.gate_records import TICKS, append
 from shipmill.store.host_pause import journal_pause
@@ -93,7 +93,7 @@ def test_s115_9_a_malformed_line_fails_naming_it(folder: Path, bad: str) -> None
     write(folder, line(0, "start"))
     with (folder / PAUSES).open("a", encoding="utf-8") as handle:
         handle.write(bad + "\n")
-    with pytest.raises(ReleaseError, match=r"pauses\.jsonl line 2 is malformed"):
+    with pytest.raises(ShipmillError, match=r"pauses\.jsonl line 2 is malformed"):
         pause_store.load_pauses(folder / PAUSES)
 
 

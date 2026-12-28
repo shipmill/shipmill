@@ -6,8 +6,10 @@ log gate.json names. The process table is injected, so no test reads a real proc
 import dataclasses
 import datetime as dt
 
+from shipmill.commands.status import Row
 from shipmill.domain.gate.gate_records import Action, LiveRecord, LiveRunning, Running, TickRecord
-from shipmill.status import Gate, Row, sessions_check
+from shipmill.ops.host_checks import sessions_check
+from shipmill.policy.gate_job import Gate
 
 from .test_factory import fake_host, run_checks
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER

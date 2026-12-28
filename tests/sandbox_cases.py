@@ -19,8 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.credit import Actor
-from shipmill.errors import ReleaseError
 from shipmill.policy.sandbox import GrantKind, SandboxConfig
 
 REPO = "acme/demo"
@@ -136,12 +136,12 @@ class Reads:
 
     def label_events(self, number: int) -> tuple[tuple[str, Actor | None, bool], ...]:
         if self.events is None:
-            raise ReleaseError("no events")
+            raise ShipmillError("no events")
         return self.events
 
     def credit_permission(self, login: str) -> str:
         if self.permission == "unread":
-            raise ReleaseError("no permission")
+            raise ShipmillError("no permission")
         return self.permission
 
 
@@ -149,7 +149,7 @@ def answered(call: Callable[[], object]) -> object:
     """What call gives, or its refusal with the fix"""
     try:
         return call()
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return {"refused": str(exc), "fix": exc.fix}
 
 

@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import PAIR as AGENT
 from shipmill.domain.items import intake_rows
 from shipmill.domain.marks import intake_marks
+from shipmill.domain.marks.agent_marker import PAIR as AGENT
 from shipmill.forge import intake_reads
 
 from . import plans, releases, threads, verdicts

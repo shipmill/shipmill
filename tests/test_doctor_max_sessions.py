@@ -4,11 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
 from shipmill.commands._doctor.agent_rows import SESSIONS, sessions_row
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
-from shipmill.policy.agents import sessions_cap
+from shipmill.policy.agents import AgentsConfig, Mode, sessions_cap
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import doctor

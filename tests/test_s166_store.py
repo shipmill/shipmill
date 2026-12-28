@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.items.item_text import extracted
+from shipmill.domain.items.verdict import StoredVerdict, VerdictKey, VerdictStore
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.reads import GitHubReads
-from shipmill.model import ItemRef, StoredVerdict, VerdictKey, VerdictStore
 from shipmill.store import Kept, answers, cache, codec, files
 from shipmill.store import verdict_row as store_verdict_row
 from shipmill.store.answers import StoredReads

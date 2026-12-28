@@ -15,10 +15,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli_command, item_list
-from shipmill.domain.items import item_marks
+from shipmill import cli_command
+from shipmill.domain.items import item_marks, listing
 from shipmill.domain.marks.agent_marker import carries, marked
 from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 from shipmill.forge.item_facts import THREAD_WINDOW, issue_facts
 from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.writer import AppReach, Gh
@@ -547,7 +548,7 @@ def test_s173_34_a_recorded_wait_outside_the_product_wakes_the_issue_with_no_lab
     for state, freed in ((listed.state("OPEN"), False), (listed.state("CLOSED", listed.CLOSED_AT), True)):
         github = listed.GitHub([listed.page([listed.node(7)])], items={f"{OUTSIDE}#9": state})
         seven = item_list.read(REPO, github, recorded).items[7]
-        assert [(b.repo, b.number, b.source) for b in seven.blockers] == [(OUTSIDE, 9, item_list.Source.LINE)]
+        assert [(b.repo, b.number, b.source) for b in seven.blockers] == [(OUTSIDE, 9, listing.Source.LINE)]
         assert seven.freed(listed.T0) is freed
 
 

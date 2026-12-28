@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, triage_text
-from shipmill.errors import ReleaseError
-from shipmill.model import CommentRef
-from shipmill.operations import Refused
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef
+from shipmill.ops.refusal import Refused
 
 from . import intake_out, questions, threads
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
@@ -269,7 +269,7 @@ def test_s144_5_a_relay_on_an_item_with_no_question_is_refused_once_naming_decis
     tmp_path: Path, host: Host, body: str
 ) -> None:
     reads, runner = ItemReads([], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=REFUSED):
+    with pytest.raises(ShipmillError, match=REFUSED):
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", body], reads, runner=runner)
     assert runner.calls == []  # gh never ran
 
@@ -279,7 +279,7 @@ def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_nam
 ) -> None:
     question = questions.question("rename?", ("Rename", "Keep"), to="romamo")
     reads, runner = ItemReads([("romamo", "OWNER", question)], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=REFUSED):  # S-143-8: its operation, whatever the thread holds
+    with pytest.raises(ShipmillError, match=REFUSED):  # S-143-8: its operation, whatever the thread holds
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner=runner)
     assert runner.calls == []
 
@@ -287,9 +287,9 @@ def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_nam
 def test_s144_5_as_the_host_a_relay_by_hand_is_refused_too(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_CONFIG)
     runner = Runner(code=0)
-    with pytest.raises(ReleaseError, match=REFUSED):
+    with pytest.raises(ShipmillError, match=REFUSED):
         _as_host(root, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], ItemReads([], kind="Issue"), runner)
-    with pytest.raises(ReleaseError, match=REFUSED):
+    with pytest.raises(ShipmillError, match=REFUSED):
         reads = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue")
         _as_host(root, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner)
     assert runner.calls == []

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.table import _REQUIRED as _REQUIRED
 from shipmill.policy.table import CONFIG_PATH as CONFIG_PATH
 from shipmill.policy.table import Table as Table
@@ -28,7 +28,7 @@ def config_path(root: Path) -> Path:
     """The file shipmill reads its settings from: .github/shipmill.toml"""
     path = root / CONFIG_PATH
     if not path.is_file():
-        raise ReleaseError(f"no release policy at {path}")
+        raise ShipmillError(f"no release policy at {path}")
     return path
 
 

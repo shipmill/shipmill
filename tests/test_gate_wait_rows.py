@@ -13,6 +13,7 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.commands.status import Row, report
 from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
 from shipmill.domain.gate.credential import TOKEN_PREFIX as PREFIX
 from shipmill.domain.gate.credential import Token, TokenSource
@@ -20,7 +21,7 @@ from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.host.claude import credential_id, inspect
-from shipmill.status import Row, Verdict, report
+from shipmill.ops.host_checks import Verdict
 from shipmill.store.credential_pauses import pause_path, save_pause
 from shipmill.store.gate_records import HANDED, save_handed
 

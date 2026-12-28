@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.label_registry import (
+from shipmill.domain.items.label import LabelName
+from shipmill.domain.items.label_registry import (
     DESCRIPTION_LIMIT,
     NOBODY,
     REGISTRY,
@@ -21,7 +22,6 @@ from shipmill.label_registry import (
     Writer,
     WriterKind,
 )
-from shipmill.model import LabelName
 
 from . import source_tree
 

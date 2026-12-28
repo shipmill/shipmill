@@ -3,8 +3,8 @@ from its writer, so a reader that counts the real comment counts the fixture"""
 
 import datetime as dt
 
-from shipmill import question_family
 from shipmill.domain.items import triage_text
+from shipmill.domain.marks import question_family
 
 from . import questions
 

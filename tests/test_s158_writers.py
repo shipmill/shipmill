@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, model
 from shipmill.commands.gate import listing_verdicts
 from shipmill.commands.script_pr__gate import (
     PULL_FACT_KEYS,
@@ -22,6 +21,8 @@ from shipmill.commands.script_pr__gate import (
     PrGate,
     record_pull,
 )
+from shipmill.domain import reference
+from shipmill.domain.items import item, item_marks, kind, source
 from shipmill.forge import item_facts
 from shipmill.forge.gate_threads import pull_field
 from shipmill.host.origin_head import state_folder
@@ -85,7 +86,7 @@ def thread(**fields: Any) -> dict[str, Any]:
     }
 
 
-def row_of(folder: Path, ref: model.ItemRef) -> model.Known | None:
+def row_of(folder: Path, ref: reference.ItemRef) -> source.Known | None:
     cache = Cache(folder, NoReads(), listed_mounts=LOCAL)
     try:
         return cache.known(ref)
@@ -99,15 +100,15 @@ def test_item_cache_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp
     record_pull(thread(), str(clone), READ_AT, err)
     folder = state_folder(clone)
     assert folder is not None
-    known = row_of(folder, model.ItemRef("acme/widget", 9))
+    known = row_of(folder, reference.ItemRef("acme/widget", 9))
     assert err.getvalue() == ""
     assert known is not None and known.read_at == READ_AT
     facts = known.facts
-    assert facts.kind is model.Kind.PULL and facts.title == "Plans page"
+    assert facts.kind is kind.Kind.PULL and facts.title == "Plans page"
     # S-160-18: the facts hold no goal; a pull's `Serves:` line is read from its text (#2983)
     assert item_marks.goal_of(facts, None) is None
-    assert facts.waits_on == (model.ItemRef("acme/widget", 5),)
-    assert facts.pull == model.PullFacts(HEAD, "main", False, model.MergeState("CLEAN"), model.Rollup.SUCCESS)
+    assert facts.waits_on == (reference.ItemRef("acme/widget", 5),)
+    assert facts.pull == item.PullFacts(HEAD, "main", False, item.MergeState("CLEAN"), item.Rollup.SUCCESS)
     # its whole thread (#2960)
     assert len(facts.comments) == 60
     assert facts.comments[0].at == dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.UTC)
@@ -131,7 +132,7 @@ def test_2960_a_thread_read_holding_only_its_newest_comments_writes_nothing(tmp_
     capped["comments"]["pageInfo"]["hasPreviousPage"] = True
     record_pull(capped, str(clone), READ_AT, err)
     folder = state_folder(clone)
-    assert folder is not None and row_of(folder, model.ItemRef("acme/widget", 9)) is None
+    assert folder is not None and row_of(folder, reference.ItemRef("acme/widget", 9)) is None
     assert err.getvalue() == "item cache: not written: #9's read holds only its newest comments\n"
 
 
@@ -167,7 +168,7 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
         "parent": None,
     }
     facts = item_facts.issue_facts(node, ("acme", "widget"))
-    assert isinstance(facts, model.ItemFacts) and facts.kind is model.Kind.ISSUE
+    assert isinstance(facts, item.ItemFacts) and facts.kind is kind.Kind.ISSUE
     assert str(item_marks.goal_of(facts, None)) == "G-2"
 
 

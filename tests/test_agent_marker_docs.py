@@ -3,7 +3,7 @@ docs/flow.md name the agent marker and what a record carrying it never is"""
 
 from pathlib import Path
 
-from shipmill.agent_marker import MARKER
+from shipmill.domain.marks.agent_marker import MARKER
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCES = ("skills", "github-issue-triage", "references")

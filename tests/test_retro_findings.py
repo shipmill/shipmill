@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from shipmill import commands, present, script_commands
-from shipmill.agent_marker import marked
 from shipmill.commands import entry
 from shipmill.commands import script_retro_dedupe as dedupe_command
 from shipmill.commands import script_retro_findings as findings_command
@@ -22,6 +21,7 @@ from shipmill.commands._script_retro import proposal_titles, proposals
 from shipmill.commands.script_retro_findings import Findings, Sources
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import finding_reads, gh_call
 from shipmill.forge.graphql_pages import gh_graphql
 from shipmill.ops.result import Result

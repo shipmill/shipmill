@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import operations
-from shipmill.errors import ReleaseError
-from shipmill.model import ItemRef
-from shipmill.operations import Code, Next, Refusal, Refused
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.reference import ItemRef
+from shipmill.ops.refusal import Code, Next, Refusal, Refused
 
 from .test_app_gh import host
 from .test_pr_gate_json import SCENARIOS
@@ -23,7 +23,7 @@ __all__ = ["host"]  # the fixture, shared with test_app_gh
 
 def test_s143_1_every_code_has_a_rule_source_and_only_failed_has_none() -> None:
     assert [code for code in Code if code.rule is None] == [Code.FAILED]
-    with pytest.raises(ReleaseError, match="names no rule"):
+    with pytest.raises(ShipmillError, match="names no rule"):
         Refusal(Code.FAILED, "a read failed", rule="D-1")
 
 
@@ -31,11 +31,11 @@ def test_s143_1_refused_is_a_release_error_whose_fix_is_its_first_refusals() -> 
     refused = Refused(
         [Refusal(Code.NOT_MAINTAINER, "a", None, Next.MAINTAINER), Refusal(Code.NO_OPEN_QUESTION, "b", "x")]
     )
-    assert isinstance(refused, ReleaseError)
+    assert isinstance(refused, ShipmillError)
     assert (str(refused), refused.fix) == ("a; b", None)
     assert refused.lines() == ["NOT_MAINTAINER: a", "NO_OPEN_QUESTION: b"]
     assert Refused([Refusal(Code.BAD_ARGUMENTS, "c", "run it")]).fix == "run it"
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         Refused([])
 
 
@@ -182,11 +182,11 @@ def test_3242_no_code_names_a_superseded_rule() -> None:
 
 
 def test_s143_3_a_failure_after_the_relay_names_what_it_wrote() -> None:
-    found = json.loads(operations.as_json("project focus", "o/r#7", ReleaseError("label failed"), "https://x/1"))
+    found = json.loads(operations.as_json("project focus", "o/r#7", ShipmillError("label failed"), "https://x/1"))
     assert (found["ok"], found["written"], found["refusals"][0]["code"]) == (False, "https://x/1", "FAILED")
     written = operations.Written("needs-decision is still on", "https://x/2", touched=(ItemRef("o/r", 7),))
     assert json.loads(operations.as_json("project hold", "o/r#7", written))["written"] == "https://x/2"
-    assert "written" not in json.loads(operations.as_json("project hold", "o/r#7", ReleaseError("read failed")))
+    assert "written" not in json.loads(operations.as_json("project hold", "o/r#7", ShipmillError("read failed")))
 
 
 # -- S-143-10: the skills name the operations ------------------------------------------------

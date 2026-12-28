@@ -7,13 +7,13 @@ import json
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import PROPOSAL
 from shipmill.domain.release.plan import BREAKING, Actor, Decision, Event, Proposal
-from shipmill.errors import ReleaseError
-from shipmill.github import PROPOSAL_LABEL
+from shipmill.domain.release.version import Version
 from shipmill.ops.release_proposal import Outcome, close_released, propose
 from shipmill.policy import Lane
 from shipmill.reconcile.release_plan import Planner
-from shipmill.version import Version
 
 from .conftest import Repo, at_day
 from .moved_commands import text
@@ -314,7 +314,7 @@ def test_s029_5_the_breaking_proposal_issue_lists_the_breaking_entries_first(rep
     [done] = propose(repo.files, repo.policy, repo.github, plan(repo, at_day(0, 7)).proposals)
     issue = repo.github.issues[done.issue]
     assert issue.title == "Ready to release v2.0.0 on stable"
-    assert repo.github.labels[done.issue] == (PROPOSAL_LABEL,)
+    assert repo.github.labels[done.issue] == (PROPOSAL,)
     assert f"but {BREAKING}." in issue.body
     assert "it waits for the maintainer's decision" in issue.body
     assert issue.body.index("#### Breaking\n\n- Drop the old API (#1)") < issue.body.index("#### Added\n\n- Feature A")
@@ -377,7 +377,7 @@ def test_s029_6_the_cli_takes_the_actor_and_refuses_a_malformed_login(repo: Repo
     assert outputs["reason"].endswith("; breaking, started by @octocat")
     assert planned(repo, *argv, "--actor", "dependabot[bot]")["reason"].endswith("not dependabot[bot]")
     for bad in ("octo cat", "-octocat", "octocat[app]", "a" * 40):
-        with pytest.raises(ReleaseError, match="--actor is a GitHub login"):
+        with pytest.raises(ShipmillError, match="--actor is a GitHub login"):
             Actor(bad)
     done = released(repo, "plan", *argv, "--actor", "octo;cat")
     assert (done.code, done.out) == (2, "") and "--actor is a GitHub login" in done.err

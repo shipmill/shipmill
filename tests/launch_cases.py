@@ -20,13 +20,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import Head
 from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
 from shipmill.domain.gate.live_sessions import StallStop
 from shipmill.domain.gate.walk_records import Questions
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.errors import ReleaseError
 from shipmill.ops.session_stop import stop_stalled
 from shipmill.policy.agents import AgentsConfig, Mode, RolesConfig
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold
@@ -100,7 +100,7 @@ def tried(answer: Callable[[], object]) -> object:
     """What answer gives, or the refusal's words and fix"""
     try:
         return answer()
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return {"refused": str(exc), "fix": exc.fix}
 
 

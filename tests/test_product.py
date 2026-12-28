@@ -7,7 +7,7 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.direction import DIRECTION, ItemId, Prefix, Problem, Section
 
 from .line_files import check, read
@@ -445,15 +445,15 @@ def test_an_item_id_is_a_value_object() -> None:
     assert ItemId.parse("G-3") == ItemId(Prefix.GOAL, 3)
     assert str(ItemId(Prefix.QUALITY, 12)) == "Q-12"
     for bad in ("G3", "G-0", "X-1", "g-1", "G-01", " G-1"):
-        with pytest.raises(ReleaseError, match="an item id is U-n, G-n, N-n, or Q-n"):
+        with pytest.raises(ShipmillError, match="an item id is U-n, G-n, N-n, or Q-n"):
             ItemId.parse(bad)
-    with pytest.raises(ReleaseError, match="starts at 1"):
+    with pytest.raises(ShipmillError, match="starts at 1"):
         ItemId(Prefix.GOAL, 0)
 
 
 def test_a_section_is_named_by_its_option() -> None:
     assert Section.named("non-goals") is Section.NON_GOALS
-    with pytest.raises(ReleaseError, match="one of mission, users, goals, non-goals, quality"):
+    with pytest.raises(ShipmillError, match="one of mission, users, goals, non-goals, quality"):
         Section.named("Goals")
 
 

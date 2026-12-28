@@ -7,12 +7,12 @@ from typing import Any
 import pytest
 
 from shipmill.commands import decide_record
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.labelled_issue import AuthoredIssue
 from shipmill.domain.items.labelled_issue import LabelledIssue as Issue
 from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus
-from shipmill.errors import ReleaseError
 from shipmill.forge.record_gh import authored_of
+from shipmill.policy.table import CONFIG_PATH
 
 from . import releases
 from .conftest import POLICY, Repo, at_day
@@ -225,7 +225,7 @@ def test_s083_4_gh_lists_issues_with_their_authors_and_skips_pull_requests() -> 
         (212, True, "NONE", LINE, False),
         (180, False, "OWNER", "", True),
     ]
-    with pytest.raises(ReleaseError, match="without a number, title, body, author, and association"):
+    with pytest.raises(ShipmillError, match="without a number, title, body, author, and association"):
         authored_of([{"number": 1, "title": "x", "body": "", "user": None, "author_association": "OWNER"}])
 
 

@@ -12,13 +12,13 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_tokens import product_cache
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.doctor_probes import ProductReads
 from shipmill.forge.downstream_setup import GhReader
 from shipmill.host.git import Git, state_dir
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
 from .doctoring import doctor, main, product_on_host
@@ -267,7 +267,7 @@ class FakeHome:
     def file(self, repo: str, path: str) -> str | None:
         self.reads.append((repo, path))
         if self.error is not None:
-            raise ReleaseError(self.error)
+            raise ShipmillError(self.error)
         return self.files.get(repo, {}).get(path)
 
 
@@ -376,7 +376,7 @@ def test_s038_30_the_gh_reader_reads_one_file_of_the_home_and_a_404_is_none(tmp_
     args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert args == ["api", "-H", "Accept: application/vnd.github.raw", f"repos/{HOME}/contents/{FILE}"]
     assert reader.file("romamo/gone", FILE) is None
-    with pytest.raises(ReleaseError, match="HTTP 403"):
+    with pytest.raises(ShipmillError, match="HTTP 403"):
         reader.file("romamo/private", FILE)
 
 

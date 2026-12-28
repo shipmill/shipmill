@@ -17,9 +17,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from shipmill.config import CONFIG_PATH, Table, config_path, read
-from shipmill.errors import ReleaseError
-from shipmill.lanes import Lane
+from shipmill.config import config_path, read
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.lane import Lane
 from shipmill.policy.agents import _MAX_HOURS, AgentsConfig, ProductConfig, credit_of, read_agents
 from shipmill.policy.autonomy import AutonomyPolicy
 from shipmill.policy.refused_key import NOTHING as NOTHING
@@ -27,7 +27,7 @@ from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.release import NoticesConfig
 from shipmill.policy.roadmap import RoadmapConfig
 from shipmill.policy.settings import Settings, read_settings
-from shipmill.policy.table import UnknownKeys
+from shipmill.policy.table import CONFIG_PATH, Table, UnknownKeys
 
 Refusal = RefusedKey
 """A refused key, `policy.RefusedKey` (O-10), under the name the old tree imports it by"""
@@ -188,7 +188,7 @@ def policy(raw: Mapping[str, Any], where: str, platform: str = sys.platform) -> 
 def policy_load(path: Path, platform: str = sys.platform) -> Settings:
     """`Settings.load`: the file's settings, its refusals said once per command on stderr (S-052-5)"""
     if not path.is_file():
-        raise ReleaseError(f"no release policy at {path}")
+        raise ShipmillError(f"no release policy at {path}")
     settings = policy(read(path), path.name, platform)
     report(settings.refused)
     return settings
@@ -199,11 +199,11 @@ def agents_load(root: Path, repo: str | None = None, platform: str = sys.platfor
     release keys. repo, the gate's, must not be named in its own [product] (S-038-3); platform,
     the host's, as parse reads it"""
     if not (root / CONFIG_PATH).is_file():
-        raise ReleaseError(f"no {CONFIG_PATH} in {root}; add an [agents] section with a prompt to use the gate")
+        raise ShipmillError(f"no {CONFIG_PATH} in {root}; add an [agents] section with a prompt to use the gate")
     path = config_path(root)
     raw = read(path)
     if "agents" not in raw:
-        raise ReleaseError(f"{path} has no [agents] section; add one with a prompt to use the gate")
+        raise ShipmillError(f"{path} has no [agents] section; add one with a prompt to use the gate")
     top = Table(raw, path.name)
     found = agents(top.table("agents"), platform)
     report(found.refused)

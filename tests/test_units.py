@@ -7,18 +7,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import PAIR
 from shipmill.commands import settle__minutes
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import PROPOSAL
+from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR
 from shipmill.domain.release.changelog import Changelog, Entry
 from shipmill.domain.release.cut_text import CUT_MARK, fit
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Part, Version
+from shipmill.forge.issue_gh import GhCli
 from shipmill.forge.land_gh import NOTES_LIMIT
 from shipmill.forge.release_writes import ProposalGh
-from shipmill.github import BODY_LIMIT, PROPOSAL_LABEL, GhCli
 from shipmill.ops.release_proposal import Outcome, marker, upsert
 from shipmill.policy import Lane, Policy, Style
-from shipmill.schedule import Freeze, Window
-from shipmill.version import Part, Version
+from shipmill.policy.schedule import Freeze, Window
 
 from .conftest import POLICY
 from .moved_commands import command
@@ -49,7 +50,7 @@ class TestVersion:
 
     @pytest.mark.parametrize("text", ["1.4", "v1.4.0", "1.4.0-rc.1", "1.4.0rc", "01.4.0x"])
     def test_rejects(self, text: str) -> None:
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             v(text)
 
 
@@ -66,19 +67,19 @@ class TestSchedule:
 
     @pytest.mark.parametrize("text", ["Mon 7:00 UTC", "Fri-Mon 07:00 UTC", "Mon 25:00 UTC", "Mon 07:00 Mars/Base"])
     def test_rejects(self, text: str) -> None:
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             Window.parse(text)
 
     @pytest.mark.parametrize("zone", ["/UTC", "../UTC", "America/", "America", "x" * 300])
     def test_rejects_a_zone_that_names_no_zone_file(self, zone: str) -> None:
         """#3346: an absolute path, one out of the zone folder, a folder, and a name too long for
         a file, which is an OSError where the tzdata package is installed"""
-        with pytest.raises(ReleaseError, match=f"unknown time zone '{zone}'"):
+        with pytest.raises(ShipmillError, match=f"unknown time zone '{zone}'"):
             Window.parse(f"Mon 07:00 {zone}")
 
     @pytest.mark.parametrize("time", ["24:00", "07:60"])
     def test_rejects_a_time_past_the_clock(self, time: str) -> None:
-        with pytest.raises(ReleaseError, match=f"window 'Mon {time} UTC': {time} is not a time of day"):
+        with pytest.raises(ShipmillError, match=f"window 'Mon {time} UTC': {time} is not a time of day"):
             Window.parse(f"Mon {time} UTC")
         assert Window.parse("Mon 23:59 UTC").time == dt.time(23, 59)
 
@@ -128,12 +129,12 @@ class TestPolicy:
     )
     def test_rejects(self, change: tuple[str, str], message: str) -> None:
         assert change[0] in POLICY
-        with pytest.raises(ReleaseError, match=message):
+        with pytest.raises(ShipmillError, match=message):
             self.load(POLICY.replace(*change))
 
     def test_promotion_needs_rc_lane(self) -> None:
         text = POLICY.replace("[lanes.rc]\nschedule", "[lanes.unused]\nschedule")
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             self.load(text)
 
 
@@ -234,7 +235,7 @@ class TestChangelog:
 
     def test_missing_entry_fails(self) -> None:
         changelog = Changelog(KAC, Style.KEEP_A_CHANGELOG)
-        with pytest.raises(ReleaseError, match="no longer under Unreleased"):
+        with pytest.raises(ShipmillError, match="no longer under Unreleased"):
             changelog.release(v("1.1.0"), dt.date(2026, 10, 5), [Entry("Added", "- Gone")], from_unreleased=True)
 
     def test_dash_style(self) -> None:
@@ -256,7 +257,7 @@ class TestChangelog:
         ],
     )
     def test_strict(self, text: str, message: str) -> None:
-        with pytest.raises(ReleaseError, match=message):
+        with pytest.raises(ShipmillError, match=message):
             Changelog(text, Style.KEEP_A_CHANGELOG).pending()
 
     def test_without_rc_sections_a_stable_release_holds_what_is_pending(self) -> None:  # #243
@@ -281,7 +282,7 @@ class TestChangelog:
             "- Fix C (#3)",
             "- Fix D (#4)",
         ]
-        with pytest.raises(ReleaseError, match="1 of their entries are not in the release: '- Fix D"):
+        with pytest.raises(ShipmillError, match="1 of their entries are not in the release: '- Fix D"):
             changelog.release(v("1.1.0"), dt.date(2026, 10, 5), entries[:3], from_unreleased=True)
         after = changelog.release(v("1.1.0"), dt.date(2026, 10, 5), entries, from_unreleased=True)
         assert "1.1.0rc1" not in after
@@ -312,7 +313,7 @@ class TestChangelog:
         # the fold removes the rc section, so what it can't carry over must not vanish silently
         text = KAC.replace("## [1.0.0]", f"## [1.1.0rc1] - 2026-10-03\n\n{body}\n## [1.0.0]")
         changelog = Changelog(text, Style.KEEP_A_CHANGELOG)
-        with pytest.raises(ReleaseError, match=r"1\.1\.0rc1, folded into 1\.1\.0: "):
+        with pytest.raises(ShipmillError, match=r"1\.1\.0rc1, folded into 1\.1\.0: "):
             changelog.promoted(v("1.1.0"))
 
     @pytest.mark.parametrize(
@@ -376,7 +377,7 @@ class TestChangelog:
     def test_needs_unreleased_link(self) -> None:
         changelog = Changelog(KAC.replace("[Unreleased]: https", "[Other]: https"), Style.KEEP_A_CHANGELOG)
         entry = changelog.unreleased()[0]
-        with pytest.raises(ReleaseError, match="Unreleased"):
+        with pytest.raises(ShipmillError, match="Unreleased"):
             changelog.release(v("1.1.0"), dt.date(2026, 10, 5), [entry], from_unreleased=True)
 
 
@@ -427,12 +428,12 @@ class TestEnvironments:
         ],
     )
     def test_rejects(self, extra: str, message: str) -> None:
-        with pytest.raises(ReleaseError, match=message):
+        with pytest.raises(ShipmillError, match=message):
             self.load(POLICY + self.BASE + extra)
 
     def test_the_lane_must_be_enabled(self) -> None:
         text = POLICY.replace("[lanes.dev]\nquiet_minutes = 30\n", "") + self.BASE.replace('"rc"', '"dev"')
-        with pytest.raises(ReleaseError, match="lane dev is not enabled"):
+        with pytest.raises(ShipmillError, match="lane dev is not enabled"):
             self.load(text)
 
 
@@ -456,12 +457,12 @@ class TestLabelCreation:
         return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
     def test_already_exists_counts_as_created(self, tmp_path: Path) -> None:
-        exists = f'label with name "{PROPOSAL_LABEL}" already exists; use `--force` to update its color'
-        assert self.gh(tmp_path, exists).create_issue("t", "b", (PROPOSAL_LABEL,)) == 7
+        exists = f'label with name "{PROPOSAL}" already exists; use `--force` to update its color'
+        assert self.gh(tmp_path, exists).create_issue("t", "b", (PROPOSAL,)) == 7
 
     def test_another_failure_still_fails(self, tmp_path: Path) -> None:
-        with pytest.raises(ReleaseError, match=f"gh label create {PROPOSAL_LABEL} failed: HTTP 403"):
-            self.gh(tmp_path, "HTTP 403: Resource not accessible").create_issue("t", "b", (PROPOSAL_LABEL,))
+        with pytest.raises(ShipmillError, match=f"gh label create {PROPOSAL} failed: HTTP 403"):
+            self.gh(tmp_path, "HTTP 403: Resource not accessible").create_issue("t", "b", (PROPOSAL,))
 
 
 class TestLongBodies:
@@ -485,7 +486,7 @@ class TestLongBodies:
             'case "$1 $2" in\n'
             f"  'repo view') echo {TestLongBodies.URL} ;;\n"
             f"  'issue list') cat \"{issues}\" ;;\n"
-            f"  'label list') echo '[{{\"name\": \"{PROPOSAL_LABEL}\"}}]' ;;\n"
+            f"  'label list') echo '[{{\"name\": \"{PROPOSAL}\"}}]' ;;\n"
             f"  'api repos/{{owner}}/{{repo}}/issues') cat > \"{tmp_path / 'stdin'}\"; echo '{{\"number\": 7}}' ;;\n"
             f"  'issue edit'|'api repos/{{owner}}/{{repo}}/issues/7/comments') "
             f'cat > "{tmp_path / "stdin"}" ;;\n'
@@ -566,11 +567,11 @@ class TestLongBodies:
         assert cut.endswith(f"_Cut to fit GitHub's limit of {BODY_LIMIT:,} characters: the full text is at L_\n")
 
     def test_an_issue_body_is_cut_on_edit(self, tmp_path: Path) -> None:
-        self.gh(tmp_path).update_issue(7, "t", self.big(BODY_LIMIT + 1), (PROPOSAL_LABEL,))
+        self.gh(tmp_path).update_issue(7, "t", self.big(BODY_LIMIT + 1), (PROPOSAL,))
         sent = self.sent(tmp_path)
         assert len(sent) <= BODY_LIMIT
         assert sent.endswith(f"{self.URL}/blob/HEAD/CHANGELOG.md_\n\n{PAIR}")  # S-050-5
-        edit = f"issue edit 7 --title t --body-file - --add-label {PROPOSAL_LABEL}"
+        edit = f"issue edit 7 --title t --body-file - --add-label {PROPOSAL}"
         assert edit in (tmp_path / "args").read_text(encoding="utf-8")
 
     def test_a_comment_is_cut(self, tmp_path: Path) -> None:

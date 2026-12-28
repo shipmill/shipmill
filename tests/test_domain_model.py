@@ -8,8 +8,8 @@ import itertools
 from pathlib import Path
 
 import shipmill
-from shipmill import model
-from shipmill.model import PRECEDENCE, Condition, Holder, Who, carrier, own_holder, placed
+from shipmill.domain.items import step
+from shipmill.domain.items.holder import PRECEDENCE, Condition, Holder, Who, carrier, own_holder, placed
 
 SRC = Path(shipmill.__file__).parent
 DECLARED = {
@@ -87,7 +87,7 @@ def test_s146_2_holder_has_seven_values_and_line_folds_to_the_summary_s_four() -
 
 
 def test_s146_3_own_holder_placed_and_carrier_give_holder_link_and_chain_end() -> None:
-    asked = Condition("asks", Who.MAINTAINER, "answer", step=model.Step.DECIDE)
+    asked = Condition("asks", Who.MAINTAINER, "answer", step=step.Step.DECIDE)
     assert own_holder([Condition("ci", Who.EVENT, "checks finish"), asked]) is Holder.MAINTAINER
     assert own_holder([]) is Holder.NOBODY
     # #1 waits on #2, which waits on #3, which the maintainer holds: placed through two links

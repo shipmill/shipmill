@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.autonomy import Autonomy
 from shipmill.commands.gate import listing_verdicts
 from shipmill.commands.script_pr__gate import NAME, Asked, Exit, Place, PrGate, PullVerdict
 from shipmill.domain.errors import ShipmillError
@@ -26,12 +25,15 @@ from shipmill.domain.gate.listing import GateVerdict, Listed, ListingReads, Verd
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.domain.gate.walked import Live
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Blocker, Listing
+from shipmill.domain.items.listing import Listed as ListedItem
+from shipmill.domain.items.walk import Walk
 from shipmill.forge import gh_call
 from shipmill.host.git import Git, state_dir
-from shipmill.item_list import Blocker, Listing
-from shipmill.item_list import Listed as ListedItem
-from shipmill.model import Kind, Labels, Walk
 from shipmill.ops.refusal import Code, Refusal, Refused
+from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.role_table import parsed
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import LISTED, save_listed

@@ -4,7 +4,7 @@ import tomllib
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Policy
 from shipmill.policy.decide import CleanReleases, DecisionPolicy, Earned, Level, VetoHours, Zone, zones
 
@@ -40,7 +40,7 @@ def decisions(text: str) -> DecisionPolicy:
 
 
 def refused(text: str) -> str:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         decisions(text)
     return str(caught.value)
 
@@ -197,7 +197,7 @@ def test_s030_4_a_veto_window_outside_1_to_168_or_not_an_integer_is_refused(valu
 
 
 def test_s030_4_a_decisions_key_that_is_not_a_table_is_refused() -> None:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         Policy.parse(tomllib.loads("decisions = 1\n" + POLICY), "shipmill.toml")
     assert str(caught.value) == "shipmill.toml: decisions must be a table, got 1"
 
@@ -291,13 +291,13 @@ def test_s083_1_an_earned_key_that_is_not_a_table_is_refused() -> None:
 
 
 def test_s083_1_a_policy_built_in_code_holds_the_earned_rules() -> None:
-    with pytest.raises(ReleaseError, match="scope takes no earned level"):
+    with pytest.raises(ShipmillError, match="scope takes no earned level"):
         Earned({Zone.SCOPE: Level.ACT})
-    with pytest.raises(ReleaseError, match="is below its floor notify"):
+    with pytest.raises(ShipmillError, match="is below its floor notify"):
         Earned({Zone.SECURITY: Level.ACT})
-    with pytest.raises(ReleaseError, match="max_lines must be an integer from 1 to 10000"):
+    with pytest.raises(ShipmillError, match="max_lines must be an integer from 1 to 10000"):
         Earned({}, 0)
-    with pytest.raises(ReleaseError, match=r"clean_releases must be in 1\.\.20, got 0"):
+    with pytest.raises(ShipmillError, match=r"clean_releases must be in 1\.\.20, got 0"):
         CleanReleases(0)
 
 
@@ -323,14 +323,14 @@ def test_every_zone_has_a_rule_and_its_default_meets_its_floor() -> None:
 def test_the_strictest_level_has_the_most_human_involvement() -> None:
     assert Level.strictest([Level.NOTIFY, Level.ACT, Level.ASK]) is Level.ASK
     assert Level.strictest([Level.ACT]) is Level.ACT
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         Level.strictest([])
 
 
 def test_a_policy_built_in_code_holds_the_floors_and_the_window_bounds() -> None:
-    with pytest.raises(ReleaseError, match="below its floor ask"):
+    with pytest.raises(ShipmillError, match="below its floor ask"):
         DecisionPolicy({Zone.DIRECTION: Level.ACT})
-    with pytest.raises(ReleaseError, match="decision-policy is fixed at never"):
+    with pytest.raises(ShipmillError, match="decision-policy is fixed at never"):
         DecisionPolicy({Zone.DECISION_POLICY: Level.NEVER})
-    with pytest.raises(ReleaseError, match=r"veto_hours must be in 1\.\.168, got 0"):
+    with pytest.raises(ShipmillError, match=r"veto_hours must be in 1\.\.168, got 0"):
         VetoHours(0)

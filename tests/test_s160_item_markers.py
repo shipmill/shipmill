@@ -9,15 +9,27 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import config_marks, item_marks, marker_text, model
-from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
-from shipmill.domain.items import intake_answers, intake_rows, item_rules, item_text, triage_text
+from shipmill.domain.author import Association, Author
+from shipmill.domain.items import (
+    intake_answers,
+    intake_rows,
+    item,
+    item_marks,
+    item_rules,
+    item_text,
+    kind,
+    triage_text,
+)
+from shipmill.domain.items.item import TextFacts
 from shipmill.domain.items.pull_text import repairs_of, spec_refs
+from shipmill.domain.marks import codec, config_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef, Marker
+from shipmill.domain.reference import GoalRef, ItemRef
 from shipmill.forge import item_facts
-from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
-from shipmill.operations import Code, Refused
 from shipmill.ops import spec_approval
+from shipmill.ops.refusal import Code, Refused
 
 from . import items
 from .moved_commands import pair_printed
@@ -41,7 +53,7 @@ def test_s160_7_specs_split_opens_each_build_issue_with_its_builds_pair(tmp_path
     root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", issues="")}))
     out = specs(root, "split", "7", "--repo", REPO)
     assert out.returncode == 0, out.stderr
-    visible, line = marker_text.render(Marker.of(item_marks.KIND, REPO, builds="docs/specs/007-dry-run.md"))
+    visible, line = codec.render(Marker.of(item_marks.KIND, REPO, builds="docs/specs/007-dry-run.md"))
     assert f"{visible}\n{line}\nBuilds part of spec S-007, `docs/specs/007-dry-run.md`" in out.stdout
 
 
@@ -121,7 +133,7 @@ def test_the_cache_reads_the_item_from_the_body_marks() -> None:
 def goal_of(body: str) -> GoalRef | None:
     """The goal an issue with this body serves first, as its facts say it (S-160-18)"""
     text = item_facts.body_facts({"body": body, "createdAt": "2026-12-15T09:00:00Z"}, ("o", "r"))
-    return item_marks.goal_of(model.ItemFacts(ItemRef(REPO, 9), model.Kind.ISSUE, body=text), None)
+    return item_marks.goal_of(item.ItemFacts(ItemRef(REPO, 9), kind.Kind.ISSUE, body=text), None)
 
 
 @pytest.mark.parametrize(
@@ -217,7 +229,7 @@ def test_s160_3_an_edit_that_adds_or_changes_a_spec_for_pair_is_refused(current:
 
 
 def test_s150_12_an_edit_that_writes_an_implement_verdict_into_a_comment_is_refused() -> None:
-    from shipmill import verdicts
+    from shipmill.domain.marks import verdicts
 
     implement = marked(f"{verdicts.pair(REPO, 'implement')}\n\nWill fix it.")
     with pytest.raises(Refused) as refused:

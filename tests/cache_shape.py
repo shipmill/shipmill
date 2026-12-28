@@ -5,8 +5,9 @@ import typing
 from dataclasses import fields
 from enum import StrEnum
 
-from shipmill import model
-from shipmill.model import ItemFacts, StoredVerdict, VerdictKey
+from shipmill.domain.items import goal
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.verdict import StoredVerdict, VerdictKey
 from shipmill.store.codec import TABLES
 
 
@@ -21,7 +22,7 @@ def fingerprint() -> list[str]:
     every table's columns: a test pins it to SCHEMA, so a change fails until SCHEMA is raised"""
     found: list[str] = [f"table: {table}" for table in TABLES]
     # S-161 section 8: a goal row's facts too; S-159-7: a verdicts row's key and verdict
-    todo: list[type] = [ItemFacts, model.GoalFacts, VerdictKey, StoredVerdict]
+    todo: list[type] = [ItemFacts, goal.GoalFacts, VerdictKey, StoredVerdict]
     seen: set[type] = set()
     while todo:
         record = todo.pop(0)

@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import agent_marker, item_marks
 from shipmill.domain.gate.spec_text import spec_paths
+from shipmill.domain.items import item_marks
+from shipmill.domain.marks import agent_marker
 
 from . import gate_command as gate
 from .test_allowed_files import answered, gated, held, outside, ready, verdict

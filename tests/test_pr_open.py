@@ -19,8 +19,8 @@ from shipmill.domain.measures.weekly import plan_paths
 from shipmill.forge.credit_reads import GitHubCredit
 from shipmill.host.git import Git
 from shipmill.host.pull_branch import PullBranch
-from shipmill.leaks import PRIVATE_FILE
 from shipmill.ops import Code
+from shipmill.policy.private_file import PRIVATE_FILE
 
 from .conftest import POLICY
 from .test_app import key_file

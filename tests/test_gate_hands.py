@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key, subjects
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import PAGE, change_query, issue_query, issue_updates
 from shipmill.host.git import Git, state_dir
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
@@ -82,7 +82,7 @@ def test_s061_1_handed_json_round_trips_and_refuses_a_malformed_hand(checkout: G
         {"PRS_OPEN #3": {"session": "s0", "at": NOW.isoformat(), "seen": 1}},
     ):
         path.write_text(json.dumps(bad), encoding="utf-8")
-        with pytest.raises(ReleaseError, match="malformed"):
+        with pytest.raises(ShipmillError, match="malformed"):
             load_handed(path)
 
 

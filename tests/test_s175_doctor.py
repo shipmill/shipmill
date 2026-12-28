@@ -17,8 +17,8 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command, commands
-from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
 from .test_hooks_selftest import AGENTS, install_copy, stub_hooks

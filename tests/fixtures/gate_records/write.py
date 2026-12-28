@@ -52,10 +52,14 @@ from shipmill.domain.gate.gate_records import (
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.launch import Launch, Launches, Process
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.state import StateName
+from shipmill.domain.items.step import Step
+from shipmill.domain.reference import ItemRef
+from shipmill.domain.release.version import Version
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP
-from shipmill.model import Holder, ItemRef, Step
-from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
+from shipmill.policy.refused_key import RefusedKey
+from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE
 from shipmill.store.gate_records import (
     HANDED,
     SESSIONS_JOURNAL,
@@ -70,7 +74,6 @@ from shipmill.store.gate_records import (
 )
 from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.session_log import SESSIONS
-from shipmill.version import Version
 from tests.tick_parts import Decision, SessionStart, history_step, load_tick
 
 LOGIN = "login"  # the credential of a gate with no token file
@@ -115,7 +118,11 @@ def whole_tick() -> TickRecord:
                 HandedPull(778, None, HandWhy.IDLE, WAITED),
             ),
         ),
-        (MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal("[agents.sandbox]", "hosts", "087", "the host", "fix it", why="is bad")),
+        (
+            MIN_SOAK_DAYS,
+            PLUGIN_UPDATE,
+            RefusedKey("[agents.sandbox]", "hosts", "087", "the host", "fix it", why="is bad"),
+        ),
         AS_APP,
         PrecheckRun(("repos/octo/demo/issues",), 5, 4, ("moved", "retry_hours")),
         SandboxRefused(SECOND, 2, "curl https://…", "example.org:443", 'hosts = ["example.org"]'),

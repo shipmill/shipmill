@@ -6,10 +6,10 @@ from typing import Any, NoReturn
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import FileChange
 from shipmill.domain.items.labelled_issue import AuthoredIssue
 from shipmill.domain.release.deployment import Deployment, DeploymentStatus
-from shipmill.errors import ReleaseError
 
 from .conftest import POLICY, Repo
 from .moved_commands import answer, refused_by, text
@@ -35,7 +35,7 @@ class Refusing:
 
 
 def gh_fails(what: str) -> NoReturn:
-    raise ReleaseError(f"gh api {what} failed: HTTP 502")
+    raise ShipmillError(f"gh api {what} failed: HTTP 502")
 
 
 class IssuesFail(FakeReads):

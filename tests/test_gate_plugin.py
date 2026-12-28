@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.plugin_install import Installed, effective, update_command
-from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.plugin import listed_installs, session_project
-from shipmill.requires import running
+from shipmill.policy.requires import running
 from shipmill.store.gate_cli import CLI_RECORD, load_cli
 
 
@@ -122,13 +122,13 @@ def test_a_linked_worktrees_project_is_its_main_checkout() -> None:
     ],
 )
 def test_a_malformed_install_is_refused(text: str) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         listed_installs(text)
 
 
 def test_two_installs_at_the_deciding_scope_are_refused() -> None:
     twice = listing({"scope": "user", "version": "1.0.0"}, {"scope": "user", "version": "1.1.0"})
-    with pytest.raises(ReleaseError, match="twice at user scope"):
+    with pytest.raises(ShipmillError, match="twice at user scope"):
         effective(twice, Path("/w/r"))
 
 
@@ -136,5 +136,5 @@ def test_two_installs_at_the_deciding_scope_are_refused() -> None:
 def test_a_malformed_cli_record_fails(tmp_path: Path, text: str) -> None:
     path = tmp_path / CLI_RECORD
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         load_cli(path)

@@ -19,9 +19,11 @@ from shipmill.domain.gate.gate_records import upgrade_fix
 from shipmill.domain.gate.proposed import Proposes, WriteRun, WriteRuns
 from shipmill.domain.gate.sweep_writes import Notice, Outcome, Proposals, ProposedUpgrade
 from shipmill.domain.gate.walk_records import Swept
+from shipmill.domain.items.label_registry import UPGRADE
 from shipmill.domain.items.permission_item import PermissionItem
+from shipmill.domain.release.version import Version
+from shipmill.domain.release.workflow_run import Forbidden
 from shipmill.forge.installation_reads import ApiReads, open_reads
-from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.ops.due_writes import Proposing
 from shipmill.ops.permission_issue import LABEL, ROLE_LABEL, Seams, SweptPermissions, sweep_permissions
 from shipmill.ops.upgrade_issue import SweptUpgrades, Upgrader, config_digest, digest_of, sweep_upgrades
@@ -31,7 +33,6 @@ from shipmill.policy.upgrade_issue import marked, marker, title
 from shipmill.store import proposed
 from shipmill.store.gate_job import with_tick
 from shipmill.store.walk_records import SWEEP, save_swept
-from shipmill.version import Version
 
 from . import configs, source_tree
 from .conftest import POLICY, FakeGitHub
@@ -97,7 +98,7 @@ def test_a_proposal_opens_the_pending_upgrades_issue_as_the_app() -> None:
     seams = Upgrading()
     found = seams.swept()
     assert seams.opened == ["config", APP]
-    (issue,) = seams.github.open_labelled_issues(UPGRADE_LABEL)
+    (issue,) = seams.github.open_labelled_issues(UPGRADE)
     assert issue.body.startswith(f"{marker(FRAGMENTS)}\n")
     done = Proposals((ProposedUpgrade("changelog-fragments", issue.number, Outcome.OPENED),))
     assert found == SweptUpgrades("upgrades: 1 opened", done)
@@ -107,19 +108,19 @@ def test_a_proposal_opens_the_pending_upgrades_issue_as_the_app() -> None:
 def test_a_proposal_updates_the_release_jobs_issue_and_opens_no_second() -> None:
     seams = Upgrading()
     old = f"{marker(FRAGMENTS)}\nwritten by the upgrade job\n"
-    number = seams.github.create_issue(title(FRAGMENTS), old, (UPGRADE_LABEL,))
+    number = seams.github.create_issue(title(FRAGMENTS), old, (UPGRADE,))
     assert seams.swept().line == "upgrades: 1 updated"
-    assert [i.number for i in seams.github.open_labelled_issues(UPGRADE_LABEL)] == [number]
+    assert [i.number for i in seams.github.open_labelled_issues(UPGRADE)] == [number]
     assert "written by the upgrade job" not in seams.github.issues[number].body
 
 
 # proves: S-047-3
 def test_under_observe_a_proposal_closes_what_is_settled_and_opens_none() -> None:
     seams = Upgrading(OBSERVED)
-    decided = seams.github.create_issue(title(FRAGMENTS), f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
-    gone = seams.github.create_issue("old", configs.upgrade_pair("plugin-update", "0.50.0"), (UPGRADE_LABEL,))
+    decided = seams.github.create_issue(title(FRAGMENTS), f"{marker(FRAGMENTS)}\n", (UPGRADE,))
+    gone = seams.github.create_issue("old", configs.upgrade_pair("plugin-update", "0.50.0"), (UPGRADE,))
     found = seams.swept()
-    assert seams.github.open_labelled_issues(UPGRADE_LABEL) == [] and seams.github.edits == 0
+    assert seams.github.open_labelled_issues(UPGRADE) == [] and seams.github.edits == 0
     assert found.stored == Proposals(
         (
             ProposedUpgrade("changelog-fragments", decided, Outcome.CLOSED),
@@ -179,7 +180,7 @@ def test_a_refused_proposal_is_its_own_error_which_the_gates_check_shows_with_th
 def test_a_proposal_opens_an_issue_for_each_retired_key(config: str, ids: list[str]) -> None:
     seams = Upgrading(config)
     assert seams.swept().line == f"upgrades: {len(ids)} opened"
-    opened = seams.github.open_labelled_issues(UPGRADE_LABEL)
+    opened = seams.github.open_labelled_issues(UPGRADE)
     assert sorted(str(marked(i)) for i in opened) == ids
     for name in ids:  # `shipmill deprecations` reads each as open
         assert upgrade_state(find(UpgradeId(name)), tomllib.loads(config), opened, []).kind is StateKind.ISSUE_OPEN

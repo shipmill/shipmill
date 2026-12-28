@@ -10,8 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
-from shipmill.domain.items import triage_rows
+from shipmill.domain.items import item_rules, triage_rows
 from shipmill.forge import triage_queries
 from shipmill.state import triage as triage_state
 

@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import item_rules, triage_rows
-from shipmill.errors import ReleaseError
 from shipmill.state import triage as triage_state
 
 from . import watch_out
@@ -168,7 +168,7 @@ def test_s127_4_no_triage_states_kind_reads_unplaced() -> None:
 def test_s127_4_a_table_the_walk_cant_place_is_refused(broken: Any, match: str) -> None:
     tier_6 = [r for r in item_rules.STATES if r.tier == 6 and r.row == "ISSUES"]
     others = [r for r in item_rules.STATES if r not in tier_6]
-    with pytest.raises(ReleaseError, match=match):
+    with pytest.raises(ShipmillError, match=match):
         walk_order.tiers_from([*broken(tier_6), *others])
 
 

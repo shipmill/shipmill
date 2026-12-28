@@ -257,7 +257,7 @@ def reverts(repo: Repo) -> list[dict[str, str]]:
 def released(run: Mapping[str, Any], config: str, folder: Path) -> dict[str, Any]:
     """What the installed release does with the run's arguments"""
     from shipmill.cli import main
-    from shipmill.errors import ReleaseError
+    from shipmill.domain.errors import ShipmillError
 
     repo, home = build(folder, config), folder / "home"
     (home / ".config" / "shipmill").mkdir(parents=True)
@@ -276,7 +276,7 @@ def released(run: Mapping[str, Any], config: str, folder: Path) -> dict[str, Any
     with contextlib.redirect_stdout(printed):
         try:
             code = main(["--repo", str(repo.root), *run["args"]], **given)
-        except ReleaseError as error:
+        except ShipmillError as error:
             code, said = 2, str(error)
     if github.state["unknown"]:
         raise RuntimeError(github.state["unknown"])

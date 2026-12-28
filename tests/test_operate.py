@@ -13,9 +13,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.autonomy import HOLD_LABEL
 from shipmill.commands import operate as operate_command
-from shipmill.domain.items.labelled_issue import AuthoredIssue
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import PROPOSAL
+from shipmill.domain.items.labelled_issue import AuthoredIssue, LabelledIssue
 from shipmill.domain.release.answers import changes_answers
 from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.deployment import (
@@ -33,10 +34,9 @@ from shipmill.domain.release.incident_issue import CommitIncident, Incident, rea
 from shipmill.domain.release.plan import Decision, Event
 from shipmill.domain.release.release_marks import Cause, IncidentState
 from shipmill.domain.release.release_marks import incident as said
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.forge.operate_gh import OperateGh
 from shipmill.forge.workflow_writer import WorkflowWriter
-from shipmill.github import PROPOSAL_LABEL, Issue
 from shipmill.host.git import pull_numbers
 from shipmill.host.release_tree import ReleaseTree
 from shipmill.ops import area_record
@@ -44,12 +44,12 @@ from shipmill.ops.deploy_proposal import deploy_marker
 from shipmill.ops.incident import shown_url
 from shipmill.ops.operate_approve import approve, approve_rollback
 from shipmill.policy import Lane
+from shipmill.policy.autonomy import HOLD_LABEL
 from shipmill.policy.callers import BOT_REPO, major_tag, operate_caller_text
 from shipmill.policy.decide import CleanReleases
 from shipmill.reconcile.compare_answers import PROBE_BODY_LIMIT
 from shipmill.reconcile.operate_pass import Report, operate, summary
 from shipmill.reconcile.release_plan import Planner
-from shipmill.version import Version
 
 from . import releases
 from .conftest import POLICY, T0, FakeGitHub, Repo
@@ -281,7 +281,7 @@ def test_approve_refuses_while_a_run_of_the_tag_is_queued(setup: tuple[Repo, Fak
     configure(repo, 'deploy.production = "propose"\n')
     run(repo, http, minutes(61))
     repo.github.dispatch(*TO_PRODUCTION)  # approved by hand already; its run is still queued
-    with pytest.raises(ReleaseError, match=r"deploy.yml is running with v1.1.0rc1 already \(run 1, queued\)"):
+    with pytest.raises(ShipmillError, match=r"deploy.yml is running with v1.1.0rc1 already \(run 1, queued\)"):
         approve(repo.policy, repo.github, "production", dry_run=False)
 
 
@@ -335,7 +335,7 @@ def test_a_proposer_opens_the_proposal_and_nothing_else(setup: tuple[Repo, FakeH
     reports = operate(repo.policy, repo.git, repo.github, http, minutes(61), False, proposer=app).reports
     [issue] = app.issues.values()
     assert issue.title == "Ready to promote v1.1.0rc1 to production"
-    assert app.labels[issue.number] == (PROPOSAL_LABEL,)
+    assert app.labels[issue.number] == (PROPOSAL,)
     assert repo.github.issues == {} and app.status_writes == [] and app.dispatched == []
     assert {r.environment: r for r in reports}["production"].action.startswith(f"proposal #{issue.number} opened")
 
@@ -365,7 +365,7 @@ def test_approve_deploys_the_proposed_tag_once(setup: tuple[Repo, FakeHttp]) -> 
     run(repo, http, minutes(61))
     [number] = repo.github.issues
     repo.github.holds = ["#7 Investigating"]
-    with pytest.raises(ReleaseError, match=f"held by {HOLD_LABEL} #7; close it to approve a deploy"):
+    with pytest.raises(ShipmillError, match=f"held by {HOLD_LABEL} #7; close it to approve a deploy"):
         approve(repo.policy, repo.github, "production", dry_run=False)
     repo.github.holds = []
     assert approve(repo.policy, repo.github, "production", dry_run=True).startswith("would dispatch")
@@ -374,9 +374,9 @@ def test_approve_deploys_the_proposed_tag_once(setup: tuple[Repo, FakeHttp]) -> 
     assert done == f"dispatched deploy.yml with v1.1.0rc1 to production; closed #{number}"
     assert repo.github.dispatched == [TO_PRODUCTION]
     assert "Approved" in repo.github.closed[number]
-    with pytest.raises(ReleaseError, match="no open proposal to deploy to production"):
+    with pytest.raises(ShipmillError, match="no open proposal to deploy to production"):
         approve(repo.policy, repo.github, "production", dry_run=False)
-    with pytest.raises(ReleaseError, match="no environment 'qa'"):
+    with pytest.raises(ShipmillError, match="no environment 'qa'"):
         approve(repo.policy, repo.github, "qa", dry_run=False)
 
 
@@ -482,7 +482,7 @@ def test_init_operate_writes_the_caller_and_doctor_wants_it_only_when_used(repo:
         f"{OPERATE_CALLER} runs shipmill operate with deployments, actions, issues: write; rolls back after 3"
         " failed checks in a row and opens an incident labelled 'incident', which holds rc, stable",
     )
-    with pytest.raises(ReleaseError, match="exists; pass --force"):
+    with pytest.raises(ShipmillError, match="exists; pass --force"):
         init_operate(repo.root, force=False)
     caller = operate_caller_text()
     repo.write(str(OPERATE_CALLER), caller.replace("      deployments: write", "      deployments: read"))
@@ -608,7 +608,7 @@ def fail_three_times(repo: Repo, http: FakeHttp) -> dict[str, Report]:
     return run(repo, http, minutes(20))
 
 
-def incident(repo: Repo) -> Issue:
+def incident(repo: Repo) -> LabelledIssue:
     [found] = [i for n, i in repo.github.issues.items() if "incident" in repo.github.labels[n]]
     return found
 
@@ -708,7 +708,7 @@ def test_the_hold_opens_the_incident_but_rolls_nothing_back(failing: tuple[Repo,
     assert f"would roll back to v1.0.0, but held by {HOLD_LABEL} #7." in body
     assert f"Close the open `{HOLD_LABEL}` issues first; then approve the rollback:" in body
     assert "would roll back to v1.0.0, but held by" in found["production"].action
-    with pytest.raises(ReleaseError, match=f"held by {HOLD_LABEL} #7; close it to approve a rollback"):
+    with pytest.raises(ShipmillError, match=f"held by {HOLD_LABEL} #7; close it to approve a rollback"):
         approve_rollback(repo.policy, repo.github, "production", dry_run=False)
     assert repo.github.dispatched == []
 
@@ -729,7 +729,7 @@ def test_propose_has_the_incident_propose_and_approve_rolls_back_once(failing: t
     assert "state=rolled-back" in incident(repo).body
     [comment] = repo.github.comments[issue.number]
     assert comment.startswith("Approved: rolled back, started `deploy.yml` with v1.0.0")
-    with pytest.raises(ReleaseError, match="no open incident proposes a rollback of production"):
+    with pytest.raises(ShipmillError, match="no open incident proposes a rollback of production"):
         approve_rollback(repo.policy, repo.github, "production", dry_run=False)
     run(repo, http, minutes(30))
     assert repo.github.dispatched == [ROLLBACK]
@@ -754,7 +754,7 @@ class RefusingIssues(FakeGitHub):
     def create_issue(self, title: str, body: str, labels: Sequence[str] = ()) -> int:
         if not self.refused:
             self.refused = True
-            raise ReleaseError("gh issue create failed: HTTP 403")
+            raise ShipmillError("gh issue create failed: HTTP 403")
         return super().create_issue(title, body, labels)
 
 
@@ -764,7 +764,7 @@ def test_a_queued_rollback_is_not_dispatched_again(failing: tuple[Repo, FakeHttp
     repo.github = refusing
     run(repo, http, minutes(0))
     run(repo, http, minutes(10))
-    with pytest.raises(ReleaseError, match="grant `issues: write`"):
+    with pytest.raises(ShipmillError, match="grant `issues: write`"):
         run(repo, http, minutes(20))
     assert refusing.dispatched == [ROLLBACK] and refusing.issues == {}
     assert production_writes(repo) == [S.FAILURE, S.FAILURE]  # the third check isn't recorded: it counts again
@@ -880,7 +880,7 @@ def test_the_operate_section_is_read_strictly(repo: Repo) -> None:
         ("rollback = 3", r"unknown keys \['rollback'\]"),
     ):
         repo.write(repo.policy_file, base + f"\n[operate]\n{bad}\n")
-        with pytest.raises(ReleaseError, match=match):
+        with pytest.raises(ShipmillError, match=match):
             _ = repo.policy
     repo.write(repo.policy_file, base + "\n[operate]\nrollback_after = 0\n")
     assert {c.name: c.status for c in doctor(repo.root, repo.github)}["policy"] == "FAIL"
@@ -902,7 +902,7 @@ def test_a_deploy_proposal_is_labelled_and_approved_by_its_label(setup: tuple[Re
     configure(repo, 'deploy.production = "propose"\n')
     run(repo, http, minutes(61))
     [number] = repo.github.issues
-    assert repo.github.labels[number] == (PROPOSAL_LABEL,)
+    assert repo.github.labels[number] == (PROPOSAL,)
     repo.github.create_issue("Bug", "something broke")
     repo.github.scan_limit = 1  # the proposal is past the page find_issue reads
     run(repo, http, minutes(71))
@@ -1278,7 +1278,7 @@ def test_s084_6_a_failed_read_of_a_body_stops_the_run_writing_nothing(probed: Pr
     land(repo)
     repo.github.bodies = {7: "Changes answers: items"}  # #8, read first, is not found
     http.answer(NEW_AT + ITEMS, HALF)
-    with pytest.raises(ReleaseError, match=r"issues/8 failed: Not Found \(HTTP 404\)"):
+    with pytest.raises(ShipmillError, match=r"issues/8 failed: Not Found \(HTTP 404\)"):
         run(repo, http, minutes(0))
     # not even staging's health status: the run exits before it writes for the environment
     assert repo.github.status_writes == [] and repo.github.issues == {} and repo.github.dispatched == []
@@ -1401,16 +1401,16 @@ def test_s084_8_the_incident_names_both_statuses(probed: Probed) -> None:
 
 def test_s084_8_an_incident_pair_without_a_cause_is_a_health_incident() -> None:
     old = releases.incident("production", "rolled-back", tag="v1.1.0rc1", to="v1.0.0", text="body")
-    found = Incident.read(Issue(5, "Incident: production fails its health checks on v1.1.0rc1", old))
+    found = Incident.read(LabelledIssue(5, "Incident: production fails its health checks on v1.1.0rc1", old))
     assert found is not None and found.cause is Cause.HEALTH and found.state is IncidentState.ROLLED_BACK
     healthy = releases.incident("production", "healthy", tag="v1.1.0rc1", to="v1.0.0", text="body")
     assert found.moved(IncidentState.HEALTHY, found.to) == healthy  # still no cause, the rest kept
     compared = releases.incident("production", "rolled-back", tag="v1.1.0rc1", to="v1.0.0", cause="compare")
-    compare = Incident.read(Issue(6, "t", compared))
+    compare = Incident.read(LabelledIssue(6, "t", compared))
     assert compare is not None and compare.cause is Cause.COMPARE and compare.to == Version(1, 0, 0)
     # a cause the registry doesn't list is a malformed pair (MARKER_MALFORMED), which holds no incident
     drift = compared.replace("cause=compare -->", "cause=drift -->").replace("cause compare.", "cause drift.")
-    assert Incident.read(Issue(7, "t", drift)) is None
+    assert Incident.read(LabelledIssue(7, "t", drift)) is None
 
 
 @pytest.mark.parametrize("level", ["act", "propose", "hold", "observe"])
@@ -1430,7 +1430,7 @@ def test_s084_9_the_compare_rollback_follows_the_rollback_autonomy(probed: Probe
     assert repo.github.dispatched == []
     if level == "observe":
         assert "state=failing cause=compare" in body and "but rollback autonomy is observe." in body
-        with pytest.raises(ReleaseError, match="no open incident proposes a rollback of staging"):
+        with pytest.raises(ShipmillError, match="no open incident proposes a rollback of staging"):
             approve_rollback(repo.policy, repo.github, "staging", dry_run=False)
         return
     assert "state=proposed cause=compare" in body
@@ -1438,7 +1438,7 @@ def test_s084_9_the_compare_rollback_follows_the_rollback_autonomy(probed: Probe
     repo.github.holds = []
     approve_rollback(repo.policy, repo.github, "staging", dry_run=False)
     assert repo.github.dispatched == [ROLLBACK_STAGING]
-    with pytest.raises(ReleaseError, match="no open incident proposes a rollback of staging"):
+    with pytest.raises(ShipmillError, match="no open incident proposes a rollback of staging"):
         approve_rollback(repo.policy, repo.github, "staging", dry_run=False)
 
 
@@ -1802,14 +1802,14 @@ class RefusingDispatch(FakeGitHub):
     """GitHub refusing a dispatch, as for an App installed without Actions: write"""
 
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
-        raise ReleaseError("gh workflow run failed: HTTP 403: Resource not accessible by integration")
+        raise ShipmillError("gh workflow run failed: HTTP 403: Resource not accessible by integration")
 
 
 def test_a_dispatch_the_app_is_refused_names_actions_write(setup: tuple[Repo, FakeHttp]) -> None:
     repo, http = setup
     repo.github.now = minutes(61)
     refusing = RefusingDispatch(runs=repo.github.runs, now=minutes(61))
-    with pytest.raises(ReleaseError, match="give the App in \\[agents\\] app_id Actions: write on this repository"):
+    with pytest.raises(ShipmillError, match="give the App in \\[agents\\] app_id Actions: write on this repository"):
         operate(repo.policy, repo.git, repo.github, http, minutes(61), False, dispatcher=refusing)
     assert repo.github.dispatched == []  # no fallback to the workflow token
 
@@ -1847,7 +1847,7 @@ def test_cli_dispatches_with_the_dispatch_token_through_gh(failing: tuple[Repo, 
 def test_a_dispatch_the_workflow_token_is_refused_is_raised_as_it_is(setup: tuple[Repo, FakeHttp]) -> None:
     repo, http = setup
     refusing = RefusingDispatch(envs=repo.github.envs, statuses=repo.github.statuses, now=minutes(61))
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         operate(repo.policy, repo.git, refusing, http, minutes(61), False)
     assert "Actions: write" not in str(raised.value)
 
@@ -1956,7 +1956,7 @@ def test_s125_6_propose_names_the_commit_and_approve_rollback_starts_it_once(pus
     assert "state=rolled-back" in incident(repo).body
     [comment] = repo.github.comments[issue.number]
     assert comment.startswith(f"Approved: rolled back, moved `{BRANCH}` to {GOOD} and started `deploy.yml` on it")
-    with pytest.raises(ReleaseError, match="no open incident proposes a rollback of production"):
+    with pytest.raises(ShipmillError, match="no open incident proposes a rollback of production"):
         approve_rollback(repo.policy, repo.github, "production", dry_run=False)
     run(repo, http, minutes(30))
     assert repo.github.branch_moves == [(BRANCH, GOOD)] and repo.github.dispatched == [PUSH_ROLLBACK]
@@ -1969,7 +1969,7 @@ def test_s125_6_a_hold_under_act_proposes_and_observe_only_says(pushing: tuple[R
     assert repo.github.branch_moves == [] and repo.github.dispatched == []
     body = incident(repo).body
     assert "state=proposed" in body and f"would roll back to {GOOD}, but held by {HOLD_LABEL} #7." in body
-    with pytest.raises(ReleaseError, match=f"held by {HOLD_LABEL} #7; close it to approve a rollback"):
+    with pytest.raises(ShipmillError, match=f"held by {HOLD_LABEL} #7; close it to approve a rollback"):
         approve_rollback(repo.policy, repo.github, "production", dry_run=False)
     assert repo.github.branch_moves == [] and repo.github.dispatched == []
 
@@ -2026,18 +2026,20 @@ def test_s125_7_one_incident_per_commit_names_the_sha_and_ref(pushing: tuple[Rep
 
 
 def test_s125_7_an_incident_pair_reads_as_a_tag_or_a_commit_incident() -> None:
-    old = Issue(5, "t", releases.incident("production", tag="v1.1.0", to="v1.0.0"))
+    old = LabelledIssue(5, "t", releases.incident("production", tag="v1.1.0", to="v1.0.0"))
     tagged = read_incident(old)
     assert isinstance(tagged, Incident) and tagged == Incident.read(old)
     assert (tagged.tag, tagged.to, tagged.state) == (Version.of_tag("v1.1.0"), Version.of_tag("v1.0.0"), "failing")
-    line = Issue(6, "t", releases.incident("production", "stopped", commit=BAD))
+    line = LabelledIssue(6, "t", releases.incident("production", "stopped", commit=BAD))
     assert read_incident(line) == CommitIncident(line, "production", BAD, None, IncidentState.STOPPED)
     assert Incident.read(line) is None  # a tag incident's reader takes no commit pair
     gone = releases.incident("production", "stopped", commit=BAD).replace("stopped", "gone")
-    assert read_incident(Issue(7, "t", gone)) is None  # a state the registry doesn't list: malformed, no incident
+    assert (
+        read_incident(LabelledIssue(7, "t", gone)) is None
+    )  # a state the registry doesn't list: malformed, no incident
     # D-199: a legacy incident line, opening the body with no visible line above it, holds none
     legacy = f"<!-- shipmill:incident env=production commit={BAD} to=- state=failing -->\n\nWritten by shipmill.\n"
-    assert read_incident(Issue(8, "t", legacy + "<!-- shipmill:agent -->")) is None
+    assert read_incident(LabelledIssue(8, "t", legacy + "<!-- shipmill:agent -->")) is None
 
 
 @dataclass
@@ -2058,7 +2060,11 @@ class Listed:
 
 def test_s125_7_the_area_record_reads_a_commit_incident_and_raises_no_area(repo: Repo) -> None:
     body = releases.incident("production", "rolled-back", commit=BAD, to_commit=GOOD, text="failing")
-    listed = [AuthoredIssue(Issue(9, f"Incident: production fails its health checks on {BAD[:7]}", body), True, "NONE")]
+    listed = [
+        AuthoredIssue(
+            LabelledIssue(9, f"Incident: production fails its health checks on {BAD[:7]}", body), True, "NONE"
+        )
+    ]
     assert area_record.counted(listed) == []
     record = area_record.read(ReleaseTree(repo.git), Listed(listed), "incident", CleanReleases())
     assert record.areas == ()
@@ -2100,7 +2106,7 @@ class RefusingBranch(FakeGitHub):
     """GitHub refusing the rollback branch's move, as a protection rule on shipmill/rollback/* does"""
 
     def move_branch(self, branch: str, sha: str) -> None:
-        raise ReleaseError("gh api -X PATCH failed: gh: Protected branch update failed (HTTP 422)")
+        raise ShipmillError("gh api -X PATCH failed: gh: Protected branch update failed (HTTP 422)")
 
 
 STAGING_PUSH = f"""
@@ -2182,7 +2188,7 @@ def test_s125_4_move_branch_moves_by_force_and_creates_a_missing_branch(tmp_path
     )
     assert log.read_text(encoding="utf-8").splitlines() == [patch, create]
     refused, log = gh_logging(tmp_path / "refused", "gh: Protected branch update failed (HTTP 422)")
-    with pytest.raises(ReleaseError, match="Protected branch update failed"):
+    with pytest.raises(ShipmillError, match="Protected branch update failed"):
         refused.move_branch(BRANCH, GOOD)
     assert log.read_text(encoding="utf-8").splitlines() == [patch]  # nothing created
 

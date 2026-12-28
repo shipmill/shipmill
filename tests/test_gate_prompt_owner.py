@@ -2,13 +2,12 @@
 
 import datetime as dt
 
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.policy.autonomy import Levels
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, Levels
 
 from .prompt_text import headless_prompt, prompt
 from .tick_parts import decide

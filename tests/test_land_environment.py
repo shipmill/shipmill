@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER, OPERATE_CALLER, land_environment
-from shipmill.errors import ReleaseError
 
 from .conftest import Repo
 from .connecting import main
@@ -215,7 +215,7 @@ def test_s054_18_caller_land_as_app_sets_the_environment_on_the_land_job(
 def test_s054_18_land_as_app_without_app_id_exits_2_naming_it_and_writes_nothing(repo: Repo) -> None:
     assert main(["--repo", str(repo.root), "init", "--force"]) == 0
     before = (repo.root / CALLER).read_bytes()
-    with pytest.raises(ReleaseError, match=r"sets no \[agents\] app_id"):
+    with pytest.raises(ShipmillError, match=r"sets no \[agents\] app_id"):
         main(["--repo", str(repo.root), "init", "--caller", "--force", "--land-as-app"])
     assert (repo.root / CALLER).read_bytes() == before
     # the full init writes a policy with no app_id: it refuses before any write, exit 2
@@ -242,6 +242,6 @@ def test_s054_18_doctor_rewrites_an_opted_in_caller_keeping_the_opt_in(repo: Rep
 @pytest.mark.parametrize("flag", ["--operate", "--downstream"])
 def test_s054_18_land_as_app_is_refused_where_no_release_workflow_is_written(repo: Repo, flag: str) -> None:
     _with_app(repo)
-    with pytest.raises(ReleaseError, match="--land-as-app"):
+    with pytest.raises(ShipmillError, match="--land-as-app"):
         main(["--repo", str(repo.root), "init", flag, "--force", "--land-as-app"])
     assert not (repo.root / OPERATE_CALLER).exists()

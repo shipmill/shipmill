@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import PAIR
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV, carries_origin, read_origin
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks.agent_marker import PAIR
 from shipmill.host.claude_session import ClaudeCli
 
 from .conftest import TEMPLATES, guarded_home, no_auto_maintenance
@@ -185,7 +185,7 @@ def test_s119_6_an_edit_naming_another_origin_or_session_exits_2_without_running
         else ["pr", "edit", "7", "--body", f"new\n\n{lines}"]
     )
     runner = Runner()
-    with pytest.raises(ReleaseError, match="is refused"):
+    with pytest.raises(ShipmillError, match="is refused"):
         main(
             ["--repo", str(connected(tmp_path)), "gh", "--app-key", str(tmp_path / "app.pem"), *edit],
             api=MintApi(),
@@ -238,7 +238,7 @@ def test_s119_6_an_issues_path_edit_naming_another_session_exits_2_without_runni
     lines = f"Shipmill-Session: {OTHER}\nShipmill-Origin: steered"
     edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", f"body=new\n\n{lines}"]
     runner = Runner()
-    with pytest.raises(ReleaseError, match="an edit keeps its origin"):
+    with pytest.raises(ShipmillError, match="an edit keeps its origin"):
         main(
             ["--repo", str(connected(tmp_path)), "gh", "--app-key", str(tmp_path / "app.pem"), *edit],
             api=MintApi(),

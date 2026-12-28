@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_rules
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
@@ -18,10 +17,12 @@ from shipmill.domain.gate.start_record import Start, parse_start
 from shipmill.domain.gate.walk_records import ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, Walked, due_items
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.items import item_rules
 from shipmill.domain.items.clause import Clause
-from shipmill.item_list import Blocker, Listed, Listing
-from shipmill.model import Action as TakeAction
-from shipmill.model import Answer, ItemRef, Take
+from shipmill.domain.items.graph import Action as TakeAction
+from shipmill.domain.items.graph import Answer, Take
+from shipmill.domain.items.listing import Blocker, Listed, Listing
+from shipmill.domain.reference import ItemRef
 
 from .test_gate_walk import NOW
 from .test_gate_walk import checkout as checkout  # noqa: F401  (the fixture)

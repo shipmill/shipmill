@@ -11,14 +11,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.branch_rules import Classic
 from shipmill.domain.release.caller import CALLER, land_environment
 from shipmill.domain.release.plan import Decision
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.policy import Policy
 from shipmill.policy.settings import judged, load
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
 from .connecting import main
@@ -60,12 +60,12 @@ def test_s172_1_the_checkouts_reader_reads_it_too(repo: Repo) -> None:
 
 @pytest.mark.parametrize("value", ["0", "-1", '"77"', "true", "77.0"])
 def test_s172_2_a_bad_app_id_exits_2_naming_it_though_the_agents_app_is_set(value: str) -> None:
-    with pytest.raises(ReleaseError, match=r"\[release\]: app_id must be"):
+    with pytest.raises(ShipmillError, match=r"\[release\]: app_id must be"):
         load(POLICY + AGENTS + f"\n[release]\napp_id = {value}\n")
 
 
 def test_s172_2_any_other_key_exits_2_naming_the_section_and_the_key() -> None:
-    with pytest.raises(ReleaseError, match=r"\[release\]: unknown keys \['app'\]"):
+    with pytest.raises(ShipmillError, match=r"\[release\]: unknown keys \['app'\]"):
         load(POLICY + AGENTS + "\n[release]\napp = 77\n")
 
 
@@ -215,7 +215,7 @@ def test_s172_7_the_release_app_alone_is_enough_to_opt_in(repo: Repo) -> None:
 
 
 def test_s172_7_with_neither_key_it_exits_2_naming_both_and_writes_nothing(repo: Repo) -> None:
-    with pytest.raises(ReleaseError, match=BOTH_KEYS + ".*Nothing was written"):
+    with pytest.raises(ShipmillError, match=BOTH_KEYS + ".*Nothing was written"):
         _init(repo, "")
     assert not (repo.root / CALLER).exists()
 

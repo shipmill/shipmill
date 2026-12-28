@@ -13,8 +13,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.chain_reads import ChainReader, named, walk
-from shipmill.model import ItemRef, Kind
 
 from . import chains_out, threads
 from .test_chain_impact import NOW

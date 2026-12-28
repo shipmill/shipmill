@@ -7,12 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.autonomy import Autonomy, AutonomyPolicy, EnvironmentName
-from shipmill.commands.status import Config, config_at
+from shipmill.commands.status import Config, Pull, Row, config_at, read_pulls, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.item import MergeState
-from shipmill.errors import ReleaseError
-from shipmill.status import Pull, Row, Verdict, read_pulls, report
+from shipmill.ops.host_checks import Verdict
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, EnvironmentName
 from tests.test_s169_status import NEEDED, VERSION, Reads, checkout, shipmill
 from tests.test_s169_status import host as new_host
 from tests.test_status_picture import (
@@ -162,7 +161,7 @@ def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
     assert [r.text for r in alone.reasons] == ["pull request #409 labelled shipmill-ready wait on you to merge"]
     assert alone.working == []
     for detail in ("TO_MERGE", "TO_MERGE #9; WITH_PERSON #1 (@a)", "WITH_PERSON #1 (@a); TO_MERGE #9; TO_MERGE #8"):
-        with pytest.raises(ReleaseError, match="PRS_PARKED row is unreadable"):
+        with pytest.raises(ShipmillError, match="PRS_PARKED row is unreadable"):
             lines(facts(Row("PRS_PARKED", REPO, detail, False)))
 
 

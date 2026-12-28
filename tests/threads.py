@@ -16,25 +16,19 @@ import re
 from collections.abc import Container, Mapping, Sequence
 from typing import Any
 
-from shipmill import command_marks, item_marks, thread_marks
-from shipmill.agent_marker import PAIR, carries, marked
-from shipmill.command_marks import RevertMark
-from shipmill.domain.items import item_rules, item_text, readings
+from shipmill.domain.author import Author
+from shipmill.domain.items import command_marks, item_marks, item_rules, item_text, readings
+from shipmill.domain.items.command_marks import RevertMark
+from shipmill.domain.items.item import Remark, TextFacts
 from shipmill.domain.items.status_comment import status_text
+from shipmill.domain.marks import thread_marks
+from shipmill.domain.marks.agent_marker import PAIR, carries, marked
+from shipmill.domain.marks.codec import READ_KIND, READ_VERSION, CommentRef, Marker
+from shipmill.domain.marks.thread_marks import CheckKind, CheckMark, HandOffMark
 from shipmill.domain.measures import thread_answers
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
-from shipmill.model import (
-    READ_KIND,
-    READ_VERSION,
-    Author,
-    CommentRef,
-    ItemRef,
-    Marker,
-    Remark,
-    TextFacts,
-)
 from shipmill.ops.link import hold_text
-from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 from . import pairs
 
@@ -282,7 +276,7 @@ def read_typed(node: dict[str, Any], *by: str, repo: str = REPO) -> dict[str, An
     text (one naming its databaseId is left as it is: a test of its own reading), in one readings
     comment by each of by (the App's where a reader runs with it as the
     --bot-login, a maintainer's where it runs with none, D-16), each first among the comments"""
-    from shipmill import question_family
+    from shipmill.domain.marks import question_family
 
     nodes = [dict(c) for c in (node.get("comments") or {}).get("nodes", [])]
     question = None

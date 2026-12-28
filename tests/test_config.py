@@ -11,14 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH, Series, Table, TrendsConfig, branch_in
 from shipmill.deprecations import warnings
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.measures.drift import Series
+from shipmill.domain.release.version import Part
 from shipmill.ops.classify import _changelog as classify_changelog
 from shipmill.policy import BumpFrom, HooksConfig, Lane, NoticesConfig, Policy, Style, VersionFiles
-from shipmill.version import Part
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.table import CONFIG_PATH, Table, branch_in
+from shipmill.policy.trends import TrendsConfig
 
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
@@ -285,7 +287,7 @@ def test_each_case_has_its_message() -> None:
 
 @pytest.mark.parametrize("name", CASES)
 def test_the_config_refuses_with_the_same_words(name: str) -> None:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         Policy.parse(tomllib.loads(apply(POLICY, CASES[name])), "shipmill.toml")
     assert str(caught.value) == MESSAGES[name]
 
@@ -325,7 +327,7 @@ def test_856_an_agents_only_config_loads_without_the_release_tables() -> None:
 )
 def test_856_a_release_setting_left_out_refuses_where_it_is_read(read: Callable[[Policy], object], table: str) -> None:
     policy = Policy.parse(tomllib.loads(AGENTS_ONLY), "shipmill.toml")
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         read(policy)
     assert str(caught.value) == (
         f'releases off (mode = "off"): the config has no {table}, which this command reads; add {table} to release'
@@ -341,13 +343,13 @@ def test_856_releases_off_leaves_each_release_table_optional(missing: str) -> No
 @pytest.mark.parametrize("name", RELEASE_SIDE)
 def test_856_a_release_table_there_under_releases_off_refuses_with_the_same_words(name: str) -> None:
     text = apply(POLICY.replace('mode = "release"', 'mode = "off"'), CASES[name])
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         Policy.parse(tomllib.loads(text), "shipmill.toml")
     assert str(caught.value) == MESSAGES[name]
 
 
 def test_856_an_environment_naming_a_lane_still_refuses_with_releases_off() -> None:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         Policy.parse(tomllib.loads(AGENTS_ONLY + STAGING), "shipmill.toml")
     assert str(caught.value) == "shipmill.toml [environments] [staging]: lane rc is not enabled in [lanes]"
 
@@ -370,7 +372,7 @@ def test_856_a_config_that_releases_reads_its_tables_as_before() -> None:
 
 
 def refusal(load: Callable[[], object]) -> str:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         load()
     return str(caught.value)
 
@@ -665,14 +667,14 @@ def test_889_a_branch_git_refuses_is_refused_naming_the_key_and_where(name: str)
     one starting with -, which git reads as an option) fails to load, naming `branch`"""
     text = f'branch = "{name}"\n'
     where = ".github/shipmill.toml at origin/main"
-    with pytest.raises(ReleaseError, match=rf"^{re.escape(where)}: branch must be a git branch name, got "):
+    with pytest.raises(ShipmillError, match=rf"^{re.escape(where)}: branch must be a git branch name, got "):
         branch_in(text, where)
-    with pytest.raises(ReleaseError, match=r"^shipmill\.toml: branch must be a git branch name"):
+    with pytest.raises(ShipmillError, match=r"^shipmill\.toml: branch must be a git branch name"):
         Policy.parse(tomllib.loads(apply(POLICY, [('branch = "main"\n', text)])), "shipmill.toml")
 
 
 def test_889_the_policy_refuses_an_empty_branch() -> None:
-    with pytest.raises(ReleaseError, match=r"^shipmill\.toml: branch must be a git branch name, got '': it is empty$"):
+    with pytest.raises(ShipmillError, match=r"^shipmill\.toml: branch must be a git branch name, got '': it is empty$"):
         Policy.parse(tomllib.loads(apply(POLICY, [('branch = "main"', 'branch = ""')])), "shipmill.toml")
 
 

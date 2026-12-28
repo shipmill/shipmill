@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
-from shipmill.question_family import relay_pair
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.marks.question_family import relay_pair
 
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, host
 from .test_product_intake_skill_partial_accept import step
@@ -19,7 +19,7 @@ PLAN_RELAY = f"{relay_pair('romamo/demo', by='romamo', answer='accept')}\n\nRela
 
 def test_1962_the_refusal_names_goal_plan_answer_beside_decision_answer(tmp_path: Path, host: Host) -> None:
     reads, runner = ItemReads([], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", PLAN_RELAY], reads, runner=runner)
     said = str(raised.value)
     assert "decision answer 41 <option> --by <login>" in said

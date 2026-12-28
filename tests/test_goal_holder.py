@@ -8,7 +8,8 @@ from types import ModuleType
 import pytest
 
 from shipmill.domain.items import project_rows
-from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, GoalState, Holder
+from shipmill.domain.items.goal_state import GoalState
+from shipmill.domain.items.holder import GOAL_HOLDER, HEAD_HOLDER, Holder
 
 from . import source_tree, watch_out
 from .test_goal_holder_outputs import HEADS

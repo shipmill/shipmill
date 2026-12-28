@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.domain.items import plan_answers
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge.plan_reads import read_plan_state
 
 from . import plans, verdicts

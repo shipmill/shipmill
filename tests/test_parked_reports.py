@@ -10,11 +10,11 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.errors import ReleaseError
-from shipmill.model import ItemRef
-from shipmill.status import parse_issues
+from shipmill.domain.gate.item_status import parse_issues
+from shipmill.domain.reference import ItemRef
 from shipmill.store.gate_records import HANDED, save_handed
 
 from .test_parked_due import ago, triaged
@@ -110,7 +110,7 @@ def test_1659_a_parked_triage_state_doesnt_write_is_refused() -> None:
     line = {"number": 3, "state": "TRIAGED", "title": "t", "note": "", "parked": "2026-11-20"}
     assert parse_issues(json.dumps(line))[0].parked == dt.date(2026, 11, 20)
     for bad in ({**line, "parked": "soon"}, {**line, "parked": "2026-13-40"}, {**line, "state": "NEW"}):
-        with pytest.raises(ReleaseError, match="a parked it doesn't write"):
+        with pytest.raises(ShipmillError, match="a parked it doesn't write"):
             parse_issues(json.dumps(bad))
 
 

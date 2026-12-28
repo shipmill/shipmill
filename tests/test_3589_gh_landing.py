@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge import gh_landing
 from shipmill.forge.gh_run import body_reader
 
@@ -28,7 +28,7 @@ def held(args: Sequence[str], default: str | None = REPO, main: str | None = "ma
         gh_landing.hold(
             args, default, lambda repo: main if repo == REPO else None, body_reader(io.StringIO('{"base": "dev"}'))
         )
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         assert "gh pr merge <number>`" in str(exc)  # every refusal names the way to merge
         return str(exc)
     return ""
@@ -151,7 +151,7 @@ def test_3589_a_body_from_a_file_is_read(tmp_path: Path) -> None:
         body.write_text(text, encoding="utf-8")
         assert "with mergePullRequest is refused" in held(query), text
     body.write_text(json.dumps([{"query": MERGE}]), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="holds no JSON object"):
+    with pytest.raises(ShipmillError, match="holds no JSON object"):
         gh_landing.hold(query, REPO, lambda _: "main", body_reader(io.StringIO()))
     saved = tmp_path / "q.graphql"
     saved.write_text(MERGE, encoding="utf-8")
@@ -291,7 +291,7 @@ def test_3589_a_read_and_any_other_write_is_not_held(args: list[str]) -> None:
 def test_3589_as_the_app_it_is_refused_before_any_token(repo: Repo, tmp_path: Path, args: list[str]) -> None:
     key = connected(repo, tmp_path, POLICY + WITH_APP)
     reader, runner, api = Reader(FakeReads((CODE,))), Runner(), MintApi()
-    with pytest.raises(ReleaseError, match="gh pr merge"):  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError, match="gh pr merge"):  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, reader, runner, api=api)
     assert (runner.calls, reader.envs, api.posts) == ([], [], [])
 
@@ -386,7 +386,7 @@ def test_3589_a_protected_head_is_not_written(
     repo: Repo, tmp_path: Path, args: list[str], answer: tuple[int, str], said: str
 ) -> None:
     key, runner = connected(repo, tmp_path, POLICY + WITH_APP), Runner()
-    with pytest.raises(ReleaseError, match=said):
+    with pytest.raises(ShipmillError, match=said):
         gh(repo, tmp_path, key, args, Reader(FakeReads((CODE,))), runner, capture=lambda argv, env: answer)
     assert runner.calls == []
 

@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.commands import Command, project_check
 from shipmill.domain.items import item_marks, project_rows
 from shipmill.domain.items.intake_shown import HeadShown
+from shipmill.domain.marks.agent_marker import marked
 
 from . import items
 from .test_intake_projects import head as head_node

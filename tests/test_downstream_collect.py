@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.downstream import RUN_NAME_RULE, CheckRun, Conclusion, Status, one_line
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.downstream_app import AppRuns
 from shipmill.ops.downstream_collect import collect
@@ -292,14 +292,14 @@ def test_an_app_no_longer_installed_fails_the_check_naming_the_fix(tmp_path: Pat
 def test_collect_exits_2_for_a_short_head(tmp_path: Path) -> None:
     library, api, key = started(tmp_path)
     runs = AppRuns(APP, key, FakeSigner(), api, api.clock)
-    with pytest.raises(ReleaseError, match="--head is the full 40-character head SHA"):
+    with pytest.raises(ShipmillError, match="--head is the full 40-character head SHA"):
         collect(CONFIG, library, runs, 12, SHA[:12], api.clock, api.clock.sleep)
 
 
 def test_collect_exits_2_for_a_check_start_didnt_write(tmp_path: Path) -> None:
     library = RecordingLibrary()
     library.create_check(SHA, CheckRun("downstream: consumer-app", Status.IN_PROGRESS, None, "running", "", "junk"))
-    with pytest.raises(ReleaseError, match="not the shipmill-id and dispatch time"):
+    with pytest.raises(ShipmillError, match="not the shipmill-id and dispatch time"):
         collected(library, RunsApi(), key_file(tmp_path))
 
 
@@ -307,14 +307,14 @@ def test_s032_13_collect_exits_2_when_a_check_cant_be_written(tmp_path: Path) ->
     library, api, key = started(tmp_path)
     library.refuse_writes = True
     api.timelines[CONSUMER_RUNS] = [(dt.timedelta(), [a_run(101, CONSUMER_ID)])]
-    with pytest.raises(ReleaseError, match="HTTP 403"):
+    with pytest.raises(ShipmillError, match="HTTP 403"):
         collected(library, api, key)
 
 
 def test_s032_13_collect_exits_2_when_the_pull_request_cant_be_read(tmp_path: Path) -> None:
     library, api, key = started(tmp_path)
     library.answer = None
-    with pytest.raises(ReleaseError, match="HTTP 404"):
+    with pytest.raises(ShipmillError, match="HTTP 404"):
         collected(library, api, key)
     assert library.updates == []
 

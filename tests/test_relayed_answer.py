@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import Handed
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import triage_rows, triage_text
+from shipmill.domain.marks import question_family
 from shipmill.ops.decision_ask import RelayRefused
 from shipmill.state import triage as triage_state
 

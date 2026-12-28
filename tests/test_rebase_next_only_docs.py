@@ -4,8 +4,8 @@ the others wait their turn behind, unrebased, and aren't reported as refused or 
 
 from pathlib import Path
 
-from shipmill import command_marks
-from shipmill.model import ItemRef
+from shipmill.domain.items import command_marks
+from shipmill.domain.reference import ItemRef
 
 from . import threads
 

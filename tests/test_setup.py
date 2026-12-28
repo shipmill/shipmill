@@ -5,12 +5,12 @@ import pytest
 
 from shipmill import UVX, cli_command
 from shipmill.config import config_path
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.changelog import fragment_entries
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.policy import Lane, Policy, Style
+from shipmill.policy.roadmap import RoadmapConfig
 from shipmill.policy.upgrade_catalogue import FRAGMENTS_README
-from shipmill.roadmap import RoadmapConfig
 
 from .conftest import Repo
 from .connecting import init, main
@@ -66,7 +66,7 @@ def test_init_writes_a_policy_doctor_accepts(repo: Repo) -> None:
     assert "      actions: read #" in prepare_job
     checks = {c.name: c.status for c in doctor(repo.root)}
     assert checks["policy"] == checks["workflow"] == checks["ci"] == checks["changelog"] == "PASS"
-    with pytest.raises(ReleaseError, match="shipmill.toml, .github/workflows/release.yml exist; pass --force"):
+    with pytest.raises(ShipmillError, match="shipmill.toml, .github/workflows/release.yml exist; pass --force"):
         init(repo.root, "ci.yml", force=False)
 
 
@@ -121,7 +121,7 @@ def test_the_policy_loads_from_its_file(repo: Repo) -> None:
     assert repo.policy_file == ".github/shipmill.toml"
     assert repo.policy.name == "demo"
     (repo.root / ".github" / "shipmill.toml").unlink()
-    with pytest.raises(ReleaseError, match="^no release policy at .*shipmill.toml$"):
+    with pytest.raises(ShipmillError, match="^no release policy at .*shipmill.toml$"):
         config_path(repo.root)
 
 

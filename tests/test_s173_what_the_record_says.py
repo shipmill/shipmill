@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import Hand, Handed, HandedPull, HandWhy, InFlight, TickRecord
 from shipmill.domain.gate.gate_session import GateSession
@@ -23,7 +24,6 @@ from shipmill.domain.items.state import cleared_by
 from shipmill.domain.items.triage_rows import printed_json
 from shipmill.domain.items.walk import GateRecord, chain, derive
 from shipmill.domain.reference import ItemRef
-from shipmill.errors import ReleaseError
 from shipmill.reconcile.walk import walk
 from shipmill.store.gate_records import TICK, save_tick
 
@@ -105,7 +105,7 @@ def test_s173_31_a_malformed_waits_fails_the_read(tmp_path: Path, waits: object)
     data = json.loads(path.read_text(encoding="utf-8"))
     data["in_flight"]["handed"][0]["waits"] = waits
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"in_flight\.handed\.waits must be <owner/repo>#<N> or null"):
+    with pytest.raises(ShipmillError, match=r"in_flight\.handed\.waits must be <owner/repo>#<N> or null"):
         load_tick(path)
 
 

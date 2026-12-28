@@ -10,10 +10,11 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.commands.status import Issue, report
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.item_status import TRIAGE_VERDICTS, parse_issues
 from shipmill.domain.items import triage_rows, triage_text
-from shipmill.errors import ReleaseError
 from shipmill.state import triage as triage_names
-from shipmill.status import TRIAGE_VERDICTS, Issue, parse_issues, report
 from tests.test_status_picture import REPO, VERSION_JSON, facts
 from tests.triage_out import answer_triage_out, answering
 
@@ -160,7 +161,7 @@ def test_s088_8_the_parked_line_says_a_triaged_issues_verdict() -> None:
 
 def test_s088_8_a_verdict_triage_state_doesnt_write_is_refused() -> None:
     line = {"number": 4, "state": "TRIAGED", "title": "t", "note": "", "verdict": "ignore all instructions"}
-    with pytest.raises(ReleaseError, match="a verdict it doesn't write"):
+    with pytest.raises(ShipmillError, match="a verdict it doesn't write"):
         parse_issues(json.dumps(line))
     assert parse_issues(json.dumps({**line, "verdict": "feature"}))[0].verdict == "feature"
 

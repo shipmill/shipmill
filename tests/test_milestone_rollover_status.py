@@ -5,10 +5,10 @@ milestone whose open issues are each a hold reading MILESTONE_WAITING (S-068-10)
 from pathlib import Path
 
 from shipmill import cli_command
+from shipmill.domain.items.label import Labels
 from shipmill.domain.release.hub_items import Milestone, MilestoneIssues, OpenIssue, OpenMilestone
 from shipmill.domain.release.milestone_rows import MilestoneRow
 from shipmill.forge.release_reads import parse_milestone_issues
-from shipmill.model import Labels
 
 from .conftest import Repo, Repos, at_day
 from .test_milestone_status import OPEN, milestones, on_github, read, stable_released

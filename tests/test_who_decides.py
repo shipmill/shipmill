@@ -9,10 +9,10 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
 from shipmill.commands import script_decisions_add
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.measures import thread_answers
 from shipmill.policy.decide import ZONES, Level, ReleaseZone
 

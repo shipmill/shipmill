@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands.status import Config, read_upgrades
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.sweep_writes import Outcome, Proposals, ProposedUpgrade
 from shipmill.domain.gate.walk_records import Swept
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import Offer
@@ -74,7 +74,7 @@ def test_s047_2_a_default_branch_without_a_config_proposes_nothing_and_says_why(
         git_("config", k, v, cwd=root)
     git_("commit", "-q", "--allow-empty", "-m", "one", cwd=root)
     git_("push", "-q", "origin", "main", cwd=root)
-    with pytest.raises(ReleaseError, match=r"no \.github/shipmill\.toml at origin/main to propose config upgrades"):
+    with pytest.raises(ShipmillError, match=r"no \.github/shipmill\.toml at origin/main to propose config upgrades"):
         head_config(Git(root))
 
 

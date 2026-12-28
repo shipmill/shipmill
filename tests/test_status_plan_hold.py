@@ -7,8 +7,9 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.commands.status import Row, report
 from shipmill.domain.items import plan_rows
-from shipmill.status import Row, Verdict, report
+from shipmill.ops.host_checks import Verdict
 
 from . import watch_out
 from .test_status_picture import REPO, facts

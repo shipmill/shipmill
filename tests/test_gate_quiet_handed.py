@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import (
     End,
     Hand,
@@ -20,8 +21,7 @@ from shipmill.domain.gate.gate_records import (
     handed_pulls,
 )
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.errors import ReleaseError
-from shipmill.model import ItemRef
+from shipmill.domain.reference import ItemRef
 from shipmill.store.gate_records import TICK, save_tick
 
 from .test_gate_walk import NOW
@@ -201,5 +201,5 @@ def test_s138_11_a_malformed_handed_entry_fails_tick_json(tmp_path: Path, entry:
     data = json.loads(path.read_text(encoding="utf-8"))
     data["in_flight"]["handed"] = [entry]
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=error):
+    with pytest.raises(ShipmillError, match=error):
         load_tick(path)

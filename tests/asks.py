@@ -3,16 +3,15 @@ each opening with its pair as `shipmill marker render` prints it, a visible line
 line through `marker_text.render`. `filed` marks a body as `shipmill gh` marks the issue it
 files, so a reader counts it (D-62); a rule proposal's body file is checked unmarked"""
 
-from shipmill import marker_text
-from shipmill.agent_marker import marked
-from shipmill.domain.marks import pool_marks
+from shipmill.domain.marks import codec, pool_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Marker
 from shipmill.domain.marks.rule_proposal import KIND as RULE_KIND
-from shipmill.model import Marker
 
 
 def pair(kind: str, **keys: object) -> str:
     """One pair of the asks' or the pool's kinds, its visible line over its marker line"""
-    visible, line = marker_text.render(Marker.of(kind, pool_marks.REPO, **keys))
+    visible, line = codec.render(Marker.of(kind, pool_marks.REPO, **keys))
     return f"{visible}\n{line}"
 
 

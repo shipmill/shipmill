@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.domain.items import item_rules
 from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.ops.label_move import WITHDRAWN
 

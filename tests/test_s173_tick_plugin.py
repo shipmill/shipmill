@@ -11,10 +11,10 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.plugin_install import INSTALLED, GateCli, Installed, Scope
+from shipmill.domain.release.version import Version
 from shipmill.forge.plugin_release import READ_MARKETPLACE, loaded
 from shipmill.policy.plugin import Loaded
-from shipmill.requires import Requires, running
-from shipmill.version import Version
+from shipmill.policy.requires import Requires, running
 
 LATEST = "0.32.2"
 MAIN = Path("/w/demo")  # the project whose installs apply

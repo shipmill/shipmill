@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.credit import Actor, Message, Messages, Pull
 from shipmill.domain.items.origin import Origin, OriginLines, SessionId, merge_origin, read_origin, with_origin_trailers
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks.agent_marker import MARKER
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
@@ -256,7 +256,7 @@ def test_s119_9_with_app_id_the_apis_merge_exits_2_before_any_token(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + WITH_APP + setting)  # no [agents] author or credit
     credit, runner, api = CreditReader(FakeCredit()), Runner(capsys), MintApi()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, runner, credit, api=api)
     message = str(raised.value)
     assert f"gh pr merge 7 {method}` instead" in message

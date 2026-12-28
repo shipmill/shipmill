@@ -7,13 +7,16 @@ import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from shipmill.agent_marker import marked
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items import item_text
+from shipmill.domain.items.change import Commented, CommentEdited, Labelled
 from shipmill.domain.items.head_hub import HeadChecks, PullHead
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.marks import question_family
-from shipmill.model import Commented, CommentEdited, ItemRef, Kind, Labelled, Labels
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
 from shipmill.ops.decision_answer import Answer, Basis
 from shipmill.ops.decision_answer import answer as answer_question
 from shipmill.ops.decision_ask import Ask, RelayRefused, ask_body

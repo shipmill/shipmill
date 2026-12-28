@@ -19,12 +19,9 @@ from typing import Any, NoReturn
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import MARKER, marked
 from shipmill.commands import decide_classify
 from shipmill.commands.decide_classify import Reads
 from shipmill.commands.script_pr__gate import once
-from shipmill.config import loads
 from shipmill.domain.gate.check_entries import newest_checks
 from shipmill.domain.gate.merge_verdict import RANK, Check, Gate, GateError
 from shipmill.domain.gate.protected import matches, protected_areas
@@ -34,20 +31,24 @@ from shipmill.domain.gate.renumbering import renumbered as with_ids
 from shipmill.domain.gate.review_facts import PullCommit
 from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.items.window import Hold, QueuedLine, queued
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import MARKER, marked
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.measures import thread_answers
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.check_reads import rollup_entries
 from shipmill.forge.gate_base import GAINED
 from shipmill.forge.gate_shipmill import parse_window, parse_zones
 from shipmill.forge.gate_threads import thread_read
 from shipmill.host.merge_base import direction_ids, release_workflows
 from shipmill.host.same_change import same_change
-from shipmill.model import CommentRef, ItemRef
 from shipmill.ops import gate_specs
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.ops.gate_lines import polls
 from shipmill.policy import Policy
 from shipmill.policy.change_base import ChangeBase
+from shipmill.policy.table import loads
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.files import NAME
 

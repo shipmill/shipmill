@@ -7,7 +7,7 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.direction import DIRECTION, Serves
 
 from .conftest import inited_checkout
@@ -203,7 +203,7 @@ def test_s071_2_check_refuses_any_serves_line_outside_a_component(
 def test_s071_2_a_direction_without_serves_lines_never_reads_the_config(tmp_path: Path) -> None:
     root = write(tmp_path, PLAIN, "[product\nnot toml")
     assert check(root) == ()
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         check(write(tmp_path / "served", SERVED, "[product\nnot toml"))
 
 

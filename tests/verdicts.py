@@ -8,11 +8,11 @@ from `shipmill marker render verdict` and posts through `shipmill gh`, which mar
 
 from collections.abc import Sequence
 
-from shipmill import verdicts
-from shipmill.agent_marker import marked
 from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.items.pool_proposal import Fingerprint, Proposal, ProposalId, ProposalKind
-from shipmill.model import ItemRef
+from shipmill.domain.marks import verdicts
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import spec_open
 from shipmill.ops.pool_take import verdict_comment
 from shipmill.ops.triage_verdict import Verdict, Word, verdict_body

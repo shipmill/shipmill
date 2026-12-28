@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.pull_change import FileChange, RunAttempt, RunJob
 from shipmill.domain.release.workflow_file import jobs
 from shipmill.forge.pull_gh import PullGh
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
 from .script_gh import script_read

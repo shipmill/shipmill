@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 from shipmill.domain.gate.walk_records import Questions
 from shipmill.domain.items.item import MergeState
-from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 
 from .prompt_text import prompt
 from .test_gate_walk import NEW, NOW, REPO

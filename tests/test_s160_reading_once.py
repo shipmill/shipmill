@@ -9,32 +9,20 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import UVX, marker_text
+from shipmill import UVX
+from shipmill.domain.author import Association, Author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import readings
+from shipmill.domain.items.change import Commented, CommentEdited
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import TextFacts
+from shipmill.domain.items.state import MARKER_MALFORMED, UNREAD, bound, handed, prose_rule, read_marks
 from shipmill.domain.items.texts import ItemTexts
-from shipmill.errors import ReleaseError
-from shipmill.model import (
-    MARKER_MALFORMED,
-    MARKS,
-    READ_KIND,
-    READ_VERSION,
-    UNREAD,
-    Association,
-    Author,
-    Commented,
-    CommentEdited,
-    CommentRef,
-    Holder,
-    ItemRef,
-    Marker,
-    TextFacts,
-    bound,
-    handed,
-    prose_rule,
-    read_marks,
-)
-from shipmill.operations import Code, Refused
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.codec import MARKS, READ_KIND, READ_VERSION, CommentRef, Marker
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import readings as op
+from shipmill.ops.refusal import Code, Refused
 from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 from . import writes as wt
@@ -55,7 +43,7 @@ def stamp(at: dt.datetime) -> str:
 
 
 def agent_pair() -> str:
-    return "\n".join(marker_text.render(Marker.of("agent", REPO)))
+    return "\n".join(codec.render(Marker.of("agent", REPO)))
 
 
 class Hub:
@@ -128,7 +116,7 @@ def test_s160_10_record_writes_one_read_pair_and_its_visible_line_into_the_readi
     assert [w[0] for w in hub.writes] == ["create"]
     body = hub.writes[0][2]
     lines = body.splitlines()
-    assert lines[:2] == list(marker_text.render(Marker.of("readings", REPO)))
+    assert lines[:2] == list(codec.render(Marker.of("readings", REPO)))
     assert read_lines(body) == [
         f"<!-- shipmill:read of=101 edited={stamp(T0)} v={READ_VERSION} holds=#12 release=yes -->"
     ]
@@ -139,7 +127,7 @@ def test_s160_10_record_writes_one_read_pair_and_its_visible_line_into_the_readi
     )
     assert body.rstrip("\n").endswith(agent_pair())
     assert done.done.touched == (ItemRef(REPO, 1),) and not done.lines
-    parsed = marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP)
+    parsed = codec.parse(body, APP_AUTHOR, T0, REPO, app=APP)
     assert [m.kind for m in parsed if isinstance(m, Marker)] == ["readings", "read", "agent"]
 
 
@@ -189,7 +177,7 @@ def test_s160_10_record_refuses_a_key_the_registry_does_not_allow_for_read(keys:
 
 
 def test_s160_10_record_refuses_a_text_that_is_not_there_or_is_shipmills_own_or_was_edited_since() -> None:
-    own = "Status.\n" + "\n".join(marker_text.render(Marker.of("status", REPO))) + "\n" + agent_pair()
+    own = "Status.\n" + "\n".join(codec.render(Marker.of("status", REPO))) + "\n" + agent_pair()
     hub = Hub([text(None), text(101, edited=T0 + dt.timedelta(minutes=5)), text(102, APP_AUTHOR, own)])
     for of, edited, code in (
         ("999", T0, Code.BAD_ARGUMENTS),
@@ -215,9 +203,7 @@ def test_s160_10_a_readings_list_past_a_comment_continues_in_the_next() -> None:
     marks = [Marker.of(READ_KIND, REPO, of=str(n), edited=stamp(T0), v=1) for n in range(1, 40)]
     bodies = readings.bodies(marks, REPO, limit=2000)
     assert len(bodies) > 1 and all(len(body) <= 2000 for body in bodies)
-    found = [
-        m for body in bodies for m in marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP) if isinstance(m, Marker)
-    ]
+    found = [m for body in bodies for m in codec.parse(body, APP_AUTHOR, T0, REPO, app=APP) if isinstance(m, Marker)]
     assert [m.values["of"] for m in found if m.kind == READ_KIND] == [CommentRef(n) for n in range(1, 40)]
 
 
@@ -246,7 +232,7 @@ def test_s160_11_a_reading_of_another_edited_time_leaves_the_text_unread() -> No
 
 
 def test_s160_11_an_outsiders_another_bots_and_shipmills_own_texts_are_owed_nothing() -> None:
-    own = "Status.\n" + "\n".join(marker_text.render(Marker.of("status", REPO))) + "\n" + agent_pair()
+    own = "Status.\n" + "\n".join(codec.render(Marker.of("status", REPO))) + "\n" + agent_pair()
     hub = Hub([text(None, OUTSIDER), text(101, OTHER_BOT), text(102, APP_AUTHOR, own), text(103, OUTSIDER)])
     assert prose_rule(facts_of(hub), None) is None
 
@@ -268,8 +254,8 @@ def test_s160_11_a_readings_comment_by_another_author_where_the_app_is_set_binds
 
 
 def test_s160_11_an_outsiders_readings_comment_where_no_app_is_set_binds_nothing() -> None:
-    forged = "\n".join(marker_text.render(Marker.of(READ_KIND, REPO, of="101", edited=stamp(T0), v=READ_VERSION)))
-    body = "\n".join([*marker_text.render(Marker.of("readings", REPO)), forged, agent_pair()]) + "\n"
+    forged = "\n".join(codec.render(Marker.of(READ_KIND, REPO, of="101", edited=stamp(T0), v=READ_VERSION)))
+    body = "\n".join([*codec.render(Marker.of("readings", REPO)), forged, agent_pair()]) + "\n"
     hub = Hub([text(None, OUTSIDER), text(101), text(500, OUTSIDER, body)], app=None, viewer="roman")
     reading = prose_rule(facts_of(hub), "roman")
     assert reading is not None and reading.note == "unread: @alice's comment 101 of 2026-12-15"
@@ -320,10 +306,10 @@ def test_s160_12_a_reading_whose_comment_is_gone_counts_for_nothing() -> None:
 
 
 def test_s160_14_a_malformed_line_of_shipmills_own_names_its_line_and_why_and_counts_as_absent() -> None:
-    reading_pair = marker_text.render(Marker.of(READ_KIND, REPO, of="101", edited=stamp(T0), v=1))
+    reading_pair = codec.render(Marker.of(READ_KIND, REPO, of="101", edited=stamp(T0), v=1))
     body = "\n".join(
         [
-            *marker_text.render(Marker.of("readings", REPO)),
+            *codec.render(Marker.of("readings", REPO)),
             "Read as: holds on #13.",  # the visible line differs from the keys under it
             reading_pair[1].replace(" -->", " holds=#12 -->"),
             agent_pair(),
@@ -388,7 +374,7 @@ ANA = Author("ana", Association.NONE)
 
 def handed_item(*comments: readings.Text) -> Hub:
     """An issue assigned to @ana, handed to her by the App at T0 + 1h, then comments"""
-    pair = "\n".join(marker_text.render(Marker.of("handoff", REPO, step="reload the server")))
+    pair = "\n".join(codec.render(Marker.of("handoff", REPO, step="reload the server")))
     handoff = readings.Text(CommentRef(100), APP_AUTHOR, T0 + dt.timedelta(hours=1), None, f"{pair}\n{agent_pair()}")
     return Hub([text(None, OUTSIDER), handoff, *comments], people=("ana",))
 
@@ -446,9 +432,9 @@ def test_s160_16_a_text_read_from_github_keeps_its_author_association_and_times(
         T0,
         None,
     )
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         readings.text_of({**node, "authorAssociation": "STRANGER"}, 7)
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         readings.text_of({**node, "createdAt": None}, 7)
 
 
@@ -480,7 +466,7 @@ def test_s160_17_read_once_shows_a_verdict_pair_the_codec_reads_as_written() -> 
     doc = (ROOT / "skills/github-issue-triage/references/read-once.md").read_text(encoding="utf-8")
     block = doc.split("## The triage verdict's marker", 1)[1].split("```", 2)[1].strip("\n")
     body = block + "\n" + agent_pair()
-    parsed = marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP)
+    parsed = codec.parse(body, APP_AUTHOR, T0, REPO, app=APP)
     assert [m.kind for m in parsed if isinstance(m, Marker)] == ["verdict", "agent"]
 
 
@@ -489,8 +475,8 @@ def test_s160_17_an_implement_verdict_carries_the_verdict_marker_beside_its_tria
     given = Verdict(number=5, word=Word.IMPLEMENT, plan=plan, serves=("G-2", "G-3"))
     body = verdict_body(given, REPO) + agent_pair()
     assert body.splitlines()[2] == "Triage: **implement**. Serves: G-2, G-3."  # under the verdict pair
-    found = [m for m in marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP) if isinstance(m, Marker)]
+    found = [m for m in codec.parse(body, APP_AUTHOR, T0, REPO, app=APP) if isinstance(m, Marker)]
     verdict = next(m for m in found if m.kind == "verdict")
     assert verdict.values["word"].text == "implement"  # type: ignore[union-attr]
     assert [str(goal) for goal in verdict.values["serves"]] == ["G-2", "G-3"]  # type: ignore[union-attr]
-    assert not [m for m in marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP) if not isinstance(m, Marker)]
+    assert not [m for m in codec.parse(body, APP_AUTHOR, T0, REPO, app=APP) if not isinstance(m, Marker)]

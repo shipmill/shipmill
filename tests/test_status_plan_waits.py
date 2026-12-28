@@ -12,12 +12,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import status
+from shipmill.commands import status
+from shipmill.commands.status import Row, report
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import intake_rows, plan_rows
-from shipmill.errors import ReleaseError
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.status import Row, Verdict, report
+from shipmill.ops.host_checks import Verdict
 
 from . import fleet_out, watch_out
 from .given import some
@@ -167,5 +168,5 @@ def test_status_waits_on_you_for_an_open_plan() -> None:
 
 
 def test_status_refuses_an_unreadable_plan_row() -> None:
-    with pytest.raises(ReleaseError, match="PLAN_OPEN"):
+    with pytest.raises(ShipmillError, match="PLAN_OPEN"):
         report(facts(plan_row("#23 the title")))

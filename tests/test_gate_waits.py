@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Ready, WaitFrom
 from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.launched import SessionBegun, waits
-from shipmill.errors import ReleaseError
 from shipmill.store.gate_records import TICKS, WAITS, append, load_ticks
 
 from .test_gate_walk import NOW
@@ -75,7 +75,7 @@ def test_s136_7_a_malformed_waits_fails_naming_its_line(tmp_path: Path, waits: o
     path = tmp_path / TICKS
     append(path, launch_line("abc", NOW) | {WAITS: [GOOD]})
     append(path, launch_line("abc", NOW) | {WAITS: waits})
-    with pytest.raises(ReleaseError, match="line 2 is malformed"):
+    with pytest.raises(ShipmillError, match="line 2 is malformed"):
         load_ticks(path)
 
 

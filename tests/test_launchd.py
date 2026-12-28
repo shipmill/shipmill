@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.launchd_job import BASE_PATH, DEFAULT_TOOL, OLD_TOOL, label
-from shipmill.errors import ReleaseError
 from shipmill.host.launchd import build, find_tool, is_temporary
 from shipmill.store.launchd_jobs import cli_fix, job_tool, read_job
 
@@ -30,7 +30,7 @@ def nothing(folder: str) -> bool:
 
 def test_the_label_is_safe_and_per_repo() -> None:
     assert label("romamo/Treaty_X") == "dev.shipmill.gate.romamo.treaty-x"
-    with pytest.raises(ReleaseError, match="owner/name"):
+    with pytest.raises(ShipmillError, match="owner/name"):
         label("treaty")
 
 
@@ -45,7 +45,7 @@ def test_a_tool_is_found_past_a_skipped_shim(tmp_path: Path) -> None:
     real = tools(tmp_path / "bin", "claude")
     path = os.pathsep.join([str(shim), str(real)])
     assert find_tool("claude", path, skip=lambda f: f == str(shim)) == real / "claude"
-    with pytest.raises(ReleaseError, match="gh is not on PATH"):
+    with pytest.raises(ShipmillError, match="gh is not on PATH"):
         find_tool("gh", path, skip=nothing)
 
 
@@ -97,7 +97,7 @@ def test_launchd_claude_args_parse_back_as_the_gates(tmp_path: Path, extra: list
 
 
 def test_the_interval_is_bounded(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="1..1440"):
+    with pytest.raises(ShipmillError, match="1..1440"):
         build("romamo/treaty", tmp_path, "x", [], tmp_path, "", nothing, check_minutes=0)
 
 
@@ -177,8 +177,8 @@ def test_a_plist_that_is_not_a_job_is_refused(tmp_path: Path) -> None:
     plist = tmp_path / "Library" / "LaunchAgents" / "dev.shipmill.gate.romamo.treaty.plist"
     plist.parent.mkdir(parents=True)
     plist.write_bytes(plistlib.dumps(["not", "a", "job"]))
-    with pytest.raises(ReleaseError, match="not a launchd job"):
+    with pytest.raises(ShipmillError, match="not a launchd job"):
         read_job("romamo/treaty", tmp_path)
     plist.write_bytes(plistlib.dumps({"Label": "x", "ProgramArguments": "uvx"}))
-    with pytest.raises(ReleaseError, match="ProgramArguments"):
+    with pytest.raises(ShipmillError, match="ProgramArguments"):
         cli_fix(read_job("romamo/treaty", tmp_path), "romamo/treaty")

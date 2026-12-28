@@ -7,8 +7,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
-from shipmill.domain.items import triage_text
+from shipmill.domain.items import item_rules, triage_text
 
 from . import verdicts
 from .test_s158_triage_checks import classify, facts_of

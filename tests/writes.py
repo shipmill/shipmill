@@ -5,42 +5,44 @@ import json
 import re
 from pathlib import Path
 
-from shipmill import model
+from shipmill.domain import author as domain_author
+from shipmill.domain import reference
+from shipmill.domain.items import change, kind, label
 
 AT = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
-APP = model.Author("shipmill-demo[bot]", model.Association.NONE, True)
+APP = domain_author.Author("shipmill-demo[bot]", domain_author.Association.NONE, True)
 _URL = re.compile(
     r"https://github\.com/(?P<repo>[^/]+/[^/]+)/(?:issues|pull)/(?P<number>\d+)(?:#issuecomment-(?P<id>\d+))?"
 )
 
 
-def posted(url: str, body: str, author: model.Author = APP, at: dt.datetime = AT) -> model.Commented:
+def posted(url: str, body: str, author: domain_author.Author = APP, at: dt.datetime = AT) -> change.Commented:
     """The comment a write posted at url, with body"""
     found = _URL.fullmatch(url)
     assert found is not None, url
-    ref = model.ItemRef(found["repo"], int(found["number"]))
-    return model.Commented(ref, int(found["id"] or 1), author, body, at, url)
+    ref = reference.ItemRef(found["repo"], int(found["number"]))
+    return change.Commented(ref, int(found["id"] or 1), author, body, at, url)
 
 
-def edited(url: str, body: str, at: dt.datetime = AT) -> model.CommentEdited:
+def edited(url: str, body: str, at: dt.datetime = AT) -> change.CommentEdited:
     found = _URL.fullmatch(url)
     assert found is not None and found["id"] is not None, url
-    return model.CommentEdited(model.ItemRef(found["repo"], int(found["number"])), int(found["id"]), body, at, url)
+    return change.CommentEdited(reference.ItemRef(found["repo"], int(found["number"])), int(found["id"]), body, at, url)
 
 
-def labelled(repo: str, number: int, add: str | None = None, remove: str | None = None) -> model.Labelled:
-    return model.Labelled(
-        model.ItemRef(repo, number),
-        () if add is None else (model.LabelName(add),),
-        () if remove is None else (model.LabelName(remove),),
+def labelled(repo: str, number: int, add: str | None = None, remove: str | None = None) -> change.Labelled:
+    return change.Labelled(
+        reference.ItemRef(repo, number),
+        () if add is None else (label.LabelName(add),),
+        () if remove is None else (label.LabelName(remove),),
     )
 
 
-def filed(url: str, title: str, labels: tuple[str, ...] = ()) -> model.Created:
+def filed(url: str, title: str, labels: tuple[str, ...] = ()) -> change.Created:
     found = _URL.fullmatch(url)
     assert found is not None, url
-    ref = model.ItemRef(found["repo"], int(found["number"]))
-    return model.Created(ref, model.Kind.ISSUE, title, url, labels=model.Labels.of(labels))
+    ref = reference.ItemRef(found["repo"], int(found["number"]))
+    return change.Created(ref, kind.Kind.ISSUE, title, url, labels=label.Labels.of(labels))
 
 
 def comment_answer(
@@ -54,7 +56,7 @@ def comment_answer(
             "user": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
             "author_association": "NONE",
             "body": body,
-            "created_at": at or model.github_time(AT),
+            "created_at": at or change.github_time(AT),
             "html_url": url or f"https://github.com/{repo}/issues/{number}#issuecomment-{id}",
         }
     )
@@ -75,7 +77,7 @@ def edited_answer(repo: str, number: int, body: str, id: int, at: str = "") -> s
         {
             "id": id,
             "body": body,
-            "updated_at": at or model.github_time(AT),
+            "updated_at": at or change.github_time(AT),
             "html_url": f"https://github.com/{repo}/issues/{number}#issuecomment-{id}",
         }
     )

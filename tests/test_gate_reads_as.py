@@ -17,18 +17,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.autonomy import Hold
 from shipmill.commands.gate import Prechecker
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_tokens import TICK_CACHE, ProductToken
 from shipmill.domain.gate.gate_records import ERROR, NO_APP, Reader, ReadsAs, TickRecord
 from shipmill.domain.gate.precheck import KeptRead, PrecheckReads
 from shipmill.domain.gate.watch_row import GateRead
-from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
 from shipmill.forge.command import run_command
 from shipmill.forge.precheck import through_tick
 from shipmill.forge.tick_read import AS_APP, TickReads, settle
 from shipmill.host.git import Git, state_dir
+from shipmill.policy.autonomy import Hold
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.app_files import load_product_token, save_product_token
 from shipmill.store.gate_records import TICK, save_tick
@@ -233,7 +233,7 @@ def test_s093_5_a_malformed_kept_token_fails_the_tick_naming_its_file(tmp_path: 
     reads = TickReads(
         settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
     )
-    with pytest.raises(ReleaseError) as refused:
+    with pytest.raises(ShipmillError) as refused:
         reads.env()
     assert str(path) in str(refused.value) and api.calls == [] and path.read_text(encoding="utf-8") == "{"
 
@@ -416,7 +416,7 @@ def test_s093_12_a_tick_json_without_reads_as_loads_as_null(tmp_path: Path) -> N
     path.write_text(
         json.dumps(old | {"in_flight": None, "reads_as": {"identity": "bot", "why": None}}), encoding="utf-8"
     )
-    with pytest.raises(ReleaseError, match="tick.json is malformed"):
+    with pytest.raises(ShipmillError, match="tick.json is malformed"):
         load_tick(path)
 
 

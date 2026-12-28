@@ -11,14 +11,14 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, policy
-from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.host.tree import WorkingTree
 from shipmill.ops.upgrade_apply import apply
 from shipmill.policy import Policy, Settings, raw
 from shipmill.policy.agents import Author
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import STRICT_READS, find, pending
 from shipmill.policy.upgrade_issue import body, marker
@@ -200,7 +200,7 @@ def test_s169_10_all_six_in_any_order_leave_a_config_policy_load_reads(
 def test_s169_10_a_config_without_the_key_is_offered_nothing(tmp_path: Path, upgrade: str) -> None:
     text = edited(CONFIG, *EDITS)
     path = write_config(tmp_path, text)
-    with pytest.raises(ReleaseError, match=f"upgrade {upgrade} doesn't apply"):
+    with pytest.raises(ShipmillError, match=f"upgrade {upgrade} doesn't apply"):
         apply(WorkingTree(tmp_path), find(UpgradeId(upgrade)))
     assert path.read_text(encoding="utf-8") == text
 

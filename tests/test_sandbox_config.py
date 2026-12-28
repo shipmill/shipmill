@@ -8,13 +8,13 @@ import tomllib
 import pytest
 
 from shipmill import refused
-from shipmill.agents import AgentsConfig
 from shipmill.commands.doctor import REFUSED
-from shipmill.config import Table
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Policy
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.sandbox import Domain, LocalPort, RemoteAddress, SandboxConfig, SandboxPath, SshDestination, Tunnel
-from shipmill.refused import Refusal
+from shipmill.policy.table import Table
 
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
@@ -151,7 +151,7 @@ def test_s087_9_a_sandbox_that_isnt_a_table_is_dropped_whole() -> None:
 
 def test_s087_9_a_key_shipmill_never_knew_fails_the_load() -> None:
     """D-63: a typo fails fast; it is not a malformed escape key"""
-    with pytest.raises(ReleaseError, match=r"unknown keys \['domain'\]"):
+    with pytest.raises(ShipmillError, match=r"unknown keys \['domain'\]"):
         parse('[agents.sandbox]\ndomain = ["registry.npmjs.org"]\n')
 
 
@@ -171,7 +171,7 @@ def test_s087_9_the_refusals_message_names_the_key_its_fault_the_fix_and_what_is
     }
 
 
-def _refusal() -> Refusal:
+def _refusal() -> RefusedKey:
     [refusal] = parse(BAD_DOMAIN).refused
     return refusal
 

@@ -12,13 +12,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import pool_findings
 from shipmill.domain.items.pool_findings import Serves
-from shipmill.errors import ReleaseError
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts, pool_reads
 from shipmill.forge.change_check import check, waits_on, waits_query
-from shipmill.model import ItemRef
-from shipmill.state import triage
 
 from . import chains_out, threads
 from . import pool_world as pools
@@ -55,17 +54,17 @@ def own_comment(body: str, login: str = "shipmill-o") -> dict[str, Any]:
 def test_3041_a_cursor_that_does_not_advance_fails_naming_the_item() -> None:
     item = {"number": 7, "comments": windowed([])[0]}
     stuck = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c2"}, "nodes": []}
-    with pytest.raises(ReleaseError, match=r"o/r#7: .*page cursor did not advance"):
-        triage.complete_thread(item, ("o", "r"), lambda query, variables: older_answer(stuck))
+    with pytest.raises(ShipmillError, match=r"o/r#7: .*page cursor did not advance"):
+        item_facts.complete_thread(item, ("o", "r"), lambda query, variables: older_answer(stuck))
     unnamed = {"number": 7, "comments": {"pageInfo": {"hasPreviousPage": True, "startCursor": None}, "nodes": []}}
-    with pytest.raises(ReleaseError, match=r"o/r#7: .*did not advance \(None\)"):
-        triage.complete_thread(unnamed, ("o", "r"), lambda query, variables: older_answer(stuck))
+    with pytest.raises(ShipmillError, match=r"o/r#7: .*did not advance \(None\)"):
+        item_facts.complete_thread(unnamed, ("o", "r"), lambda query, variables: older_answer(stuck))
 
 
 def test_3041_an_older_page_without_its_page_info_fails_naming_the_item() -> None:
     item = {"number": 7, "comments": windowed([])[0]}
-    with pytest.raises(ReleaseError, match=r"o/r#7's older comments can't be read: .*no pageInfo"):
-        triage.complete_thread(item, ("o", "r"), lambda query, variables: older_answer({"nodes": []}))
+    with pytest.raises(ShipmillError, match=r"o/r#7's older comments can't be read: .*no pageInfo"):
+        item_facts.complete_thread(item, ("o", "r"), lambda query, variables: older_answer({"nodes": []}))
 
 
 # -- the pool's full read (S-145-14): the verdict whose goals an issue serves
@@ -87,7 +86,7 @@ def test_3041_pool_reads_a_long_thread_back() -> None:
         page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}
         return {"data": {"repository": {name: page}}}
 
-    assert triage.WINDOW_INFO in pool_reads.ISSUE_FIELDS
+    assert item_facts.WINDOW_INFO in pool_reads.ISSUE_FIELDS
     found, cut = pool_reads.read_full(pools.REPO, graphql)
     assert not cut and [i.ref.number for i in found] == [4]
     assert len(found[0].comments) == item_facts.THREAD_WINDOW + 2
@@ -118,7 +117,7 @@ def test_3041_s089_12_waits_on_reads_a_long_thread_back() -> None:
             return older_answer(older)
         return {"data": {"repository": {"i7": {"comments": newest}, "i8": {"comments": {"nodes": []}}}}}
 
-    assert triage.WINDOW_INFO in waits_query([7])
+    assert item_facts.WINDOW_INFO in waits_query([7])
     assert waits_on("o/r", [7, 8], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
     assert len(queries) == 2
 

@@ -13,16 +13,19 @@ import pytest
 from shipmill.commands import factory
 from shipmill.commands.factory import Factory, Worktrees, worktrees_check
 from shipmill.commands.factory import Reads as FactoryReads
+from shipmill.commands.status import Row, host_checks, report
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.worktrees import Judged, Worktree
 from shipmill.domain.gate.worktrees import TreeVerdict as Kept
 from shipmill.domain.items.triage_shown import TriageRow
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
+from shipmill.ops.host_checks import Check, Verdict
+from shipmill.policy.gate_job import Gate
 from shipmill.present.render import json_of
-from shipmill.status import Check, Gate, Main, Row, Verdict, host_checks, report
-from shipmill.version import Version
 from shipmill.views.base import View
 from tests import test_app
 from tests.test_s169_status import Reads, shipmill
@@ -172,7 +175,7 @@ def test_s044_4_a_failed_host_section_read_is_its_checks_error_and_the_report_go
 ) -> None:
     root, home = app_checkout(tmp_path)  # with the App and its key: off a Mac every other check passes
     sections: dict[str, Sequence[Mapping[str, object]] | Exception] = {"shipmill": [VERSION_ROW]}
-    reads = Reads((BOT_OK,), {**sections, section: ReleaseError(error)}, issues=(NEW_ISSUE,))
+    reads = Reads((BOT_OK,), {**sections, section: ShipmillError(error)}, issues=(NEW_ISSUE,))
     ran = shipmill(app_host(tmp_path, home, reads, identity, no_login), "--repo", str(root), "status", "--text")
     assert ran.code == 0  # spec 008's code, of the rows read
     assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
@@ -207,7 +210,7 @@ def test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error() -> None:
 
 
 def test_s044_5_status_reads_no_worktree_row() -> None:
-    from shipmill.status import PLACED
+    from shipmill.commands.status import PLACED
 
     assert "WORKTREE_STALE" not in PLACED
 
@@ -282,7 +285,7 @@ def test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_ru
     refused = subprocess.CalledProcessError(2, ["claude"])
 
     def broken() -> Gate:
-        raise ReleaseError("launchctl print failed (exit 113): Could not find service\nmore detail")
+        raise ShipmillError("launchctl print failed (exit 113): Could not find service\nmore detail")
 
     def unreadable(section: str) -> Sequence[Row]:
         if section == "shipmill":
@@ -362,7 +365,7 @@ def test_s044_9_factory_exits_1_on_a_problem_or_a_failed_check(changed: dict[str
     assert exit_code(found) == code
 
     def broken() -> Main:
-        raise ReleaseError("git fetch failed")
+        raise ShipmillError("git fetch failed")
 
     assert exit_code(run_checks(dataclasses.replace(fake_host(), main=broken))) == 1
 

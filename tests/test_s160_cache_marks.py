@@ -7,8 +7,13 @@ import json
 import sqlite3
 from pathlib import Path
 
-from shipmill import item_facts, marker_text, model
-from shipmill.model import Association, Author, ItemRef, Known, Marker
+from shipmill import item_facts
+from shipmill.domain import reference
+from shipmill.domain.author import Association, Author
+from shipmill.domain.items.source import Known
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.codec import Marker
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 from shipmill.store.codec import TABLES, encode
 from shipmill.store.files import NAME
@@ -26,7 +31,7 @@ OWNER = {"__typename": "User", "login": "roman"}
 
 def pair(kind: str, **values: object) -> str:
     """A marker and its visible line, as the codec writes them"""
-    return "\n".join(marker_text.render(Marker.of(kind, "acme/widget", **values)))
+    return "\n".join(codec.render(Marker.of(kind, "acme/widget", **values)))
 
 
 AGENT = pair("agent")
@@ -102,9 +107,9 @@ def test_s160_19_a_texts_markers_are_their_facts_and_rows(tmp_path: Path) -> Non
     assert (person.id, person.agent, person.marks, person.malformed) == (3141592653, False, (), ())
     assert own.id == 3141592700 and own.edited == dt.datetime(2026, 12, 3, 10, 5, tzinfo=dt.UTC)
     assert [m.kind for m in own.marks] == ["verdict", "future-kind", "waits-on", "agent"]
-    assert own.marks[0].values["serves"] == (model.GoalRef.parse("G-2"),)
+    assert own.marks[0].values["serves"] == (reference.GoalRef.parse("G-2"),)
     body = facts.body
-    assert body is not None and body.own and body.of == model.CommentRef(None)
+    assert body is not None and body.own and body.of == codec.CommentRef(None)
     assert [m.kind for m in body.marks] == ["item", "agent"]
     assert [(bad.line, bad.why) for bad in body.malformed] == [(4, "no visible line above the marker")]
     encoded = encode(facts, T0)
@@ -170,7 +175,7 @@ def test_s160_20_a_kind_the_writers_registry_lacked_decodes_in_one_that_has_it()
     )
     unknown = facts.comments[1].marks[1]
     assert not unknown.known and unknown.raw == {"size": "3", "note": "a%20b"}
-    assert marker_text.spelled(unknown) == {"size": "3", "note": "a%20b"}
+    assert codec.spelled(unknown) == {"size": "3", "note": "a%20b"}
 
 
 def test_s160_20_the_cache_schema_reads_no_kind_of_the_registry() -> None:
@@ -194,6 +199,6 @@ def test_s160_2_an_unknown_kind_is_no_malformed_line_and_a_persons_comment_holds
     app = Author("shipmill-acme[bot]", Association.NONE, bot=True)
     owner = Author("roman", Association.OWNER)
     text = "Hi\n<!-- shipmill:future-kind -->\n" + AGENT
-    found = marker_text.parse(text, app, T0, "acme/widget", app=app.login)
+    found = codec.parse(text, app, T0, "acme/widget", app=app.login)
     assert [(type(m).__name__, getattr(m, "known", None)) for m in found] == [("Marker", False), ("Marker", True)]
-    assert marker_text.parse(text, owner, T0, "acme/widget", app=app.login) == ()
+    assert codec.parse(text, owner, T0, "acme/widget", app=app.login) == ()

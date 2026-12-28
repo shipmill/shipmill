@@ -14,20 +14,10 @@ from pathlib import Path
 
 from shipmill import present
 from shipmill.commands.items_show import ItemsShown
-from shipmill.model import (
-    Action,
-    Answer,
-    Because,
-    Detail,
-    Edge,
-    EdgeType,
-    Holder,
-    ItemGraph,
-    ItemRef,
-    Kind,
-    Node,
-    Take,
-)
+from shipmill.domain.items.graph import Action, Answer, Because, Detail, Edge, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 from shipmill.views import items_show as graph_view
 

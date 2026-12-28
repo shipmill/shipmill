@@ -13,9 +13,11 @@ from shipmill import cli_command, refused
 from shipmill.commands.doctor import REFUSED
 from shipmill.commands.factory import config_of, refused_keys
 from shipmill.commands.gate import refusals as gate_refusals
+from shipmill.commands.status import report
 from shipmill.domain.errors import ShipmillError
-from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
-from shipmill.status import Verdict, report
+from shipmill.ops.host_checks import Verdict
+from shipmill.policy.refused_key import RefusedKey
+from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE
 
 from . import test_app_install
 from .conftest import POLICY, Repo
@@ -43,12 +45,12 @@ PLUGIN_ROW = (
 )
 
 
-def fail_rows(refusals: tuple[Refusal, ...]) -> list[str]:
+def fail_rows(refusals: tuple[RefusedKey, ...]) -> list[str]:
     """status's FAIL row for each refusal, then its fix, aligned under the row's value"""
     return [line for r in refusals for line in (f"  {'FAIL':<14} refused: {r.what}", f"  {'':<14} fix: {r.fix}")]
 
 
-def row_of(refusal: Refusal) -> str:
+def row_of(refusal: RefusedKey) -> str:
     """doctor's detail: the catalogue's message, then the upgrade, which min_soak_days' own message names"""
     if refusal is MIN_SOAK_DAYS:
         return refusal.message
@@ -60,7 +62,7 @@ def row_of(refusal: Refusal) -> str:
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
 def test_s052_8_doctor_prints_a_refused_fail_row_a_pass_policy_row_and_every_other_check(
-    repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
+    repo: Repo, config: str, without: str, refusals: tuple[RefusedKey, ...]
 ) -> None:
     repo.write(repo.policy_file, without)
     before = doctor(repo.root, repo.github)
@@ -94,7 +96,7 @@ def test_s052_8_a_config_without_a_refused_key_has_no_refused_row(repo: Repo) ->
 @pytest.mark.parametrize(
     "refusals", [(MIN_SOAK_DAYS,), (PLUGIN_UPDATE,), BOTH], ids=["min_soak_days", "plugin", "both"]
 )
-def test_s052_9_status_prints_a_fail_row_for_each_refused_key_with_its_fix(refusals: tuple[Refusal, ...]) -> None:
+def test_s052_9_status_prints_a_fail_row_for_each_refused_key_with_its_fix(refusals: tuple[RefusedKey, ...]) -> None:
     shown, plain = lines(facts(refused=refusals)), lines(facts())
     rows = fail_rows(refusals)
     assert [line for line in shown if line not in plain] == rows
@@ -117,7 +119,7 @@ def test_s052_9_the_rows_read_as_the_catalogue_says() -> None:
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
 def test_s052_9_status_refuses_a_removed_key_of_its_config_with_exit_2(
-    tmp_path: Path, config: str, without: str, refusals: tuple[Refusal, ...]
+    tmp_path: Path, config: str, without: str, refusals: tuple[RefusedKey, ...]
 ) -> None:
     """Spec 169 slice 20: status reads its settings once through `policy.load`, which refuses a key it
     doesn't know, the catalogue's removed keys among them, before any read (D-224); a config without one
@@ -167,7 +169,7 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
     command: Runner,
     config: str,
     without: str,
-    refusals: tuple[Refusal, ...],
+    refusals: tuple[RefusedKey, ...],
 ) -> None:
     commit(repo, without)
     plain = command(repo, capsys, tmp_path)
@@ -197,7 +199,7 @@ def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
 def test_s052_11_gate_json_lists_no_removed_key_which_stops_the_tick_itself(
-    repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
+    repo: Repo, config: str, without: str, refusals: tuple[RefusedKey, ...]
 ) -> None:
     repo.write(repo.policy_file, without)
     assert gate_refusals(repo.root) == ()
@@ -207,7 +209,7 @@ def test_s052_11_gate_json_lists_no_removed_key_which_stops_the_tick_itself(
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
 def test_s052_11_factory_names_a_removed_key_in_the_error_of_the_checks_that_need_the_config(
-    repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
+    repo: Repo, config: str, without: str, refusals: tuple[RefusedKey, ...]
 ) -> None:
     """A removed key is one `policy.load` doesn't know (D-220), so the config can't be read: its key is in
     the checks' error, and `refused` holds only what the settings refused"""

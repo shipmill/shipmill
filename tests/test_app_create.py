@@ -19,9 +19,9 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS
 from shipmill.domain.gate.app_plan import Account, given_repos, owner_menu, page, pick_owner, plan, slug
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_creation import Made, accounts, convert, free_name, gated_repos
 from shipmill.host.app_flow import create, manifest, new_app_url
@@ -134,7 +134,7 @@ def test_s006_1_the_accounts_are_the_login_and_the_orgs_it_administers() -> None
 
 
 def test_s006_1_without_read_org_the_command_says_how_to_grant_it() -> None:
-    with pytest.raises(ReleaseError, match=r"gh auth refresh -s read:org"):
+    with pytest.raises(ShipmillError, match=r"gh auth refresh -s read:org"):
         accounts(FakeHub(memberships_status=403), TOKEN)
 
 
@@ -146,13 +146,13 @@ def test_s006_2_a_repo_is_gated_when_its_config_exists_and_archived_ones_are_ski
 
 def test_s006_2_any_other_status_names_the_repo() -> None:
     hub = FakeHub(contents_status={"shipmill/shipmill": 500})
-    with pytest.raises(ReleaseError, match=r"shipmill/shipmill"):
+    with pytest.raises(ShipmillError, match=r"shipmill/shipmill"):
         gated_repos(hub, TOKEN, (SHIPMILL,))
 
 
 def test_s006_3_repos_replaces_discovery_and_refuses_another_account() -> None:
     assert given_repos(["shipmill/shipmill", "romamo/notes"], (ME, SHIPMILL)) == ("romamo/notes", "shipmill/shipmill")
-    with pytest.raises(ReleaseError, match=r"theagenttimes/site is in theagenttimes"):
+    with pytest.raises(ShipmillError, match=r"theagenttimes/site is in theagenttimes"):
         given_repos(["theagenttimes/site"], (ME, SHIPMILL))
 
 
@@ -181,7 +181,7 @@ def test_s006_6_an_org_owner_is_asked_for_with_the_personal_account_first() -> N
         "  3. shipmill (org, 2 gated repos)",
     ]
     assert [pick_owner(found, a) for a in ("", "3", "Shipmill")] == ["romamo", "shipmill", "shipmill"]
-    with pytest.raises(ReleaseError, match=r"no account '9' in the list; pass --owner"):
+    with pytest.raises(ShipmillError, match=r"no account '9' in the list; pass --owner"):
         pick_owner(found, "9")
 
 
@@ -192,7 +192,7 @@ def test_s006_7_flags_override_the_plan_and_a_private_app_warns_about_other_acco
     private = plan((ME, CAS, SHIPMILL), repos, "shipmill", False, "n")
     assert private.warnings == ("a private App can't be installed on cli-agent-spec/x, outside shipmill",)
     assert private.installable == ("shipmill/a",)
-    with pytest.raises(ReleaseError, match=r"doesn't administer theagenttimes; .*owner role"):
+    with pytest.raises(ShipmillError, match=r"doesn't administer theagenttimes; .*owner role"):
         plan((ME, SHIPMILL), repos, "theagenttimes", None, "n")
 
 
@@ -296,11 +296,11 @@ def test_s006_11_the_key_is_saved_0600_in_0700_and_the_secrets_never_appear(
     assert key == keys / "app-4242.pem" and key.read_text(encoding="utf-8") == PEM
     assert stat.S_IMODE(key.stat().st_mode) == 0o600 and stat.S_IMODE(keys.stat().st_mode) == 0o700
     assert [p.name for p in keys.iterdir()] == ["app-4242.pem"]
-    with pytest.raises(ReleaseError, match=r"never overwrites"):
+    with pytest.raises(ShipmillError, match=r"never overwrites"):
         save_key(keys, 4242, "other")
     assert key.read_text(encoding="utf-8") == PEM
     keys.chmod(0o755)
-    with pytest.raises(ReleaseError, match=r"chmod 700"):
+    with pytest.raises(ShipmillError, match=r"chmod 700"):
         check_key_dir(keys)
     out = capsys.readouterr()
     for secret in ("secret", "client-secret-value", "webhook-secret-value", "Iv1.client"):
@@ -309,7 +309,7 @@ def test_s006_11_the_key_is_saved_0600_in_0700_and_the_secrets_never_appear(
 
 def test_s006_12_no_callback_means_no_app() -> None:
     planned = plan((ME, SHIPMILL), ("shipmill/shipmill",), "shipmill", None, "n")
-    with pytest.raises(ReleaseError, match=r"no App was created"):
+    with pytest.raises(ShipmillError, match=r"no App was created"):
         create(planned, lambda url: None, seconds=0.2)
 
 
@@ -410,7 +410,7 @@ def test_s006_17_with_both_taken_it_exits_2_suggesting_free_alternatives() -> No
     planned = plan((ME, acme), ("acme/web",), "acme", None, None)
     hub = FakeHub(taken_slugs={"shipmill-acme", "shipmill-romamo", "shipmill-acme-agent"})
     with pytest.raises(
-        ReleaseError,
+        ShipmillError,
         match=r"the App names shipmill-acme and shipmill-romamo are taken; "
         r"free: shipmill-romamo-agent, acme-shipmill; pass one as --name",
     ):
@@ -421,7 +421,7 @@ def test_s006_17_a_taken_chosen_name_exits_2_suggesting_free_ones() -> None:
     hub = FakeHub(taken_slugs={"bot", "bot-agent"})
     planned = plan((ME, SHIPMILL), ("shipmill/shipmill",), "shipmill", None, "bot")
     with pytest.raises(
-        ReleaseError, match=r"the App name bot is taken; free: shipmill-agent, shipmill-romamo, shipmill-romamo-agent;"
+        ShipmillError, match=r"the App name bot is taken; free: shipmill-agent, shipmill-romamo, shipmill-romamo-agent;"
     ):
         free_name(hub, TOKEN, planned, "romamo", chosen=True)
     assert free_name(FakeHub(), TOKEN, planned, "romamo", chosen=True) == ("bot", None)

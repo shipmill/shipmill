@@ -6,26 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_marks, marker_text
-from shipmill.domain.items import goal_state_rows
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import goal_state_rows, item_marks
+from shipmill.domain.items.goal import GoalEnd, GoalFacts
+from shipmill.domain.items.goal_state import GoalState, goal_state
+from shipmill.domain.items.graph import Action, Answer, Because, Node, Take
+from shipmill.domain.items.holder import GOAL_HOLDER, Holder
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.plan_rows import Goal, PlanRow
 from shipmill.domain.items.project_rows import ProjectRow
-from shipmill.errors import ReleaseError
-from shipmill.model import (
-    GOAL_HOLDER,
-    Action,
-    Answer,
-    Because,
-    GoalEnd,
-    GoalFacts,
-    GoalState,
-    Holder,
-    ItemRef,
-    Kind,
-    Node,
-    Take,
-    goal_state,
-)
+from shipmill.domain.marks import codec
+from shipmill.domain.reference import ItemRef
 from shipmill.store.codec import SCHEMA, TABLES
 from shipmill.store.files import NAME
 
@@ -47,7 +38,7 @@ def test_s161_27_a_goal_ref_parses_prints_and_holds_no_number() -> None:
     assert ItemRef("Acme/App", goal="G-3") == GOAL and hash(ItemRef("Acme/App", goal="G-3")) == hash(GOAL)
     assert str(ItemRef("Acme/App", goal="G-3")) == "Acme/App G-3"  # the repo as it was read
     assert ItemRef(REPO, 3) != GOAL
-    with pytest.raises(ReleaseError, match="is a goal: it has no issue or pull request number"):
+    with pytest.raises(ShipmillError, match="is a goal: it has no issue or pull request number"):
         _ = GOAL.number
 
 
@@ -59,26 +50,26 @@ def test_s161_27_a_repos_numbered_items_order_before_its_goals_by_n() -> None:
 
 @pytest.mark.parametrize("text", ["G-0", "G3", "acme/app G-3 x", "acme/app  G-3", "acme/app G-03", "g-3"])
 def test_s161_27_text_outside_the_goal_form_is_refused(text: str) -> None:
-    with pytest.raises(ReleaseError, match="no owner/name#N or owner/name G-n"):
+    with pytest.raises(ShipmillError, match="no owner/name#N or owner/name G-n"):
         ItemRef.parse(text, home=REPO, goals=True)
 
 
 @pytest.mark.parametrize("text", ["G-3", "acme/app G-3"])
 def test_s161_27_a_goal_ref_is_read_only_where_goals_are_asked_for(text: str) -> None:
     """A marker's ref keys read issues and pull requests: a goal's id there is refused"""
-    with pytest.raises(ReleaseError, match="is no owner/name#N reference"):
+    with pytest.raises(ShipmillError, match="is no owner/name#N reference"):
         ItemRef.parse(text, home=REPO)
-    with pytest.raises(ReleaseError, match="is no owner/name#N reference"):
-        marker_text.typed("item", {"part_of": text}, REPO)
+    with pytest.raises(ShipmillError, match="is no owner/name#N reference"):
+        codec.typed("item", {"part_of": text}, REPO)
     assert item_marks.part_of(f"<!-- shipmill:item part_of={text} -->") is None
 
 
 def test_s161_27_a_ref_holds_a_number_or_a_goal_id_never_both() -> None:
-    with pytest.raises(ReleaseError, match="holds a number or a goal id"):
+    with pytest.raises(ShipmillError, match="holds a number or a goal id"):
         ItemRef(REPO, 3, goal="G-3")
-    with pytest.raises(ReleaseError, match="holds a number or a goal id"):
+    with pytest.raises(ShipmillError, match="holds a number or a goal id"):
         ItemRef(REPO)
-    with pytest.raises(ReleaseError, match="no goal id"):
+    with pytest.raises(ShipmillError, match="no goal id"):
         ItemRef(REPO, goal="G-0")
     assert "G-" not in repr(ItemRef(REPO, 3)) and repr(GOAL) == "ItemRef(repo='acme/app', goal='G-3')"
 
@@ -107,7 +98,7 @@ def test_s161_27_a_goals_facts_carry_a_goal_ref_and_a_well_formed_end() -> None:
         with pytest.raises(ValueError, match="end is None or a"):
             GoalFacts(GOAL, "ship it", end)  # type: ignore[arg-type]
     for reason in ("", " ", "two\nlines"):
-        with pytest.raises(ReleaseError, match="a dropped goal's reason is one non-empty line"):
+        with pytest.raises(ShipmillError, match="a dropped goal's reason is one non-empty line"):
             GoalEnd(dt.date(2026, 10, 1), reason)
     with pytest.raises(ValueError, match="only a goal with a horizon"):
         GoalFacts(GOAL, "ship it", past=True)

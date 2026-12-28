@@ -18,9 +18,10 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.commands.gh import _issue_author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.person_token import UserLogin, UserToken, user_file
 from shipmill.domain.items.credit import Actor, FiledIssue, closed_by
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.label import Labels
 from shipmill.forge.app_api import Answer
 from shipmill.forge.credit_reads import issue_of
 from shipmill.forge.gh_run import GhCapture
@@ -28,8 +29,7 @@ from shipmill.forge.gh_text import decided_in
 from shipmill.forge.person_login import ACCESS_TOKEN, CLIENT_SECRET, AsApp, Unreachable, decider_token, refreshed
 from shipmill.forge.writer import App, Speaker
 from shipmill.host.client_secret import SecretRefused, client_secret, client_secret_file
-from shipmill.leaks import PRIVATE_FILE
-from shipmill.model import Labels
+from shipmill.policy.private_file import PRIVATE_FILE
 from shipmill.store.person_files import load_user_token, save_user_token
 from shipmill.store.token_files import TokenFiles
 
@@ -279,10 +279,10 @@ def test_s051_9_an_error_of_the_decider_s_token_stops_the_issue_and_never_falls_
 
     class Broken:
         def speaker(self, decided: object, env: object) -> Speaker:
-            raise ReleaseError("the token store broke")
+            raise ShipmillError("the token store broke")
 
     reads = FakeCredit(issues={9: filed(9)})
-    with pytest.raises(ReleaseError, match="the token store broke"):
+    with pytest.raises(ShipmillError, match="the token store broke"):
         _issue_author(reads, lambda: "shipmill-demo[bot]", cast(App, Broken()), {}, 9)
 
 
@@ -328,7 +328,7 @@ def test_s051_7_decided_in_on_any_command_but_issue_create_exits_2_before_gh(
 ) -> None:
     key = connected(repo, tmp_path, ASSISTED)
     runner = EnvRunner(capsys)
-    with pytest.raises(ReleaseError, match="only `gh issue create` takes it"):
+    with pytest.raises(ShipmillError, match="only `gh issue create` takes it"):
         gh(repo, tmp_path, key, args, runner)
     assert runner.calls == []
 
@@ -343,7 +343,7 @@ def test_s051_7_decided_in_on_any_command_but_issue_create_exits_2_before_gh(
     ],
 )
 def test_s051_7_a_decided_in_given_twice_or_without_a_number_exits_2(flags: list[str], message: str) -> None:
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         decided_in([*ISSUE, *flags])
 
 
@@ -407,7 +407,7 @@ def test_s051_7_one_issue_parses_with_its_parent_or_reads_as_a_pull_request() ->
         9, OCTO, "OWNER", Labels.of(["planned"]), parent, False
     )
     assert issue_of(answer({"__typename": "PullRequest"}), 7) is None
-    with pytest.raises(ReleaseError, match="no issue or pull request"):
+    with pytest.raises(ShipmillError, match="no issue or pull request"):
         issue_of(answer(None), 9)
 
 
@@ -688,7 +688,7 @@ def test_s051_9_a_create_with_no_decider_goes_as_the_app_saying_why(
 @dataclass
 class Unreadable(FakeCredit):
     def credit_issue(self, number: int) -> FiledIssue | None:
-        raise ReleaseError(f"gh api graphql printed errors or no object for #{number}: {{'errors': [...]}}")
+        raise ShipmillError(f"gh api graphql printed errors or no object for #{number}: {{'errors': [...]}}")
 
 
 def test_s051_9_a_decider_that_cant_be_read_goes_as_the_app_never_as_the_host(

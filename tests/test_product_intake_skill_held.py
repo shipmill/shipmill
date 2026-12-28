@@ -4,9 +4,9 @@ the skill text and opportunity.md's held comment"""
 import re
 from pathlib import Path
 
-from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
 from shipmill.domain.marks import intake_marks
+from shipmill.domain.marks.agent_marker import marked
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"

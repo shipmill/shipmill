@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.status import Row as StatusRow
-from shipmill.status import report
+from shipmill.commands.status import Row as StatusRow
+from shipmill.commands.status import report
 
 from . import chains_out, watch_out
 from .test_chains_show import GATED, triage_lines, trusted_only

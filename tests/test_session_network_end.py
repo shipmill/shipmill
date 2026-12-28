@@ -8,6 +8,7 @@ import datetime as dt
 from pathlib import Path
 from types import ModuleType
 
+from shipmill.domain.gate.bucket import HOST
 from shipmill.domain.gate.credential_pause import LOGIN
 from shipmill.domain.gate.gate_records import CAUSED, SESSION_ENDS, End, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
@@ -15,7 +16,6 @@ from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.preflight_pause import REFUSED_EVERY, Preflight, PreflightPause
-from shipmill.github_budget import HOST
 from shipmill.store.gate_records import write
 from shipmill.store.preflight_pauses import (
     EndSeams,

@@ -10,14 +10,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from shipmill import command_marks
-from shipmill.agent_marker import marked
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Marker
 from shipmill.domain.gate.gate_records import WaitedItem
-from shipmill.errors import ReleaseError
+from shipmill.domain.items import command_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import waited_items, waits, waits_on
 from shipmill.host.git import Git, state_dir
-from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 
 from .test_gate import checkout
@@ -68,7 +68,7 @@ def marker(named: str, rest: str = "\nWaits for: the answer there.", repo: str =
     rest, signed; a ref the registry refuses (`o/lib#0`) is spelled by hand, as a forged pair"""
     try:
         pair = command_marks.wait_pair(command_marks.WaitMark(ItemRef.parse(named)), repo)
-    except ReleaseError:
+    except ShipmillError:
         pair = f"Waits on {named}.\n<!-- shipmill:waits-on item={named} -->"
     return marked(f"{pair}{rest}")
 
@@ -122,7 +122,7 @@ def test_s089_12_a_marker_naming_an_item_the_token_cant_read_wakes_nothing_and_f
         if "comments(last: 50)" in query:
             return json.dumps({"data": {"repository": {"i3": {"comments": {"nodes": comments}}}}})
         if "repository(owner:" in query:
-            raise ReleaseError("gh api graphql failed: Could not resolve to a Repository named 'other/private'.")
+            raise ShipmillError("gh api graphql failed: Could not resolve to a Repository named 'other/private'.")
         return json.dumps({"data": {"w0": None}})
 
     read = StateRead(bot_login=BOT)

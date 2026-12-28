@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
-from shipmill.github import GhCli
+from shipmill.domain.errors import ShipmillError
+from shipmill.forge.issue_gh import GhCli
 from shipmill.host.gh_path import GH_MISSING
 
 from .conftest import Repo
@@ -27,14 +27,14 @@ def stub_gh(folder: Path) -> Path:
 def test_no_gh_on_the_env_path_is_refused_when_built(tmp_path: Path) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         GhCli(tmp_path, env={"PATH": str(empty)}, ledger=tmp_path / "host-ledger")
     assert str(caught.value) == GH_MISSING
     assert GH_MISSING == "gh not found on PATH; install GitHub's CLI, https://cli.github.com"
 
 
 def test_an_env_without_path_finds_no_gh(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="gh not found on PATH"):
+    with pytest.raises(ShipmillError, match="gh not found on PATH"):
         GhCli(tmp_path, env={"GH_TOKEN": "t"}, ledger=tmp_path / "host-ledger")
 
 
@@ -46,7 +46,7 @@ def test_gh_on_the_env_path_is_found(tmp_path: Path) -> None:
 
 def test_a_missing_explicit_gh_is_refused(tmp_path: Path) -> None:
     missing = tmp_path / "nowhere" / "gh"
-    with pytest.raises(ReleaseError, match=f"gh not found at {missing}; install GitHub's CLI"):
+    with pytest.raises(ShipmillError, match=f"gh not found at {missing}; install GitHub's CLI"):
         GhCli(tmp_path, gh=str(missing), ledger=tmp_path / "host-ledger")
 
 

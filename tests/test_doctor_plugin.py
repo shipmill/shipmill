@@ -9,11 +9,11 @@ import pytest
 from shipmill.commands import doctor as command
 from shipmill.commands._doctor.plugin_rows import PluginRows
 from shipmill.commands._doctor.row import Row
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.plugin_install import GateCli
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.forge.plugin_release import Fetch
-from shipmill.requires import Requires
-from shipmill.version import Version
+from shipmill.policy.requires import Requires
 from tests.conftest import Repo
 
 from . import watch_out
@@ -173,7 +173,7 @@ def answers(status: int | None) -> Fetch:
     def fetch(url: str) -> int:
         assert url == "https://pypi.org/pypi/shipmill/0.32.1/json"
         if status is None:
-            raise ReleaseError("timed out")
+            raise ShipmillError("timed out")
         return status
 
     return fetch
@@ -223,7 +223,7 @@ def test_doctor_asks_pypi_nothing_when_no_install_is_loaded(ws: ModuleType) -> N
 
 def test_a_failed_read_warns_and_doctor_goes_on(repo: Repo) -> None:
     def fails() -> list[PluginRow]:
-        raise ReleaseError("gh release view failed: offline")
+        raise ShipmillError("gh release view failed: offline")
 
     checks = doctor(repo.root, plugins=fails)
     warned = "can't read the shipmill plugin's installs: gh release view failed: offline"

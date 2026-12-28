@@ -7,8 +7,8 @@ import datetime as dt
 import re
 from pathlib import Path
 
-from shipmill.agents import AgentsConfig
 from shipmill.policy import Policy
+from shipmill.policy.agents import AgentsConfig
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".github" / "shipmill.toml"

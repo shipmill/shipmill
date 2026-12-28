@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import agent_marker, forge
-from shipmill.domain.marks import codec
+from shipmill import forge
+from shipmill.domain.gate.bucket import Bucket
+from shipmill.domain.marks import agent_marker, codec
 from shipmill.forge import gate_gh, marked, precheck
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
@@ -26,7 +27,6 @@ from shipmill.forge.command import run_command
 from shipmill.forge.gh_run import Runs, budget_folder, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.forge.writer import as_app, as_person
-from shipmill.github_budget import Bucket
 
 from . import watch_out as watch
 from .gh_main import main
@@ -547,8 +547,8 @@ def test_s166_29_shipmill_gh_s_fed_comment_that_landed_is_read_back_and_never_po
 
 def test_s166_29_readers_see_through_the_call_pair() -> None:
     """A stored body compared with the text it was written from reads past the pair"""
-    from shipmill.agent_marker import marked as agent_marked
-    from shipmill.agent_marker import stripped, unmarked
+    from shipmill.domain.marks.agent_marker import marked as agent_marked
+    from shipmill.domain.marks.agent_marker import stripped, unmarked
 
     written = marked.with_call(agent_marked("The text."), ID)
     assert unmarked(written) == "The text."

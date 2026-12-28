@@ -11,17 +11,21 @@ import datetime as dt
 import json
 from typing import Any, cast
 
-from shipmill import item_facts, item_rules, model
+from shipmill import item_facts
+from shipmill.domain import reference
 from shipmill.domain.items import (
     intake_answers,
     intake_rows,
     item_marks,
+    item_rules,
     item_text,
     plan_answers,
     plan_rule,
     readings,
     triage_text,
 )
+from shipmill.domain.items import item as items_item
+from shipmill.domain.marks import codec
 from shipmill.forge import watch_reads
 
 from . import plans, threads
@@ -172,7 +176,7 @@ ASKED = 8_000_500  # the question's databaseId, as threads.read_comments numbers
 DECIDED_AT = dt.datetime(2026, 10, 1, 10, tzinfo=dt.UTC)
 
 
-def facts_of(node: dict[str, Any], repo: tuple[str, str], marker: str, bot: str) -> model.ItemFacts:
+def facts_of(node: dict[str, Any], repo: tuple[str, str], marker: str, bot: str) -> items_item.ItemFacts:
     """The triage read's facts of node, read with no timeline"""
     from .test_triage_state import forward
 
@@ -224,8 +228,8 @@ def test_s160_21_a_typed_reply_answers_a_question_only_through_its_reading() -> 
     facts = facts_of(typed, OWNERS, MARKER, BOT)
     assert item_rules.gate_rule(facts, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
     for keys in (
-        {"question": model.CommentRef(ASKED), "option": 1},
-        {"question": model.CommentRef(ASKED), "own": "yes"},
+        {"question": codec.CommentRef(ASKED), "option": 1},
+        {"question": codec.CommentRef(ASKED), "own": "yes"},
     ):
         answered = read(typed, 1, **keys)
         assert not triage_text.waits_on_decision(item_rules.comment_tuples(answered, BOT), BOT)
@@ -233,7 +237,7 @@ def test_s160_21_a_typed_reply_answers_a_question_only_through_its_reading() -> 
         facts = facts_of(answered, OWNERS, MARKER, BOT)
         assert item_rules.gate_rule(facts, BOT, False) == ("DECIDED", "answered by @amy")
     # a reading of something else answers nothing
-    held = read(typed, 1, holds=(model.ItemRef(REPO, 12),))
+    held = read(typed, 1, holds=(reference.ItemRef(REPO, 12),))
     assert triage_text.waits_on_decision(item_rules.comment_tuples(held, BOT), BOT)
 
 
@@ -276,14 +280,14 @@ def test_s160_32_the_retro_counts_a_persons_answer_by_its_reading() -> None:
 
     bots = frozenset({BOT})
     for keys, said_as in (({"option": 1}, "1"), ({"option": 2}, "2"), ({"own": "yes"}, "")):
-        node = read(asked(said("1", 11)), 1, question=model.CommentRef(ASKED), **keys)
+        node = read(asked(said("1", 11)), 1, question=codec.CommentRef(ASKED), **keys)
         comments = node["comments"]["nodes"]
         found = retro.answer_at(comments[2:], bots, MAINTAINERS, str(ASKED), read=retro.readings_of(comments, bots))
         assert found == (0, said_as) and retro.takes(said_as) is (said_as == "1")
     typed = asked(said("1", 11))["comments"]["nodes"]
     assert retro.answer_at(typed[1:], bots, MAINTAINERS, str(ASKED), read=retro.readings_of(typed, bots)) is None
     # a reading naming another question answers this one not (#2625)
-    other = read(asked(said("1", 11)), 1, question=model.CommentRef(ASKED + 1), option=1)["comments"]["nodes"]
+    other = read(asked(said("1", 11)), 1, question=codec.CommentRef(ASKED + 1), option=1)["comments"]["nodes"]
     assert retro.answer_at(other[2:], bots, MAINTAINERS, str(ASKED), read=retro.readings_of(other, bots)) is None
 
 
@@ -291,7 +295,7 @@ def test_s160_21_the_label_rule_reads_a_reply_only_through_its_reading() -> None
     typed = asked(said("1", 11))
     comments = item_rules.comment_tuples(typed, BOT)
     assert "nothing answers it" in str(label_kept(comments, BOT))
-    answered = item_rules.comment_tuples(read(typed, 1, question=model.CommentRef(ASKED), option=1), BOT)
+    answered = item_rules.comment_tuples(read(typed, 1, question=codec.CommentRef(ASKED), option=1), BOT)
     assert label_kept(answered, BOT) is None
 
 
@@ -393,9 +397,9 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     )
     thread = {**vetoing, "closingIssuesReferences": {"nodes": []}, "repository": {"nameWithOwner": REPO}}
     assert gate_vetoes.vetoes_of(5, thread, {}, (), BOT, frozenset()) == ()
-    holding = read({**item(said("waiting on #12", 11, **eve)), **assignee}, 0, holds=(model.ItemRef(REPO, 12),))
+    holding = read({**item(said("waiting on #12", 11, **eve)), **assignee}, 0, holds=(reference.ItemRef(REPO, 12),))
     assert item_rules.trusted_holds(holding, OWNERS, BOT) == {}
-    keys = {"question": model.CommentRef(ASKED), "option": 1}
+    keys = {"question": codec.CommentRef(ASKED), "option": 1}
     answered = read({**asked(said("1", 11, **eve)), **assignee}, 1, **keys)
     assert triage_text.waits_on_decision(item_rules.comment_tuples(answered, BOT), BOT)
     assert item_rules.gate_rule(facts_of(answered, OWNERS, MARKER, BOT), BOT, False) == (

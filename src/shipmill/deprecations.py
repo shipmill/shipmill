@@ -9,12 +9,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from shipmill import cli_command
-from shipmill.agents import Credit
-from shipmill.autonomy import Stage, StageKind
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.stage import StageKind
+from shipmill.domain.release.version import Version
 from shipmill.policy import Policy
+from shipmill.policy.agents import Credit
+from shipmill.policy.autonomy import Stage
 from shipmill.policy.upgrade import UpgradeId
-from shipmill.version import Version
 
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 DECIDER = "decider, a merge names who decided it in Co-authored-by"  # [agents] credit's and author's reading
@@ -29,7 +30,7 @@ class DeprecationId:
 
     def __post_init__(self) -> None:
         if not _ID.match(self.value):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"a deprecation id is lowercase words joined by '-', such as agents-prs; got {self.value!r}"
             )
 
@@ -235,7 +236,7 @@ def find(deprecation_id: DeprecationId) -> Deprecation:
         if deprecation.id == deprecation_id:
             return deprecation
     known = ", ".join(str(d.id) for d in CATALOGUE)
-    raise ReleaseError(f"unknown deprecation {deprecation_id}; known: {known}")
+    raise ShipmillError(f"unknown deprecation {deprecation_id}; known: {known}")
 
 
 def relied_on(policy: Policy) -> tuple[Deprecation, ...]:

@@ -16,23 +16,23 @@ from typing import Any
 
 import pytest
 
-from shipmill import model
-from shipmill.agent_marker import marked
-from shipmill.autonomy import Autonomy
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import label as items_label
 from shipmill.domain.items import pool_findings, pool_proposal, pool_record, pool_settle
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.pool_findings import Findings, PoolDirection
 from shipmill.domain.items.pool_item import Pool, PoolComment, PoolItem
 from shipmill.domain.items.pool_proposal import Proposal, ProposalKind, proposal_id, ref_of
 from shipmill.domain.items.pool_record import OPEN_CAP, PoolRecord
 from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.domain.marks import pool_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.forge import pool_reads
 from shipmill.forge.pool_reads import Meter
-from shipmill.model import Kind
 from shipmill.ops import Partial, Refused
 from shipmill.ops.effect import RETRY
+from shipmill.policy.autonomy import Autonomy
 from tests import threads, verdicts
 from tests.pool_world import (
     BOT,
@@ -98,7 +98,7 @@ def issue(
         at,
         at,
         edited,
-        model.Labels.of(labels),
+        items_label.Labels.of(labels),
         None if parent is None else ref(parent),
         tuple(ref(b) for b in blockers),
         comments,
@@ -114,7 +114,7 @@ def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str
         T0,
         T0,
         None,
-        model.Labels(),
+        items_label.Labels(),
         head=head,
         closes=tuple(map(ref, closes)),
     )

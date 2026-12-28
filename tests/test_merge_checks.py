@@ -7,16 +7,16 @@ from typing import Any
 
 import pytest
 
-from shipmill.autonomy import Autonomy
 from shipmill.commands import merge__checks
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.branch_rules import Classic, Unreadable
 from shipmill.domain.release.command_kind import Command, Kind, Reading, classify, coverage, parts
 from shipmill.domain.release.required_check import Required, read
 from shipmill.domain.release.workflow_file import Step, events, jobs, steps
-from shipmill.errors import ReleaseError
 from shipmill.host.workflow_files import in_checkout, package_scripts
 from shipmill.ops.merge_checks import Report, report
 from shipmill.ops.required_contexts import RulesReader, required_contexts
+from shipmill.policy.autonomy import Autonomy
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text
@@ -284,7 +284,7 @@ def test_s080_5_an_expression_working_directory_is_unknown(tmp_path: Path) -> No
 def test_s080_5_a_package_json_that_isnt_json_fails_naming_it(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text("{", encoding="utf-8")
     text = "jobs:\n  web:\n    steps:\n      - run: npm test\n"
-    with pytest.raises(ReleaseError, match="package.json is not JSON"):
+    with pytest.raises(ShipmillError, match="package.json is not JSON"):
         _read(text, tmp_path)
 
 
@@ -353,14 +353,14 @@ def test_s080_7_this_repos_ci_check_proves() -> None:
 class FakeRules:
     """A RulesReader over fixed answers, recording each read; a ReleaseError value is raised"""
 
-    rules: list[dict[str, Any]] | ReleaseError = field(default_factory=list)
+    rules: list[dict[str, Any]] | ShipmillError = field(default_factory=list)
     sets: dict[int, dict[str, Any]] = field(default_factory=dict)
-    classic: Classic | ReleaseError = field(default_factory=lambda: Classic(True, None))
+    classic: Classic | ShipmillError = field(default_factory=lambda: Classic(True, None))
     reads: list[str] = field(default_factory=list)
 
     def branch_rules(self, repo: str, branch: str) -> Sequence[Mapping[str, Any]]:
         self.reads.append(f"rules {repo} {branch}")
-        if isinstance(self.rules, ReleaseError):
+        if isinstance(self.rules, ShipmillError):
             raise self.rules
         return self.rules
 
@@ -373,7 +373,7 @@ class FakeRules:
 
     def protection(self, repo: str, branch: str) -> Classic:
         self.reads.append(f"protection {branch}")
-        if isinstance(self.classic, ReleaseError):
+        if isinstance(self.classic, ShipmillError):
             raise self.classic
         return self.classic
 

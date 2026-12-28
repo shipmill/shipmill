@@ -11,13 +11,13 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import pool_findings, pool_record, pool_text
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.pool_findings import CITED, PoolDirection
 from shipmill.domain.items.pool_item import Pool, PoolItem
 from shipmill.domain.items.pool_proposal import is_proposal_id, ref_of
 from shipmill.domain.items.pull_plan import plan_serves
-from shipmill.errors import ReleaseError
 
 from .test_pool import FIXTURE, fixture_pool, pull
 
@@ -91,7 +91,7 @@ def test_a_proposal_id_is_p_and_eight_lowercase_hex_digits(text: str) -> None:
 @pytest.mark.parametrize("times", ['["2026-12-01", "2026-12-01T00:00:00Z"]', '["x", "y"]', "[1, 2]"])
 def test_a_held_line_with_a_malformed_time_is_refused(times: str) -> None:
     line = f'Held: 1 self-found issues. <!-- pool:{{"held":{{"7":{times}}}}} -->'
-    with pytest.raises(ReleaseError, match="each with its zone"):
+    with pytest.raises(ShipmillError, match="each with its zone"):
         pool_record.held_of(line)
 
 
@@ -99,7 +99,7 @@ def test_s171_36_changed_a_number_past_eighteen_digits_names_no_item_and_no_goal
     """`domain.grammar`'s NUMBER, as every other reader of a reference and a goal id"""
     longest, longer = "9" * 18, "9" * 19
     assert pool_record.parse_ref(f"Acme/App#{longest}") == ref_of("acme/app", int(longest))
-    with pytest.raises(ReleaseError, match="no owner/name#N"):
+    with pytest.raises(ShipmillError, match="no owner/name#N"):
         pool_record.parse_ref(f"Acme/App#{longer}")
     body = f"## Plan\n\n- Serves: G-{longer}, G-{longest}, G-12\n"
     assert pool_findings.plan_serves(pull(9, body), plan_serves) == pool_findings.Serves((f"G-{longest}", "G-12"))

@@ -7,7 +7,7 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.direction import DIRECTION, Comparison, Measure, Metric, Unit
 
 from .conftest import inited_checkout
@@ -354,7 +354,7 @@ def test_s027_2_a_measure_is_a_value_object_that_refuses_what_check_refuses() ->
         "",
         "human_touch < 9%\n",
     ):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             Measure.parse(bad)
 
 

@@ -9,11 +9,11 @@ import pytest
 from shipmill import cli_command, refused
 from shipmill.commands._doctor.row import Row
 from shipmill.deprecations import CATALOGUE, DeprecationId, find, relied_on
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.version import Version
 from shipmill.policy import Policy
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find as find_upgrade
-from shipmill.version import Version
 
 from .conftest import POLICY, Repo
 from .doctoring import doctor
@@ -139,7 +139,7 @@ def test_s047_11_the_check_reads_a_parsed_config_with_no_checkout() -> None:
 
 
 def test_a_deprecation_id_is_checked_and_an_unknown_one_named() -> None:
-    with pytest.raises(ReleaseError, match="lowercase words joined by '-'"):
+    with pytest.raises(ShipmillError, match="lowercase words joined by '-'"):
         DeprecationId("Agents PRS")
-    with pytest.raises(ReleaseError, match="unknown deprecation nope; known: agents-prs, agents-prompt-land"):
+    with pytest.raises(ShipmillError, match="unknown deprecation nope; known: agents-prs, agents-prompt-land"):
         find(DeprecationId("nope"))

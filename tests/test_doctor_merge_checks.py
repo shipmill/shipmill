@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.autonomy import Autonomy
 from shipmill.commands._doctor.row import Row
 from shipmill.domain.release.caller import CALLER
 from shipmill.host.workflow_files import in_checkout, package_scripts
 from shipmill.ops.merge_checks import ROW, report
+from shipmill.policy.autonomy import Autonomy
 
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor, main

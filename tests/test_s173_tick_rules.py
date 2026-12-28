@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.commands import gate
 from shipmill.commands.gate import waits_for_window
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.launch import Launches
@@ -26,10 +26,11 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.host.git import Git, state_dir
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.autonomy import Hold
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 from shipmill.store.gate_records import HANDED, save_handed
@@ -37,7 +38,6 @@ from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.precheck_side import GateSide
 from shipmill.store.tick_reads import KNOWN
 from shipmill.store.walk_records import HELD
-from shipmill.version import Version
 
 from . import source_tree
 from .claims_hub import FakeHub
@@ -180,7 +180,7 @@ def test_a_malformed_held_json_fails_the_tick_before_the_refresh(checkout: Git) 
     seen: list[str] = []
     call = tick_call(checkout)
 
-    with pytest.raises(ReleaseError, match="held.json"):
+    with pytest.raises(ShipmillError, match="held.json"):
         tick(replace(gate.ports(call, host), checkout=Refreshed(call, seen)), Given(REPO, NOW))
 
     assert seen == []

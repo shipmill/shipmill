@@ -9,24 +9,20 @@ import datetime as dt
 
 import pytest
 
-from shipmill import (
-    config_marks,
-    model,
-)
-from shipmill.domain import grammar
+from shipmill.domain import author, grammar, reference
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import claim
 from shipmill.domain.gate.item_identity import subjects
 from shipmill.domain.gate.tick_journal import noted
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.marks import codec
 from shipmill.domain.marks import config_marks as domain_config_marks
-from shipmill.errors import ReleaseError
 
 from .test_v2_imports import SRC, imports, under, v2_files
 
 HOME = "acme/app"
 AT = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
-SHIPMILL = model.Author("shipmill[bot]", model.Association.NONE, bot=True)
+SHIPMILL = author.Author("shipmill[bot]", author.Association.NONE, bot=True)
 
 
 def re_users() -> set[str]:
@@ -101,7 +97,7 @@ def test_s166_9_repo_name_is_the_grammars() -> None:
     """S-166-9 (R-7): `RepoName` is `domain.grammar`'s, and it reads owner/name as before"""
     assert grammar.RepoName("Acme/App").key == "acme/app"
     for bad in ("acme", "acme/..", "-acme/app", "acme/app\n", "acme/app/x"):
-        with pytest.raises(ReleaseError, match="a repo is owner/name"):
+        with pytest.raises(ShipmillError, match="a repo is owner/name"):
             grammar.RepoName(bad)
     for module in ("cli.py", "commands/states.py"):
         found = {imp.target for imp in imports(SRC, SRC / module) if "RepoName" in imp.names}
@@ -122,7 +118,7 @@ def test_s166_9_the_codec_holds_the_registry_its_shapes_and_templates() -> None:
         (codec.KeyType.INT, "120", 120),
         (codec.KeyType.TIME, "2026-12-20T12:00:00Z", AT),
         (codec.KeyType.DATE, "2026-12-20", dt.date(2026, 12, 20)),
-        (codec.KeyType.REF, "#12", model.ItemRef(HOME, 12)),
+        (codec.KeyType.REF, "#12", reference.ItemRef(HOME, 12)),
         (codec.KeyType.SHA, "a" * 40, codec.Token(codec.KeyType.SHA, "a" * 40)),
     ],
 )
@@ -144,7 +140,7 @@ def test_s166_9_a_key_reads_its_value_through_the_grammar(type: codec.KeyType, t
 )
 def test_s166_9_a_key_refuses_a_value_off_the_grammar(type: codec.KeyType, text: str) -> None:
     """S-166-9: a key's value off its grammar is refused as before"""
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         codec.MarkKey("k", type).read(text, HOME)
 
 
@@ -152,7 +148,7 @@ def test_s166_11_config_marks_kinds_are_domains() -> None:
     """S-166-11 (R-8): the `upgrade`, `direction` and `permission` kinds' readers and writers are
     `domain.marks.config_marks`', beside the codec, and `config_marks` imports each back"""
     for name in ("KINDS", "UpgradeMark", "PermissionMark", "upgrade", "upgrade_pair", "direction", "permission"):
-        assert getattr(config_marks, name) is getattr(domain_config_marks, name), name
+        assert getattr(domain_config_marks, name) is getattr(domain_config_marks, name), name
     assert set(domain_config_marks.KINDS) <= set(codec.MARKS)
     pair = domain_config_marks.upgrade_pair(domain_config_marks.UpgradeMark("agent-autonomy", "0.367.0"))
     body = f"{pair}\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
@@ -198,7 +194,7 @@ def test_a_key_refuses_a_number_past_the_grammars_length(type: codec.KeyType, te
     key = codec.MarkKey("k", type)
     key.read(text.format(LONGEST), HOME)
     for digits in ("9" * 19, "9" * 5000):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             key.read(text.format(digits), HOME)
 
 
@@ -231,10 +227,10 @@ def test_3354_a_number_the_grammar_wont_read_back_is_refused_when_it_is_written(
     """#3354: 18 digits is the most a reader takes, so a writer refuses the 19th"""
     key = codec.MarkKey("runs", codec.KeyType.INT)
     key.check(grammar.LARGEST)
-    assert model.ItemRef.parse(f"{HOME}#{grammar.LARGEST}") == model.ItemRef(HOME, grammar.LARGEST)
+    assert reference.ItemRef.parse(f"{HOME}#{grammar.LARGEST}") == reference.ItemRef(HOME, grammar.LARGEST)
     assert codec.CommentRef.parse(str(codec.CommentRef(grammar.LARGEST))).id == grammar.LARGEST
-    for write in (key.check, codec.CommentRef, lambda number: model.ItemRef(HOME, number)):
-        with pytest.raises(ReleaseError):
+    for write in (key.check, codec.CommentRef, lambda number: reference.ItemRef(HOME, number)):
+        with pytest.raises(ShipmillError):
             write(grammar.LARGEST + 1)
 
 

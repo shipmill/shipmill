@@ -5,12 +5,12 @@ do, as shipmill's own body counts by its `item` pair"""
 
 from typing import Any
 
-from shipmill import item_facts, item_marks
-from shipmill.domain.items import closed_rules, intake_answers, item_rules, item_text, upstream_reports
+from shipmill import item_facts
+from shipmill.domain.items import closed_rules, intake_answers, item_marks, item_rules, item_text, upstream_reports
 from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.domain.items.upstream_reports import Child
+from shipmill.domain.reference import GoalRef
 from shipmill.forge import triage_facts
-from shipmill.model import GoalRef
 from shipmill.ops import spec_approval
 from shipmill.ops.gate_thread import body_reading
 from shipmill.state import triage

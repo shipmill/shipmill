@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.domain.items import intake_rows
 from shipmill.domain.items.plan_rows import Goal
-from shipmill.model import CommentRef
+from shipmill.domain.marks.codec import CommentRef
 
 from . import items, questions, watch_out
 from .test_intake_plans import BOT, comment, issue, owner

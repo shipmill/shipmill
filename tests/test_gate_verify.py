@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.verified import Result, Verified, VerifyEntry
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.host.verify import Headless, fingerprint, plan, plugin_root
 from shipmill.store.verified import VERIFY, load_verified, save_verified
@@ -52,7 +52,7 @@ def test_s064_6_a_settings_file_that_isnt_utf8_is_a_check_error(tmp_path: Path, 
         return bad.decode() if which == "project" else None
 
     session = Headless.of([], {"PATH": "/usr/bin"}, home)
-    with pytest.raises(ReleaseError, match="UTF-8"):
+    with pytest.raises(ShipmillError, match="UTF-8"):
         plan(COMMANDS, checkout, session, lambda: "main", show, lambda: (tmp_path, "0.128.4"), no_git)
 
 
@@ -119,7 +119,7 @@ def test_s064_7_the_plugin_version_is_the_install_a_session_loads(checkout: Git,
 
     assert plugin_root(checkout.root, run, tmp_path) == (tmp_path, "0.128.4")
     listing.clear()
-    with pytest.raises(ReleaseError, match="no shipmill@shipmill install applies"):
+    with pytest.raises(ShipmillError, match="no shipmill@shipmill install applies"):
         plugin_root(checkout.root, run, tmp_path)
 
 
@@ -133,9 +133,9 @@ def test_s064_6_verify_json_round_trips_and_a_malformed_one_fails(tmp_path: Path
     assert load_verified(path) == result
     saved = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps(saved | {"at": "2026-10-04T12:00:00"}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="at has no time zone"):
+    with pytest.raises(ShipmillError, match="at has no time zone"):
         load_verified(path)
     entry = {"command": "x", "result": "maybe", "detail": ""}
     path.write_text(json.dumps(saved | {"entries": [entry]}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="malformed"):
+    with pytest.raises(ShipmillError, match="malformed"):
         load_verified(path)

@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.app_permissions import PERMISSIONS
 from shipmill.domain.gate.session_launch import background_command
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import UNAVAILABLE_FIX, Answer
 from shipmill.forge.app_installation import app_check, install_fix, kept_bot_id
 from shipmill.forge.auth_preflight import GitHubAuth, github_auth
@@ -33,7 +33,7 @@ CACHED_ID = 4242  # unlike BOT_ID, so an answer shows which one it used
 FORBIDDEN = Answer(403, '{"message": "Resource not accessible by integration"}')
 
 
-def verdict(error: ReleaseError) -> GitHubAuth:
+def verdict(error: ShipmillError) -> GitHubAuth:
     """What the tick reports of a failed check"""
     return GitHubAuth.app_failed(error, APP_ID, REPO)
 
@@ -61,7 +61,7 @@ def test_a_check_signs_with_the_time_it_is_called_at(tmp_path: Path) -> None:
 def test_a_missing_openssl_is_named_with_the_app_and_the_repo(tmp_path: Path) -> None:
     missing = str(tmp_path / "bin" / "openssl")
     api = FakeApi()
-    with pytest.raises(ReleaseError, match=f"{missing} not found") as failed:
+    with pytest.raises(ShipmillError, match=f"{missing} not found") as failed:
         app_check(REPO, key_file(tmp_path), tmp_path, Openssl(missing), api)(APP_ID)
     found = verdict(failed.value)
     assert found.problem is not None and found.problem.startswith(f"the App {APP_ID} can't reach {REPO}: {missing} not")
@@ -71,7 +71,7 @@ def test_a_missing_openssl_is_named_with_the_app_and_the_repo(tmp_path: Path) ->
 # proves: S-048-4
 def test_a_missing_key_names_its_path_and_the_two_ways_to_get_one(tmp_path: Path) -> None:
     key = tmp_path / ".config" / "shipmill" / f"app-{APP_ID}.pem"
-    with pytest.raises(ReleaseError) as failed:
+    with pytest.raises(ShipmillError) as failed:
         app_check(REPO, None, tmp_path, FakeSigner(), FakeApi())(APP_ID)
     found = verdict(failed.value)
     assert found.problem == f"no App private key at {key}"
@@ -99,7 +99,7 @@ def others(error: str) -> tuple[str, str]:
     ids=["404", "no id", "another login", "403", "500"],
 )
 def test_a_bot_account_not_read_fails_the_check(tmp_path: Path, answer: Answer, problem: str, fix: str) -> None:
-    with pytest.raises(ReleaseError) as failed:
+    with pytest.raises(ShipmillError) as failed:
         app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), FakeApi(bot=answer))(APP_ID)
     found = verdict(failed.value)
     assert (found.problem, found.fix) == (problem, fix)
@@ -112,7 +112,7 @@ def test_a_home_repos_check_fails_on_a_listed_repo_the_app_misses(tmp_path: Path
         api.granted["romamo/web"] = {"contents": "read", "issues": "read", "pull_requests": "read", "metadata": "read"}
     else:
         del api.installs["romamo/web"]
-    with pytest.raises(ReleaseError) as failed:
+    with pytest.raises(ShipmillError) as failed:
         app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, lambda: LISTED)(APP_ID)
     assert verdict(failed.value).problem == (
         "app demo-agent on romamo/web lacks these permissions: Issues: write"
@@ -174,7 +174,7 @@ def test_malformed_ids_fail_the_check_and_are_neither_trusted_nor_replaced(
     tmp_path: Path, content: str, reason: str
 ) -> None:
     path, api = bots(tmp_path, content), FakeApi()
-    with pytest.raises(ReleaseError) as failed:
+    with pytest.raises(ShipmillError) as failed:
         app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, bots=BotIds(path, True))(APP_ID)
     assert str(failed.value) == (
         f"the bot id cache {path} is malformed ({reason}); delete it, and the next App check reads the id again"
@@ -253,7 +253,7 @@ def test_git_reads_the_bot_and_the_helper_from_a_sessions_env(tmp_path: Path) ->
 
 def test_with_no_gh_to_wrap_there_is_no_env_and_no_helper(tmp_path: Path) -> None:
     """D-14: a failure to set up the App's identity, never a session as the host's login"""
-    with pytest.raises(ReleaseError, match="gh not found on PATH"):
+    with pytest.raises(ShipmillError, match="gh not found on PATH"):
         prepared(tmp_path, str(tmp_path / "empty"))
     helpers = tmp_path / "helpers"
     assert not helpers.exists() or list(helpers.iterdir()) == []

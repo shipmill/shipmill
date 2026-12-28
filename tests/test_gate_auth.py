@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 import pytest
 
 from shipmill.commands._doctor.session_rows import auth_row
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.launch import Launch, Process
-from shipmill.errors import ReleaseError
 from shipmill.host.claude import COMMAND, claude_auth
 from shipmill.host.git import Git, state_dir
 from shipmill.store.launches import RECORD, load_launch
@@ -94,5 +94,5 @@ def test_a_malformed_dead_record_is_refused(checkout: Git, dead: object) -> None
     path = state_dir(checkout) / RECORD
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"fingerprint": "f", "session": "s1", "at": NOW.isoformat(), "dead": dead}))
-    with pytest.raises(ReleaseError, match="is malformed"):
+    with pytest.raises(ShipmillError, match="is malformed"):
         load_launch(path)

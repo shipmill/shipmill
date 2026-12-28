@@ -5,9 +5,9 @@ import tomllib
 
 import pytest
 
-from shipmill.environments import Pointer, Probe
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Policy
+from shipmill.policy.environments import Pointer, Probe
 
 from .conftest import POLICY
 
@@ -56,14 +56,14 @@ def test_s084_1_an_environment_without_probes_has_none() -> None:
     ],
 )
 def test_s084_1_a_malformed_probe_names_its_table_and_key(text: str, message: str) -> None:
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         load(text)
 
 
 def test_s084_1_a_21st_probe_is_refused() -> None:
     twenty = "".join(probe(name=f"p{i}", path=f"/{i}") for i in range(20))
     assert len(load(twenty).environments["staging"].probes) == 20
-    with pytest.raises(ReleaseError, match=rf"{TABLE}: probes holds 21 tables; at most 20"):
+    with pytest.raises(ShipmillError, match=rf"{TABLE}: probes holds 21 tables; at most 20"):
         load(twenty + probe(name="p20", path="/20"))
 
 
@@ -106,7 +106,7 @@ def test_s125_1_a_config_without_deploy_loads_every_environment_as_a_tag_one() -
     ],
 )
 def test_s125_1_a_misdeclared_push_environment_names_its_table_and_key(text: str, message: str) -> None:
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         load(text)
 
 

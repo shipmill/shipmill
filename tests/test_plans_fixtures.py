@@ -1,10 +1,10 @@
 """The shared plan fixtures (tests/plans.py) are what their readers read: the plan body parses
 as its goal, revision and Work items, and each marked text opens with the pair plan_marks reads (spec 160)"""
 
-from shipmill import item_marks, plan_marks
-from shipmill.agent_marker import stripped
-from shipmill.domain.items import goal_plan, plan_answers
-from shipmill.model import ItemRef
+from shipmill.domain.items import goal_plan, item_marks, plan_answers
+from shipmill.domain.marks import plan_marks
+from shipmill.domain.marks.agent_marker import stripped
+from shipmill.domain.reference import ItemRef
 
 from . import pairs, plans
 

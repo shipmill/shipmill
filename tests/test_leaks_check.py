@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.leaks import FIX, WARNING
+from shipmill.domain.leaks import FIX, WARNING
 
 from .leak_commands import failed, found, ran
 from .moved_commands import Ran

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands.product_show import goal_of, home_of
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge.product_home import home_direction
 from shipmill.policy.direction import (
     DIRECTION,
@@ -192,7 +192,7 @@ def test_s105_2_check_refuses_a_measure_line_under_a_goal_of_kind_goal(
     ],
 )
 def test_s105_2_read_goal_refuses_an_empty_part_and_an_invalid_date(text: str, rule: str) -> None:
-    with pytest.raises(ReleaseError, match=rule):
+    with pytest.raises(ShipmillError, match=rule):
         read_goal(text)
 
 
@@ -218,13 +218,13 @@ def test_s105_3_a_period_and_a_space_inside_the_outcome_or_check_reads_whole() -
 
 
 def test_s105_3_a_form_built_from_parts_that_dont_read_back_is_refused() -> None:
-    with pytest.raises(ReleaseError, match="doesn't read back"):
+    with pytest.raises(ShipmillError, match="doesn't read back"):
         GoalForm("A. Check: B", "C", Horizon.parse("0.7.0"))
-    with pytest.raises(ReleaseError, match="its check is empty"):
+    with pytest.raises(ShipmillError, match="its check is empty"):
         GoalForm("A", " ", Horizon.parse("0.7.0"))
-    with pytest.raises(ReleaseError, match="both a goal's labels"):
+    with pytest.raises(ShipmillError, match="both a goal's labels"):
         MeasureForm("A", "B. Check: C", "D")
-    with pytest.raises(ReleaseError, match="a horizon is"):
+    with pytest.raises(ShipmillError, match="a horizon is"):
         Horizon("Q4", None)
 
 
@@ -317,7 +317,7 @@ def test_s105_4_a_components_product_goals_read_the_same_way() -> None:
     assert shown.goals is not None and shown.non_goals is None
     assert [goal.kind for goal in shown.goals] == ["goal", "goal", "measure", "measure", None]
     assert shown.goals[0].past is True
-    with pytest.raises(ReleaseError, match=r"acme/home:docs/product.md:13: G-1: a horizon is a date"):
+    with pytest.raises(ShipmillError, match=r"acme/home:docs/product.md:13: G-1: a horizon is a date"):
         home_direction("acme/home", lambda path: direction("- G-1: Fast. Check: p90. By: Q4\n"))
 
 

@@ -7,13 +7,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks, item_marks
-from shipmill.domain.items import triage_text
+from shipmill.domain.items import command_marks, item_marks, triage_text
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR
+from shipmill.domain.reference import ItemRef
 from shipmill.host.git import Git
-from shipmill.leaks import PRIVATE_FILE
-from shipmill.model import ItemRef
 from shipmill.ops.spec_open import PUSH_FIX, lowered
+from shipmill.policy.private_file import PRIVATE_FILE
 
 from . import items, triage_rules
 from .conftest import POLICY

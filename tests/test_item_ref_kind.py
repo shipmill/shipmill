@@ -13,19 +13,23 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, model, status
+from shipmill.commands import status
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import gate_records, listing, pull_change
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.gate.triage_line import waits_on
-from shipmill.domain.items import pool_findings, pool_record
+from shipmill.domain.items import kind, pool_findings, pool_record
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.pool_item import PoolItem
 from shipmill.domain.items.pool_proposal import ProposalKind, proposal_id, ref_of
 from shipmill.domain.items.pull_plan import plan_serves
+from shipmill.domain.reference import ItemRef
 from shipmill.domain.release import milestone_goal
-from shipmill.errors import ReleaseError
 from shipmill.forge import change_check
-from shipmill.model import ItemFacts, ItemRef, Kind
-from shipmill.status import parse_issues
 from shipmill.store import gate_records as record_files
 
 from . import source_tree
@@ -59,7 +63,7 @@ def test_s153_1_only_item_ref_declares_a_repo_and_a_number() -> None:
     # S-161-27: ItemRef holds a number or a goal id in one field, `item`, its number a property
     refs = {f"{module}.{node.name}" for module, node in classes() if set(fields(node)) == {"repo", "item"}}
     assert refs == {"domain.reference.ItemRef"}  # spec 166: lifted from model, which imports it back
-    assert model.ItemRef.__module__ == "shipmill.domain.reference"
+    assert reference.ItemRef.__module__ == "shipmill.domain.reference"
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
@@ -78,7 +82,7 @@ def test_s153_1_no_enum_but_model_kind_has_a_member_issue() -> None:
             if "issue" in values:
                 found.add(f"{module}.{node.name}")
     assert found == {"domain.items.kind.Kind"}  # spec 166: lifted from model, which imports it back
-    assert model.Kind.__module__ == "shipmill.domain.items.kind"
+    assert kind.Kind.__module__ == "shipmill.domain.items.kind"
     assert issubclass(Kind, Enum) and {k.value for k in Kind} == {"issue", "pull", "goal"}  # S-161-27
 
 
@@ -92,7 +96,7 @@ def test_s153_2_no_dataclass_has_a_pull_bool() -> None:
 
 @pytest.mark.parametrize(
     "record",
-    [item_list.Listed, pull_change.SpecIssue, PoolItem],
+    [items_listing.Listed, pull_change.SpecIssue, PoolItem],
 )
 def test_s153_2_the_readers_records_carry_kind(record: type) -> None:
     hints = typing.get_type_hints(record)
@@ -120,9 +124,9 @@ def test_s153_3_parse_reads_a_home_item_and_refuses_the_rest() -> None:
     assert ItemRef.parse("#5", home="o/r") == ItemRef("o/r", 5) and str(ItemRef.parse("#5", home="o/r")) == "o/r#5"
     assert str(ItemRef.parse("My_Org/lib.js#12")) == "My_Org/lib.js#12"
     for bad in ("#5", "o/r", "o r/x#5", "o/r#0", "#0", "o/r#5 x", "o/r#-1"):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             ItemRef.parse(bad)
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         ItemRef.parse("5", home="o/r")
 
 
@@ -130,7 +134,7 @@ def test_s153_3_parse_reads_a_home_item_and_refuses_the_rest() -> None:
     ("repo", "number"), [("o r/x", 5), ('o"/x', 5), ("o/x#", 5), ("o", 5), ("o/r", 0), ("o/r", -2)]
 )
 def test_s153_3_a_reference_outside_its_grammar_is_refused_at_construction(repo: str, number: int) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         ItemRef(repo, number)
 
 
@@ -185,7 +189,7 @@ def test_s153_4_a_closed_wait_on_no_item_counts_for_nothing_as_on_main() -> None
 def test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message() -> None:
     line = {"number": 4, "state": "NEW", "title": "t", "note": ""}
     for bad in ("#7", "acme/web", 7, "acme/web#0", "a b/web#7"):
-        with pytest.raises(ReleaseError, match="triage_state.py printed a parent that is no owner/name#N"):
+        with pytest.raises(ShipmillError, match="triage_state.py printed a parent that is no owner/name#N"):
             parse_issues(json.dumps(line | {"parent": bad}))
 
 

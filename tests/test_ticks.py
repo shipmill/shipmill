@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
-from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
+from shipmill.policy.schedule import Window
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.ticks import HOURLY, Tick, Ticks, crons, missing, needed
-from shipmill.schedule import Window
 
 from .conftest import POLICY, Repo
 from .connecting import init_caller, main
@@ -182,7 +182,7 @@ def test_s015_8_init_caller_writes_only_the_release_workflow_from_the_policy(rep
 
 def test_s015_8_init_caller_refuses_an_existing_release_workflow_without_force(repo: Repo) -> None:
     repo.write(str(CALLER), "hand-written\n")
-    with pytest.raises(ReleaseError, match=re.escape(f"{CALLER} exists; pass --force to overwrite")):
+    with pytest.raises(ShipmillError, match=re.escape(f"{CALLER} exists; pass --force to overwrite")):
         main(["--repo", str(repo.root), "init", "--caller"])
     assert repo.read(str(CALLER)) == "hand-written\n"
     assert main(["--repo", str(repo.root), "init", "--caller", "--force"]) == 0
@@ -200,7 +200,7 @@ def test_s015_8_init_caller_exits_2_without_a_policy(repo: Repo) -> None:
 
 def test_s015_8_init_caller_refuses_a_policy_that_does_not_load_with_its_error(repo: Repo) -> None:
     _policy(repo, '[lanes.rc]\nschedule = ["Mon-Fri 7am UTC"]\n')
-    with pytest.raises(ReleaseError, match="a window is '<days> HH:MM <zone>'"):
+    with pytest.raises(ShipmillError, match="a window is '<days> HH:MM <zone>'"):
         main(["--repo", str(repo.root), "init", "--caller"])
     assert not (repo.root / CALLER).exists()
 

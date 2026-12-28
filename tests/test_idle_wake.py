@@ -10,11 +10,11 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.prompt import idle_line
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 
 from .prompt_text import prompt
@@ -58,7 +58,7 @@ def test_s092_5_a_malformed_wake_fails_to_load_naming_the_path(
 ) -> None:
     path = tmp_path / HANDED
     path.write_text(json.dumps({key: {"session": "s0", "at": NOW.isoformat(), "wake": wake}}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=re.escape(f"{path} is malformed") + ".*" + re.escape(refused)):
+    with pytest.raises(ShipmillError, match=re.escape(f"{path} is malformed") + ".*" + re.escape(refused)):
         load_handed(path)
 
 

@@ -8,8 +8,8 @@ session gets from `shipmill marker render item` and files through `shipmill gh`"
 import re
 from collections.abc import Sequence
 
-from shipmill import item_marks
-from shipmill.agent_marker import marked
+from shipmill.domain.items import item_marks
+from shipmill.domain.marks.agent_marker import marked
 
 REPO = "o/r"
 # how the skills' templates show an item pair a session prints with `shipmill marker render item`

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands.gate import to_stderr
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import refresh
@@ -93,7 +93,7 @@ def test_2491_a_fetch_that_keeps_failing_ends_the_tick_naming_the_failure(tmp_pa
     root, _ = checkout(tmp_path)
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 99, RESET)), cwd=root)
     slept: list[float] = []
-    with pytest.raises(ReleaseError, match=r"git ls-remote .*failed, run again after 5 s: .*Connection reset by peer"):
+    with pytest.raises(ShipmillError, match=r"git ls-remote .*failed, run again after 5 s: .*Connection reset by peer"):
         refresh(GitCheckout(Git(root, sleep=slept.append)), lambda: dt.datetime.now(dt.UTC), to_stderr)
     assert slept == [5.0] and calls(tmp_path) == 2
 
@@ -105,7 +105,7 @@ def test_a_checkout_with_tracked_changes_is_refused_until_they_go(tmp_path: Path
     (root / "by-hand.txt").write_text("x", encoding="utf-8")
     git.run("add", "by-hand.txt")
     for _ in range(2):
-        with pytest.raises(ReleaseError, match=r"has tracked changes \(by-hand.txt\): commit them"):
+        with pytest.raises(ShipmillError, match=r"has tracked changes \(by-hand.txt\): commit them"):
             refresh(GitCheckout(git), lambda: dt.datetime.now(dt.UTC), to_stderr)
     assert git.run("rev-parse", "HEAD") == before
     git.run("rm", "-q", "-f", "by-hand.txt")
@@ -118,7 +118,7 @@ def test_2491_an_auth_failure_or_a_missing_ref_is_not_run_again(tmp_path: Path, 
     root, _ = checkout(tmp_path)
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 99, stderr)), cwd=root)
     slept: list[float] = []
-    with pytest.raises(ReleaseError, match=named) as e:
+    with pytest.raises(ShipmillError, match=named) as e:
         Git(root, sleep=slept.append).track("main")
     assert slept == [] and calls(tmp_path) == 1
     assert "run again" not in str(e.value)
@@ -130,7 +130,7 @@ def test_2491_a_reset_beside_an_auth_failure_is_not_run_again(tmp_path: Path) ->
     both = f"{AUTH}\nfatal: the remote end hung up unexpectedly"
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 99, both)), cwd=root)
     slept: list[float] = []
-    with pytest.raises(ReleaseError, match="Authentication failed"):
+    with pytest.raises(ShipmillError, match="Authentication failed"):
         Git(root, sleep=slept.append).fetch("+refs/heads/main:refs/remotes/origin/main")
     assert slept == [] and calls(tmp_path) == 1
 

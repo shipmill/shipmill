@@ -13,10 +13,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_rules, model, question_family
-from shipmill.agent_marker import carries, marked
-from shipmill.domain.items import item_text, readings, triage_text
-from shipmill.errors import ReleaseError
+from shipmill import item_facts
+from shipmill.domain import author as domain_author
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item, item_rules, item_text, readings, state, triage_text
+from shipmill.domain.marks import codec, question_family
+from shipmill.domain.marks.agent_marker import carries, marked
 from shipmill.forge import triage_facts
 from shipmill.host.origin_head import state_folder
 from shipmill.ops.label_move import WITHDRAWN
@@ -84,7 +87,7 @@ def body_read(
     report, else a direct answer to the newest question before it), by its databaseId (spec 160
     section 3)"""
     marks = [
-        model.Marker.of(model.READ_KIND, "o/r", of=model.CommentRef(None), edited=stamp(created), v=model.READ_VERSION)
+        codec.Marker.of(codec.READ_KIND, "o/r", of=codec.CommentRef(None), edited=stamp(created), v=codec.READ_VERSION)
     ]
     for c in comments:
         if "databaseId" in c and not carries(str(c["body"])):
@@ -93,12 +96,12 @@ def body_read(
             asked_ = [int(q["databaseId"]) for q in before if question_family.is_question(str(q["body"]))]
             keys = threads.typed(str(c["body"]), asked_[-1] if asked_ else None)
             marks.append(
-                model.Marker.of(
-                    model.READ_KIND,
+                codec.Marker.of(
+                    codec.READ_KIND,
                     "o/r",
-                    of=model.CommentRef(c["databaseId"]),
+                    of=codec.CommentRef(c["databaseId"]),
                     edited=at,
-                    v=model.READ_VERSION,
+                    v=codec.READ_VERSION,
                     **keys,
                 )
             )
@@ -245,7 +248,7 @@ NODES: dict[str, dict[str, Any]] = {
 FLAGS = [(bot, only) for bot in (None, BOT) for only in (False, True)]
 
 
-def round_trip(folder: Path, facts: model.ItemFacts) -> model.ItemFacts:
+def round_trip(folder: Path, facts: item.ItemFacts) -> item.ItemFacts:
     """The facts written to the item cache's row and read back by its codec"""
     cache = Cache(folder, NoReads(), lambda: T0, listed_mounts=LOCAL)
     try:
@@ -258,7 +261,7 @@ def round_trip(folder: Path, facts: model.ItemFacts) -> model.ItemFacts:
 
 
 def gate(
-    facts: model.ItemFacts, bot: str | None, only: bool, maintainers: Container[str] = MAINTAINERS
+    facts: item.ItemFacts, bot: str | None, only: bool, maintainers: Container[str] = MAINTAINERS
 ) -> tuple[str, str] | None:
     return item_rules.gate_rule(facts, bot, only, None, maintainers)
 
@@ -321,7 +324,7 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     relay = facts.comments[1]
     said = relay_of(relay)
     assert said is not None and (said.by, said.veto, said.refused) == ("amy", True, None)
-    assert relay.agent and relay.author == model.Author(BOT, model.Association.NONE, True)
+    assert relay.agent and relay.author == domain_author.Author(BOT, domain_author.Association.NONE, True)
     refused = relay_of(item_facts.issue_facts(NODES["a relay refused"], REPO).comments[1])
     assert refused is not None and refused.by == "amy" and refused.refused is not None
     assert relay_of(item_facts.issue_facts(NODES["a legacy relay"], REPO).comments[1]) is None
@@ -333,11 +336,11 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     upgrade = item_facts.issue_facts(NODES["the workflow's upgrade"], REPO)
     assert upgrade.body is not None
     assert [(m.kind, m.spot is not None and m.spot.head) for m in upgrade.body.marks][0] == ("upgrade", True)
-    assert item_rules.upgrade_issue(upgrade) and upgrade.author == model.Author(
-        "github-actions[bot]", model.Association.NONE, True
+    assert item_rules.upgrade_issue(upgrade) and upgrade.author == domain_author.Author(
+        "github-actions[bot]", domain_author.Association.NONE, True
     )
-    assert item_facts.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
-        "github-actions[bot]", model.Association.NONE, False
+    assert item_facts.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == domain_author.Author(
+        "github-actions[bot]", domain_author.Association.NONE, False
     )
 
 
@@ -349,18 +352,18 @@ def test_the_facts_hold_no_text_of_a_relay_or_a_veto(tmp_path: Path) -> None:
         assert text not in stored
 
 
-def relay_of(remark: model.Remark) -> question_family.Relay | None:
+def relay_of(remark: item.Remark) -> question_family.Relay | None:
     """What a comment's opening relay marker says (S-160-18: a relay is its marker's keys)"""
     found = remark.opening
     return None if found is None or found.kind != question_family.RELAY_KIND else question_family.of_relay(found)
 
 
 def test_model_a_relay_marker_refuses_what_is_no_login() -> None:
-    with pytest.raises(ReleaseError):
-        model.Marker.of("relay", "o/r", by="no such login!", option=1)
-    relay = model.Marker.of("relay", "o/r", by="amy", option=1)
-    with pytest.raises(ReleaseError, match="holds no marker"):
-        model.Remark(model.Author("amy", model.Association.OWNER), T0, marks=(relay,))
+    with pytest.raises(ShipmillError):
+        codec.Marker.of("relay", "o/r", by="no such login!", option=1)
+    relay = codec.Marker.of("relay", "o/r", by="amy", option=1)
+    with pytest.raises(ShipmillError, match="holds no marker"):
+        item.Remark(domain_author.Author("amy", domain_author.Association.OWNER), T0, marks=(relay,))
 
 
 def checkout(path: Path) -> Path:
@@ -399,7 +402,7 @@ def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> 
     assert folder is not None
     cache = Cache(folder, NoReads(), lambda: T0, listed_mounts=LOCAL)
     try:
-        rows = {n: cache.known(model.ItemRef("o/r", n)) for n in printed}
+        rows = {n: cache.known(reference.ItemRef("o/r", n)) for n in printed}
     finally:
         cache.close()
     gated = {}
@@ -418,7 +421,7 @@ REFUSED = issue(by=author(REFUSED_LOGIN), association="NONE", number=1)
 
 
 def test_an_issue_whose_facts_are_refused_is_gated_by_its_text() -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         item_facts.issue_facts(REFUSED, REPO)
     assert triage_facts.readable_facts(REFUSED, REPO) is None
     assert triage_text.gated(REFUSED, BOT, True) == ("UNTRUSTED", f"opened by @{REFUSED_LOGIN} (none)")
@@ -434,7 +437,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> 
     assert folder is not None
     cache = Cache(folder, NoReads(), lambda: T0, listed_mounts=LOCAL)
     try:
-        assert cache.known(model.ItemRef("o/r", 1)) is not None
+        assert cache.known(reference.ItemRef("o/r", 1)) is not None
     finally:
         cache.close()
     refused = {**earlier, "updatedAt": "2026-12-15T10:00:00Z"}
@@ -443,7 +446,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> 
     keep_facts([refused], REPO, T0 + dt.timedelta(hours=1), top)
     cache = Cache(folder, NoReads(), lambda: T0 + dt.timedelta(hours=1), listed_mounts=LOCAL)
     try:
-        assert cache.known(model.ItemRef("o/r", 1)) is None
+        assert cache.known(reference.ItemRef("o/r", 1)) is None
     finally:
         cache.close()
 
@@ -467,7 +470,7 @@ def test_the_triage_read_goes_on_past_an_issue_whose_facts_are_refused(tmp_path:
     assert folder is not None
     cache = Cache(folder, NoReads(), lambda: T0, listed_mounts=LOCAL)
     try:
-        rows = {n: cache.known(model.ItemRef("o/r", n)) for n in printed}
+        rows = {n: cache.known(reference.ItemRef("o/r", n)) for n in printed}
     finally:
         cache.close()
     assert rows[1] is None
@@ -485,7 +488,7 @@ def test_an_issue_whose_facts_are_refused_is_held_unread(tmp_path: Path) -> None
     proc = run_in_checkout(top, [node], "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
     assert proc.returncode in (0, 1), proc.stderr
     printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
-    assert printed == {3: (model.UNREAD, item_rules.REFUSED_UNREAD)}, proc.stderr
+    assert printed == {3: (state.UNREAD, item_rules.REFUSED_UNREAD)}, proc.stderr
 
 
 @pytest.mark.parametrize(
@@ -501,7 +504,7 @@ def test_a_comment_whose_author_is_refused_holds_its_issue_unread(tmp_path: Path
     triage read goes on, that issue reads UNREAD naming the refusal, and the other issue reads as
     it would without it"""
     bad = issue(said("Looks right"), refused, number=1)
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         item_text.author_of(refused)
     assert triage_facts.readable_facts(bad, REPO) is None
     nodes = [bad, {**NODES["asked"], "number": 2}]
@@ -513,7 +516,7 @@ def test_a_comment_whose_author_is_refused_holds_its_issue_unread(tmp_path: Path
         lines = map(json.loads, proc.stdout.splitlines())
         printed = {line["number"]: (line["state"], line["note"]) for line in lines}
         assert printed == {
-            1: (model.UNREAD, item_rules.REFUSED_UNREAD),
+            1: (state.UNREAD, item_rules.REFUSED_UNREAD),
             2: ("NEEDS_DECISION", "waits on a reply"),
         }, proc.stderr
 
@@ -528,7 +531,7 @@ def test_an_issue_whose_author_is_refused_past_the_gate_holds_it_unread(
     through own_body, node_reading) read on, it reads UNREAD naming the refusal, and the other
     issue reads as it would without it"""
     bad = issue(said("Looks right"), by=author(REFUSED_LOGIN), association=association, body=body, number=1)
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         item_text.author_of(bad)
     assert triage_facts.readable_facts(bad, REPO) is None
     nodes = [bad, {**NODES["asked"], "number": 2}]
@@ -539,7 +542,7 @@ def test_an_issue_whose_author_is_refused_past_the_gate_holds_it_unread(
         assert "Traceback" not in proc.stderr, proc.stderr
         printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
         assert printed == {
-            1: (model.UNREAD, item_rules.REFUSED_UNREAD),
+            1: (state.UNREAD, item_rules.REFUSED_UNREAD),
             2: ("NEEDS_DECISION", "waits on a reply"),
         }, proc.stderr
 
@@ -550,7 +553,7 @@ def test_an_issue_whose_association_is_refused_without_trusted_only_holds_it_unr
     --trusted-only, so no gate stops it, fails closed for that issue alone as a refused login
     does: it reads UNREAD naming the refusal, and the other issue reads as before"""
     bad = issue(said("Looks right"), by=author("bob"), association="WEIRD", body=body, number=1)
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         item_text.author_of(bad)
     nodes = [bad, {**NODES["asked"], "number": 2}]
     top = checkout(tmp_path / "clone")
@@ -560,7 +563,7 @@ def test_an_issue_whose_association_is_refused_without_trusted_only_holds_it_unr
         assert "Traceback" not in proc.stderr, proc.stderr
         printed = {line["number"]: (line["state"], line["note"]) for line in map(json.loads, proc.stdout.splitlines())}
         assert printed == {
-            1: (model.UNREAD, item_rules.REFUSED_UNREAD),
+            1: (state.UNREAD, item_rules.REFUSED_UNREAD),
             2: ("NEEDS_DECISION", "waits on a reply"),
         }, proc.stderr
 
@@ -582,8 +585,8 @@ def test_a_refused_comment_answers_no_question(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("found", "window", "held"),
     [
-        (("NEW", "untriaged"), None, (model.UNREAD, item_rules.REFUSED_UNREAD)),
-        (("TRIAGED", "implement"), None, (model.UNREAD, item_rules.REFUSED_UNREAD)),
+        (("NEW", "untriaged"), None, (state.UNREAD, item_rules.REFUSED_UNREAD)),
+        (("TRIAGED", "implement"), None, (state.UNREAD, item_rules.REFUSED_UNREAD)),
         (("NEEDS_DECISION", "waits on a reply"), None, ("NEEDS_DECISION", "waits on a reply")),
         (("BLOCKED", "veto window until 12:00"), "veto window", ("BLOCKED", "veto window until 12:00")),
     ],

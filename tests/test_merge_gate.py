@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.merge_verdict import Check, Gate
-from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import merge_pins, pinned
 from shipmill.ops.gate_lines import lines
 
@@ -41,7 +41,7 @@ def run(repo: Repo, tmp_path: Path, args: list[str], gate: FakeGate, **kwargs: A
     reader, runner = Reader(FakeReads(kwargs.pop("files", (CODE,)), **kwargs)), Runner()
     try:
         assert gh(repo, tmp_path, key, args, reader, runner, gate=gate) == 0
-    except ReleaseError as exc:  # cli.run prints it and exits 2
+    except ShipmillError as exc:  # cli.run prints it and exits 2
         assert runner.calls == []  # gh never runs
         return runner, str(exc)
     return runner, None
@@ -247,6 +247,6 @@ def test_s055_3_exit_0_without_a_verdict_line_for_the_pr_refuses_the_merge(
 def test_s055_3_without_the_apps_bot_login_the_merge_is_refused(repo: Repo, tmp_path: Path) -> None:
     key = connected(repo, tmp_path)
     reader, runner, gate = Reader(FakeReads((CODE,))), Runner(), FakeGate()
-    with pytest.raises(ReleaseError, match="pr_gate.py needs the App's bot login, which can't be read"):
+    with pytest.raises(ShipmillError, match="pr_gate.py needs the App's bot login, which can't be read"):
         gh(repo, tmp_path, key, ["pr", "merge", "7"], reader, runner, api=NoSlugApi(), gate=gate)
     assert (gate.calls, runner.calls) == ([], [])

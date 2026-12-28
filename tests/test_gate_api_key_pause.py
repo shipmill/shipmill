@@ -8,11 +8,12 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.commands.status import Row, report
 from shipmill.domain.gate.credential import key_rejected_fix
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End
 from shipmill.host.claude import credential_id
-from shipmill.status import Row, Verdict, report
+from shipmill.ops.host_checks import Verdict
 from shipmill.store.credential_pauses import save_pause
 from shipmill.store.session_log import SessionLog
 
