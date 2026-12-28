@@ -225,6 +225,7 @@ class Case:
     flags: tuple[str, ...] = ("--bot-login", BOT, *AMY_ROLES)
     land: str | None = "act"
     states: Mapping[str, str] = field(default_factory=dict)  # each item it names: OPEN or CLOSED
+    unreviewed: bool = False  # #2857: the merge gate reads it UNREVIEWED (D-239)
 
 
 DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, tzinfo=dt.UTC))
@@ -342,6 +343,11 @@ CASES = {
     "a person's, no assignee": Case(("human",)),
     "ready under propose": Case(("shipmill-ready",), land="propose"),
     "ready under act": Case(("shipmill-ready",), land="act"),
+    # #2857, D-239: an agent's code pull request the merge gate reads UNREVIEWED is a session's to review
+    "an agent's, ready under propose, the gate reads it unreviewed": Case(
+        ("shipmill-ready",), by=BOT, land="propose", unreviewed=True
+    ),
+    "an agent's, ready under propose, reviewed at its head": Case(("shipmill-ready",), by=BOT, land="propose"),
 }
 
 
@@ -405,6 +411,7 @@ def status_row(number: int, case: Case) -> model.PullRow:
         land=case.land,
         hold_states=hold_states,
         maintainers=frozenset({"amy"}) if "maintainer=amy" in case.flags else frozenset(),
+        unreviewed=lambda n: case.unreviewed,  # the merge gate's review read (#2857)
     )
     place = {kind: i for tier in watch.TIERS.values() for i, kind in enumerate(tier)}
     tiers = {kind: t for t, kinds in watch.TIERS.items() for kind in kinds}
@@ -454,11 +461,38 @@ def test_a_pull_requests_waiting_row_is_the_one_status_item_reads(name: str, tmp
         roles={"maintainer": (("amy",), ())} if "maintainer=amy" in case.flags else None,
     )
     rules = triage_rules.rules(tmp_path, RETRY, GitHub(), no_process, setup, case.land)
+    rules = rules.reviewed_by(lambda r: case.unreviewed)  # the gate's review read, as the watch's (#2857)
     known = {**known_of(case), facts.ref: facts}
     row = rules.pull(facts, known, NOW)
     assert row == status_row(PULL, case)
     item = model.Item(facts, Holder.NOBODY, None, None, "", "", None, ())
     assert model.waiting_holder(item, pull=row) is model.waiting_holder(item, pull=status_row(PULL, case))
+
+
+def test_2857_an_agents_ready_pull_request_the_gate_reads_unreviewed_is_no_persons_merge(tmp_path: Path) -> None:
+    """D-239: under land = "propose", items show places an agent's shipmill-ready pull request the merge gate
+    reads UNREVIEWED where the watch does, for a session to review, and asks the review read only of it"""
+    asked: list[ItemRef] = []
+
+    def unreviewed(found: ItemRef) -> bool:
+        asked.append(found)
+        return True
+
+    rows: dict[str, model.PullRow] = {}
+    for name in ("an agent's, ready under propose, the gate reads it unreviewed", "ready under act", "plain"):
+        case = CASES[name]
+        facts = item_facts.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)
+        rules = triage_rules.rules(tmp_path, RETRY, GitHub(), no_process, item_rules.Setup(bot_login=BOT), case.land)
+        rows[name] = rules.reviewed_by(unreviewed).pull(facts, {facts.ref: facts}, NOW)
+    assert set(rows.values()) == {model.PullRow(None)}
+    assert asked == [ref(PULL)]  # only the shipmill-ready one under propose
+    reviewed = CASES["an agent's, ready under propose, reviewed at its head"]
+    assert status_row(PULL, reviewed) == model.PullRow("PRS_PARKED TO_MERGE")
+    assert status_row(PULL, CASES["an agent's, ready under propose, the gate reads it unreviewed"]).row is None
+    # the rules' default asks nothing and answers no, as before #2857
+    facts = item_facts.pull_facts(node(PULL, reviewed), SPLIT, bot_login=BOT)
+    plain = triage_rules.rules(tmp_path, RETRY, GitHub(), no_process, item_rules.Setup(bot_login=BOT), "propose")
+    assert plain.pull(facts, {facts.ref: facts}, NOW) == model.PullRow("PRS_PARKED TO_MERGE")
 
 
 def test_3384_an_unread_answer_leaves_the_maintainers_row_for_a_session() -> None:
