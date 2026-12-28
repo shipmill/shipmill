@@ -51,14 +51,12 @@ LEFT: Mapping[Words, str] = MappingProxyType(
         ("land",): "push, tag, sync, and publish a release commit that passed CI",
         ("launchd",): "run the gate for a dedicated checkout every few minutes (macOS)",
         ("milestones",): "print the milestones a lane waits on, a stable tag overtook or shipped, or is missing",
-        ("notes",): "print a release's notes, from its tag",
         ("operate",): "check environment health, promote after the bake",
         ("plan",): "decide whether a lane releases now, the release plan; not a goal's (`goal-plan`, `product plans`)",
         ("prepare",): "stamp a planned release into the checkout",
         ("propose",): "open or update the issue for each release a plan proposed",
         ("script", "gh-call"): "run gh as the skills' scripts do, within the host's budget",
         ("settle-minutes",): "print the longest quiet_minutes in the policy, 0 when its mode is off",
-        ("sync",): "bring a stable release made off main into the checkout of main",
     }
 )
 """The commands the old CLI still runs, each under its words, with its line in `shipmill --help`. A
