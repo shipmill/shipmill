@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.425.1] - 2026-12-28
+
+### Fixed
+
+- `move-major-tag.yml` installs the release's shipmill once, while it waits for PyPI, and mints the App's token with that install. It no longer asks PyPI's index again after the wait, so an older page of the index can't fail the token's check as a bad key (#3734)
+
 ## [0.425.0] - 2026-12-27
 
 ### Changed
@@ -6229,7 +6235,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.1...HEAD
+[0.425.1]: https://github.com/shipmill/shipmill/compare/v0.425.0...v0.425.1
 [0.425.0]: https://github.com/shipmill/shipmill/compare/v0.424.0...v0.425.0
 [0.424.0]: https://github.com/shipmill/shipmill/compare/v0.423.0...v0.424.0
 [0.423.0]: https://github.com/shipmill/shipmill/compare/v0.422.0...v0.423.0
