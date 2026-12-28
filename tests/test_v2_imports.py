@@ -474,12 +474,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the CLI's form of `init`, which a missing release workflow's refusal names. Removed by 4.5, setup",
     ),
     (
-        "shipmill.ops.changelog_guard",
-        "shipmill.changelog",
-        ("fragment_entries",),
-        "a fragment's entries as a release reads them (spec 013). Removed by 4.4, when the changelog's text moves",
-    ),
-    (
         "shipmill.ops.permission_issue",
         "shipmill.app",
         ("OPTIONAL_PERMISSIONS", "AppRecord", "Installation", "OptionalPermission", "missing"),
@@ -700,6 +694,8 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.release.changelog_guard", "a changelog's lines and git's diff hunks"),
     ("shipmill.domain.release.ready", "a changelog's headings and links, a manifest's version line"),
     ("shipmill.ops.changelog_guard", "a branch's name that names a fragment"),
+    ("shipmill.domain.release.changelog", "a CHANGELOG's headings and links, a repo file and not GitHub text"),
+    ("shipmill.domain.release.version_text", "a version file's one line that holds the version"),
     ("shipmill.host.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
     ("shipmill.host.sandbox", "a settings file's permission rules, an allowlist's entries"),

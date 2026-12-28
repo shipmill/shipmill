@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.release.fragments import read
 from shipmill.errors import ReleaseError
-from shipmill.fragments import InCheckout, read
+from shipmill.host.fragments import InCheckout
 from shipmill.policy import Style
 
 from .moved_commands import Ran, ran

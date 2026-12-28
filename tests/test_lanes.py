@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.changelog import Changelog
 from shipmill.cli import main
+from shipmill.domain.release.changelog import Changelog
 from shipmill.errors import ReleaseError
 from shipmill.github import WorkflowRun
 from shipmill.host.git import Git
@@ -17,6 +17,7 @@ from shipmill.policy import Lane, Mode, Policy, Style
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
+from .moved_commands import ran, text
 
 
 def plan(
@@ -897,8 +898,7 @@ def test_s013_1_without_fragments_plan_stamp_and_notes_are_unchanged(
     assert repo.git.run("diff", "--name-only", rc.base, rc_sha).split() == ["README.md", "pyproject.toml", "uv.lock"]
     notes = "Changes since v1.0.0:\n\n### Fixed\n\n- Fix B (#2)\n\n### Added\n\n- Feature A (#1)\n"
     assert repo.github.releases[-1][2] == notes
-    assert main(["--repo", str(repo.root), "notes", "--version", "1.1.0rc1"], repo.github) == 0
-    assert capsys.readouterr().out == notes
+    assert text(ran("--repo", str(repo.root), "notes", "--version", "1.1.0rc1")) == notes
 
     stable = plan(repo, at_day(4), event=Event.MANUAL, lane=Lane.STABLE)
     # D-69 (#921): the reason counts no confirmed requesters

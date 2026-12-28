@@ -15,10 +15,16 @@ import datetime as dt
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
-from shipmill.errors import ReleaseError
-from shipmill.policy import Style
-from shipmill.version import Version
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.version import Version
+
+
+class Style(StrEnum):
+    KEEP_A_CHANGELOG = "keep-a-changelog"  # "## [1.2.0] - 2026-10-01", category headings, compare links
+    DASH = "dash"  # "## 1.2.0 — 2026-10-01", one ### block per entry
+
 
 _HEADINGS = {
     Style.KEEP_A_CHANGELOG: (
@@ -64,7 +70,7 @@ class Changelog:
         self._segments = _split(lines, self.unreleased_heading, self._release)
         found = [s for s in self._segments if s.unreleased]
         if len(found) != 1:
-            raise ReleaseError(f"the CHANGELOG needs exactly one '{self.unreleased_heading}' heading")
+            raise ShipmillError(f"the CHANGELOG needs exactly one '{self.unreleased_heading}' heading")
         self._unreleased = found[0]
 
     @classmethod
@@ -101,7 +107,7 @@ class Changelog:
         newest first: a release bot before shipmill wrote them, and a stable release of
         version folds them into its own section (D-25)"""
         if not version.is_stable:
-            raise ReleaseError(f"only a stable version has rc sections to fold, not {version}")
+            raise ShipmillError(f"only a stable version has rc sections to fold, not {version}")
         floor = max((v for v in self.versions() if v.is_stable), default=None)
         return sorted(
             (
@@ -134,7 +140,7 @@ class Changelog:
     def section(self, version: Version) -> str:
         found = [s for s in self._segments if s.version == version]
         if len(found) != 1:
-            raise ReleaseError(f"the CHANGELOG needs exactly one section for {version}, found {len(found)}")
+            raise ShipmillError(f"the CHANGELOG needs exactly one section for {version}, found {len(found)}")
         return "\n".join(found[0].lines).strip("\n") + "\n"
 
     def section_entries(self, version: Version) -> list[Entry]:
@@ -169,11 +175,11 @@ class Changelog:
         hold every one of their entries, which may come from them as well as from Unreleased,
         and the sections are removed (D-25)."""
         if not version.is_stable:
-            raise ReleaseError(f"only a stable release gets a CHANGELOG section, not {version}")
+            raise ShipmillError(f"only a stable release gets a CHANGELOG section, not {version}")
         if not entries:
-            raise ReleaseError(f"no entries to release as {version}")
+            raise ShipmillError(f"no entries to release as {version}")
         if version in self.versions():
-            raise ReleaseError(f"the CHANGELOG already has a section for {version}")
+            raise ShipmillError(f"the CHANGELOG already has a section for {version}")
         rcs = self.rc_sections(version)
         folded = set(rcs)
         held = self._folded(version)
@@ -187,12 +193,12 @@ class Changelog:
                 *([f"an rc section of {version}"] if folded else []),
             ]
             where = " or ".join(places) if len(places) < 3 else f"{places[0]}, {places[1]}, or {places[2]}"
-            raise ReleaseError(
+            raise ShipmillError(
                 f"{len(missing)} released entr{'y is' if len(missing) == 1 else 'ies are'} no longer under "
                 f"{where} as released (edited after the release was cut?): {missing[0].text.splitlines()[0]!r}"
             )
         if dropped := [e for e in held if e not in moved]:
-            raise ReleaseError(
+            raise ShipmillError(
                 f"{version} folds its rc sections, but {len(dropped)} of their entries are not in the release:"
                 f" {dropped[0].text.splitlines()[0]!r}"
             )
@@ -236,7 +242,7 @@ class Changelog:
         index = next((i for i, line in enumerate(links) if line.startswith("[Unreleased]: ")), None)
         m = None if index is None else _COMPARE.match(links[index].split(": ", 1)[1])
         if index is None or m is None or not m["range"].endswith("...HEAD"):
-            raise ReleaseError("the CHANGELOG needs an '[Unreleased]: <repo>/compare/v<version>...HEAD' link")
+            raise ShipmillError("the CHANGELOG needs an '[Unreleased]: <repo>/compare/v<version>...HEAD' link")
         base = m["base"]
         newest = max(self.versions() + [version])
         if newest == version:
@@ -252,6 +258,18 @@ class Changelog:
         )
         links.insert(after if after is not None else len(links), line)
         return links
+
+
+def notes(changelog: Changelog, version: Version, since: Version | None, fragments: Sequence[Entry] = ()) -> str:
+    """A release's notes: a stable release's CHANGELOG section, or what a pre-release holds beyond since, the
+    last stable release: its pending Unreleased and fragment entries"""
+    if version.is_stable:
+        return changelog.section(version)
+    pending = changelog.pending(fragments)
+    head = f"Changes since {since.tag}:" if since else "Changes:"
+    if not pending:
+        return f"{head} no CHANGELOG entries.\n"
+    return f"{head}\n\n{changelog.render(pending)}\n"
 
 
 def _block(heading: str, body: str) -> str:
@@ -276,7 +294,7 @@ def _segment(heading: str, lines: tuple[str, ...], unreleased: str, release: re.
     m = release.match(heading)
     if m is None:
         if _RELEASE_LIKE.match(heading):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"CHANGELOG heading {heading!r} looks like a release but is not '<version> - YYYY-MM-DD'"
             )
         return _Segment(heading, None, False, lines)
@@ -284,7 +302,7 @@ def _segment(heading: str, lines: tuple[str, ...], unreleased: str, release: re.
         try:
             dt.date.fromisoformat(m["date"])
         except ValueError:
-            raise ReleaseError(f"CHANGELOG heading {heading!r}: {m['date']!r} is not a YYYY-MM-DD date") from None
+            raise ShipmillError(f"CHANGELOG heading {heading!r}: {m['date']!r} is not a YYYY-MM-DD date") from None
     return _Segment(heading, Version.parse(m["version"]), False, lines)
 
 
@@ -293,15 +311,15 @@ def fragment_entries(text: str, style: Style, path: str) -> list[Entry]:
     the file and line"""
     lines = text.splitlines()
     if not any(line.strip() for line in lines):
-        raise ReleaseError(f"{path}: an empty fragment; it holds the entries a PR adds, as under Unreleased")
+        raise ShipmillError(f"{path}: an empty fragment; it holds the entries a PR adds, as under Unreleased")
     for n, line in enumerate(lines, 1):
         if line.startswith("## "):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"{path}:{n}: a '## ' heading; a fragment holds only what goes under Unreleased: {line!r}"
             )
     found = _entries(lines, style, strict=True, where=path, numbered=True)
     if not found:
-        raise ReleaseError(f"{path}: the fragment holds no entry")
+        raise ShipmillError(f"{path}: the fragment holds no entry")
     return found
 
 
@@ -332,7 +350,7 @@ def _entries(lines: Iterable[str], style: Style, *, strict: bool, where: str, nu
                 else:
                     blanks.append(line)
             elif line.strip() and strict:
-                raise ReleaseError(f"{at}: text outside a '### ' entry: {line!r}")
+                raise ShipmillError(f"{at}: text outside a '### ' entry: {line!r}")
             continue
         if line.startswith("### "):
             flush()
@@ -340,7 +358,7 @@ def _entries(lines: Iterable[str], style: Style, *, strict: bool, where: str, nu
         elif line.startswith(("- ", "* ")):
             flush()
             if heading is None and strict:
-                raise ReleaseError(f"{at}: an entry has no '### ' category heading: {line!r}")
+                raise ShipmillError(f"{at}: an entry has no '### ' category heading: {line!r}")
             current.append(line)
         elif not line.strip():
             if current:
@@ -352,6 +370,6 @@ def _entries(lines: Iterable[str], style: Style, *, strict: bool, where: str, nu
         else:
             flush()
             if strict:
-                raise ReleaseError(f"{at}: text outside a '- ' entry: {line!r}")
+                raise ShipmillError(f"{at}: text outside a '- ' entry: {line!r}")
     flush()
     return entries

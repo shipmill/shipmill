@@ -13,16 +13,20 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
-from shipmill import cli_command, fragments
+from shipmill import cli_command
 from shipmill.app import LAND_PERMISSIONS, Api, AuthFailure, Signer, mint
 from shipmill.domain.gate.plugin_install import PYPI_PROJECT
+from shipmill.domain.release.changelog import Changelog, notes
+from shipmill.domain.release.fragments import entries
 from shipmill.environments import deployed_from
 from shipmill.errors import ReleaseError
 from shipmill.forge.plugin_release import Fetch
 from shipmill.github import Forbidden, GitHub, Missing, OpenMilestone, close_milestone_args, set_milestone_args
+from shipmill.host import fragments
 from shipmill.host.git import Git
+from shipmill.host.release_files import ReleaseFiles
+from shipmill.ops.stamp import stamp, sync
 from shipmill.policy import Lane, Policy, VersionFiles
-from shipmill.stamp import notes, stamp, sync
 from shipmill.version import PATTERN, Version
 
 WORK_PREFIX = "shipmill/"  # the branch a release commit waits on while CI runs
@@ -111,7 +115,7 @@ def prepare(
     if git.dirty():
         raise ReleaseError("the checkout has uncommitted changes; prepare stamps a clean checkout")
     git.run("checkout", "-q", "--detach", base)
-    changed = tuple(stamp(git, policy, lane, version, today, merges))
+    changed = tuple(stamp(ReleaseFiles(git, policy), policy, lane, version, today, merges))
     if not commit:
         return Prepared(changed, "", False)
     git.run("add", "-A")
@@ -320,8 +324,10 @@ def land(
     published = []
     if rule.github_release:
         title = policy.release_title.format(name=policy.name, version=version)
-        pending = fragments.entries(fragments.at_revision(git, policy, sha)) if not version.is_stable else []
-        github.create_release(version.tag, title, notes(policy, released, version, since, pending), lane.is_pre)
+        pending = entries(fragments.at_revision(git, policy, sha)) if not version.is_stable else []
+        github.create_release(
+            version.tag, title, notes(Changelog(released, policy.style), version, since, pending), lane.is_pre
+        )
         published.append("github-release")
     started: list[tuple[str, str | None]] = []
     for workflow in rule.dispatch:
@@ -572,7 +578,7 @@ def _sync_main(
     for _ in range(_SYNC_ATTEMPTS):
         git.fetch(f"+refs/heads/{policy.branch}:refs/remotes/origin/{policy.branch}")
         git.run("checkout", "-q", "--detach", f"origin/{policy.branch}")
-        sync(git, policy, version, released, today, newest)
+        sync(ReleaseFiles(git, policy), policy, version, released, today, newest)
         git.run("add", "-A")
         git.run("commit", "-q", "-m", f"Sync {version} into {policy.branch}")
         if not (error := git.push(f"HEAD:refs/heads/{policy.branch}", config=_branch_config(app))):

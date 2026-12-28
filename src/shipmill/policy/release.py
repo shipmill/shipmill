@@ -10,6 +10,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 
 from shipmill.domain import ShipmillError
+from shipmill.domain.release.changelog import Style as Style
 from shipmill.domain.release.lane import Lane as Lane  # re-exported: most modules name a lane through the policy
 from shipmill.domain.release.version import Part, Version
 from shipmill.policy.schedule import Window
@@ -25,11 +26,6 @@ class Mode(StrEnum):
     OFF = "off"
     DRY_RUN = "dry-run"
     RELEASE = "release"
-
-
-class Style(StrEnum):
-    KEEP_A_CHANGELOG = "keep-a-changelog"  # "## [1.2.0] - 2026-10-01", category headings, compare links
-    DASH = "dash"  # "## 1.2.0 — 2026-10-01", one ### block per entry
 
 
 class VersionFiles(StrEnum):

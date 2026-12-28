@@ -20,8 +20,10 @@ from shipmill import UVX, requires
 from shipmill.domain.gate.watch_release import marketplace_release
 from shipmill.errors import ReleaseError
 from shipmill.forge.plugin_release import READ_MARKETPLACE, latest_release, loaded
+from shipmill.host.git import Git
+from shipmill.host.release_files import ReleaseFiles
+from shipmill.ops.stamp import write_version
 from shipmill.policy import Policy
-from shipmill.stamp import write_version
 from shipmill.version import Version
 
 from . import watch_out as watch
@@ -102,7 +104,7 @@ def stamped_copy(tmp_path: Path, new: str) -> Path:
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(ROOT / name, copy / name)
     policy = Policy.load(copy / ".github" / "shipmill.toml")
-    changed = write_version(copy, policy, Version.parse(new), dt.date(2026, 10, 20))
+    changed = write_version(ReleaseFiles(Git(copy), policy), policy, Version.parse(new), dt.date(2026, 10, 20))
     assert ".claude-plugin/plugin.json" in changed
     return copy
 

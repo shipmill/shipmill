@@ -8,12 +8,14 @@ import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from shipmill import fragments, milestones, veto
+from shipmill import milestones, veto
 from shipmill.autonomy import Autonomy, Hold, Stage
-from shipmill.changelog import Changelog, Entry
+from shipmill.domain.release.changelog import Changelog, Entry
+from shipmill.domain.release.fragments import entries, where
 from shipmill.domain.release.tag import Tag
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, OpenMilestone
+from shipmill.host import fragments
 from shipmill.host.git import WORKFLOWS, Git
 from shipmill.policy import PRIORITY, BumpFrom, Lane, Mode, Policy
 from shipmill.version import PATTERN, ZERO, Part, Version
@@ -208,7 +210,7 @@ class Planner:
 
     def fragments_at(self, rev: str) -> list[Entry]:
         """The changelog fragments' entries at rev, read through git, never the checkout (spec 013)"""
-        return fragments.entries(fragments.at_revision(self.git, self.policy, rev))
+        return entries(fragments.at_revision(self.git, self.policy, rev))
 
     def target(self, pending: list[Entry], rev: str) -> Version:
         """The stable version main's head leads to: the last stable bumped by what is pending,
@@ -267,7 +269,7 @@ class Planner:
             version = series.with_dev(self.git.first_parent_count(head))
             return _Candidate(version, head, f"{len(pending)} pending entries; dev build of {series}")
         if not pending:
-            return f"nothing pending under {fragments.where(self.policy)}"
+            return f"nothing pending under {where(self.policy.fragments)}"
         target = self.target(pending, head)
         if lane is Lane.RC:
             same = [t for t in self._lane_tags(Lane.RC) if t.version.release == target]
@@ -304,7 +306,7 @@ class Planner:
                 if sections
                 else f"no [{version}rcN] section"
             )
-            return f"{rc.name}'s base has nothing pending under {fragments.where(self.policy)}, and {found}"
+            return f"{rc.name}'s base has nothing pending under {where(self.policy.fragments)}, and {found}"
         # the run's CI is a local reusable workflow, read at the run's commit, not at the rc's:
         # once main's CI moved on, it would test the rc's tree with CI the rc never ran with (D-28)
         if self.git.differs(rc.commit, head, WORKFLOWS):

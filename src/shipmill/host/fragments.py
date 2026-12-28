@@ -1,42 +1,14 @@
-"""Changelog fragments: one file per pull request under the policy's [changelog] fragments
-folder, each holding what the PR would have written under Unreleased (spec 013).
+"""Where a repo's changelog fragments are read (spec 013): at a revision through git, as the planner
+does; in the checkout, as prepare and doctor do; and what one merge added or removed, as a hotfix does"""
 
-A stable release writes them into its CHANGELOG section and deletes them; until then every
-command that reads what is pending reads Unreleased plus the fragments, in file-name order.
-The planner reads them at a revision through git; prepare and doctor read the checkout; a
-hotfix reads the ones each of its merges added, and sync deletes them on main.
-"""
-
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
-from shipmill.changelog import Entry, fragment_entries
-from shipmill.config import CONFIG_PATH, Table, loads
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.fragments import Fragment, read
 from shipmill.host.git import Git
-from shipmill.policy import Policy, Style
-
-README = "README.md"  # the file that keeps the folder in git; never a fragment
-SUFFIX = ".md"
-
-
-@dataclass(frozen=True, slots=True)
-class Fragment:
-    path: str  # relative to the repo root, as <folder>/<name>.md
-    entries: tuple[Entry, ...]
-
-
-class _Source(Protocol):
-    """Where the folder's files are read from: a revision, or the checkout"""
-
-    def files(self, folder: str) -> list[str]:
-        """Every file under folder, as paths relative to it; ReleaseError naming the folder
-        when it doesn't exist"""
-        ...
-
-    def text(self, path: str) -> str: ...
+from shipmill.policy.settings import Settings
+from shipmill.policy.table import CONFIG_PATH, Table, loads
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +23,7 @@ class AtRevision:
     def files(self, folder: str) -> list[str]:
         tree = f"{self.rev}:{folder}"
         if not self.has(folder):
-            raise ReleaseError(f"[changelog] fragments names {folder}, which is not a folder at {self.rev[:12]}")
+            raise ShipmillError(f"[changelog] fragments names {folder}, which is not a folder at {self.rev[:12]}")
         found = []
         for line in self.git.run("ls-tree", "-r", "-z", tree).split("\0"):
             if not line:
@@ -59,14 +31,14 @@ class AtRevision:
             meta, name = line.split("\t", 1)
             kind = meta.split()[1]
             if kind != "blob":
-                raise ReleaseError(f"{folder}/{name}: a {kind} in the fragments folder; a fragment is a file")
+                raise ShipmillError(f"{folder}/{name}: a {kind} in the fragments folder; a fragment is a file")
             found.append(name)
         return found
 
     def text(self, path: str) -> str:
         found = self.git.show(self.rev, path)
         if found is None:
-            raise ReleaseError(f"no {path} at {self.rev[:12]}")
+            raise ShipmillError(f"no {path} at {self.rev[:12]}")
         return found
 
 
@@ -107,30 +79,14 @@ class InCheckout:
     def files(self, folder: str) -> list[str]:
         base = self.root / folder
         if not base.is_dir():
-            raise ReleaseError(f"[changelog] fragments names {folder}, which is not a folder in {self.root}")
+            raise ShipmillError(f"[changelog] fragments names {folder}, which is not a folder in {self.root}")
         return [p.relative_to(base).as_posix() for p in base.rglob("*") if not p.is_dir()]
 
     def text(self, path: str) -> str:
         return (self.root / path).read_text(encoding="utf-8")
 
 
-def read(source: _Source, folder: str, style: Style) -> list[Fragment]:
-    """The folder's fragments in file-name order; ReleaseError naming the file on one that
-    sits in a subfolder, isn't .md, or doesn't read as entries"""
-    fragments = []
-    for name in sorted(source.files(folder)):
-        path = f"{folder}/{name}"
-        if "/" in name:
-            raise ReleaseError(f"{path}: a fragment sits right in {folder}, not in a subfolder")
-        if name == README:
-            continue
-        if not name.endswith(SUFFIX) or name == SUFFIX:
-            raise ReleaseError(f"{path}: not a fragment; a file in {folder} is a <name>{SUFFIX} or {README}")
-        fragments.append(Fragment(path, tuple(fragment_entries(source.text(path), style, path))))
-    return fragments
-
-
-def at_revision(git: Git, policy: Policy, rev: str) -> list[Fragment]:
+def at_revision(git: Git, policy: Settings, rev: str) -> list[Fragment]:
     """The fragments at rev; none when the policy sets no fragments folder, or when rev
     predates the folder (D-27)"""
     if policy.fragments is None:
@@ -142,7 +98,7 @@ def at_revision(git: Git, policy: Policy, rev: str) -> list[Fragment]:
     return read(source, policy.fragments, policy.style)
 
 
-def in_stamped_checkout(git: Git, policy: Policy) -> list[Fragment]:
+def in_stamped_checkout(git: Git, policy: Settings) -> list[Fragment]:
     """The fragments a stable stamp releases, from the clean checkout at the release's base;
     none when the policy sets no fragments folder, or when that commit predates the folder:
     its tree has no folder and its own config doesn't set [changelog] fragments (D-27)"""
@@ -169,27 +125,18 @@ def _sets_fragments(git: Git, rev: str) -> bool:
     return True
 
 
-def added_by(git: Git, policy: Policy, merge: str) -> list[Fragment]:
+def added_by(git: Git, policy: Settings, merge: str) -> list[Fragment]:
     """The fragments merge added or modified against its first parent, as merge has them;
     none when the policy sets no fragments folder"""
     return [] if policy.fragments is None else read(ChangedBy(git, merge, False), policy.fragments, policy.style)
 
 
-def removed_by(git: Git, policy: Policy, merge: str) -> list[Fragment]:
+def removed_by(git: Git, policy: Settings, merge: str) -> list[Fragment]:
     """The fragments merge deleted or modified against its first parent, as the parent has
     them; none when the policy sets no fragments folder"""
     return [] if policy.fragments is None else read(ChangedBy(git, merge, True), policy.fragments, policy.style)
 
 
-def in_checkout(root: Path, policy: Policy) -> list[Fragment]:
+def in_checkout(root: Path, policy: Settings) -> list[Fragment]:
     """The fragments in the checkout; none when the policy sets no fragments folder"""
     return [] if policy.fragments is None else read(InCheckout(root), policy.fragments, policy.style)
-
-
-def entries(fragments: Sequence[Fragment]) -> list[Entry]:
-    return [e for f in fragments for e in f.entries]
-
-
-def where(policy: Policy) -> str:
-    """Where pending entries come from, for a message: 'Unreleased', or 'Unreleased or in <folder>'"""
-    return "Unreleased" if policy.fragments is None else f"Unreleased or in {policy.fragments}"

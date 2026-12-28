@@ -829,7 +829,7 @@ the issue that splits it.
 | `autonomy` | Policy | `[autonomy]` levels and the `shipmill-hold` stop switch |
 | `bundle` | Adapter | where the bundled skills live |
 | `catch_up` | Reconciler | the tick's fast-forward of the local default branch (D-66) |
-| `changelog` | Model | a CHANGELOG's entries and release sections, and the edit a stable release makes |
+| `domain/release/changelog` | Model | a CHANGELOG's entries and release sections, the edit a stable release makes, and a release's notes |
 | `ops/claim` | Operations | take, renew and release a claim as a ref, each by one compare-and-swap (spec 102) |
 | `classify` | Policy | the zones and levels a change falls in (spec 030) |
 | `host/claude` | Adapter | the credential file a gate's sessions run with (specs 035 and 100), whether Claude Code can authenticate, and its `/usage` probe |
@@ -854,7 +854,7 @@ the issue that splits it.
 | `environments` | Model | `[environments]`: where a lane's releases are wanted to run |
 | `errors` | Adapter | `ReleaseError`, raised by every layer |
 | `commands/factory` | Adapter | a report: the host's machinery for a repo (spec 044), over the checks of `ops/host_checks`, which `status` sums up too |
-| `fragments` | Model | the changelog fragments pending a stable release (spec 013) |
+| `domain/release/fragments`, `host/fragments` | Model, Adapter | the changelog fragments pending a stable release (spec 013): how one reads, and where they are read |
 | `gate` | Reconciler | the tick: reads the state, launches a session when there is work, sweeps |
 | `gh_call` | Adapter | the package's way to run `gh`, with the retry policy (D-174); a shim over `forge.call` since spec 166 |
 | `github` | Adapter | the reads and writes of GitHub, behind a protocol |
@@ -916,7 +916,7 @@ the issue that splits it.
 | `host.sandbox` | Policy | `[agents.sandbox]`: what a sandboxed session may reach (spec 087) |
 | `host.sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `schedule` | Policy | release windows: when a lane's schedule is due |
-| `stamp` | Operations | writes a release into a checkout |
+| `ops/stamp`, `host/release_files`, `domain/release/version_text` | Operations, Adapter, Model | writes a release into a checkout, the checkout it writes to, and the edit of a version line; `notes` and `sync` are `commands/` (spec 174) |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `forge/tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |

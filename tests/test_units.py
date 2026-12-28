@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.changelog import Changelog, Entry
 from shipmill.cli import main
+from shipmill.domain.release.changelog import Changelog, Entry
 from shipmill.errors import ReleaseError
 from shipmill.github import BODY_LIMIT, CUT_MARK, NOTES_LIMIT, PROPOSAL_LABEL, Forbidden, GhCli, fit
 from shipmill.policy import Lane, Policy, Style
