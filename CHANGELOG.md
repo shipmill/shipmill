@@ -7,6 +7,15 @@ bot.
 
 ## [Unreleased]
 
+## [0.431.0] - 2026-12-28
+
+### Changed
+
+- The `text-wait` label is gone: no command writes or reads it, and `shipmill setup` no longer asks for it. An issue
+  waits on what its blocked-by relations and its marks name, and the gate's list read takes the marks' waits from the
+  item cache, so an issue still wakes when an item it waits on closes. `doctor` drops its `text-wait` row. A label left
+  on an issue means nothing and can be removed (#3637)
+
 ## [0.430.0] - 2026-12-28
 
 ### Changed
@@ -6313,7 +6322,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.430.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.431.0...HEAD
+[0.431.0]: https://github.com/shipmill/shipmill/compare/v0.430.0...v0.431.0
 [0.430.0]: https://github.com/shipmill/shipmill/compare/v0.429.0...v0.430.0
 [0.429.0]: https://github.com/shipmill/shipmill/compare/v0.428.0...v0.429.0
 [0.428.0]: https://github.com/shipmill/shipmill/compare/v0.427.0...v0.428.0
