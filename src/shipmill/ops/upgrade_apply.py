@@ -33,12 +33,14 @@ class Applied:
     kept: tuple[Path, ...]  # owned files that already existed, left as they were
 
 
-def apply(tree: Tree, upgrade: Upgrade) -> Applied:
-    """The config edited and the files the upgrade owns created; one that is there already is kept"""
+def apply(tree: Tree, upgrade: Upgrade, check: Callable[[str], object] = str) -> Applied:
+    """The config edited and the files the upgrade owns created; one that is there already is kept.
+    check is given the edited text before anything is written"""
     data = tree.read(CONFIG_PATH)
     if data is None:
         raise ShipmillError(f"no {CONFIG_PATH} in this checkout")
     edited = edit(data.decode("utf-8"), str(CONFIG_PATH), upgrade)
+    check(edited.text)
     created: list[Path] = []
     kept: list[Path] = []
     for owned in upgrade.files:

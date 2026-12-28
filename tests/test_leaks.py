@@ -707,12 +707,12 @@ def test_s081_16_as_host_turns_no_detector_off(tmp_path: Path, host: Host) -> No
 @pytest.mark.parametrize(
     ("config", "match"),
     [
-        (f'{HOST_IDENTITY}leaks = false\nprivate = "/tmp/other.toml"\n', "unknown keys"),  # the load fails
+        (f'{HOST_IDENTITY}leaks = false\nprivate = "/tmp/other.toml"\n', "term: the body"),  # keys read past
         (f"{HOST_IDENTITY}\n[leaks]\nenabled = false\nterms = []\n", "term: the body"),  # read by nothing
     ],
 )
 def test_s081_16_no_config_key_turns_the_check_off(tmp_path: Path, host: Host, config: str, match: str) -> None:
-    """.github/shipmill.toml holds no key of the leak check: one in [agents] fails the load, and
+    """.github/shipmill.toml holds no key of the leak check: one in [agents] is read past, and
     a table of its own is read by nothing; gh never runs"""
     root = checkout(tmp_path, config)
     with_term(host)

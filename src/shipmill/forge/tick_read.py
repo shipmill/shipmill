@@ -27,7 +27,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.agents import app_id_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import default_key
 from shipmill.domain.gate.app_tokens import REUSE_FOR, TICK_CACHE, ProductToken
@@ -37,7 +36,9 @@ from shipmill.forge.app_api import Api, contents
 from shipmill.forge.app_tokens import OtherOwner, mint_tick
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.host.app_key import Signer
+from shipmill.host.checkout import settings
 from shipmill.policy.agents import ProductConfig
+from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH
 
 # #2482: a tick reuses the cached read token while it has at least this long left: an hour's
@@ -148,10 +149,10 @@ class TickSettle:
 
     def _settled(self, *, reuse: bool) -> tuple[ReadsAs, str | None]:
         try:
-            app_id = app_id_of(self.root)
-            if app_id is None:
+            config = settings(self.root)
+            app_id = _app_id(config)
+            if config is None or app_id is None:
                 return WITHOUT_APP, None
-            product = ProductConfig.load(self.root)
         except ShipmillError as exc:
             return _host(exc), None
         self.kept.load_product_token(self.state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
@@ -160,7 +161,7 @@ class TickSettle:
             mint = (
                 self.state,
                 self.repo,
-                product,
+                config.product,
                 app_id,
                 path,
                 self.clock(),
@@ -201,6 +202,10 @@ def settle(
     return TickSettle(root, repo, state, key, home, clock, signer, api, kept, write, margin)
 
 
+def _app_id(config: Settings | None) -> int | None:
+    return None if config is None or config.agents is None else config.agents.app_id
+
+
 def no_state(root: Path, why: str) -> Settle:
     """Spec 112: the settle of a checkout with no state folder to cache the read token in, such
     as a folder outside git: the host, `no [agents] app_id` without an App, else why (an error
@@ -208,7 +213,7 @@ def no_state(root: Path, why: str) -> Settle:
 
     def settled() -> tuple[ReadsAs, str | None]:
         try:
-            app_id = app_id_of(root)
+            app_id = _app_id(settings(root))
         except ShipmillError as exc:
             return _host(exc), None
         return (WITHOUT_APP if app_id is None else ReadsAs(Reader.HOST, why)), None

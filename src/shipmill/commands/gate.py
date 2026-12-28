@@ -16,8 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property, partial
 from pathlib import Path
 
-from shipmill import ops, refused
-from shipmill.agents import app_id_of, gh_identity_of
+from shipmill import ops
 from shipmill.commands import Arguments, ahead, arguments
 from shipmill.commands.frame import status_comment
 from shipmill.commands.script_precheck import read as read_precheck
@@ -155,7 +154,7 @@ from shipmill.ops.session_stop import Stop, attend, stop_stalled
 from shipmill.ops.upgrade_issue import UpgradeIssues, Upgrader, config_digest, sweep_upgrades
 from shipmill.ops.worktrees import prune
 from shipmill.policy import requires
-from shipmill.policy.agents import AgentsConfig, ProductConfig, RolesConfig, WriteAs, checked, sessions_cap
+from shipmill.policy.agents import AgentsConfig, RolesConfig, WriteAs, checked, sessions_cap
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import OperateConfig
 from shipmill.policy.gate_job import CHECK_FAILURES
@@ -1076,7 +1075,8 @@ class Facts:
         """#2219: in a product's repo with an App, the command a headless session reads its other repos with; without
         [agents] app_id it would read as the host's login, so none is named"""
         root = self.tick.git.root
-        if ProductConfig.load(root) is None or app_id_of(root) is None:
+        config = host_checkout.settings(root)
+        if config is None or config.product is None or config.agents is None or config.agents.app_id is None:
             return None
         return product_gh(version_of(plugin), running())
 
@@ -1404,7 +1404,6 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
     here = machine or Machine()
     args = parser().parse_args(argv)
     args.repo = args.repo.resolve()
-    refused.begin()  # a refused key is said once a command
     if args.view is not None and not (args.dry_run and args.walk):  # S-141-6: before any read
         raise ShipmillError(f"--view orders the listing of `gate --dry-run --walk` alone; drop --view {args.view}")
     switched = as_the_plugin(argv, args.repo, here)
@@ -1417,7 +1416,7 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
     if args.dry_run and args.walk and (walk is None or walk.listing is None):  # spec 141: the listing is the walk's
         stopped = report.decision.action.value
         to_stderr(f"shipmill: no listing: the tick stopped at {stopped} before its walk, so it read no item")
-    record = answer(report, args.dry_run) | {"refused": refused.records(refusals(args.repo))}  # S-052-11
+    record = answer(report, args.dry_run) | {"refused": [key.record() for key in refusals(args.repo)]}  # S-052-11
     listing = args.view or LISTING_VIEWS[0]
     return Gated(NAME, report, record, args.dry_run, listing, here.now(), report.decision.action in FAILING)
 
@@ -1425,9 +1424,10 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
 def refusals(root: Path) -> tuple[RefusedKey, ...]:
     """The refused keys of the checkout's config, none of one that can't be read: the tick's own record says so"""
     try:
-        return refused.in_checkout(root)
+        found = host_checkout.settings(root)
     except CHECK_FAILURES:
         return ()
+    return () if found is None else found.refused
 
 
 def as_the_plugin(argv: Sequence[str], root: Path, here: Machine) -> Switch | None:
@@ -1522,14 +1522,14 @@ class Wiring:
         )
 
     def agents(self) -> AgentsConfig:
-        return AgentsConfig.load(self.root, self.repo)
+        return host_checkout.gate_agents(self.root, self.repo)
 
     def config_text(self) -> str:
         return config_file(self.root).read_text(encoding="utf-8")
 
     def product_repos(self) -> tuple[str, ...]:
         """S-038-7: in a product's home repo, the repos the App check covers with the product permissions"""
-        found = ProductConfig.load(self.root)
+        found = host_checkout.product(self.root)
         return () if found is None else found.repos
 
     def credential(self) -> Credential:
@@ -1663,8 +1663,9 @@ class Wiring:
 
     def writes(self) -> bool:
         """Whether the repo's config lets anything write to GitHub (D-14, D-54)"""
-        identity = gh_identity_of(self.root)
-        return identity.app_id is not None or identity.identity is WriteAs.HOST
+        config = host_checkout.settings(self.root)
+        agents = None if config is None else config.agents
+        return agents is not None and (agents.app_id is not None or agents.identity is WriteAs.HOST)
 
     def writer(self) -> Writer:
         """`shipmill gh`'s way to write, with the key `--app-key` names, as this gate's sessions write"""

@@ -28,7 +28,7 @@ from shipmill.host.git import Git, state_dir
 from shipmill.store.app_files import load_product_token
 from shipmill.store.session_helpers import write_helpers
 
-from .conftest import guarded_home
+from .conftest import OFF, guarded_home
 from .gate_wiring import wiring
 from .gh_main import main
 from .test_agent_marker import AGENTS, Current, sent
@@ -295,7 +295,7 @@ def test_s038_7_app_token_product_names_the_repo_the_app_misses(
 
 def test_s038_7_the_gate_checks_every_listed_repo_with_one_jwt(tmp_path: Path) -> None:
     # the CLI's gate reads the config's repos with its own wiring
-    root = checkout(tmp_path, HOME)
+    root = checkout(tmp_path, OFF + HOME)
     api = ProductApi()
     found = app_check(
         REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, lambda: wiring(root, REPO).product_repos()

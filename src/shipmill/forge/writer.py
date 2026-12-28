@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
 from shipmill import cli_command
-from shipmill.agents import GhIdentity, gh_identity_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import APP_KEY, NotInstalled, session_key
 from shipmill.domain.gate.app_tokens import CACHE, product_cache, with_home
@@ -46,10 +45,13 @@ from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.host.app_key import Openssl, Signer, require_key
+from shipmill.host.checkout import gh_identity
 from shipmill.host.git import REMOTE, Git
 from shipmill.host.push import Push, outgoing
 from shipmill.policy.agents import Author, WriteAs, identity_choices
+from shipmill.policy.gh_identity import GhIdentity
 from shipmill.policy.private_file import Private
+from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.table import CONFIG_PATH, raw
 
 AS_HOST = "--as-host"
@@ -122,12 +124,25 @@ class Folder:
         return None if found is None else found[1]
 
     def agents(self) -> GhIdentity:
-        """Whom its config lets agents write as"""
-        return GhIdentity(config=False) if self.top is None else gh_identity_of(self.top)
+        """Whom its config lets agents write as; a key of [agents] it read past is said"""
+        return GhIdentity(config=False) if self.top is None else identity_of(self.top)
 
     def named(self) -> str:
         """The folder as a refusal names it: the checkout's GitHub repo, else its path"""
         return f"the folder {self.root} (no git checkout)" if self.top is None else self.origin() or str(self.top)
+
+
+@functools.cache
+def say_refused(key: RefusedKey) -> None:
+    """A key the config sets and shipmill reads past, said once a process"""
+    print(f"shipmill: refused: {key.message}", file=sys.stderr)
+
+
+def identity_of(top: Path) -> GhIdentity:
+    found = gh_identity(top)
+    for key in found.refused:
+        say_refused(key)
+    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,7 +493,7 @@ class Writer:
         self._call = gh or self._through_forge
         self._once = once
         self._over: tuple[str, ...] = ()
-        self._agents = gh_identity_of(top)
+        self._agents = identity_of(top)
         self._vetted: set[str] = set()
         self._visible = functools.cache(self._visibility)
         self._env = functools.cache(self._env_of)

@@ -17,7 +17,8 @@ from shipmill.forge.app_coverage import WAIT_SECONDS, check, guide
 from shipmill.forge.writer import Folder
 from shipmill.host import checkout
 from shipmill.host.app_key import Openssl, Signer, check_key
-from shipmill.policy import legacy, raw
+from shipmill.policy.settings import agents_alone
+from shipmill.policy.table import CONFIG_PATH
 
 NAME = "app-install"
 HELP = "guide installing the gate's GitHub App on more repos (spec 007)"
@@ -78,7 +79,7 @@ def told(line: str) -> None:
 
 def _refused(folder: Folder) -> tuple[Mapping[str, str], ...]:
     text = None if folder.top is None else checkout.config_text(folder.top)
-    return () if text is None else tuple(key.record() for key in legacy.removed(raw(text)))
+    return () if text is None else tuple(key.record() for key in agents_alone(text, CONFIG_PATH.name)[1])
 
 
 def run(argv: Sequence[str], place: Place | None = None) -> AppInstalled | AppChecked:

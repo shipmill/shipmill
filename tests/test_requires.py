@@ -20,7 +20,7 @@ from shipmill.requires import Requires
 from shipmill.version import Version
 
 from . import watch_out
-from .conftest import POLICY, Repo, at_origin_head
+from .conftest import OFF, POLICY, Repo, at_origin_head
 from .connecting import init
 from .upgrading import upgraded, with_git
 
@@ -182,7 +182,7 @@ def test_s031_7_init_writes_requires_at_its_own_major_minor(repo: Repo) -> None:
     ],
 )
 def test_s031_7_apply_raises_a_lower_requires_and_leaves_a_higher_one(tmp_path: Path, bound: str, after: str) -> None:
-    before = f'# the policy\nrequires = \'{bound}\'   # kept comment\nname = "demo"\n\n[changelog]\npath = "C.md"\n'
+    before = f"# the policy\nrequires = '{bound}'   # kept comment\n{OFF}[changelog]\nstyle = \"dash\"\n"
     path = write_config(tmp_path, before)
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0  # its version: 0.37.0
     edited = before + 'fragments = "changelog.d"\n'
@@ -192,7 +192,7 @@ def test_s031_7_apply_raises_a_lower_requires_and_leaves_a_higher_one(tmp_path: 
 
 
 def test_s031_7_apply_leaves_a_config_without_requires_without_it(tmp_path: Path) -> None:
-    path = write_config(tmp_path, '[changelog]\npath = "C.md"\n')
+    path = write_config(tmp_path, OFF + '[changelog]\nstyle = "dash"\n')
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert "requires" not in tomllib.loads(path.read_text(encoding="utf-8"))
 

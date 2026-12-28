@@ -399,10 +399,28 @@ def judged(text: str, where: str, platform: str = sys.platform, tables: Collecti
         if isinstance(exc, UnknownKeys):
             meant = [f"did you mean {name}?" for key in exc.unknown if (name := near_miss(key, exc.allowed))]
         raise Invalid("; ".join([str(exc), *meant]), exc.fix or fix) from None
-    strays += [(table.removeprefix(where).strip().replace("] [", "."), key) for table, key in dropped]
+    return replace(settings, refused=settings.refused + _read_past(found, where, strays, dropped))
+
+
+def agents_alone(text: str, where: str) -> tuple[AgentsConfig | None, tuple[RefusedKey, ...]]:
+    """The [agents] table alone and its keys that were read past, for `shipmill gh` and the writes, which a key
+    shipmill removed doesn't stop (D-234), nor any other table, nor an unmet `requires` (S-038-4). None
+    without the table; a malformed value of it still raises"""
+    found = raw(text, where)
+    if "agents" not in found:
+        return None, ()
+    table, dropped = Table(found, where).table("agents"), list[tuple[str, str]]()
+    agents = read_agents(LooseTable(table.raw, table.where, dropped))
+    return agents, agents.refused + _read_past(found, where, [], dropped)
+
+
+def _read_past(
+    found: Mapping[str, Any], where: str, strays: list[tuple[str, str]], dropped: list[tuple[str, str]]
+) -> tuple[RefusedKey, ...]:
+    """The refusals of the keys no parser declares: strays from the top level, dropped from its tables"""
+    every = strays + [(table.removeprefix(where).strip().replace("] [", "."), key) for table, key in dropped]
     known = {(key.table, key.key): key for key in legacy.removed(found)}
-    refused = tuple(known.get(stray) or _stray(*stray) for stray in strays)
-    return replace(settings, refused=settings.refused + refused)
+    return tuple(known.get(stray) or _stray(*stray) for stray in every)
 
 
 def _refuse_lost_tables(found: Mapping[str, Any], where: str) -> None:
@@ -427,8 +445,3 @@ def _refuse_lost_tables(found: Mapping[str, Any], where: str) -> None:
 def _stray(table: str, key: str) -> RefusedKey:
     why = "" if (table, key) in RETIRED else UNKNOWN
     return RefusedKey(table or "top level", key, "166", NOTHING, "delete it", why=why)
-
-
-def retired(key: RefusedKey) -> bool:
-    """Whether the old reader still takes the key, so a command that reads by both doesn't call it dropped"""
-    return (key.table.removeprefix("top level"), key.key) in RETIRED

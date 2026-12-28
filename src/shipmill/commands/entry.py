@@ -24,6 +24,7 @@ from shipmill.domain.grammar import is_plain_repo
 from shipmill.domain.items.item_rules import RulesFailed
 from shipmill.domain.leaks import LeakRefused
 from shipmill.ops.result import internal, refused
+from shipmill.policy.table import Invalid
 from shipmill.views import View
 
 type Load = Callable[[str], Command]
@@ -149,6 +150,8 @@ def said(exc: ShipmillError) -> list[str]:
         return [str(exc)]
     if isinstance(exc, RulesFailed):  # #3114: as `cli.run` prints it
         return [f"error: {exc}"]
+    if isinstance(exc, Invalid):  # its message names no fix, and a gate's log is where an owner looks for it
+        return [f"shipmill: {exc}", *([f"shipmill: fix: {exc.fix}"] if exc.fix else [])]
     return [f"shipmill: {line}" for line in (exc.lines() if isinstance(exc, ops.Refused) else [str(exc)])]
 
 

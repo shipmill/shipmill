@@ -27,8 +27,9 @@ from shipmill.host.origin_head import kept_folder
 from shipmill.host.tree import WorkingTree
 from shipmill.ops.upgrade_apply import apply, raise_workflows
 from shipmill.ops.upgrade_issue import UpgradeIssues, propose
-from shipmill.policy import legacy, requires
+from shipmill.policy import judged, requires
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
+from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.table import CONFIG_PATH, Table, loads
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find, pending
@@ -126,7 +127,10 @@ def _record(offer: Offer, raw: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def applied(top: Path, upgrade: Upgrade) -> UpgradeApplied:
-    done = apply(WorkingTree(top), upgrade)
+    """The keys the edited config still sets that no shipmill reads are read before the edit is written, so a
+    config they can't be read of is left as it was"""
+    refused: list[RefusedKey] = []
+    done = apply(WorkingTree(top), upgrade, lambda text: refused.extend(judged(text, str(CONFIG_PATH)).refused))
     edited = done.edited
     lines = edited.lines if edited.added else ()
     return UpgradeApplied(
@@ -143,7 +147,7 @@ def applied(top: Path, upgrade: Upgrade) -> UpgradeApplied:
         created=tuple(path.as_posix() for path in done.created),
         kept=tuple(path.as_posix() for path in done.kept),
         workflows=(),
-        refused=tuple(key.record() for key in legacy.removed(edited.after)),
+        refused=tuple(key.record() for key in refused),
     )
 
 

@@ -161,13 +161,13 @@ def test_3550_the_merge_names_the_key_and_runs(
     assert f"shipmill: refused: {key} " in capsys.readouterr().err
 
 
-def test_3550_the_merge_says_nothing_of_a_key_the_old_reader_still_takes(
+def test_3550_the_merge_names_each_removed_key_it_reads_past(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """[agents] credit is read by the merge itself"""
     app_key, runner = connected(repo, tmp_path, POLICY + WITH_APP + 'credit = "off"\n[notices]\n'), Runner()
     assert gh(repo, tmp_path, app_key, ["pr", "merge", "7"], Reader(FakeReads((CODE,))), runner) == 0
-    assert "refused:" not in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "refused: [agents] credit was removed" in said and "refused: top level notices was removed" in said
 
 
 def test_3550_the_retired_keys_are_those_the_old_reader_calls_deprecated() -> None:
