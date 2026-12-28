@@ -31,8 +31,8 @@ from shipmill.forge.downstream_app import AppDispatcher, key_problem
 from shipmill.forge.downstream_library import GhLibrary, parse_check, parse_pull
 from shipmill.forge.workflow_writer import WorkflowWriter
 from shipmill.forge.writer import AppReach
-from shipmill.init import downstream_caller_text
 from shipmill.ops.downstream_start import FORK_TITLE, DownstreamStarted, start
+from shipmill.policy.callers import downstream_caller_text
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 from shipmill.store.token_files import TokenFiles
 

@@ -578,7 +578,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `PlanItem` | `goal_plan.PlanItem` | an item of a goal's plan (1.12), not an issue until it is filed |
 | `Step` | `ops.relay.Step` | a write a relay makes after its comment: how a dry run says it, and the write |
 | `Step` | `workflows.Step` | a step of a GitHub Actions job |
-| `Step` | `app_install.Step` | what one account needs to install the App |
+| `Step` | `domain/gate/app_coverage.Step` | what one account needs to install the App |
 | `Step` | `domain.gate.plugin_clean.Step` | one install `plugin-clean` removes |
 | `Step` | `gate.PrecheckStep`, `reconcile/precheck.Prechecked` | what the pre-check needs, and what it decided |
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
@@ -595,14 +595,14 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `Decision` | `gate.Decision` | what one tick decided to do |
 | `Decision` | `domain/release/plan.Decision` | a release plan's decision |
 | `Decision` | `domain.measures.measured.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
-| `Plan` | `app_create.Plan` | the App to create |
+| `Plan` | `domain/gate/app_plan.Plan` | the App to create |
 | `Plan` | `reconcile/release_plan.Planner`, `domain.gate.verified.Planned` | a release plan, and a planned verification |
 | `Check` | `ops/host_checks.Check` | one check of the host's machinery |
 | `Request` | `ops.project_check.Check` | a project's check issue to file |
 | Session-shaped | `host.sandbox.Where`, `host.sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
 | Number-shaped | `domain/release/milestone_goal.SpecId`, `domain.gate.spec_file.SpecPath`, `review.RuleId`, `domain/release/hub_items.OpenMilestone` | a spec, a review rule, a milestone |
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
-| Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
+| Flow | `host/app_flow._Flow`, `host/app_flow._handler` | the App creation's callback server |
 | `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chain.ChainItem.holds` |
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `gate_records.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
@@ -819,9 +819,9 @@ the issue that splits it.
 | `forge/app_api`, `forge/app_installation`, `forge/app_tokens` | Adapter | GitHub's REST API as the App: its JWT, the installation checks and the minted tokens |
 | `store/app_files`, `store/person_files`, `store/token_files`, `store/session_helpers` | Adapter | the files that keep a token, mode 0600, and the `gh` and git helpers a session gets |
 | `commands/app__token` | Adapter | `shipmill app-token`: a token alone on stdout, or git's credential lines (spec 175) |
-| `app_create` | Adapter | setup: creates the App (spec 006) |
+| `commands/app__create`, `domain/gate/app_plan`, `forge/app_creation`, `host/app_flow` | Adapter | setup: creates the App (spec 006): its plan and manifest, the accounts and names GitHub gives, and the local page |
 | `commands/gh`, `forge/gh_run`, `forge/gh_product`, `forge/gh_status`, `forge/gh_route` | Adapter | `shipmill gh`'s passthrough to `gh`, sent by `forge.writer` as whom the config says; what a text or a merge may hold is `ops/text_write`'s and `ops/merge`'s (spec 171) |
-| `app_install` | Adapter | setup: installs the App on more repos (spec 007) |
+| `commands/app__install`, `domain/gate/app_coverage`, `forge/app_coverage` | Adapter | setup: installs the App on more repos (spec 007), and reads whether it covers one (spec 082) |
 | `commands/app__login`, `commands/app__logout`, `forge/person_login` | Adapter | a person's consent to the App writing as them, given and taken back (spec 051) |
 | `area_record` | Model | an area's production record: failed releases and clean ones since (spec 083) |
 | `autonomy` | Policy | `[autonomy]` levels and the `shipmill-hold` stop switch |
@@ -868,18 +868,18 @@ the issue that splits it.
 | `store/host_pause`, `store/preflight_pauses` | Adapter | those pauses' files, shared by every gate on the host |
 | `forge/host_rate` | Adapter | a bucket's rate as its pause reads it, and the ledger's record at the tick's reserve (specs 114 and 155) |
 | `host/disk` | Adapter | the free disk a `disk` pause lifts on |
-| `init` | Adapter | setup: writes a starting policy and workflow |
+| `commands/init`, `ops/repo_init`, `policy/starting_config`, `policy/callers`, `host/repo_facts` | Operations | setup: writes a starting policy and the calling workflows (spec 175) |
 | `store/cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/items/label_registry.py` since spec 166, which the flat module imports back |
 | `ops/release_prepare`, `ops/release_land`, `ops/publish_wait` | Operations | stamps a release on its work branch; tags a release commit, puts it on its lane, publishes it, and waits for the publish before the references move |
 | `forge/land_gh`, `forge/land_app`, `forge/pypi` | Adapter | the runs, the GitHub release and the workflow starts of a release; the App its protected pushes go as (spec 054); PyPI's answer for it |
-| `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
+| `domain/release/land_job`, `host/land_job` | Model | setup: the generated local land workflow (spec 121), its text and the packaged `land.yml` it copies |
 | `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056); `policy/land_window.py` since spec 171, its last held merge read by `forge/held_merges.py` |
 | `ops/landing`, `domain/release/caller` | Operations | a doctor row: whether the rules refuse land's pushes (spec 054), and what the calling workflow opts in to |
 | `lanes` | Model | the release lanes |
-| `launchd` | Adapter | setup: the host's launchd job for the gate |
+| `commands/launchd`, `ops/launchd_job`, `domain/gate/launchd_job`, `store/launchd_jobs`, `host/launchd` | Adapter | setup: the host's launchd job for the gate: its plist, the jobs already there, and `launchctl` (spec 175) |
 | `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
 | `link` | Operations | `shipmill link` and `unlink`, one operation, `ops/link` (spec 041, S-171-27) |
 | `commands/marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
@@ -918,7 +918,7 @@ the issue that splits it.
 | `ops/stamp`, `host/release_files`, `domain/release/version_text` | Operations, Adapter, Model | writes a release into a checkout, the checkout it writes to, and the edit of a version line; `notes` and `sync` are `commands/` (spec 174) |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `forge/tick_read` | Adapter | the tick's read-only token (spec 093) |
-| `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
+| `policy/ticks` | Policy | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127); it reads `STATES` from `domain/items/item_rules.py` since spec 169, where the triage rules are declared and which the flat `item_rules` imports back |
 | `ops/upgrade_issue`, `ops/upgrade_apply`, `forge/upgrade_issues` | Operations | proposes and applies upgrades (spec 014) |
 | `policy/upgrade`, `policy/upgrade_catalogue`, `policy/upgrade_edit`, `policy/upgrade_issue` | Policy | the config upgrades, their edits and their issues' text |

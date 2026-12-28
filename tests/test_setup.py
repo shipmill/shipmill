@@ -4,18 +4,17 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, cli_command
-from shipmill.cli import main
 from shipmill.config import config_path
 from shipmill.doctor import doctor
 from shipmill.domain.release.changelog import fragment_entries
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
-from shipmill.init import init
 from shipmill.policy import Lane, Policy, Style
 from shipmill.policy.upgrade_catalogue import FRAGMENTS_README
 from shipmill.roadmap import RoadmapConfig
 
 from .conftest import Repo
+from .connecting import init, main
 from .moved_commands import ran, text
 from .release_commands import release as released
 

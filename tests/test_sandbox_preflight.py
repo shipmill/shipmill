@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser, main
+from shipmill.cli import _parser
 from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
@@ -19,7 +19,8 @@ from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FI
 from shipmill.policy.sandbox import LINUX_PROBE
 
 from .conftest import POLICY, Repo
-from .gate_wiring import asked
+from .connecting import main
+from .moved_commands import help_of
 from .test_app import REPO
 from .test_gate import write_config
 from .test_sandbox_launch import home
@@ -305,10 +306,8 @@ def test_s087_18_grants_name_each_kind_the_table_declares_with_its_entries(repo:
 
 
 @pytest.mark.parametrize("command", ["gate", "launchd"])
-def test_2082_the_sandbox_help_says_it_is_experimental(command: str, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit):
-        asked(["gate", "--help"]) if command == "gate" else _parser().parse_args([command, "--help"])
-    assert EXPERIMENTAL in " ".join(capsys.readouterr().out.split())
+def test_2082_the_sandbox_help_says_it_is_experimental(command: str) -> None:
+    assert EXPERIMENTAL in help_of(command)
 
 
 @pytest.mark.parametrize("command", ["gate", "launchd"])

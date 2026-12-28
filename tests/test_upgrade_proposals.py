@@ -18,9 +18,9 @@ from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, Forbidden, Issue, parse_labelled
-from shipmill.init import Detected, caller_text
 from shipmill.model import Labels
 from shipmill.policy import Style, VersionFiles
+from shipmill.policy.callers import Detected, caller_text
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import Offer, asked, body, marker, renewed

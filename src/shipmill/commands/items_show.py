@@ -40,7 +40,6 @@ from shipmill.ops.item_answer import (
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache
 from shipmill.store.gate_records import gate_record
-from shipmill.store.gates import origin_repo
 
 NAME = "items show"
 HELP = "say why an issue, a pull request or a goal is not done and who moves it, as its item graph (spec 158)"
@@ -117,7 +116,7 @@ def read(
     node of the graph, unread"""
     top = checkout.top(root)
     settings = ReadSettings.read(top)
-    repo = repo or origin_repo(top)
+    repo = repo or checkout.origin(top)
     if repo is None:
         raise ShipmillError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
     ref = ItemRef(repo, goal=number) if isinstance(number, str) else ItemRef(repo, number)

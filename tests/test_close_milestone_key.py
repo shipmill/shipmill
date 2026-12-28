@@ -7,8 +7,9 @@ import pytest
 
 from shipmill.doctor import CALLER
 from shipmill.errors import ReleaseError
-from shipmill.init import Detected, policy_text
 from shipmill.policy import Lane, Policy, Style, VersionFiles
+from shipmill.policy.callers import Detected
+from shipmill.policy.starting_config import policy_text
 
 from .conftest import POLICY, Repo
 from .test_doctor_stable import GRANTS, NO_GRANTS, permissions

@@ -25,12 +25,12 @@ from shipmill.domain.gate.gate_records import (
     upgrade_fix,
 )
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import TOKEN_FIX, TOKEN_REJECTED
 from shipmill.domain.release.version import Version
-from shipmill.launchd import label
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, first_line
 from shipmill.policy.table import CONFIG_PATH
 

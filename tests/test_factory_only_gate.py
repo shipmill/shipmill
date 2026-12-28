@@ -19,10 +19,10 @@ from shipmill.commands.state_watch import Watched
 from shipmill.commands.status import LoginOf
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER, PruneRecord
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.host.git import Git
-from shipmill.launchd import label
 from shipmill.status import Gate, GateState, Main, Row, gate_check, load_fix
 from tests import test_app
 from tests.test_factory import LABELS, exit_code, fake_host

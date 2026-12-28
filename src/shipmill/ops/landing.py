@@ -9,7 +9,7 @@ from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.branch_rules import ref_matches
 from shipmill.domain.release.caller import BOT_LAND, ENVIRONMENT, OWNER, SECRET, other_owner
-from shipmill.land_job import LOCAL_LAND, REFRESH
+from shipmill.domain.release.land_job import LOCAL_LAND, REFRESH
 from shipmill.ops.required_contexts import RulesReader
 
 ROW = "landing"

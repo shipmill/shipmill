@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from shipmill.domain.release.version import Version
 from shipmill.domain.release.workflow_file import calls, jobs
 
 _CALLED = re.compile(
@@ -23,6 +24,13 @@ class Pin:
 
     def __str__(self) -> str:
         return f"{self.path} job {self.job} calls {self.file}@v{self.major}"
+
+
+def pinned_major(running: Version) -> int:
+    """The major version whose tag a workflow written by running pins: its own, and the one before for a
+    pre-release of X.0.0, whose tag `vX` isn't there yet"""
+    first = running.minor == running.patch == 0 and (running.pre is not None or running.dev is not None)
+    return max(running.major - 1, 0) if first else running.major
 
 
 def pins(workflows: Mapping[str, str]) -> tuple[Pin, ...]:

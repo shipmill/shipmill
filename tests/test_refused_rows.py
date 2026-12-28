@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from shipmill import refused
-from shipmill.cli import _app_install, _refused_or_none
+from shipmill.cli import _refused_or_none
 from shipmill.commands.factory import config_of, refused_keys
 from shipmill.doctor import REFUSED, Check, doctor
 from shipmill.domain.errors import ShipmillError
@@ -142,9 +142,8 @@ def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) 
     key = tmp_path / "app.pem"
     key.write_text("not a real key\n", encoding="utf-8")
     key.chmod(0o600)
-    args = test_app_install.args(repos=["acme/web"], app_key=key, json=True)
     app = test_app_install.FakeApp(covered={"acme/web"})
-    assert _app_install(repo.root, args, app, test_app_install.FakeSigner(), out=None) == 0
+    assert test_app_install.install(repo.root, app, "acme/web", *test_app_install.ours(key), "--json") == 0
     return printed(capsys)
 
 

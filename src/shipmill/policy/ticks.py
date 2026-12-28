@@ -8,7 +8,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from shipmill import UVX
-from shipmill.policy import Lane, Policy
+from shipmill.policy.release import Lane
+from shipmill.policy.settings import Policy
 
 DAYS = 366  # a year from the given day, so a zone with daylight saving time shows both offsets
 HOURLY = "7 * * * *"

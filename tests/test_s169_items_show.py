@@ -13,10 +13,10 @@ from shipmill import cli
 from shipmill.commands import MOVED, items_show
 from shipmill.commands.item_read import ReadSettings
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout as checkout_store
-from shipmill.launchd import label
 from shipmill.ops.item_answer import Limits
 from shipmill.policy import Invalid
 from shipmill.policy.triage_settings import TriageSettings

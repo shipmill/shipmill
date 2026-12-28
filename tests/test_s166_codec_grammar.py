@@ -60,8 +60,8 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     GITHUB_WORKFLOW_REF), and since spec 175 `domain.gate`'s
     `spec_format`, `spec_names`, `spec_proofs`, `spec_split` (specs, code and tests of the repo), `proof` (a plan's
     `Tests changed:` entries), `run_failures` (a run's log) and `command_rules` (a session's tool rules and a
-    shell command's parts, never GitHub text), and `domain.release`'s `caller`, `command_kind`, `deploy_runner`
-    and `workflow_pin` (a workflow's lines and its steps' commands) and `branch_rules` (a ref pattern)"""
+    shell command's parts, never GitHub text), and `domain.release`'s `caller`, `command_kind`, `deploy_runner`,
+    `land_job` and `workflow_pin` (a workflow's lines and its steps' commands) and `branch_rules` (a ref pattern)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
@@ -93,6 +93,7 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
         "shipmill.domain.release.health",
         "shipmill.domain.release.answers",
         "shipmill.domain.release.workflow_run",
+        "shipmill.domain.release.land_job",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",
         "shipmill.domain.items.pool_record",

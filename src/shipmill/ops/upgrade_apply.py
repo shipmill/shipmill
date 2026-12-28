@@ -1,15 +1,14 @@
 """An upgrade applied to a checkout, nothing committed (specs 014, 175): a config upgrade's edit with the
 files it owns, or `workflows-major`'s edit of the workflow files"""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.land_job import LOCAL_LAND, calls_local_land
 from shipmill.domain.release.workflow_pin import raised
-from shipmill.land_job import LOCAL_LAND, calls_local_land
-from shipmill.land_job import text as local_land
 from shipmill.policy import requires
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import Upgrade
@@ -52,10 +51,12 @@ def apply(tree: Tree, upgrade: Upgrade) -> Applied:
     return Applied(upgrade, edited, tuple(created), tuple(kept))
 
 
-def raise_workflows(tree: Tree, found: WorkflowsMajor | None, workflows: Mapping[str, str]) -> tuple[Path, ...]:
+def raise_workflows(
+    tree: Tree, found: WorkflowsMajor | None, workflows: Mapping[str, str], local_land: Callable[[], str]
+) -> tuple[Path, ...]:
     """The files `workflows-major` wrote: each workflow with a pin below the running major version, and
-    the local copy of the land job where a workflow calls it, written from the running shipmill's own
-    `land.yml` (spec 121). It leaves the config as it is"""
+    the local copy of the land job where a workflow calls it, as local_land gives it, written from
+    the running shipmill's own `land.yml` (spec 121). It leaves the config as it is"""
     if found is None or not found.pending:
         low = "" if found is None else f" below v{found.major}"
         raise ShipmillError(

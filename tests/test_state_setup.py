@@ -152,7 +152,8 @@ def test_an_unprefixed_prompt_is_a_row_of_its_own_with_the_fix() -> None:
         "docs/design/agent-modes.md",
         "skills/shipmill-setup/SKILL.md",
         "skills/github-ship-watch/SKILL.md",
-        "src/shipmill/init.py",
+        "src/shipmill/policy/callers.py",
+        "src/shipmill/policy/starting_config.py",
     ],
 )
 def test_every_prompt_shipmill_writes_or_recommends_names_the_plugins_skills(path: str) -> None:

@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.doctor import OPERATE_CALLER, doctor
-from shipmill.init import init_operate, operate_caller_text
+from shipmill.policy.callers import operate_caller_text
 
 from .conftest import POLICY, Repo
+from .connecting import init_operate
 from .test_compare_docs import folded, section
 from .test_operate_app import PEM, _bash, _checkout
 

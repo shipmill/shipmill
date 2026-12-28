@@ -127,13 +127,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
         for old, names in (("agents", ("app_id_of",)),)
     ),
-    (
-        "shipmill.store.gates",
-        "shipmill.launchd",
-        ("SANDBOX_FLAG", "gate_repos", "loaded", "read_job"),
-        "the host's gate jobs, read from their plists as `launchd install` writes them, and the flag that"
-        " gives a job the sandbox; it imports no gate. Removed by 4.5, with setup's `launchd`",
-    ),
     *(
         (
             "shipmill.commands.status",
@@ -151,15 +144,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     *(
         (f"shipmill.{module}", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for module, old, names, why, phase in (
-            ("ops.host_checks", "launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5"),
-            ("store.gate_job", "launchd", ("label",), "the gate job's label, which names its plist", "4.5"),
-            (
-                "store.gate_job",
-                "launchd",
-                ("gate_cli", "read_job"),
-                "the gate's own CLI's install, read from its job (S-031-17), imported inside the function",
-                "4.5, with setup's `launchd`",
-            ),
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.upgrade", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
         )
@@ -188,7 +172,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.6",
             ),
             ("github", ("GhCli", "WriteThrough"), "the proposals' issues, written as the App (spec 047)", "4.5"),
-            ("launchd", ("gate_cli", "read_job"), "the version the gate's job runs", "4.5"),
             ("refused", (), "a refused key's records (spec 052)", "4.6"),
         )
     ),
@@ -213,6 +196,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "the CLI's form a refusal names (#236), as `ops.item_answer`. Removed by 4.5",
         )
         for module in (
+            "shipmill.commands.app__create",
+            "shipmill.commands.init",
+            "shipmill.forge.app_coverage",
+            "shipmill.host.land_job",
+            "shipmill.host.launchd",
+            "shipmill.ops.repo_init",
             "shipmill.ops.effect",
             "shipmill.ops.permission_issue",
             "shipmill.ops.relay",
@@ -296,22 +285,19 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the command as this shipmill was started, in a row's fix. Removed by 4.5, with `doctor`",
     ),
     (
-        "shipmill.ops.landing",
-        "shipmill.land_job",
-        ("LOCAL_LAND", "REFRESH"),
-        "the local copy of the land job (spec 121). Removed by 4.5, with `init`, whose slice moves the module",
-    ),
-    (
-        "shipmill.ops.upgrade_apply",
-        "shipmill.land_job",
-        ("LOCAL_LAND", "calls_local_land", "text"),
-        "the local copy of the land job, which `workflows-major` writes anew. Removed by 4.5, with `init`",
-    ),
-    (
         "shipmill.policy.upgrade_catalogue",
         "shipmill.UVX",
         (),
         "the pinned command in an upgrade's text. Removed by 4.6, with the package's own names",
+    ),
+    *(
+        (
+            module,
+            "shipmill.UVX",
+            (),
+            "the pinned command in a file `init` writes. Removed by 4.6, with the package's own names",
+        )
+        for module in ("shipmill.policy.starting_config", "shipmill.policy.ticks")
     ),
     (
         "shipmill.policy.upgrade_issue",
@@ -429,7 +415,11 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.release.caller", "the calling workflow's text, a file of the repository (specs 050, 054)"),
     ("shipmill.domain.release.command_kind", "a workflow step's shell commands, a file's (spec 080)"),
     ("shipmill.domain.release.deploy_runner", "a deploy workflow's text, a file of the repository"),
+    ("shipmill.domain.release.land_job", "the land job's copy, a workflow file of the repository (spec 121)"),
     ("shipmill.domain.release.workflow_pin", "the major version a `uses:` line pins (S-175-12)"),
+    ("shipmill.policy.callers", "a runner's label, and the CI file's name a workflow holds"),
+    ("shipmill.policy.starting_config", "the config's lines, which `init --operate` adds to in place"),
+    ("shipmill.policy.ticks", "the crons of a workflow file (spec 015)"),
     ("shipmill.policy.upgrade", "an upgrade's id, and a bare TOML key"),
     ("shipmill.policy.upgrade_edit", "the config's lines, which an upgrade edits in place (spec 014)"),
     ("shipmill.forge.branch_rules", "gh's own words for a 404 or a 403 on a branch's rules (spec 054)"),
@@ -661,10 +651,7 @@ STARTS_ALLOWED: tuple[tuple[str, str, str], ...] = (
         "a child script whose gh calls go through `forge.gh_call`. Removed by 4.6, with the last of them",
     ),
     ("shipmill.forge.gate_gh", "tool_run", "`uvx shipmill` at a pinned version. Removed by 4.6, with the old tree"),
-    ("shipmill.store.gate_job", "host_run", "launchctl and sysctl. Removed by 4.5, with setup's `launchd`"),
-    ("shipmill.store.gates", "origin_repo", "a gate checkout's origin. Removed by 4.5, with setup's `launchd`"),
     ("shipmill.store.watch_host", "answer_version", "`<program> --version`. Removed by 4.5, setup"),
-    ("shipmill.store.watch_host", "launchctl_print", "launchctl. Removed by 4.5, with setup's `launchd`"),
 )
 """`(module, function, reason)`: the v2 functions outside `host` that start a process other than gh. The
 list only shrinks: an entry whose function starts none fails (D-237)"""
@@ -1443,7 +1430,7 @@ def test_s166_6_present_is_on_neither_list() -> None:
         ("commands/a.py", "from shipmill.commands.entry import execute\n", "taking the runner"),
         ("views/a.py", "from shipmill.commands.b import read\n", "taking read"),
         ("views/a.py", "from shipmill.commands import b\n", "taking more than a result type"),
-        ("commands/entry.py", "from shipmill import launchd\n", "imports the old module shipmill.launchd"),
+        ("commands/entry.py", "from shipmill import doctor\n", "imports the old module shipmill.doctor"),
     ],
 )
 def test_s169_8_a_command_or_a_view_importing_outside_its_rule_fails(

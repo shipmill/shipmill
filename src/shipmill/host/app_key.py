@@ -1,6 +1,7 @@
 """The App's private key on this host (spec 004): whether it is there, readable by its owner alone, and the
 signature openssl makes with it. No message quotes the key"""
 
+import os
 import shutil
 import stat
 import subprocess
@@ -59,6 +60,25 @@ def check_key(path: Path) -> Path:
     if path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH):
         problem = f"the App private key {path} is readable by group or others"
         raise KeyRefused(problem, f"chmod 600 {path}", f"{problem}; run `chmod 600 {path}`")
+    return path
+
+
+def check_key_dir(key_dir: Path) -> None:
+    """S-006-11: refuse a key folder others can read before anything is created"""
+    if key_dir.exists() and key_dir.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise ShipmillError(f"{key_dir} is readable by group or others; run `chmod 700 {key_dir}`")
+
+
+def save_key(key_dir: Path, app_id: int, pem: str) -> Path:
+    """S-006-11: mode 0600 in a 0700 folder, never over an existing file"""
+    key_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = key_dir / f"app-{app_id}.pem"
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise ShipmillError(f"{path} exists; shipmill never overwrites an App key") from None
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(pem)
     return path
 
 

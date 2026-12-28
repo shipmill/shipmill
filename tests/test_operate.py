@@ -38,12 +38,12 @@ from shipmill.forge.workflow_writer import WorkflowWriter
 from shipmill.github import PROPOSAL_LABEL, AuthoredIssue, Issue
 from shipmill.host.git import pull_numbers
 from shipmill.host.release_tree import ReleaseTree
-from shipmill.init import BOT_REF, BOT_REPO, init_operate, operate_caller_text
 from shipmill.ops import area_record
 from shipmill.ops.deploy_proposal import deploy_marker
 from shipmill.ops.incident import shown_url
 from shipmill.ops.operate_approve import approve, approve_rollback
 from shipmill.policy import Lane
+from shipmill.policy.callers import BOT_REPO, major_tag, operate_caller_text
 from shipmill.policy.decide import CleanReleases
 from shipmill.reconcile.compare_answers import PROBE_BODY_LIMIT
 from shipmill.reconcile.operate_pass import Report, operate, summary
@@ -52,6 +52,7 @@ from shipmill.version import Version
 
 from . import releases
 from .conftest import POLICY, T0, FakeGitHub, Repo
+from .connecting import init_operate
 from .gh_fakes import SH_DROP
 from .moved_commands import command
 from .test_downstream_start import JOB
@@ -510,7 +511,9 @@ def test_doctor_accepts_the_bot_repo_calling_its_own_operate_yml_locally(repo: R
     repo.write(str(OPERATE_CALLER), (SHIPMILL / OPERATE_CALLER).read_text(encoding="utf-8"))
     uncalled = f"staging, production use from or health, but no job in {OPERATE_CALLER} calls shipmill's operate.yml"
     assert operate_check() == ("WARN", uncalled)
-    local = operate_caller_text().replace(f"{BOT_REPO}/.github/workflows/operate.yml@{BOT_REF}", f"./{OPERATE_CALLER}")
+    local = operate_caller_text().replace(
+        f"{BOT_REPO}/.github/workflows/operate.yml@{major_tag()}", f"./{OPERATE_CALLER}"
+    )
     assert f"uses: ./{OPERATE_CALLER}\n" in local
     repo.write(LOCAL_CALLER, local)
     rolls_back = (

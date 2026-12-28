@@ -21,15 +21,17 @@ from shipmill.deprecations_report import (
     report,
     upgrade_state,
 )
+from shipmill.domain.gate.launchd_job import DEFAULT_TOOL, label
 from shipmill.domain.gate.worktrees import BranchPull
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LATER_LABEL, Issue
-from shipmill.launchd import DEFAULT_TOOL, build, gate_repos, label
+from shipmill.host.launchd import build
 from shipmill.model import Labels
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find as find_upgrade
 from shipmill.policy.upgrade_issue import body
+from shipmill.store.launchd_jobs import gate_repos
 
 from . import configs
 from .conftest import POLICY

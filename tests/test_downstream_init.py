@@ -6,13 +6,13 @@ import sys
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import DOWNSTREAM_CALLER
 from shipmill.errors import ReleaseError
-from shipmill.init import downstream_caller_text, init_downstream
+from shipmill.policy.callers import downstream_caller_text
 
 from .conftest import POLICY, Repo
+from .connecting import init_downstream, main
 
 SECTION = (
     "\n[downstream]\napp_id = 123456\n\n[downstream.consumer-app]\n"
@@ -98,7 +98,7 @@ def test_s032_3_init_downstream_exits_2_when_the_policy_has_no_downstream(repo: 
     argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "init", "--downstream"]
     out = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert out.returncode == 2
-    assert "has no [downstream] section" in out.stderr
+    assert "has no [downstream] section" in out.stdout
     assert _changed(repo) == []
 
 

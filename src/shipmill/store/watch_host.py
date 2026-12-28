@@ -43,14 +43,6 @@ def gate_plist(repo: str, home: Path) -> dict[str, object] | None:
     return found
 
 
-def launchctl_print(label: str) -> str | None:
-    """`launchctl print` of the job in this user's GUI domain; None when it isn't loaded"""
-    proc = subprocess.run(
-        ["launchctl", "print", f"gui/{os.getuid()}/{label}"], capture_output=True, text=True, check=False
-    )
-    return proc.stdout if proc.returncode == 0 else None
-
-
 def gate_log(plist: Mapping[str, object]) -> tuple[str | None, str | None]:
     """The gate's log, its text and its path: a job without a StandardOutPath names none, and one that
     hasn't been written has no text"""

@@ -13,7 +13,7 @@ from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.app_tokens import BOT_IDS
 from shipmill.forge.app_installation import app_check, bot_id
 from shipmill.host.git import Git, state_dir
-from shipmill.launchd import build
+from shipmill.host.launchd import build
 from shipmill.store.app_files import BotIds
 from shipmill.store.session_helpers import CREDENTIAL_HELPER, Helpers, session_env
 

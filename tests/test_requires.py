@@ -14,13 +14,13 @@ from shipmill import plugin_pin, requires
 from shipmill.agents import AgentsConfig
 from shipmill.config import CONFIG_PATH, Refused, loads
 from shipmill.errors import ReleaseError
-from shipmill.init import init
 from shipmill.policy import Policy
 from shipmill.requires import Requires
 from shipmill.version import Version
 
 from . import watch_out
 from .conftest import POLICY, Repo, at_origin_head
+from .connecting import init
 from .upgrading import upgraded, with_git
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"

@@ -12,11 +12,11 @@ import pytest
 from shipmill.commands import history as command
 from shipmill.domain.gate.gate_records import Action, Running, SessionEnd, TickRecord, utc
 from shipmill.domain.gate.launch import Launch
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.tick_journal import Noted, noted
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.host.git import state_dir
-from shipmill.launchd import label
 from shipmill.status import parse_job
 from shipmill.store.gate_records import HANDED, SESSIONS_JOURNAL, TICKS, append, load_sessions, load_ticks
 from shipmill.store.launches import RECORD, save_launch

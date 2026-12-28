@@ -14,12 +14,12 @@ from shipmill.commands import factory
 from shipmill.commands.factory import Factory, Worktrees, worktrees_check
 from shipmill.commands.factory import Reads as FactoryReads
 from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.worktrees import Judged, Worktree
 from shipmill.domain.gate.worktrees import TreeVerdict as Kept
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
-from shipmill.launchd import label
 from shipmill.present.render import json_of
 from shipmill.status import Check, Gate, Main, Row, Verdict, host_checks, report
 from shipmill.version import Version

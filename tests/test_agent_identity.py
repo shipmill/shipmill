@@ -126,7 +126,7 @@ def test_s082_9_the_options_come_in_order_the_app_the_owners_login_nobody() -> N
 def test_s082_9_app_id_is_written_only_after_the_check_exits_0() -> None:
     step = folded("skills", "shipmill-setup", "SKILL.md").split(QUESTION, 1)[1]
     check_at = step.index("Before you write `app_id`, run `$CR app-install <owner/repo> --app-id <id> --check`")
-    assert check_at < step.index("On exit 0 (`App <id> (<slug>[bot]) can read <owner/repo>`), write `app_id = <id>`")
+    assert check_at < step.index("On exit 0 (its JSON has `reads: true`), write `app_id = <id>`")
     assert "On any other exit write no `app_id`" in step
     assert "Write the answer to `[agents]` of `.github/shipmill.toml`" in step
     assert "With `host` or `none` chosen, install no gate (D-19)" in step

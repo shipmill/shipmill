@@ -2,25 +2,22 @@
 `--check-every`, its old name, stays an accepted alias of the same option; the fix lines name
 `--interval`"""
 
-import plistlib
 from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser
+from shipmill.domain.gate.launchd_job import OLD_TOOL
 from shipmill.errors import ReleaseError
-from shipmill.launchd import OLD_TOOL, build, cli_fix
+from shipmill.store.launchd_jobs import cli_fix
 
-from .test_launchd import nothing, tools
+from .connecting import printed_job
+from .moved_commands import help_of
 
 REPO = "romamo/treaty"
 
 
 def start_interval(tmp_path: Path, argv: list[str]) -> object:
-    parsed = _parser().parse_args(["launchd", REPO, *argv])
-    path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
-    made = build(REPO, tmp_path / "gate", OLD_TOOL, [], tmp_path, str(path), nothing, check_minutes=parsed.interval)
-    return plistlib.loads(made.document)["StartInterval"]
+    return printed_job(tmp_path, REPO, *argv)["StartInterval"]
 
 
 @pytest.mark.parametrize("flag", ["--interval", "--check-every"])
@@ -36,10 +33,8 @@ def test_both_names_refuse_the_same_out_of_range_values(tmp_path: Path, flag: st
         start_interval(tmp_path, [flag, minutes])
 
 
-def test_help_names_interval_and_its_alias(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit):
-        _parser().parse_args(["launchd", "--help"])
-    shown = " ".join(capsys.readouterr().out.split())
+def test_help_names_interval_and_its_alias() -> None:
+    shown = help_of("launchd")
     assert "[--interval INTERVAL]" in shown and "--check-every" not in shown.split(" options:")[0]
     assert "--check-every is the same option" in shown
 

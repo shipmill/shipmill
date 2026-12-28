@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli
+from shipmill.commands import launchd
 from shipmill.domain.gate.credential import (
     KEY_ENV,
     KEY_FLAG,
@@ -18,10 +19,13 @@ from shipmill.domain.gate.credential import (
     TokenRefused,
 )
 from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
+from shipmill.domain.gate.launchd_job import SANDBOX_FLAG
 from shipmill.errors import ReleaseError
 from shipmill.host.claude import inspect, key_source, read_key
-from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
+from shipmill.host.launchd import build
+from shipmill.store.launchd_jobs import cli_fix
 
+from .connecting import printed_job
 from .test_app import REPO
 from .test_gate_token import SENTINEL as TOKEN
 from .test_gate_token import token_file
@@ -82,7 +86,8 @@ def test_s100_7_the_key_and_the_token_flag_together_exit_2_writing_nothing(
     with pytest.raises(SystemExit) as exited:
         cli.run(argv)
     assert exited.value.code == 2
-    assert "not allowed with argument" in capsys.readouterr().err
+    said = capsys.readouterr()
+    assert "not allowed with argument" in said.out + said.err
     assert sorted(tmp_path.rglob("*")) == before
 
 
@@ -101,8 +106,8 @@ def tools(folder: Path) -> str:
 def test_s100_9_launchd_writes_the_flag_and_the_absolute_path_never_the_key(tmp_path: Path) -> None:
     path = key_file(tmp_path)
     given = path.parent / ".." / path.parent.name / path.name
-    args = cli._parser().parse_args(["launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(given)])
-    resolved = cli._job_key(args.anthropic_api_key)  # checked as the gate reads it, then made absolute
+    printed = printed_job(tmp_path / "printed", REPO, SANDBOX_FLAG, KEY_FLAG, str(given))["ProgramArguments"]
+    resolved = Path(printed[printed.index(KEY_FLAG) + 1])  # checked as the gate reads it, then made absolute
     # `..` kept as given: collapsed as text after a linked folder it would name another file
     assert resolved == given and resolved.is_absolute() and resolved.resolve() == path.resolve()
     assert key_source(Path("~") / "key").path == Path.home() / "key"  # `~` expanded, a linked home kept
@@ -149,10 +154,9 @@ def test_s100_9_launchd_exits_2_before_the_plist_is_written_for_a_file_the_gate_
     tmp_path: Path, make: Callable[[Path], Path], said: str
 ) -> None:
     path = make(tmp_path / "files")
-    args = cli._parser().parse_args(["--repo", str(tmp_path), "launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
     before = sorted(tmp_path.rglob("*"))
     with pytest.raises(TokenRefused) as refused:  # a ReleaseError, exit 2; before the checkout is looked at
-        cli._launchd(tmp_path, args)
+        launchd.run(["--repo", str(tmp_path), REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
     assert said in refused.value.reason and str(path.resolve()) in refused.value.reason
     assert leaks(str(refused.value)) == set() and leaks(str(refused.value), TOKEN) == set()
     assert sorted(tmp_path.rglob("*")) == before
@@ -167,11 +171,10 @@ def test_s100_22_launchd_refuses_the_key_without_the_sandbox_writing_no_plist(
     tmp_path: Path, mode: int, printed: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = key_file(tmp_path / "files", mode=mode).resolve()
-    argv = ["--repo", str(tmp_path), "launchd", REPO, KEY_FLAG, str(path), *(["--print"] if printed else [])]
-    args = cli._parser().parse_args(argv)
+    argv = ["--repo", str(tmp_path), REPO, KEY_FLAG, str(path), *(["--print"] if printed else [])]
     before = sorted(tmp_path.rglob("*"))
     with pytest.raises(ReleaseError) as refused:  # exit 2, before the key file or the checkout is read
-        cli._launchd(tmp_path, args)
+        launchd.run(argv)
     said = str(refused.value)
     assert f"{KEY_FLAG} needs {SANDBOX_FLAG}" in said and "can't be read" not in said
     assert said.endswith(f"fix: run shipmill launchd {REPO} {SANDBOX_FLAG} {KEY_FLAG} {path}")
@@ -180,8 +183,9 @@ def test_s100_22_launchd_refuses_the_key_without_the_sandbox_writing_no_plist(
 
 def test_s100_22_launchd_with_the_sandbox_writes_both_flags_and_cli_fix_keeps_both(tmp_path: Path) -> None:
     path = key_file(tmp_path)
-    args = cli._parser().parse_args(["launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
-    resolved = cli._job_key(args.anthropic_api_key)
+    printed = printed_job(tmp_path / "printed", REPO, SANDBOX_FLAG, KEY_FLAG, str(path))["ProgramArguments"]
+    assert SANDBOX_FLAG in printed
+    resolved = Path(printed[printed.index(KEY_FLAG) + 1])
     folder = tools(tmp_path / "bin")
     made = build(
         REPO,
@@ -191,7 +195,7 @@ def test_s100_22_launchd_with_the_sandbox_writes_both_flags_and_cli_fix_keeps_bo
         tmp_path,
         folder,
         lambda _: False,
-        sandbox=args.sandbox,
+        sandbox=True,
         anthropic_api_key=resolved,
     )
     plist = plistlib.loads(made.document)

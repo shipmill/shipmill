@@ -1,5 +1,5 @@
 """Spec 103, amended by spec 138: `shipmill gate --every` is accepted and read by nothing;
-`shipmill launchd` writes no `--every` into a job, accepts and ignores its own, and
+`shipmill launchd` writes no `--every` into a job and refuses its own (spec 175), and
 `--interval` (`--check-every`) sets the job's StartInterval, how often the pre-check runs, 1 to
 1440; `cli_fix` writes a job again without `--every`, keeping its StartInterval"""
 
@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser
+from shipmill.domain.gate.launchd_job import OLD_TOOL, label
 from shipmill.errors import ReleaseError
-from shipmill.launchd import OLD_TOOL, build, cli_fix, label, read_job
+from shipmill.host.launchd import build
 from shipmill.ops.refusal import Refused
+from shipmill.store.launchd_jobs import cli_fix, read_job
 
+from .connecting import printed_job
 from .gate_wiring import asked
 from .test_launchd import nothing, tools
 
@@ -50,10 +52,10 @@ def test_s138_15_launchd_takes_an_interval_from_1_to_1440(tmp_path: Path, check:
 
 
 @pytest.mark.parametrize("flag", ["--interval", "--check-every"])
-def test_s138_15_launchd_writes_no_every_and_accepts_and_ignores_its_own(tmp_path: Path, flag: str) -> None:
-    parsed = _parser().parse_args(["launchd", REPO, "--every", "30", flag, "2"])
-    assert (parsed.every, parsed.interval) == (30, 2)  # accepted
-    found = job(tmp_path, parsed.interval)
+def test_s138_15_s175_22_launchd_writes_no_every_and_refuses_its_own(tmp_path: Path, flag: str) -> None:
+    with pytest.raises(Refused, match="--every"):
+        printed_job(tmp_path, REPO, "--every", "30", flag, "2")
+    found = printed_job(tmp_path, REPO, flag, "2")
     args = found["ProgramArguments"]
     assert isinstance(args, list) and "--every" not in args
     assert found["StartInterval"] == 120
@@ -61,8 +63,7 @@ def test_s138_15_launchd_writes_no_every_and_accepts_and_ignores_its_own(tmp_pat
 
 
 def test_s138_15_with_neither_flag_the_job_runs_every_5_minutes(tmp_path: Path) -> None:
-    parsed = _parser().parse_args(["launchd", REPO])
-    found = job(tmp_path, parsed.interval)
+    found = printed_job(tmp_path, REPO)
     args = found["ProgramArguments"]
     assert isinstance(args, list) and "--every" not in args
     assert found["StartInterval"] == 300
