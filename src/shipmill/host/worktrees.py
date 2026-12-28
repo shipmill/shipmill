@@ -7,7 +7,6 @@ Reading changes nothing but the fetched `origin/<default>` and the objects of a 
 
 import datetime as dt
 import json
-import re
 import subprocess
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -35,7 +34,7 @@ EXCLUDE = "CHANGELOG.md"  # its conflicts are often resolved by hand, so a secon
 LOOSE = ("--", ":(top)", f":(top,exclude){EXCLUDE}")  # from the top, as --repo may name a subdirectory
 DIFF = ("--no-color", "--no-ext-diff")
 HEADS = "refs/heads/"
-AGENT_TREE = re.compile(r"agent-([0-9A-Za-z]+)")  # Claude Code's isolated subagent worktree, by the agent's id
+AGENT_TREE = "agent-"  # Claude Code's isolated subagent worktree's name, before the agent's id
 
 
 # -- git worktree list ------------------------------------------------------------------------
@@ -180,12 +179,14 @@ class ClaudeSessions:
         session as `~/.claude/sessions/<pid>.json` with its `sessionId`. That layout is no public
         contract, so anything else (no such transcript, two parents, a file shipmill can't read) is
         UNKNOWN, never an error"""
-        found = AGENT_TREE.fullmatch(tree.name)
-        if found is None or Path(tree.parent.parent.name, tree.parent.name) != SESSION_TREES:
+        agent = tree.name.removeprefix(AGENT_TREE)
+        if agent == tree.name or not (agent.isascii() and agent.isalnum()):  # no glob character reaches glob
+            return ParentSession.UNKNOWN
+        if Path(tree.parent.parent.name, tree.parent.name) != SESSION_TREES:
             return ParentSession.UNKNOWN
         try:
             claude = (self.home if self.home is not None else Path.home()) / ".claude"
-            transcripts = (claude / "projects").glob(f"*/*/subagents/agent-{found[1]}.jsonl")
+            transcripts = (claude / "projects").glob(f"*/*/subagents/{AGENT_TREE}{agent}.jsonl")
             parents = {path.parent.parent.name for path in transcripts}
             running = _running(claude / "sessions")
         except OSError, RuntimeError:
