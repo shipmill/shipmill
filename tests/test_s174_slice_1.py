@@ -30,7 +30,15 @@ def test_s174_1_ruleset_and_the_one_reader_of_workflow_files_live_in_v2() -> Non
     importers = {p.relative_to(SRC).as_posix() for p in source_tree.files() if reader in source_tree.source(p)}
     assert importers == {
         *("commands/ruleset.py", "domain/release/branch_ruleset.py", "host/change_base.py", "host/pull_ci.py"),
-        *("ops/classify.py", "ops/deploy_step.py", "policy/change_base.py", "doctor.py", "merge_checks.py"),
+        *(
+            "ops/classify.py",
+            "ops/deploy_step.py",
+            "policy/change_base.py",
+            "doctor.py",
+            "domain/release/required_check.py",
+            "domain/release/workflow_pin.py",
+            "host/workflow_files.py",
+        ),
     }
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "check" in {job.id for job in workflow_file.jobs(text)}

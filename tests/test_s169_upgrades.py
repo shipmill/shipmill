@@ -11,22 +11,25 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, policy
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
+from shipmill.host.tree import WorkingTree
+from shipmill.ops.upgrade_apply import apply
 from shipmill.policy import Policy, Settings, raw
 from shipmill.policy.agents import Author
-from shipmill.upgrades import STRICT_READS, UpgradeId, apply, body, find, marked, marker, pending
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import STRICT_READS, find, pending
+from shipmill.policy.upgrade_issue import body, marked, marker
 
 from .conftest import FakeGitHub
-from .in_process import cli_run
 from .test_gate import checkout
 from .test_gate_upgrades import setup, swept_tick
 from .test_retire_key_upgrades import BASE
+from .upgrading import refusal, upgraded
 
 __all__ = ["checkout"]  # the fixture, imported for the sweep's test
 
@@ -158,7 +161,7 @@ def test_s169_10_takes_its_key_out_and_policy_load_reads_the_rest_with_the_same_
         policy.load(text)
     before = Policy.parse(raw(text, "shipmill.toml"), "shipmill.toml")
 
-    apply(tmp_path, find(UpgradeId(upgrade)))
+    apply(WorkingTree(tmp_path), find(UpgradeId(upgrade)))
 
     after = path.read_text(encoding="utf-8")
     assert after == edited(text, upgrade)
@@ -173,11 +176,11 @@ def test_s169_10_takes_its_key_out_and_policy_load_reads_the_rest_with_the_same_
 @each
 def test_s169_10_a_second_apply_refuses_and_changes_nothing(tmp_path: Path, upgrade: str) -> None:
     path = write_config(tmp_path, CONFIG)
-    assert cli_run("--repo", str(tmp_path), "upgrade", "--apply", upgrade).returncode == 0
+    assert upgraded(tmp_path, "--apply", upgrade) == 0
     once = path.read_bytes()
     assert once.decode() == edited(CONFIG, upgrade)  # the five other old keys stay as they are
-    again = cli_run("--repo", str(tmp_path), "upgrade", "--apply", upgrade)
-    assert again.returncode == 2 and f"upgrade {upgrade} doesn't apply" in again.stderr
+    again = refusal(tmp_path, "--apply", upgrade)
+    assert f"upgrade {upgrade} doesn't apply" in again
     assert path.read_bytes() == once
 
 
@@ -189,7 +192,7 @@ def test_s169_10_all_six_in_any_order_leave_a_config_policy_load_reads(
     path = write_config(tmp_path, CONFIG.replace("\n", newline))
     assert [str(u.id) for u in pending(raw(CONFIG))] == list(EDITS)
     for upgrade in order:
-        apply(tmp_path, find(UpgradeId(upgrade)))
+        apply(WorkingTree(tmp_path), find(UpgradeId(upgrade)))
     after = path.read_bytes().decode()
     assert after == edited(CONFIG, *EDITS).replace("\n", newline)
     assert pending(raw(after)) == ()
@@ -204,14 +207,14 @@ def test_s169_10_a_config_without_the_key_is_offered_nothing(tmp_path: Path, upg
     text = edited(CONFIG, *EDITS)
     path = write_config(tmp_path, text)
     with pytest.raises(ReleaseError, match=f"upgrade {upgrade} doesn't apply"):
-        apply(tmp_path, find(UpgradeId(upgrade)))
+        apply(WorkingTree(tmp_path), find(UpgradeId(upgrade)))
     assert path.read_text(encoding="utf-8") == text
 
 
 @pytest.mark.parametrize("value", ["false", '"yes"', "3"])
 def test_s169_10_plugin_update_goes_whatever_its_value(tmp_path: Path, value: str) -> None:
     path = write_config(tmp_path, f'[agents]\nprompt = "/t"\nplugin_update = {value}\n')  # refused, so never checked
-    apply(tmp_path, find(UpgradeId("drop-agents-plugin-update")))
+    apply(WorkingTree(tmp_path), find(UpgradeId("drop-agents-plugin-update")))
     assert path.read_text(encoding="utf-8") == '[agents]\nprompt = "/t"\n'
 
 
@@ -241,9 +244,9 @@ def test_s169_10_credit_becomes_author_only_where_it_names_the_decider(tmp_path:
     before = Policy.parse(raw(text), "shipmill.toml").agents
     assert before is not None
 
-    applied = apply(tmp_path, credit)
+    applied = apply(WorkingTree(tmp_path), credit)
 
-    assert (applied.added, applied.lines) == (bool(added), added)
+    assert (applied.edited.added, applied.edited.lines) == (bool(added), added)
     assert path.read_text(encoding="utf-8") == f'{BASE}\n[agents]\nprompt = "/t"\n{after}'
     loaded = policy.load(path.read_text(encoding="utf-8")).agents
     assert loaded is not None
@@ -255,9 +258,8 @@ def test_s169_10_credit_becomes_author_only_where_it_names_the_decider(tmp_path:
 def test_s169_10_a_credit_no_release_took_is_refused_and_nothing_written(tmp_path: Path) -> None:
     text = '[agents]\nprompt = "/t"\napp_id = 7\ncredit = "me"\n'
     path = write_config(tmp_path, text)
-    done = cli_run("--repo", str(tmp_path), "upgrade", "--apply", "drop-agents-credit")
-    assert done.returncode == 2
-    assert '[agents] credit must be "off" (the default) or "decider", got \'me\'' in done.stderr
+    done = refusal(tmp_path, "--apply", "drop-agents-credit")
+    assert '[agents] credit must be "off" (the default) or "decider", got \'me\'' in done
     assert path.read_text(encoding="utf-8") == text
 
 
@@ -285,7 +287,7 @@ def test_s169_10_the_issue_shows_what_replaces_credit_and_what_does_not() -> Non
 )
 def test_s169_10_a_comment_after_the_notices_table_stays(tmp_path: Path, text: str, after: str) -> None:
     path = write_config(tmp_path, text)
-    apply(tmp_path, find(UpgradeId("drop-notices")))
+    apply(WorkingTree(tmp_path), find(UpgradeId("drop-notices")))
     assert path.read_text(encoding="utf-8") == after
 
 
@@ -310,8 +312,8 @@ def test_s169_10_a_spelling_the_edit_cannot_read_is_refused_and_nothing_written(
     tmp_path: Path, upgrade: str, text: str
 ) -> None:
     path = write_config(tmp_path, text)
-    done = cli_run("--repo", str(tmp_path), "upgrade", "--apply", upgrade)
-    assert done.returncode == 2 and f"upgrade {upgrade}: no " in done.stderr
+    done = refusal(tmp_path, "--apply", upgrade)
+    assert f"upgrade {upgrade}: no " in done
     assert path.read_text(encoding="utf-8") == text
 
 
@@ -333,7 +335,7 @@ def test_s169_10_the_deprecation_names_its_upgrade_and_the_issue_says_what_a_dec
 
 def test_s169_10_the_listing_names_each_edit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write_config(tmp_path, CONFIG)
-    assert main(["--repo", str(tmp_path), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(tmp_path, "--json", github=FakeGitHub()) == 0
     records = json.loads(capsys.readouterr().out)
     assert {r["id"]: (r["removed_lines"], r["lines"]) for r in records} == {
         "drop-notices": (["[notices]", 'pin = "uv add demo=={version}"', 'install = "uv add demo"'], []),

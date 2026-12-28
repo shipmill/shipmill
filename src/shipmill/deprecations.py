@@ -13,7 +13,7 @@ from shipmill.agents import Credit
 from shipmill.autonomy import Stage, StageKind
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
-from shipmill.upgrades import UpgradeId
+from shipmill.policy.upgrade import UpgradeId
 from shipmill.version import Version
 
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

@@ -21,13 +21,16 @@ from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, Forbidden, Issue
 from shipmill.init import Detected, caller_text
 from shipmill.model import Labels
 from shipmill.policy import Style, VersionFiles
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import Offer, asked, body, marker, renewed
 from shipmill.status import Issue as StatusIssue
-from shipmill.upgrades import Offer, UpgradeId, asked, body, find, marker, renewed
 from shipmill.version import Version
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, Repo
 from .test_status_picture import REPO, facts, lines
+from .upgrading import refusal, upgraded
 
 ROOT = Path(__file__).parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -46,7 +49,7 @@ def write_config(root: Path, text: str) -> None:
 
 
 def propose(root: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    assert main(["--repo", str(root), "upgrade", "--propose"], github=github) == 0
+    assert upgraded(root, "--propose", github=github) == 0
     return capsys.readouterr().out.splitlines()
 
 
@@ -113,14 +116,13 @@ def test_s014_5_observe_opens_none_and_act_opens_them(repo: Repo, capsys: pytest
 
 
 def test_s014_5_propose_prints_json(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--repo", str(repo.root), "upgrade", "--propose", "--json"], github=repo.github) == 0
+    assert upgraded(repo.root, "--propose", "--json", github=repo.github) == 0
     (number,) = repo.github.issues
     assert json.loads(capsys.readouterr().out) == [{"id": "changelog-fragments", "issue": number, "outcome": "opened"}]
 
 
 def test_propose_and_apply_go_alone(repo: Repo) -> None:
-    with pytest.raises(SystemExit):
-        main(["--repo", str(repo.root), "upgrade", "--propose", "--apply", "changelog-fragments"], github=repo.github)
+    assert "not allowed with argument" in refusal(repo.root, "--propose", "--apply", "changelog-fragments")
 
 
 # -- a declined upgrade (S-014-6) ------------------------------------------------------------
@@ -137,9 +139,9 @@ def test_s014_6_an_issue_closed_without_the_key_is_never_proposed_again_nor_list
         out = propose(repo.root, repo.github, capsys)
         assert by_id(repo.github) == {}
         assert not any("changelog-fragments" in line for line in out)
-    assert main(["--repo", str(repo.root), "upgrade", "--json"], github=repo.github) == 0
+    assert upgraded(repo.root, "--json", github=repo.github) == 0
     assert json.loads(capsys.readouterr().out) == []
-    assert main(["--repo", str(repo.root), "upgrade"], github=repo.github) == 0
+    assert upgraded(repo.root, github=repo.github) == 0
     assert "changelog-fragments" not in capsys.readouterr().out
 
 
@@ -273,7 +275,7 @@ def test_s047_7_an_issue_a_newer_shipmill_wrote_keeps_its_title_body_and_labels(
         assert repo.github.issues[number].body == newer
         assert repo.github.labels[number] == labels
         assert repo.github.edits == edits and list(repo.github.issues) == [number]
-    assert main(["--repo", str(repo.root), "upgrade", "--propose", "--json"], github=repo.github) == 0
+    assert upgraded(repo.root, "--propose", "--json", github=repo.github) == 0
     assert json.loads(capsys.readouterr().out) == [
         {"id": "changelog-fragments", "issue": number, "outcome": "unchanged"}
     ]
@@ -290,7 +292,7 @@ def test_s047_8_an_issue_naming_an_id_shipmill_doesnt_know_stays_open_and_unchan
     edits = repo.github.edits
     write_config(repo.root, DECIDED + AGENTS + f'upgrade = "{level}"\n')  # AGENTS ends in [autonomy]
     for _ in range(2):
-        assert main(["--repo", str(repo.root), "upgrade", "--propose", "--json"], github=repo.github) == 0
+        assert upgraded(repo.root, "--propose", "--json", github=repo.github) == 0
         assert json.loads(capsys.readouterr().out) == []  # not listed: the run did nothing to it
         assert list(repo.github.issues) == [number] and repo.github.closed_issues == {}
         assert repo.github.issues[number].title == "shipmill upgrade: turn on some-future-upgrade"
@@ -352,13 +354,13 @@ class Refusing(FakeGitHub):
 
 def test_s014_8_a_failure_names_the_upgrade_and_the_fix(repo: Repo) -> None:
     with pytest.raises(ReleaseError, match=r"^upgrade changelog-fragments: gh issue create .*HTTP 403.*") as found:
-        main(["--repo", str(repo.root), "upgrade", "--propose"], github=Refusing())
+        upgraded(repo.root, "--propose", github=Refusing())
     assert f"grant `issues: write` to the job in {CALLER} that calls shipmill's land.yml" in str(found.value)
     refusing = Refusing()
     number = FakeGitHub.create_issue(refusing, "t", f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
     write_config(repo.root, DECIDED)
     with pytest.raises(ReleaseError, match=r"^upgrade changelog-fragments: gh issue close"):
-        main(["--repo", str(repo.root), "upgrade", "--propose"], github=refusing)
+        upgraded(repo.root, "--propose", github=refusing)
     assert number in refusing.issues
 
 
@@ -369,7 +371,7 @@ class Unreadable(FakeGitHub):
 
 def test_s014_8_a_failed_read_names_the_pending_upgrades(repo: Repo) -> None:
     with pytest.raises(ReleaseError, match=r"^can't read the shipmill-upgrade issues \(changelog-fragments\): "):
-        main(["--repo", str(repo.root), "upgrade", "--propose"], github=Unreadable())
+        upgraded(repo.root, "--propose", github=Unreadable())
 
 
 # -- doctor (S-014-9) ------------------------------------------------------------------------

@@ -619,7 +619,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    | Ship by itself | act | act | act | act | act | act |
    | Custom | asked one stage at a time | | | | | |
 
-   Before you ask, run `$CR merge-checks --land act` (spec 080): it reads the status checks
+   Before you ask, run `$CR merge-checks --land act --text` (spec 080): it reads the status checks
    a merge to the default branch requires and what each one's jobs run, and judges them as
    if land were `act`: whether the green CI `act` merges on proves anything. Show its lines with
    the `land` lines below, in a gate session inside the needs-decision question. When its
@@ -639,7 +639,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    - **land:** `observe` reviews in the session only, with no push and no comment; `propose`
      reviews, pushes small fixes with regression tests, posts the review, and labels a pull
      request that passes every check `shipmill-ready`, for a person to merge; `act` merges on
-     green CI. Under these lines, show the output of `$CR merge-checks --land act` (above)
+     green CI. Under these lines, show the output of `$CR merge-checks --land act --text` (above)
    - **release, deploy, rollback:** `observe` reports only; `propose` opens an issue saying
      what it would do, and a person does it; `act` does it
    - **revert** (spec 079, default `observe`): how far shipmill backs out the merge that

@@ -17,8 +17,8 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.doctor import CALLER, OPERATE_CALLER, doctor
+from shipmill.domain.release.caller import land_environment
 from shipmill.errors import ReleaseError
-from shipmill.landing import land_environment
 
 from .conftest import Repo
 from .test_runs_on import _jobs, _unscheduled

@@ -6,13 +6,16 @@ import json
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from shipmill.domain.release.command_kind import Kind, coverage
+from shipmill.domain.release.required_check import read
 from shipmill.domain.release.workflow_file import jobs
-from shipmill.merge_checks import Kind, coverage, read
+from shipmill.host.workflow_files import package_scripts
 
 from . import selection
 from .selection import Checkout, misses
@@ -296,7 +299,7 @@ def test_s164_17_the_entry_defaults_to_pytests_cache_in_the_checkout(
 
 def test_s164_18_merge_checks_reads_check_as_proving_with_the_selection_in_place() -> None:
     (job,) = (job for job in jobs(CI_TEXT) if job.id == "check")
-    commands = read(CI_TEXT, job, ROOT).commands
+    commands = read(CI_TEXT, job, partial(package_scripts, ROOT)).commands
     assert str(coverage(commands)) == "tests, type check, lint"
     (tests,) = (c for c in commands if c.kind is Kind.TESTS)
     assert "--test-map-select" in tests.text and "--shard 1/4" in tests.text

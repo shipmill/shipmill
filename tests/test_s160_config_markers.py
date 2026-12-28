@@ -11,9 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import config_marks, marker_text, model, upgrades
+from shipmill import config_marks, marker_text, model
 from shipmill.agent_marker import marked
-from shipmill.cli import main
 from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
@@ -25,7 +24,10 @@ from shipmill.github import UPGRADE_LABEL, Issue
 from shipmill.model import Labels
 from shipmill.operations import Code, Refused
 from shipmill.ops import permission_issue
-from shipmill.upgrades import LEGACY_THROUGH, UpgradeId, find, held_back, marker, offers
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import LEGACY_THROUGH, held_back, marker, offers
+from shipmill.policy.upgrade_issue import marked as marked_id
 from shipmill.version import Version
 
 from . import configs, pairs
@@ -35,6 +37,7 @@ from .conftest import POLICY, Repo
 from .moved_commands import pair_printed
 from .test_gate_walk import REPO as HOME  # the gate's repo the permission notice runs for
 from .text_rules import checked, edit
+from .upgrading import upgraded
 
 FRAGMENTS = find(UpgradeId("changelog-fragments"))
 AGENTS = '\n[agents]\nprompt = "triage {repo}"\n\n[autonomy]\nland = "propose"\n'
@@ -52,7 +55,7 @@ def write_config(root: Path, text: str) -> None:
 
 
 def propose(repo: Repo, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    assert main(["--repo", str(repo.root), "upgrade", "--propose"], github=repo.github) == 0
+    assert upgraded(repo.root, "--propose", github=repo.github) == 0
     return capsys.readouterr().out.splitlines()
 
 
@@ -162,7 +165,7 @@ def test_s160_d3_no_second_upgrade_issue_is_filed_beside_an_open_legacy_one(
     for _ in range(2):
         assert propose(repo, capsys) == ["no pending upgrades"]  # as a declined upgrade reads
         assert list(repo.github.issues) == [number] and repo.github.edits == 0
-    assert main(["--repo", str(repo.root), "upgrade", "--json"], github=repo.github) == 0
+    assert upgraded(repo.root, "--json", github=repo.github) == 0
     assert capsys.readouterr().out.strip() == "[]"  # nothing listed as pending either
 
 
@@ -187,7 +190,7 @@ def test_s160_d3_an_upgrade_newer_than_the_legacy_spelling_is_still_offered() ->
     person = Issue(6, "t", "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", None, Labels.of([UPGRADE_LABEL]))
     assert not held_back(FRAGMENTS, [person])  # a person's text, with no agent marker, holds nothing back
     read = Issue(7, "t", marked(marker(FRAGMENTS)), None, Labels.of([UPGRADE_LABEL]))
-    assert not held_back(FRAGMENTS, [read]) and upgrades.marked(read) == FRAGMENTS.id
+    assert not held_back(FRAGMENTS, [read]) and marked_id(read) == FRAGMENTS.id
 
 
 def test_s160_d3_the_deprecations_report_names_the_unread_issue() -> None:

@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.pull_change import FileChange, PullChange
+from shipmill.domain.release.branch_rules import Classic
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli
-from shipmill.landing import Classic
 
 from .conftest import POLICY, Repo
 from .moved_commands import answer, text

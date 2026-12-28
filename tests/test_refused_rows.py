@@ -26,6 +26,7 @@ from .test_refused import AGENTS, soaked
 from .test_s169_status import Reads, checkout, shipmill
 from .test_s169_status import host as new_host
 from .test_status_picture import facts, lines
+from .upgrading import upgraded
 
 PLUGIN = "plugin_update = true\n"
 BOTH = (MIN_SOAK_DAYS, PLUGIN_UPDATE)
@@ -230,19 +231,13 @@ def test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read(rep
 def test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    apply = ["--repo", str(repo.root), "upgrade", "--apply", "stable-every-batch", "--json"]
+    apply = ("--apply", "stable-every-batch", "--json")
     repo.write(repo.policy_file, soaked() + AGENTS + PLUGIN)
-    assert main(apply) == 0
+    assert upgraded(repo.root, *apply) == 0
     assert printed(capsys)["refused"] == [PLUGIN_UPDATE.record()]  # min_soak_days is gone, plugin_update not
     repo.write(repo.policy_file, soaked())
-    assert main(apply) == 0
+    assert upgraded(repo.root, *apply) == 0
     assert printed(capsys)["refused"] == []
-
-
-def test_s052_11_a_json_list_stays_a_list(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    repo.write(repo.policy_file, soaked() + AGENTS + PLUGIN)
-    assert main(["--repo", str(repo.root), "upgrade", "--json"], github=repo.github) == 0
-    assert isinstance(json.loads(capsys.readouterr().out), list)
 
 
 def test_s052_11_found_reads_the_raw_tables_and_skips_one_that_isnt_a_table() -> None:

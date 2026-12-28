@@ -11,7 +11,6 @@ import pytest
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, land_autonomy_toml
 from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
@@ -19,11 +18,14 @@ from shipmill.github import UPGRADE_LABEL
 from shipmill.ops.config_zones import stage_policy
 from shipmill.ops.upgrade_issue import propose
 from shipmill.policy import Policy, load
-from shipmill.upgrades import UpgradeId, body, find, title
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import body, title
 
 from .conftest import POLICY, FakeGitHub, Repo
 from .test_autonomy_cli import levels
 from .test_decide_cli import commit, zone_levels
+from .upgrading import upgraded
 
 LAND = Stage(StageKind.LAND)
 FRAGMENTS = POLICY.replace("[changelog]\n", '[changelog]\nfragments = "changelog.d"\n')  # no other upgrade pending
@@ -142,7 +144,7 @@ ROOT = Path(__file__).parent.parent
 _TELLS_THE_PROMPT_READING = (
     ROOT / "src" / "shipmill" / "autonomy.py",
     ROOT / "src" / "shipmill" / "doctor.py",
-    ROOT / "src" / "shipmill" / "upgrades.py",
+    ROOT / "src" / "shipmill" / "policy" / "upgrade_catalogue.py",
     ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py",
     ROOT / "src" / "shipmill" / "commands" / "state_setup.py",
     ROOT / "docs" / "specs" / "040-agent-autonomy.md",
@@ -160,7 +162,7 @@ def test_d63_nothing_promises_the_prompt_reading_ends_on_a_release_count(path: P
 
 
 def listed(root: Path, capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
-    assert main(["--repo", str(root), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(root, "--json", github=FakeGitHub()) == 0
     found: list[dict[str, Any]] = json.loads(capsys.readouterr().out)
     return found
 
@@ -184,7 +186,7 @@ def test_s040_7_upgrade_lists_agent_autonomy_for_a_config_without_the_three_keys
 
 def test_s040_7_upgrade_text_lists_each_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(tmp_path, FRAGMENTS + agents("triage {repo}; land"))
-    assert main(["--repo", str(tmp_path), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(tmp_path, github=FakeGitHub()) == 0
     out = capsys.readouterr().out
     assert out.startswith("agent-autonomy (shipmill 0.78.0): ")  # the release that adds it, not 0.77.0
     assert (
@@ -211,7 +213,7 @@ def test_s040_7_apply_writes_the_three_keys_and_keeps_every_other_byte(
     environment = "\r\n[environments.production]\r\nlane = 'stable'\r\nworkflow = 'd.yml'\r\n"
     text = ODD.replace("\r\n[agents]\r\n", environment + "\r\n[agents]\r\n", 1)
     path = write(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy", "--json"]) == 0
+    assert upgraded(tmp_path, "--apply", "agent-autonomy", "--json") == 0
     record = json.loads(capsys.readouterr().out)
     assert record["lines"] == ['triage = "act"', 'fix = "act"', 'land = "propose"']
     after = path.read_bytes().decode("utf-8")
@@ -221,7 +223,7 @@ def test_s040_7_apply_writes_the_three_keys_and_keeps_every_other_byte(
     autonomy = Policy.parse(tomllib.loads(after), "shipmill.toml").autonomy
     assert (autonomy.triage, autonomy.fix, autonomy.land) == (Autonomy.ACT, Autonomy.ACT, Autonomy.PROPOSE)
     with pytest.raises(ReleaseError, match="agent-autonomy is already decided"):
-        main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy"])
+        upgraded(tmp_path, "--apply", "agent-autonomy")
 
 
 def test_s040_7_apply_creates_autonomy_at_the_end_when_the_file_has_none(
@@ -229,7 +231,7 @@ def test_s040_7_apply_creates_autonomy_at_the_end_when_the_file_has_none(
 ) -> None:
     text = FRAGMENTS + agents("triage {repo}; do not merge").rstrip("\n")  # no newline at the end of the file
     path = write(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy"]) == 0
+    assert upgraded(tmp_path, "--apply", "agent-autonomy") == 0
     out = capsys.readouterr().out.splitlines()
     assert out[:3] == [
         f"added {line} to [autonomy] in {CONFIG_PATH}" for line in ('triage = "act"', 'fix = "act"', 'land = "propose"')
@@ -243,7 +245,7 @@ def test_s040_7_apply_adds_autonomy_beside_a_sub_table_only(tmp_path: Path) -> N
     environments = "\n[environments.production]\nlane = 'stable'\nworkflow = 'd.yml'\n"
     text = FRAGMENTS + environments + "\n[autonomy.deploy]\nproduction = 'propose'\n" + agents("triage {repo}")
     path = write(tmp_path, text)
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy"]) == 0
+    assert upgraded(tmp_path, "--apply", "agent-autonomy") == 0
     after = path.read_bytes().decode("utf-8")
     assert after == text + '\n[autonomy]\ntriage = "act"\nfix = "act"\nland = "propose"\n'
     assert Policy.parse(tomllib.loads(after), "x").autonomy.deploy  # the deploy level is kept
@@ -252,7 +254,7 @@ def test_s040_7_apply_adds_autonomy_beside_a_sub_table_only(tmp_path: Path) -> N
 def test_s040_7_apply_refuses_a_config_without_agents(tmp_path: Path) -> None:
     write(tmp_path, FRAGMENTS)
     with pytest.raises(ReleaseError, match=r"agent-autonomy doesn't apply: \.github/shipmill\.toml has no \[agents\]"):
-        main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy"])
+        upgraded(tmp_path, "--apply", "agent-autonomy")
 
 
 def test_s040_7_a_decided_issue_closes_naming_the_key_the_config_sets() -> None:

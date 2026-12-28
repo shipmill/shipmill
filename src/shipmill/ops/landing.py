@@ -1,124 +1,27 @@
 """doctor's `landing` row (spec 054): whether the rules on the default branch, and on
 release/<series> with a hotfix lane, refuse the pushes land makes, read with the person's gh"""
 
-import json
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-from shipmill import cli_command, gh_call
-from shipmill.errors import ReleaseError
+from shipmill import cli_command
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.branch_rules import ref_matches
+from shipmill.domain.release.caller import BOT_LAND, ENVIRONMENT, OWNER, SECRET, other_owner
 from shipmill.land_job import LOCAL_LAND, REFRESH
+from shipmill.ops.required_contexts import RulesReader
 
 ROW = "landing"
 ACTIONS_ID = 15368  # the GitHub Actions integration, the workflow token's App
 ACTIONS_BOT = "github-actions[bot]"
-ENVIRONMENT = "shipmill-land"  # the environment the opt-in names by default
-SECRET = "SHIPMILL_LAND_KEY"  # the environment's secret holding the App's private key
 INTEGRATION = "Integration"  # a ruleset bypass actor that is an App
 ALWAYS = "always"  # the bypass_mode that lets a push past the rules
 # a ruleset's rule types that refuse land's push of an existing branch; `creation` refuses a new one
 REFUSING = ("pull_request", "required_status_checks", "required_signatures", "required_deployments", "update")
 CREATION = "creation"
-_OPT_IN = re.compile(r"^[ \t]+land-environment:[ \t]*(?P<value>[^#\n]*?)[ \t]*(?:#.*)?$", re.MULTILINE)
-_HTTP = re.compile(r"\bHTTP (\d{3})\b")
-OWNER = "shipmill"  # the owner of shipmill's own repository, whose land.yml callers call
-BOT_LAND = f"{OWNER}/shipmill/.github/workflows/land.yml"
-_JOB = re.compile(r"^  [\w-]+:[ \t]*(?:#.*)?$", re.MULTILINE)
-_BOT_LAND_USES = re.compile(rf"^[ \t]+uses:[ \t]*['\"]?{re.escape(BOT_LAND)}@", re.MULTILINE | re.IGNORECASE)
-
-
-class Unreadable(ReleaseError):
-    """A read GitHub answered 403 or 404: a login without admin, or no such thing"""
-
-
-@dataclass(frozen=True, slots=True)
-class Classic:
-    """A branch's classic protection: exists says the branch is on GitHub, body is the
-    protection, None when the branch has none"""
-
-    exists: bool
-    body: Mapping[str, Any] | None
-
-
-class RulesReader(Protocol):
-    """What the landing row reads, with the person's gh; each raises Unreadable on a 403 or a
-    404, another ReleaseError when gh fails otherwise"""
-
-    def branch_rules(self, repo: str, branch: str) -> Sequence[Mapping[str, Any]]:
-        """GET repos/<repo>/rules/branches/<branch>: every active rule on the branch"""
-        ...
-
-    def ruleset(self, repo: str, ruleset_id: int) -> Mapping[str, Any]:
-        """GET repos/<repo>/rulesets/<id>: its conditions, rules, and bypass actors"""
-        ...
-
-    def rulesets(self, repo: str) -> Sequence[Mapping[str, Any]]:
-        """GET repos/<repo>/rulesets: the repository's rulesets, its organization's included"""
-        ...
-
-    def protection(self, repo: str, branch: str) -> Classic:
-        """GET repos/<repo>/branches/<branch>/protection"""
-        ...
-
 
 ReadRuleset = Callable[[int], Mapping[str, Any]]  # a ruleset by id, each read once per run
-
-
-class GhRules:
-    """RulesReader through the person's gh"""
-
-    def __init__(self, root: Path, gh: str = "gh", ledger: Path | None = None) -> None:
-        self.root = root
-        self.gh = gh
-        self.ledger = ledger  # the host's budget folder each call records in (spec 155), None the real one
-
-    def _api(self, path: str) -> Any:
-        proc = gh_call.run([self.gh, "api", path], self.root, ledger=self.ledger)
-        if proc.returncode != 0:
-            message = proc.stderr.strip()[:300]
-            status = _HTTP.search(proc.stderr)
-            if status is not None and int(status[1]) in {403, 404}:
-                raise Unreadable(f"GET {path} answered {status[1]}: {message}")
-            raise ReleaseError(f"gh api {path} failed: {message}")
-        try:
-            return json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            raise ReleaseError(f"gh api {path} printed no JSON") from None
-
-    def _list(self, path: str) -> Sequence[Mapping[str, Any]]:
-        found = self._api(path)
-        if not isinstance(found, list) or not all(isinstance(item, dict) for item in found):
-            raise ReleaseError(f"gh api {path} printed something other than a list of objects")
-        return found
-
-    def branch_rules(self, repo: str, branch: str) -> Sequence[Mapping[str, Any]]:
-        return self._list(f"repos/{repo}/rules/branches/{branch}?per_page=100")
-
-    def ruleset(self, repo: str, ruleset_id: int) -> Mapping[str, Any]:
-        found = self._api(f"repos/{repo}/rulesets/{ruleset_id}")
-        if not isinstance(found, dict):
-            raise ReleaseError(f"gh api repos/{repo}/rulesets/{ruleset_id} printed something other than an object")
-        return found
-
-    def rulesets(self, repo: str) -> Sequence[Mapping[str, Any]]:
-        return self._list(f"repos/{repo}/rulesets?per_page=100")
-
-    def protection(self, repo: str, branch: str) -> Classic:
-        path = f"repos/{repo}/branches/{branch}/protection"
-        try:
-            found = self._api(path)
-        except Unreadable as exc:  # GitHub's 404 tells an unprotected or a missing branch by its message
-            if "Branch not protected" in str(exc):
-                return Classic(True, None)
-            if "Branch not found" in str(exc):
-                return Classic(False, None)
-            raise
-        if not isinstance(found, dict):
-            raise ReleaseError(f"gh api {path} printed something other than an object")
-        return Classic(True, found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,37 +33,6 @@ class Identity:
     opted_in: bool
 
 
-def land_environment(caller: str) -> str | None:
-    """The environment the release workflow's land job names with `land-environment`, the
-    opt-in (spec 054); None when it sets none or sets it empty. A text check, not a YAML parse"""
-    for found in _OPT_IN.finditer(caller):
-        value = found["value"].strip().strip("'\"")
-        if value:
-            return value
-    return None
-
-
-def opts_in_to_bot_land(caller: str) -> bool:
-    """Whether a job of the release workflow calls shipmill's own land.yml, not a local copy,
-    and sets `land-environment` (spec 054). A text check, not a YAML parse: a job runs to the
-    next two-space key"""
-    starts = [m.start() for m in _JOB.finditer(caller)] + [len(caller)]
-    for start, end in zip(starts, starts[1:], strict=False):
-        job = caller[start:end]
-        if _BOT_LAND_USES.search(job) and land_environment(job) is not None:
-            return True
-    return False
-
-
-def other_owner(repo: str | None) -> str | None:
-    """repo's owner when it isn't shipmill's, compared case-insensitively as GitHub does; None
-    for shipmill's owner or an unknown repo"""
-    if repo is None:
-        return None
-    owner = repo.split("/", 1)[0]
-    return None if owner.lower() == OWNER else owner
-
-
 def across_owners(owner: str) -> str:
     """Why the App's key can't reach shipmill's land.yml from a repository of owner (#1967)"""
     return (
@@ -169,16 +41,6 @@ def across_owners(owner: str) -> str:
         f" would push nothing; a repository of another owner lands as the App through the local land job,"
         f" {LOCAL_LAND}, which `{cli_command()} {REFRESH}` writes"
     )
-
-
-def ref_matches(pattern: str, ref: str) -> bool:
-    """Whether a ruleset's ref_name pattern matches ref: ~ALL matches every ref, ** any path,
-    * and ? one segment's characters, as GitHub's fnmatch does"""
-    if pattern == "~ALL":
-        return True
-    parts = re.split(r"(\*\*|\*|\?)", pattern)
-    wild = {"**": ".*", "*": "[^/]*", "?": "[^/]"}
-    return re.fullmatch("".join(wild.get(p, re.escape(p)) for p in parts), ref) is not None
 
 
 def _bypasses(actors: Sequence[Mapping[str, Any]], app_id: int) -> str | None:
@@ -367,12 +229,12 @@ def _branch(
     passed: list[str] = []
     try:
         classic = reader.protection(repo, name)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         warns.append(("WARN", f"can't read {name}'s classic protection: {exc}; {unread}"))
         classic = None
     try:
         rules = reader.branch_rules(repo, name)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         warns.append(("WARN", f"can't read {name}'s rules: {exc}; {unread}"))
         rules = []
     refusing = REFUSING + ((CREATION,) if branch.release and classic is not None and not classic.exists else ())
@@ -384,7 +246,7 @@ def _branch(
     for ruleset_id, kinds in sorted(by_ruleset.items()):
         try:
             found = ruleset(ruleset_id)
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             warns.append(("WARN", f"can't read the bypass list of ruleset {ruleset_id} on {name}: {exc}; {unread}"))
             continue
         label = f"ruleset {found.get('name', ruleset_id)!r} ({ruleset_id})"
@@ -433,7 +295,7 @@ def _tags(landing: Landing, reader: RulesReader, ruleset: ReadRuleset) -> list[t
     repo, ref = landing.repo or "", f"refs/tags/{landing.next_tag}"
     try:
         listed = reader.rulesets(repo)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return [("WARN", f"can't read the tag rulesets: {exc}; the tag push may be refused")]
     rows = []
     for item in listed:
@@ -442,7 +304,7 @@ def _tags(landing: Landing, reader: RulesReader, ruleset: ReadRuleset) -> list[t
             continue
         try:
             found = ruleset(ruleset_id)
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             rows.append(("WARN", f"can't read tag ruleset {ruleset_id}: {exc}; the tag push may be refused"))
             continue
         label = f"tag ruleset {found.get('name', ruleset_id)!r} ({ruleset_id})"

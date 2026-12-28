@@ -10,8 +10,10 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.doctor import CALLER, Check, doctor
+from shipmill.domain.release.branch_rules import Classic, Unreadable, ref_matches
 from shipmill.errors import ReleaseError
-from shipmill.landing import ACTIONS_BOT, ACTIONS_ID, Classic, GhRules, Unreadable, ref_matches
+from shipmill.forge.branch_rules import GhRules
+from shipmill.ops.landing import ACTIONS_BOT, ACTIONS_ID
 
 from .conftest import POLICY, Repo
 

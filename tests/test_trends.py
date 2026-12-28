@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import commands, upgrades
+from shipmill import commands
 from shipmill.commands import entry
 from shipmill.commands.script_trends import configured, read
 from shipmill.domain.measures import drift
@@ -29,8 +29,12 @@ from shipmill.domain.measures.weekly import lead_time, review_time
 from shipmill.forge import gh_call, run_reads
 from shipmill.forge import measure_reads as reads
 from shipmill.forge.measure_reads import fetch
+from shipmill.host.tree import WorkingTree
+from shipmill.ops.upgrade_apply import apply
 from shipmill.policy import Invalid
 from shipmill.policy.trends import TrendsConfig
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
 
 from .conftest import at_origin_head, inited_checkout
 from .test_metrics import END, REPO, agent, day, ok, page, pull, release, review, through
@@ -238,7 +242,7 @@ def test_s169_23_a_config_with_a_removed_key_is_refused_until_the_upgrade_takes_
     (refusal,) = json.loads(out)["refusals"]
     assert (code, refusal["code"]) == (2, "BAD_ARGUMENTS")
     assert key in refusal["message"]
-    upgrades.apply(repo, upgrades.find(upgrades.UpgradeId(upgrade)))
+    apply(WorkingTree(repo), find(UpgradeId(upgrade)))
     at_origin_head(repo)
     assert configured(repo) == TrendsConfig((Series.FLAKY_RERUNS,), baseline=4)
 

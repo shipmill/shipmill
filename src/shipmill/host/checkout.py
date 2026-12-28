@@ -54,6 +54,12 @@ def product(root: Path) -> ProductConfig | None:
     return None if found is None else found.product
 
 
+def config_text(root: Path) -> str | None:
+    """The working tree's config as its file writes it, for a reader of its raw tables; None without one"""
+    path = root / CONFIG_PATH
+    return _utf8(path.read_bytes(), str(path)) if path.is_file() else None
+
+
 def required(root: Path) -> policy.Settings:
     """The working tree's settings; refused when it has no config file"""
     found = settings(root)

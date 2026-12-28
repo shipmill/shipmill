@@ -20,9 +20,12 @@ from shipmill.agent_marker import ROOM as MARKER_ROOM
 from shipmill.agent_marker import marked
 from shipmill.domain.gate.pull_change import FileChange, IssueParent, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.domain.items.credit import Actor
+from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.errors import ReleaseError
 from shipmill.forge import plan_reads
 from shipmill.forge.credit_reads import actor_of
+from shipmill.forge.labelled_issues import labelled_command as labelled_command
+from shipmill.forge.labelled_issues import parse_labelled as parse_labelled
 from shipmill.forge.worktree_pulls import commit_oid, missing_numbers_only
 from shipmill.label_registry import (
     EXPEDITE,
@@ -56,6 +59,7 @@ from shipmill.model import (
 )
 
 # The labels' names are the registry's (spec 128)
+Issue = LabelledIssue
 PROPOSAL_LABEL = PROPOSAL  # on every issue proposing a release or a deploy
 UPGRADE_LABEL = UPGRADE  # on every issue proposing a config upgrade (spec 014)
 # on an upgrade issue whose maintainer answered "not now": asked again only once a newer
@@ -423,19 +427,6 @@ class Outcome:
 
 
 @dataclass(frozen=True, slots=True)
-class Issue:
-    number: int
-    title: str
-    body: str
-    closed_at: dt.datetime | None = None  # None while open
-    labels: Labels = Labels()  # read by labelled_issues; empty where a call doesn't read them
-
-    @property
-    def closed(self) -> bool:
-        return self.closed_at is not None
-
-
-@dataclass(frozen=True, slots=True)
 class AuthoredIssue:
     """An issue with who opened it: whether the account is a Bot, and its author_association
     (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...), as the issues REST endpoint gives them;
@@ -779,12 +770,6 @@ def set_milestone_args(issue: int, milestone: int) -> tuple[str, ...]:
     return ("api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/issues/{issue}", "-F", f"milestone={milestone}")
 
 
-def labelled_command(label: str) -> tuple[str, ...]:
-    """gh's arguments that list the issues with the label, open and closed, the newest 100"""
-    fields = "number,title,body,state,closedAt,labels"
-    return ("issue", "list", "--label", label, "--state", "all", "--json", fields, "--limit", "100")
-
-
 def created_description(label: str) -> str:
     """The description a label github.py creates gets: its registry record's (spec 128). The one
     name no record holds is a configured `[operate] incident_label`, which takes the incident
@@ -792,22 +777,6 @@ def created_description(label: str) -> str:
     if REGISTRY.covering(label) is None:
         return REGISTRY.by_key("operate", "incident_label").description.value
     return label_description(label)
-
-
-def parse_labelled(text: str) -> list[Issue]:
-    """labelled_command's output, newest first"""
-    found = json.loads(text)
-    issues = [
-        Issue(
-            int(i["number"]),
-            i["title"],
-            i["body"],
-            None if i["state"] == "OPEN" else _time(i["closedAt"]),
-            Labels.of(str(label["name"]) for label in i["labels"]),
-        )
-        for i in found
-    ]
-    return sorted(issues, key=lambda i: i.number, reverse=True)
 
 
 _INSTALL_GH = "install GitHub's CLI, https://cli.github.com"

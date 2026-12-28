@@ -1,37 +1,31 @@
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from shipmill.autonomy import Autonomy
-from shipmill.cli import main
+from shipmill.commands import merge__checks
+from shipmill.domain.release.branch_rules import Classic, Unreadable
+from shipmill.domain.release.command_kind import Command, Kind, Reading, classify, coverage, parts
+from shipmill.domain.release.required_check import Required, read
 from shipmill.domain.release.workflow_file import Step, events, jobs, steps
 from shipmill.errors import ReleaseError
-from shipmill.landing import Classic, RulesReader, Unreadable
-from shipmill.merge_checks import (
-    Command,
-    Kind,
-    Reading,
-    Report,
-    Required,
-    classify,
-    coverage,
-    parts,
-    read,
-    report,
-    required_contexts,
-)
+from shipmill.host.workflow_files import in_checkout, package_scripts
+from shipmill.ops.merge_checks import Report, report
+from shipmill.ops.required_contexts import RulesReader, required_contexts
 
-from .conftest import POLICY, FakeGitHub, Repo
+from .conftest import POLICY, Repo
+from .moved_commands import Ran, answer, command, refused_by, text
 
 ROOT = Path(__file__).parent.parent
 
 
 def _read(text: str, root: Path, job: int = 0) -> Reading:
-    return read(text, jobs(text)[job], root)
+    return read(text, jobs(text)[job], partial(package_scripts, root))
 
 
 def _kinds(text: str, root: Path) -> dict[str, Kind]:
@@ -344,7 +338,7 @@ def test_s080_7_this_repos_ci_check_proves() -> None:
     # proves: S-080-7
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     (job,) = (job for job in jobs(text) if job.id == "check")  # the context the ruleset requires
-    reading = read(text, job, ROOT)
+    reading = read(text, job, partial(package_scripts, ROOT))
     assert str(coverage(reading.commands)) == "tests, type check, lint"
     assert "uv run shipmill script specs check" in {  # S-148-3: the checkout's own command
         c.text for c in reading.commands if c.kind is Kind.UNKNOWN
@@ -449,12 +443,12 @@ jobs:
 def _workflows(root: Path, **files: str) -> None:
     folder = root / ".github" / "workflows"
     folder.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():
-        (folder / f"{name}.yml").write_text(text, encoding="utf-8")
+    for name, written in files.items():
+        (folder / f"{name}.yml").write_text(written, encoding="utf-8")
 
 
 def _report(root: Path, reader: FakeRules | None, land: Autonomy = Autonomy.ACT, repo: str | None = SLUG) -> Report:
-    return report(root, repo, "main", land, reader)
+    return report(in_checkout(root), partial(package_scripts, root), repo, "main", land, reader)
 
 
 def test_s080_1_required_contexts_name_their_rulesets_and_classic_protection() -> None:
@@ -687,32 +681,29 @@ def _commit_ci(repo: Repo, config: str | None = None) -> None:
     repo.git.run("commit", "-qm", "ci")
 
 
-def _run(repo: Repo, *argv: str, reader: FakeRules, github: FakeGitHub | None = None) -> int:
-    return main(["merge-checks", "--repo", str(repo.root), *argv], github=github, rules_reader=reader)
+def _run(repo: Repo, *argv: str, reader: FakeRules) -> Ran:
+    return command(merge__checks, "--repo", str(repo.root), *argv, reads=lambda top: reader)
 
 
-def test_s080_10_without_land_the_configured_level_counts_even_under_a_hold(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _said(repo: Repo, *argv: str, reader: FakeRules) -> str:
+    return text(_run(repo, "--text", *argv, reader=reader))
+
+
+def test_s080_10_without_land_the_configured_level_counts_even_under_a_hold(repo: Repo) -> None:
     # proves: S-080-10
     _github_origin(repo)
     _commit_ci(repo, POLICY + '\n[autonomy]\nland = "act"\n')
-    held = FakeGitHub()
-    held.holds = ["88 hold everything"]
-    assert _run(repo, reader=FakeRules(), github=held) == 0
-    assert capsys.readouterr().out.startswith("WARN merge-checks: no status check is required on main")
-    assert held.labels_read == []  # the hold isn't read
+    said = _said(repo, reader=FakeRules())  # the command takes no reader of a hold, so none is read
+    assert said.startswith("WARN merge-checks: no status check is required on main")
     _commit_ci(repo, POLICY)
-    assert _run(repo, reader=FakeRules()) == 0
-    assert capsys.readouterr().out == "PASS merge-checks: main requires no status check; land is propose\n"
+    assert _said(repo, reader=FakeRules()) == "PASS merge-checks: main requires no status check; land is propose\n"
 
 
 def test_s080_9_the_configured_observe_passes_without_land(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     # proves: S-080-9
     _github_origin(repo)
     _commit_ci(repo, POLICY + '\n[autonomy]\nland = "observe"\n')
-    assert _run(repo, reader=FakeRules()) == 0
-    assert capsys.readouterr().out == "PASS merge-checks: main requires no status check; land is observe\n"
+    assert _said(repo, reader=FakeRules()) == "PASS merge-checks: main requires no status check; land is observe\n"
 
 
 def test_s080_11_json_prints_one_object(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
@@ -720,8 +711,7 @@ def test_s080_11_json_prints_one_object(repo: Repo, capsys: pytest.CaptureFixtur
     _github_origin(repo)
     _commit_ci(repo)
     reader = FakeRules(rules=[checks_rule(1, "Checks", "codecov")], sets={1: {"name": "main"}})
-    assert _run(repo, "--land", "act", "--json", reader=reader) == 0
-    record = json.loads(capsys.readouterr().out)
+    record = answer(_run(repo, "--land", "act", reader=reader))
     assert set(record) >= {"branch", "land", "status", "summary", "required", "unrequired"}
     assert (record["branch"], record["land"], record["status"]) == ("main", "act", "PASS")
     assert record["summary"] == "main requires 2 checks; 1 proves (tests, type check); land is act"
@@ -742,8 +732,7 @@ def test_s080_11_json_prints_one_object(repo: Repo, capsys: pytest.CaptureFixtur
 def test_s080_13_the_command_exits_0_on_a_read_that_fails(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     # proves: S-080-13
     _commit_ci(repo)  # the fixture's origin is a local path, not a GitHub repository
-    assert _run(repo, "--land", "act", reader=FakeRules()) == 0
-    assert capsys.readouterr().out == (
+    assert _said(repo, "--land", "act", reader=FakeRules()) == (
         "WARN merge-checks: can't read the required checks: this checkout's origin isn't a GitHub repository; the"
         " checks stay unjudged; no required check was read; land is act\n"
     )
@@ -751,8 +740,8 @@ def test_s080_13_the_command_exits_0_on_a_read_that_fails(repo: Repo, capsys: py
 
 def test_s080_14_a_land_that_isnt_a_level_exits_2_naming_the_levels(repo: Repo) -> None:
     # proves: S-080-14
-    with pytest.raises(ReleaseError, match="--land 'merge' isn't a level: use one of observe, propose, act"):
-        _run(repo, "--land", "merge", reader=FakeRules())
+    found = refused_by(_run(repo, "--land", "merge", reader=FakeRules()))
+    assert "--land 'merge' isn't a level: use one of observe, propose, act" in found
 
 
 def test_s080_14_runs_without_agents_and_exits_2_on_a_config_that_doesnt_load(
@@ -762,11 +751,9 @@ def test_s080_14_runs_without_agents_and_exits_2_on_a_config_that_doesnt_load(
     _github_origin(repo)
     _commit_ci(repo)
     assert "[agents]" not in repo.read(repo.policy_file)
-    assert _run(repo, "--land", "propose", reader=FakeRules()) == 0
-    assert capsys.readouterr().out.startswith("PASS merge-checks:")
+    assert _said(repo, "--land", "propose", reader=FakeRules()).startswith("PASS merge-checks:")
     repo.write(repo.policy_file, POLICY + "\n[autonomy]\nland = 3\n")
-    with pytest.raises(ReleaseError):
-        _run(repo, reader=FakeRules())
+    assert _run(repo, reader=FakeRules()).code == 2
 
 
 def test_s080_16_the_reader_only_reads_and_a_run_writes_no_file(repo: Repo) -> None:
@@ -776,7 +763,7 @@ def test_s080_16_the_reader_only_reads_and_a_run_writes_no_file(repo: Repo) -> N
     _github_origin(repo)
     _commit_ci(repo)
     reader = FakeRules(rules=[checks_rule(1, "Checks")], sets={1: {"name": "main"}})
-    assert _run(repo, "--land", "act", reader=reader) == 0
-    assert _run(repo, "--json", reader=reader) == 0
+    assert _run(repo, "--land", "act", reader=reader).code == 0
+    assert _run(repo, "--json", reader=reader).code == 0
     assert repo.git.run("status", "--porcelain", "--ignored") == ""
     assert reader.reads == ["rules o/demo main", "ruleset 1", "protection main"] * 2

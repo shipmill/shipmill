@@ -5,23 +5,25 @@ lands at, with the evidence. Everything it is judged by is read at `--ref`, neve
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-from shipmill import merge_checks, ops, policy
+from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import Candidate
 from shipmill.domain.gate.pull_change import RepoPath
+from shipmill.forge.branch_rules import GhRules
 from shipmill.github import GhCli
-from shipmill.host import change_base, checkout
+from shipmill.host import change_base, checkout, workflow_files
 from shipmill.host.git import Git
 from shipmill.host.release_tree import ReleaseTree
-from shipmill.landing import GhRules, RulesReader
-from shipmill.ops import earned_landing
+from shipmill.ops import earned_landing, merge_checks
 from shipmill.ops.area_record import RecordReads
 from shipmill.ops.change_zones import Classification, Detected, Pulls
 from shipmill.ops.classify import classify_change, classify_paths, with_record
 from shipmill.ops.earned_landing import Evidence, Lowered
+from shipmill.ops.required_contexts import RulesReader
 from shipmill.policy.autonomy import Stage, StageKind
 from shipmill.policy.change_base import ChangeBase, PathSource
 from shipmill.policy.decide import Level, Zone
@@ -168,7 +170,14 @@ def _proof(root: Path, settings: Settings, repo: str | None, rules: RulesReader 
     repo's rules (spec 080); a reading that fails holds nothing, and never stops the command"""
     land = settings.autonomy.configured(Stage(StageKind.LAND))
     try:
-        found = merge_checks.report(root, repo or checkout.origin(root), settings.branch, land, rules)
+        found = merge_checks.report(
+            workflow_files.in_checkout(root),
+            partial(workflow_files.package_scripts, root),
+            repo or checkout.origin(root),
+            settings.branch,
+            land,
+            rules,
+        )
     except ShipmillError as exc:  # a workflow or package.json the reading can't read
         return earned_landing.Proof(None, f"the required checks can't be read: {exc}")
     return proof_of(found)

@@ -1,9 +1,9 @@
-"""The item hubs of `domain.items.hub` on GitHub, every call through one `Writer`"""
+"""The item hubs of `domain.items.hub` on GitHub, every call through one writer"""
 
 import functools
 import json
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
@@ -25,10 +25,26 @@ COMMENTS = (
 )
 
 
-class ItemHub:
+class Sender(Protocol):
+    """What the hub calls gh through: `forge.writer.Writer`, or a release command's writer in its job"""
+
+    @property
+    def repo(self) -> str: ...
+
+    @property
+    def app(self) -> bool: ...
+
+    def read(self, *args: str) -> str: ...
+
+    def sent(self, body: str) -> str: ...
+
+    def write(self, ref: ItemRef | None, args: Sequence[str], stdin: str | None = None) -> str: ...
+
+
+class ItemHub[W: Sender = Writer]:
     """Reads an item and writes on it as the identity the writer chose"""
 
-    def __init__(self, writer: Writer) -> None:
+    def __init__(self, writer: W) -> None:
         self._writer = writer
         self.viewer = functools.cache(self._viewer)
 

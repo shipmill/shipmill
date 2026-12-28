@@ -6,9 +6,9 @@ job starts at a line `<id>:` at the indent of the body's first key and runs to t
 its keys sit at the indent of its first key line"""
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import PurePosixPath
 
 ROW = "deploy runner"
 WARN = "WARN"
@@ -19,7 +19,7 @@ _CHECKOUT = re.compile(r"actions/checkout@\S+")
 
 
 @dataclass(frozen=True, slots=True)
-class Job:
+class DeployJob:
     file: str  # the workflow's path, relative to the checkout
     id: str
     labels: tuple[str, ...] | None  # its runs-on labels; None: not compared (${{, a group only, none)
@@ -30,7 +30,7 @@ class Job:
         """Whether it runs on a self-hosted runner, which keeps its workspace between jobs"""
         return self.labels is not None and not any(label.lower().startswith(_HOSTED) for label in self.labels)
 
-    def fits(self, other: Job) -> bool:
+    def fits(self, other: DeployJob) -> bool:
         """Whether any runner that takes the other job can take this one: its labels are a
         subset of the other's (GitHub matches labels without case)"""
         if self.labels is None or other.labels is None:
@@ -38,11 +38,11 @@ class Job:
         return {label.lower() for label in self.labels} <= {label.lower() for label in other.labels}
 
 
-def check(root: Path, environment_workflows: Collection[str]) -> list[tuple[str, str]]:
+def check(workflows: Mapping[str, str], environment_workflows: Collection[str]) -> list[tuple[str, str]]:
     """The `deploy runner` rows as (status, detail): a WARN per job that breaks a deploy job's
     checkout, else one PASS naming the deploy jobs checked; none when no deploy job runs on a
     self-hosted runner (D-9). Never a FAIL (spec 063)"""
-    jobs = [job for path in _workflows(root) for job in read(root, path, environment_workflows)]
+    jobs = [job for path, text in workflows.items() for job in read(path, text, environment_workflows)]
     deploys = [job for job in jobs if job.deploys and job.shared()]
     if not deploys:
         return []
@@ -68,17 +68,9 @@ def check(root: Path, environment_workflows: Collection[str]) -> list[tuple[str,
     return [(PASS, f"no plain actions/checkout shares a self-hosted runner with a deploy job; checked {checked}")]
 
 
-def _workflows(root: Path) -> list[Path]:
-    folder = root / ".github" / "workflows"
-    if not folder.is_dir():
-        return []
-    return sorted(p for p in folder.iterdir() if p.suffix in (".yml", ".yaml") and p.is_file())
-
-
-def read(root: Path, path: Path, environment_workflows: Collection[str]) -> list[Job]:
-    """The jobs of one workflow file"""
-    text = path.read_text(encoding="utf-8")
-    named = path.name in environment_workflows
+def read(path: str, text: str, environment_workflows: Collection[str]) -> list[DeployJob]:
+    """The jobs of one workflow file, by its path in the repository"""
+    named = PurePosixPath(path).name in environment_workflows
     found = _JOBS.search(text)
     if found is None:
         return []
@@ -94,8 +86,8 @@ def read(root: Path, path: Path, environment_workflows: Collection[str]) -> list
         keys = _keys(block.splitlines())
         runs_on = keys.get("runs-on")
         jobs.append(
-            Job(
-                file=path.relative_to(root).as_posix(),
+            DeployJob(
+                file=path,
                 id=start["id"],
                 labels=None if runs_on is None else _labels(*runs_on),
                 deploys=named or "environment" in keys,

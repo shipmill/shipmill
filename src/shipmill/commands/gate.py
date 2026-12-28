@@ -143,6 +143,7 @@ from shipmill.host.sandbox import EXPERIMENTAL, Sandbox
 from shipmill.host.sandbox_grant import Deferred, Grant, GrantReads
 from shipmill.host.session_sandbox import Sandboxer, item_granting, sandbox_for
 from shipmill.host.watch_checkout import watched
+from shipmill.host.workflow_files import at_landing_head
 from shipmill.host.worktrees import ClaudeSessions, GitTreeReads, GitWorktrees
 from shipmill.host.worktrees import unpushed as unpushed_trees
 from shipmill.launchd import gate_cli, read_job
@@ -1482,7 +1483,9 @@ class Wiring:
             sweep_now=args.sweep,
             github=github_auth(repo, root, here.signer, here.api),
             catch_up=lambda: self.agents().catch_up,
-            upgrades=Upgrader(lambda: head_config(git), self.as_app, lambda: here.github(root)),
+            upgrades=Upgrader(
+                lambda: head_config(git), self.as_app, lambda: here.github(root), lambda: at_landing_head(git)
+            ),
             verify=self.verifier(confine),
             permissions=Seams(api_reads(repo, here.signer, here.api), self.as_app),
             pauses=pauses_dir(env, home),  # spec 089: every gate of the host shares them

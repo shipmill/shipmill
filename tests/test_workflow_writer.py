@@ -21,8 +21,11 @@ USERS = {
     "shipmill.commands.downstream_start",
     "shipmill.commands.downstream_collect",
     "shipmill.forge.downstream_library",
+    "shipmill.commands.upgrade",
+    "shipmill.forge.upgrade_issues",
 }
-"""Every module that may import the writer: a release command of spec 174, or the adapter of one"""
+"""Every module that may import the writer: a release command of spec 174, `upgrade --propose` in the land job
+(S-174-3), or the adapter of one"""
 
 WRITE = ["api", "-X", "POST", f"repos/{LIBRARY}/check-runs", "--input", "-"]
 SESSIONS: list[tuple[dict[str, str], str]] = [

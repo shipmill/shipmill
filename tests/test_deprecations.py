@@ -6,12 +6,13 @@ from collections import Counter
 
 import pytest
 
-from shipmill import refused, upgrades
+from shipmill import refused
 from shipmill.deprecations import CATALOGUE, DeprecationId, find, relied_on
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
-from shipmill.upgrades import UpgradeId
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find as find_upgrade
 from shipmill.version import Version
 
 from .conftest import POLICY, Repo
@@ -91,7 +92,7 @@ def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_u
     }
     for deprecation in CATALOGUE:  # each migrating upgrade is one the upgrades catalogue offers
         if deprecation.upgrade is not None:
-            assert upgrades.find(deprecation.upgrade).id == deprecation.upgrade
+            assert find_upgrade(deprecation.upgrade).id == deprecation.upgrade
     # a refused key has no entry (D-64): its config fails to load, so nothing relies on it
     keys = {f"{r.table} {r.key}" for r in refused.CATALOGUE}
     assert not keys & {d.subject for d in CATALOGUE}

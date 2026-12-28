@@ -27,8 +27,9 @@ from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LATER_LABEL, Issue
 from shipmill.launchd import DEFAULT_TOOL, build, gate_repos, label
 from shipmill.model import Labels
-from shipmill.upgrades import Upgrade, UpgradeId, body
-from shipmill.upgrades import find as find_upgrade
+from shipmill.policy.upgrade import Upgrade, UpgradeId
+from shipmill.policy.upgrade_catalogue import find as find_upgrade
+from shipmill.policy.upgrade_issue import body
 
 from . import configs
 from .conftest import POLICY

@@ -73,7 +73,7 @@ from typing import Protocol
 
 from shipmill import release_marks
 from shipmill.autonomy import HOLD_LABEL, Autonomy, EnvironmentName, Hold, Stage
-from shipmill.doctor import OPERATE_CALLER
+from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.tag import Tag
 from shipmill.environments import Environment, Pointer
 from shipmill.environments import Probe as DeclaredProbe

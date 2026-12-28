@@ -13,12 +13,15 @@ from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER
 from shipmill.github import UPGRADE_LABEL
 from shipmill.policy import Lane, Policy
+from shipmill.policy.upgrade import UpgradeId
+from shipmill.policy.upgrade_catalogue import find
+from shipmill.policy.upgrade_issue import body, marker
 from shipmill.ticks import crons
-from shipmill.upgrades import UpgradeId, body, find, marker
 
 from .conftest import POLICY as NO_SOAK
 from .conftest import FakeGitHub, Repo
 from .in_process import cli_run
+from .upgrading import refusal, upgraded
 
 # conftest's policy on the time soak this upgrade removes; shipmill refuses it since 0.54.0 (S-029-9),
 # and the upgrade reads the raw TOML, so it still lists and fixes it
@@ -35,12 +38,12 @@ def write_config(root: Path, text: str) -> Path:
 
 
 def listed(root: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    assert main(["--repo", str(root), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(root, "--json", github=FakeGitHub()) == 0
     return [u["id"] for u in json.loads(capsys.readouterr().out)]
 
 
 def apply(root: Path) -> None:
-    assert main(["--repo", str(root), "upgrade", "--apply", "stable-every-batch"]) == 0
+    assert upgraded(root, "--apply", "stable-every-batch") == 0
 
 
 def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -100,7 +103,7 @@ def test_s029_12_lists_the_upgrade_only_while_the_stable_lane_sets_min_soak_days
 
 def test_s029_12_lists_for_people_what_it_removes_and_adds(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     write_config(repo.root, POLICY.replace("[changelog]\n", FRAGMENTS))
-    assert main(["--repo", str(repo.root), "upgrade"], github=FakeGitHub()) == 0
+    assert upgraded(repo.root, github=FakeGitHub()) == 0
     out = capsys.readouterr().out
     assert out.startswith("stable-every-batch (shipmill ")
     assert "  removes: [lanes.stable] min_soak_days\n" in out
@@ -110,7 +113,7 @@ def test_s029_12_lists_for_people_what_it_removes_and_adds(repo: Repo, capsys: p
 
 def test_s029_12_the_text_for_people_and_the_decline(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     write_config(repo.root, POLICY.replace("[changelog]\n", FRAGMENTS))
-    assert main(["--repo", str(repo.root), "upgrade", "--json"], github=FakeGitHub()) == 0
+    assert upgraded(repo.root, "--json", github=FakeGitHub()) == 0
     (record,) = json.loads(capsys.readouterr().out)
     assert (record["table"], record["line"], record["removes"]) == (
         "lanes.stable",
@@ -140,13 +143,13 @@ def test_s029_12_proposing_opens_one_issue_and_a_decided_config_closes_it(
 ) -> None:
     github = FakeGitHub()
     write_config(repo.root, POLICY.replace("[changelog]\n", FRAGMENTS))
-    assert main(["--repo", str(repo.root), "upgrade", "--propose"], github=github) == 0
+    assert upgraded(repo.root, "--propose", github=github) == 0
     [(number, issue)] = github.issues.items()
     assert capsys.readouterr().out == f"opened #{number}: stable-every-batch\n"
     assert github.labels[number] == (UPGRADE_LABEL,) and issue.title == "shipmill upgrade: turn on stable-every-batch"
     apply(repo.root)
     capsys.readouterr()
-    assert main(["--repo", str(repo.root), "upgrade", "--propose"], github=github) == 0
+    assert upgraded(repo.root, "--propose", github=github) == 0
     assert github.closed[number] == (
         "`[lanes.stable]` in `.github/shipmill.toml` no longer sets `min_soak_days`: stable-every-batch is"
         " decided, so this issue is done."
@@ -157,7 +160,7 @@ def test_s029_12_a_closed_issue_declines_it(repo: Repo, capsys: pytest.CaptureFi
     github = FakeGitHub()
     write_config(repo.root, POLICY.replace("[changelog]\n", FRAGMENTS))
     github.close_issue(github.create_issue("t", f"{marker(UPGRADE)}\n", (UPGRADE_LABEL,)), "")
-    assert main(["--repo", str(repo.root), "upgrade", "--json"], github=github) == 0
+    assert upgraded(repo.root, "--json", github=github) == 0
     assert json.loads(capsys.readouterr().out) == []
 
 
@@ -241,7 +244,7 @@ def test_s029_12_apply_prints_what_it_did(tmp_path: Path, capsys: pytest.Capture
         "added quiet_minutes = 30 to [lanes.stable] in .github/shipmill.toml\n"
     )
     write_config(tmp_path, SOAKED.format(extra="milestone = true"))
-    assert main(["--repo", str(tmp_path), "upgrade", "--apply", "stable-every-batch", "--json"]) == 0
+    assert upgraded(tmp_path, "--apply", "stable-every-batch", "--json") == 0
     record = json.loads(capsys.readouterr().out)
     assert (record["line"], record["removed"]) == (None, "min_soak_days")
 
@@ -259,7 +262,6 @@ def test_s029_12_apply_prints_what_it_did(tmp_path: Path, capsys: pytest.Capture
 )
 def test_s029_12_apply_refuses_a_table_it_cannot_edit_and_writes_nothing(tmp_path: Path, text: str, error: str) -> None:
     path = write_config(tmp_path, text)
-    done = shipmill(tmp_path, "upgrade", "--apply", "stable-every-batch")
-    assert done.returncode == 2
-    assert error in done.stderr
+    done = refusal(tmp_path, "--apply", "stable-every-batch")
+    assert error in done
     assert path.read_text(encoding="utf-8") == text
