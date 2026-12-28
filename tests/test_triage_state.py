@@ -18,7 +18,7 @@ from shipmill.commands import state_triage
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import closed_rules, item_text, triage_patch, triage_rows, triage_text
 from shipmill.domain.marks import verdicts as verdict_marks
-from shipmill.forge import graphql_pages, item_facts, repo_reads, triage_queries
+from shipmill.forge import graphql_pages, item_facts, repo_reads, triage_facts, triage_queries
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 from shipmill.store import triage_snapshot
@@ -1468,7 +1468,7 @@ def test_a_closed_issues_comments_page_back_only_when_all_came_after_the_close(t
 
     marker = said(f"{CONFIRMED}\nRight close", "2026-10-09T09:00:00Z")
     after = [
-        said(f"+1 ({i})", f"2026-10-09T1{i}:00:00Z", "eve", "NONE") for i in range(closed_rules.CLOSED_COMMENTS_CAP)
+        said(f"+1 ({i})", f"2026-10-09T1{i}:00:00Z", "eve", "NONE") for i in range(triage_facts.CLOSED_COMMENTS_CAP)
     ]
     # five comments, all after the close: the marker may be older, so read back to the close
     gh = FakeGitHub(

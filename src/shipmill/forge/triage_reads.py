@@ -13,7 +13,7 @@ from functools import partial
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.closed_rules import CLOSED_COMMENTS_CAP, closed_at
+from shipmill.domain.items.closed_rules import closed_at
 from shipmill.domain.items.item_rules import OPPORTUNITY_LABEL, PLANNED_LABEL, ref_state, timestamp
 from shipmill.domain.items.item_text import UTC, Ref, dig, issue_labels
 from shipmill.domain.items.repo_reads import Answer
@@ -34,7 +34,7 @@ from shipmill.forge.item_facts import COMMENTS_CAP, NATIVE_FIELDS, ThreadRead
 from shipmill.forge.repo_reads import TAGS_PAGE, Execute, GitHubRepoReads
 from shipmill.forge.triage_ahead import Ahead, numbered
 from shipmill.forge.triage_answers import NativeUnavailable, gone, graphql_cmd, native_or_text
-from shipmill.forge.triage_facts import check_due, reading_due, shipmills_reading
+from shipmill.forge.triage_facts import CLOSED_COMMENTS_CAP, check_due, reading_due, shipmills_reading
 from shipmill.forge.triage_queries import (
     COMMENTS_PAGE,
     DECLINED_QUERY,

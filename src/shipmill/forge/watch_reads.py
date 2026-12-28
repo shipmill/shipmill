@@ -28,10 +28,9 @@ from shipmill.domain.items import label_registry
 from shipmill.domain.items.item_rules import DECIDED_LABEL, Comment, comment_tuples
 from shipmill.domain.items.item_text import GHOST, Ref, trusted
 from shipmill.domain.items.item_text import login as login_of
-from shipmill.domain.items.triage_text import workflow_upgrade
 from shipmill.forge import whole_reads
 from shipmill.forge.gh_call import GH_FIELDS
-from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends
+from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends, upgrade_node
 from shipmill.forge.triage_queries import states_query
 from shipmill.forge.triage_reads import VETO_WINDOW, gh_thread_read, read_states
 
@@ -759,7 +758,7 @@ def upgrade_untrusted(read: Read, repo: str, numbers: Sequence[int], bot_login: 
         if issue is None:
             raise WatchRefused(f"{repo}#{n} is no issue")
         opener, association = login_of(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-        if not trusted(opener, association, bot_login) and not workflow_upgrade(issue):
+        if not trusted(opener, association, bot_login) and not upgrade_node(issue):
             found.add(n)
     return frozenset(found)
 

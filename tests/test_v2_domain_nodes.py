@@ -90,7 +90,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "parked_due",
         "parked_returns",
         "part_text",
-        "person_item",
         "person_text",
         "pool_record",
         "project_check",
@@ -201,7 +200,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
     "items.triage_text": (
         "build_spec",
         "check_waiting",
-        "closed_vetoed",
         "cycle_links",
         "decided_note",
         "decision_note",
@@ -221,7 +219,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "triage_verdict",
         "unowned",
         "upstream_refs",
-        "workflow_upgrade",
     ),
     # The nodes the intake, goals, plans, projects, shipped and upstream reads take, which moved
     # into `domain` as they were (spec 169), and the rows they print: removed the same way

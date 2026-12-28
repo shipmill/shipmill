@@ -16,10 +16,10 @@ from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
-from shipmill.domain.items import triage_text
 from shipmill.domain.items.permission_item import PermissionItem
 from shipmill.domain.marks.hand import held
 from shipmill.errors import ReleaseError
+from shipmill.forge import item_facts
 from shipmill.github import UPGRADE_LABEL, Issue
 from shipmill.model import Labels
 from shipmill.operations import Code, Refused
@@ -223,8 +223,8 @@ def test_s160_d3_d30_a_legacy_workflow_upgrade_issue_is_not_trusted_by_its_legac
         "author": {"__typename": "Bot", "login": "github-actions"},
         "labels": {"nodes": [{"name": UPGRADE_LABEL}]},
     }
-    assert not triage_text.workflow_upgrade(node)
-    assert triage_text.workflow_upgrade(node | {"body": configs.upgrade("changelog-fragments", "0.37.0")})
+    assert not item_facts.upgrade_node(node)
+    assert item_facts.upgrade_node(node | {"body": configs.upgrade("changelog-fragments", "0.37.0")})
 
 
 # -- D3: a legacy permission item --------------------------------------------------------------

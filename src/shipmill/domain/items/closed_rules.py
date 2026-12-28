@@ -4,7 +4,8 @@ non-goal it was declined on is gone (DECLINE_RECHECK).
 
 Lifted from `state/triage.py` (spec 169, slice 7). #3430: the closed read's page decisions over
 GitHub's nodes (check_due, reading_due, closed_comments_due, shipmills_reading), which say how
-far back a closed issue's comments are read, moved as they were to `forge/triage_facts.py`.
+far back a closed issue's comments are read, moved as they were to `forge/triage_facts.py`, and
+with them the closed query's page size, CLOSED_COMMENTS_CAP, which only they read.
 """
 
 import datetime as dt
@@ -45,16 +46,13 @@ from shipmill.domain.items.triage_text import closed_vetoed, decision, workflow_
 from shipmill.domain.marks import thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 
-CLOSED_COMMENTS_CAP = 5  # comments(last: 5) of a closed issue in CLOSED_AND_TAGS
-
-
 INCIDENT_LABEL = "incident"  # the default of [operate] incident_label
 
 
 def checkable(issue: dict[str, Any], bot_login: str | None) -> bool:
     """A closed person's item whose close a session may owe a check (VERIFY_CLOSED): labelled
     human or role:<name>, closed as completed, with a check (has_check)"""
-    return person_item(issue) and issue["stateReason"] == "COMPLETED" and has_check(issue, bot_login)
+    return person_item(issue_labels(issue)) and issue["stateReason"] == "COMPLETED" and has_check(issue, bot_login)
 
 
 def parent_checkable(issue: dict[str, Any], bot_login: str | None) -> bool:
@@ -68,7 +66,7 @@ def check_closable(issue: dict[str, Any], bot_login: str | None) -> bool:
     or not: no person's item and no upstream report, closed as completed, with a check (has_check)"""
     labels = issue_labels(issue)
     return (
-        not person_item(issue)
+        not person_item(labels)
         and UPSTREAM_LABEL not in labels
         and issue["stateReason"] == "COMPLETED"
         and has_check(issue, bot_login)
@@ -122,7 +120,12 @@ def closed_decision(
     if DECISION_LABEL not in labels or UPSTREAM_LABEL in labels:
         return None
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-    if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
+    bot = (issue.get("author") or {}).get("__typename") == "Bot"
+    if (
+        trusted_only
+        and not trusted(author, association, bot_login)
+        and not workflow_upgrade(author, bot, labels, issue.get("body"))
+    ):
         return None
     own = readings.own_body(issue, bot_login)
     body = node_body_turn(issue.get("body"), author, association, own, bot_login)  # #3612: asked before the comments
@@ -189,7 +192,7 @@ def owed_text(issue: dict[str, Any], bot_login: str | None) -> Owed | None:
     pull request, a commit, or for a parent the --bot-login (parent_closed); None for any other
     issue, which close_confirmed and SUSPECT_CLOSE read on"""
     labels = issue_labels(issue)
-    if person_item(issue) and issue["stateReason"] == "COMPLETED":
+    if person_item(labels) and issue["stateReason"] == "COMPLETED":
         # A person closes their own item by hand by design: never SUSPECT_CLOSE (spec 017)
         return Owed(verify_closed(issue, bot_login))
     if UPSTREAM_LABEL in labels:
@@ -331,7 +334,11 @@ def closed_rows(
             row = {"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]}
             rows.append({**row, "closed": True})
     for issue in map(without_refused_ids, data["vetoable"]["nodes"]):
-        verdict = None if issue["number"] in read else closed_vetoed(issue, bot_login, maintainers)
+        verdict = None
+        if issue["number"] not in read:
+            comments = comment_tuples(issue, bot_login)
+            owing = readings.node_unread(issue["comments"]["nodes"], item_marks.HOME, bot_login)
+            verdict = closed_vetoed(comments, owing, bot_login, maintainers)
         if verdict is not None:
             read.add(issue["number"])
             row = {"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]}

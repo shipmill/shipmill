@@ -414,11 +414,11 @@ class OpenRules:
         found: dict[str, Any] = {}
         if state == "WITH_PERSON":
             # a parent's check waits on the person its check-waiting comment names (#740)
-            waits = None if person_item(issue) else check_waiting(issue["comments"]["nodes"], bot, None)
+            waits = None if person_item(issue_labels(issue)) else check_waiting(issue["comments"]["nodes"], bot, None)
             found["assignees"] = assignees(issue) if waits is None else [waits[0]]
         if roles is not None and state == "ASSIGN_DUE":
             found["assign"] = list(resolve_roles(item_roles(issue), roles)[0])
-        if roles is not None and state in ("HANDOFF_DUE", "WITH_PERSON") and person_item(issue):
+        if roles is not None and state in ("HANDOFF_DUE", "WITH_PERSON") and person_item(issue_labels(issue)):
             # Spec 036: whom the hand-off mentions, its assignees (maybe none) and its roles' teams
             found["assignees"] = assignees(issue)
             found["teams"] = list(resolve_roles(item_roles(issue), roles)[1])
@@ -454,7 +454,7 @@ class OpenRules:
         found = OpenRows()
         for issue in printed:
             number = int(issue["number"])
-            person = person_item(issue)
+            person = person_item(issue_labels(issue))
             if person:
                 found.people.add(number)
             cycle = self.cycle_of(issue)

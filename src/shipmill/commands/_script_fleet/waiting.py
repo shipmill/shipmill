@@ -238,7 +238,10 @@ def trusted_item(node: Mapping[str, Any], bot_login: str | None) -> bool:
     or the release workflow's own upgrade issue; nobody else's is on the queue"""
     if item_text.trusted(item_text.login(node["author"]), str(node["authorAssociation"]), bot_login):
         return True
-    return node["__typename"] == "Issue" and triage_text.workflow_upgrade(dict(node))
+    author = node.get("author")
+    if node["__typename"] != "Issue" or not author or author.get("__typename") != "Bot":
+        return False
+    return triage_text.workflow_upgrade(item_text.login(author), True, item_text.issue_labels(node), node["body"])
 
 
 def labelled_since(node: Mapping[str, Any], label: str, where: str) -> dt.datetime | None:
