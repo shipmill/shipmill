@@ -20,6 +20,7 @@ from shipmill.domain.gate.kept_tokens import KeptTokens
 from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.budget import SHIMS, Priority, write_shim
 from shipmill.forge.tick_read import TickReads, no_state, reads_line, settle
+from shipmill.forge.writer import say_refused
 from shipmill.host.app_key import Openssl, Signer
 from shipmill.host.checkout import gh_identity
 
@@ -60,6 +61,16 @@ def shim(top: Path, repo: str, state: Path, environ: Mapping[str, str], found: R
     return write_shim(folder, Path(sys.executable), Path(real), named, Priority.REPORT)
 
 
+def _warn(top: Path) -> None:
+    """A read goes on past a key of [agents] no release knew, and says so (D-246)"""
+    try:
+        unknown = gh_identity(top).unknown
+    except ShipmillError:  # the reads then go as the host, and their line says why
+        return
+    for key in unknown:
+        say_refused(key)
+
+
 def settled(
     top: Path,
     repo: str,
@@ -72,6 +83,7 @@ def settled(
 ) -> PersonReads:
     """Whose the reads are, settled once per command before any read. state is the checkout's state
     folder, which keeps the read token; None outside git, where the host reads"""
+    _warn(top)
     if state is None:
         why = f"{top} is not a git checkout, so it has no state folder for the read token"
         reads = TickReads(no_state(top, why), environ, None, partial(bucket, top, repo))

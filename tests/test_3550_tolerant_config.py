@@ -6,10 +6,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import policy, refused
+from shipmill import policy
 from shipmill.commands import decide_classify, roles, window
 from shipmill.errors import ReleaseError
-from shipmill.policy.settings import RETIRED
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text
@@ -168,11 +167,6 @@ def test_3550_the_merge_names_each_removed_key_it_reads_past(
     assert gh(repo, tmp_path, app_key, ["pr", "merge", "7"], Reader(FakeReads((CODE,))), runner) == 0
     said = capsys.readouterr().err
     assert "refused: [agents] credit was removed" in said and "refused: top level notices was removed" in said
-
-
-def test_3550_the_retired_keys_are_those_the_old_reader_calls_deprecated() -> None:
-    old = {("", key) for key in refused.DEPRECATED} | {("[agents]", key) for key in refused.DEPRECATED_AGENTS}
-    assert old == RETIRED
 
 
 @pytest.mark.parametrize(

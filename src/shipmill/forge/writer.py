@@ -139,6 +139,7 @@ def say_refused(key: RefusedKey) -> None:
 
 
 def identity_of(top: Path) -> GhIdentity:
+    """Whom the checkout's config lets agents write as, each key read past said"""
     found = gh_identity(top)
     for key in found.refused:
         say_refused(key)
@@ -330,6 +331,8 @@ def identity(
     refused, before any call. repo gives the one a refusal names, the folder's own when None; once is
     the call of a command that takes the flag"""
     host = once is not None and once.as_host
+    if write:
+        agents.refuse_unknown()
     refuse_as_host(agents, host)
     if folder.top is None or agents.app_id is None:
         if key is not None:
@@ -494,6 +497,7 @@ class Writer:
         self._once = once
         self._over: tuple[str, ...] = ()
         self._agents = identity_of(top)
+        self._agents.refuse_unknown()
         self._vetted: set[str] = set()
         self._visible = functools.cache(self._visibility)
         self._env = functools.cache(self._env_of)

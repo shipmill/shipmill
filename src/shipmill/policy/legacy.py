@@ -41,6 +41,15 @@ def removed(raw: Mapping[str, Any]) -> tuple[RefusedKey, ...]:
     return refused.found(raw)
 
 
+def deprecated() -> frozenset[tuple[str, str]]:
+    """The keys, each after its table, that `policy.load` no longer declares and the old reader still takes"""
+    from shipmill import refused
+
+    return frozenset(
+        [("", key) for key in refused.DEPRECATED] + [("[agents]", key) for key in refused.DEPRECATED_AGENTS]
+    )
+
+
 def agents(table: Table, platform: str = sys.platform) -> AgentsConfig:
     """`AgentsConfig.parse`: the old reader's [agents]"""
     from shipmill import refused

@@ -287,11 +287,11 @@ The first three are the maintainer's. The rest are technical.
   but those of `commands/entry.py` and `policy/legacy.py`
 - S-175-27: no v2 module calls the old settings reader, and each command reads the config through `policy.load`,
   `policy.judged` or `policy.raw`. `shipmill gh`, the writes and the choice of whom the reads go as read the
-  `[agents]` table, by one function of `policy` over `policy.raw`, and `[product]`, and no other: an unknown or
-  removed key of `[agents]` is read past, and a write names it; a near miss of `app_id`, `identity` or `author`, a
-  malformed value of a known key, or a file that isn't valid TOML refuses the write with exit 2 (D-246). A gate with
-  `--refresh` whose config can't be read refreshes its checkout once and reads it again, unless a session is live, so
-  the first tick after the fix is merged runs
+  `[agents]` table, by one function of `policy` over `policy.raw`, and `[product]`, and no other: a removed key of
+  `[agents]` is read past and named; a key no release knew, a malformed value of a known key, or a file that isn't
+  valid TOML refuses the write with exit 2, and a read goes on and says so (D-246). A gate with `--refresh` whose
+  config can't be read refreshes its checkout once and reads it again, unless a session is live or the checkout can't
+  be moved, which it says, so the first tick after the fix is merged runs
 - S-175-28: a release proposal that shipmill's own workflow closed reads as no suspect close (#3057)
 - S-175-29: `shipmill` with `--help`, `--version`, `--repo PATH` before a command, no command, an unknown command and
   the dropped `queue` is answered by `commands/entry.py`, as is `python -m shipmill`, without importing `cli.py`
@@ -398,7 +398,7 @@ last slice's issue, whose pull request holds this section.
 - S-175-26: shipmill/shipmill#3712: `tests/test_v2_imports.py`: `commands.MOVED` lacks the two commands alone, and
   `ALLOWED` holds two entries, holds
 - S-175-27: shipmill/shipmill#3712: `tests/test_v2_imports.py`: no v2 module calls a settings type's own `load` or
-  `parse`. `shipmill gh` and the writes read `[agents]` and `[product]` alone, unknown keys read past, so a
+  `parse`. `shipmill gh` and the writes read `[agents]` and `[product]` alone, removed keys read past and unknown ones refused by a write, so a
   broken table elsewhere stops no write (`tests/test_agents_alone.py`) and changes no reads' identity
   (`tests/test_gate_reads_as.py`); the merge gate they ask reads `policy.judged`. `tests/test_s173_command.py` runs
   a refreshing gate whose config's fix is merged: the next tick launches, and none moves a checkout under a live
