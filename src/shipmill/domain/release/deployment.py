@@ -58,7 +58,7 @@ def address(statuses: Sequence[DeploymentStatus]) -> str | None:
 
 
 @dataclass(frozen=True, slots=True)
-class WorkflowRun:
+class StartedRun:
     """A run of a workflow: `status` is GitHub's (queued, in_progress, waiting, completed, ...)"""
 
     id: int

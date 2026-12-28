@@ -128,7 +128,7 @@ def test_s040_5_a_malformed_config_at_the_ref_exits_2(repo: Repo) -> None:
 def test_the_cli_help_keeps_every_commands_description_in_one_column() -> None:
     doc = shipmill.cli.__doc__ or ""
     named = [line for line in doc.splitlines() if re.match(r"^  \S", line)]
-    assert "operate" in {line.split()[0] for line in named}
+    assert "doctor" in {line.split()[0] for line in named}
     misaligned = [
         line
         for line in named

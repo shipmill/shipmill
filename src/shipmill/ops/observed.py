@@ -9,7 +9,7 @@ from shipmill.domain.release.deployment import (
     Deployment,
     DeploymentState,
     DeploymentStatus,
-    WorkflowRun,
+    StartedRun,
     differed,
     is_compare,
     is_health,
@@ -127,7 +127,7 @@ def previous_release(github: OperateHub, seen: Observed, tags: Sequence[Tag]) ->
     return None
 
 
-def started_run(github: OperateHub, env: Environment, tag: Version, since: dt.datetime) -> WorkflowRun | None:
+def started_run(github: OperateHub, env: Environment, tag: Version, since: dt.datetime) -> StartedRun | None:
     """The newest run of the environment's workflow on the tag started since then"""
     runs = [r for r in github.workflow_runs(env.workflow, tag.tag) if r.created_at >= since]
     return runs[0] if runs else None

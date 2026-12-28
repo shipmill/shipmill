@@ -4,7 +4,7 @@ implement them"""
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, WorkflowRun
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
 from shipmill.domain.release.incident_issue import IncidentIssue
 from shipmill.domain.release.tag import Tag
 from shipmill.ops.release_proposal import ProposalHub
@@ -51,7 +51,7 @@ class OperateHub(ProposalHub, Starts, Protocol):
 
     def create_deployment_status(self, deployment: int, state: DeploymentState, description: str) -> None: ...
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         """The workflow's runs on the branch or tag, newest first"""
         ...
 

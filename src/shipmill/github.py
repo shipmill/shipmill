@@ -22,7 +22,7 @@ from shipmill.domain.items.credit import Actor
 from shipmill.domain.items.label_registry import created_description
 from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.release.cut_text import fit
-from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, WorkflowRun
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
 from shipmill.errors import ReleaseError
 from shipmill.forge import plan_reads
 from shipmill.forge.credit_reads import actor_of
@@ -387,7 +387,7 @@ class GitHub(Protocol):
         """Add a status, leaving the environment's other deployments as they are"""
         ...
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         """The workflow's runs on the branch or tag, newest first (the newest 100)"""
         ...
 
@@ -395,7 +395,7 @@ class GitHub(Protocol):
         """Where the workflow run with the id stands"""
         ...
 
-    def active_runs(self, workflow: str) -> list[WorkflowRun]:
+    def active_runs(self, workflow: str) -> list[StartedRun]:
         """The workflow's runs on any branch that haven't finished (ACTIVE_STATUSES), newest
         first (the newest 100 of each status); Forbidden when the token can't read Actions"""
         ...
@@ -963,15 +963,15 @@ class GhCli:
             "auto_inactive=false",
         )
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         found = self._api(
             "-X", "GET", f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs", "-f", f"branch={ref}",
             "-f", "per_page=100",
         )  # fmt: skip
-        runs = [WorkflowRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
+        runs = [StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
         return sorted(runs, key=lambda r: r.id, reverse=True)
 
-    def active_runs(self, workflow: str) -> list[WorkflowRun]:
+    def active_runs(self, workflow: str) -> list[StartedRun]:
         runs = {}
         # in_progress is asked again last: a run approved after the first in_progress query and
         # before the waiting one would otherwise be in neither list
@@ -981,7 +981,7 @@ class GhCli:
                 "-f", "per_page=100",
             )  # fmt: skip
             for r in found["workflow_runs"]:
-                runs[int(r["id"])] = WorkflowRun(int(r["id"]), str(r["status"]), _time(r["created_at"]))
+                runs[int(r["id"])] = StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"]))
         return sorted(runs.values(), key=lambda r: r.id, reverse=True)
 
     def run_state(self, run: int) -> RunState:

@@ -33,6 +33,11 @@ def shown_url(url: str) -> str:
     return f"{parts.scheme}://{host}{f':{parts.port}' if parts.port else ''}{parts.path}"
 
 
+def is_web(url: str) -> bool:
+    """Whether the address is an http or https one, which a check can ask"""
+    return urllib.parse.urlsplit(url).scheme in ("http", "https")
+
+
 def incidents(policy: Settings, github: OperateHub) -> list[Incident | CommitIncident]:
     """The incidents shipmill opened, a tag's and a commit's, open and closed, newest first"""
     found = (read_incident(i) for i in github.labelled_issues(policy.operate.incident_label))

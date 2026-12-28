@@ -23,7 +23,7 @@ from shipmill.domain.release.deployment import (
     Deployment,
     DeploymentState,
     DeploymentStatus,
-    WorkflowRun,
+    StartedRun,
     address,
     tag_of,
 )
@@ -1915,7 +1915,7 @@ def test_s125_5_a_run_on_the_rollback_branch_since_the_checks_failed_is_started_
     repo, http = pushing
     run(repo, http, minutes(0))
     run(repo, http, minutes(10))
-    repo.github.runs.append(("deploy.yml", BRANCH, WorkflowRun(7, "queued", minutes(5))))
+    repo.github.runs.append(("deploy.yml", BRANCH, StartedRun(7, "queued", minutes(5))))
     found = run(repo, http, minutes(20))["production"]
     assert repo.github.branch_moves == [] and repo.github.dispatched == []
     assert f"rollback to {GOOD} started already (run 7, queued)" in found.action

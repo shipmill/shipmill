@@ -1,7 +1,6 @@
 """Comparing the current deployment's answers with the previous release's, probe by probe (spec 084). It writes
 nothing: `ops.compare_incident` writes what it found"""
 
-import urllib.parse
 from collections.abc import Sequence
 
 from shipmill.domain.release.answers import Difference, Verdict, changes_answers, judged
@@ -16,7 +15,7 @@ from shipmill.domain.release.health import HEALTH_TIMEOUT, Http, HttpResponse, U
 from shipmill.domain.release.tag import Tag
 from shipmill.domain.release.version import Version
 from shipmill.ops.compare_incident import Compared
-from shipmill.ops.incident import shown_url
+from shipmill.ops.incident import is_web, shown_url
 from shipmill.ops.observed import Observed, earlier, previous_release
 from shipmill.ops.operate_hub import OperateHub, ReleaseGit
 from shipmill.policy.environments import Probe as DeclaredProbe
@@ -74,10 +73,6 @@ def _status_description(text: str) -> str:
     return f"{COMPARE_PREFIX} {text}"[:DESCRIPTION_LIMIT]
 
 
-def _web(address: str) -> bool:
-    return urllib.parse.urlsplit(address).scheme in ("http", "https")
-
-
 def compare(
     git: ReleaseGit, github: OperateHub, http: Http, seen: Observed, tags: Sequence[Tag]
 ) -> Compared | str | None:
@@ -104,7 +99,7 @@ def compare(
         found = address(statuses)
         if found is None:
             return f"not compared: {tag.tag} has no environment_url"
-        if not _web(found):
+        if not is_web(found):
             return f"not compared: {tag.tag}'s environment_url {shown_url(found)} is not an http(s) URL"
         addresses.append(found)
     after, before = addresses

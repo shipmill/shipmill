@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, WorkflowRun
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
 from shipmill.forge.release_writes import Calls, ProposalGh
 from shipmill.forge.repo_gh import RepoGh
 
@@ -122,9 +122,9 @@ class OperateGh(ProposalGh):
         fields = ["-f", f"state={state}", "-f", f"description={description}", "-F", "auto_inactive=false"]
         self._calls.write(["api", "-X", "POST", route, *fields])
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         found = self._page(f"actions/workflows/{workflow}/runs", f"branch={ref}")
-        runs = [WorkflowRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
+        runs = [StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
         return sorted(runs, key=lambda r: r.id, reverse=True)
 
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
