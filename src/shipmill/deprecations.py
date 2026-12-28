@@ -1,6 +1,6 @@
 """The config keys and readings shipmill deprecated and keeps alive (D-63, spec 047): each keeps
-loading and warns naming its replacement. `shipmill doctor`'s deprecation warnings come from
-this catalogue, so a repo's warning and a report over many repos never disagree. A key shipmill
+loading, and its entry names its replacement. `shipmill deprecations` reports from this catalogue
+which repos still rely on one; `shipmill doctor` names a removed key by itself (spec 175). A key shipmill
 refuses is another catalogue, `shipmill.refused` (D-64): nothing relies on it, as its config
 fails to load"""
 
