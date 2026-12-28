@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.440.1] - 2026-12-28
+
+### Fixed
+
+- `shipmill worktrees --prune` no longer keeps a finished agent worktree for its first day once its pull request merged or closed and the session that started its subagent exited, and removes a clean detached baseline checkout at a landed commit together with the worktree around it, instead of keeping both for good (D-246) (#3768)
+
 ## [0.440.0] - 2026-12-28
 
 ### Changed
@@ -6418,7 +6424,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.1...HEAD
+[0.440.1]: https://github.com/shipmill/shipmill/compare/v0.440.0...v0.440.1
 [0.440.0]: https://github.com/shipmill/shipmill/compare/v0.439.0...v0.440.0
 [0.439.0]: https://github.com/shipmill/shipmill/compare/v0.438.1...v0.439.0
 [0.438.1]: https://github.com/shipmill/shipmill/compare/v0.438.0...v0.438.1
