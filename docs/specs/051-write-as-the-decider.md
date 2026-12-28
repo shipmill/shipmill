@@ -209,8 +209,8 @@ Checked on main at 8058c441 (#863 to #868 merged) plus #869's docs: `tests/test_
 
 - S-051-1: `agents.py` reads `author` as the `Author` enum; the tests load another value and `author` without `app_id`, each exit 2 naming the key and both values, and an absent key as unset
 - S-051-2: this repo sets neither key and `shipmill doctor` prints `PASS credit: off` and `PASS author: unset (spec 051)`; the test merges through `shipmill gh pr merge` with gh's arguments unchanged, as the App
-- S-051-3: the tests merge with `author = "app"` and each `credit` reading and read the decider's `Co-authored-by` trailer; doctor WARNs that `author` replaces `credit` when both are set, and the API merge's refusal names `author`
-- S-051-4: the tests merge with `credit = "decider"` and `"off"` alone by spec 049, and doctor WARNs that `credit` is deprecated, naming `author = "app"`
+- S-051-3: the tests merge with `author = "app"` and each `credit` reading and read the decider's `Co-authored-by` trailer; doctor names a set `credit` in a `FAIL` row with its upgrade (S-175-24, spec 175), and the API merge's refusal names `author`
+- S-051-4: the tests merge with `credit = "decider"` and `"off"` alone by spec 049, and doctor names a set `credit` in a `FAIL` row with its upgrade (S-175-24, spec 175)
 - S-051-5: the tests run `app-login` against a fake device flow: both tokens stored in `user-<app_id>-<login>.json` with mode `0600`, the login printed, exit 0; device flow off exits 2 naming "Enable Device Flow", and no token reaches a message
 - S-051-6: the tests run `app-logout <login>`: the file deleted and the token revoked; a failed revoke still deletes it and names GitHub's authorizations page
 - S-051-7: the tests run `pr merge`, `pr create`, and `issue create --decided-in <n>` with `author = "decider"`: gh gets the stored token of the first decider in spec 049's order, and never `--decided-in`
