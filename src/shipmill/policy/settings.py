@@ -402,15 +402,23 @@ def judged(text: str, where: str, platform: str = sys.platform, tables: Collecti
     return replace(settings, refused=settings.refused + _read_past(found, where, strays, dropped))
 
 
+WHO = ("app_id", "identity", "author")
+"""The keys of [agents] that say whom a write goes out as"""
+
+
 def agents_alone(text: str, where: str) -> tuple[AgentsConfig | None, tuple[RefusedKey, ...]]:
     """The [agents] table alone and its keys that were read past, for `shipmill gh` and the writes, which a key
     shipmill removed doesn't stop (D-234), nor any other table, nor an unmet `requires` (S-038-4). None
-    without the table; a malformed value of it still raises"""
+    without the table; a malformed value of it still raises, and so does a key that was probably meant to be
+    one of `WHO`, since reading past it would change whom the write goes out as"""
     found = raw(text, where)
     if "agents" not in found:
         return None, ()
     table, dropped = Table(found, where).table("agents"), list[tuple[str, str]]()
     agents = read_agents(LooseTable(table.raw, table.where, dropped))
+    for name, key in dropped:
+        if name == table.where and (meant := near_miss(key, WHO)) is not None:
+            raise Invalid(f"{name} {key} {UNKNOWN}; did you mean {meant}?", f"correct {key} in {where}")
     return agents, agents.refused + _read_past(found, where, [], dropped)
 
 

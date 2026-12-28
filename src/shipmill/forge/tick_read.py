@@ -36,9 +36,8 @@ from shipmill.forge.app_api import Api, contents
 from shipmill.forge.app_tokens import OtherOwner, mint_tick
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.host.app_key import Signer
-from shipmill.host.checkout import settings
+from shipmill.host.checkout import gh_identity
 from shipmill.policy.agents import ProductConfig
-from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH
 
 # #2482: a tick reuses the cached read token while it has at least this long left: an hour's
@@ -149,9 +148,8 @@ class TickSettle:
 
     def _settled(self, *, reuse: bool) -> tuple[ReadsAs, str | None]:
         try:
-            config = settings(self.root)
-            app_id = _app_id(config)
-            if config is None or app_id is None:
+            app_id, product = gh_identity(self.root).app_id, ProductConfig.load(self.root)
+            if app_id is None:
                 return WITHOUT_APP, None
         except ShipmillError as exc:
             return _host(exc), None
@@ -161,7 +159,7 @@ class TickSettle:
             mint = (
                 self.state,
                 self.repo,
-                config.product,
+                product,
                 app_id,
                 path,
                 self.clock(),
@@ -197,13 +195,10 @@ def settle(
     `no [agents] app_id`. Any shipmill error on the way, reading the config included, reads as
     the host with its first line as why and never fails the tick (S-093-9); a dry run passes
     write false. A malformed `app-token-tick.json` is no failed mint: it raises naming its path
-    (Q-1, as S-004-8's cache), since no tick would ever rewrite it"""
+    (Q-1, as S-004-8's cache), since no tick would ever rewrite it. Of the config it reads [agents] and [product]
+    alone, as a write does, so a bad key elsewhere doesn't change whose the reads are (D-246)"""
     margin = REUSE_FOR if reuse else TICK_REUSE_FOR
     return TickSettle(root, repo, state, key, home, clock, signer, api, kept, write, margin)
-
-
-def _app_id(config: Settings | None) -> int | None:
-    return None if config is None or config.agents is None else config.agents.app_id
 
 
 def no_state(root: Path, why: str) -> Settle:
@@ -213,7 +208,7 @@ def no_state(root: Path, why: str) -> Settle:
 
     def settled() -> tuple[ReadsAs, str | None]:
         try:
-            app_id = _app_id(settings(root))
+            app_id = gh_identity(root).app_id
         except ShipmillError as exc:
             return _host(exc), None
         return (WITHOUT_APP if app_id is None else ReadsAs(Reader.HOST, why)), None

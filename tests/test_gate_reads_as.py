@@ -214,6 +214,16 @@ def test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it(tmp_path:
     assert reads.reads_as == ReadsAs(Reader.HOST, "the product lists other/web of another owner")
 
 
+def test_s175_27_a_bad_table_elsewhere_doesnt_change_whose_the_reads_are(tmp_path: Path) -> None:
+    git, api = app_checkout(tmp_path / "demo"), TickApi(now=NOW)
+    config = git.root / ".github" / "shipmill.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[lanes.dev]\nzzz = 1\n", encoding="utf-8")
+    key = key_file(tmp_path)
+    settled = settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
+    reads = TickReads(settled)
+    assert reads.env() is not None and reads.reads_as == AS_APP
+
+
 def test_s093_5_a_malformed_kept_token_fails_the_tick_naming_its_file(tmp_path: Path) -> None:
     git, api = app_checkout(tmp_path / "home"), TickApi()
     path = state_dir(git) / TICK_CACHE
