@@ -84,7 +84,7 @@ class World:
             found.program(
                 name, shlex.join([sys.executable, "-I", str(Path(__file__).resolve()), name, str(root)]) + ' "$@"'
             )
-        # `uvx shipmill==<version> <arguments>`, as a tick runs the plugin's hooks: this checkout, and no download
+        # `uvx shipmill==<version> <arguments>`, as a launch probes the plugin's release: this checkout, and no download
         found.program("uvx", f'shift\nexec {shlex.join(HERE)} "$@"')
         found.answer(answers(git(seed, "rev-parse", "HEAD")))
         found.live([])
@@ -304,6 +304,8 @@ def claude(root: Path, words: list[str]) -> int:
         print(json.dumps({"loggedIn": True}))
     elif words[:1] == ["--version"]:
         print("2.1.200 (Claude Code)")
+    elif words[:1] == ["plugin"] and (root / "no-plugin").exists():
+        print("[]")
     elif words[:1] == ["plugin"]:
         print(
             json.dumps(

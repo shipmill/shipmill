@@ -19,7 +19,7 @@ from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import Rate
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch, Process
-from shipmill.domain.gate.preflight_pause import REFUSED_EVERY, Preflight, PreflightPause, PreflightReads
+from shipmill.domain.gate.preflight_pause import REFUSED_EVERY, Preflight, PreflightPause
 from shipmill.domain.gate.session_state import DEAD_STREAK
 from shipmill.github_budget import HOST
 from shipmill.history import PauseLine
@@ -309,11 +309,10 @@ def test_2668_a_probe_session_ending_ok_after_another_gate_took_the_probe_lifts_
         Preflight.REFUSED, LOGIN, NOW, "a/one", "Claude's API refused session s (403)", "ask", session="s"
     )
     write(preflight_path(tmp_path, Preflight.REFUSED, LOGIN), pause.record())
-    passes = PreflightReads(lambda: None, lambda: True)
     due = NOW + REFUSED_EVERY
-    assert preflight_held(tmp_path, LOGIN, passes, due, False, repo="a/one") is None  # a/one probes, and launches
+    assert preflight_held(tmp_path, LOGIN, lambda: True, due, False, repo="a/one") is None  # a/one probes, and launches
     later = due + REFUSED_EVERY + dt.timedelta(minutes=1)
-    assert preflight_held(tmp_path, LOGIN, passes, later, False, repo="a/two") is None  # a/two takes the probe
+    assert preflight_held(tmp_path, LOGIN, lambda: True, later, False, repo="a/two") is None  # a/two takes the probe
     ok = later + dt.timedelta(minutes=5)  # a/one's probe session, launched at due, ends ok
     assert probe_passed(tmp_path, LOGIN, "a/one", "p1", due, ok, False)
     found = load_preflight(tmp_path, Preflight.REFUSED, LOGIN)
@@ -325,13 +324,13 @@ def test_one_gate_on_the_host_probes_and_the_others_stay_paused(tmp_path: Path) 
         Preflight.REFUSED, LOGIN, NOW, "a/one", "Claude's API refused session s (403)", "ask", session="s"
     )
     write(preflight_path(tmp_path, Preflight.REFUSED, LOGIN), pause.record())
-    passes = PreflightReads(lambda: None, lambda: True)
-    fails = PreflightReads(lambda: None, lambda: False)
     due = NOW + REFUSED_EVERY
-    assert preflight_held(tmp_path, LOGIN, passes, due - dt.timedelta(minutes=1), False, repo="a/one") is not None
-    assert preflight_held(tmp_path, LOGIN, fails, due, False, repo="a/one") is not None  # auth status fails
-    assert preflight_held(tmp_path, LOGIN, passes, due, False, repo="a/two") is not None  # asked, not due again
+    assert preflight_held(tmp_path, LOGIN, lambda: True, due - dt.timedelta(minutes=1), False, repo="a/one") is not None
+    assert preflight_held(tmp_path, LOGIN, lambda: False, due, False, repo="a/one") is not None  # auth status fails
+    assert preflight_held(tmp_path, LOGIN, lambda: True, due, False, repo="a/two") is not None  # asked, not due again
     later = due + REFUSED_EVERY
-    assert preflight_held(tmp_path, LOGIN, passes, later, False, repo="a/one") is None  # a/one probes
-    assert preflight_held(tmp_path, LOGIN, passes, later, False, repo="a/two") is not None  # one probe on the host
-    assert preflight_held(tmp_path, LOGIN, passes, later + dt.timedelta(minutes=1), False, repo="a/one") is None
+    assert preflight_held(tmp_path, LOGIN, lambda: True, later, False, repo="a/one") is None  # a/one probes
+    assert (
+        preflight_held(tmp_path, LOGIN, lambda: True, later, False, repo="a/two") is not None
+    )  # one probe on the host
+    assert preflight_held(tmp_path, LOGIN, lambda: True, later + dt.timedelta(minutes=1), False, repo="a/one") is None

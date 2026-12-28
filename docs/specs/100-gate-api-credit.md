@@ -106,8 +106,8 @@ the token file or the login.
   - So every other criterion of this spec that runs a gate, a launchd job, `doctor`, or
     `status` with a valid key file (S-100-1 to S-100-3, S-100-9 to S-100-18, S-100-20) reads
     it with `--sandbox` as well; their tests pass `--sandbox` with the key
-- **The gate's other `claude` calls** (`claude agents`, `claude stop`, `claude plugin ...`,
-  the hooks self-test) keep the gate's own environment and never get the key
+- **The gate's other `claude` calls** (`claude agents`, `claude stop`,
+  `claude plugin ...`) keep the gate's own environment and never get the key
 - **Never stored or printed.** The key never appears in the tick's text or `--json`, in
   `gate.json`, `handed.json`, a pause file, or any other file under the state directory, in a
   notification, or in an error message; errors name the path
@@ -163,7 +163,7 @@ chat.
 - S-100-7: `shipmill gate` and `shipmill launchd install` given both `--anthropic-api-key` and `--claude-token` exit 2 and write nothing
 - S-100-8: a gate whose `[agents] mode` is `interactive` run with a valid `--anthropic-api-key` exits 2 with `CLAUDE_AUTH` naming headless sessions and `--anthropic-api-key`, and runs no `claude --bg`
 - S-100-9: `shipmill launchd install --sandbox --anthropic-api-key <path>` writes `--anthropic-api-key` and the path made absolute, a symlink and `..` in it kept (#2560), into the plist's program arguments, the plist holds no key and no `ANTHROPIC_API_KEY` key, a file the gate would refuse exits 2 before the plist is written, and `cli_fix` keeps the flag
-- S-100-10: with `--anthropic-api-key`, the gate's `claude agents`, `claude stop`, `claude plugin`, and hooks self-test calls run in the gate's own environment, without the file's key in it
+- S-100-10: with `--anthropic-api-key`, the gate's `claude agents`, `claude stop`, and `claude plugin` calls run in the gate's own environment, without the file's key in it
 - S-100-11: with `--anthropic-api-key`, the preflight runs `claude auth status --json` with the key as `ANTHROPIC_API_KEY` and without `CLAUDE_CODE_OAUTH_TOKEN`, and a reply that says not logged in, or names an auth method other than the API key's, exits 2 with `CLAUDE_AUTH` naming the path and the key's fix
 - S-100-12: with `--anthropic-api-key`, a headless session whose log holds an authentication failure ends `auth`, and its fix in the tick, `shipmill status`, and `watch_state.py` names the key file and creating a Console API key, not `claude setup-token` or `claude auth login`
 - S-100-13: with `--anthropic-api-key`, a headless session whose log holds the API's `credit balance is too low` error ends `limit`, writes a pause for the key's credential, and counts no attempt against its item

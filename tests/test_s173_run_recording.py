@@ -211,18 +211,16 @@ class Probe:
     "test_gate_tick::test_s048_8_a_failing",
     "test_gate_tick::test_s048_8_a_tick_that",
 )
-@pytest.mark.parametrize("which", ["login", "github", "hooks"])
+@pytest.mark.parametrize("which", ["login", "github"])
 def test_failing_ticks_in_a_row_are_counted_from_the_first_with_each_ones_fix(which: str) -> None:
     world = due(RunWorld(), 3)
     checks = world.tick.checks
     if which == "login":
         checks.auth = ClaudeAuth("logged out", remedy="log in")
-    elif which == "github":
-        checks.reaches = Probe("grant it access")
     else:
-        checks.tested = Probe("update the plugin")
-    action = {"login": "CLAUDE_AUTH", "github": "GITHUB_AUTH", "hooks": "HOOKS_FAILED"}[which]
-    fix = {"login": "log in", "github": "grant it access", "hooks": "update the plugin"}[which]
+        checks.reaches = Probe("grant it access")
+    action = {"login": "CLAUDE_AUTH", "github": "GITHUB_AUTH"}[which]
+    fix = {"login": "log in", "github": "grant it access"}[which]
     report = world.run()
     assert (report.failing, report.fix) == (True, fix)
     assert (world.recorded().action, world.recorded().fix, world.recorded().failing) == (action, fix, Failing(NOW, 1))

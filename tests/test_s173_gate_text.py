@@ -67,7 +67,7 @@ REFUSAL = RefusedKey("[agents]", "plugin_update", "031", "nothing", "remove it")
 class Plugin:
     said: tuple[str, ...] = ()
 
-    def loads(self) -> None:
+    def none_for(self) -> None:
         return None
 
     def lines(self) -> list[str]:
@@ -192,7 +192,7 @@ def test_the_limit_the_held_the_waiting_and_the_live_are_there_only_when_the_tic
 def test_a_launch_answers_what_the_tick_knew_did_and_left() -> None:
     dead = Dead(GateSession("s0"), None, 4, False, "bye", Deaths(1, NOW))
     facts = {"credential": CredentialKind.TOKEN_FILE, "headless": False, "detached": Detached(Path("/w"), "b")}
-    checks = Checks(ClaudeAuth(None), Verdict(), Plugin(), Verdict("no hook"))
+    checks = Checks(ClaudeAuth(None), Verdict(), Plugin())
     asked = (Asked(7, NOW, 2),)
     decision = replace(launching(**facts, dead=dead), checks=checks, writes_as="app[bot]", walk=walk(asked=asked))
     waiting = (Waiting(GateSession("s8"), "a name", NOW, 61, True),)
@@ -218,7 +218,7 @@ def test_a_launch_answers_what_the_tick_knew_did_and_left() -> None:
         "loaded": {"version": "0.1.0"},
         "switched": {"from": "0.1.0", "to": "0.2.0", "error": None},
         "detached": {"path": "/w", "branch": "b"},
-        "hooks": {"ok": False, "problem": "no hook"},
+        "hooks": None,
         "auth": "token-file",
         "preflight": {"ok": True, "problem": None, "fix": None},
         "dead": dead.record(),
@@ -332,7 +332,7 @@ def test_the_held_come_after_the_questions_limit_and_before_what_waits(tmp_path:
 def test_the_lines_follow_in_the_order_a_tick_ran() -> None:
     dead = Dead(GateSession("s0"), None, 4, False, "bye", Deaths(1, NOW))
     facts = {"dead": dead, "detached": Detached(Path("/w"), "b"), "headless": True}
-    checks = Checks(None, Verdict(notices=("no checks: read",)), Plugin(("plugin: lags",)), Verdict("no hook"))
+    checks = Checks(None, Verdict(notices=("no checks: read",)), Plugin(("plugin: lags",)))
     decision = replace(launching(**facts), checks=checks, asks_as="amy")
     whole = report(
         decision,
@@ -355,7 +355,6 @@ def test_the_lines_follow_in_the_order_a_tick_ran() -> None:
         "  s7 waiting 5m",
         "  plugin: lags",
         "  warning: no checks: read",
-        "  hooks self-test failed, the session starts anyway: no hook: mend it",
         f"  {issue(3).line()}",
         "  launched s9: tail -f log",
         "  pruned tmp/a (fix/a)",
@@ -406,22 +405,6 @@ def test_a_catch_up_and_a_listing_that_failed_say_so() -> None:
 def test_a_session_started_by_hand_is_followed_with_claude_attach() -> None:
     decision = launching()
     assert tick_lines(report(decision, OneLaunch(decision, "s9")), False)[-1] == "  launched s9: claude attach s9"
-
-
-@pytest.mark.parametrize(
-    ("action", "hooks", "said"),
-    [
-        (Action.LAUNCH, Verdict("no hook", unread=True), "couldn't run"),
-        (Action.LAUNCH, Verdict("no hook"), "failed"),
-        (Action.LAUNCH, Verdict(), None),
-        (Action.HOOKS_FAILED, Verdict("no hook"), None),
-    ],
-)
-def test_a_hooks_self_test_that_stopped_nothing_is_a_line(action: Action, hooks: Verdict, said: str | None) -> None:
-    decision = replace(launching(), action=action, checks=Checks(hooks=hooks))
-    found = [line for line in tick_lines(report(decision), False) if "hooks self-test" in line]
-    want = [] if said is None else [f"  hooks self-test {said}, the session starts anyway: no hook: mend it"]
-    assert found == want
 
 
 @pytest.mark.parametrize("action", [Action.SESSION_DEAD, Action.QUIET, Action.LAUNCH, Action.CLAUDE_AUTH])

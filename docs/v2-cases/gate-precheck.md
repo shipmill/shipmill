@@ -37,7 +37,7 @@ The fixes in `git log -L` over the lines that moved, each with what holds it aft
 | #2019, a tick starts on no token that may expire under it | `tests/test_gate_reads_as.py::test_2482_a_tick_reuses_a_cached_token_past_its_margin_and_mints_within_it` |
 | #2539, a refused cached token is minted anew and the read answered | `tests/test_gate_reads_as.py::test_2482_a_refused_cached_token_mints_anew_and_the_read_is_answered` |
 | #2539, the pre-check's reads run at once | `tests/test_gate_reads_as.py::test_2482_the_prechecks_reads_run_concurrently` |
-| #2461, a launch a preflight stopped leaves the change unread | `tests/test_gate_precheck.py::test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_unread` |
+| #2461, a launch a preflight stopped leaves the change unread | `tests/test_s173_tick_deciding.py::test_a_check_that_fails_stops_the_launch_pauses_the_host_and_leaves_the_change_unread` |
 | #2520, a quiet gate checks on no elapsed time but a wait on another repo's item | `tests/test_gate_precheck.py::test_s103_5_a_quiet_gate_runs_no_change_check_on_elapsed_time_alone`, `tests/test_gate_precheck.py::test_s103_5_a_wait_on_another_repos_item_keeps_the_60_minute_floor` |
 | #2522, a head that didn't move is fetched by nothing | `tests/test_gate_fetch_once.py::test_2502_a_quiet_tick_whose_head_did_not_move_runs_no_fetch`, `tests/test_gate_fetch_once.py::test_2502_a_release_that_moved_fetches_the_tags_though_the_head_did_not` |
 | #2525, a running session is decided before the pre-check | `tests/test_gate_running_reads.py::test_s103_31_a_running_tick_at_max_sessions_1_makes_no_github_request_and_mints_no_token`, `tests/test_gate_running_reads.py::test_s103_33_the_tick_after_the_session_ended_runs_the_change_check` |

@@ -38,7 +38,7 @@ ones below call the modules themselves
 
 | Fix | Held by |
 |---|---|
-| #2492, a launch preflight's refusal for a cause of the host pauses every gate | `tests/test_gate_host_preflight.py::test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_the_plugin_changes` |
+| #2492, a launch preflight's refusal for a cause of the host pauses every gate | `tests/test_gate_host_preflight.py::test_a_claude_auth_pause_on_one_credential_leaves_a_gate_on_another_running` |
 | #2492, an outage asks GitHub at most once every 5 minutes across the host | `tests/test_gate_host_preflight.py::test_a_github_outage_asks_github_at_most_once_per_5_minutes_across_two_gates` |
 | #2493, a network end pauses the host and counts toward no dead streak | `tests/test_session_network_end.py::test_a_network_end_pauses_the_host_and_counts_toward_no_dead_streak` |
 | #2499, a running session renews its claims under a host's pause | `tests/test_gate_host_preflight.py::test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_hosts_pause` |

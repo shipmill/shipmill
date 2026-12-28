@@ -60,20 +60,12 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
         "test_gate_host_preflight::test_a_claude_auth",
     ),
     "tests/test_s173_host_pauses.py": (
-        "test_gate_host_preflight::test_a_dry_run_writes",
         "test_gate_host_preflight::test_a_github_outage",
-        "test_gate_host_preflight::test_a_malformed_pause",
         "test_gate_host_preflight::test_an_app_refused",
         "test_gate_outside_ends::test_s095_6",
         "test_gate_uncovered::test_a_dry_run_names",
         "test_session_network_end::test_2668_a_probe",
         "test_session_network_end::test_2668_a_refused",
-    ),
-    "tests/test_launch_preflight.py": (
-        "test_gate_host_preflight::test_a_gate_on",
-        "test_gate_host_preflight::test_a_hooks_pause",
-        "test_gate_host_preflight::test_a_self_test",
-        "test_gate_uncovered::test_a_hooks_failure",
     ),
     "tests/test_s173_precheck.py": (
         "test_gate_precheck::test_s103_2",

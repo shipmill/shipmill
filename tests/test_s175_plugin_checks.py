@@ -1,5 +1,5 @@
-"""Spec 175 slice 6 (S-175-17): the checks of the plugin, the delivery hook and `[agents] verify` are v2's
-modules, for the gate's tick and for `doctor`, and the old ones are gone"""
+"""Spec 175 slice 6 (S-175-17): the checks of the plugin and `[agents] verify` are v2's modules for the gate's tick
+and for `doctor`, the delivery hook's for `doctor` alone (D-244), and the old ones are gone"""
 
 import ast
 from pathlib import Path
@@ -11,7 +11,6 @@ GONE = ("plugin", "plugin_clean", "hooks", "verify", "command_forms")
 CHECKS = {
     "commands/gate.py": {
         "shipmill.forge.plugin_release": "loaded",
-        "shipmill.host.hook_test": "self_test",
         "shipmill.host.verify": "plan",
         "shipmill.store.verified": "load_verified",
     },
@@ -45,3 +44,7 @@ def test_s175_17_the_old_modules_are_gone_and_nothing_imports_them() -> None:
 @pytest.mark.parametrize("reader", CHECKS)
 def test_s175_17_the_tick_and_doctor_take_the_checks_from_v2(reader: str) -> None:
     assert set(CHECKS[reader].items()) <= taken(SRC / reader)
+
+
+def test_s175_17_the_gate_takes_no_check_of_the_delivery_hook() -> None:
+    assert "shipmill.host.hook_test" not in {module for module, _ in taken(SRC / "commands/gate.py")}

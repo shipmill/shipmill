@@ -86,7 +86,6 @@ from shipmill.forge.tick_read import TickReads
 from shipmill.github import GhCli
 from shipmill.github_auth import GitHubAuth
 from shipmill.host.git import Git
-from shipmill.host.hook_test import HookTest
 from shipmill.ops import gate_prune
 from shipmill.policy.agents import AgentsConfig, Mode
 from shipmill.policy.autonomy import Autonomy, Hold
@@ -133,7 +132,6 @@ class Decision:
     loaded: Loaded | None = None
     switched: Switch | None = None
     detached: Detached | None = None
-    hooks: HookTest | None = None
     auth: ClaudeAuth | None = None
     github: GitHubAuth | None = None
     dead: Dead | None = None
@@ -190,7 +188,6 @@ def of_report(report: TickReport) -> tuple[Decision, str | None, tuple[Waiting, 
         loaded=checks.plugin.raw if isinstance(checks.plugin, Plugin) else None,
         switched=told.switched,
         detached=facts.detached,
-        hooks=checks.hooks if isinstance(checks.hooks, HookTest) else None,
         auth=checks.login,
         github=checks.github if isinstance(checks.github, GitHubAuth) else None,
         dead=facts.dead,
@@ -341,7 +338,7 @@ def _made(decision: Decision) -> TickReport:
         decision.running,
         walked,
         handing,
-        checks=Checks(decision.auth, decision.github, None, decision.hooks),
+        checks=Checks(decision.auth, decision.github),
     )
     beside = TickBeside(not_taken=decision.not_taken)
     begun = tuple(SessionBegun(one.session, one.at) for one in decision.starts)

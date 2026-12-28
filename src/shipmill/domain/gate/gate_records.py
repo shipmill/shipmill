@@ -523,9 +523,9 @@ class Action(enum.Enum):
     STALLED = "STALLED"  # a headless session's log was silent for stall_minutes: the gate stops it (spec 048)
     WAITING = "WAITING"  # a session waits on the user
     UNCHANGED = "UNCHANGED"  # the same findings already got a session
-    HOOKS_FAILED = "HOOKS_FAILED"  # headless: the delivery hooks' self-test failed (spec 026, S-026-16)
     CLAUDE_AUTH = "CLAUDE_AUTH"  # Claude Code can't authenticate on this host: no session starts (#500)
     GITHUB_AUTH = "GITHUB_AUTH"  # the identity sessions write as can't reach the repo: no session starts (spec 048)
+    PLUGIN_MISSING = "PLUGIN_MISSING"  # no install of the plugin applies: no headless session starts (#3739)
     SESSION_DEAD = "SESSION_DEAD"  # the last session ended dead, and another starts (#500)
     PAUSED = "PAUSED"  # a usage limit or a refused credential pauses the sessions' credential (spec 089)
     LAUNCH = "LAUNCH"
@@ -966,8 +966,8 @@ PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 r
 LIVE = "live"  # gate.json's list of the launches besides the newest whose end isn't recorded (spec 116)
 # S-116-16: written only for a gate.json written above max_sessions 1 (its live key), both or neither
 MAX_SESSIONS = "max_sessions"
-# PYPI_WAIT: no tick decides it since D-164, but a tick.json a release before it wrote still reads
-TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR, "PYPI_WAIT"})
+# no tick decides PYPI_WAIT (D-164) or HOOKS_FAILED (#3739) now, but a tick.json a release before wrote still reads
+TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR, "PYPI_WAIT", "HOOKS_FAILED"})
 SWITCHED_KEY = "switched"  # tick.json's re-exec on the plugin's version (D-164), only on a tick that had one
 # #2484: whether the tick swept, and the seconds of its phases, written by every real tick that
 # reached its decision; its prune and catch-up, both or neither, once they ran after it

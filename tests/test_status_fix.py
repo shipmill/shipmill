@@ -240,15 +240,11 @@ def test_597_status_reports_a_current_gate_on_v0_with_its_rewrite() -> None:
     assert shipmill_line(floating) == f"  shipmill       0.26.0, gate 0.26.0 on @v0, update available: {fix}"
 
 
-def test_s026_16_a_gate_paused_on_a_failed_hook_self_test_waits_on_you_with_the_fix() -> None:
-    update = "claude plugin update shipmill@shipmill --scope user"
-    last = (
-        "HOOKS_FAILED: a session here would run without the delivery hooks: uv isn't on PATH:"
-        f" no session starts until the self-test passes: {update}"
-    )
+@pytest.mark.parametrize("last", ["HOOKS_FAILED: uv isn't on PATH", "PAUSED: hooks_failed: uv isn't on PATH"])
+def test_s026_16_a_log_an_older_release_ended_on_the_hooks_self_test_still_reads(last: str) -> None:
+    """The next tick writes its own line, so status says nothing of its own about this one"""
     found = facts(gate=gate(job=job(last=last)))
-    assert [(r.text, r.fix) for r in report(found).reasons] == [(f"the gate: {last}", update)]
-    assert status.DECISION.match(last) is not None
+    assert not [r for r in report(found).reasons if "hooks" in r.text.lower()]
 
 
 def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() -> None:
@@ -261,6 +257,14 @@ def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() ->
     assert report(found).verdict is status.Verdict.WAITS
     assert [(r.text, r.fix) for r in report(found).reasons] == [(f"the gate: {last}", "claude auth login")]
     assert status.DECISION.match(last) is not None
+
+
+def test_s031_32_a_gate_without_the_plugin_waits_on_you_with_the_install() -> None:
+    fix = "claude plugin install shipmill@shipmill --scope user"
+    last = f"PLUGIN_MISSING: no shipmill@shipmill install applies to /w: no headless session starts; fix: {fix}"
+    found = facts(gate=gate(job=job(last=last)))
+    assert report(found).verdict is status.Verdict.WAITS
+    assert [(r.text, r.fix) for r in report(found).reasons] == [(f"the gate: {last}", fix)]
 
 
 def test_2497_status_reads_no_pypi_hold_from_the_gates_last_line() -> None:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
+from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.credential import AUTH_FIX as LOGIN_FIX
 from shipmill.domain.gate.credential import ClaudeAuth, Token
@@ -23,7 +23,6 @@ from shipmill.errors import ReleaseError
 from shipmill.github_auth import GitHubAuth
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git, state_dir
-from shipmill.host.hook_test import HookTest
 from shipmill.ops.checkout import require_dedicated
 from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.reconcile.state_read import StateRead
@@ -40,7 +39,6 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 REPO = "romamo/demo"
 LATER = NOW + dt.timedelta(minutes=15)
 LOGGED_OUT = ClaudeAuth("claude auth status says not logged in")
-BROKEN = HookTest("the PreToolUse hook exited 1", "update the plugin")
 Rows = Callable[[StateRead], Sequence[Finding]]
 
 
@@ -55,7 +53,6 @@ def tick(
     agents: AgentsConfig | None = None,
     hold: Callable[[], Hold] = Hold,
     auth: Callable[[Token | None], ClaudeAuth] | None = None,
-    hooks: Callable[[], HookTest] | None = None,
     worktrees: Callable[[dt.datetime, bool], list[Judged]] = NO_PRUNE,
     dry_run: bool = False,
 ) -> Decision:
@@ -72,7 +69,6 @@ def tick(
         dry_run=dry_run,
         login=host,
         auth=auth,
-        hooks=hooks,
     )
     return decision
 
@@ -93,11 +89,11 @@ def written(git: Git) -> dict[str, object]:
         (Decision(Action.CLAUDE_AUTH, "r", (), credential=Kind.LOGIN), 2),
         (Decision(Action.CLAUDE_AUTH, "r", (), credential=Kind.TOKEN_FILE), 2),
         (Decision(Action.GITHUB_AUTH, "r", ()), 2),
-        (Decision(Action.HOOKS_FAILED, "r", ()), 2),
+        (Decision(Action.PLUGIN_MISSING, "r", ()), 2),
         *[
             (Decision(action, "r", ()), 0)
             for action in Action
-            if action not in (Action.CLAUDE_AUTH, Action.GITHUB_AUTH, Action.HOOKS_FAILED)
+            if action not in (Action.CLAUDE_AUTH, Action.GITHUB_AUTH, Action.PLUGIN_MISSING)
         ],
     ],
     ids=lambda value: value.action.value + "-" + value.credential.value if isinstance(value, Decision) else str(value),
@@ -150,11 +146,6 @@ def test_s048_7_a_failing_decision_records_its_fix(checkout: Git) -> None:
     record = written(checkout)
     assert (record["action"], record["fix"]) == ("CLAUDE_AUTH", LOGIN_FIX)
     assert record["failing"] == {"since": NOW.isoformat(), "count": 1}
-    headless = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
-    decision = tick(checkout, LATER, agents=headless, hooks=lambda: BROKEN)
-    assert decision.action is Action.HOOKS_FAILED and exit_of(decision) == 2
-    record = written(checkout)
-    assert (record["action"], record["reason"], record["fix"]) == ("HOOKS_FAILED", decision.reason, "update the plugin")
 
 
 def test_s048_7_the_prunes_failure_changes_neither_tick_json_nor_the_exit_code(checkout: Git) -> None:

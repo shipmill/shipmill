@@ -75,10 +75,6 @@ def _checked(report: TickReport) -> list[str]:
     checks = report.decision.checks
     found = [] if checks.plugin is None else checks.plugin.lines()
     found += [] if checks.github is None else [f"warning: {notice}" for notice in checks.github.notices]
-    hooks = checks.hooks
-    if hooks is not None and not hooks.ok and report.decision.action is not Action.HOOKS_FAILED:
-        verb = "couldn't run" if hooks.unread else "failed"
-        found.append(f"hooks self-test {verb}, the session starts anyway: {hooks.line()}")
     return found
 
 

@@ -189,23 +189,23 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_gate_api_key_report.py::test_s100_19_the_docs_and_the_setup_skill_describe_the_api_key_choice` | `tests/test_gate_api_key_report.py::test_s100_19_the_docs_and_the_setup_skill_describe_the_api_key_choice` |
 | `tests/test_gate_api_key_report.py::test_s100_19_the_setup_skill_has_the_person_create_and_save_the_key_themselves` | `tests/test_gate_api_key_report.py::test_s100_19_the_setup_skill_has_the_person_create_and_save_the_key_themselves` |
 | `tests/test_gate_api_key_report.py::test_s100_24_the_docs_give_the_sandbox_beside_every_key_flag_they_show` | `tests/test_gate_api_key_report.py::test_s100_24_the_docs_give_the_sandbox_beside_every_key_flag_they_show` |
-| `tests/test_gate_host_preflight.py::test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_the_plugin_changes` | `tests/test_gate_host_preflight.py::test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_the_plugin_changes` |
-| `tests/test_gate_host_preflight.py::test_status_and_doctor_name_the_host_pause_and_what_lifts_it` | `tests/test_gate_host_preflight.py::test_status_and_doctor_name_the_host_pause_and_what_lifts_it` |
-| `tests/test_gate_host_preflight.py::test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove` | `tests/test_gate_host_preflight.py::test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove` |
-| `tests/test_gate_host_preflight.py::test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate` | `tests/test_gate_host_preflight.py::test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate` |
-| `tests/test_gate_host_preflight.py::test_a_hooks_pause_holds_no_interactive_gate` | `tests/test_gate_host_preflight.py::test_a_hooks_pause_holds_no_interactive_gate` |
-| `tests/test_gate_host_preflight.py::test_a_gate_on_a_project_install_neither_is_held_by_nor_lifts_the_hosts_hooks_pause` | `tests/test_gate_host_preflight.py::test_a_gate_on_a_project_install_neither_is_held_by_nor_lifts_the_hosts_hooks_pause` |
+| `tests/test_gate_host_preflight.py::test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_the_plugin_changes` | struck: the gate tests no hooks and writes no `hooks_failed` pause (D-244) |
+| `tests/test_gate_host_preflight.py::test_status_and_doctor_name_the_host_pause_and_what_lifts_it` | `tests/test_s173_host_pauses.py::test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing` |
+| `tests/test_gate_host_preflight.py::test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove` | struck: the gate tests no hooks and writes no `hooks_failed` pause (D-244) |
+| `tests/test_gate_host_preflight.py::test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate` | struck: the gate tests no hooks and writes no `hooks_failed` pause (D-244) |
+| `tests/test_gate_host_preflight.py::test_a_hooks_pause_holds_no_interactive_gate` | struck: the gate tests no hooks and writes no `hooks_failed` pause (D-244) |
+| `tests/test_gate_host_preflight.py::test_a_gate_on_a_project_install_neither_is_held_by_nor_lifts_the_hosts_hooks_pause` | struck: the gate tests no hooks and writes no `hooks_failed` pause (D-244) |
 | `tests/test_gate_host_preflight.py::test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_hosts_pause` | `tests/test_gate_host_preflight.py::test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_hosts_pause` |
 | `tests/test_gate_host_preflight.py::test_a_stalled_session_at_max_sessions_1_is_stopped_under_a_hosts_pause` | `tests/test_gate_host_preflight.py::test_a_stalled_session_at_max_sessions_1_is_stopped_under_a_hosts_pause` |
 | `tests/test_gate_host_preflight.py::test_a_finished_sessions_end_at_max_sessions_1_is_recorded_under_a_hosts_pause` | `tests/test_gate_host_preflight.py::test_a_finished_sessions_end_at_max_sessions_1_is_recorded_under_a_hosts_pause` |
 | `tests/test_gate_host_preflight.py::test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause` | `tests/test_gate_host_preflight.py::test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause` |
-| `tests/test_gate_host_preflight.py::test_a_malformed_pause_record_fails_the_tick_loudly` | `tests/test_gate_host_preflight.py::test_a_malformed_pause_record_fails_the_tick_loudly` |
+| `tests/test_gate_host_preflight.py::test_a_malformed_pause_record_fails_the_tick_loudly` | `tests/test_s173_host_pauses.py::test_s173_8_a_malformed_record_fails_naming_its_file` |
 | `tests/test_gate_host_preflight.py::test_a_claude_auth_pause_on_one_credential_leaves_a_gate_on_another_running` | `tests/test_gate_host_preflight.py::test_a_claude_auth_pause_on_one_credential_leaves_a_gate_on_another_running` |
 | `tests/test_gate_host_preflight.py::test_a_github_outage_asks_github_at_most_once_per_5_minutes_across_two_gates` | `tests/test_gate_host_preflight.py::test_a_github_outage_asks_github_at_most_once_per_5_minutes_across_two_gates` |
 | `tests/test_gate_host_preflight.py::test_an_app_refused_on_one_repo_pauses_only_that_gate` | `tests/test_gate_host_preflight.py::test_an_app_refused_on_one_repo_pauses_only_that_gate` |
 | `tests/test_gate_host_preflight.py::test_the_host_logins_repo_read_is_an_outage_on_a_5xx_or_a_timeout_alone` | `tests/test_gate_host_preflight.py::test_the_host_logins_repo_read_is_an_outage_on_a_5xx_or_a_timeout_alone` |
 | `tests/test_gate_host_preflight.py::test_the_host_logins_repo_read_that_gh_call_runs_past_its_timeout_is_an_outage` | `tests/test_gate_host_preflight.py::test_the_host_logins_repo_read_that_gh_call_runs_past_its_timeout_is_an_outage` |
-| `tests/test_gate_host_preflight.py::test_a_dry_run_writes_no_pause` | `tests/test_gate_host_preflight.py::test_a_dry_run_writes_no_pause` |
+| `tests/test_gate_host_preflight.py::test_a_dry_run_writes_no_pause` | `tests/test_s173_command.py::test_s173_25_a_dry_run_a_preflight_stopped_writes_nothing` |
 | `tests/test_gate_live_record.py::test_s116_16_tick_json_and_gate_json_carry_live_with_each_sessions_item_minutes_log_and_worktree` | `tests/test_gate_live_record.py::test_s116_16_tick_json_and_gate_json_carry_live_with_each_sessions_item_minutes_log_and_worktree` |
 | `tests/test_gate_live_record.py::test_s116_16_a_launch_beside_a_live_session_lists_both_the_new_one_first` | `tests/test_gate_live_record.py::test_s116_16_a_launch_beside_a_live_session_lists_both_the_new_one_first` |
 | `tests/test_gate_live_record.py::test_s116_16_a_live_session_without_a_worktree_serializes_with_null` | `tests/test_gate_live_record.py::test_s116_16_a_live_session_without_a_worktree_serializes_with_null` |
@@ -936,7 +936,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_status_fix.py::test_s031_16_status_names_the_unloaded_install_with_the_entry_to_delete` | `tests/test_status_fix.py::test_s031_16_status_names_the_unloaded_install_with_the_entry_to_delete` |
 | `tests/test_status_fix.py::test_s031_17_status_reports_the_gates_lagging_cli_with_its_fix` | `tests/test_status_fix.py::test_s031_17_status_reports_the_gates_lagging_cli_with_its_fix` |
 | `tests/test_status_fix.py::test_597_status_reports_a_current_gate_on_v0_with_its_rewrite` | `tests/test_status_fix.py::test_597_status_reports_a_current_gate_on_v0_with_its_rewrite` |
-| `tests/test_status_fix.py::test_s026_16_a_gate_paused_on_a_failed_hook_self_test_waits_on_you_with_the_fix` | `tests/test_status_fix.py::test_s026_16_a_gate_paused_on_a_failed_hook_self_test_waits_on_you_with_the_fix` |
+| `tests/test_status_fix.py::test_s026_16_a_gate_paused_on_a_failed_hook_self_test_waits_on_you_with_the_fix` | struck: the gate tests no hooks (D-244) |
 | `tests/test_status_fix.py::test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login` | `tests/test_status_fix.py::test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login` |
 | `tests/test_status_fix.py::test_2497_status_reads_no_pypi_hold_from_the_gates_last_line` | `tests/test_status_fix.py::test_2497_status_reads_no_pypi_hold_from_the_gates_last_line` |
 | `tests/test_status_fix.py::test_a_gate_without_claude_on_its_path_names_the_install_not_the_login` | `tests/test_status_fix.py::test_a_gate_without_claude_on_its_path_names_the_install_not_the_login` |
@@ -1126,7 +1126,7 @@ The `fix:` and `Fixes #N` commits in `git log` over `status.py` and `triage_line
 | aeca174d1 (#2777), one holder | `tests/test_domain_model.py::test_s146_2_holder_has_seven_values_and_line_folds_to_the_summary_s_four` |
 | 6e0760c00 (#2668), a session's network end read from its result | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | 75ef99395 (#2715), an opportunity kept open on a condition is held on it | `src/shipmill/domain/gate/triage_line.py` `kept_of` reads the condition, which `issue_of` gives each issue |
-| bbe8945b6 (#2541), a preflight's pause of the host on the gate line | `tests/test_gate_host_preflight.py::test_status_and_doctor_name_the_host_pause_and_what_lifts_it` |
+| bbe8945b6 (#2541), a preflight's pause of the host on the gate line | `tests/test_s173_host_pauses.py::test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing` |
 | bdf436c83 (#2523), the goal plans' rows out of the gate | `tests/test_status_plan_waits.py::test_status_waits_on_you_for_an_open_plan` |
 | 36371b2c9 (#2529), PYPI_WAIT dropped from the gate | `tests/test_status_placed.py::test_1824_every_watch_state_is_placed_or_left_to_other_on_purpose` |
 | bbef07ace (#2528), S-094-4's holder computed once, by the triage read | `tests/test_status_records.py::test_s094_4_an_item_assigned_to_the_maintainer_waits_on_them` |
@@ -1167,7 +1167,7 @@ The `fix:` and `Fixes #N` commits in `git log` over `status.py` and `triage_line
 | 909390329 (#618), a closed vetoed issue | `tests/test_status_picture.py::test_s030_15_a_closed_vetoed_issue_says_closed_and_is_not_counted_open` |
 | 42e3279d8 (#568), a lagging plugin install reported, no pause | `tests/test_status_fix.py::test_s031_15_a_lagging_install_is_a_row_with_its_fix_and_no_gate_pause` |
 | 144e35c63 (#492), the milestones' rows in the watch | `tests/test_milestone_status.py::test_s037_12_the_rename_goes_through_shipmill_gh_only_with_app_id_set` |
-| a6033c9f3 (#473), the hooks' self-test pauses the gate | `tests/test_status_fix.py::test_s026_16_a_gate_paused_on_a_failed_hook_self_test_waits_on_you_with_the_fix` |
+| a6033c9f3 (#473), the hooks' self-test pauses the gate | struck: the gate tests no hooks (D-244) |
 | e24623fab (#427), a stale plugin a session would load | `tests/test_status_fix.py::test_s031_15_a_lagging_install_is_a_row_with_its_fix_and_no_gate_pause` |
 | 352fbc713 (#309), an answered needs-decision issue reads DECIDED | `tests/test_needs_decision.py::test_309_an_unanswered_question_still_reads_needs_decision` |
 | 19c123cd0, a gh read run once more on a transient error (S-011-11) | `tests/test_status_fix.py::test_s011_11_status_reruns_a_transient_gh_read_once` |

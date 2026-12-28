@@ -233,14 +233,13 @@ def test_the_buckets_pause_ends_the_tick_before_any_github_read() -> None:
     assert not {"pre-check", "hold", "the host's own pauses"} & set(world.seen)
 
 
-@holds("test_gate_host_preflight::test_after_one_gates")
 def test_the_hosts_own_pause_is_read_before_the_pre_check_with_no_session_to_settle() -> None:
     """D-167"""
     world = World()
     prechecked(world)
     world.pauses.host = world.host
-    world.host.late = "hooks_failed: exit 1"
-    assert ended(tick(world.ports(), world.given())).decision.reason == "hooks_failed: exit 1"
+    world.host.late = "claude_auth: logged out"
+    assert ended(tick(world.ports(), world.given())).decision.reason == "claude_auth: logged out"
     assert not {"pre-check", "hold"} & set(world.seen)
 
 

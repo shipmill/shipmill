@@ -26,9 +26,10 @@ from shipmill.domain.gate.gate_records import (
 from shipmill.domain.gate.launched import TickLaunch
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.tick_items import TickItems
+from shipmill.domain.gate.watch_plugin import USER_INSTALL
 from shipmill.domain.gate.worktrees import Judged
 
-FAILING = frozenset({Action.CLAUDE_AUTH, Action.GITHUB_AUTH, Action.HOOKS_FAILED})
+FAILING = frozenset({Action.CLAUDE_AUTH, Action.GITHUB_AUTH, Action.PLUGIN_MISSING})
 """Spec 048: a tick with one of these decisions fails, exits 2, and counts in tick.json's run"""
 
 WAITS_SHOWN = frozenset({Action.QUIET, Action.UNCHANGED})  # #2486: the lines that end with what waits
@@ -91,9 +92,7 @@ class TickReport:
             return checks.login.fix
         if action is Action.GITHUB_AUTH and checks.github is not None:
             return checks.github.fix
-        if action is Action.HOOKS_FAILED and checks.hooks is not None:
-            return checks.hooks.fix
-        return None
+        return USER_INSTALL if action is Action.PLUGIN_MISSING else None
 
 
 def said_beside(launch: TickLaunch, beside: TickBeside, now: dt.datetime) -> TickLaunch:

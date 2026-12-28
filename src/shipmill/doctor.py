@@ -1181,7 +1181,7 @@ def host_pause_check(
     try:
         folder = (pauses or pauses_dir(os.environ, home)).parent / "host"
         bucket = None if repo is None else Bucket.of_gate(agents.app_id, repo)
-        held = preflight_pauses(folder, credential_id(token), bucket, agents.mode is AgentsMode.HEADLESS)
+        held = preflight_pauses(folder, credential_id(token), bucket)
     except ReleaseError as exc:
         return Check("FAIL", "host pause", f"{exc}; fix: {exc.fix}")
     if not held:

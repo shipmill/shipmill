@@ -65,14 +65,13 @@ OLD, NEW = Head("a" * 40, "SUCCESS"), Head("b" * 40, "SUCCESS")
     "test_gate_in_flight::test_s048_23",
     "test_gate_auth::test_a_tick_with_nothing_to_launch",
     "test_gate_plugin::test_a_tick_that_launches_nothing",
-    "test_hooks_selftest::test_s026_16_a_tick_that_launches_nothing",
     "test_gate_headless::test_d21_an_interactive_tick_that_launches_nothing",
 )
 def test_a_tick_with_no_change_reads_the_change_check_alone_and_leaves_its_cursor() -> None:
     world = calm()
     found = ended(tick(world.ports(), world.given())).decision
     assert (found.action, found.reason) == (Action.QUIET, "no change since 2026-10-04T11:00+00:00")
-    reads = [s for s in world.seen if s.startswith(("change", "tier", "sweep", "login", "github", "hooks"))]
+    reads = [s for s in world.seen if s.startswith(("change", "tier", "sweep", "login", "github", "plugin"))]
     assert reads == ["change check"]
     assert walk_of(world).cursor is None and walk_of(world).swept is None
 

@@ -37,7 +37,7 @@ def answer(report: TickReport, dry_run: bool) -> dict[str, object]:
         "loaded": None if checks.plugin is None else checks.plugin.record(),
         SWITCHED_KEY: None if told.switched is None else told.switched.record(),
         "detached": None if facts.detached is None else facts.detached.record(),
-        "hooks": None if checks.hooks is None else checks.hooks.record(),
+        "hooks": None,  # S-026-16: no tick tests them (#3739); the key stays for its readers
         "auth": facts.credential.value,
         "preflight": None if checks.login is None else checks.login.record(),
         "dead": None if facts.dead is None else facts.dead.record(),

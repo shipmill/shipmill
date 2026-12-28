@@ -18,7 +18,6 @@ from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.verified import Planned, Result, Verified, VerifyEntry
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
-from shipmill.host.hook_test import HookTest
 from shipmill.host.verify import Headless, fingerprint, plan, plugin_root
 from shipmill.store.verified import VERIFY, load_verified, save_verified
 
@@ -81,12 +80,8 @@ def tick(
     now: dt.datetime = NOW,
     dry_run: bool = False,
 ) -> Tick:
-    """A headless tick whose last session ended (started reads no process), with a hook
-    self-test and a preflight that pass and note when they ran"""
-
-    def hooks() -> HookTest:
-        planner.order.append("hooks")
-        return HookTest(None, None, "self-test: refused")
+    """A headless tick whose last session ended (started reads no process), with a
+    preflight that passes and notes when it ran"""
 
     def auth(token: Token | None) -> ClaudeAuth:
         planner.order.append("preflight")
@@ -105,7 +100,6 @@ def tick(
         login=login,
         started=same(None),
         new_session=lambda: SESSION,
-        hooks=hooks,
         auth=auth,
         verify=planner,
     )
@@ -127,7 +121,7 @@ def later(hours: int) -> dt.datetime:
 def test_s064_6_a_headless_launch_checks_before_the_session_and_records_it(checkout: Git) -> None:
     planner = Planner(FakeClaude(), entries=list(FAIL))
     decision, launched = tick(checkout, config(), planner)
-    assert planner.order == ["preflight", "hooks", "check"] and planner.planned == [COMMANDS]
+    assert planner.order == ["preflight", "check"] and planner.planned == [COMMANDS]
     assert decision.action is Action.LAUNCH and launched == str(SESSION)  # a failing check starts it anyway
     assert len(planner.claude.started) == 1
     line = tick_lines(decision, launched, (), (), dry_run=False)[0]

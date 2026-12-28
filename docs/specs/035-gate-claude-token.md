@@ -78,7 +78,7 @@ its bytes ever entering the gate's memory.
   in the host's environment would silently move the gate's sessions off the subscription.
   Without a token file the gate's environment passes unchanged, both keys included
 - **Only session starts and the preflight get it.** The gate's other `claude` calls
-  (`claude agents`, `claude stop`, `claude plugin ...`, the hooks self-test) and its GitHub
+  (`claude agents`, `claude stop`, `claude plugin ...`) and its GitHub
   reads keep the gate's own environment
 - **Never stored or printed.** The token never appears in the tick's text or `--json`, in
   `gate.json`, `needs-decision.json`, or any file under the state directory, in the plist,
@@ -142,7 +142,7 @@ Both name the auth kind and never the token or any part of it:
 - S-035-8: a token path that is a folder, or a file owned by another user, exits 2 with `CLAUDE_AUTH` naming the path, and starts no session
 - S-035-9: `shipmill gate --claude-token <path>` reads that file instead of the default, and a `--claude-token` path that doesn't exist exits 2 naming it rather than falling back to the login
 - S-035-10: `shipmill launchd install --claude-token <path>` writes `--claude-token` and the path made absolute, a symlink and `..` in it kept (#2560), into the plist's program arguments, and the plist holds no token and no `CLAUDE_CODE_OAUTH_TOKEN` key
-- S-035-11: with a token file, the gate's `claude agents`, `claude stop`, `claude plugin`, and hooks self-test calls run without `CLAUDE_CODE_OAUTH_TOKEN` in their environment
+- S-035-11: with a token file, the gate's `claude agents`, `claude stop`, and `claude plugin` calls run without `CLAUDE_CODE_OAUTH_TOKEN` in their environment
 - S-035-12: with a token file, the preflight runs `claude auth status --json` with the token in its environment, and a reply that says not logged in, or names an auth method other than the environment token, exits 2 with `CLAUDE_AUTH` naming the path and `claude setup-token`
 - S-035-13: with a token file, a dead session whose log holds an authentication failure is reported with the token fix (the path and `claude setup-token`), not `claude auth login`
 - S-035-14: on a tick that uses a sentinel token, the tick's text, its `--json`, `gate.json`, every file the tick writes under the state directory, and every notification text hold neither the token nor any 8-character substring of it
@@ -165,7 +165,7 @@ Both name the auth kind and never the token or any part of it:
 - D-14: a gate set up with a credential starts sessions with it or not at all; a bad token file never falls back to the interactive login
 - D-17: a headless session is a `claude -p` process the gate spawns, so its process environment is where the token goes
 - D-20: setup asks for the mode; the token is recommended for launchd gates in either mode
-- D-54 (superseding D-40): a failed preflight starts no session, as a failed hooks self-test already does for a headless gate
+- D-54 (superseding D-40): a failed preflight starts no session
 
 ## Issues
 
@@ -183,7 +183,7 @@ Both name the auth kind and never the token or any part of it:
 - S-035-8: `read_token` refuses a path that isn't a regular file, and one whose owner isn't the gate's user, naming the path and the owner; test_s035_8_a_folder_or_a_file_of_another_user_exits_2_naming_the_path passes, holds
 - S-035-9: `shipmill gate --claude-token <path>` makes a named `TokenSource`, whose missing file is refused with `create <path>, or drop --claude-token`, never the login; test_s035_9_claude_token_reads_that_file_and_a_missing_one_never_falls_back passes, holds
 - S-035-10: `launchd.build(claude_token=...)` adds `--claude-token <absolute path>`, a link kept (#2560), to `ProgramArguments`, the plist has no token and no `CLAUDE_CODE_OAUTH_TOKEN`, `_launchd` validates the file before it installs, and `cli_fix` keeps the flag; test_s035_10_launchd_writes_the_flag_and_path_never_the_token and test_s035_10_s100_9_launchd_names_a_symlinked_token_and_keys_by_the_link_not_its_target pass, holds
-- S-035-11: `claude agents` and `claude stop` run through `ClaudeCli`'s two-argument runner, the plugin reads and the hooks self-test through their own, all in the gate's env, which the gate never changes; test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_the_token passes, holds
+- S-035-11: `claude agents` and `claude stop` run through `ClaudeCli`'s two-argument runner, the plugin reads through their own, all in the gate's env, which the gate never changes; test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_the_token passes, holds
 - S-035-12: `host.claude.token_auth` runs `claude auth status --json` in the session's env and `parse_token_auth` refuses `loggedIn` false and an `authMethod` other than `oauth_token` with the fix naming the path and `claude setup-token`; the tick exits 2; test_s035_12_the_preflight_runs_with_the_token_and_refuses_another_method passes, holds. The `oauth_token` value is the one Claude Code's CLI reference lists for the env token; not checked against a live `claude`
 - S-035-13: `Dead.fix` with a token is `rejected_fix(<path>)`, and status and `watch_state.py` pass that fix on from the gate's line; test_s035_13_a_dead_session_with_an_auth_failure_names_the_token_fix passes, holds
 - S-035-14: test_s035_14_a_tick_with_a_sentinel_token_writes_none_of_it_anywhere scans the tick's text, `--json`, every file under the state directory (`gate.json` and `needs-decision.json` among them), the notifications, and the started command for every 8-character substring of a sentinel token, and a refused tick's text and record too, holds

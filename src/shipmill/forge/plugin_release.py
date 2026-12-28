@@ -5,7 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.plugin_install import PYPI, GateCli, PyPI
+from shipmill.domain.gate.plugin_install import PYPI, GateCli, PyPI, effective
 from shipmill.domain.gate.watch_release import MARKETPLACE_FILE, SHIPMILL_REPO, marketplace_release
 from shipmill.domain.release.version import Version
 from shipmill.host.plugin import LIST, Runner, listed_installs
@@ -30,12 +30,15 @@ def latest_release(run: Runner, cwd: Path) -> Version:
 def loaded(checkout: Path, project: Path, run: Runner, cli: GateCli | None, bound: Requires | None) -> Loaded:
     """Spec 031: read the installs, the one a session in the checkout (Claude Code's project
     `project`) would load, and the latest release, and find what lags it. A failed read is
-    returned as the error, for the tick to report"""
+    returned as the error, for the tick to report, save that of the release when no install applies: there is
+    none to compare with it (#3739)"""
+    installs = None
     try:
         installs = listed_installs(run(LIST, checkout))
         return judged(installs, project, checkout.resolve(), latest_release(run, checkout), cli, bound)
     except ShipmillError as exc:
-        return Loaded(project, None, None, error=str(exc))
+        none_applies = installs is not None and effective(installs, project) is None
+        return Loaded(project, None, None, error=None if none_applies else str(exc))
 
 
 def pypi(version: Version, fetch: Fetch) -> PyPI:

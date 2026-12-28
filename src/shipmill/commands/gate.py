@@ -71,21 +71,17 @@ from shipmill.domain.gate.host_pause import HostHeld, HostPause, refused_until
 from shipmill.domain.gate.launch import Launch, Launches, Process, StartTime
 from shipmill.domain.gate.launch_preflight import (
     GitHubVerdict,
-    HookVerdict,
     LaunchRefusal,
-    LoadedPlugin,
     PausedBy,
     as_app,
     github_answers,
-    host_version,
     host_wide_pause,
     login_passes,
 )
 from shipmill.domain.gate.listing import LISTING_VIEWS, ListingReads, VerdictRead, Verdicts
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
-from shipmill.domain.gate.plugin_install import Installed, effective
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Prechecks, Transport
-from shipmill.domain.gate.preflight_pause import PreflightPause, PreflightReads
+from shipmill.domain.gate.preflight_pause import PreflightPause
 from shipmill.domain.gate.prompt import StateScripts, product_gh
 from shipmill.domain.gate.proposed import Proposes
 from shipmill.domain.gate.session_launch import Session, session_name
@@ -138,15 +134,12 @@ from shipmill.host.claude_session import Claude, ClaudeCli, stop_group
 from shipmill.host.disk import free_space
 from shipmill.host.gate_checkout import GitCheckout, check_origin, clear_drafts, origin_head, shared_landing
 from shipmill.host.git import Git, state_dir
-from shipmill.host.hook_test import run_hook, self_test
 from shipmill.host.landing_config import head_config
 from shipmill.host.plugin import (
-    LIST,
     SWITCHED,
     Exec,
     PluginHost,
     Runner,
-    listed_installs,
     plugin_version,
     session_project,
     switch,
@@ -170,7 +163,7 @@ from shipmill.ops.session_stop import Stop, attend, stop_stalled
 from shipmill.ops.upgrade_issue import UpgradeIssues, Upgrader, config_digest, sweep_upgrades
 from shipmill.ops.worktrees import prune
 from shipmill.policy import requires
-from shipmill.policy.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, WriteAs, checked, sessions_cap
+from shipmill.policy.agents import AgentsConfig, ProductConfig, RolesConfig, WriteAs, checked, sessions_cap
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import OperateConfig
 from shipmill.policy.gate_job import CHECK_FAILURES
@@ -345,7 +338,6 @@ class Tick:
     app_env: Callable[[Identity], Mapping[str, str]] | None = None
     login: Callable[[], str] | None = None
     plugin: PluginHost | None = None
-    hooks: Callable[[], HookVerdict] | None = None
     auth: Callable[[Token | None], ClaudeAuth] | None = None
     roles: Callable[[RolesConfig, LoginReader], Sequence[ResolvedRole]] | None = None
     credential: Callable[[], Credential] | None = None
@@ -790,12 +782,8 @@ class HostSide:
 
     def preflight(self) -> str | None:
         c = self.tick
-        reads = PreflightReads(
-            host_version(None if c.plugin is None else partial(loads_now, c.git, c.plugin)),
-            login_passes(None if c.auth is None else partial(c.auth, c.token)),
-        )
-        headless = c.settings().mode is Mode.HEADLESS
-        found = preflight_held(self.seams.folder, c.account, reads, c.now, c.dry_run, headless, c.repo)
+        auth = login_passes(None if c.auth is None else partial(c.auth, c.token))
+        found = preflight_held(self.seams.folder, c.account, auth, c.now, c.dry_run, c.repo)
         return None if found is None else found.reason
 
 
@@ -901,8 +889,8 @@ class Plugin:
 
     raw: Loaded
 
-    def loads(self) -> LoadedPlugin | None:
-        return None if self.raw.error is not None else as_loaded(self.raw.install, self.raw.project)
+    def none_for(self) -> str | None:
+        return self.raw.none_for()
 
     def lines(self) -> list[str]:
         return self.raw.lines()
@@ -932,9 +920,6 @@ class Preflights:
         root = self.tick.git.root
         return Plugin(loaded(root, project_of(self.tick.git), host.run, host.cli, host.bound()))
 
-    def hooks(self) -> HookVerdict | None:
-        return None if self.tick.hooks is None else self.tick.hooks()
-
     def prepare(self, identity: TickIdentity | None) -> None:
         app = app_identity(identity)
         if app is None:
@@ -948,7 +933,7 @@ class Preflights:
         c = self.tick
         if c.host_seams is None or c.dry_run:
             return
-        by = PausedBy(c.repo, c.account, self.pauses.bucket, (str(c.git.root), str(c.git.root.resolve())))
+        by = PausedBy(c.repo, c.account, self.pauses.bucket)
         pause = host_wide_pause(refused, by, c.now)
         if pause is not None:
             start_preflight(c.host_seams.folder, pause)
@@ -960,21 +945,10 @@ def read_credential(tick: Tick, read: Callable[[], Credential]) -> Credential:
     return found
 
 
-def as_loaded(install: Installed | None, project: Path) -> LoadedPlugin | None:
-    return None if install is None else LoadedPlugin(str(install.version), install.scope.keyed, str(project))
-
-
 def project_of(git: Git) -> Path:
     """The folder Claude Code keys a session's project settings by: the main checkout's"""
     common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
     return session_project(git.root, common)
-
-
-def loads_now(git: Git, host: PluginHost) -> LoadedPlugin | None:
-    """#2492: the install a session in the checkout would load now, read on the host alone, with no GitHub"""
-    installs = listed_installs(host.run(LIST, git.root))
-    project = project_of(git)
-    return as_loaded(effective(installs, project), project)
 
 
 def first_read(tick: Tick, reads: Prechecker, sessions: Sequence[Session], walk: bool, sweep: bool) -> Prechecked:
@@ -1516,7 +1490,6 @@ class Wiring:
             app_env=self.session_env,
             login=self.login,
             plugin=self.plugin(),
-            hooks=self.hook_test(),
             auth=preflight_auth(env, claude),
             roles=resolve,
             credential=self.credential,
@@ -1634,12 +1607,6 @@ class Wiring:
         job = read_job(self.repo, here.user_home)
         bound = lambda: requires.check(raw(self.config_text()))  # noqa: E731
         return PluginHost(here.run, gate_cli(running(), job, self.repo), bound, here.user_home)
-
-    def hook_test(self) -> Callable[[], HookVerdict]:
-        """Spec 026's self-test, its programs looked up on the gate's PATH"""
-        here = self.here
-        which: Callable[[str], str | None] = partial(shutil.which, path=self.path)
-        return partial(self_test, self.root, here.run, run_hook, which, here.user_home, here.env)
 
     def session_plugin(self) -> Callable[[], tuple[Path, str]]:
         """Spec 064: the install a session in the checkout loads"""

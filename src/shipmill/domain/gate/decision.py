@@ -14,7 +14,7 @@ from shipmill.domain.gate.depends import ListedPull
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER, Action, Hand, Handed, InFlight, Running, WalkRun
 from shipmill.domain.gate.item_identity import hand_subject, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
-from shipmill.domain.gate.launch_preflight import GitHubVerdict, HookVerdict, LoadedPlugin
+from shipmill.domain.gate.launch_preflight import GitHubVerdict
 from shipmill.domain.gate.listing import Listed
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import Dead
@@ -176,15 +176,15 @@ def _waits_on(
 class PluginRead(Protocol):
     """The plugin a session here would load, as `plugin list` shows it (spec 031)"""
 
-    def loads(self) -> LoadedPlugin | None:
-        """None when no install applies or the read failed"""
-        ...
-
     def lines(self) -> list[str]:
         """What a person does about it, a line each, none for a current install"""
         ...
 
     def record(self) -> dict[str, object]: ...
+
+    def none_for(self) -> str | None:
+        """The folder no install applies to; None when one does, or when the list couldn't be read"""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +194,6 @@ class Checks:
     login: ClaudeAuth | None = None
     github: GitHubVerdict | None = None
     plugin: PluginRead | None = None
-    hooks: HookVerdict | None = None
 
 
 @dataclass(frozen=True, slots=True)

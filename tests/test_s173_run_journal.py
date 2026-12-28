@@ -283,31 +283,6 @@ def test_at_max_sessions_1_no_process_is_asked_of_and_every_other_session_ended(
 # -- which ticks find an end
 
 
-def failing(world: RunWorld) -> None:
-    world.tick.checks.tested = Failed()
-
-
-class Failed:
-    """A self-test of the hooks that failed"""
-
-    problem = "the hook refused nothing"
-    fix = "update the plugin"
-    skipped = False
-    failed = True
-    ok = False
-    unread = False
-
-    def reason(self) -> str:
-        return "the hooks' self-test failed"
-
-    def line(self) -> str:
-        return self.reason()
-
-    def record(self) -> dict[str, object]:
-        return {"problem": self.problem, "fix": self.fix}
-
-
-@holds("test_gate_journal_gaps::test_s173_24_a_tick_whose")
 def test_a_tick_that_got_past_the_running_sessions_finds_the_ends_and_no_other_does() -> None:
     def settles(world: RunWorld, action: Action) -> bool:
         world.journal.lines = [ticked(session=TWO)]
@@ -315,9 +290,6 @@ def test_a_tick_that_got_past_the_running_sessions_finds_the_ends_and_no_other_d
         return set(world.journal.ended) == {TWO}
 
     assert settles(RunWorld(), Action.QUIET) and settles(due(3), Action.LAUNCH)
-    hooks = due(3)
-    failing(hooks)
-    assert settles(hooks, Action.HOOKS_FAILED)
     paused = RunWorld()
     paused.tick.pauses.credentials = CredentialSide(reason="limit: a usage limit")
     assert settles(paused, Action.PAUSED)

@@ -69,9 +69,9 @@ the interpreter (one uv already has, else one uv installs) and checks that
 Python 3.11 or newer can be found or installed, or the script is missing, the hook prints
 one stderr line, `shipmill hook: can't start hooks/delivery.py (<the reason>); this
 command runs unchecked, see shipmill doctor`, and exits 1. Only the script's own refusal
-exits 2. `shipmill doctor`'s self-test (S-026-15) still FAILs on that case, and a headless
-gate whose self-test fails starts no session (S-026-16), so only a person's session runs
-unchecked.
+exits 2. `shipmill doctor`'s self-test (S-026-15) still FAILs on that case; the
+gate doesn't test the hooks (D-244), so any session on that host runs unchecked until
+doctor is read.
 
 The script reads Claude Code's hook input from stdin, the JSON object every hook gets:
 `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, `tool_name`,
@@ -201,11 +201,10 @@ A repo without `[agents]` gets no hooks block. `skills/shipmill-setup/SKILL.md` 
 hooks come with the plugin, asks whether the repo has paths to list under `[hooks]
 private`, and reads the doctor block before it reports the agent side connected.
 
-A headless gate (`src/shipmill/gate.py`) runs the same self-test before it starts a
-session, at most once per tick, and when it fails starts no session and reports the
-failure on the tick, as D-35 does for stale skills: an unattended session is where an
-advice miss goes unseen, and the maintainer chose a paused gate over report-only (D-36).
-An interactive gate reports it and still starts.
+The gate runs no self-test before a session, headless or interactive (D-244). It runs from
+`uvx`, so uv and Python are there, and CI tests the rules before each release. It does start no
+headless session when no install applies to the checkout (S-031-32). An install without its hooks,
+hooks switched off in a settings file, or hooks failing on one host are seen by doctor alone.
 
 ### One rule list with the headless allowlist: no
 
@@ -254,7 +253,7 @@ that exists.
 - S-026-13: After an Edit, Write, or MultiEdit of `docs/product.md` or a file under `docs/product/`, the PostToolUse hook runs `shipmill product check --repo <root>`, and after one of any `REVIEW.md` it runs `shipmill review check --repo <root>`; a check exiting 0 gives exit 0 with no output, exiting 1 gives exit 2 with the check's output on stderr, and exiting 2 or failing to start gives exit 1
 - S-026-14: `src/shipmill/policy.py` reads `[hooks]` with `default_branch` (a boolean, default true) and `private` (a list of strings, default empty), and refuses any other key or a wrong type with exit 2 naming the key
 - S-026-15: `shipmill doctor`, for a repo with `[agents]`, prints one line per rule saying on or off and why, and FAILs naming the fix when the self-test against the install a session would load doesn't exit 2, when that install has no `hooks/hooks.json`, when `uv` isn't on PATH, or when a Claude Code settings file sets `disableAllHooks`; it WARNs when `origin/HEAD` is unset; a repo without `[agents]` gets no hooks block
-- S-026-16: A headless gate whose hook self-test fails starts no session and reports the failure on the tick; an interactive gate reports it and starts the session
+- S-026-16: The gate, headless or interactive, runs no hook self-test before a session, and a `hooks_failed` pause or a `HOOKS_FAILED` tick an earlier release left stops no tick and still reads in the history (D-244)
 - S-026-17: `tests/fixtures/hooks/` holds the inputs the hook tests use, each in the shape Claude Code sends, with a refused and an allowed case for each rule and a PostToolUse case for each check
 - S-026-18: `skills/github-pr-triage/SKILL.md` rule 8, `skills/github-pr-triage/references/landing.md`, `skills/shipmill-setup/SKILL.md`, `docs/release-lanes.md`, and `docs/install.md` name the hooks as the Behaviour's Docs list says, and a comment above `HEADLESS_TOOLS` in `src/shipmill/gate.py` points to `hooks/delivery.py`
 - S-026-19: `hooks/hooks.json` declares a PreToolUse hook matching `Bash` and a PostToolUse hook matching `Edit|Write|MultiEdit`, each running `hooks/delivery.py` under `${CLAUDE_PLUGIN_ROOT}` with a Python 3.11 or newer that uv finds or installs, and the file each names exists; run with no such Python (uv offline with none installed, or `python-downloads = "never"`), with no `uv` on PATH, or with the script missing, each hook command exits 1 with one stderr line naming `shipmill doctor`, never 2, and a refused fixture through the same command still exits 2
@@ -262,8 +261,8 @@ that exists.
 
 Spec 062 added a third hook, `Stop` with no matcher, which runs `hooks/delivery.py stop` through
 the same start snippet and refuses once a headless gate session's stop whose final message asks
-the maintainer while the session put no request on GitHub; the self-test of S-026-15 and
-S-026-16 runs its two cases too (S-062-12).
+the maintainer while the session put no request on GitHub; the self-test of S-026-15
+runs its two cases too (S-062-12).
 
 D-160 (#2498) added a fourth, `SessionStart` matching `startup|resume`, which runs
 `hooks/delivery.py start`: when a `shipmill` on PATH answers `shipmill --version` with another
@@ -293,8 +292,9 @@ no network, and always exits 0, so its launcher only finds a Python and never in
 - D-17: headless sessions run as `claude -p` with a tool allowlist, which hooks still apply under
 - D-96 (supersedes D-33): no rebase merge, which `rebase-merge` enforces
 - D-34: a repo with `[agents]` keeps a direction and an optional rubric, which the PostToolUse hook checks
-- D-50 (superseding D-44, which superseded D-43, which superseded D-35, the model for the self-test pause): the gate no longer pauses on stale skills, and its sessions load the installed plugin; the self-test pause stays, under D-54, and tests the install the session loads (spec 031)
-- D-54 (superseding D-40, which superseded D-36): delivery rules that guard irreversible writes are enforced by plugin hooks in repos with `[agents]`, and the `app-writes` rule applies only where the App is available, a gate session or a host with the App's key; where it isn't, a skill drafts its writes for the person and the hook refuses none of the person's own (spec 033); it settles the inline `GH_TOKEN=$T gh` refusal, the switches, the headless pause, and that a hook which can't start its script exits 1 and lets the command run
+- D-50 (superseding D-44, which superseded D-43, which superseded D-35, the model for the self-test pause): the gate no longer pauses on stale skills, and its sessions load the installed plugin; the self-test pause it left is gone since D-244
+- D-54 (superseding D-40, which superseded D-36): delivery rules that guard irreversible writes are enforced by plugin hooks in repos with `[agents]`, and the `app-writes` rule applies only where the App is available, a gate session or a host with the App's key; where it isn't, a skill drafts its writes for the person and the hook refuses none of the person's own (spec 033); it settles the inline `GH_TOKEN=$T gh` refusal, the switches, and that a hook which can't start its script exits 1 and lets the command run
+- D-244 (shipmill/shipmill#3739): the gate doesn't test the hooks; `shipmill doctor` and CI do
 
 ## Issues
 
@@ -323,7 +323,7 @@ no network, and always exits 0, so its launcher only finds a Python and never in
 - S-026-13: `test_s026_13_*` pass: an edit of `docs/product.md` or a `REVIEW.md` runs its check, a pass is silent, exit 1 gives exit 2 with the output, and exit 2 or a check that can't start gives exit 1
 - S-026-14: `shipmill --repo <scratch> plan` with `bogus = 1` under `[hooks]` exits 2 naming `bogus`, and `test_s026_14_*` pass for the defaults and a wrong type
 - S-026-15: `shipmill --repo <scratch> doctor` printed one line each for app-writes, default-branch-push, rebase-merge, force-push, and private-paths, on and why, and `self-test: ... refused gh pr merge 1 --rebase (exit 2)`; `test_s026_15_*` pass for the FAIL, WARN, and no-`[agents]` cases
-- S-026-16: `test_s026_16_*` pass: a headless gate whose self-test fails starts no session and reports it, an interactive gate reports it and starts the session
+- S-026-16: until D-244, `test_s026_16_*` passed: a headless gate whose self-test fails starts no session and reports it, an interactive gate reports it and starts the session. Since then `test_s026_16_*` in `tests/test_s173_command.py` and `tests/test_s173_host_pauses.py` hold what an earlier release left
 - S-026-17: `tests/fixtures/hooks/` holds a refused and an allowed Bash fixture for each of the five rules and `post-product-check.json` and `post-review-check.json`, and `test_s026_17_*` pass
 - S-026-18: read the five files and the comment above `HEADLESS_TOOLS` in `src/shipmill/gate.py`; each names the hooks as the Docs list says, and `test_s026_18_*` in `tests/test_hooks_docs.py` pass
 - S-026-19: read `hooks/hooks.json`: a PreToolUse `Bash` and a PostToolUse `Edit|Write|MultiEdit` hook each run `${CLAUDE_PLUGIN_ROOT}/hooks/delivery.py` with a Python 3.11 or newer from uv, and otherwise print `shipmill hook: can't start hooks/delivery.py (...); this command runs unchecked, see shipmill doctor` and exit 1; `test_s026_19_*` pass; as amended by D-160 (#2498), `test_s026_19_hooks_json_declares_both_hooks` counts the `SessionStart` hook, and `tests/test_bare_shipmill_hook.py`'s SessionStart tests show its command exits 0 with no `uv` on PATH, passing

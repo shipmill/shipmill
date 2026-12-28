@@ -16,7 +16,7 @@ from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.status import Check, Gate, Verdict, host_checks, parse_job, report
 from shipmill.store.gate_job import with_tick
-from shipmill.store.gate_records import TICK
+from shipmill.store.gate_records import TICK, load_tick
 from tests.test_factory import answer, fake_host, run_checks
 from tests.test_status_picture import FILES, NOW, facts, gate, job, lines
 
@@ -122,15 +122,25 @@ WAITS = [
     (
         TickRecord(
             AT,
-            "HOOKS_FAILED",
-            "the hooks' self-test failed: uv missing; fix: brew install uv",
-            "brew install uv",
+            "PLUGIN_MISSING",
+            "no shipmill@shipmill install applies to /w; fix: claude plugin install shipmill@shipmill --scope user",
+            "claude plugin install shipmill@shipmill --scope user",
             Failing(AT, 1),
         ),
-        "HOOKS_FAILED: the hooks' self-test failed: uv missing; fix: brew install uv",
+        "PLUGIN_MISSING: no shipmill@shipmill install applies to /w; fix: claude plugin install shipmill@shipmill"
+        " --scope user",
         False,
     ),
 ]
+
+
+def test_s026_16_a_hooks_failed_tick_of_an_older_release_still_reads(tmp_path: Path) -> None:
+    old = TickRecord(AT, "HOOKS_FAILED", "uv missing; fix: brew install uv", "brew install uv", Failing(AT, 1))
+    path = tmp_path / "tick.json"
+    path.write_text(json.dumps(old.record()), encoding="utf-8")
+    assert load_tick(path) == old
+    found = report(facts(gate=ticked(old, "HOOKS_FAILED: uv missing; fix: brew install uv")))
+    assert "brew install uv" in [r.fix for r in found.reasons]
 
 
 @pytest.mark.parametrize(("record", "last", "failed"), WAITS)

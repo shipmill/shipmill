@@ -458,10 +458,6 @@ def test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         seen.append(os.environ.get(OAUTH))
         return plugin(cmd, cwd)
 
-    def hooks() -> HookTest:
-        seen.append(os.environ.get(OAUTH))
-        return PASSED
-
     host = replace(plugin_host(plugin), run=plugin_run)
     decision, launched, waiting, pruned = gate(
         checkout,
@@ -475,14 +471,13 @@ def test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         login=lambda: LOGIN,
         started=lambda pid: None,
         plugin=host,
-        hooks=hooks,
         credential=lambda: credential_of(home),
     )
     assert (decision.action, launched) == (Action.LAUNCH, "s9")
     # claude agents and claude stop ran through the gate's own runner, which takes no env
     assert [cmd[:2] for cmd in runner.run_calls] == [["claude", "agents"], ["claude", "stop"]]
     assert [cmd[:2] for cmd, _ in runner.run_in_calls] == [["claude", "--bg"]]  # the only one with the token
-    assert plugin.calls and len(seen) == len(plugin.calls) + 1  # every plugin call, then the self-test
+    assert plugin.calls and len(seen) == len(plugin.calls)
     assert seen == [None] * len(seen) and OAUTH not in os.environ  # the gate never changes its own env
 
 

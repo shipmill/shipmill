@@ -43,7 +43,6 @@ from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
 from .test_gate_parked_holds import pr as parked_pr
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
-from .test_hooks_selftest import BROKEN, PASSED, FakeSelfTest
 from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -490,37 +489,6 @@ def test_s103_8_a_failed_change_check_changes_neither(checkout: Git) -> None:
 
 def test_s103_8_a_dry_run_writes_no_precheck_json(checkout: Git) -> None:
     tick(checkout, Source(), Forge(), NOW, dry_run=True)
-    assert not (state_dir(checkout) / PRECHECK).exists()
-
-
-def stopped_by(stop: str, git: Git, passing: bool) -> dict[str, Any]:
-    """#2200: a preflight that stops the tick's LAUNCH after its walk, or lets it start; D-164
-    took PYPI_WAIT out of the preflights"""
-    assert stop == "HOOKS_FAILED"
-    return {"agents": cfg(Mode.HEADLESS), "hooks": FakeSelfTest(PASSED if passing else BROKEN)}
-
-
-@pytest.mark.parametrize("stop", ["HOOKS_FAILED"])
-def test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_unread(checkout: Git, stop: str) -> None:
-    source, forge = Source(), Forge()
-    first(checkout, source, forge)
-    before = kept(checkout)
-    forge.updated(at(14))
-    source.tiers[1] = [INCIDENT]
-    source.signature = "s2"
-    held = tick(checkout, source, forge, at(15), **stopped_by(stop, checkout, passing=False))
-    assert held.action is Action[stop] and source.reads[0] == "changes"
-    assert (kept(checkout)["checked"], kept(checkout)["reads"]) == (NOW.isoformat(), before["reads"])  # S-138-13
-    source.reads.clear()
-    again = tick(checkout, source, forge, at(20), **stopped_by(stop, checkout, passing=True))  # the same move
-    assert again.action is Action.LAUNCH and source.reads[0] == "changes"
-    assert kept(checkout)["checked"] == at(20).isoformat()
-
-
-def test_2200_a_dry_run_whose_launch_a_preflight_stopped_writes_no_precheck_json(checkout: Git) -> None:
-    source = Source({1: [INCIDENT]})
-    held = tick(checkout, source, Forge(), NOW, dry_run=True, **stopped_by("HOOKS_FAILED", checkout, passing=False))
-    assert held.action is Action.HOOKS_FAILED
     assert not (state_dir(checkout) / PRECHECK).exists()
 
 

@@ -491,7 +491,7 @@ def test_s173_23_the_check_runs_before_the_session_which_starts_whatever_it_says
     check = verifying(made)
     found = only(made)
     assert (found.session, found.verify) == (FIRST, "1 of 2 commands fail: pnpm test (not found)")
-    assert since(made, "hooks test")[:3] == ["hooks test", "run the check", "sandbox"]
+    assert since(made, "plugin read")[:3] == ["plugin read", "run the check", "sandbox"]
     assert check.planned == [COMMANDS] and check.kept == "f1"
 
 

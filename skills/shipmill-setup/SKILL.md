@@ -700,7 +700,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    Gate sessions load the installed plugin, which runs the CLI release it pins (spec 031,
    D-44); the gate never changes an install. When the user install is older than the
    latest release, or a project- or local-scope install applies to its checkout, the tick
-   reports it with its fix and the session still starts. The setup checklist's
+   reports it with its fix and the session still starts; with no install that applies, a
+   headless gate starts none (`PLUGIN_MISSING`). The setup checklist's
    `PLUGIN_OUTDATED` rows name the install a session loads with a `gate:` row when it lags. `[agents] plugin_update` was removed: never write it; in a config
    that has it, delete it: each shipmill command that reads the config drops it and says
    `shipmill: refused: ...` on stderr (spec 052)
@@ -1194,7 +1195,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      matches `gate.json`, starts nothing, and exits 0; its item is retried after
      `retry_hours`. `gate --json` names the session in `running` on RUNNING and STALLED
    - **A failing tick** (spec 048): `CLAUDE_AUTH` (a login's or a token file's),
-     `GITHUB_AUTH`, `HOOKS_FAILED`, or a shipmill error exits 2; every other tick exits 0.
+     `GITHUB_AUTH`, `PLUGIN_MISSING` (a headless gate with no install of the plugin that
+     applies), or a shipmill error exits 2; every other tick exits 0.
      Each real tick writes `shipmill/tick.json` beside `gate.json`: its decision, or `ERROR`
      with the error's first line, its fix, and since when and how many ticks in a row failed,
      and appends it to `ticks.jsonl` with each launched session's end in `sessions.jsonl`

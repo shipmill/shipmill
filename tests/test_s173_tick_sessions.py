@@ -72,7 +72,7 @@ def test_a_stalled_session_is_stopped_after_the_hold_and_before_the_hosts_own_pa
     world.launches.kept = Launches(FIRST)
     world.machine.runs["s1"] = runs(FIRST, stalled=True)
     world.pauses.host = world.host
-    world.host.late = "hooks_failed: exit 1"
+    world.host.late = "claude_auth: logged out"
     found = ended(tick(world.ports(), world.given())).decision
     assert (found.action, found.reason) == (Action.STALLED, "session s1 is stalled; stopped")
     assert found.running == runs(FIRST).running
