@@ -144,13 +144,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.upgrade", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.doctor", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.6"),
-            (
-                "commands.doctor",
-                "land",
-                ("WORK_PREFIX", "blocked"),
-                "whether a ruleset refuses land's push to the protected default branch",
-                "4.4, when land moves",
-            ),
         )
     ),
     (
