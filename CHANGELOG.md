@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.425.3] - 2026-12-28
+
+### Fixed
+
+- Product intake: a project head with more than 100 cross-references is read to the last one, by further queries on that head alone, where one with more stopped the read and each sweep of its repository's gate (#3738)
+
 ## [0.425.2] - 2026-12-28
 
 ### Fixed
@@ -6241,7 +6247,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.3...HEAD
+[0.425.3]: https://github.com/shipmill/shipmill/compare/v0.425.2...v0.425.3
 [0.425.2]: https://github.com/shipmill/shipmill/compare/v0.425.1...v0.425.2
 [0.425.1]: https://github.com/shipmill/shipmill/compare/v0.425.0...v0.425.1
 [0.425.0]: https://github.com/shipmill/shipmill/compare/v0.424.0...v0.425.0
