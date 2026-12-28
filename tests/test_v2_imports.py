@@ -284,6 +284,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.commands.entry",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a refusal of arguments that name no command names, the package root's; removed when the"
+        " import test lets a layer import it, 4.5 (spec 175, section 1)",
+    ),
+    (
+        "shipmill.commands.entry",
         "shipmill.cli",
         (),
         "the entry point hands a command that hasn't moved to `cli.run`, imported inside the function so a moved"

@@ -441,7 +441,9 @@ For the N most recently closed issues (default 20):
                    isn't one either: an incident closes by hand once the environment
                    is healthy, and ship-watch's POSTMORTEM_DUE follows it up. The
                    read takes no label from the config: pass [operate]
-                   incident_label here when it isn't "incident". A person's item
+                   incident_label here when it isn't "incident". Nor is an issue
+                   labelled shipmill-proposal that the Bot github-actions[bot] closed:
+                   the release workflow closes it once the lane released. A person's item
                    closed as completed never reads SUSPECT_CLOSE: a person
                    closes their own item by hand. Nor does a close someone confirmed:
                    a comment after its last close opening with the close-confirmed pair,
