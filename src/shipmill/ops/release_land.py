@@ -76,6 +76,15 @@ def nothing_to_land(work: str, version: Version) -> str:
     )
 
 
+def released_by_another(work: str, version: Version, tagged: str, sha: str) -> str:
+    """Why land landed nothing when its work branch is gone and the version's tag is on origin
+    at a commit other than this run's: a newer run released the version meanwhile (#3721)"""
+    return (
+        f"nothing to land: {version.tag} is on origin at {tagged[:12]}, released by another run;"
+        f" {work} is gone from origin, and this run's {sha[:12]} stays unreleased"
+    )
+
+
 def land(
     git: ReleaseGit,
     files: LandFiles,
@@ -93,13 +102,17 @@ def land(
     """Land the release commit sha, made on base, as version. With app, the release commit's push to
     its branch and the sync commit's go as the App, while the tag keeps the workflow token (spec 054).
     With no work branch on origin, as on a re-run of a run whose cleanup job deleted it once its CI was
-    cancelled, it lands nothing: its tag is empty and placed says why (#3600), unless the version's tag
-    is on origin, which an earlier attempt pushed"""
+    cancelled, it lands nothing: its tag is empty and placed says why (#3600), also when the version's tag
+    is on origin at another commit, which another run released (#3721); the tag at sha itself, which an
+    earlier attempt pushed, raises"""
     work = work_branch(version)
     policy.rule(lane)  # a lane the policy doesn't enable is refused first
     if git.remote_branch(work) is None:
-        if git.remote_tag(version.tag):  # an earlier attempt landed it in part: never nothing to land
+        tagged = git.remote_tag_commit(version.tag)
+        if tagged == sha:  # an earlier attempt landed it in part: never nothing to land
             raise ShipmillError(f"{version.tag} exists on origin already, and {work} is gone from it")
+        if tagged is not None:  # another run released the version meanwhile (#3721)
+            return Landed("", released_by_another(work, version, tagged, sha), False, ())
         return Landed("", nothing_to_land(work, version), False, ())
     git.fetch(f"+refs/heads/{work}:refs/remotes/origin/{work}")
     if git.sha(f"origin/{work}") != sha:

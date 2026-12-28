@@ -27,6 +27,10 @@ class ReleaseGit(Protocol):
 
     def remote_tag(self, tag: str) -> bool: ...
 
+    def remote_tag_commit(self, tag: str) -> str | None:
+        """The commit origin's tag points at, an annotated tag's too; None without it"""
+        ...
+
     def push(self, *refspecs: str, config: tuple[tuple[str, str], ...] = ()) -> str:
         """git's error when origin rejected the push, else ''; config holds git settings for this push alone"""
         ...

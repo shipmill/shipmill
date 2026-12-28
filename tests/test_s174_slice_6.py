@@ -380,10 +380,20 @@ def _tag_there(repo: Repo, commit: Commit) -> Commit:
     return commit
 
 
-def _tag_there_and_no_work_branch(repo: Repo, commit: Commit) -> Commit:
-    _tag_there(repo, commit)
-    repo.git.run("push", "-q", "origin", f":refs/heads/{work_branch(commit.version)}")
+def _own_tag_and_no_work_branch(repo: Repo, commit: Commit) -> Commit:
+    _rerun(repo, commit, commit.sha)
     return commit
+
+
+def _rerun(repo: Repo, commit: Commit, tagged: str | None) -> None:
+    """Origin as a re-run finds it: the work branch deleted, and the version's tag, annotated as land
+    writes it, at `tagged`"""
+    tag = commit.version.tag
+    if tagged is not None:
+        repo.git.run("tag", "-a", tag, "-m", "a release", tagged)
+        repo.git.run("push", "-q", "origin", f"refs/tags/{tag}")
+        repo.git.run("tag", "-d", tag)
+    repo.git.run("push", "-q", "origin", f":refs/heads/{work_branch(commit.version)}")
 
 
 def _replaced(repo: Repo, commit: Commit, files: Mapping[str, str | None]) -> Commit:
@@ -405,7 +415,7 @@ REFUSALS: list[tuple[str, Callable[[Repo, Commit], Commit], str]] = [
     ("stable unmoved", _another_commit, "another run replaced it"),
     ("stable unmoved", _another_base, "is not a release commit on"),
     ("stable unmoved", _tag_there, "v1.1.0 exists on origin already"),
-    ("stable unmoved", _tag_there_and_no_work_branch, "exists on origin already, and shipmill/v1.1.0 is gone from it"),
+    ("stable unmoved", _own_tag_and_no_work_branch, "exists on origin already, and shipmill/v1.1.0 is gone from it"),
     ("stable unmoved", _no_changelog, "no CHANGELOG.md at "),
     ("stable unmoved", _no_section, "1.1.0"),
 ]
@@ -421,6 +431,23 @@ def test_s174_15_land_pushes_nothing_when_it_refuses(
     done = land_cli(repo, commit)
     assert (done.code, done.out) == (2, "")
     assert done.err.startswith("shipmill: ") and why in done.err
+    assert origin(repo) == before
+    assert "v1.1.0" not in [found[0] for found in repo.github.releases] and repo.github.dispatched == []
+
+
+@pytest.mark.parametrize("released", [False, True], ids=["no tag", "another run's tag"])
+def test_s174_16_land_lands_nothing_with_its_work_branch_gone(repos: Repos, tmp_path: Path, released: bool) -> None:
+    """The third case, the tag at this run's own commit, refuses: `_own_tag_and_no_work_branch` above"""
+    repo, commit = shaped(repos, tmp_path, "stable unmoved")
+    _rerun(repo, commit, commit.base if released else None)
+    before = origin(repo)
+    done = land_cli(repo, commit)
+    assert done.code == 0, done.err
+    said = json.loads(done.out)
+    assert (said["tag"], said["synced"], said["published"]) == ("", False, [])
+    why = f"v1.1.0 is on origin at {commit.base[:12]}, released by another run" if released else "is gone from origin"
+    assert said["placed"].startswith("nothing to land: ") and why in said["placed"]
+    assert '"tag": ""' in done.out  # what land.yml looks for
     assert origin(repo) == before
     assert "v1.1.0" not in [found[0] for found in repo.github.releases] and repo.github.dispatched == []
 
