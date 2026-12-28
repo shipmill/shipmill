@@ -89,10 +89,11 @@ def written(git: Git) -> dict[str, object]:
         (Decision(Action.CLAUDE_AUTH, "r", (), credential=Kind.LOGIN), 2),
         (Decision(Action.CLAUDE_AUTH, "r", (), credential=Kind.TOKEN_FILE), 2),
         (Decision(Action.GITHUB_AUTH, "r", ()), 2),
+        (Decision(Action.PLUGIN_MISSING, "r", ()), 2),
         *[
             (Decision(action, "r", ()), 0)
             for action in Action
-            if action not in (Action.CLAUDE_AUTH, Action.GITHUB_AUTH)
+            if action not in (Action.CLAUDE_AUTH, Action.GITHUB_AUTH, Action.PLUGIN_MISSING)
         ],
     ],
     ids=lambda value: value.action.value + "-" + value.credential.value if isinstance(value, Decision) else str(value),
