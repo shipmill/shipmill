@@ -339,6 +339,7 @@ def test_the_step_answers_none_once_all_is_written() -> None:
     [
         ("\n \n## Merged  #12\nmore", "Merged #12"),
         ("a\tb\x07c", "a bc"),
+        ("Merged #12 - done", "Merged #12 - done"),  # a dash inside the line is no marker
         ("", None),
         ("\n\n", None),
         ("w" * SUMMARY_CUT, "w" * SUMMARY_CUT),

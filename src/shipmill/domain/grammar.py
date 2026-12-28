@@ -623,7 +623,7 @@ OPPORTUNITY_PART = re.compile(
 
 REFS_NAMED = re.compile(rf"#({NUMBER})(?!\d)")  # each `#N` a row names
 REFS_ONLY = re.compile(rf"#{NUMBER}(?: #{NUMBER})*")  # a row's detail that is only `#N` tokens (#1972)
-MARKDOWN_LEAD = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker (S-138-2)
+MARKDOWN_LEAD = re.compile(r"\A(?:#+|[>*-]) ")
 UNPRINTED = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # control characters, C0 and C1
 
 # Downstream tests (spec 032): what a job's name and a check's title are cleaned of, so neither breaks a code span
