@@ -39,7 +39,7 @@ class GhIdentity:
 
     def refuse_unknown(self) -> None:
         """No write goes out past a key no release knew: a mistyped `identity = "none"` would write as the App
-        where the owner said no (D-234, D-246). A key shipmill removed stops none"""
+        where the owner said no (D-234, D-247). A key shipmill removed stops none"""
         if self.unknown:
             named = ", ".join(f"{key.table} {key.key}" for key in self.unknown)
             raise Invalid(

@@ -289,7 +289,7 @@ The first three are the maintainer's. The rest are technical.
   `policy.judged` or `policy.raw`. `shipmill gh`, the writes' identity and the reads' come from the
   `[agents]` table, by one function of `policy` over `policy.raw`, and `[product]`, and from no other: a removed key of
   `[agents]` is read past and named; a key no release knew, a malformed value of a known key, or a file that isn't
-  valid TOML refuses the write with exit 2. A read goes on past an unknown key of `[agents]` and says so (D-246). A gate with `--refresh` whose
+  valid TOML refuses the write with exit 2. A read goes on past an unknown key of `[agents]` and says so (D-247). A gate with `--refresh` whose
   config can't be read refreshes its checkout once and reads it again, unless a session is live or the checkout can't
   be moved, which it says, so the first tick after the fix is merged runs
 - S-175-28: a release proposal that shipmill's own workflow closed reads as no suspect close (#3057)
@@ -325,7 +325,7 @@ The first three are the maintainer's. The rest are technical.
 - D-226
 - D-234
 - D-237
-- D-246
+- D-247
 
 ## Issues
 

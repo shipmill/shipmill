@@ -196,7 +196,7 @@ def settle(
     the host with its first line as why and never fails the tick (S-093-9); a dry run passes
     write false. A malformed `app-token-tick.json` is no failed mint: it raises naming its path
     (Q-1, as S-004-8's cache), since no tick would ever rewrite it. Of the config it reads [agents] and [product]
-    alone, as a write does, so a bad key elsewhere doesn't change whose the reads are (D-246)"""
+    alone, as a write does, so a bad key elsewhere doesn't change whose the reads are (D-247)"""
     margin = REUSE_FOR if reuse else TICK_REUSE_FOR
     return TickSettle(root, repo, state, key, home, clock, signer, api, kept, write, margin)
 

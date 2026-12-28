@@ -62,7 +62,7 @@ def shim(top: Path, repo: str, state: Path, environ: Mapping[str, str], found: R
 
 
 def _warn(top: Path) -> None:
-    """A read goes on past a key of [agents] no release knew, and says so (D-246)"""
+    """A read goes on past a key of [agents] no release knew, and says so (D-247)"""
     try:
         unknown = gh_identity(top).unknown
     except ShipmillError:  # the reads then go as the host, and their line says why

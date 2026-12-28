@@ -399,7 +399,7 @@ def judged(text: str, where: str, platform: str = sys.platform, tables: Collecti
 def agents_alone(text: str, where: str) -> tuple[AgentsConfig | None, tuple[RefusedKey, ...]]:
     """The [agents] table alone and its keys that were read past, for `shipmill gh`, the writes and the identity
     of the reads, which no other table stops, nor an unmet `requires` (S-038-4). None without the table; a
-    malformed value of it still raises. A write then refuses a key coded UNKNOWN, by `GhIdentity` (D-246)"""
+    malformed value of it still raises. A write then refuses a key coded UNKNOWN, by `GhIdentity` (D-247)"""
     found = raw(text, where)
     if "agents" not in found:
         return None, ()
