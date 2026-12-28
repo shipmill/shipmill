@@ -426,7 +426,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_label_name.py::test_s151_4_needs_decision_reads_asked_in_any_case` | `tests/test_label_name.py::test_s151_4_needs_decision_reads_asked_in_any_case` |
 | `tests/test_label_name.py::test_s151_5_a_pull_request_labelled_needs_decision_in_any_case_waits_on_an_answer` | `tests/test_label_name.py::test_s151_5_a_pull_request_labelled_needs_decision_in_any_case_waits_on_an_answer` |
 | `tests/test_label_name.py::test_s151_5_an_updated_issue_labelled_needs_decision_in_any_case_is_asked` | `tests/test_label_name.py::test_s151_5_an_updated_issue_labelled_needs_decision_in_any_case_is_asked` |
-| `tests/test_label_name.py::test_s151_5_the_list_read_s_asked_and_text_waits_read_any_case` | `tests/test_label_name.py::test_s151_5_the_list_read_s_asked_and_text_waits_read_any_case` |
+| `tests/test_label_name.py::test_s151_5_the_list_read_s_asked_and_text_waits_read_any_case` | `tests/test_label_name.py::test_s151_5_the_list_read_s_asked_reads_any_case` |
 | `tests/test_label_name.py::test_s151_5_the_list_read_holds_github_s_spelling` | `tests/test_label_name.py::test_s151_5_the_list_read_holds_github_s_spelling` |
 | `tests/test_label_name.py::test_s151_6_each_item_declaration_holds_its_labels_as_labels` | `tests/test_label_name.py::test_s151_6_each_item_declaration_holds_its_labels_as_labels` |
 | `tests/test_label_name.py::test_s151_6_credit_keeps_the_spelling_and_holds_the_lowercase_names` | `tests/test_label_name.py::test_s151_6_credit_keeps_the_spelling_and_holds_the_lowercase_names` |

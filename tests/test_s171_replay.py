@@ -36,6 +36,7 @@ DROPPED = dict.fromkeys(("link", "link_refused", "unlink"), {"comment", "dry_run
 
 RULED = "S-171-2: the message says the rule alone, and `fix` what to run"
 PARTIAL = "S-171-3: `written` is a list of what landed, and `fix` says a rerun finishes"
+UNLABELLED = "S-173-34, D-242: no command writes the label the release wrote beside a wait's record"
 CODED = "#3238: the refusal has a code of its own"
 NOTE_FIRST = "S-126-8: the note goes before the records, so a failure after it leaves them for a rerun to remove"
 NOTED = ("own pair", "one of two", "person's issue", "pull request")
@@ -98,19 +99,31 @@ CHANGED = {
     ("link", "person's pull request"): RULED,
     ("link", "child of a pull request"): RULED,
     ("link", "itself"): RULED,
-    ("link", "label fails"): PARTIAL,
-    ("link", "label retry"): "S-171-3: the retry removes the `text-wait` label that the release left on",
+    ("link", "text-wait dropped"): UNLABELLED,
+    ("link", "label fails"): UNLABELLED,
     ("link_refused", "child"): CODED,
     ("link_refused", "relation alone"): CODED,
     ("link_refused", "goal plan"): CODED,
-    ("link_refused", "label fails"): PARTIAL,
-    ("link_refused", "comment's label fails"): PARTIAL,
+    **{
+        ("link_refused", name): UNLABELLED
+        for name in (
+            "own issue",
+            "person's issue",
+            "other repo",
+            "label fails",
+            "label retry",
+            "comment's label fails",
+            "comment's label retry",
+        )
+    },
     **{("unlink", name): NOTE_FIRST for name in NOTED},
     ("unlink", "on a pull request"): RULED,
     ("unlink", "second write fails"): PARTIAL,
     ("unlink", "retry"): "S-171-3: a retry finishes what the failed run left",
     **{("wait", name): RULED for name in REWORDED},
     ("wait", "comment fails"): "S-171-28: the link that landed is in `written`",
+    ("wait_refused", "own issue"): UNLABELLED,
+    ("wait_refused", "person's issue"): UNLABELLED,
     ("wait_refused", "goal plan"): CODED,
 }
 

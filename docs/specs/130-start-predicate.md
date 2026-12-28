@@ -186,7 +186,7 @@ this spec:
 ## Acceptance criteria
 
 - S-130-1: `start.holds` returns no clause for a candidate no clause holds, and every clause that holds otherwise, in the order `blocker`, `spec`, `revert`, `veto`, `stack`, `claim`, `wip`, `questions`, each with a reason, what clears it, and its holder
-- S-130-2: the `blocker` clause holds while a blocked-by relation on the list read is open, and while an item named by a `Depends on` line of an issue labelled `text-wait` is open, and holds neither once every such item closed
+- S-130-2: the `blocker` clause holds while a blocked-by relation on the list read is open, and while an item an issue's marks record as its wait is open (from the item cache since #3637, S-173-34), and holds neither once every such item closed
 - S-130-3: the `spec` clause holds while the issue's spec pull request (`Spec for #N`) is open, and the first walk after that pull request merged reads tier 6 with no write on the issue and hands it
 - S-130-4: the `revert` clause holds while a revert #R named by the `--bot-login`'s `reverted #N by #R` marker is open, and not once #R merged or closed
 - S-130-5: the `veto` clause holds while `now` is before the window's `until`, and on an unanswered veto whenever it came; at `until` with no veto it holds nothing, with no write on the issue
@@ -225,7 +225,7 @@ this spec:
 - D-111: the gate writes nothing to GitHub to hold or free a candidate
 - D-138: a spec approved at notify holds its build issues for its veto window
 - D-154 (D-142 as D-154 restates it): the list read is labels, `updatedAt` and blocked-by relations, and runs whatever `state_labels` says
-- D-149: the list read reads the bodies of issues labelled `text-wait`, the `blocker` clause's `line` source (D-148 as D-149 restates it)
+- D-242: the list read takes an issue's recorded waits from the item cache, the `blocker` clause's `line` source
 
 ## Issues
 

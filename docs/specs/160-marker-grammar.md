@@ -488,8 +488,8 @@ shipmill writes and no person's edit unbinds it: on shipmill's own issue, the `i
 pair in its body; on a person's issue, whose body its author can edit and whose pairs count for
 nothing (section 1, D-62), a `waits-on item=<ref>` comment by the App, one per ref, the hold source
 `shipmill wait` writes (section 3). `unlink` removes the ref from the pair, or deletes the App's
-`waits-on` comment for it. The `text-wait` label stays the list read's flag, set and cleared by
-the same code, and now marks an issue with such a record naming a ref no relation records;
+`waits-on` comment for it. The item cache keeps the record for the list read; the `text-wait` label that flagged it is
+gone since #3637 (S-173-34, D-242);
 `chains.py show`, `walk`, the list read (S-126-11) and `doctor` read the pair and the App's
 `waits-on` comments in place of the line. `shipmill link --migrate`, which moved
 W1 lines to relations, retires with no replacement, since nothing is migrated (section 6, D-199);
@@ -744,8 +744,7 @@ The readers and the cache:
   a pull request's title link nothing in triage's reading, and no item reads `UNFILLED` or
   `MALFORMED_DEPENDS`; an issue the forge can't link waits on the `item depends=` pair in
   shipmill's own issue's body, or on the App's `waits-on item=` comment on a person's issue (a
-  person's issue with the pair pasted in its body holds nothing), which `chains.py link` writes and
-  `text-wait` flags, and `shipmill link --migrate` is gone; `pr_gate.py` still reads a title's closing keyword as the squash commit it
+  person's issue with the pair pasted in its body holds nothing), which `chains.py link` writes, and `shipmill link --migrate` is gone; `pr_gate.py` still reads a title's closing keyword as the squash commit it
   becomes (D-96) and holds one that would close an issue its check or `Part of` holds (D-76, D-79)
 - S-160-24: a relay is counted from its `relay` marker alone: its `option`, `own`, `veto` and
   `refused` keys give `pr_gate.py`'s answer and refusal. Amended in #2960: `parse_relay` is gone,

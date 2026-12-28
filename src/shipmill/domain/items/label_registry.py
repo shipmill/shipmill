@@ -26,7 +26,6 @@ from shipmill.domain.items.label import (
     NEEDS_DECISION,
     QUEUED,
     ROLE,
-    TEXT_WAIT,
     LabelName,
 )
 
@@ -312,16 +311,6 @@ REGISTRY = Registry(
             public=True,
             color=Color("fbca04"),
             description=Description("Waits on another issue, here or upstream"),
-            wanted=Wanted.ALWAYS,
-        ),
-        Label(
-            LabelName(TEXT_WAIT),
-            "An open issue whose record of a wait names an item no blocked-by relation records (spec 126, S-160-23).",
-            _writer([C], "shipmill link, unlink and wait"),
-            ("label_waits.py", "doctor.py", "item_list.py", "ops/link.py"),
-            public=True,
-            color=Color("c2e0c6"),
-            description=Description(f"A wait no blocked-by relation records ({WRITTEN})"),
             wanted=Wanted.ALWAYS,
         ),
         Label(

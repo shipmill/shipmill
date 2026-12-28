@@ -135,7 +135,7 @@ class Forge:
         else:
             self.listed.get(facts.ref.repo.casefold(), {}).pop(facts.ref.number, None)
 
-    def listing(self, repo: str) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
         self.list_reads.append(repo)
         return item_list.Listing(dict(self.listed.get(repo.casefold(), {})))
 
@@ -1054,7 +1054,7 @@ class Extracting:
     def __init__(self, node: dict[str, object], forge: Forge, login: str | None) -> None:
         self.node, self.forge, self.login = node, forge, login
 
-    def listing(self, repo: str) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
         return self.forge.listing(repo)
 
     def item(self, ref: ItemRef) -> ItemFacts:

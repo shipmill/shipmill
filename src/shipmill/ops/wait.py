@@ -14,7 +14,7 @@ from shipmill.domain.marks.mention import bare_mention
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.done import NOTHING
 from shipmill.ops.effect import Effect, Recorded, Writes
-from shipmill.ops.link import LinkState, hold_text, kept_plan, mark_text_wait, refuse_cycle, tie, unholdable
+from shipmill.ops.link import LinkState, hold_text, kept_plan, refuse_cycle, tie, unholdable
 from shipmill.ops.product_bounds import Bounds, read_outside
 from shipmill.ops.refusal import Code, Refusal, collect
 
@@ -79,7 +79,6 @@ def wait(hub: RelationHub, given: Wait, bounds: Bounds) -> Effect[Waited]:
             state, failed = tie(hub, writes, one, other, LinkKind.WAITS_ON, [])
             if failed is not None:
                 collect(kept_plan(one, failed))
-                mark_text_wait(hub, writes, one, [])
         posted = writes.made(hub.comment(one.ref, text))
     return Effect(Waited(NAME, item=one.ref, comment=posted.url, link=state), writes.done)
 

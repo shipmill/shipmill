@@ -5,10 +5,9 @@ One paged GraphQL query reads every open issue and pull request with its number,
 repo, number, state and `closedAt` (S-123-1). It gives an item no holder, step kind or zone
 (S-131-9): a `holder:`, `step:` or `zone:` label is one of its labels as any other.
 
-Spec 126: the page reads no body. When a listed issue carries `text-wait`, a wait of it lives in
-a record no relation holds (S-160-23: the `item depends=` pair of shipmill's own body, or the
-App's waits-on comment on a person's issue), so those issues' bodies and comments are read, and
-the items their records name, each in one query per 100 (S-126-10, S-126-11).
+The read asks for no body (D-242). A wait no relation holds is in an issue's marks (S-160-23: the
+`item depends=` pair of shipmill's own body, or the App's waits-on comment), which the item cache
+keeps: its caller passes them, and the items they name are read in one query per 100.
 
 The walk reads this module too, so it imports neither the walk nor the gate.
 
@@ -19,7 +18,7 @@ The listing's types (`Listing`, `Listed`, `Blocker`, `Source`) are `domain.items
 
 import datetime as dt
 import json
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -28,14 +27,14 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import TEXT_WAIT as TEXT_WAIT  # spec 126: a record of a wait no relation holds
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.listing import DECISION_LABEL as DECISION_LABEL
-from shipmill.domain.items.listing import Blocker, Listed, Listing, Source
+from shipmill.domain.items.listing import Blocker, Listed, Listing, RecordedWaits, Source
 from shipmill.domain.items.verdict import BaseHead
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, item_facts
 from shipmill.forge.graphql_pages import advance
-from shipmill.forge.whole_reads import NO_ACCESS, NOT_FOUND, settled, to_end
+from shipmill.forge.whole_reads import NO_ACCESS, settled, to_end
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 LABELS = 50  # an item's labels read, as the change check reads them
@@ -261,18 +260,15 @@ def resources(refs: Sequence[tuple[str, int]], fields: str) -> str:
     return f"query {{ {aliases} }}"
 
 
-def resolved(
-    refs: Sequence[tuple[str, int]], fields: str, graphql: GraphQL, kinds: Collection[str] = NOT_FOUND
-) -> dict[tuple[str, int], dict[str, Any]]:
-    """Each item of refs GitHub resolved, one query per PAGE of them; one it answers null for is
-    left out, and any other shape is refused. An error of ``kinds`` on an item leaves it out too, and
-    any other fails the read (#3496): GitHub answers a gone item with null and no error"""
+def resolved(refs: Sequence[tuple[str, int]], fields: str, graphql: GraphQL) -> dict[tuple[str, int], dict[str, Any]]:
+    """Each item of refs GitHub resolved, one query per PAGE of them; one it answers null for, or
+    that the token may not read, is left out, and any other shape or error fails the read (#3496)"""
     found: dict[tuple[str, int], dict[str, Any]] = {}
     for start in range(0, len(refs), PAGE):
         chunk = refs[start : start + PAGE]
         asked = {f"r{i}" for i in range(len(chunk))}
         answer = graphql(resources(chunk, fields), {})
-        data = settled(answer, asked.__contains__, "the items text-waits name", kinds)
+        data = settled(answer, asked.__contains__, "the items recorded waits name", NO_ACCESS)
         for i, ref in enumerate(chunk):
             node = data.get(f"r{i}")
             if node is None:
@@ -283,8 +279,6 @@ def resolved(
     return found
 
 
-# S-160-23: what item_depends reads of an issue: its body and its author, and its comments
-ISSUE_RECORDS = "... on Issue { " + item_facts.PULL_DEPENDS + " }"
 ITEM_STATE = "... on Issue { state closedAt } ... on PullRequest { state closedAt }"
 
 
@@ -304,38 +298,39 @@ def line_blocker(ref: tuple[str, int], node: dict[str, Any] | None) -> Blocker:
     return Blocker(ref[0], ref[1], closed, closed_at, Source.LINE)
 
 
-def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: str | None = None) -> dict[int, Listed]:
-    """S-126-11, S-160-23: items, each issue labelled text-wait, with a `line` Blocker for each
-    item it depends on that no relation of it records, as triage's item_depends reads it with the
-    same bot_login (the `item depends=` pair of shipmill's own body, a person's reading's
-    depends=, the App's waits-on comments; a `Depends on` line none, nor a person's pasted pair,
-    D-62): their bodies and comments in one query per PAGE, then the items they name in one query
-    per PAGE. An issue GitHub answers null for keeps its relations alone"""
-    owner, _, name = repo.partition("/")
-    nodes = resolved([(repo, i.number) for i in items], ISSUE_RECORDS, graphql)
-    waits: dict[int, list[tuple[str, int]]] = {}
-    for (_, number), node in nodes.items():
-        if not isinstance(node.get("body"), str) or not isinstance(node.get("comments"), dict):
-            raise refused(f"{repo}#{number} needs its body and its comments", node)
-        item_facts.complete_thread(node, (owner, name), graphql)  # #2960: its older comments
-        waits[number] = [(f"{o}/{n}", k) for o, n, k in item_facts.item_depends(node, (owner, name), bot_login)]
-    targets: dict[tuple[str, int], tuple[str, int]] = {}
-    unrecorded: dict[int, list[tuple[str, int]]] = {}
-    for item in items:
-        recorded = {(b.repo.casefold(), b.number) for b in item.blockers if b.source is Source.RELATION}
-        named = waits.get(item.number, [])
-        unrecorded[item.number] = [ref for ref in named if (ref[0].casefold(), ref[1]) not in recorded]
-        for ref in unrecorded[item.number]:
-            targets.setdefault((ref[0].casefold(), ref[1]), ref)
+def with_recorded(
+    repo: str, items: Mapping[int, Listed], recorded: Mapping[int, RecordedWaits], graphql: GraphQL
+) -> dict[int, Listed]:
+    """S-126-11, S-160-23, D-242: the issues of items whose marks record a wait no relation of theirs
+    holds, each with a `line` Blocker for it. One written on since its marks were read keeps its
+    relations alone. An item open on this list is open; any other's state is read, in one query per PAGE"""
+    here = repo.casefold()
+    waits: dict[int, list[ItemRef]] = {}
+    for number, known in recorded.items():
+        item = items.get(number)
+        if item is None or item.kind is not Kind.ISSUE or item.updated != known.updated:
+            continue
+        related = {ItemRef(b.repo, b.number) for b in item.blockers}
+        if left := [ref for ref in known.waits if ref not in related]:
+            waits[number] = left
+
+    def listed_open(ref: ItemRef) -> bool:
+        return ref.repo.casefold() == here and ref.number in items
+
+    asked = dict.fromkeys(ref for refs in waits.values() for ref in refs if not listed_open(ref))
     # one the token may not read never reads closed, so its wait stands: no reason to fail the list
-    states = resolved(list(targets.values()), ITEM_STATE, graphql, NO_ACCESS) if targets else {}
-    found: dict[int, Listed] = {}
-    for item in items:
-        lines = tuple(
-            line_blocker(ref, states.get(targets[(ref[0].casefold(), ref[1])])) for ref in unrecorded[item.number]
+    states = resolved([(ref.repo, ref.number) for ref in asked], ITEM_STATE, graphql)
+    blockers = {ref: line_blocker((ref.repo, ref.number), states.get((ref.repo, ref.number))) for ref in asked}
+    return {
+        n: replace(
+            items[n],
+            blockers=(
+                *items[n].blockers,
+                *(blockers.get(r) or Blocker(r.repo, r.number, False, None, Source.LINE) for r in refs),
+            ),
         )
-        found[item.number] = replace(item, blockers=(*item.blockers, *lines))
-    return found
+        for n, refs in waits.items()
+    }
 
 
 def with_blockers(node: object, repo: tuple[str, str], graphql: GraphQL) -> object:
@@ -355,11 +350,10 @@ def with_blockers(node: object, repo: tuple[str, str], graphql: GraphQL) -> obje
     return {**node, "blockedBy": {"nodes": to_end(node.get("blockedBy"), later, f"blockers of #{number}")}}
 
 
-def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
+def read(repo: str, graphql: GraphQL, recorded: Mapping[int, RecordedWaits] | None = None) -> Listing:
     """S-123-1: every open issue and pull request, paged, the connections that have more asked
-    for again until neither has; S-126-10, S-126-11: then, only when a listed issue is labelled
-    text-wait, the waits those issues' records hold (S-160-23), read with the --bot-login the
-    triage read takes (D-62), so the two count the same texts as shipmill's own"""
+    for again until neither has; S-126-10, S-126-11: then, only when recorded, the waits the item
+    cache keeps from the open issues' marks, names a wait no relation holds, the items it waits on"""
     owner, _, name = repo.partition("/")
     variables = {"owner": owner, "name": name}
     after: dict[str, str | None] = {"issues": None, "pulls": None}
@@ -383,7 +377,5 @@ def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
             if info["hasNextPage"]:
                 more[connection_name] = advance(info["endCursor"], seen[connection_name], f"open {connection_name}")
         after = more
-    labelled = [found[n] for n in sorted(found) if found[n].text_waits]
-    if labelled:
-        found |= with_lines(repo, labelled, graphql, bot_login)
+    found |= with_recorded(repo, found, recorded or {}, graphql)
     return Listing(found, head)

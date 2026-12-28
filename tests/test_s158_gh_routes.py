@@ -19,7 +19,6 @@ from shipmill.domain.items.thread import Thread
 from shipmill.forge.gh_route import RouteWrite, route_write
 from shipmill.forge.gh_text import text_call
 from shipmill.forge.item_hub import read_thread
-from shipmill.label_registry import TEXT_WAIT
 from shipmill.model import ItemFacts, ItemRef, Kind, Labelled, LabelName
 from shipmill.ops.text_write import text_write
 from shipmill.store import cache as store_cache
@@ -55,12 +54,12 @@ class RouteGh(settle.Gh):
         return super().__call__(argv, env)
 
 
-def warm(root: Path, labels: Sequence[str] = ("focus",), login: str | None = None) -> Path:
-    """The checkout's cache holding rows of 7 (labelled labels in the listing) and 8 that login
+def warm(root: Path, login: str | None = None, waits: Sequence[item_list.Blocker] = ()) -> Path:
+    """The checkout's cache holding rows of 7 (waiting on waits in the listing) and 8 that login
     extracted (None: no App's, as the host's settle opens it), and the repo's listing of both just kept"""
     folder = state_folder(root)
     assert folder is not None
-    reads = settle_reads(labels)
+    reads = settle_reads(waits)
     cache = Cache(folder, reads, lambda: READ_AT, login=lambda: login)
     try:
         cache.refresh(REPO)
@@ -79,13 +78,13 @@ def warm(root: Path, labels: Sequence[str] = ("focus",), login: str | None = Non
     return folder
 
 
-def settle_reads(labels: Sequence[str]) -> Reads:
+def settle_reads(waits: Sequence[item_list.Blocker] = ()) -> Reads:
     from .test_s158_write_through import NoReads
 
     reads = NoReads()
     reads.listings[REPO] = item_list.Listing(
         {
-            7: item_list.Listed(7, Kind.ISSUE, "issue 7", READ_AT, model.Labels.of(labels)),
+            7: item_list.Listed(7, Kind.ISSUE, "issue 7", READ_AT, model.Labels.of(["focus"]), tuple(waits)),
             8: item_list.Listed(8, Kind.ISSUE, "issue 8", READ_AT, model.Labels.of([])),
         }
     )
@@ -125,10 +124,10 @@ def run(root: Path, host: Host, gh: RouteGh, args: Sequence[str], printed: str =
 
 
 def routed(
-    tmp_path: Path, host: Host, args: Sequence[str], printed: str = "", labels: Sequence[str] = ("focus",)
+    tmp_path: Path, host: Host, args: Sequence[str], printed: str = "", waits: Sequence[item_list.Blocker] = ()
 ) -> tuple[Path, RouteGh]:
     root = checkout(tmp_path, settle.HOST_CONFIG)
-    folder = warm(root, labels)
+    folder = warm(root, waits=waits)
     gh = RouteGh()
     assert run(root, host, gh, args, printed) == 0
     assert gh.calls and gh.calls[-1][: len(args[:2])] == list(args[:2])  # no request after the write
@@ -269,9 +268,9 @@ def test_s158_37_a_create_whose_url_wasnt_read_drops_the_listing(tmp_path: Path,
 
 
 # proves: S-158-37
-def test_s158_37_a_comment_on_a_text_wait_issue_drops_the_listing(tmp_path: Path, host: Host) -> None:
-    labels = (TEXT_WAIT,)
-    folder, _ = routed(tmp_path, host, ["issue", "comment", "7", "--body", "Rebased"], labels=labels)
+def test_s158_37_a_comment_on_an_issue_with_a_recorded_wait_drops_the_listing(tmp_path: Path, host: Host) -> None:
+    waits = (item_list.Blocker("x/y", 9, False, None, item_list.Source.LINE),)
+    folder, _ = routed(tmp_path, host, ["issue", "comment", "7", "--body", "Rebased"], waits=waits)
     assert set(rows(folder)) == {EIGHT} and kept(folder) is None  # its blockers are its records
 
 

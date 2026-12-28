@@ -2,27 +2,22 @@
 the record `shipmill link` writes where the forge can't hold the relation, never a `Depends on #N`
 line (S-160-23): on shipmill's own issue the `item depends=` pair that opens its body, on a
 person's issue the App's `waits-on` comment, posted through `shipmill wait`. `unlink` takes the
-record off, the `text-wait` label follows it (S-126-8), and the list read (S-126-11) and doctor
-(S-126-15) read it. `shipmill link --migrate` is gone (S-126-1 to S-126-7 dropped)"""
+record off, and the item cache keeps it for the list read (S-126-11, D-242). `shipmill link
+--migrate` is gone (S-126-1 to S-126-7 dropped)"""
 
-import datetime as dt
 import json
 import re
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_list, item_marks, item_rules, label_waits
-from shipmill.doctor import label_wait_checks
-from shipmill.domain.items import item_text, triage_text
-from shipmill.item_list import Blocker, Listed, Source
-from shipmill.model import ItemRef, Kind, Labels
+from shipmill import item_marks, item_rules
+from shipmill.domain.items import triage_text
+from shipmill.model import ItemRef
 from shipmill.state import triage
 
 from . import chains_out, items, threads
-from .conftest import FakeGitHub
 from .test_chains_show import Forge
 
 REPO = "o/r"
@@ -122,62 +117,6 @@ def test_s160_23_a_depends_on_line_is_no_hold_in_chains_show(capsys: pytest.Capt
     assert rows["o/r#5"]["holds"] == [] and rows["o/r#6"]["holds"] == ["o/r#4"]
 
 
-# -- the list read: S-126-11, S-126-12; doctor: S-126-15
-
-
-def test_s126_11_the_list_read_gives_a_line_blocker_for_each_record() -> None:
-    nodes = {
-        "o/r#4": issue(items.body("Builds it.", depends=("#2", "x/y#9")), by="shipmill-o", bot=True),
-        "o/r#5": issue("Needs it.\n\nDepends on #3", comments=(refused_wait("x/y#8"),)),
-    }
-    states = {
-        "x/y#9": {"state": "CLOSED", "closedAt": "2026-10-27T09:00:00Z"},
-        "x/y#8": {"state": "OPEN", "closedAt": None},
-    }
-
-    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        if "comments" in query:  # the records, each with its own number
-            return {"data": {a: {**nodes[f"{r}#{n}"], "number": int(n)} for a, r, n in RESOURCE.findall(query)}}
-        return {"data": {a: states.get(f"{r}#{n}") for a, r, n in RESOURCE.findall(query)}}
-
-    at = dt.datetime(2026, 10, 27, 8, tzinfo=dt.UTC)
-    labelled = [
-        Listed(4, Kind.ISSUE, "a", at, Labels.of([TEXT_WAIT]), (Blocker(REPO, 2, False, None),)),
-        Listed(5, Kind.ISSUE, "b", at, Labels.of([TEXT_WAIT])),
-    ]
-    found = item_list.with_lines(REPO, labelled, graphql)
-    assert found[4].blockers == (
-        Blocker(REPO, 2, False, None),  # the relation records #2: no line blocker for it
-        Blocker("x/y", 9, True, dt.datetime(2026, 10, 27, 9, tzinfo=dt.UTC), Source.LINE),
-    )
-    assert found[5].blockers == (Blocker("x/y", 8, False, None, Source.LINE),)  # its Depends on line names none
-    assert found[4].freed(at)  # S-126-12
-
-
-def test_s126_15_doctor_reads_the_records_of_a_text_wait_issue() -> None:
-    own = issue(items.body("Builds it.", depends=("#2", "#3")), by="shipmill-o", bot=True)
-    recorded = {"nodes": [{"number": 2, "repository": {"nameWithOwner": REPO}}]}
-    answer = {
-        "data": {
-            "repository": {
-                "nameWithOwner": REPO,
-                "waits": {
-                    "totalCount": 2,
-                    "nodes": [
-                        {**own, "number": 4, "blockedBy": recorded},
-                        {**issue("Depends on #6"), "number": 5, "blockedBy": {"nodes": []}},
-                    ],
-                },
-                "blockedIssues": {"totalCount": 0, "nodes": []},
-                "blockedPulls": {"totalCount": 0, "nodes": []},
-            }
-        }
-    }
-    found = label_waits.parse(answer)
-    assert [(w.number, w.named) for w in found.waits] == [(4, (ItemRef(REPO, 2), ItemRef(REPO, 3))), (5, ())]
-    assert found.waits[0].recorded == frozenset({(REPO, 2)})
-
-
 # -- D-62 in every reader and in link/unlink: a person's pasted pair or waits-on holds nothing
 
 
@@ -194,28 +133,6 @@ def test_s160_23_any_app_counts_a_bots_texts_alone() -> None:
     assert depends(pasted_issue(), triage.ANY_APP) == ["x/y#8"]  # an App whose login is unknown
     own = issue(items.body("Builds it.", depends=("#12",)), by="shipmill-o", bot=True)
     assert depends(own, triage.ANY_APP) == ["o/r#12"]
-
-
-def test_s160_23_the_list_read_and_doctor_read_with_the_triage_reads_login() -> None:
-    node = {**pasted_issue(), "number": 5}
-
-    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        if "comments" in query:
-            return {"data": {a: node for a, _, _ in RESOURCE.findall(query)}}
-        return {"data": {a: {"state": "OPEN", "closedAt": None} for a, _, _ in RESOURCE.findall(query)}}
-
-    at = dt.datetime(2026, 10, 27, 8, tzinfo=dt.UTC)
-    labelled = [Listed(5, Kind.ISSUE, "b", at, Labels.of([TEXT_WAIT]))]
-    found = item_list.with_lines(REPO, labelled, graphql, BOT)
-    assert found[5].blockers == (Blocker("x/y", 8, False, None, Source.LINE),)
-    waits = {"totalCount": 1, "nodes": [{**node, "blockedBy": {"nodes": []}}]}
-    blocked = {"totalCount": 0, "nodes": []}
-    repository = {"nameWithOwner": REPO, "waits": waits, "blockedIssues": blocked, "blockedPulls": blocked}
-    parsed = label_waits.parse({"data": {"repository": repository}}, label_waits.ANY_APP)
-    assert parsed.waits[0].named == (ItemRef("x/y", 8),)
-    github = FakeGitHub()
-    label_wait_checks(github, app=True)
-    assert github.waits_login == label_waits.ANY_APP  # doctor, which reads no login, where app_id is set
 
 
 def test_s160_23_no_skill_says_link_writes_a_depends_on_line() -> None:
@@ -246,7 +163,6 @@ def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
     node = {**issue("Needs the parser.", comments=(pasted,)), "labels": {"nodes": [{"name": TEXT_WAIT}]}}
     for login in (None, "amy"):  # no --bot-login, and shipmill writing as a person
         assert depends(node, login) == []
-        assert item_text.recorded_depends(node, ("o", "r"), login) == []
         assert (
             triage_text.cycle_links({**node, "labels": {"nodes": [{"name": "human"}]}}, ("o", "r"), "Triage:", login)
             == []

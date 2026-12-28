@@ -1,5 +1,5 @@
 """What the old readers still take from the triage read (spec 148, S-148-5): the item codec's names and
-the holder rule that `label_waits` and `walk` read here, the roles' table, the runners and the reads of
+the holder rule that `walk` reads here, the roles' table, the runners and the reads of
 accepted work. The command is `shipmill state triage`, `commands/state_triage.py`, whose docstring
 defines each state.
 """

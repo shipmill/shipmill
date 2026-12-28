@@ -19,7 +19,7 @@ from shipmill.domain.reference import ItemRef
 
 # -- spec 158 section 11 (D-217): what a write of shipmill's own names, so the cache follows it --
 
-# a comment's wait record: a pull request's wait (pull_depends), an issue's only while it carries text-wait
+# a comment's wait record, a pull request's (pull_depends) and an issue's (item_depends)
 _WAITS_ON_KIND = "waits-on"
 
 
@@ -269,32 +269,30 @@ def github_time(at: dt.datetime) -> str:
     return at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _waits_record(facts: ItemFacts, marks: Sequence[Marker], text_wait: LabelName) -> bool:
+def _waits_record(marks: Sequence[Marker]) -> bool:
     """Whether a comment's markers record what a full read takes the item's waits_on from: a
-    reading of its body, whose `depends=` the read binds (body_depends), and a waits-on pair on a
-    pull request (pull_depends) or on an issue carrying text-wait (item_depends)"""
-    if any(m.kind == READ_KIND and m.values.get("of") == CommentRef(None) for m in marks):
-        return True
-    waits = facts.kind is Kind.PULL or text_wait in facts.labels
-    return waits and any(m.kind == _WAITS_ON_KIND for m in marks)
+    reading of its body, whose `depends=` the read binds (body_depends), and a waits-on pair
+    (pull_depends, item_depends)"""
+    return any(
+        m.kind == _WAITS_ON_KIND or (m.kind == READ_KIND and m.values.get("of") == CommentRef(None)) for m in marks
+    )
 
 
-def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: LabelName) -> ItemFacts | None:
+def apply_change(facts: ItemFacts, change: Change, extract: Extract) -> ItemFacts | None:
     """S-158-32: an item's facts once one write of shipmill's own moved them, a pure function of
     the facts, the change and what a read extracts from a text; None where the change can't be
     applied to them, so the row is dropped and read again (S-158-34): a comment edit of a comment
     the facts don't hold, a comment they hold already or one older than their newest (a read
     after the write, or a later write's settle, came first), a close with no time, a reopen, a
-    create (its item has no facts yet), a change of a wait's records (a reading of the body, a
-    pull request's waits-on comment, an issue's while it carries text-wait, or the text-wait
-    label, which moves what records the wait), and a relation the facts can't take"""
+    create (its item has no facts yet), a change of a wait's records (a reading of the body or a
+    waits-on comment), and a relation the facts can't take"""
     if facts.ref not in changed(change):
         raise ShipmillError(f"a change of {change.ref} applies to its own item's facts, not {facts.ref}'s")
     if isinstance(change, Commented):
         if any(c.id == change.id or c.at > change.at for c in facts.comments):
             return None  # a read after the write holds it already, or a later write's settle ran first
         own, marks, malformed, asks = extract(change.ref, change.body, change.author, change.at)
-        if _waits_record(facts, marks, text_wait):
+        if _waits_record(marks):
             return None
         remark = Remark(change.author, change.at, own, change.id, None, marks, malformed, asks)
         return _replaced(facts, comments=(*facts.comments, remark))
@@ -304,13 +302,11 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
             return None
         old = facts.comments[at]
         own, marks, malformed, asks = extract(change.ref, change.body, old.author, old.at)
-        if _waits_record(facts, marks, text_wait) or _waits_record(facts, old.marks, text_wait):
+        if _waits_record(marks) or _waits_record(old.marks):
             return None
         remark = Remark(old.author, old.at, own, old.id, change.edited, marks, malformed, asks)
         return _replaced(facts, comments=(*facts.comments[:at], remark, *facts.comments[at + 1 :]))
     if isinstance(change, Labelled):
-        if text_wait in Labels((*change.added, *change.removed)):
-            return None
         return _replaced(facts, labels=change.on(facts.labels))
     if isinstance(change, ItemClosed):
         if change.at is None or change.actor is None or not facts.open:
@@ -323,22 +319,24 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
         return None
     if isinstance(change, Reviewed):
         return facts
-    return _relation(facts, change, text_wait)
+    return _relation(facts, change)
 
 
-def _relation(facts: ItemFacts, change: Linked | Unlinked, text_wait: LabelName) -> ItemFacts | None:
+def _relation(facts: ItemFacts, change: Linked | Unlinked) -> ItemFacts | None:
     """A link's or an unlink's facts on either of its items (`apply_change`)"""
     linked = isinstance(change, Linked)
     if change.kind is LinkKind.WAITS_ON:
         if facts.ref == change.other:
             return facts  # a blocked-by relation is a fact of the waiting item alone
-        if facts.kind is not Kind.ISSUE or text_wait in facts.labels:
-            return None  # a pull request's wait is a comment, and text-wait moves what records a wait
-        recorded = facts.body is not None and any(
-            change.other in _refs_of(m.values.get("depends")) for m in facts.body.marks
+        if facts.kind is not Kind.ISSUE:
+            return None  # a pull request's wait is a comment
+        paired = () if facts.body is None else facts.body.marks
+        said = (m for c in facts.comments for m in c.marks if m.kind == _WAITS_ON_KIND)
+        recorded = any(change.other in _refs_of(m.values.get("depends")) for m in paired) or any(
+            change.other in _refs_of(m.values.get("item")) for m in said
         )
         if not linked and recorded:
-            return None  # unlink takes the item off its body's depends pair too
+            return None  # unlink takes the item's own record of the wait away too
         lines = tuple(r for r in facts.waits_on if r not in facts.blocked_by)
         if linked:
             blocked = tuple(dict.fromkeys((*facts.blocked_by, change.other)))

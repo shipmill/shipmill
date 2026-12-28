@@ -424,7 +424,6 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
 - D-58
 - D-87
 - D-124
-- D-149
 - D-157
 - D-164
 - D-167
@@ -438,6 +437,7 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
 - D-224
 - D-226
 - D-237
+- D-242
 
 ## Issues
 

@@ -520,6 +520,7 @@ states above.
   answer` finds a question open by S-171-46's function
 - S-171-27: `link`, `unlink`, `script chains link` and `script chains unlink` are one operation with
   `Code` refusals, refuse a cycle before any write, and keep the `text-wait` label as D-149 says
+  (the label is gone since #3637, S-173-34, D-242)
 - S-171-28: `wait` and `project check` run from `commands/`, and `link` on a pull request posts its wait
   in the same process; a comment that fails after the link landed is reported with the link in `written`
 - S-171-29: `decision ask`, `decision decide` and `triage verdict` run from `commands/`, and each comment
@@ -588,7 +589,6 @@ states above.
 - D-78
 - D-79
 - D-139
-- D-149
 - D-182
 - D-187
 - D-188
@@ -605,6 +605,7 @@ states above.
 - D-229
 - D-230
 - D-231
+- D-242
 
 ## Issues
 

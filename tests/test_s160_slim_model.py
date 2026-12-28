@@ -13,14 +13,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import label_waits, model
+from shipmill import model
 from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts, watch_reads
 from shipmill.forge.reads import GitHubReads
 from shipmill.state import triage
 
-from . import test_s160_issue_depends as waits
 from . import test_s160_pr_depends as pulls
 from . import threads
 from . import watch_out as watch
@@ -225,34 +224,3 @@ def test_2960_the_watchs_pull_request_read_pages_a_long_thread_back() -> None:
     prs = watch.listed_prs("o/r", pulls.BOT, False, run)
     assert {p["number"]: p["depends"] for p in prs} == {7: [], 8: ["o/r#12"]}
     assert len(asked) == 3  # the list, the chunk, #8's older page alone
-
-
-def test_2960_the_doctors_text_wait_read_pages_a_long_thread_back() -> None:
-    long, older = windowed(waits.issue("Needs it.", comments=(waits.refused_wait("x/y#8"),)))
-    answer: dict[str, Any] = {
-        "data": {
-            "repository": {
-                "nameWithOwner": "o/r",
-                "waits": {
-                    "totalCount": 2,
-                    "nodes": [
-                        {**long, "number": 4, "blockedBy": {"nodes": []}},
-                        {**waits.issue("Needs that."), "number": 5, "blockedBy": {"nodes": []}},
-                    ],
-                },
-                "blockedIssues": {"totalCount": 0, "nodes": []},
-                "blockedPulls": {"totalCount": 0, "nodes": []},
-            }
-        }
-    }
-    queries: list[str] = []
-
-    def graphql(query: str, variables: Any) -> dict[str, Any]:
-        queries.append(query)
-        assert "number: 4)" in query and variables == {"owner": "o", "name": "r"}
-        return older_answer(older)
-
-    label_waits.complete(answer, graphql)
-    found = label_waits.parse(answer)
-    assert [(w.number, w.named) for w in found.waits] == [(4, (model.ItemRef("x/y", 8),)), (5, ())]
-    assert len(queries) == 1

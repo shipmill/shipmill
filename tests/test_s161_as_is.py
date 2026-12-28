@@ -297,7 +297,7 @@ def test_3172_an_empty_cache_with_agents_set_answers_n(
         def __getattr__(self, name: str) -> object:
             return getattr(forge, name)
 
-        def listing(self, repo: str) -> item_list.Listing:
+        def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
             logins.append(self._bot_login())
             return forge.listing(repo)
 

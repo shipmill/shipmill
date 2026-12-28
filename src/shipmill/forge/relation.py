@@ -3,7 +3,7 @@ which sees the owner's other repos, and written with the token the link's repos 
 
 import functools
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -11,10 +11,9 @@ from urllib.parse import quote
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_marks, readings
 from shipmill.domain.items.chain import ChainItem, linked
-from shipmill.domain.items.change import Labelled, Linked, Rewritten, Unlinked
+from shipmill.domain.items.change import Linked, Rewritten, Unlinked
 from shipmill.domain.items.item_text import app_texts, comment_id, holding_waits, issue_waits, own_waits
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import LabelName
 from shipmill.domain.items.label_registry import GOAL_PLAN
 from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.relations import ItemUnread, Linkable, OwnWait
@@ -79,12 +78,10 @@ REMOVE = {
 @dataclass(frozen=True, slots=True)
 class Reach:
     """The tokens a link goes through: `writer` for its writes, and for its reads the host's login, but
-    each repo of `tokens`, by its name in lower case, through that writer's own. `blockers` are the
-    repos whose tokens may show a blocker the host's login can't see"""
+    each repo of `tokens`, by its name in lower case, through that writer's own"""
 
     writer: Writer
     tokens: Mapping[str, Writer] = field(default_factory=dict)
-    blockers: Mapping[str, Writer] = field(default_factory=dict)
 
     @classmethod
     def of(
@@ -92,9 +89,8 @@ class Reach:
     ) -> Reach:
         """The tokens of a link from the checkout of the writer's repo. In a product's home, the coordinator
         reads a listed repo with the App's token over its owner's listed repos, which covers the home of the
-        same owner too, and writes with it where either item is in one it covers. Every link of a home's own
-        issue asks that token for a blocker the host's login doesn't show"""
-        if product is None or not product.repos:
+        same owner too, and writes with it where either item is in one it covers"""
+        if product is None or not product.repos or not coordinated:
             return cls(writer)
         item, other = link
         home = writer.repo
@@ -105,15 +101,11 @@ class Reach:
                 owners[owner] = writer.over(repo, product.coordinated(repo, writer.command), home)
         tokens = {repo.casefold(): owners[_owner(repo)] for repo in product.repos}
         same = owners.get(_owner(home))
-        at_home = item.repo.casefold() == home.casefold()
-        blockers = {repo: token for repo, token in tokens.items() if token is same} if at_home else {}
-        if not coordinated:
-            return cls(writer, blockers=blockers)
         writes = tokens.get(item.repo.casefold())
         if writes is None:
             covering = tokens.get(other.repo.casefold())
             writes = covering if covering is not None and covering is same else writer
-        return cls(writes, tokens, blockers)
+        return cls(writes, tokens)
 
     def reads(self, ref: ItemRef) -> Runner:
         own = self.token(ref)
@@ -194,7 +186,6 @@ class Relations(ItemHub):
             open=node["state"] == "OPEN",
             private=repository.get("isPrivate") is True,
             body=body,
-            labels=labels,
             own=own,
             plan=kind is Kind.ISSUE and (GOAL_PLAN in labels or (own and plan_marks.plan(body) is not None)),
             pair=pair,
@@ -233,18 +224,6 @@ class Relations(ItemHub):
                 raise ShipmillError(f"GitHub gave the same page of {one.ref}'s blocked-by relations twice")
             cursors.add(cursor)
             variables = {**variables, "cursor": cursor}
-
-    def unblocked(self, one: Linkable, wanted: Collection[ItemRef]) -> frozenset[ItemRef]:
-        left = set(wanted)
-        tokens = dict.fromkeys(self._reach.blockers.get(ref.repo.casefold()) for ref in wanted)
-        for run in (self._reach.reads(one.ref), *(token.graphql for token in tokens if token)):
-            if not left:
-                break
-            try:
-                left -= self._blockers(run, one)
-            except RelationFailed:
-                continue  # a forge without the relation holds none of them
-        return frozenset(left)
 
     def loop(self, one: Linkable, other: Linkable) -> tuple[ItemRef, ...] | None:
         """Walks what other waits on, the fewest steps first, by the holds `script chains show` reads;
@@ -338,14 +317,6 @@ class Relations(ItemHub):
         route = f"repos/{ref.repo}/issues/comments/{comment}"
         self._writer.write(ref, ["api", route, "--silent", "-X", "DELETE"])
         return Rewritten(ref)
-
-    def mark(self, ref: ItemRef, label: str) -> Labelled:
-        self._writer.write(ref, ["api", f"{_issue(ref)}/labels", "--silent", "-X", "POST", "-f", f"labels[]={label}"])
-        return Labelled(ref, (LabelName(label),), ())
-
-    def unmark(self, ref: ItemRef, label: str) -> Labelled:
-        self._writer.write(ref, ["api", f"{_issue(ref)}/labels/{quote(label, safe='')}", "--silent", "-X", "DELETE"])
-        return Labelled(ref, (), (LabelName(label),))
 
 
 def _owner(repo: str) -> str:

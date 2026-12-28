@@ -714,7 +714,7 @@ amendment on how tests move (answer 9); the sections above now say so:
 | D-146 | Trusted comment on idle gate runs change check | retired | Superseded by D-179: every pre-check move runs the change check |
 | D-147 | no_github end, save rate limit's github_limit | kept | Hard-won session-end rule from an incident; v2 session-end reader must honour it |
 | D-148 | List read reads bodies of text-wait issues | retired | Superseded by D-149 |
-| D-149 | text-wait label written only with link change | retired | Replaced by wait markers and native blocked-by held in the item cache; no body reads |
+| D-149 | text-wait label written only with link change | retired | Superseded by D-242: wait markers and native blocked-by held in the item cache; no body reads |
 | D-150 | Rebase-conflict session counts as head writer | kept | Review independence rule enforced by the delivery hook holds |
 | D-151 | Green PR behind only non-code lands | kept | Landing rule holds |
 | D-152 | Accept naming a measure requests its plan | kept | Product intake rule holds, refined by D-173 |

@@ -5,7 +5,6 @@ still read: the pool's full read, the gate's change check and its waits-on read,
 
 from __future__ import annotations
 
-import datetime as dt
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,20 +12,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list
 from shipmill.domain.items import pool_findings
 from shipmill.domain.items.pool_findings import Serves
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts, pool_reads
 from shipmill.forge.change_check import check, waits_on, waits_query
-from shipmill.item_list import Blocker, Listed, Source
-from shipmill.model import ItemRef, Kind, Labels
+from shipmill.model import ItemRef
 from shipmill.state import triage
 
 from . import chains_out, threads
 from . import pool_world as pools
 from . import test_gate_walk as gate
-from . import test_s160_issue_depends as waits
 from .test_pool import verdict
 from .test_s160_slim_model import noise, older_answer
 from .test_s171_link import long_thread
@@ -125,35 +121,6 @@ def test_3041_s089_12_waits_on_reads_a_long_thread_back() -> None:
     assert triage.WINDOW_INFO in waits_query([7])
     assert waits_on("o/r", [7, 8], "shipmill-o[bot]", graphql) == {7: ItemRef("o/r", 12)}
     assert len(queries) == 2
-
-
-# -- the list read's line blockers (S-126-11, S-160-23)
-
-
-def test_3041_s126_11_with_lines_reads_a_long_thread_back() -> None:
-    newest, older = windowed([waits.refused_wait("x/y#8")])
-    nodes = {
-        "o/r#4": {**waits.issue("Needs it."), "comments": newest},
-        "o/r#5": waits.issue("Needs that."),
-    }
-    queries: list[str] = []
-
-    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        queries.append(query)
-        if 'before: "c2"' in query:
-            assert "number: 4)" in query and variables == {"owner": "o", "name": "r"}
-            return older_answer(older)
-        found = waits.RESOURCE.findall(query)
-        if "comments" in query:  # the records, each with its own number
-            return {"data": {a: {**nodes[f"{r}#{n}"], "number": int(n)} for a, r, n in found}}
-        return {"data": {a: {"state": "OPEN", "closedAt": None} for a, _, _ in found}}
-
-    at = dt.datetime(2026, 10, 27, 8, tzinfo=dt.UTC)
-    labelled = [Listed(n, Kind.ISSUE, "a", at, Labels.of([waits.TEXT_WAIT])) for n in (4, 5)]
-    found = item_list.with_lines(waits.REPO, labelled, graphql, waits.BOT)
-    assert found[4].blockers == (Blocker("x/y", 8, False, None, Source.LINE),)
-    assert found[5].blockers == ()
-    assert len(queries) == 3  # the records, #4's older page, the states
 
 
 # -- chains.py's reads: resolve (link, unlink) and the walk's items (show)

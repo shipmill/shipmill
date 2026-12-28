@@ -16,7 +16,7 @@ from shipmill.forge import item_list, plan_reads, product_counts
 from shipmill.forge.change_check import check
 from shipmill.forge.graphql_pages import Variables
 
-from .test_list_read_line_waits import GitHub, node, page, records, relation, state
+from .test_list_read_line_waits import GitHub, node, page, recorded, relation, state
 
 REPO = "romamo/demo"
 HELD_AT = dt.datetime(2026, 11, 1, tzinfo=dt.UTC)
@@ -28,37 +28,28 @@ STUCK = {"pageInfo": {"hasNextPage": True, "endCursor": None}, "nodes": []}
 
 
 class Failing(GitHub):
-    """The list read's GitHub, whose read of some items by URL answers null with an error of a kind"""
+    """The list read's GitHub, whose read of an item by URL answers null with an error of a kind"""
 
-    def __init__(self, asked: str, kind: str) -> None:
-        waits = {f"{REPO}#4": records("#2")}
-        super().__init__([page([node(4, "text-wait")])], waits, {f"{REPO}#2": state("OPEN")})
-        self.asked, self.kind = asked, kind
+    def __init__(self, kind: str) -> None:
+        super().__init__([page([node(4)])], {f"{REPO}#2": state("OPEN")})
+        self.kind = kind
 
     def __call__(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
         answer = super().__call__(query, variables)
-        if "resource(" not in query or ("comments" in query) is not (self.asked == "records"):
+        if "resource(" not in query:
             return answer
         return {"data": {"r0": None}, "errors": [{"type": self.kind, "path": ["r0"], "message": "No."}]}
 
 
-@pytest.mark.parametrize(
-    ("asked", "kind"),
-    [("records", "SERVICE_UNAVAILABLE"), ("records", "FORBIDDEN"), ("states", "SERVICE_UNAVAILABLE")],
-)
-def test_3496_an_error_on_an_item_fails_the_list(asked: str, kind: str) -> None:
-    with pytest.raises(ShipmillError, match=kind):
-        item_list.read(REPO, Failing(asked, kind))
+def test_3496_an_error_on_an_item_fails_the_list() -> None:
+    with pytest.raises(ShipmillError, match="SERVICE_UNAVAILABLE"):
+        item_list.read(REPO, Failing("SERVICE_UNAVAILABLE"), {4: recorded(f"{REPO}#2")})
 
 
 @pytest.mark.parametrize("kind", ["NOT_FOUND", "FORBIDDEN"])
 def test_3496_a_wait_on_an_item_the_token_cant_read_stands(kind: str) -> None:
-    (found,) = item_list.read(REPO, Failing("states", kind)).items[4].blockers
+    (found,) = item_list.read(REPO, Failing(kind), {4: recorded(f"{REPO}#2")}).items[4].blockers
     assert (found.number, found.closed) == (2, False)
-
-
-def test_3496_a_deleted_issues_records_are_none() -> None:
-    assert item_list.read(REPO, Failing("records", "NOT_FOUND")).items[4].blockers == ()
 
 
 # -- blockers past the first page

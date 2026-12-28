@@ -130,7 +130,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "login",
         "own_body",
         "own_waits",
-        "recorded_depends",
         "refused_id",
         "remark",
         "said",

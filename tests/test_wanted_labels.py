@@ -12,7 +12,7 @@ CONFIG = 'name = "demo"\nmode = "off"\n'
 AGENTS = CONFIG + '\n[agents]\nprompt = "/t"\n'
 APP = AGENTS + "app_id = 7\n"
 WINDOW = '\n[land.window]\ntimezone = "UTC"\nlabels = ["rollout:high"]\n'
-BASE = {"postponed", "blocked", "shipmill-hold", "text-wait", "release-blocker"}
+BASE = {"postponed", "blocked", "shipmill-hold", "release-blocker"}
 OF_AGENTS = {
     "needs-decision",  # S-005-16, D-21
     "human",  # S-017-21

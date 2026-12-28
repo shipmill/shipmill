@@ -14,12 +14,10 @@ from shipmill.forge.item_list import CONNECTIONS as CONNECTIONS
 from shipmill.forge.item_list import DECISION_LABEL as DECISION_LABEL
 from shipmill.forge.item_list import DEFAULT_HEAD as DEFAULT_HEAD
 from shipmill.forge.item_list import ISSUE_NODES as ISSUE_NODES
-from shipmill.forge.item_list import ISSUE_RECORDS as ISSUE_RECORDS
 from shipmill.forge.item_list import ITEM_STATE as ITEM_STATE
 from shipmill.forge.item_list import LABELS as LABELS
 from shipmill.forge.item_list import PAGE as PAGE
 from shipmill.forge.item_list import PULL_NODES as PULL_NODES
-from shipmill.forge.item_list import TEXT_WAIT as TEXT_WAIT
 from shipmill.forge.item_list import GraphQL as GraphQL
 from shipmill.forge.item_list import blocker as blocker
 from shipmill.forge.item_list import branch_head as branch_head
@@ -39,4 +37,4 @@ from shipmill.forge.item_list import repository as repository
 from shipmill.forge.item_list import resolved as resolved
 from shipmill.forge.item_list import resources as resources
 from shipmill.forge.item_list import whole as whole
-from shipmill.forge.item_list import with_lines as with_lines
+from shipmill.forge.item_list import with_recorded as with_recorded

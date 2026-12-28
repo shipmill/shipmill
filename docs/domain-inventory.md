@@ -121,8 +121,6 @@ The item as read:
 | `domain.items.area_history.IncidentIssue` | `number`, `title`, `body`, `created`, `closed`, `author` of an issue labelled as an incident | `forge.area_reads` | `domain.items.area_history` |
 | `github.LabelledItems` | the `numbers` and `total` carrying a label | `github` | `github` |
 | `domain.items.credit.FiledIssue` | `number`, author, `labels`, `parent` of an issue a merge closes | `forge.credit_reads` | `domain.items.credit`, `cli` |
-| `label_waits.TextWait` | `number`, `body`, `recorded` blocked-by items of a `text-wait` issue | `label_waits` | `label_waits` |
-| `label_waits.LabelWaits` | the repo's `text-wait` and `blocked` items | `label_waits` | `github` |
 | `domain.items.permission_item.PermissionItem` | `repo`, `number`, `mark`, `open` of a permission notice | `forge.installation_reads` | `ops.permission_issue` |
 | `gate.OpenIssues`, `autonomy._Issues` | Protocols: what their module reads of open issues | none | `gate`, `autonomy` |
 | `domain/items/relations.Linkable` | an item as a link reads it: `ref` (`ItemRef`), `kind: Kind`, `open`, `plan`, its own `pair` and `waits` | `forge/relation` | `ops/link`, `ops/wait`, `ops/project_check` |
@@ -247,9 +245,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `model.LinkKind` | the relations of an item's facts, whatever form filled them (spec 158): `waits_on`, `parent`, `child`, `closes`; the first part of Part 5 step 6 (Wait) | `model`, `store/cache` (one `links` row per relation) | `store/cache` |
-| `item_list.Blocker` | `repo`, `number` (None for an unknown line), `closed`, `closed_at`, `source` (`relation` W4 or `line` W1 marked `text-wait`) | `item_list` | `walk`, `start` |
+| `item_list.Blocker` | `repo`, `number` (None for an unknown line), `closed`, `closed_at`, `source` (`relation` W4 or `line` a wait the issue's marks record, from the item cache) | `item_list` | `walk`, `start` |
 | `model.Waiter` | `ref`, `bucket`, `waits_on`, `title` of an issue that waits on the item | `item_links` | `walk` (the gate's listing, through `model.Item`) |
-| `label_waits.TextWait.recorded` | W4 relations of a `text-wait` issue | `label_waits` | `label_waits` |
 | `domain/gate/gate_records.WaitedItem` | what GitHub says of a W13 marker's item, a `model.ItemRef` (spec 153) | `walk` | `walk`, `gate` |
 | `command_marks.WaitMark` | a waits-on pair: the `item: ItemRef` waited on, and `turn` (a turn behind it in the merge order, which holds nothing) | `command_marks`, `ops/link` | `item_facts`, `ops/link`, `forge/relation` |
 | `ops.wait.Wait`, `domain/items/relations.RelationHub` | `shipmill wait`'s request (`number`, `on` as text, `why`, `turn`, spec 147), and the GitHub calls a link needs, which `forge.relation.Relations` makes | `commands/wait`, `forge/relation` | `ops/link`, `ops/wait`, `ops/project_check` |
@@ -379,7 +376,7 @@ compare through `model.Labels`. No item label's name is lowercased by hand in `s
 
 `status.Pull.maintainer`, `domain/gate/depends.py` (`MAINTAINER_LABELS`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
-`item_list.Listed` (`needs-decision`, `text-wait`), the change check's `Pull.asked` and `triage_state.py`
+`item_list.Listed` (`needs-decision`), the change check's `Pull.asked` and `triage_state.py`
 (`needs-decision`) compare it as GitHub spells it. `github.PullChange.labels` keeps GitHub's
 spelling on purpose (S-030-23).
 
@@ -527,15 +524,13 @@ The launch's brief line (`NEW #774`) is a fourth text form, kept by `gate.Launch
 
 **Status: open**, as `docs/state-model.md` 2.1. Spec 158 gave the facts one relation,
 `model.LinkKind.WAITS_ON` (`model.py:782`), filled from a blocked-by relation, a `Depends on` line
-and a hold, but the list read still carries a W4 relation and a record marked `text-wait` alone
-(`item_list.Source`, `item_list.py:59` to `63`; `item_facts.recorded_depends`,
-`item_facts.py:498`), so the case below reproduces.
+and a hold, but the list read still carries a W4 relation and an issue's recorded wait alone
+(`item_list.Source`), so the case below reproduces.
 
-`item_list.Blocker` carries W4 and a W1 line marked `text-wait`; `chains.Item.holds` carries W1,
+`item_list.Blocker` carries W4 and a recorded wait; `chains.Item.holds` carries W1,
 W4 and W5; `triage_state.py` reads W1, W3, W4 and W5. This is `docs/state-model.md` 2.1, with its
-case: an issue held by a W5 parent, or by a W1 line on an issue not labelled `text-wait` (spec 126
-reads the line only with the label), on an item in another repo isn't due on the list read when
-that item closes.
+case: an issue held by a W5 parent on an item in another repo isn't due on the list read when that
+item closes. A recorded wait is read whatever the issue's labels (D-242).
 
 ### 2.8 One JSON line, three readers
 
@@ -670,8 +665,8 @@ nothing.
 6. **Wait** (2.7): follows `docs/state-model.md` Part 3, whose sources decide what a blocker
    carries. Its first part landed with spec 158: `model.LinkKind`, the relations an item's
    facts carry, whatever form filled them. **Partly done**: the facts' relation is one
-   (`LinkKind.WAITS_ON`); the list read's `item_list.Blocker` still carries W4 and a `text-wait`
-   record alone (2.7)
+   (`LinkKind.WAITS_ON`); the list read's `item_list.Blocker` still carries W4 and a recorded
+   wait alone (2.7)
 7. **Watch row** (2.8), **project head**: one parser per JSON line. **Partly done**: the project
    head is read as `HeadShown`, with no JSON line (spec 171); the gate walks the watch's own
    row (S-169-28), and `status` reads it in its process (spec 169 slice 20; `status.Row` is
@@ -874,7 +869,6 @@ the issue that splits it.
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/items/label_registry.py` since spec 166, which the flat module imports back |
-| `label_waits` | Model | the waits of `text-wait` and `blocked` items, as doctor reads them (spec 126) |
 | `land` | Operations | tags a release commit, puts it on its lane, publishes it |
 | `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
 | `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056); `policy/land_window.py` since spec 171, its last held merge read by `forge/held_merges.py` |
@@ -942,7 +936,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `domain/gate/decision_log`, `host/decision_file` and `ops/decision_add` since spec 175, the script a guard and the command |
 | `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `domain/gate/spec_*`, `host/spec_*` and `ops/spec_new` since spec 175, the script a guard and the command |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `host/suite_lock` since spec 175, the script a guard and the command |
-| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its command is `src/shipmill/commands/state_triage.py`, its rules `domain/items/triage_*.py` and `domain/items/closed_rules.py` and its reads `forge/triage_*.py` since spec 169; `src/shipmill/state/triage.py` keeps the names `walk.py`, `label_waits.py`, `item_cache.py` and `items show` still import (#3585); the script runs the command |
+| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its command is `src/shipmill/commands/state_triage.py`, its rules `domain/items/triage_*.py` and `domain/items/closed_rules.py` and its reads `forge/triage_*.py` since spec 169; `src/shipmill/state/triage.py` keeps the names `walk.py`, `item_cache.py` and `items show` still import (#3585); the script runs the command |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; it runs `state upstream`, `commands/state_upstream.py` since spec 169, over `domain/items/upstream_reports.py` and `forge/upstream_reads.py` |
 | `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079); the command is `src/shipmill/commands/script_base__red.py` since spec 171's slice 7, the script a guard that runs it |
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments; it runs `script changelog-guard check`, `move` and `union` (spec 174) |

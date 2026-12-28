@@ -234,7 +234,7 @@ this spec:
 - D-111: an idle subject wakes on what it waits on, or once after `idle_days`; refined by the
   `D-n` above, which takes what it waits on from the outcome
 - D-154: the list read is unchanged; the outcome rides spec 089's comment read, not the list; no label is written or read, so no label write is excepted from a change
-- D-149: `text-wait` is written only with the link change; this spec writes no label
+- D-242: no label marks a recorded wait; this spec writes no label
 
 ## Issues
 

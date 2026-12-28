@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import autonomy, domain, item_list, label_registry, model, triage_states
+from shipmill import autonomy, domain, model, triage_states
 from shipmill.domain import author
 from shipmill.domain.gate import start
-from shipmill.domain.items import clause, hub, label, readings, repo_reads, source, stage, verdict
+from shipmill.domain.items import clause, hub, readings, repo_reads, source, stage, verdict
 from shipmill.domain.items import triage_states as domain_triage_states
 
 from .test_v2_imports import SRC, imports, under, v2_files
@@ -177,15 +177,3 @@ def test_s166_11_app_of_is_a_login_rule_of_domain(login: str | None, app: str | 
     """S-166-11 (S-3): the login rule that tells the App's login from a person's is `domain.author`'s"""
     assert author.app_of(login) == app
     assert readings.person_of(login) == (None if app is not None else login)
-
-
-def test_s166_11_the_text_wait_labels_name_is_domains() -> None:
-    """S-166-11 (S-3): the `text-wait` label's name is `domain.items.label`'s; `label_registry` imports
-    it back, and its record and every reader name it as before"""
-    assert label.TEXT_WAIT == "text-wait"
-    assert label_registry.TEXT_WAIT is label.TEXT_WAIT
-    assert item_list.TEXT_WAIT is label.TEXT_WAIT
-    assert label_registry.REGISTRY.by_name("Text-Wait").identity == model.LabelName(label.TEXT_WAIT)
-    tree = ast.parse((SRC / "label_registry.py").read_text(encoding="utf-8"))
-    assigned = {t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
-    assert "TEXT_WAIT" not in assigned

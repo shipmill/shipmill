@@ -189,7 +189,7 @@ def stack_bases(candidate: Candidate, facts: Facts) -> tuple[Hold, ...]:
 
 def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
     """S-130-2: each open item the candidate waits on, from the list read's blocked-by relations
-    and text-wait lines, and the start record's open blocker holds; each named once. S-130-6: a
+    and recorded waits, and the start record's open blocker holds; each named once. S-130-6: a
     stack base, from either source, is the stack clause's, never this one's"""
     named: dict[str, Held] = {}
     bases = {h.on.lower() for h in stack_bases(candidate, facts)}

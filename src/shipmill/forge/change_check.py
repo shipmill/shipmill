@@ -30,7 +30,7 @@ from shipmill.domain.gate.gate_records import LANDED, Flight, Head, Landed, Wait
 from shipmill.domain.grammar import AUTHOR, LOGIN, WAITED_NAME, zoned
 from shipmill.domain.items.command_marks import waits_on as wait_said
 from shipmill.domain.items.label import HUMAN, NEEDS_DECISION, ROLE, Labels
-from shipmill.domain.items.listing import Listing
+from shipmill.domain.items.listing import Listing, RecordedWaits
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_list
 from shipmill.forge.graphql_pages import advance
@@ -624,6 +624,7 @@ class ChangeReads:
     now: dt.datetime
     bot_login: str | None = None
     trusted_only: bool = False
+    recorded: Callable[[], Mapping[int, RecordedWaits]] = dict  # what the item cache keeps of issues' marks (D-242)
 
     def check(self, since: dt.datetime | None, label: str, workflows: Sequence[str]) -> Changes:
         return check(
@@ -652,8 +653,8 @@ class ChangeReads:
 
     def listing(self) -> Listing:
         """Spec 123 (S-123-1): the open items with their labels, updatedAt and blockers, in one
-        paged GraphQL query"""
-        return item_list.read(self.repo, self.graphql, self.bot_login)
+        paged GraphQL query, and one more for the items recorded waits name"""
+        return item_list.read(self.repo, self.graphql, self.recorded())
 
 
 @dataclass(frozen=True, slots=True)

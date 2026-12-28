@@ -80,7 +80,6 @@ from shipmill.forge.item_facts import own_text as own_text
 from shipmill.forge.item_facts import own_waits as own_waits
 from shipmill.forge.item_facts import person_facts as person_facts
 from shipmill.forge.item_facts import pull_depends as pull_depends
-from shipmill.forge.item_facts import recorded_depends as recorded_depends
 from shipmill.forge.item_facts import ref_of as ref_of
 from shipmill.forge.item_facts import relation_refs as relation_refs
 from shipmill.forge.item_facts import remark as remark

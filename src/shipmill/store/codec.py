@@ -10,6 +10,7 @@ writes in a kept listing (S-158-35). It reads no file and no GitHub.
 
 import dataclasses
 import datetime as dt
+import itertools
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -30,6 +31,7 @@ from shipmill.domain.items.change import (
     Rewritten,
     Unlinked,
 )
+from shipmill.domain.items.command_marks import waits_on
 from shipmill.domain.items.goal import GoalEnd, GoalFacts
 from shipmill.domain.items.item import (
     Closed,
@@ -45,9 +47,9 @@ from shipmill.domain.items.item import (
     TextFacts,
 )
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import TEXT_WAIT, LabelName, Labels
+from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.link import LinkKind
-from shipmill.domain.items.listing import Blocker, Listed, Listing, Source
+from shipmill.domain.items.listing import Blocker, Listed, Listing, RecordedWaits, Source
 from shipmill.domain.items.source import Known
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.marks.codec import BODY, CommentRef, Malformed, Marker, MarkSpot, spelled, typed
@@ -64,8 +66,9 @@ SCHEMA = 28
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
 # issue's blockedBy and subIssues past 50 and counts its children from totalCount (#3173);
-# 3 pages an issue's timelineItems past 50 (#3344)
-EXTRACTION = 3
+# 3 pages an issue's timelineItems past 50 (#3344); 4 counts an issue's waits-on comments among what it
+# waits on, whatever its labels (D-242)
+EXTRACTION = 4
 
 
 LISTING_VERSION = 1  # D-211: the shape of a kept listing's record, part of its key
@@ -724,8 +727,8 @@ def follow(listing: Listing, repo: str, changes: Sequence[Change]) -> Listing | 
     the item's entry, a filed issue enters the open set, a blocked-by link or unlink moves its
     waiting entry's blockers; None, so the listing is dropped and listed again, where a change
     lacks a fact the listing needs: a close with no time, a reopen, a filed item with no
-    `updatedAt`, a pull request or one labelled text-wait (whose blockers its records give), a
-    comment on a text-wait issue or text-wait itself moving, which may move those records, and a
+    `updatedAt`, a pull request, a comment that records a wait or any text written on an
+    issue with a blocker its marks give, which may move them, a link of such an issue, and a
     link to a blocker the listing doesn't hold open, whose state it can't say"""
     items = dict(listing.items)
     for change in changes:
@@ -741,15 +744,14 @@ def follow(listing: Listing, repo: str, changes: Sequence[Change]) -> Listing | 
             items = {n: closed_blocker(i, change.ref, change.at) for n, i in items.items()}
         elif isinstance(change, (Commented, CommentEdited, Rewritten)) and own:
             waiting = items.get(change.ref.number)
-            if waiting is not None and TEXT_WAIT in waiting.labels:
-                return None  # a text-wait issue's blockers are its records, which a comment or its body may move
+            said = None if isinstance(change, Rewritten) else waits_on(change.body, change.ref.repo)
+            if waiting is not None and waiting.kind is Kind.ISSUE and (waiting.recorded or said is not None):
+                return None  # its marks give a blocker, which a comment or its body may move
         elif isinstance(change, Labelled) and own and change.ref.number in items:
-            if TEXT_WAIT in Labels((*change.added, *change.removed)):
-                return None  # text-wait moves what records the item's wait (with_lines)
             entry = items[change.ref.number]
             items[change.ref.number] = dataclasses.replace(entry, labels=change.on(entry.labels))
         elif isinstance(change, Created) and own:
-            if change.kind is not Kind.ISSUE or change.updated is None or TEXT_WAIT in change.labels:
+            if change.kind is not Kind.ISSUE or change.updated is None:
                 return None
             items[change.ref.number] = Listed(
                 change.ref.number, Kind.ISSUE, change.title, change.updated, change.labels
@@ -758,20 +760,36 @@ def follow(listing: Listing, repo: str, changes: Sequence[Change]) -> Listing | 
             waiting = items.get(change.ref.number)
             if waiting is None:
                 continue
-            if waiting.kind is not Kind.ISSUE or TEXT_WAIT in waiting.labels:
-                return None  # a pull request's wait is a comment, and text-wait's blockers are its records
+            if waiting.kind is not Kind.ISSUE or waiting.recorded:
+                return None  # a wait that a comment or the body records, which the link may stand in for
             other = (change.other.repo.casefold(), change.other.number)
-            kept = tuple(
-                b
-                for b in waiting.blockers
-                if not (b.source is Source.RELATION and (b.repo.casefold(), b.number) == other)
-            )
+            kept = tuple(b for b in waiting.blockers if (b.repo.casefold(), b.number) != other)
             if isinstance(change, Linked):
                 if other[0] != repo or other[1] not in items:
                     return None  # the listing can't say whether the blocker is open (review F-4)
                 kept = (*kept, Blocker(change.other.repo, change.other.number, False, None))
             items[change.ref.number] = dataclasses.replace(waiting, blockers=kept)
     return Listing(items, listing.default)
+
+
+def recorded(db: sqlite3.Connection, repo: str, identity: Mapping[str, object]) -> dict[int, RecordedWaits]:
+    """D-242: by number, each open issue of repo that a row of identity (S-158-31) says waits on an item no
+    blocked-by relation holds"""
+    found: dict[int, RecordedWaits] = {}
+    rows = db.execute(
+        "SELECT i.key, i.updated_at, i.facts, l.dst_ref FROM items i JOIN links l ON l.src = i.key AND l.kind = :waits"
+        " WHERE i.repo = :repo AND i.open = 1 AND i.kind = :issue AND i.updated_at IS NOT NULL"
+        " AND i.login IS :login AND i.extraction = :extraction ORDER BY i.key, l.seq",
+        {"waits": LinkKind.WAITS_ON.value, "repo": repo.casefold(), "issue": Kind.ISSUE.value, **identity},
+    )
+    for item, of in itertools.groupby(rows, key=lambda row: str(row["key"])):
+        links = list(of)
+        blocked = {ItemRef.parse(ref) for ref in json.loads(links[0]["facts"])["blocked_by"]}
+        named = (ItemRef.parse(str(row["dst_ref"])) for row in links)
+        if waits := tuple(ref for ref in named if ref not in blocked):
+            updated = dt.datetime.fromisoformat(str(links[0]["updated_at"]))
+            found[ItemRef.parse(item).number] = RecordedWaits(updated, waits)
+    return found
 
 
 def closed_blocker(entry: Listed, closed: ItemRef, at: dt.datetime) -> Listed:

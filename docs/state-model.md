@@ -225,7 +225,6 @@ Workflow labels:
 | `shipmill-ready` | A pull request a session found ready under land = "propose", which a person may merge. | a session: github-pr-triage | status.py, domain/gate/item_status.py, watch_state.py, fleet.py | by its writer | no |
 | `shipmill-upgrade` | An issue shipmill opened proposing a config upgrade for the maintainer to decide. | code: the upgrade workflow, upgrade_issue.py through github.py and upgrade_issues.py | triage_state.py, doctor.py | by its writer | yes |
 | `shipmill-upgrade-later` | A config upgrade the maintainer put off until a newer shipmill changes it. | a session: github-ship-watch | github.py, watch_state.py | with [agents] | no |
-| `text-wait` | An open issue whose record of a wait names an item no blocked-by relation records (spec 126, S-160-23). | code: shipmill link, unlink and wait | label_waits.py, doctor.py, item_list.py, ops/link.py | always | yes |
 | `upstream` | A report of a fault another repository owns, which the coordinator or the maintainer routes. | a session: github-issue-triage, github-issue-resolve | triage_state.py, upstream_state.py, chains.py, fleet.py, domain/gate/item_status.py | with [agents] | no |
 
 <!-- label-table end -->
@@ -255,8 +254,8 @@ with where it still holds, by file and line. A closed entry keeps its text, for 
 ### 2.1 One wait, fifteen forms, readers that disagree (F1)
 
 **Status: open.** Spec 158 gave an item's facts one relation for every form that fills it,
-`model.LinkKind.WAITS_ON` (`src/shipmill/model.py:782`), and spec 160 (S-160-23) reads a W1 line
-or a waits-on comment as a wait's record only on an issue labelled `text-wait`. The list read
+`model.LinkKind.WAITS_ON` (`src/shipmill/model.py:782`), and spec 160 (S-160-23) reads the
+`item depends=` pair or a waits-on comment as a wait's record. The list read
 still sees W4 and that record alone (`item_list.Source`, `src/shipmill/item_list.py:59` to `63`;
 `item_facts.recorded_depends`, `src/shipmill/item_facts.py:498`), so the first case below
 reproduces: an issue held by a W5 parent in another repo isn't due when the parent closes.
@@ -393,7 +392,7 @@ Three rules carry the model:
 | Fact | Source | Derived from it |
 |---|---|---|
 | F1 Wait, issue on issue, where the forge allows the relation (GitHub, whatever the owners, for a token that writes the waiting issue's repo and reads the blocker; a coordinator links across the product's repos with `--product`) | the native blocked-by relation (W4); the gate and `status` read it with the tick token, which drops a blocker in a private repo outside the product's repos without an error, so such a wait reads as none | the `elsewhere` holder, W15 cycles, spec 086 impact, the list read's due test |
-| F1 Wait, issue on issue, where the forge refuses the relation (`shipmill link` says `text only:`, as for a forge without issue dependencies, or an issue the writing token can't read: `the writing token can't read <ref>`, the issue that didn't resolve through it, or `<M> or <N>` when it can't tell, D-166) | the issue body's `Depends on` line (W1), marked by the `text-wait` label, which code alone writes with the link change itself (a hand edit of the body leaves it stale); the list read reads the bodies of labelled issues only (spec 126) | as W4; a missing label delays the due test by at most `sweep_hours`, never starts work early |
+| F1 Wait, issue on issue, where the forge refuses the relation (`shipmill link` says `text only:`, as for a forge without issue dependencies, or an issue the writing token can't read: `the writing token can't read <ref>`, the issue that didn't resolve through it, or `<M> or <N>` when it can't tell, D-166) | the issue body's `Depends on` line (W1), which the item cache keeps with the issue's row; the list read takes it from there and reads no body (D-242) | as W4; a missing or older row delays the due test by at most `sweep_hours`, never starts work early |
 | F1 Wait, of an issue on its spec pull request (W10) | the spec pull request's first body line `Spec for #N`, written once by `shipmill spec open`, since GitHub has no relation from an issue to a pull request (spec 126) | the issue's BLOCKED and SPEC_REFUSED in TS; the list read, which reads no pull request body, doesn't see it, and the held issue is no build row; the hold sentence is display |
 | F1 Wait, of a pull request | its `Depends on` line (W2), since GitHub has no relation on a pull request | the change check (D-135) |
 | F1 Wait, of a stack | the pull request's base branch | the start rule (3.2) |
@@ -410,7 +409,7 @@ The walk hands a build row (ISSUES NEEDS_PR or UNBLOCKED) only when all hold, in
 test per clause (spec 130, `src/shipmill/domain/gate/start.py`). Every hold is a clause, so no hold is decided
 outside the predicate:
 
-- `blocker`: every W4 blocker, and every W1 line of an issue labelled `text-wait`, is closed (spec 126)
+- `blocker`: every W4 blocker, and every recorded wait of the issue (W1), is closed (spec 126, D-242)
 - `spec`: its spec pull request (W10) is no longer open
 - `revert`: no revert of its merged pull request stands open (W12)
 - `veto`: no veto window of its spec's approval is open, and no veto of it is unanswered (W11)
@@ -455,7 +454,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 
 | Entry | Fate | Note |
 |---|---|---|
-| W1 issue `Depends on` | retired (S-160-23): a `Depends on` line holds nothing. Where the forge refuses W4 (a forge without issue dependencies, or an issue the writing token can't read, D-166; GitHub refuses no blocked-by for its owners alone, #2477), the wait's source is the `item depends=` pair of shipmill's own issue's body, or the App's waits-on comment on a person's issue | written by `shipmill link` in place of W4 when the forge refuses it, removed by `unlink`; every reader of W4 reads it too and counts a wait recorded both ways once; an issue whose record names an item no relation records carries `text-wait` (spec 126). `shipmill link --migrate` is gone (D-199) |
+| W1 issue `Depends on` | retired (S-160-23): a `Depends on` line holds nothing. Where the forge refuses W4 (a forge without issue dependencies, or an issue the writing token can't read, D-166; GitHub refuses no blocked-by for its owners alone, #2477), the wait's source is the `item depends=` pair of shipmill's own issue's body, or the App's waits-on comment on a person's issue | written by `shipmill link` in place of W4 when the forge refuses it, removed by `unlink`; every reader of W4 reads it too and counts a wait recorded both ways once; the item cache keeps the record for the list read (D-242). `shipmill link --migrate` is gone (D-199) |
 | W2 pull request `Depends on` | kept | the source for a pull request |
 | W3 hold sentence | derived | the sentence stays for the reader, its wait must be linked (W4, or W1 where the forge refuses); one already recorded by a W1 line is carried with it; HOLD_UNLINKED stays the action for an unlinked one (spec 126) |
 | W4 native blocked-by | kept, the source | |
@@ -469,7 +468,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | W12 revert hold | kept | |
 | W13 waits-on marker | merged into the session outcome | |
 | W14 `blocked` label | removed | a wait with no target; deprecated (spec 126: `doctor` warns), then read as nothing by its own decision (D-63, D-64) |
-| `text-wait` label | new, derived (spec 126) | marks an open issue whose record of a wait (its `item depends=` pair, or the App's waits-on comment, S-160-23) names an item no W4 records; written by `shipmill link`, `unlink` and `wait` in the same call as the link change, never by prose or the sweep; tells the list read whose bodies and comments to read |
+| `text-wait` label | retired (D-242, S-173-34) | no command writes or reads it; it marked an open issue whose record of a wait (its `item depends=` pair, or the App's waits-on comment, S-160-23) named an item no W4 records, and told the list read whose bodies and comments to read, which the item cache now holds |
 | W15 cycle | derived | from W4, W5 and W1 where the forge refuses the relation |
 | Triage states | kept, the source of F2 | |
 | Watch rows, tier kinds, holders, steps, `status` buckets, the gate's listing lines | derived from one table | `watch_state.py`'s `TIERS` reads its tiers from that table |
@@ -523,9 +522,8 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
    from it. Tier 6's `UNPLACED` states get a place. No public change
 3. **Every issue wait is native.** Spec 126, S-160-23. Where the forge refuses W4, the wait's
    record is the `item depends=` pair of shipmill's own issue, or the App's waits-on comment on a
-   person's, and its issue carries the `text-wait` label,
-   which code alone writes with the link change itself; the list read stays labels,
-   `updatedAt` and W4 (D-142), and reads the records of labelled issues alone, so spec 086's
+   person's; the list read stays labels, `updatedAt` and W4 (D-142), and takes the records from
+   the item cache (D-242), so spec 086's
    impact and the list read then see every issue-on-issue wait. W10's source is the spec pull
    request's first line, read by TS. The `blocked` label (W14) is deprecated here (4.2)
 4. **The start predicate.** The walk's predicate as 3.2, the stack clause included; the gate's
