@@ -16,13 +16,15 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.doctor import CALLER, Check, doctor
+from shipmill.commands._doctor.row import Row
+from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.land_job import LOCAL_LAND, generated
 from shipmill.errors import ReleaseError
 from shipmill.host import land_job
 
 from .conftest import POLICY, Repo
 from .connecting import main
+from .doctoring import a_row, doctor
 from .moved_commands import ran
 from .test_doctor_landing import APP, OPTED_IN, WITH_APP, FakeRules, rule, ruleset
 from .test_doctor_stable import GRANTS, NO_GRANTS, OBSERVE_UPGRADES
@@ -207,7 +209,7 @@ def test_s121_6_without_the_flag_the_copy_is_left_and_named_as_no_longer_called(
 # S-121-7, S-121-8: doctor's landing row on the copy
 
 
-def _landing(repo: Repo, copy: str | None, caller: str = CALLING, slug: str = OTHER) -> list[Check]:
+def _landing(repo: Repo, copy: str | None, caller: str = CALLING, slug: str = OTHER) -> list[Row]:
     reader = FakeRules(rules={"main": [rule("pull_request", 7)]}, sets={7: ruleset("protect main", (APP, "always"))})
     repo.write(str(CALLER), caller)
     repo.write(repo.policy_file, WITH_APP)
@@ -231,8 +233,8 @@ def test_s121_7_a_current_copy_passes_whatever_version_its_marker_names_then_the
     repo: Repo, version: str
 ) -> None:
     rows = _landing(repo, _marked(version))
-    assert rows[0] == Check("PASS", "landing", f"{LOCAL_LAND} is current with land.yml sha256:{OURS}")
-    assert rows[1] == Check(
+    assert rows[0] == a_row("PASS", "landing", f"{LOCAL_LAND} is current with land.yml sha256:{OURS}")
+    assert rows[1] == a_row(
         "PASS",
         "landing",
         f"main: the App {APP} bypasses every rule that refuses landing's push, in ruleset 'protect main' (7)",
@@ -311,7 +313,7 @@ def test_s121_10_workflow_passes_and_ci_gives_no_row_for_the_local_land_job(repo
     assert _caller(repo, "--force", "--land-as-app") == 0
     checks = doctor(repo.root, repo.github)
     [workflow] = [c for c in checks if c.name == "workflow"]
-    assert workflow == Check(
+    assert workflow == a_row(
         "PASS", "workflow", f"{CALLER} calls prepare.yml and shipmill-land.yml, the local land job"
     )
     assert not [c for c in checks if c.name == "ci" and "shipmill-land.yml" in c.detail]

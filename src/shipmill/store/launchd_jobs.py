@@ -50,6 +50,15 @@ def job_arguments(job: Mapping[str, object]) -> list[str]:
     return args
 
 
+def job_every(job: Mapping[str, object]) -> int | None:
+    """The minutes between two ticks of a launchd job, its StartInterval; None when it names none.
+    The --every an older job passes its gate is read by nothing (D-179)"""
+    interval = job.get("StartInterval")
+    if isinstance(interval, int) and not isinstance(interval, bool):
+        return interval // 60
+    return None
+
+
 def job_tool(job: Mapping[str, object]) -> str | None:
     """Where the job's uvx gets shipmill: the value after --from; None without one"""
     args = job_arguments(job)

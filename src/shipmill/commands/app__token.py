@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import TextIO
 
 from shipmill import ops
-from shipmill.agents import identity_choices
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import session_key
@@ -28,7 +27,7 @@ from shipmill.forge.writer import Folder, owners_choice
 from shipmill.host.app_key import Openssl, Signer, availability
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
-from shipmill.policy.agents import ProductConfig, WriteAs
+from shipmill.policy.agents import ProductConfig, WriteAs, identity_choices
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.app_files import cache_outside
 from shipmill.store.token_files import TokenFiles

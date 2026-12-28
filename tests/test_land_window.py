@@ -11,7 +11,6 @@ import pytest
 
 from shipmill.commands import window as window_command
 from shipmill.config import Table
-from shipmill.doctor import doctor
 from shipmill.domain.items.window import Hold, queued
 from shipmill.errors import ReleaseError
 from shipmill.forge import held_merges
@@ -19,6 +18,7 @@ from shipmill.ops.refusal import HOLD_CODES
 from shipmill.policy.land_window import LandWindow, WindowState, at, read
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 from .moved_commands import Ran, answer, command, refused_by, text
 from .test_decide_cli import commit
 from .test_v2_imports import ALLOWED

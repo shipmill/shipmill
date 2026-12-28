@@ -14,6 +14,7 @@ SERVER = "https://github.com"
 INPUTS = ("library-repo", "library-ref", "shipmill-id")  # what a downstream's workflow_dispatch declares
 RUN_NAME_RULE = "its run-name must contain inputs.shipmill-id"
 REPORT_RUNNING = "report-only: running"  # a report-only check is completed from the start: its title says it waits
+SECRET = "SHIPMILL_DOWNSTREAM_KEY"  # the library's repository secret holding the App's private key
 _SHOWN = 100  # characters of a text from GitHub that one line shows
 
 
@@ -172,3 +173,20 @@ def one_line(text: str) -> str:
     when long"""
     shown = " ".join(LINE_UNSAFE.sub(" ", text).split())
     return shown if len(shown) <= _SHOWN else shown[: _SHOWN - 1] + "…"
+
+
+class UnreadableDownstream(ShipmillError):
+    """The maintainer's login can't read a downstream repository"""
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """A downstream's workflow file as doctor read it: the ref read, and its text, None when
+    the file isn't on that ref"""
+
+    ref: str
+    text: str | None
+
+
+def not_installed(app_id: int, repo: str) -> str:
+    return f"the App {app_id} is not installed on {repo}, or lacks Actions: read and write"

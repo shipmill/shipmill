@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
 from shipmill.github import MergeMethods
 
 from .conftest import FakeGitHub, Repo
+from .doctoring import a_row, doctor
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -23,7 +24,7 @@ def configure(repo: Repo, merge: str | None) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + AGENTS + line)
 
 
-def merge_rows(repo: Repo, github: FakeGitHub | None) -> list[Check]:
+def merge_rows(repo: Repo, github: FakeGitHub | None) -> list[Row]:
     return [c for c in doctor(repo.root, github) if c.name == "merge"]
 
 
@@ -40,21 +41,21 @@ def merge_rows(repo: Repo, github: FakeGitHub | None) -> list[Check]:
 )
 def test_s072_9_the_row_names_the_method_and_where_it_comes_from(repo: Repo, merge: str | None, detail: str) -> None:
     configure(repo, merge)
-    assert merge_rows(repo, repo.github) == [Check("PASS", "merge", detail)]
+    assert merge_rows(repo, repo.github) == [a_row("PASS", "merge", detail)]
 
 
 def test_s072_9_merge_where_merge_commits_are_off_warns_naming_the_repo_setting(repo: Repo) -> None:
     configure(repo, "merge")
     repo.github.allowed = MergeMethods(squash=True, merge=False)
     (row,) = merge_rows(repo, repo.github)
-    assert row == Check(
+    assert row == a_row(
         "WARN",
         "merge",
         f"merge ([agents] merge), but the repo doesn't allow merge commits (allow_merge_commit, {SETTINGS}),"
         ' so every merge is refused: allow them, or set [agents] merge = "squash" in .github/shipmill.toml (D-96)',
     )
     repo.github.allowed = MergeMethods(squash=False, merge=True)  # squash off doesn't touch "merge"
-    assert merge_rows(repo, repo.github) == [Check("PASS", "merge", "merge ([agents] merge)")]
+    assert merge_rows(repo, repo.github) == [a_row("PASS", "merge", "merge ([agents] merge)")]
 
 
 @pytest.mark.parametrize("merge", [None, "squash"])
@@ -83,14 +84,14 @@ def test_s072_9_settings_that_cant_be_read_warn_and_never_guess(repo: Repo) -> N
     configure(repo, "merge")
     repo.github.allowed_error = "HTTP 404: Not Found"
     assert merge_rows(repo, repo.github) == [
-        Check(
+        a_row(
             "WARN",
             "merge",
             "merge ([agents] merge); can't read the repo's merge settings: gh api -X GET failed: HTTP 404: Not Found",
         )
     ]
     assert merge_rows(repo, None) == [
-        Check("WARN", "merge", "merge ([agents] merge); can't read the repo's merge settings: gh isn't installed")
+        a_row("WARN", "merge", "merge ([agents] merge); can't read the repo's merge settings: gh isn't installed")
     ]
 
 

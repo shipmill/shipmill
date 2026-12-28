@@ -2,10 +2,10 @@
 
 import pytest
 
-from shipmill.cli import main
-from shipmill.doctor import Check, doctor
+from shipmill.commands._doctor.row import Row
 
 from .conftest import Repo
+from .doctoring import a_row, doctor, main
 
 DEPLOY = """\
 name: Deploy
@@ -45,20 +45,20 @@ def notify(runs_on: str, checkout: str = "      - uses: actions/checkout@v4\n") 
     return f"name: Notify\non: push\njobs:\n  notify:\n    runs-on: {runs_on}\n    steps:\n{checkout}      - run: ./n\n"
 
 
-def rows(repo: Repo) -> list[Check]:
+def rows(repo: Repo) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github) if c.name == "deploy runner"]
 
 
-def warning(labels: str, file: str = ".github/workflows/notify.yml", job: str = "notify") -> Check:
+def warning(labels: str, file: str = ".github/workflows/notify.yml", job: str = "notify") -> Row:
     detail = (
         f"{file} job {job} runs actions/checkout without path: on [{labels}], a runner {DEPLOY_JOB} deploys from;"
         " its checkout cleans the workspace the deploy left: set with: path: to a folder of its own, or run it"
         " on another runner"
     )
-    return Check("WARN", "deploy runner", detail)
+    return a_row("WARN", "deploy runner", detail)
 
 
-PASS = Check(
+PASS = a_row(
     "PASS",
     "deploy runner",
     f"no plain actions/checkout shares a self-hosted runner with a deploy job; checked {DEPLOY_JOB}",

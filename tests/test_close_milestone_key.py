@@ -5,7 +5,7 @@ import tomllib
 
 import pytest
 
-from shipmill.doctor import CALLER
+from shipmill.domain.release.caller import CALLER
 from shipmill.errors import ReleaseError
 from shipmill.policy import Lane, Policy, Style, VersionFiles
 from shipmill.policy.callers import Detected

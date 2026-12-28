@@ -3,13 +3,14 @@
 import datetime as dt
 import json
 
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
 from shipmill.domain.gate.verified import Result, Verified, VerifyEntry
 from shipmill.host.git import Git, state_dir
 from shipmill.store.verified import VERIFY, save_verified
 
 from .conftest import Repo
+from .doctoring import a_row, doctor
 
 AT = dt.datetime(2026, 11, 13, 9, 30, tzinfo=dt.UTC)
 COMMANDS = ("pnpm install --frozen-lockfile", "pnpm --dir web test", "uv run env", "psql -c 'select 1'")
@@ -21,7 +22,7 @@ def configure(repo: Repo, commands: tuple[str, ...]) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + text)
 
 
-def rows(repo: Repo) -> list[Check]:
+def rows(repo: Repo) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github) if c.name == "verify command"]
 
 
@@ -40,7 +41,7 @@ def test_s064_9_no_list_prints_no_row(repo: Repo) -> None:
 def test_s064_9_no_result_yet_warns_not_checked_for_each_command(repo: Repo) -> None:
     configure(repo, COMMANDS[:2])
     later = "not checked yet: the gate checks it before its next headless session"
-    expected = [Check("WARN", "verify command", f"{c}: {later}") for c in COMMANDS[:2]]
+    expected = [a_row("WARN", "verify command", f"{c}: {later}") for c in COMMANDS[:2]]
     assert rows(repo) == expected
     record(repo, VerifyEntry(COMMANDS[0], Result.OK, ""))  # checked for an older list: not this one's result
     assert rows(repo) == expected

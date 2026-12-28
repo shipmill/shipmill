@@ -1,18 +1,20 @@
 """Spec 126: doctor warns on each open item labelled blocked, the deprecated reading (S-126-16)"""
 
 from shipmill import cli_command
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, blocked_label_checks, doctor
+from shipmill.domain.items.repo_labels import LabelledItems
 from shipmill.errors import ReleaseError
-from shipmill.github import LABELLED_LIMIT, LabelledItems
+from shipmill.forge.doctor_hub import LABELLED_LIMIT
 
 from . import triage_rules
 from .conftest import FakeGitHub, Repo
+from .doctoring import a_row, blocked_label_checks, doctor
 
 AGENTS = '\n[agents]\nprompt = "/t"\n'
 
 
-def rows(repo: Repo, github: FakeGitHub | None = None) -> list[Check]:
+def rows(repo: Repo, github: FakeGitHub | None = None) -> list[Row]:
     return [c for c in doctor(repo.root, github or repo.github) if c.name in ("text-wait", "blocked")]
 
 
@@ -34,21 +36,21 @@ class Unreadable(FakeGitHub):
 
 def test_s126_16_a_failed_read_warns() -> None:
     detail = "can't read the open items labelled blocked: gh api search/issues failed: HTTP 502"
-    assert blocked_label_checks(Unreadable()) == [Check("WARN", "blocked", detail)]
+    assert blocked_label_checks(Unreadable()) == [a_row("WARN", "blocked", detail)]
 
 
 def test_s126_16_warns_on_each_open_item_labelled_blocked_naming_it_and_shipmill_link(repo: Repo) -> None:
     agents(repo)
     repo.github.labelled["blocked"] = tuple(range(1, LABELLED_LIMIT + 2))
     found = rows(repo)
-    assert found[0] == Check(
+    assert found[0] == a_row(
         "WARN",
         "blocked",
         "#1 carries the blocked label, a deprecated way to mark a hold (D-63, spec 126):"
         f" link the wait with `{cli_command()} link #1 --blocked-by <owner/repo#M>`, then remove the label",
     )
     assert len(found) == LABELLED_LIMIT + 1
-    assert found[-1] == Check("WARN", "blocked", "1 more open items carry the blocked label, not read")
+    assert found[-1] == a_row("WARN", "blocked", "1 more open items carry the blocked label, not read")
 
 
 # proves: S-126-16, S-173-34

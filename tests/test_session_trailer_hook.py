@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import app_writes, doctor, session_rules
 
 from .conftest import Repo
+from .doctoring import app_writes, doctor, session_rules
 from .test_delivery_hooks import (
     AGENTS,
     APP,

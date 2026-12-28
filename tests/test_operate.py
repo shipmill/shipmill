@@ -15,8 +15,8 @@ import pytest
 from shipmill import cli_command
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.commands import operate as operate_command
-from shipmill.doctor import OPERATE_CALLER, doctor
 from shipmill.domain.release.answers import changes_answers
+from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.deployment import (
     COMPARE_PREFIX,
     STATUS_PREFIX,
@@ -53,6 +53,7 @@ from shipmill.version import Version
 from . import releases
 from .conftest import POLICY, T0, FakeGitHub, Repo
 from .connecting import init_operate
+from .doctoring import doctor
 from .gh_fakes import SH_DROP
 from .moved_commands import command
 from .test_downstream_start import JOB

@@ -30,6 +30,7 @@ from shipmill.forge import plan_reads
 from shipmill.forge.credit_reads import actor_of
 from shipmill.forge.labelled_issues import labelled_command as labelled_command
 from shipmill.forge.labelled_issues import parse_labelled as parse_labelled
+from shipmill.forge.merge_settings import MergeMethods as MergeMethods
 from shipmill.forge.release_writes import parse_filed
 from shipmill.forge.worktree_pulls import missing_numbers_only
 from shipmill.label_registry import (
@@ -161,32 +162,6 @@ def read_plan_state(
 
 
 @dataclass(frozen=True, slots=True)
-class MergeMethods:
-    """Which merge methods the repo's settings allow, as `GET /repos/<owner>/<repo>` gives them
-    (Settings > General > Pull Requests): allow_squash_merge and allow_merge_commit"""
-
-    squash: bool
-    merge: bool
-
-    @classmethod
-    def parse(cls, found: Any) -> MergeMethods:
-        """A field GitHub gave no boolean for stops it: the method's setting can't be told"""
-        if not isinstance(found, dict):
-            raise ReleaseError(f"gh api of the repo printed {str(found)[:300]}, not a repo")
-
-        def allowed(key: str) -> bool:
-            value = found.get(key)
-            if not isinstance(value, bool):
-                raise ReleaseError(
-                    f"GitHub gave the repo's {key} as {value!r}, not true or false, so the merge methods it allows "
-                    "can't be told (spec 072)"
-                )
-            return value
-
-        return cls(allowed("allow_squash_merge"), allowed("allow_merge_commit"))
-
-
-@dataclass(frozen=True, slots=True)
 class AuthoredIssue:
     """An issue with who opened it: whether the account is a Bot, and its author_association
     (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...), as the issues REST endpoint gives them;
@@ -227,55 +202,6 @@ def authored_of(entries: Sequence[Any]) -> list[AuthoredIssue]:
         name = user.get("login") if isinstance(user, dict) else None
         found.append(AuthoredIssue(issue, kind == "Bot", association, name if isinstance(name, str) else None))
     return sorted(found, key=lambda a: a.issue.number, reverse=True)
-
-
-@dataclass(frozen=True, slots=True)
-class RepoLabel:
-    """A label as the repository holds it: its name and its description, '' for none"""
-
-    name: str
-    description: str
-
-
-@dataclass(frozen=True, slots=True)
-class LabelledItems:
-    """The open issues and pull requests carrying a label: the numbers of the first few read,
-    and how many there are in all"""
-
-    numbers: tuple[int, ...]
-    total: int
-
-
-LABELLED_LIMIT = 10  # the open items a labelled search reads, as doctor names them (spec 128)
-
-
-def parse_repo_labels(listed: str) -> tuple[RepoLabel, ...]:
-    """The labels a paginated `gh api .../labels --jq '.[] | {name, description}'` printed,
-    one JSON object a line; a line that isn't one fails"""
-    labels = []
-    for line in listed.splitlines():
-        if not line.strip():
-            continue
-        found = json.loads(line)
-        name = found.get("name") if isinstance(found, dict) else None
-        description = found.get("description") if isinstance(found, dict) else None
-        if not isinstance(name, str) or not isinstance(description, str | None):
-            raise ReleaseError(f"gh api of the repository's labels printed no named label: {line[:300]}")
-        labels.append(RepoLabel(name, description or ""))
-    return tuple(labels)
-
-
-def parse_labelled_items(found: Any, label: str) -> LabelledItems:
-    """The open items a search for the label answered; an incomplete answer, or one without
-    a count and numbered items, fails"""
-    if not isinstance(found, dict) or not isinstance(found.get("total_count"), int):
-        raise ReleaseError(f"gh api search/issues for the {label} label gave no count: {str(found)[:300]}")
-    if found.get("incomplete_results") is not False:
-        raise ReleaseError(f"gh api search/issues for the {label} label gave an incomplete answer")
-    items = found.get("items")
-    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("number"), int) for i in items):
-        raise ReleaseError(f"gh api search/issues for the {label} label gave no numbered items: {str(items)[:300]}")
-    return LabelledItems(tuple(int(i["number"]) for i in items), int(found["total_count"]))
 
 
 class GitHub(Protocol):
@@ -325,19 +251,6 @@ class GitHub(Protocol):
 
     def remove_label(self, number: int, label: str) -> None:
         """Take the label off the issue"""
-        ...
-
-    def label_names(self) -> frozenset[str]:
-        """The names of the repository's labels (the first 1000), in one read"""
-        ...
-
-    def described_labels(self) -> tuple[RepoLabel, ...]:
-        """Every label of the repository with its description, across the listing's pages (spec 128)"""
-        ...
-
-    def open_labelled(self, label: str) -> LabelledItems:
-        """The open issues and pull requests carrying the label: the first LABELLED_LIMIT
-        numbers and the count of all, in one search (spec 128)"""
         ...
 
     def merge_methods(self) -> MergeMethods:
@@ -635,15 +548,6 @@ class GhCli:
         return frozenset(
             str(label["name"]) for label in json.loads(self._gh("label", "list", "--json", "name", "--limit", "1000"))
         )
-
-    def described_labels(self) -> tuple[RepoLabel, ...]:
-        where = "repos/{owner}/{repo}/labels?per_page=100"
-        return parse_repo_labels(self._gh("api", "--paginate", where, "--jq", ".[] | {name, description}"))
-
-    def open_labelled(self, label: str) -> LabelledItems:
-        query = "repo:{owner}/{repo} is:open label:" + json.dumps(label, ensure_ascii=False)
-        found = self._api("-X", "GET", "search/issues", "-F", f"q={query}", "-F", f"per_page={LABELLED_LIMIT}")
-        return parse_labelled_items(found, label)
 
     def _create_labels(self, labels: Sequence[str]) -> None:
         """Create each label the repository lacks, as `gh issue create --label` won't. One

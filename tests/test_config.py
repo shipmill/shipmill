@@ -12,15 +12,16 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH, Series, Table, TrendsConfig, branch_in
 from shipmill.deprecations import warnings
-from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.ops.classify import _changelog as classify_changelog
 from shipmill.policy import BumpFrom, HooksConfig, Lane, NoticesConfig, Policy, Style, VersionFiles
 from shipmill.version import Part
 
 from .conftest import POLICY, Repo
+from .doctoring import a_row, doctor
 
 TOP = 'name = "demo"\n'
 CHANGELOG = '[changelog]\nstyle = "keep-a-changelog"\n'
@@ -721,10 +722,10 @@ def test_s078_8_a_bad_trends_section_fails_the_load_naming_the_key(body: str, re
 def test_doctor_prints_one_trends_line_only_with_the_section(repo: Repo) -> None:
     """Spec 078: one doctor line for [trends], its series and bands; none without it (D-9)"""
 
-    def lines() -> list[Check]:
+    def lines() -> list[Row]:
         return [c for c in doctor(repo.root, repo.github) if c.name == "trends"]
 
     assert lines() == []
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + '\n[trends]\nseries = ["lead_time"]\nbucket_days = 1\n')
     detail = "series lead_time; buckets of 1 day against the 8 before; log at 1σ, report at 2σ"
-    assert lines() == [Check("PASS", "trends", detail)]
+    assert lines() == [a_row("PASS", "trends", detail)]

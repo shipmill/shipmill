@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import DOWNSTREAM_CALLER
+from shipmill.domain.release.caller import DOWNSTREAM_CALLER
 from shipmill.errors import ReleaseError
 from shipmill.policy.callers import downstream_caller_text
 

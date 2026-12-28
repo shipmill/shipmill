@@ -8,13 +8,15 @@ import json
 import pytest
 
 from shipmill import cli_command
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
+from shipmill.domain.items.repo_labels import LabelledItems, RepoLabel
 from shipmill.errors import ReleaseError
-from shipmill.github import LabelledItems, RepoLabel, parse_labelled_items, parse_repo_labels
+from shipmill.forge.doctor_hub import parse_labelled_items, parse_repo_labels
 from shipmill.label_registry import REGISTRY, Deprecation, Registry
 
 from .conftest import Repo
+from .doctoring import a_row, doctor
 
 AGENTS = '\n[agents]\nprompt = "/t"\n'
 APP = '\n[agents]\nprompt = "/t"\napp_id = 7\n\n[agents.roles]\nqa = ["amy"]\n'
@@ -28,7 +30,7 @@ def configure(repo: Repo, text: str) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + text)
 
 
-def block(repo: Repo, registry: Registry | None = None) -> list[Check]:
+def block(repo: Repo, registry: Registry | None = None) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github, registry=registry) if c.name == "labels"]
 
 
@@ -36,13 +38,13 @@ def test_s128_6_a_wanted_label_the_repo_lacks_warns_with_the_registry_create_com
     configure(repo, APP)
     repo.github.repo_labels = EVERY - {ND, "role:qa"}
     assert block(repo) == [
-        Check(
+        a_row(
             "WARN",
             "labels",
             f"no {ND} label, which shipmill reads or writes: create it with `{cli_command()} gh label create {ND}"
             f" --color d876e3 --description '{ND_DESCRIPTION}'`, or run shipmill-setup's setup_state.py --fix",
         ),
-        Check(
+        a_row(
             "WARN",
             "labels",
             "no role:qa label, which shipmill reads or writes: create it with"
@@ -71,7 +73,7 @@ def test_s128_6_a_label_wanted_only_under_another_config_is_not_warned(repo: Rep
     # no [agents]: the labels wanted always, and none of the agents' own
     repo.github.repo_labels = {"postponed", "blocked", "release-blocker"}
     assert block(repo) == [
-        Check(
+        a_row(
             "WARN",
             "labels",
             "no shipmill-hold label, which shipmill reads or writes: create it with `gh label create shipmill-hold"
@@ -80,7 +82,7 @@ def test_s128_6_a_label_wanted_only_under_another_config_is_not_warned(repo: Rep
         )
     ]
     repo.github.repo_labels.add("shipmill-hold")
-    assert block(repo) == [Check("PASS", "labels", "all 4 wanted labels exist")]
+    assert block(repo) == [a_row("PASS", "labels", "all 4 wanted labels exist")]
 
 
 def test_s128_6_a_config_key_label_is_wanted_by_the_name_the_config_gives_it(repo: Repo) -> None:
@@ -95,7 +97,7 @@ def test_s128_6_a_config_key_label_is_wanted_by_the_name_the_config_gives_it(rep
 def test_s128_6_a_failed_read_warns_and_no_gh_checks_none(repo: Repo) -> None:
     repo.github.described_error = "HTTP 401: Bad credentials"
     assert block(repo) == [
-        Check(
+        a_row(
             "WARN",
             "labels",
             "can't read the labels: gh api --paginate repos/o/demo/labels failed: HTTP 401: Bad credentials",
@@ -112,7 +114,7 @@ def test_s128_7_a_former_description_warns_and_a_person_own_passes(repo: Repo) -
         "postponed": "Not now; we look again next quarter",  # the repo's own words
     }
     assert block(repo) == [
-        Check(
+        a_row(
             "WARN",
             "labels",
             "the project label's description \"A project's head issue (spec 106)\" is one shipmill wrote before;"
@@ -140,7 +142,7 @@ def test_s128_8_open_items_carrying_a_deprecated_label_warn_naming_its_spec_and_
     repo.github.repo_labels = set(EVERY)
     repo.github.labelled = {"blocked": (9, 4)}
     assert block(repo, deprecating_blocked()) == [
-        Check("WARN", "labels", "2 open items carry the blocked label, deprecated by spec 126 (#2351, D-63): #4, #9")
+        a_row("WARN", "labels", "2 open items carry the blocked label, deprecated by spec 126 (#2351, D-63): #4, #9")
     ]
     assert repo.github.labelled_reads == ["blocked"] * 2  # the deprecated label's and S-126-16's, none for the rest
 

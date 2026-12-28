@@ -10,10 +10,11 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import doctor, marker_text
+from shipmill import marker_text
 from shipmill import question_family as qf
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
+from shipmill.commands._doctor import label_rows
 from shipmill.domain.items import intake_answers, item_rules
 from shipmill.forge import item_facts
 from shipmill.github import Issue
@@ -172,11 +173,11 @@ def test_3010_doctor_warns_of_a_legacy_upgrade_or_permission_issue() -> None:
             "shipmill-permission": [Issue(9, "permission", marked("Grant it."))],
         }
     )
-    checks = doctor.legacy_checks(found)  # type: ignore[arg-type]
-    assert [(c.status, c.name) for c in checks] == [("WARN", doctor.LEGACY_ROW)] * 2
+    checks = label_rows.legacy_rows(found)  # type: ignore[arg-type]
+    assert [(c.status, c.name) for c in checks] == [("WARN", label_rows.LEGACY_ROW)] * 2
     assert checks[0].detail.startswith("#3 is open with the shipmill-upgrade label and no upgrade pair")
     assert checks[1].detail.startswith("#9 is open with the shipmill-permission label and no permission pair")
-    assert doctor.legacy_checks(None) == []
+    assert label_rows.legacy_rows(None) == []
     assert marker_text.signed(upgrade)
 
 

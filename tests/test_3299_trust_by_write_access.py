@@ -15,9 +15,10 @@ import pytest
 
 from shipmill import item_facts
 from shipmill.commands import state_upstream
-from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
+from shipmill.commands._doctor.agent_rows import TRUST_ROW, trust_row
 from shipmill.domain import author
 from shipmill.domain.author import Association, Author
+from shipmill.domain.gate.app_identity import TrustRead
 from shipmill.domain.items.state import trusts
 from shipmill.domain.release import veto
 from shipmill.domain.release.hub_items import IssueComment
@@ -178,19 +179,19 @@ def test_3299_doctor_names_a_writer_the_apps_token_cant_read_with_the_workaround
     def refusing(app_id: int, repo: str) -> TrustRead:
         return TrustRead("amy", 403)
 
-    found = trust_check(7, "o/r", refusing)
+    found = trust_row(7, "o/r", refusing)
     assert found is not None and found.status == "WARN" and found.name == TRUST_ROW
     assert "@amy" in found.detail and "o/r" in found.detail and "403" in found.detail
     assert "direct collaborator" in found.detail and "membership public" in found.detail
 
-    passed = trust_check(7, "o/r", lambda app_id, repo: TrustRead("amy", 200))
+    passed = trust_row(7, "o/r", lambda app_id, repo: TrustRead("amy", 200))
     assert passed is not None and passed.status == "PASS"
-    assert trust_check(7, "o/r", lambda app_id, repo: None) is None
+    assert trust_row(7, "o/r", lambda app_id, repo: None) is None
 
     def failing(app_id: int, repo: str) -> TrustRead:
         raise ReleaseError("GitHub is out of reach")
 
-    unchecked = trust_check(7, "o/r", failing)
+    unchecked = trust_row(7, "o/r", failing)
     assert unchecked is not None and unchecked.status == "WARN" and "out of reach" in unchecked.detail
 
 

@@ -15,7 +15,6 @@ import pytest
 from shipmill import requires, status
 from shipmill.commands._state_setup import host_rows
 from shipmill.commands.state_watch import Asked
-from shipmill.doctor import Check, PluginRow, doctor, plugin_checks
 from shipmill.domain.gate.watch_plugin import USER_INSTALL, USER_UPDATE
 from shipmill.domain.gate.watch_row import ACTION
 from shipmill.requires import Requires
@@ -23,6 +22,7 @@ from tests.conftest import Repo
 from tests.test_status_picture import facts, lines
 
 from . import watch_out
+from .doctoring import PluginRow, a_row, doctor, plugin_checks
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -87,7 +87,7 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(ws:
     assert outdated.fix == USER_FIX and outdated.detail == f"0.31.0, latest v0.32.1; {USER_FIX}"
     # doctor
     found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
-    assert found[1] == Check("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {USER_FIX}")
+    assert found[1] == a_row("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {USER_FIX}")
     # status
     row = status.Row(outdated.state, outdated.subject, outdated.detail, False, outdated.fix)
     assert status.row_fix("o/r", row) == USER_FIX
@@ -212,9 +212,7 @@ def test_s039_4_only_shipmill_factory_reads_the_host_wide_row(ws: ModuleType) ->
     source = (ROOT / "src" / "shipmill" / "commands" / "state_watch.py").read_text(encoding="utf-8")
     calls = re.findall(r"shipmill_rows\(([^)]*)\)", source)  # its definition and every call name the scope
     assert len(calls) >= 3 and all("host_wide" in c for c in calls)
-    reads = (ROOT / "src" / "shipmill" / "doctor.py").read_text(encoding="utf-8")
-    assert re.search(r"shipmill_rows\([^)]*host_wide=False\)", reads)
-    assert not Asked("o/r", host="shipmill").host_wide  # what `state setup` asks of the watch
+    assert not Asked("o/r", host="shipmill").host_wide  # what `state setup` and `doctor` ask of the watch
 
 
 def test_s039_5_without_a_user_install_the_fix_installs_it_first(ws: ModuleType) -> None:

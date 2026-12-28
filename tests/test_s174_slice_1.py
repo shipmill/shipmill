@@ -34,7 +34,7 @@ def test_s174_1_ruleset_and_the_one_reader_of_workflow_files_live_in_v2() -> Non
             "ops/classify.py",
             "ops/deploy_step.py",
             "policy/change_base.py",
-            "doctor.py",
+            *(f"commands/_doctor/{rows}_rows.py" for rows in ("ci", "environment", "release")),
             "domain/release/required_check.py",
             "domain/release/workflow_pin.py",
             "host/workflow_files.py",

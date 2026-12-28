@@ -103,7 +103,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "argv",
     [
-        ("doctor", "--no-such"),
+        ("deprecations", "--no-such"),
         ("--repo", ".", "deprecations", "--no-such"),
         ("script", "gh-call", "--help"),
         ("--version",),
@@ -111,7 +111,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
         ("no-such-command",),
         ("--repo",),
         ("--repo", ".", "script", "gh-call"),
-        ("--repo", "no-such-folder", "doctor", "--no-such"),
+        ("--repo", "no-such-folder", "deprecations", "--no-such"),
     ],
     ids=" ".join,
 )
@@ -146,7 +146,7 @@ sys.exit(code)
 """
 
 
-@pytest.mark.parametrize("argv", [[], ["deprecations"], ["doctor", "--json"], ["--repo", "x", "deprecations"]])
+@pytest.mark.parametrize("argv", [[], ["deprecations"], ["deprecations", "--json"], ["--repo", "x", "deprecations"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
     """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []
@@ -243,7 +243,7 @@ def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
 
 
 def test_s169_2_knows_reads_the_old_parser() -> None:
-    for words in ((), ("deprecations",), ("doctor",), ("script",), ("script", "gh-call")):
+    for words in ((), ("deprecations",), ("script",), ("script", "gh-call")):
         assert cli.knows(words), words
     for words in (("nope",), ("product", "nope"), ("status", "nope")):
         assert not cli.knows(words), words
@@ -276,7 +276,7 @@ def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
         ran, _ = console(*flags, home=tmp_path)
         assert ran.returncode == 0
         old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
-        assert "\n    doctor " in old and "\n    deprecations " in old
+        assert "\n    deprecations " in old and "\n    doctor " not in old
         assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
 
 

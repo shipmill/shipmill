@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
 from shipmill import cli_command
-from shipmill.agents import GhIdentity, gh_identity_of, identity_choices
+from shipmill.agents import GhIdentity, gh_identity_of
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.app_identity import APP_KEY, session_key
+from shipmill.domain.gate.app_identity import APP_KEY, NotInstalled, session_key
 from shipmill.domain.gate.app_tokens import CACHE, product_cache, with_home
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.kept_tokens import KeptTokens
@@ -33,7 +33,7 @@ from shipmill.domain.leaks import Finding, Text, Visibility
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, marked
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.app_api import Api, UrllibApi
-from shipmill.forge.app_installation import NotInstalled, app_login, bot_id
+from shipmill.forge.app_installation import app_login, bot_id
 from shipmill.forge.app_tokens import app_token, product_token
 from shipmill.forge.call_path import BUCKET_ENV, call
 from shipmill.forge.gh_kind import is_read, unsure
@@ -48,7 +48,7 @@ from shipmill.forge.visibility import visibility_of
 from shipmill.host.app_key import Openssl, Signer, require_key
 from shipmill.host.git import REMOTE, Git
 from shipmill.host.push import Push, outgoing
-from shipmill.policy.agents import Author, WriteAs
+from shipmill.policy.agents import Author, WriteAs, identity_choices
 from shipmill.policy.private_file import Private
 from shipmill.policy.table import CONFIG_PATH, raw
 

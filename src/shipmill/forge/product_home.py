@@ -12,11 +12,11 @@ from pathlib import Path
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.app_identity import APP_KEY, session_key
+from shipmill.domain.gate.app_identity import APP_KEY, NotInstalled, session_key
 from shipmill.domain.gate.app_tokens import home_read_cache
 from shipmill.domain.gate.kept_tokens import KeptTokens
 from shipmill.forge.app_api import Api, UrllibApi, contents
-from shipmill.forge.app_installation import NotInstalled, install_fix
+from shipmill.forge.app_installation import install_fix
 from shipmill.forge.app_tokens import cached_read_token, mint_read
 from shipmill.host import checkout
 from shipmill.host.app_key import Openssl, Signer, require_key

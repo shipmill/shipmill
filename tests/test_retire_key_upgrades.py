@@ -14,7 +14,6 @@ from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
 from shipmill.deprecations_report import StateKind, upgrade_state
-from shipmill.doctor import doctor
 from shipmill.github import UPGRADE_LABEL
 from shipmill.policy import Policy
 from shipmill.policy.upgrade import Upgrade, UpgradeId
@@ -22,6 +21,7 @@ from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, marker
 
 from .conftest import POLICY, FakeGitHub, Repo
+from .doctoring import doctor
 from .in_process import cli_run
 from .upgrading import refusal, upgraded
 

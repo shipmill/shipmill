@@ -14,12 +14,11 @@ CHECKS = {
         "shipmill.host.verify": "plan",
         "shipmill.store.verified": "load_verified",
     },
-    "doctor.py": {
+    "commands/doctor.py": {
         "shipmill.forge.plugin_release": "pypi",
-        "shipmill.host.hook_test": "HookTest",
+        "shipmill.host.hook_test": "self_test",
         "shipmill.store.verified": "load_verified",
     },
-    "cli.py": {"shipmill.host.hook_test": "self_test"},
 }
 
 

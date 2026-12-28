@@ -14,11 +14,11 @@ from typing import Any
 
 import pytest
 
-from shipmill.doctor import PluginRow, plugin_checks
 from shipmill.status import Row, Verdict, report
 from tests.test_status_picture import facts, lines, shipmill_line
 
 from . import watch_out
+from .doctoring import PluginRow, plugin_checks
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 REPO = Path("/work/r")

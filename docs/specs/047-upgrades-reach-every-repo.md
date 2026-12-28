@@ -271,7 +271,7 @@ until it reads none, then decide.
 - S-047-8: an issue whose marker names an unknown, unwithdrawn id stays open and unchanged
 - S-047-9: a proposal GitHub refuses leaves the walk and launch as without it, `sweep.json` holds the error, and `shipmill factory`'s `gate` check reports it with its fix
 - S-047-10: the swept tick's decision line reads `upgrades: 1 opened`, and `gate --dry-run` writes no issue and prints what it would propose
-- S-047-11: `tests/test_deprecations.py` compares the catalogue's entries with their replacements and upgrades, and doctor's warnings with the entries a config relies on, for each entry alone and all together
+- S-047-11: `tests/test_deprecations.py` compares the catalogue's entries with their replacements and upgrades, and doctor's `FAIL` rows with the keys a config relies on, for each entry alone and all together (S-175-24, spec 175)
 - S-047-12: `tests/test_deprecations_report.py` reads two repos, one setting `[agents] prs`; it is listed under `agents-prs` with its upgrade's state and the command exits 1, and with neither relying each block reads `none of 2 repos` and it exits 0
 - S-047-13: each of the six upgrade states is read from fake issues and pull requests
 - S-047-14: an unreadable repo, a config that fails to parse, and no repos to read each exit 2 naming the cause

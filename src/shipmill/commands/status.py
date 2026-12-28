@@ -24,9 +24,6 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import cli_command, ops, policy
-from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
-from shipmill.agent_as_person import Flagged
-from shipmill.agent_as_person import read as read_agent_as_person
 from shipmill.commands import arguments
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
@@ -45,6 +42,8 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import LOGIN
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
+from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
+from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.label import Labels
@@ -54,6 +53,7 @@ from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call, person_reads
+from shipmill.forge.agent_as_person import read as read_agent_as_person
 from shipmill.forge.labelled_issues import labelled_command, parse_labelled
 from shipmill.forge.landing_branch import gh_read as gh_read
 from shipmill.forge.landing_branch import landing_branch

@@ -41,6 +41,15 @@ class KeyRefused(AuthFailure):
     """The App's private key is missing, or readable by group or others"""
 
 
+class NotInstalled(AuthFailure):
+    """The App has no installation on the repo, or its installation is suspended; the message
+    is spec 004's, S-004-5"""
+
+
+class Lacks(AuthFailure):
+    """The App's installation on the repo lacks a permission the table asks for"""
+
+
 @dataclass(frozen=True, slots=True)
 class Installation:
     """The App as GitHub knows it, installed on the gate's repo"""
@@ -111,3 +120,12 @@ class AppRecord:
         if self.organization:
             return f"https://github.com/organizations/{self.owner}/settings/apps/{self.slug}/permissions"
         return f"https://github.com/settings/apps/{self.slug}/permissions"
+
+
+@dataclass(frozen=True, slots=True)
+class TrustRead:
+    """D-223: what `GET /repos/<repo>/collaborators/<login>/permission` answered the gate's read
+    token for login, a person with write access, such as the host's gh login"""
+
+    login: str
+    status: int

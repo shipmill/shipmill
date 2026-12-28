@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import CALLER, doctor
+from shipmill.domain.release.caller import CALLER
 from shipmill.errors import ReleaseError
 from shipmill.policy import Lane, Policy
 from shipmill.policy.ticks import HOURLY, Ticks, needed
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 
 TODAY = dt.date(2026, 11, 13)
 HEAD = POLICY.split("[lanes.dev]", 1)[0]

@@ -465,7 +465,7 @@ modes](design/agent-modes.md) has the details.
    blocker of one closed since, a hand of theirs is due again, the last walk handed from
    them, or the tick sweeps. `$CR gate --dry-run --walk` and `$CR status` read the repo's facts;
    `--full` still parses and changes nothing. shipmill writes and reads no state labels:
-   `[agents] state_labels` is deprecated and read by nothing, so `doctor` warns while a
+   `[agents] state_labels` is deprecated and read by nothing, so `doctor` fails while a
    config sets it; delete the key, or run `$CR upgrade --apply drop-agents-state-labels`.
 
    Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
@@ -1018,7 +1018,7 @@ naming it.
      you`
 
    The gate sends no desktop notification either way (D-161); `[agents] notify` and
-   `remind_hours` are deprecated, read by nothing, and `doctor` warns while a config sets
+   `remind_hours` are deprecated, read by nothing, and `doctor` fails while a config sets
    them: delete them, or run `$CR upgrade --apply drop-agents-notify` and
    `drop-agents-remind-hours`. A tick that reads the state records the waiting items in
    `shipmill/needs-decision.json`, and `gate --json` reports `mode` and a `decisions` list

@@ -136,9 +136,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
         for old, names, why, phase in (
             ("cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
-            ("agent_as_person", ("NAME",), "spec 012's check of agent-marked items under a person's login", "4.5"),
-            ("agent_as_person", ("Flagged",), "spec 012's check of agent-marked items under a person's login", "4.5"),
-            ("agent_as_person", ("read",), "spec 012's check of agent-marked items under a person's login", "4.5"),
         )
     ),
     *(
@@ -146,6 +143,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         for module, old, names, why, phase in (
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
             ("commands.upgrade", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
+            ("commands.doctor", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.6"),
         )
     ),
     (
@@ -242,13 +240,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
     ),
     (
-        "shipmill.commands.app__token",
-        "shipmill.agents",
-        ("identity_choices",),
-        "the three choices of whom agents write as, which `--check` names as a refused write does. Removed by 4.6,"
-        " with the old tree",
-    ),
-    (
         "shipmill.commands.gh",
         "shipmill.UVX",
         (),
@@ -272,7 +263,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         for old, names, why, phase in (
             (
                 "agents",
-                ("GhIdentity", "gh_identity_of", "identity_choices"),
+                ("GhIdentity", "gh_identity_of"),
                 "whom the repo's config lets agents write as (specs 012 and 037), read by the old reader",
                 "4.5, with setup's commands",
             ),
@@ -282,7 +273,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.ops.landing",
         "shipmill.cli_command",
         (),
-        "the command as this shipmill was started, in a row's fix. Removed by 4.5, with `doctor`",
+        "the command as this shipmill was started, in a row's fix. Removed by 4.6, with the package's own names",
     ),
     (
         "shipmill.policy.upgrade_catalogue",
@@ -464,6 +455,11 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.host.repo_checkout", "the origin's URL against the repo named"),
     ("shipmill.host.git", "git's own text: its errors, a subject's `(#N)`, the branch `git ls-remote --symref` names"),
     ("shipmill.host.pull_branch", "the branch `git ls-remote --symref` names (#1091)"),
+    (
+        "shipmill.commands._doctor.texts",
+        "a workflow file's triggers, jobs and calls; the watch's versions row; gitleaks' version line; an [agents]"
+        " prompt's words (D-232)",
+    ),
     (
         "shipmill.commands._state_setup.texts",
         "files of the repo: a workflow's keys, an [agents] prompt's skill calls, a rules file's lines (spec 175)",
@@ -1430,7 +1426,7 @@ def test_s166_6_present_is_on_neither_list() -> None:
         ("commands/a.py", "from shipmill.commands.entry import execute\n", "taking the runner"),
         ("views/a.py", "from shipmill.commands.b import read\n", "taking read"),
         ("views/a.py", "from shipmill.commands import b\n", "taking more than a result type"),
-        ("commands/entry.py", "from shipmill import doctor\n", "imports the old module shipmill.doctor"),
+        ("commands/entry.py", "from shipmill import land\n", "imports the old module shipmill.land"),
     ],
 )
 def test_s169_8_a_command_or_a_view_importing_outside_its_rule_fails(

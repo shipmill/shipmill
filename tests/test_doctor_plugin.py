@@ -6,8 +6,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.cli import _doctor_repo
-from shipmill.doctor import Check, PluginRow, PluginRows, doctor, plugin_checks
+from shipmill.commands import doctor as command
+from shipmill.commands._doctor.plugin_rows import PluginRows
+from shipmill.commands._doctor.row import Row
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.errors import ReleaseError
 from shipmill.forge.plugin_release import Fetch
@@ -16,6 +17,7 @@ from shipmill.version import Version
 from tests.conftest import Repo
 
 from . import watch_out
+from .doctoring import PluginRow, a_row, doctor, plugin_checks
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 REPO = Path("/work/r")
@@ -34,7 +36,7 @@ def install(scope: str, version: str, where: Path | None = None) -> dict[str, ob
     return found
 
 
-def checked(ws: ModuleType, plugins: object) -> list[Check]:
+def checked(ws: ModuleType, plugins: object) -> list[Row]:
     """doctor's plugin checks for watch_state's rows of these installs, latest v0.32.1"""
     rows = ws.plugin_rows(plugins, None, "v0.32.1", [REPO], [GATE])
     return plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
@@ -52,7 +54,7 @@ def test_the_repos_install_and_one_keyed_on_the_gates_worktree_are_one_warn(ws: 
         ws, [install("user", "0.32.1"), install("project", "0.31.1", REPO), install("project", "0.25.0", GATE)]
     )
     assert found[1:] == [
-        Check(
+        a_row(
             "WARN",
             "plugin",
             "plugin keyed 2 project- or local-scope installs of shipmill@shipmill (0.25.0 to 0.31.1, 2 folders,"
@@ -68,25 +70,25 @@ def test_a_current_install_keyed_on_the_gates_worktree_still_warns(ws: ModuleTyp
 
 def test_a_current_user_install_passes(ws: ModuleType) -> None:
     found = checked(ws, [install("user", "0.32.1")])
-    assert found == [Check("PASS", "plugin", "latest v0.32.1; plugin: user 0.32.1")]
+    assert found == [a_row("PASS", "plugin", "latest v0.32.1; plugin: user 0.32.1")]
 
 
 def test_s031_15_a_lagging_user_install_warns_with_its_fix_and_none_says_the_gate_pauses(ws: ModuleType) -> None:
     fix = "claude plugin marketplace update shipmill && claude plugin update shipmill@shipmill --scope user"
     rows = ws.plugin_rows([install("user", "0.31.0")], None, "v0.32.1", [REPO], [GATE], REPO)
     found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
-    assert found[1] == Check("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {fix}")
+    assert found[1] == a_row("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {fix}")
     assert not any("starts no session" in c.detail or "D-35" in c.detail for c in found)
 
 
 def test_nothing_installed_is_an_info_row(ws: ModuleType) -> None:
     found = checked(ws, [])
-    assert found == [Check("PASS", "plugin", "latest v0.32.1; plugin: not installed for this repo on this host")]
+    assert found == [a_row("PASS", "plugin", "latest v0.32.1; plugin: not installed for this repo on this host")]
 
 
 def test_without_claude_the_installs_are_skipped_not_failed(ws: ModuleType) -> None:
     found = checked(ws, None)
-    assert found == [Check("PASS", "plugin", "latest v0.32.1; plugin: claude isn't on PATH, not read")]
+    assert found == [a_row("PASS", "plugin", "latest v0.32.1; plugin: claude isn't on PATH, not read")]
 
 
 def test_s031_15_the_install_a_session_loads_is_named_and_its_lag_is_reported_not_a_pause(ws: ModuleType) -> None:
@@ -95,7 +97,7 @@ def test_s031_15_the_install_a_session_loads_is_named_and_its_lag_is_reported_no
     plugins = [install("user", "0.32.1"), install("local", "0.31.0", REPO), install("local", "0.25.0", GATE)]
     rows = ws.plugin_rows(plugins, None, "v0.32.1", [REPO], [GATE], REPO)
     found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
-    assert found[0] == Check(
+    assert found[0] == a_row(
         "PASS",
         "plugin",
         f"latest v0.32.1; plugin: user 0.32.1, local 0.31.0 ({REPO}), local 0.25.0 ({GATE}); a session loads"
@@ -129,7 +131,7 @@ def test_s031_17_the_gates_lagging_cli_warns_with_its_fix(ws: ModuleType, cli: G
         return
     assert cli is not None
     assert found == [
-        Check("WARN", "gate cli", f"the gate's CLI, shipmill 0.30.0, lags the latest release 0.32.1: {cli.fix}")
+        a_row("WARN", "gate cli", f"the gate's CLI, shipmill 0.30.0, lags the latest release 0.32.1: {cli.fix}")
     ]
 
 
@@ -150,7 +152,7 @@ def test_s031_19_doctor_warns_when_the_version_sessions_load_misses_requires(
 ) -> None:
     found = [c for c in plugin_checks(session_rows(ws, version), None, Requires.parse(bound)) if c.name == "requires"]
     assert found == [
-        Check(
+        a_row(
             "WARN",
             "requires",
             f".github/shipmill.toml requires shipmill {bound}, but sessions in the gate's folder load"
@@ -182,27 +184,27 @@ def answers(status: int | None) -> Fetch:
     [
         (
             404,
-            Check(
+            a_row(
                 "WARN",
                 "pypi",
                 "plugin 0.32.1 isn't on PyPI: https://pypi.org/pypi/shipmill/0.32.1/json answers 404, so the gate"
                 f" can't re-execute on it and runs on its own version until PyPI serves it; fix: {PUBLISH}",
             ),
         ),
-        (200, Check("PASS", "pypi", "PyPI serves shipmill 0.32.1, the version sessions load")),
+        (200, a_row("PASS", "pypi", "PyPI serves shipmill 0.32.1, the version sessions load")),
         (
             503,
-            Check(
+            a_row(
                 "WARN",
                 "pypi",
                 "plugin 0.32.1: PyPI answered 503 for https://pypi.org/pypi/shipmill/0.32.1/json;"
                 " the session starts anyway",
             ),
         ),
-        (None, Check("WARN", "pypi", "plugin 0.32.1: PyPI didn't answer (timed out); the session starts anyway")),
+        (None, a_row("WARN", "pypi", "plugin 0.32.1: PyPI didn't answer (timed out); the session starts anyway")),
     ],
 )
-def test_doctor_asks_pypi_for_the_version_sessions_load(ws: ModuleType, answer: int | None, expected: Check) -> None:
+def test_doctor_asks_pypi_for_the_version_sessions_load(ws: ModuleType, answer: int | None, expected: Row) -> None:
     # #569, spec 031's "Report, don't pause": the one plugin check that holds the gate is a WARN
     # with the publish fix, never a FAIL; a failed read warns too
     found = [c for c in plugin_checks(session_rows(ws, "0.32.1"), pypi=answers(answer)) if c.name == "pypi"]
@@ -225,7 +227,7 @@ def test_a_failed_read_warns_and_doctor_goes_on(repo: Repo) -> None:
 
     checks = doctor(repo.root, plugins=fails)
     warned = "can't read the shipmill plugin's installs: gh release view failed: offline"
-    assert Check("WARN", "plugin", warned) in checks
+    assert a_row("WARN", "plugin", warned) in checks
     assert checks[0].name == "policy"
 
 
@@ -234,8 +236,11 @@ def test_doctor_without_a_reader_checks_no_plugin(repo: Repo) -> None:
 
 
 def test_a_checkout_without_a_github_origin_reads_no_plugin_rows(repo: Repo) -> None:
-    assert _doctor_repo(repo.root) is None  # a local bare origin
+    def reads() -> command.Reads:
+        return command.of_host(repo.root, None, False, {"PATH": ""}, repo.root)
+
+    assert (reads().repo, reads().plugins) == (None, None)  # a local bare origin
     repo.git.run("remote", "set-url", "origin", "git@github.com:acme/api.git")
-    assert _doctor_repo(repo.root) == "acme/api"
+    assert reads().repo == "acme/api" and reads().plugins is not None
     repo.git.run("remote", "remove", "origin")
-    assert _doctor_repo(repo.root) is None  # never a crash: doctor's remote check reports it
+    assert (reads().repo, reads().plugins) == (None, None)  # never a crash: doctor's remote check reports it

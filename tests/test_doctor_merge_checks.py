@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import Autonomy
-from shipmill.cli import main
-from shipmill.doctor import CALLER, Check, doctor
+from shipmill.commands._doctor.row import Row
+from shipmill.domain.release.caller import CALLER
 from shipmill.host.workflow_files import in_checkout, package_scripts
 from shipmill.ops.merge_checks import ROW, report
 
 from .conftest import POLICY, Repo
+from .doctoring import a_row, doctor, main
 from .test_doctor_deploy_runner import PUBLISH, RELEASE
 from .test_merge_checks import CI, SLUG, FakeRules, checks_rule
 from .test_product import WELL_FORMED
@@ -32,7 +33,7 @@ def build_only() -> FakeRules:
     return FakeRules(rules=[checks_rule(1, "build")], sets={1: {"name": "main"}})
 
 
-def rows(repo: Repo, reader: FakeRules | None) -> list[Check]:
+def rows(repo: Repo, reader: FakeRules | None) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github, repo=SLUG, rules=lambda: reader) if c.name == ROW]
 
 
@@ -58,7 +59,7 @@ def test_s080_15_without_gh_the_row_warns(repo: Repo) -> None:
     # proves: S-080-15
     configure(repo, POLICY + AGENTS)
     assert rows(repo, None) == [
-        Check(
+        a_row(
             "WARN",
             ROW,
             "can't read the required checks: gh isn't installed; the checks stay unjudged; no required check was"

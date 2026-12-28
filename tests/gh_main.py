@@ -58,8 +58,7 @@ def main(
         answer = run(found.rest, place)
         return entry.written(" ".join(found.words), answer, found.rest, sys.stdout, View.of)
     if found is None or found.module != "gh":
-        given = {"api": api, "signer": signer, "web": web, "stdin": stdin, "environ": environ, "home": home}
-        return cli.main(argv, **{name: value for name, value in given.items() if value is not None}, **old)  # type: ignore[arg-type]
+        return cli.main(argv, home=home, **old)
     refused.begin()  # as in a process of its own
     runs: dict[str, Any] = {
         "run": gh_runner,

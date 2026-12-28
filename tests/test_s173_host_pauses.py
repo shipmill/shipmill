@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import host_pause_check
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import Action, End
@@ -41,6 +40,7 @@ from shipmill.store.preflight_pauses import (
     start_preflight,
 )
 
+from .doctoring import host_pause_check
 from .tick_parts import bucket_held
 
 FIXTURES = Path(__file__).parent / "fixtures" / "host_pauses"

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from shipmill.doctor import auth_check
+from shipmill.commands._doctor.session_rows import auth_row
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.launch import Launch, Process
 from shipmill.errors import ReleaseError
@@ -52,7 +52,7 @@ def test_claude_missing_is_a_problem_doctor_only_warns_about() -> None:
         raise FileNotFoundError(cmd[0])
 
     for found in (claude_auth(missing), claude_auth(missing, None)):
-        assert (found.missing, auth_check(found).status) == (True, "WARN")
+        assert (found.missing, auth_row(found).status) == (True, "WARN")
 
 
 def test_doctor_passes_a_login_and_fails_a_lost_one_with_the_fix() -> None:
@@ -62,9 +62,9 @@ def test_doctor_passes_a_login_and_fails_a_lost_one_with_the_fix() -> None:
         asked.append(cmd)
         return done(0, '{"loggedIn": true}')
 
-    assert auth_check(claude_auth(run, "/bin/claude")).status == "PASS"
+    assert auth_row(claude_auth(run, "/bin/claude")).status == "PASS"
     assert asked == [["/bin/claude", "auth", "status", "--json"]]
-    failed = auth_check(LOGGED_OUT)
+    failed = auth_row(LOGGED_OUT)
     assert (failed.status, failed.name, failed.detail) == (
         "FAIL",
         "claude auth",

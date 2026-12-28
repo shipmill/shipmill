@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import CALLER, OPERATE_CALLER
+from shipmill.domain.release.caller import CALLER, OPERATE_CALLER
 from shipmill.errors import ReleaseError
 from shipmill.policy.callers import RunsOn, operate_caller_text
 

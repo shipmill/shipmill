@@ -19,7 +19,6 @@ import pytest
 from shipmill import status as shipmill_status
 from shipmill.commands import state_upstream
 from shipmill.commands.state_watch import Watch
-from shipmill.doctor import Check, PluginRow, plugin_checks
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.launchd_job import DEFAULT_TOOL, OLD_TOOL
 from shipmill.domain.gate.plugin_install import GateCli, publish_fix
@@ -35,6 +34,7 @@ from shipmill.version import Version
 from tests.test_status_picture import facts, lines
 
 from . import watch_out
+from .doctoring import PluginRow, a_row, plugin_checks
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -340,6 +340,6 @@ def session_rows(ws: ModuleType) -> list[PluginRow]:
 def test_doctor_warns_on_a_job_on_v0_with_its_rewrite(ws: ModuleType, tmp_path: Path) -> None:
     cli = gate_cli(LATEST, job(tmp_path, OLD_TOOL), REPO)
     found = [c for c in plugin_checks(lambda: session_rows(ws), cli) if c.name == "gate cli"]
-    assert found == [Check("WARN", "gate cli", cli.line(LATEST))]
+    assert found == [a_row("WARN", "gate cli", cli.line(LATEST))]
     current = gate_cli(LATEST, job(tmp_path / "l", DEFAULT_TOOL), REPO)
     assert [c for c in plugin_checks(lambda: session_rows(ws), current) if c.name == "gate cli"] == []

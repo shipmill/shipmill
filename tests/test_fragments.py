@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import doctor
 from shipmill.domain.release.changelog import Changelog, Entry, fragment_entries
 from shipmill.domain.release.fragments import entries
 from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
@@ -20,6 +19,7 @@ from shipmill.policy import Lane, Policy, Style
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
+from .doctoring import doctor
 from .moved_commands import ran, text
 from .release_steps import prepare
 from .test_lanes import _tag_on_main, plan, release
@@ -67,7 +67,7 @@ def test_s013_2_a_missing_folder_fails_plan_and_doctor_with_exit_2(repos: Repos,
             [sys.executable, "-m", "shipmill", "--repo", str(repo.root), *argv], capture_output=True, text=True, env=env
         )
         assert done.returncode == 2, (argv, done.stdout, done.stderr)
-        assert f"[changelog] fragments names {FOLDER}, which is not a folder" in done.stderr
+        assert f"[changelog] fragments names {FOLDER}, which is not a folder" in done.stdout + done.stderr
 
 
 @pytest.mark.parametrize(
@@ -147,7 +147,7 @@ def test_s013_6_a_released_fragment_is_not_pending_and_doctor_names_it(repos: Re
     add_fragment(repo, "1-old.md", "### Added\n\n- The first release\n")
     assert rc_skip(repo) == NOTHING
     repo.git.run("checkout", "-q", "main")
-    checks = {(c.status, c.name): c.detail for c in doctor(repo.root, repo.github)}
+    checks = {(str(c.status), c.name): c.detail for c in doctor(repo.root, repo.github)}
     assert checks[("PASS", "changelog")] == "0 pending entries (Unreleased and 1 fragment in changelog.d)"
     assert checks[("WARN", "fragments")] == (
         "changelog.d/1-old.md: a released section holds every entry; delete it: git rm changelog.d/1-old.md"
@@ -157,7 +157,7 @@ def test_s013_6_a_released_fragment_is_not_pending_and_doctor_names_it(repos: Re
 def test_doctor_reports_a_fragment_that_fails_to_read(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, use_fragments)
     add_fragment(repo, "1-bad.md", "- no heading (#1)\n")
-    checks = {(c.status, c.name): c.detail for c in doctor(repo.root, repo.github)}
+    checks = {(str(c.status), c.name): c.detail for c in doctor(repo.root, repo.github)}
     assert checks[("FAIL", "changelog")].startswith("changelog.d/1-bad.md:1: an entry has no '### ' category heading")
 
 

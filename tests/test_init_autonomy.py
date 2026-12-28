@@ -7,7 +7,7 @@ import pytest
 
 from shipmill.autonomy import DEPLOY_DEFAULT, AutonomyPolicy, EnvironmentName, Stage
 from shipmill.config import config_path
-from shipmill.doctor import OPERATE_CALLER
+from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 

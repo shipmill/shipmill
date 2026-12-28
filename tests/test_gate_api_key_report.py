@@ -14,7 +14,6 @@ import pytest
 
 from shipmill import status
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import doctor
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
     HEADLESS_ONLY,
@@ -35,6 +34,7 @@ from tests.test_agent_as_person import add_agents
 from tests.test_status_picture import checked, facts, gate_at, job, lines
 from tests.test_status_picture import gate as status_gate
 
+from .doctoring import doctor
 from .test_app import REPO
 from .test_gate import NOW
 from .test_gate_api_key import KEY, Untouched, key_file, key_of, leaks
