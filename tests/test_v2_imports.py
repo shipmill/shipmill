@@ -26,14 +26,6 @@ LAYERS = ("domain", "ops", "policy", "forge", "store", "host", "reconcile", "pre
 
 ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
-        "shipmill.forge.gh_call",
-        "shipmill.gh_call",
-        (),
-        "gh_call.py's rules hand a gh call with no runner of its own to gh_call.run, which passes the host's"
-        " state folder to forge.call (F-5), inside a function as before the lift; removed when the old"
-        " tree's callers of gh_call.run call forge.call with the folder, 4.1 to 4.5 (F-8)",
-    ),
-    (
         "shipmill.policy.agents",
         "shipmill.cli_command",
         (),

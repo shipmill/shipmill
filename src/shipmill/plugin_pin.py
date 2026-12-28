@@ -10,10 +10,8 @@ from pathlib import Path
 from types import ModuleType
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill.config import Refused
-from shipmill.domain.errors import ShipmillError
-from shipmill.store import plugin_pin
-from shipmill.store.plugin_pin import PLUGIN_JSON
+from shipmill.store.plugin_pin import plugin_version as plugin_version
+from shipmill.store.plugin_pin import shipmill_cli as shipmill_cli
 
 
 def package_command(module: str) -> tuple[str, ...]:
@@ -24,23 +22,6 @@ def package_command(module: str) -> tuple[str, ...]:
         f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)"
     )
     return (sys.executable, "-P", "-c", boot, str(Path(__file__).resolve().parents[1]))
-
-
-def plugin_version(path: Path = PLUGIN_JSON) -> str:
-    """store.plugin_pin's reading of the release the plugin pins (spec 031, D-43), its refusal ending the
-    script that reads it, as the skill scripts' refusals do"""
-    try:
-        return plugin_pin.plugin_version(path)
-    except ShipmillError as exc:
-        raise Refused(f"error: {exc}") from None
-
-
-def shipmill_cli(tool: str | None = None, path: Path = PLUGIN_JSON) -> list[str]:
-    """store.plugin_pin's command, how a skill script runs the CLI (spec 031), refused as plugin_version is"""
-    try:
-        return plugin_pin.shipmill_cli(tool, path)
-    except ShipmillError as exc:
-        raise Refused(f"error: {exc}") from None
 
 
 def gh_call_module() -> ModuleType:

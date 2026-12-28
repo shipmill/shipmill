@@ -145,11 +145,7 @@ sys.exit(code)
 """
 
 
-<<<<<<< HEAD
-@pytest.mark.parametrize("argv", [[], ["deprecations"], ["deprecations", "--json"], ["--repo", "x", "deprecations"]])
-=======
-@pytest.mark.parametrize("argv", [["milestones"], ["launchd", "--json"], ["--repo", "x", "milestones"]])
->>>>>>> f626699e9 (Answer the CLI without a command in the entry (S-175-29, #3712))
+@pytest.mark.parametrize("argv", [["deprecations"], ["deprecations", "--json"], ["--repo", "x", "deprecations"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
     """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []
@@ -276,13 +272,6 @@ def test_s169_7_repo_before_a_moved_command_reaches_it(argv: list[str], rest: li
 def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
     """S-169-7, S-175-29: `shipmill --help` lists every command, moved or not, in one list"""
     for flags in (["--help"], ["--repo", ".", "-h"]):
-<<<<<<< HEAD
-        ran, _ = console(*flags, home=tmp_path)
-        assert ran.returncode == 0
-        old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
-        assert "\n    deprecations " in old and "\n    doctor " not in old
-        assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
-=======
         ran, loaded = console(*flags, home=tmp_path)
         assert (ran.returncode, ran.stderr.strip()) == (0, "")
         assert ran.stdout.startswith("usage: shipmill [--repo PATH] <command> [options]\n")
@@ -290,7 +279,6 @@ def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
         every = sorted({*commands.MOVED, *entry.LEFT})
         assert [line.split("  ")[1] for line in listed.splitlines()] == [" ".join(words) for words in every]
         assert "shipmill.cli" not in loaded
->>>>>>> f626699e9 (Answer the CLI without a command in the entry (S-175-29, #3712))
 
 
 def test_s169_7_a_half_moved_groups_help_lists_both() -> None:

@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 
 from shipmill.commands import Words, state_upstream
-from shipmill.config import Refused, product_repos
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items.upstream_reports import ACTION, ReportRow, ReportState
@@ -769,13 +768,12 @@ def test_s038_21_without_product_repos_no_upstream_read_is_made(
     "text",
     [
         CONFIG,
-        f"[product]\nrepos = [\"{API}\", '{SDK}',]\n",
+        f"{AGENTS}[product]\nrepos = [\"{API}\", '{SDK}',]\n",
         f'[product]\nrepos = ["{API}"] # one\n[agents]\napp_id = 7\n',
     ],
 )
-def test_s038_21_product_repos_is_read(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    policy = tmp_path / "shipmill.toml"
-    assert product_repos(text, policy) is not None
+def test_s038_21_product_repos_is_read(ws: ModuleType, text: str) -> None:
+    assert ws.settings_read(text).product.repos
 
 
 @pytest.mark.parametrize(
@@ -788,9 +786,9 @@ def test_s038_21_product_repos_is_read(ws: ModuleType, tmp_path: Path, text: str
         "[product]\nrepos = [7]\n",
     ],
 )
-def test_s038_21_a_malformed_repos_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    with pytest.raises(Refused):  # the reader of the other scripts
-        product_repos(text, tmp_path / "shipmill.toml")
+def test_s038_21_a_malformed_repos_is_refused(ws: ModuleType, text: str) -> None:
+    with pytest.raises(ShipmillError, match="repos"):
+        ws.settings_read(AGENTS + text)
 
 
 # -- S-042-7 -------------------------------------------------------------------------------

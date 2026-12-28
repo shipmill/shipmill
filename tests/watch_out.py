@@ -13,7 +13,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
-from shipmill import script_commands
+from shipmill import policy, script_commands
 from shipmill.commands import script_chains_show, state_intake, state_triage, state_watch
 from shipmill.commands.state_intake import Intake
 from shipmill.commands.state_triage import Triage
@@ -62,17 +62,6 @@ from shipmill.commands.state_watch import triage_read as triage_read
 from shipmill.commands.state_watch import upstream_rows as upstream_rows
 from shipmill.commands.state_watch import version_tags as version_tags
 from shipmill.commands.state_watch import window_read as window_read
-from shipmill.config import Config as Config
-from shipmill.config import Environment as Environment
-from shipmill.config import agent_levels_toml as agent_levels_toml
-from shipmill.config import agents_table_toml as agents_table_toml
-from shipmill.config import config as config
-from shipmill.config import held_land as held_land
-from shipmill.config import land_autonomy_toml as land_autonomy_toml
-from shipmill.config import product_home as product_home
-from shipmill.config import product_repos as product_repos
-from shipmill.config import triage_home as triage_home
-from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate import (
     watch_chains,
@@ -311,6 +300,24 @@ def whole(text: str) -> str:
         text = text.replace("[agents]\n", '[agents]\nprompt = "/t"\n', 1)
     ends = [f"\n[{key}]\n{body}" for key, body in RELEASES.items() if key.partition(".")[0] not in said]
     return "".join([*keys, text, *(ends if released else [])])
+
+
+def settings_read(text: str) -> Settings:
+    """The settings of a config's text, whole, as the watch reads it at origin/HEAD"""
+    return policy.load(whole(text), POLICY.as_posix())
+
+
+def environment(name: str, source: str | None, bake_minutes: int, deploy: str = "act") -> state_watch.Promoted:
+    """An environment as its promotion is read, with its deploy level"""
+    return state_watch.Promoted(name, source, bake_minutes, deploy)
+
+
+def agents_rows(text: str) -> list[WatchRow]:
+    """gate_app_rows of a config's [agents] table"""
+    with tempfile.TemporaryDirectory() as folder:
+        w = configured(whole(text), Path(folder))
+        assert w.config is not None
+        return gate_app_rows(state_watch.app_table(w.config))
 
 
 def landing_branch(text: str | None, default: str) -> str:

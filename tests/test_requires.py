@@ -12,7 +12,8 @@ import pytest
 
 from shipmill import plugin_pin, requires
 from shipmill.agents import AgentsConfig
-from shipmill.config import CONFIG_PATH, Refused, loads
+from shipmill.config import CONFIG_PATH, loads
+from shipmill.domain import ShipmillError
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 from shipmill.requires import Requires
@@ -138,9 +139,9 @@ def test_s031_6_the_scripts_compare_the_plugins_version(ws: ModuleType, tmp_path
     path = tmp_path / "plugin.json"
     for text, error in (("{", "not JSON"), ('{"version": "0.57"}', "version must be X.Y.Z")):
         path.write_text(text, encoding="utf-8")
-        with pytest.raises(Refused, match=error):
+        with pytest.raises(ShipmillError, match=error):
             plugin_pin.plugin_version(path)
-    with pytest.raises(Refused, match="missing"):
+    with pytest.raises(ShipmillError, match="missing"):
         plugin_pin.plugin_version(tmp_path / "none.json")
 
 
