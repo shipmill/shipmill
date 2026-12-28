@@ -13,7 +13,7 @@ from pathlib import Path
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import APP_KEY, session_key
-from shipmill.domain.gate.app_tokens import read_cache
+from shipmill.domain.gate.app_tokens import home_read_cache
 from shipmill.domain.gate.kept_tokens import KeptTokens
 from shipmill.forge.app_api import Api, UrllibApi, contents
 from shipmill.forge.app_installation import NotInstalled, install_fix
@@ -123,7 +123,7 @@ def _files(home: str, component: Component, reach: HomeReach, now: dt.datetime) 
 
 def _token(home: str, component: str, app_id: int, state: Path, reach: HomeReach, now: dt.datetime) -> str:
     """The kept read token, or a new one, kept once the home's config is seen to list the component"""
-    cache = state / read_cache(home.partition("/")[0])
+    cache = state / home_read_cache(home.partition("/")[0])
     cached = cached_read_token(reach.kept, cache, (home,), app_id, now)
     if cached is not None:
         return cached.value

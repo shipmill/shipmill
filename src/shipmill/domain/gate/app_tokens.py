@@ -58,6 +58,15 @@ def read_cache(owner: str) -> str:
     return f"app-token-read-{owner.lower()}.json"
 
 
+def home_read_cache(owner: str) -> str:
+    """Spec 071, #3771: the cache of a component's read token over its home alone, beside and never
+    the read token's over the product's repos (`read_cache`), the coordinator's, or the session's, so
+    a read of the home with `gh --product` never takes a token that covers the home alone"""
+    if not plain_part(owner):
+        raise ShipmillError(f"the owner is letters, digits, '.', '-', or '_'; got {owner!r}")
+    return f"app-token-home-{owner.lower()}.json"
+
+
 def with_home(repos: tuple[str, ...], home: str | None) -> tuple[str, ...]:
     """S-038-8, #1032: the repos one product token covers: one owner's listed repos, plus the
     home repo when it has their owner and isn't among them, so the token sees both ends of a
