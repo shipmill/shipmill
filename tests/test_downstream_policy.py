@@ -231,4 +231,6 @@ def test_s032_2_a_bad_downstream_section_exits_2(name: str, tmp_path: Path) -> N
     path.write_text(POLICY + text, encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     done = command(settle__minutes, "--repo", str(tmp_path))
-    assert (done.code, done.out, done.err) == (2, "", f"shipmill: .github/{message}\n")
+    said, fix = done.err.splitlines()
+    assert (done.code, done.out, said) == (2, "", f"shipmill: .github/{message}")
+    assert fix.startswith("shipmill: fix: ")  # what mends the file, as every command's refusal of it says (S-175-27)
