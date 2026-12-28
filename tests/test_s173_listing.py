@@ -98,8 +98,7 @@ def test_s173_20_the_cases_reach_every_walk_status_and_both_views() -> None:
 
 
 def test_s173_20_the_verdicts_are_pr_gates_own_read_and_no_module_starts_it_in_a_child() -> None:
-    judge = inspect.signature(gate.listing_verdicts).parameters["judge"]
-    assert judge.default is None  # script_pr__gate.read, imported when a listing asks
+    assert gate.listing_verdicts.__defaults__ == (None,)  # script_pr__gate.read, imported when a listing asks
     source = inspect.getsource(gate.listing_verdicts)
     assert "from shipmill.commands.script_pr__gate import Asked, Place, read" in source
     started = [

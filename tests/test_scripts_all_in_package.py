@@ -132,7 +132,7 @@ def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_pa
     assert (ran.returncode, ran.stdout, ran.stderr) == (cli.returncode, cli.stdout, cli.stderr)
     assert ran.returncode == 0 and ran.stdout
     refused = subprocess.run([*child(SCRIPT, "specs"), "no-such-command"], capture_output=True, text=True)
-    assert refused.returncode == 2 and "shipmill script takes a command: " in refused.stdout
+    assert refused.returncode == 2 and "shipmill script specs takes a command: " in refused.stdout
 
 
 def by_path(name: str, script: Path) -> ModuleType:
