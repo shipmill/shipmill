@@ -335,6 +335,14 @@ def test_d30_only_the_github_actions_bot_counts(author: dict[str, str] | None) -
     assert state(item, trusted_only=True) == "UNTRUSTED"
 
 
+def test_d30_gated_reads_an_outsiders_issue_untrusted_before_its_labels_and_body() -> None:
+    """#3430: gated asks D-30 of a Bot's issue alone, as upgrade_node does, so a person's
+    untrusted issue reads UNTRUSTED by its author alone, its labels and body unread"""
+    item = {"author": {"__typename": "User", "login": "eve"}, "authorAssociation": "NONE"}
+    assert not item_facts.upgrade_node(item)
+    assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", "opened by @eve (none)")
+
+
 # -- watch_state.py's intake rows
 
 

@@ -355,7 +355,7 @@ def gated(
     if (
         trusted_only
         and not trusted(author, association, bot_login)
-        and not workflow_upgrade(author, bot, issue_labels(issue), issue.get("body"))
+        and not (bot and workflow_upgrade(author, bot, issue_labels(issue), issue.get("body")))
     ):
         return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
     labels = issue_labels(issue)
