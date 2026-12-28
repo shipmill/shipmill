@@ -251,6 +251,19 @@ class Git:
     def remote_tag(self, tag: str) -> bool:
         return bool(self.read("ls-remote", "--tags", REMOTE, f"refs/tags/{tag}").strip())
 
+    def remote_tag_commit(self, tag: str) -> str | None:
+        """The commit origin's tag points at, peeled past an annotated tag's object
+        (`refs/tags/<tag>^{}`, which ls-remote lists only when asked by that name), else the ref
+        itself for a lightweight tag; None without the tag"""
+        name = f"refs/tags/{tag}"
+        peeled = f"{name}^{{}}"
+        refs: dict[str, str] = {}
+        for line in self.read("ls-remote", "--tags", REMOTE, name, peeled).splitlines():
+            if line.strip():
+                obj, ref = line.split("\t", 1)
+                refs[ref.strip()] = obj.strip()
+        return refs.get(peeled, refs.get(name))
+
     def fetch(self, *refspecs: str) -> None:
         self.read("fetch", "-q", "--tags", REMOTE, *refspecs)
 
