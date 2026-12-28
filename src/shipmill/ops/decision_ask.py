@@ -1,6 +1,8 @@
 """`decision ask`: a needs-decision question composed from its parts, posted on an item or as a new
 issue, with the `needs-decision` label"""
 
+import datetime as dt
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -40,6 +42,7 @@ NAME = "decision ask"
 CLOSING = "Reply here with a number or your own answer; shipmill takes this up on the tick after your reply."
 PROPOSAL_CLOSING = "@{login} Reply `apply` to apply this verdict as written, or reply with your own."
 PROPOSAL_START = "Proposed verdict:"
+CHECKS_START = dt.timedelta(minutes=5)  # GitHub registers a push's checks well within it (#3693)
 
 
 class AskHub(RecordHub, Issues, Protocol):
@@ -88,10 +91,19 @@ class AskRecorded(Recorded):
 
 
 def ask(
-    hub: AskHub, labels: RepoLabels, heads: Heads, maintainers: frozenset[str], given: Ask, *, zoned: bool
+    hub: AskHub,
+    labels: RepoLabels,
+    heads: Heads,
+    maintainers: frozenset[str],
+    given: Ask,
+    *,
+    zoned: bool,
+    runs_ci: Callable[[], bool],
+    now: dt.datetime,
 ) -> Effect[AskRecorded]:
     """Post the question and add its label, or file it. `zoned` says the config has `[agents]`, so a
-    question names its zone. Run again, it finds the question it posted and adds the label that is left"""
+    question names its zone; `runs_ci`, whether the repo runs CI on pull requests. Run again, it finds
+    the question it posted and adds the label that is left"""
     broken = [*arguments(given), *_zone(given.zone, zoned)]
     thread = None if given.number is None else hub.thread(given.number)
     pull = heads.pull_head(thread.ref.number) if thread is not None and thread.kind is Kind.PULL else None
@@ -100,10 +112,12 @@ def ask(
     if thread is not None and pull is not None:
         found += _checks(thread.ref.number, pull)
     if broken:  # no body can be composed from them
+        found += _unstarted(thread, pull, heads, runs_ci, now)
         collect(*found, *([] if thread is None or waits is None else [_open(thread, waits, given, pull)]))
     body = ask_body(given, pull, zoned=zoned)
     posted = None if thread is None or waits is None else standing(thread, body)
     if thread is not None and posted is None:
+        found += _unstarted(thread, pull, heads, runs_ci, now)
         found += _repeated(thread, body, given) if waits is None else [_open(thread, waits, given, pull)]
     collect(*found, *([] if posted is not None else unsendable(hub, body)))
     head = None if pull is None else pull.sha
@@ -214,6 +228,24 @@ def _checks(number: int, pull: PullHead) -> list[Refusal]:
         fix = "follow skills/github-pr-triage/references/ci-failures.md, then ask again"
         return [Refusal(Code.CHECKS_FAILED, f"{said}; `{cli_command()} gh pr checks {number}` names them", fix)]
     return []
+
+
+def _unstarted(
+    thread: Thread | None, pull: PullHead | None, heads: Heads, runs_ci: Callable[[], bool], now: dt.datetime
+) -> list[Refusal]:
+    """A head with no check, where CI runs on pull requests, may be one whose checks GitHub hasn't registered
+    yet. Once the pull request stood unchanged for `CHECKS_START`, none is coming: a path filter or a conflict"""
+    if thread is None or pull is None or pull.checks.total or not runs_ci():
+        return []
+    number = thread.ref.number
+    until = heads.pull_updated(number) + CHECKS_START
+    if now >= until:
+        return []
+    said = (
+        f"no check has started on #{number}'s head yet, and CI runs on pull requests here; ask once they have finished,"
+        f" or, if none starts, after {until:%Y-%m-%dT%H:%M:%SZ}"
+    )
+    return [Refusal(Code.CHECKS_PENDING, said, f"{cli_command()} script pr-gate {number} --wait")]
 
 
 def _waiting(thread: Thread, maintainers: frozenset[str]) -> Asked | None:

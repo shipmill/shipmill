@@ -1,19 +1,23 @@
 """`shipmill decision ask`: post a needs-decision question and its label"""
 
+import datetime as dt
 from collections.abc import Sequence
 from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, body_of, desk, item_number, item_repo
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.forge.head_hub import HeadHub
 from shipmill.forge.move_hub import MoveHub
+from shipmill.host.pull_ci import runs_pr_ci
 from shipmill.ops.decision_ask import NAME, Ask, AskHub, AskRecorded, RelayRefused, ask
 
 HELP = "post a needs-decision question from its parts, and add the needs-decision label"
 
 
-def run(argv: Sequence[str], at: At[AskHub] = desk) -> ops.Effect[AskRecorded]:
+def run(argv: Sequence[str], at: At[AskHub] = desk, now: dt.datetime | None = None) -> ops.Effect[AskRecorded]:
     parser = arguments(NAME, f"{HELP[0].upper()}{HELP[1:]}.")
     add = parser.add_argument
     add("number", nargs="?", type=item_number, help="the issue or pull request (or --new)")
@@ -56,4 +60,17 @@ def run(argv: Sequence[str], at: At[AskHub] = desk) -> ops.Effect[AskRecorded]:
     settings = here.settings()
     zoned = settings is not None and settings.agents is not None
     labels, heads = MoveHub(here.writer), HeadHub(here.writer)
-    return here.carry(lambda: ask(here.hub, labels, heads, here.maintainers(), given, zoned=zoned))
+
+    def runs_ci() -> bool:
+        if args.item_repo is not None:
+            return True  # the checkout's workflows may not be that repo's
+        try:
+            return runs_pr_ci(str(here.top), "origin/HEAD")
+        except GateError as error:
+            raise ShipmillError(f"the workflows of origin/HEAD can't be read: {error}") from None
+
+    def operate() -> ops.Effect[AskRecorded]:
+        when = now or dt.datetime.now(dt.UTC)
+        return ask(here.hub, labels, heads, here.maintainers(), given, zoned=zoned, runs_ci=runs_ci, now=when)
+
+    return here.carry(operate)

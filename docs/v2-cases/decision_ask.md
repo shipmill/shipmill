@@ -35,6 +35,7 @@
 | Fix | Held by |
 |---|---|
 | #1028, a question asked before the checks finished | `tests/test_decision_ask.py::test_1028_checks_running_or_failed_come_before_a_question` |
+| #3693, a question asked before the checks started | `tests/test_decision_ask.py::test_3693_a_head_whose_checks_have_not_started_is_not_asked_about` |
 | #1312, #1484, a question no reader counts | `tests/test_decision_ask.py::test_s150_1_the_answer_command_reads_it_as_the_open_question` |
 | #2737, an answered question asked again | `tests/test_decision_ask.py::test_2737_a_repeat_of_an_answered_question_is_refused` |
 | #2815, a skipped check counted green | `tests/test_decision_ask.py::test_s150_2_a_question_names_the_head_and_what_ran_there` |

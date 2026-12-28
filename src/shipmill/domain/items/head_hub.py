@@ -1,6 +1,7 @@
 """A pull request's head and what its checks say, as an operation reads them before it asks a question
 there, beside `hub.py`"""
 
+import datetime as dt
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -43,3 +44,7 @@ class PullHead:
 
 class Heads(Hub, Protocol):
     def pull_head(self, number: int) -> PullHead: ...
+
+    def pull_updated(self, number: int) -> dt.datetime:
+        """When the pull request last changed: a push counts, so its head is there since then or longer"""
+        ...
