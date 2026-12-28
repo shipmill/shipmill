@@ -38,6 +38,10 @@ class TriageRow:
     teams: tuple[str, ...] | None = None
     closed: bool = False
     in_flight: bool = False
+    # S-094-18 (D-245): the not-closed targets of its blocked-by relations and marks, and its open sub-issues
+    blocked_by: tuple[str, ...] | None = None
+    depends: tuple[str, ...] | None = None
+    sub_issues: tuple[str, ...] | None = None
 
     @classmethod
     def of(cls, row: Mapping[str, Any]) -> TriageRow:

@@ -57,11 +57,13 @@ open issue and pull request, ascending by number:
 - **`why`** and **`clears`:** the reason and the clears of the first condition that places it:
   its own first condition whose holder is its line, or with `via`, the `why` and `clears` of
   the item it counts with
-- **`waits_on`:** the open targets it waits on, as `owner/name#N`: the items of this repo or
-  another that a BLOCKED note names and that are not closed or merged, and the open pull
-  requests an IN_PROGRESS or AGENT_DRAFT note names, and the open opportunity issues a
-  request triaged as an opportunity is grouped into (below); `[]` for a pull request and an
-  issue with none
+- **`waits_on`:** the open targets it waits on, as `owner/name#N`, by D-245's one rule since
+  #3760 (S-094-18): the items of this repo or another that its blocked-by relations and
+  shipmill's marks (an `item depends=` pair, the App's waits-on comment) name and that are not
+  closed or merged, its open sub-issues, and the open pull requests an IN_PROGRESS or
+  AGENT_DRAFT note names, and the open opportunity issues a request triaged as an opportunity
+  is grouped into (below); a BLOCKED note's targets count only as those relations and marks;
+  `[]` for a pull request and an issue with none
 - **`accept`:** `"opportunity"` or `"plan"` for an issue triaged as such that is itself one
   the maintainer accepts or declines, an opportunity issue or a goal's plan (labelled
   `opportunity` or `goal-plan`); else `null`. A user's request triaged as an opportunity is
@@ -199,7 +201,7 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 
 - S-094-1: dropped in #2851, see D-190: `queue --json` prints one object with `schema`, `repo`, `totals`, `split` (all seven holders), and `items`, one record per open issue and pull request, ascending, each with `number`, `kind`, `holder`, `via`, `accept`, `why`, `clears`, `waits_on`, and `conditions`, and the record's `holder` is the line `split` puts it on
 - S-094-2: dropped in #3048, see D-205: an item placed by its own conditions has `via` null and the `why` and `clears` of its first condition with that holder; an issue that counts with an open item of the repo names it in `via` and carries that item's `why` and `clears`
-- S-094-3: `waits_on` names the not-closed targets of a BLOCKED note, of this repo or another, and the open pull requests of an IN_PROGRESS note, as `owner/name#N`
+- S-094-3: dropped in #3760, see D-245: `waits_on` names the not-closed targets of a BLOCKED note, of this repo or another, and the open pull requests of an IN_PROGRESS note, as `owner/name#N`
 - S-094-4: a condition from an assignee or the reporter is `people`, save a person's item whose assignees or teams include one of spec 036's resolved `maintainer` role, which is `maintainer` with the reason `assigned to you: ...`; a wait on another repo's item, an upstream report, or labelled blocked is `elsewhere`; POSTPONED, triaged postponed, or any wait of a parent moving through its children is `postponed`; any other event is `nobody`
 - S-094-5: an item's line is the first in the order attention, maintainer, agent, people, elsewhere, postponed, nobody; a parent moving through its children counts by its own conditions alone
 - S-094-6: an issue triaged as an opportunity or a plan that is labelled `opportunity` or `goal-plan` has `accept` naming it and holder `maintainer`; one triaged as an opportunity without either label has `accept` null and is the agent's, waiting for product intake to group it, or, once an open opportunity issue's body names it in its Evidence section, holder `nobody` with `waits_on` naming that opportunity; any other item has `accept` null
@@ -214,6 +216,7 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - S-094-15: dropped in #2851, see D-190: `queue --fleet --json` lists in an item's `blocks` the open issues of every repo it read that wait on the item, and reads no repo more than once
 - S-094-16: dropped in #3048, see D-205: `status --item N --json` carries the same `parent` as `queue`'s record of N, and the same `blocks` when its walk reads and finds no hold outside the repo; a walk that fails leaves its `blocks` empty with `blocks_error`, as spec 088 says
 - S-094-17: each `queue --json` record and `status --item N --json` carry `answer_by`: for a goal plan whose own PLAN_STATE row is PLAN_OPEN or PLAN_OVERDUE, edited after its accept or not, NEEDS_DECISION or not, and whatever its `via`, that row's `answer_by` date as `"YYYY-MM-DD"`; `null` on every other record (a plan held or whose hold was met, replaced, sent back, or accepted; any other issue; a pull request); `status --item N --json` and `queue`'s record of N carry the same value when both read the plan's row, and a plan row `queue` leaves out for an unreadable date reads `null` there; `queue` reads it with no read per item, and the schema stays 1
+- S-094-18: an open issue's `waits_on` in `items show`, the gate's listing (`gate --dry-run --walk --json`) and the tick's items is one rule (D-245): the not-closed targets of its blocked-by relations and of shipmill's marks (an `item depends=` pair, the App's waits-on comment), its open sub-issues, and the open pull requests of its IN_PROGRESS or AGENT_DRAFT note and the open opportunity it is grouped into, as `owner/name#N`, each once; the listing takes the relations, marks and sub-issues from the triage read's lines (`blocked_by`, `depends`, `sub_issues`), with no read per item; a held project's issue blocked by a postponed issue, and a parent with an open sub-issue and no relation, give the same `waits_on`, holder and chain in `items show` and the gate's listing
 
 ## Out of scope
 
@@ -228,18 +231,20 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - D-55
 - D-87
 - D-100
+- D-245
 
 ## Issues
 
 - shipmill/shipmill#1620: S-094-1, S-094-2, S-094-3, S-094-4, S-094-5, S-094-6, S-094-7, S-094-8, S-094-9, S-094-10, S-094-11, S-094-12, S-094-13
 - shipmill/shipmill#1639: S-094-14, S-094-15, S-094-16
 - shipmill/shipmill#2225: S-094-17
+- shipmill/shipmill#3760: S-094-18
 
 ## Verification
 
 - S-094-1: `shipmill queue --json` on shipmill/shipmill printed `schema`, `repo`, `totals`, `split` with the seven holders, and 85 records for 79 issues and 6 pull requests, ascending, each with the nine keys and on its split line
 - S-094-2: dropped in #3048, see D-205: the same run's #1531 read `via` 1524 with #1524's why and clears, and #1516 `via` 1622, its spec pull request's question; #322 read its own `postponed` condition with `via` null
-- S-094-3: #1531's `waits_on` was `["shipmill/shipmill#1524", "shipmill/shipmill#1528"]`, the open items its BLOCKED note names
+- S-094-3: dropped in #3760, see D-245: #1531's `waits_on` was `["shipmill/shipmill#1524", "shipmill/shipmill#1528"]`, the open items its BLOCKED note names
 - S-094-4: #338 (labelled blocked) read `elsewhere` and the postponed issues `postponed`; no issue there was a person's, so `people` and the rest of the table are each a case of `test_s094_4_each_condition_has_its_finer_holder`; an item assigned to the maintainer reads `maintainer` in `test_s094_4_an_item_assigned_to_the_maintainer_waits_on_them`, and in `queue`, `status --item`, and `status --summary` alike in `test_s094_4_queue_summary_and_item_put_the_maintainers_item_on_waits_on_you` (shipmill/shipmill#1641)
 - S-094-5: the run placed 63 items with the maintainer, 11 with the agent, 1 elsewhere, and 10 postponed, each once; a parent moving through its children read `postponed` in its test
 - S-094-6: the run marked 50 issues `accept: "opportunity"` and 4 `accept: "plan"`, each held by the maintainer; since shipmill/shipmill#1643 only the opportunity and plan issues themselves are, and a request handed to intake reads the agent's, or `nobody` with `waits_on` naming the open opportunity that names it, in `queue`, `status --item`, and `status --summary` alike, in `test_s094_6_*`
@@ -253,4 +258,5 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - S-094-15: `test_s094_15_the_fleet_lists_another_repos_waiters` reads two gate jobs, lists acme/api#2 in acme/web#4's `blocks`, and runs triage_state.py once per repo
 - S-094-16: dropped in #3048, see D-205: `status --item N --json` for #1616, #1534, and #1439 in that run matched `queue`'s `parent` and `blocks` of N, and every other key of its record
 - S-094-17: `tests/test_queue_answer_by.py`'s `test_s094_17_*` build `queue`'s and `status --item --json`'s records from intake_state.py's own plan lines through watch_state.py's --open-items and --item rows: an open, overdue, edited, and NEEDS_DECISION plan carries its row's date in both alike, and a plan placed through a pull request keeps its own; a held, hold-met, replaced, sent-back, and accepted plan, any other issue, and a pull request carry `null`, every `queue --json` record has the key with `"schema": 1`, and a plan line the --open-items read leaves out for an unreadable date reads `null`
+- S-094-18: `tests/test_s094_18_one_wait_rule.py`'s `test_s094_18_*` build `items show`'s readings (derive, then chain) from the item cache's facts and the gate's listing and a tick's items from the triage read's lines for #3760's issues: #2279, a held project's issue blocked by the postponed #2232, a closed issue and another repo's, reads `waits_on` `["acme/web#2232", "other/lib#5"]`, holder `postponed` and chain `[2232]` in all three, and the held project #2553, whose open sub-issues are its only waits, `["acme/web#2277", "acme/web#2279"]`, holder `maintainer` and chain `[2277]`; the triage read prints the not-closed blocked-by targets and open sub-issues it read on the line, and none on a line without them
 - S-094-13: dropped in #3048, see D-205: `shipmill status --summary` on shipmill/shipmill printed spec 091's four lines, its JSON with spec 091's keys, with #338 and the postponed issues on waits on nobody; an item assigned to the maintainer counts on waits on you in `test_s094_13_the_summary_counts_the_maintainers_assigned_item_as_waiting_on_you`

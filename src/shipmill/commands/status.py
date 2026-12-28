@@ -496,6 +496,9 @@ def issue_of(row: TriageRow) -> Issue:
         kept_of(row.state, row.verdict, row.proposal, row.note),
         start,
         row.in_flight,
+        tuple(ItemRef.parse(r) for r in row.blocked_by or ()),  # S-094-18
+        tuple(ItemRef.parse(r) for r in row.depends or ()),
+        tuple(ItemRef.parse(r) for r in row.sub_issues or ()),
     )
 
 

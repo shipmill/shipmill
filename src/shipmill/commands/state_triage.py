@@ -507,6 +507,13 @@ issue as owner/repo#N, in any repo and whatever the child's own state, from the 
 query reads (spec 094: shipmill queue's record); a row without an open parent, or read on
 a forge without sub-issues, has no "parent".
 
+What an open issue waits on beyond its note (S-094-18, D-245), whatever its state, from what
+this read already holds: "blocked_by", the targets of its blocked-by relations GitHub gave not
+closed; "depends", the targets of its marks (its `item depends=` pair, the App's waits-on
+comments) whose state the read found not closed; and "sub_issues", its sub-issues GitHub gave
+not closed; each a list of owner/repo#N in the order read, and absent where it has none. The
+gate's listing and the tick's items read them with the note's pull requests as its waits_on.
+
 A candidate for build work (spec 130, S-130-11: an open issue that reads NEEDS_PR
 or UNBLOCKED, or reads BLOCKED where, without its holds, it would read one of them) carries
 "start": {"unheld": that state, "holds": [...]}, each hold {"kind": "blocker" | "spec" |

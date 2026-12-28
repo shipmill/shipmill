@@ -71,9 +71,21 @@ def parse_issues(text: str) -> list[Issue]:
                 kept,
                 start,
                 flight,
+                *(refs_of(r.get(key), key, repr(r)) for key in ("blocked_by", "depends", "sub_issues")),
             )
         )
     return issues
+
+
+def refs_of(found: object, key: str, line: str) -> tuple[ItemRef, ...]:
+    """S-094-18: a line's "blocked_by", "depends" or "sub_issues" (key), a non-empty list of owner/name#N,
+    each parsed with ItemRef.parse; absent (None) reads none, and anything else is malformed, its error
+    naming the line as printed"""
+    if found is None:
+        return ()
+    if not isinstance(found, list) or not found or not all(isinstance(r, str) and REF.fullmatch(r) for r in found):
+        raise ShipmillError(f"triage_state.py printed a {key} that is no list of owner/name#N: {line}")
+    return tuple(ItemRef.parse(r) for r in found)
 
 
 def parent_of(raw: Mapping[str, Any]) -> ItemRef | None:
