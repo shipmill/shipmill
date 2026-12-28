@@ -2,7 +2,7 @@
 the home repo through plain gh, the session's, and each listed repo through `shipmill gh --product
 <repo>`, with the coordinator's product token. Any GraphQL error, or a page that can't be read, fails
 the read, so a report is never partial; the one exception is a child outside the product that GitHub
-says isn't there or may not be read, which is its own report's to show (D-242)."""
+says isn't there or may not be read, which is its own report's to show (D-243)."""
 
 import json
 from collections.abc import Callable, Collection, Sequence
@@ -227,7 +227,7 @@ class Product:
     def child_states(self, refs: Sequence[Ref]) -> dict[Ref, Child]:
         """Each child's state, an issue's or a pull request's, and when it closed, grouped by the runner
         of its repo, CHUNK per query. A child that can't be read refuses the read, but one outside the
-        product, whose access nobody here controls, reads as unreadable, with why (D-242)"""
+        product, whose access nobody here controls, reads as unreadable, with why (D-243)"""
         outside = {ref for ref in refs if f"{ref[0]}/{ref[1]}".lower() not in self.spelled}
         groups: dict[str, list[Ref]] = {}
         for ref in refs:

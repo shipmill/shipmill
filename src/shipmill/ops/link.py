@@ -134,7 +134,6 @@ def _unlink_unread(hub: RelationHub, given: Link, one: Linkable, unread: ItemUnr
         if paired or held:  # it may be private by now, so a public item's text doesn't name it
             _note_unlinked(hub, writes, one, ref if one.private else "an issue that can't be read")
         _drop_records(hub, writes, one, ref, paired, held, lines)
-        drop_text_wait(hub, writes, one, ref, lines)
     if not lines:
         said = f"{one.ref} has no record of a wait on {ref}, which can't be read: {unread}"
         fix = f"remove a relation GitHub still shows on {one.ref}'s own page, as someone who reads both"

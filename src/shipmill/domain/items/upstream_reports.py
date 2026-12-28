@@ -57,7 +57,7 @@ class ReportState(StrEnum):
     its check by hand (#740)"""
 
     CHILD_UNREADABLE = "CHILD_UNREADABLE"
-    """A child outside the product can't be read any more, deleted or made private (D-242): a person takes
+    """A child outside the product can't be read any more, deleted or made private (D-243): a person takes
     the wait off or restores the access. The note names each such child and GitHub's reason, then the
     children as ROUTED's does"""
 

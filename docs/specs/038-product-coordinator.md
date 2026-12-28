@@ -184,7 +184,7 @@ session writes with `chains.py link`.
     closed as not planned
   - CHILD_UNREADABLE: a child in a repo outside the product can't be read any more, deleted or
     made private: the note names it with GitHub's reason, and a person takes the wait off or
-    restores the access (D-242). An unreadable child in the home or a listed repo fails the read
+    restores the access (D-243). An unreadable child in the home or a listed repo fails the read
   - UNTRUSTED: its author is neither an OWNER, MEMBER, or COLLABORATOR of its repo nor the
     `--bot-login` (D-16): its text, children, and comments are never read or followed
 - A report's children are its sub-issues and the `Depends on` lines of its body, as
@@ -193,7 +193,7 @@ session writes with `chains.py link`.
   failure or a config it refuses
 - `watch_state.py`, in a checkout whose config has `[product] repos`, runs it and reports
   UPSTREAM_DUE (an agent row) naming those reports, UPSTREAM_ASKED (a person's action,
-  never an agent's), UPSTREAM_CHILD_UNREADABLE (a person's action too, D-242) and
+  never an agent's), UPSTREAM_CHILD_UNREADABLE (a person's action too, D-243) and
   UPSTREAM_UNTRUSTED (reported, never an action); a failing run is one
   UPSTREAM_UNREADABLE row with its first error line while the rest of the watch stands, as
   CHAIN_UNREADABLE is. Without `[product] repos` it never runs and none of these rows appear

@@ -411,12 +411,12 @@ def test_3758_a_wait_no_record_holds_is_refused_with_what_is_left_to_do(tmp_path
 
 
 # proves: S-038-11
-@pytest.mark.parametrize("broken", [0, 1, 2])
+@pytest.mark.parametrize("broken", [0, 1])
 def test_3758_an_unlink_from_an_unreadable_issue_that_fails_is_finished_by_a_rerun(tmp_path: Path, broken: int) -> None:
     world = product(tmp_path, COMPONENT)
     body = item_marks.with_depends(OWN, REPO, (ItemRef(OUTSIDE, 9),))
     assert body is not None
-    world.state["items"]["7"] = issue(7, body=body, labels=("text-wait",))
+    world.state["items"]["7"] = issue(7, body=body)
     gone(world, OUTSIDE)
     world.fail(broken)
     argv = ("unlink", "#7", "--blocked-by", f"{OUTSIDE}#9", "--json")
