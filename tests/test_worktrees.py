@@ -24,6 +24,7 @@ from shipmill.domain.gate.worktrees import (
     Judged,
     LiveSession,
     OpenSessions,
+    ParentSession,
     TreePulls,
     TreeVerdict,
     judge,
@@ -57,6 +58,9 @@ class FakeSessions:
 
     def live(self) -> list[LiveSession]:
         return list(self.rows)
+
+    def parent(self, tree: Path) -> ParentSession:
+        return ParentSession.UNKNOWN  # no subagent's parent is found: the floor stays (#3768)
 
 
 @dataclass
