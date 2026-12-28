@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.425.4] - 2026-12-28
+
+### Fixed
+
+- A tick of `shipmill gate` whose session can't be started no longer hides the item: the next tick walks to it again (#3665), its claims are released at once instead of an hour later (#3676), and a session the same tick had already started gets its end in `shipmill history` (#3675)
+
 ## [0.425.3] - 2026-12-28
 
 ### Fixed
@@ -6247,7 +6253,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.4...HEAD
+[0.425.4]: https://github.com/shipmill/shipmill/compare/v0.425.3...v0.425.4
 [0.425.3]: https://github.com/shipmill/shipmill/compare/v0.425.2...v0.425.3
 [0.425.2]: https://github.com/shipmill/shipmill/compare/v0.425.1...v0.425.2
 [0.425.1]: https://github.com/shipmill/shipmill/compare/v0.425.0...v0.425.1
