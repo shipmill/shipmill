@@ -6,8 +6,8 @@ sessions.jsonl counts from the session's own start and says how it ended as the 
 import datetime as dt
 from pathlib import Path
 
-from shipmill import history
-from shipmill.domain.gate.gate_records import Action, TickRecord
+from shipmill.domain.gate.gate_records import Action, Launched, SessionEnd, TickRecord
+from shipmill.store.gate_records import SESSIONS_JOURNAL, STARTS, TICKS, append, load_sessions, load_ticks
 
 from .test_history import LATER, NOW, ends, launch_line, quiet, write_log
 from .tick_parts import Decision, history_step
@@ -17,16 +17,16 @@ from .tick_parts import Decision, history_step
 
 def test_s113_1_a_line_written_before_why_reads_as_before(tmp_path: Path) -> None:
     old = launch_line("abc", NOW) | {"precheck": {"moved": [], "requests": 5, "not_modified": 5, "due": None}}
-    history.append(tmp_path / history.TICKS, old)
-    [line] = history.load_ticks(tmp_path / history.TICKS)
-    assert line.why == () and line.started() == (history.Launched("abc", "ISSUES NEW romamo/demo", NOW),)
+    append(tmp_path / TICKS, old)
+    [line] = load_ticks(tmp_path / TICKS)
+    assert line.why == () and line.started() == (Launched("abc", "ISSUES NEW romamo/demo", NOW),)
 
 
 # -- S-113-3: a session's own run, and how it ended
 
 
 def started_line(session: str, at: dt.datetime, start: dt.datetime) -> dict[str, object]:
-    return launch_line(session, at) | {history.STARTS: {session: start.isoformat()}}
+    return launch_line(session, at) | {STARTS: {session: start.isoformat()}}
 
 
 def settle(state: Path) -> dict[str, object]:
@@ -38,7 +38,7 @@ def settle(state: Path) -> dict[str, object]:
 
 def test_s113_3_a_sessions_seconds_count_from_its_own_start(tmp_path: Path) -> None:
     ticked, begun = NOW - dt.timedelta(minutes=30), NOW - dt.timedelta(minutes=28)
-    history.append(tmp_path / history.TICKS, started_line("abc", ticked, begun))
+    append(tmp_path / TICKS, started_line("abc", ticked, begun))
     ok = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 1.0}
     write_log(tmp_path, "abc", ok, written=begun + dt.timedelta(minutes=10))
     end = settle(tmp_path)
@@ -46,7 +46,7 @@ def test_s113_3_a_sessions_seconds_count_from_its_own_start(tmp_path: Path) -> N
 
 
 def test_s113_3_an_is_error_403_ends_auth(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, started_line("abc", NOW - dt.timedelta(minutes=5), NOW))
+    append(tmp_path / TICKS, started_line("abc", NOW - dt.timedelta(minutes=5), NOW))
     refused = {
         "type": "result",
         "subtype": "success",
@@ -59,7 +59,7 @@ def test_s113_3_an_is_error_403_ends_auth(tmp_path: Path) -> None:
 
 
 def test_s113_3_a_usage_limit_ends_limit(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, started_line("abc", NOW - dt.timedelta(minutes=5), NOW))
+    append(tmp_path / TICKS, started_line("abc", NOW - dt.timedelta(minutes=5), NOW))
     limited = {"type": "assistant", "api_error_status": 429, "message": {"content": []}}
     done = {"type": "result", "subtype": "success", "is_error": True}
     write_log(tmp_path, "abc", limited, done, written=NOW)
@@ -67,21 +67,21 @@ def test_s113_3_a_usage_limit_ends_limit(tmp_path: Path) -> None:
 
 
 def test_s113_3_a_session_the_gate_stopped_as_stalled_ends_stopped(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, started_line("abc", NOW - dt.timedelta(hours=2), NOW))
+    append(tmp_path / TICKS, started_line("abc", NOW - dt.timedelta(hours=2), NOW))
     stalled = TickRecord(NOW, "STALLED", "session abc stalled", None, None).record()
     stalled["running"] = {"session": "abc", "item": None, "minutes": 60, "log_grew": 45}
-    history.append(tmp_path / history.TICKS, stalled | {"ended": NOW.isoformat(), "session": None, "findings": []})
+    append(tmp_path / TICKS, stalled | {"ended": NOW.isoformat(), "session": None, "findings": []})
     write_log(tmp_path, "abc", {"type": "result", "subtype": "success", "is_error": False}, written=NOW)
     end = settle(tmp_path)
     assert (end["end"], end["subtype"]) == ("stopped", "success")
-    assert history.load_sessions(tmp_path / history.SESSIONS_JOURNAL)["abc"].line().split(", ")[1] == "stopped"
+    assert load_sessions(tmp_path / SESSIONS_JOURNAL)["abc"].line().split(", ")[1] == "stopped"
 
 
 def test_s113_3_a_session_line_written_before_end_reads_its_subtype(tmp_path: Path) -> None:
-    old = history.SessionEnd("abc", None, NOW, LATER, 40, "success", 0.5).record()
+    old = SessionEnd("abc", None, NOW, LATER, 40, "success", 0.5).record()
     del old["end"], old["is_error"]
-    history.append(tmp_path / history.SESSIONS_JOURNAL, old)
-    found = history.load_sessions(tmp_path / history.SESSIONS_JOURNAL)["abc"]
+    append(tmp_path / SESSIONS_JOURNAL, old)
+    found = load_sessions(tmp_path / SESSIONS_JOURNAL)["abc"]
     assert (found.end, found.is_error, found.how()) == (None, None, "success")
 
 

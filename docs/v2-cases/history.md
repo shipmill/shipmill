@@ -1,8 +1,8 @@
 # `history`
 
-Its old code was `history.py`'s read side and `history_chart.py`. What the gate writes stays in
-`history.py` until phase 4.3, so the tests of the journals' writer keep their place here and in their
-files. The reads run through the runner in `tests/host_commands.py`, on a host the test makes up.
+Its old code was `history.py`'s read side and `history_chart.py`. What the gate writes is in
+`domain/gate/tick_journal.py` and `reconcile/journal.py` since spec 173, and the tests of the journals' writer
+keep their place here and in their files. The reads run through the runner in `tests/host_commands.py`, on a host the test makes up.
 
 ## Cases
 

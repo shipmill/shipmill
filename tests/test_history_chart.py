@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands._history import chart
+from shipmill.domain.gate.gate_records import Launched, SessionEnd, TickLine
 from shipmill.launchd import gate_repos, label
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
 
 from .host_commands import main, refused
 from .test_gate_prune import GATE, REPO, repo
@@ -42,22 +43,22 @@ def tick(
     item: str | None = None,
     tier: int | None = None,
     numbers: tuple[int, ...] = (),
-) -> history.TickLine:
+) -> TickLine:
     record: dict[str, object] = {"tier": tier}
-    return history.TickLine(at(start), at(end), action, reason, session, item, record, numbers)
+    return TickLine(at(start), at(end), action, reason, session, item, record, numbers)
 
 
-def ended(session: str, start: float, end: float | None, cost: float | None = 1.5) -> history.SessionEnd:
+def ended(session: str, start: float, end: float | None, cost: float | None = 1.5) -> SessionEnd:
     stop = None if end is None else at(end)
     seconds = None if end is None else int((end - start) * 60)
-    return history.SessionEnd(session, "ISSUES NEW o/r", at(start), stop, seconds, "success", cost)
+    return SessionEnd(session, "ISSUES NEW o/r", at(start), stop, seconds, "success", cost)
 
 
 def window(minutes: float, since: float = 0) -> chart.Window:
     return chart.Window(at(since), at(since + minutes), EET)
 
 
-def gate(ticks: list[history.TickLine], ends: Mapping[str, history.SessionEnd] | None = None) -> chart.Gate:
+def gate(ticks: list[TickLine], ends: Mapping[str, SessionEnd] | None = None) -> chart.Gate:
     return chart.Gate("o/r", ticks, ends or {}, True)
 
 
@@ -110,12 +111,12 @@ def test_s115_1_history_chart_writes_one_svg_with_no_script_or_reference(
 ) -> None:
     state = gate_state(repo)
     for t in a_morning().ticks:
-        history.append(
-            state / history.TICKS,
+        append(
+            state / TICKS,
             {"at": t.at.isoformat(), "ended": t.ended.isoformat(), "action": t.action, "reason": t.reason}
             | {"session": t.session, "item": t.item, "tier": None, "findings": []},
         )
-    history.append(state / history.SESSIONS_JOURNAL, ended("s1", 15, 55).record())
+    append(state / SESSIONS_JOURNAL, ended("s1", 15, 55).record())
     out = tmp_path / "load.svg"
     args = ["--repo", str(repo.root / GATE), "history", "--chart", str(out), "--since", T0.isoformat()]
     assert main(args, now=at(120), environ=own_state(repo.root)) == 0
@@ -265,9 +266,9 @@ def test_s115_6_shares_sum_to_100_counting_an_overlap_once_by_precedence() -> No
 
 def test_s116_8_a_tick_that_launched_several_draws_and_counts_each_session_once() -> None:
     # #2361: a LAUNCH tick above max_sessions 1 names every session it started in its launches key
-    both = (history.Launched("s1", "ISSUES NEW o/r", at(0)), history.Launched("s2", "PRS_OPEN o/r", at(0)))
-    several = history.TickLine(at(0), at(5), "LAUNCH", "w", "s1", "ISSUES NEW o/r", {}, (), both)
-    again = history.TickLine(at(20), at(21), "LAUNCH", "w", "s2", "PRS_OPEN o/r", {}, (), both[1:])
+    both = (Launched("s1", "ISSUES NEW o/r", at(0)), Launched("s2", "PRS_OPEN o/r", at(0)))
+    several = TickLine(at(0), at(5), "LAUNCH", "w", "s1", "ISSUES NEW o/r", {}, (), both)
+    again = TickLine(at(20), at(21), "LAUNCH", "w", "s2", "PRS_OPEN o/r", {}, (), both[1:])
     ends = {"s1": ended("s1", 5, 30, 1.25), "s2": ended("s2", 5, 40, 0.5)}
     w = window(60)
     sessions = [m for m in chart.marks(gate([several], ends), w) if m.lane is chart.Lane.SESSION]
@@ -282,8 +283,8 @@ def test_s116_8_a_tick_that_launched_several_draws_and_counts_each_session_once(
 
 def test_s116_8_each_session_bar_a_tick_started_shows_above_the_longer_ones() -> None:
     # #2361: the sessions one tick started share their start, so a longer bar drawn last hid a shorter one whole
-    both = (history.Launched("s1", "ISSUES NEW o/r", at(0)), history.Launched("s2", "PRS_OPEN o/r", at(0)))
-    several = history.TickLine(at(0), at(5), "LAUNCH", "w", "s1", "ISSUES NEW o/r", {}, (), both)
+    both = (Launched("s1", "ISSUES NEW o/r", at(0)), Launched("s2", "PRS_OPEN o/r", at(0)))
+    several = TickLine(at(0), at(5), "LAUNCH", "w", "s1", "ISSUES NEW o/r", {}, (), both)
     ends = {"s1": ended("s1", 5, 30, 1.25), "s2": ended("s2", 5, 40, 0.5)}
     drawn = [t for c, t in titled(chart.svg([gate([several], ends)], window(60), False)) if c == "session"]
     assert [t.split(" session ")[1].split(" on ")[0] for t in drawn] == ["s2", "s1"]  # the shorter on top
@@ -301,8 +302,8 @@ def test_s115_7_fleet_draws_a_row_per_gate_and_a_stopped_one_reads_stopped(
     repo: Checkout, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     state = gate_state(repo)
-    history.append(
-        state / history.TICKS,
+    append(
+        state / TICKS,
         {"at": at(0).isoformat(), "ended": at(10).isoformat(), "action": "QUIET", "reason": "no change"}
         | {"session": None, "item": None, "tier": None, "findings": []},
     )

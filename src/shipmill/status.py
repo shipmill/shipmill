@@ -1,6 +1,6 @@
 """`shipmill status` moved to `commands/status.py` (spec 169, slice 20). This module keeps the names the
-old tree still imports from it, each from its new place, and goes with its last importers: the gate's
-walk and `deprecations` (4.3)"""
+old tree still imports from it, each from its new place, and goes with its last importer,
+`deprecations_report` (4.6)"""
 
 from shipmill.commands.status import CHECK_FAILURES as CHECK_FAILURES
 from shipmill.commands.status import CLOSED_STATES as CLOSED_STATES

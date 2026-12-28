@@ -8,15 +8,14 @@ import datetime as dt
 from pathlib import Path
 from types import ModuleType
 
-from shipmill import history
 from shipmill.domain.gate.credential_pause import LOGIN
-from shipmill.domain.gate.gate_records import CAUSED, End, Hand, Handed
+from shipmill.domain.gate.gate_records import CAUSED, SESSION_ENDS, End, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.preflight_pause import REFUSED_EVERY, Preflight, PreflightPause
 from shipmill.github_budget import HOST
-from shipmill.history import PauseLine
 from shipmill.store.gate_records import write
 from shipmill.store.preflight_pauses import (
     EndSeams,
@@ -46,7 +45,7 @@ def test_a_network_hand_drops_and_keeps_no_backoff() -> None:
 
 def test_the_watch_and_history_read_the_network_end(ws: ModuleType) -> None:
     assert ws.End is End
-    assert "network" in history.SESSION_ENDS
+    assert "network" in SESSION_ENDS
     PauseLine(NOW, "start", "network", HOST, "a network failure stopped session s")
     PauseLine(NOW, "start", "claude_refused", None, "Claude's API refused session s")
 

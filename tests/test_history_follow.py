@@ -10,8 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands import history as command
+from shipmill.domain.gate.gate_records import SessionEnd
+from shipmill.domain.gate.host_pauses import PauseLine
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append, prune_journal
 
 from .host_commands import main, refused
 from .test_gate_prune import GATE, REPO, repo
@@ -28,12 +30,12 @@ Step = Callable[[], None]
 
 
 def quiet_at(state: Path, at: dt.datetime) -> None:
-    history.append(state / history.TICKS, quiet(at)[0].record() | {"ended": at.isoformat(), "session": None})
+    append(state / TICKS, quiet(at)[0].record() | {"ended": at.isoformat(), "session": None})
 
 
-def session_end(session: str = SESSION, launched: dt.datetime = NOW + 5 * MINUTE) -> history.SessionEnd:
+def session_end(session: str = SESSION, launched: dt.datetime = NOW + 5 * MINUTE) -> SessionEnd:
     ended = launched + 22 * MINUTE
-    return history.SessionEnd(
+    return SessionEnd(
         session, "ISSUES NEW romamo/demo", launched, ended, 1320, "success", 15.7, "ok", False, "Landed #2522", (2522,)
     )
 
@@ -69,12 +71,12 @@ def test_s138_7_follow_prints_the_history_then_each_new_tick_and_session_end_onc
 ) -> None:
     state = gate_state(repo)
     quiet_at(state, NOW)
-    history.append(state / history.SESSIONS_JOURNAL, session_end("earlier", NOW - 60 * MINUTE).record())
-    ticks, ends = state / history.TICKS, state / history.SESSIONS_JOURNAL
+    append(state / SESSIONS_JOURNAL, session_end("earlier", NOW - 60 * MINUTE).record())
+    ticks, ends = state / TICKS, state / SESSIONS_JOURNAL
     whole = json.dumps(session_end().record()) + "\n"
 
     def launch() -> None:  # a LAUNCH tick, and its session's end only half written
-        history.append(ticks, launch_line(SESSION, NOW + 5 * MINUTE))
+        append(ticks, launch_line(SESSION, NOW + 5 * MINUTE))
         with ends.open("a", encoding="utf-8") as handle:
             handle.write(whole[:40])
 
@@ -83,7 +85,7 @@ def test_s138_7_follow_prints_the_history_then_each_new_tick_and_session_end_onc
             handle.write(whole[40:])
 
     def retain() -> None:  # the retention step rewrites ticks.jsonl without the QUIET tick
-        assert history.prune_journal(ticks, "at", NOW + dt.timedelta(days=30, minutes=1)) == 1
+        assert prune_journal(ticks, "at", NOW + dt.timedelta(days=30, minutes=1)) == 1
 
     before = sorted(p.name for p in state.iterdir())
     pace, slept = paced(launch, finish, retain, lambda: quiet_at(state, NOW + 20 * MINUTE), lambda: None)
@@ -126,8 +128,8 @@ def test_s138_7_json_prints_one_object_per_line(repo: Checkout, capsys: pytest.C
     quiet_at(state, NOW)
 
     def launch() -> None:
-        history.append(state / history.TICKS, launch_line(SESSION, NOW + 5 * MINUTE))
-        history.append(state / history.SESSIONS_JOURNAL, session_end().record())
+        append(state / TICKS, launch_line(SESSION, NOW + 5 * MINUTE))
+        append(state / SESSIONS_JOURNAL, session_end().record())
 
     pace, _ = paced(launch)
     assert main(follow_args(repo, "--json"), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
@@ -145,7 +147,7 @@ def test_s138_7_fleet_starts_each_line_with_its_repo(
     quiet_at(state, NOW)
     home = fleet_home(repo, tmp_path)
     args = ["history", "--follow", "--fleet", "--since", NOW.isoformat()]
-    pace, _ = paced(lambda: history.append(state / history.SESSIONS_JOURNAL, session_end().record()))
+    pace, _ = paced(lambda: append(state / SESSIONS_JOURNAL, session_end().record()))
     assert main(args, home=home, now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"{REPO} 09:15-09:15 QUIET no change",
@@ -176,7 +178,7 @@ def test_s138_7_a_malformed_line_while_following_fails_naming_it(repo: Checkout)
     quiet_at(state, NOW)
 
     def garble() -> None:
-        with (state / history.TICKS).open("a", encoding="utf-8") as handle:
+        with (state / TICKS).open("a", encoding="utf-8") as handle:
             handle.write("not json\n")
 
     pace, _ = paced(garble)
@@ -212,8 +214,8 @@ def test_s138_9_history_prints_utc_and_json_keeps_the_offset(
     east = dt.timezone(dt.timedelta(hours=2))
     at = NOW.astimezone(east)  # 11:15 at +02:00, 09:15 UTC
     state = gate_state(repo)
-    history.append(state / history.TICKS, launch_line(SESSION, at))
-    history.append(state / history.SESSIONS_JOURNAL, session_end(launched=at).record())
+    append(state / TICKS, launch_line(SESSION, at))
+    append(state / SESSIONS_JOURNAL, session_end(launched=at).record())
     gate = ["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]
     assert main(gate, now=NOW + 30 * MINUTE, environ=own_state(repo.root)) == 0
     [printed] = capsys.readouterr().out.splitlines()
@@ -221,7 +223,7 @@ def test_s138_9_history_prints_utc_and_json_keeps_the_offset(
     assert main([*gate, "--json"], now=NOW + 30 * MINUTE, environ=own_state(repo.root)) == 0
     [tick] = json.loads(capsys.readouterr().out)["ticks"]
     assert tick["at"] == "2026-12-01T11:15:00+02:00" and tick["session_end"]["ended"] == "2026-12-01T11:37:00+02:00"
-    pause = history.PauseLine(at, "start", "disk", None, "the disk is full")
+    pause = PauseLine(at, "start", "disk", None, "the disk is full")
     assert pause.line() == "09:15 PAUSE start disk: the disk is full"
 
 

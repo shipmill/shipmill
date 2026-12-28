@@ -13,15 +13,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import history, triage_states
+from shipmill import triage_states
 from shipmill.commands import states
 from shipmill.commands._states import counts as state_counts
 from shipmill.deprecations_report import RepoName
+from shipmill.domain.gate.gate_records import RETENTION
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.launchd import label
 from shipmill.present import plain
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.views import states as states_view
 from shipmill.views.states import lines
@@ -77,9 +79,9 @@ def ended(session: str, item: str | None, launched: dt.datetime) -> dict[str, ob
 def gate(state: Path, ticks: Sequence[dict[str, object]], sessions: Sequence[dict[str, object]] = ()) -> Path:
     state.mkdir(parents=True, exist_ok=True)
     for record in ticks:
-        history.append(state / history.TICKS, record)
+        append(state / TICKS, record)
     for record in sessions:
-        history.append(state / history.SESSIONS_JOURNAL, record)
+        append(state / SESSIONS_JOURNAL, record)
     return state
 
 
@@ -246,7 +248,7 @@ def test_s129_6_a_window_above_30_days_exits_2_naming_the_retention_and_the_defa
     for text in ("today", "1٠d"):  # the last a non-ASCII digit, never read as 10 days
         with pytest.raises(ReleaseError, match="<N>d or <N>h"):
             state_counts.Window.parse(text)
-    assert state_counts.Window.parse("720h").span == history.RETENTION
+    assert state_counts.Window.parse("720h").span == RETENTION
     assert state_counts.Window.parse("1h").span == dt.timedelta(hours=1)
     home = with_job(tmp_path, checkout(tmp_path))
     assert re.search("retention", refused(["states", "--since", "31d"], home=home, now=NOW))
@@ -627,15 +629,15 @@ def test_s129_11_json_and_add_write_no_file(tmp_path: Path, capsys: pytest.Captu
 # -- S-129-11: malformed lines, no write, no GitHub --------------------------------------------------
 
 
-@pytest.mark.parametrize("journal", [history.TICKS, history.SESSIONS_JOURNAL])
+@pytest.mark.parametrize("journal", [TICKS, SESSIONS_JOURNAL])
 def test_s129_11_a_malformed_journal_line_exits_2_naming_its_file_and_line_and_prints_no_table(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], journal: str
 ) -> None:
     top = checkout(tmp_path)
     home = with_job(tmp_path, top)
     path = state_dir(Git(top)) / journal
-    if journal == history.SESSIONS_JOURNAL:
-        history.append(path, ended("s1", "ISSUES NEW romamo/demo", at(50)))
+    if journal == SESSIONS_JOURNAL:
+        append(path, ended("s1", "ISSUES NEW romamo/demo", at(50)))
     with path.open("a", encoding="utf-8") as handle:
         handle.write("{not json\n")
     expected = 2

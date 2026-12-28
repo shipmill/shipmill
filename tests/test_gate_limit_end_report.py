@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands import history as command
-from shipmill.domain.gate.gate_records import Unpushed
+from shipmill.domain.gate.gate_records import UNPUSHED, SessionEnd, Unpushed
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.host.worktrees import unpushed
 from shipmill.ops.limit_report import limit_status
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append, load_sessions
 
 from .test_gate_walk import NOW
 from .test_history import launch_line
@@ -81,9 +81,9 @@ def test_s157_4_unpushed_reads_the_worktrees_made_in_the_window_with_commits_not
 
 
 def test_s157_5_history_prints_a_limit_ends_unpushed_worktrees_on_its_end_line(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", LAUNCHED, "ISSUES NEW #842"))
-    end = history.SessionEnd("abc", "ISSUES NEW #842", LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
-    history.append(tmp_path / history.SESSIONS_JOURNAL, end.record() | {history.UNPUSHED: [t.record() for t in TREES]})
+    append(tmp_path / TICKS, launch_line("abc", LAUNCHED, "ISSUES NEW #842"))
+    end = SessionEnd("abc", "ISSUES NEW #842", LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
+    append(tmp_path / SESSIONS_JOURNAL, end.record() | {UNPUSHED: [t.record() for t in TREES]})
 
     [entry] = command.entries(tmp_path, LAUNCHED)
 
@@ -95,12 +95,12 @@ def test_s157_5_history_prints_a_limit_ends_unpushed_worktrees_on_its_end_line(t
 
 
 def test_s157_5_a_limit_end_with_none_and_a_line_written_before_print_as_before(tmp_path: Path) -> None:
-    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
-    old = history.SessionEnd("old", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, end.record() | {history.UNPUSHED: []})
-    history.append(path, old.record())
-    read = history.load_sessions(path)
+    end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
+    old = SessionEnd("old", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, end.record() | {UNPUSHED: []})
+    append(path, old.record())
+    read = load_sessions(path)
     assert (read["abc"].unpushed, read["old"].unpushed) == ((), None)
     assert read["abc"].line() == read["old"].line() == "ended 11:59 after 9 min, limit"
 
@@ -108,19 +108,19 @@ def test_s157_5_a_limit_end_with_none_and_a_line_written_before_print_as_before(
 @pytest.mark.parametrize(
     "more",
     [
-        {"end": "ok", history.UNPUSHED: []},  # another end keeps none (S-157-7)
-        {history.UNPUSHED: None},
-        {history.UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40}]},
-        {history.UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "short", "ahead": 1}]},
-        {history.UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40, "ahead": 0}]},
+        {"end": "ok", UNPUSHED: []},  # another end keeps none (S-157-7)
+        {UNPUSHED: None},
+        {UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40}]},
+        {UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "short", "ahead": 1}]},
+        {UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40, "ahead": 0}]},
     ],
 )
 def test_s157_5_a_malformed_unpushed_fails_naming_its_line(tmp_path: Path, more: dict[str, object]) -> None:
-    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, end.record() | more)
+    end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, end.record() | more)
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
-        history.load_sessions(path)
+        load_sessions(path)
 
 
 # -- S-157-6: the status comments -----------------------------------------------------------------
@@ -153,8 +153,8 @@ def test_s157_6_worktrees_that_could_not_be_read_are_said_so() -> None:
 
 @pytest.mark.parametrize("cost", [float("nan"), float("inf")])
 def test_3492_a_cost_that_is_no_finite_number_fails_naming_its_line(tmp_path: Path, cost: float) -> None:
-    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, cost, "limit", None, None, None)
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, end.record())
+    end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, cost, "limit", None, None, None)
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, end.record())
     with pytest.raises(ReleaseError, match="line 1 is malformed.*cost_usd"):
-        history.load_sessions(path)
+        load_sessions(path)

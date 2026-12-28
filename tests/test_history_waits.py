@@ -9,11 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands import history as command
 from shipmill.domain.gate import gate_history
+from shipmill.domain.gate.gate_records import SessionEnd, TickLine
 from shipmill.errors import ReleaseError
 from shipmill.launchd import label
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
 
 from .host_commands import main, refused
 from .test_gate_prune import GATE, REPO, repo
@@ -45,17 +46,17 @@ def launch(
 ) -> None:
     """A LAUNCH tick's line, with its waits when given"""
     line = launch_line(session, at, item) | {"ended": (ended or at).isoformat()}
-    history.append(state / history.TICKS, line | ({} if waits is None else {"waits": waits}))
+    append(state / TICKS, line | ({} if waits is None else {"waits": waits}))
 
 
 def quiet_tick(state: Path, at: dt.datetime, ended: dt.datetime | None = None) -> None:
-    history.append(state / history.TICKS, quiet(at)[0].record() | {"ended": (ended or at).isoformat()})
+    append(state / TICKS, quiet(at)[0].record() | {"ended": (ended or at).isoformat()})
 
 
 def ended(state: Path, session: str, launched: dt.datetime, end: dt.datetime | None) -> None:
     seconds = None if end is None else int((end - launched).total_seconds())
-    record = history.SessionEnd(session, "ISSUES NEW romamo/demo", launched, end, seconds, "success", 1.0)
-    history.append(state / history.SESSIONS_JOURNAL, record.record())
+    record = SessionEnd(session, "ISSUES NEW romamo/demo", launched, end, seconds, "success", 1.0)
+    append(state / SESSIONS_JOURNAL, record.record())
 
 
 def seed_waits(state: Path) -> None:
@@ -138,13 +139,11 @@ def test_s136_9_each_session_runs_launched_to_ended_an_unended_one_to_the_newest
     """a runs 1 to 31 min, b (unended) from its tick's end, 11 min, to the newest tick's end,
     50.5 min; c's ended is null, so it counts in none"""
     ticks_at = [(FIRST, 0), (SECOND, 10), ("c", 40)]
-    lines = [
-        history.TickLine(NOW + n * MINUTE, NOW + (n + 1) * MINUTE, "LAUNCH", "work", s, None, {}) for s, n in ticks_at
-    ]
-    lines.append(history.TickLine(NOW + 50 * MINUTE, NOW + 50.5 * MINUTE, "QUIET", "no change", None, None, {}))
+    lines = [TickLine(NOW + n * MINUTE, NOW + (n + 1) * MINUTE, "LAUNCH", "work", s, None, {}) for s, n in ticks_at]
+    lines.append(TickLine(NOW + 50 * MINUTE, NOW + 50.5 * MINUTE, "QUIET", "no change", None, None, {}))
     ends = {
-        FIRST: history.SessionEnd(FIRST, None, NOW + MINUTE, NOW + 31 * MINUTE, 1800, "success", None),
-        "c": history.SessionEnd("c", None, NOW + 41 * MINUTE, None, None, None, None),
+        FIRST: SessionEnd(FIRST, None, NOW + MINUTE, NOW + 31 * MINUTE, 1800, "success", None),
+        "c": SessionEnd("c", None, NOW + 41 * MINUTE, None, None, None, None),
     }
     report = gate_history.waits_report(lines, ends, NOW, NOW + HOUR)
     assert report.at_once == gate_history.AtOnce(2, (630, 1770, 1200))
@@ -154,10 +153,10 @@ def test_s136_9_each_session_runs_launched_to_ended_an_unended_one_to_the_newest
 def test_s136_9_the_time_at_each_count_is_clipped_to_the_window_and_the_journalled_span() -> None:
     """Before the first tick and a gap over an hour between ticks read no data, so count in none"""
     lines = [
-        history.TickLine(NOW, NOW + MINUTE, "LAUNCH", "work", FIRST, None, {}),
-        history.TickLine(NOW + 3 * HOUR, NOW + 3 * HOUR + MINUTE, "QUIET", "no change", None, None, {}),
+        TickLine(NOW, NOW + MINUTE, "LAUNCH", "work", FIRST, None, {}),
+        TickLine(NOW + 3 * HOUR, NOW + 3 * HOUR + MINUTE, "QUIET", "no change", None, None, {}),
     ]
-    ends = {FIRST: history.SessionEnd(FIRST, None, NOW + 30 * MINUTE, NOW + 3.5 * HOUR, None, None, None)}
+    ends = {FIRST: SessionEnd(FIRST, None, NOW + 30 * MINUTE, NOW + 3.5 * HOUR, None, None, None)}
     report = gate_history.waits_report(lines, ends, NOW - HOUR, NOW + 4 * HOUR)
     assert report.at_once == gate_history.AtOnce(1, (60 + 1800, 1800))
 
