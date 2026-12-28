@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.release.downstream import Found, Unreadable
+from shipmill.domain.release.downstream import Found, UnreadableDownstream
 from shipmill.forge.call_path import call
 from shipmill.forge.downstream_app import default_branch
 from shipmill.forge.gh_output import status_named
@@ -33,7 +33,7 @@ class Reader(Protocol):
         ...
 
     def workflow(self, downstream: Downstream) -> Found:
-        """The downstream's workflow file on its ref, or its default branch; Unreadable when
+        """The downstream's workflow file on its ref, or its default branch; UnreadableDownstream when
         the login can't read the repository"""
         ...
 
@@ -72,7 +72,7 @@ class GhReader:
             meta = self._gh("api", f"repos/{d.repo}")
         except GhFailed as exc:
             if exc.status in {403, 404}:
-                raise Unreadable(f"your gh login can't read {d.repo}") from None
+                raise UnreadableDownstream(f"your gh login can't read {d.repo}") from None
             raise
         ref = d.ref if d.ref is not None else default_branch(200, meta, f"/repos/{d.repo}")
         path = f"repos/{d.repo}/contents/.github/workflows/{urllib.parse.quote(d.workflow)}"

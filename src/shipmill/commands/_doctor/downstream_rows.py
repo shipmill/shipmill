@@ -10,7 +10,7 @@ from shipmill.commands._doctor.texts import caller_faults, downstream_lacks
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Lacks, NotInstalled
 from shipmill.domain.release.caller import DOWNSTREAM_CALLER
-from shipmill.domain.release.downstream import INPUTS, SECRET, Found, Unreadable, not_installed
+from shipmill.domain.release.downstream import INPUTS, SECRET, Found, UnreadableDownstream, not_installed
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 
 type Installed = Callable[[str], None]  # raises NotInstalled or Lacks when the App can't start a run on the repo
@@ -99,7 +99,7 @@ def secret_row(reader: Reader, app_id: int) -> Row:
 def workflow_row(reader: Reader, d: Downstream) -> Row:
     try:
         found = reader.workflow(d)
-    except Unreadable as exc:
+    except UnreadableDownstream as exc:
         detail = (
             f"{d.name}: {exc}, so {d.workflow} there is unchecked; the first pull request's"
             f" check `downstream: {d.name}` will show whether it starts"

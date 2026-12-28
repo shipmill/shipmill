@@ -175,7 +175,7 @@ def one_line(text: str) -> str:
     return shown if len(shown) <= _SHOWN else shown[: _SHOWN - 1] + "…"
 
 
-class Unreadable(ShipmillError):
+class UnreadableDownstream(ShipmillError):
     """The maintainer's login can't read a downstream repository"""
 
 
