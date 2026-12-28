@@ -14,7 +14,7 @@ from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import PRECEDENCE, Holder, carrier, placed
 from shipmill.domain.items.item import Item, ItemFacts
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.state import NOTE_LISTS, Rules, Triaged, waiting_holder
+from shipmill.domain.items.state import Rules, Triaged, cleared_by, waiting_holder
 from shipmill.domain.reference import ItemRef
 
 
@@ -36,14 +36,14 @@ class Walk(StrEnum):
 # S-149-1: the start predicate's clauses whose holder spec 130 gives directly, by value, as the model
 # named them while it imported Clause for types alone; blocker, stack, spec and revert come through
 # an item
-DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions", "hold"})
+DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions", "hold", "found"})
 
 
 @dataclass(frozen=True, slots=True)
 class ClauseHold:
     """S-149-1: the start predicate's clause that holds a reading (spec 130), and the open item of
     this repo its holder comes through (a blocker's, a stack's, a spec's, or a revert's), or None
-    for a clause whose holder spec 130 gives directly (veto, claim, wip, questions) and for one
+    for a clause whose holder spec 130 gives directly (DIRECT_CLAUSES) and for one
     whose item is another repo's, which waits elsewhere (S-141-2)"""
 
     clause: Clause
@@ -88,9 +88,10 @@ class Reading:
     @property
     def clears(self) -> str:
         """S-149-3: what moves it, as its root: the walk's reason, or for a facts reading its
-        state's or row's note, else the condition that places it. A state whose note only lists
-        (NOTE_LISTS) clears by its condition: NEEDS_PR's linked pulls never read as one (#3119)"""
-        for told in (self.reason, None if self.item.state in NOTE_LISTS else self.item.note):
+        state's or row's note, else the condition that places it. A note that only lists linked
+        pull requests is never one: the item clears by its condition (cleared_by, #3119, #3131)"""
+        note = self.item.note
+        for told in (self.reason, note if cleared_by(self.item.state, note) == note else None):
             if told is not None:
                 return told
         return self.item.why
@@ -299,8 +300,7 @@ def derive(
         if reading is not None:
             triaged[ref] = reading
         note = reading.note if reading is not None else None
-        condition = None if reading is None else NOTE_LISTS.get(reading.state)
-        places = condition if condition is not None else note or ""
+        places = "" if reading is None else cleared_by(reading.state, note)
         item = Item(
             item_facts,
             Holder.NOBODY,

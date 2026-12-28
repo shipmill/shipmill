@@ -399,6 +399,7 @@ DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH = "decision", "conflicting", "defa
 HANDED_KEY = "handed"  # S-138-11: one more
 IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH, HANDED_KEY}
 HANDED_PULL_KEYS = {"number", "until", "why"}
+HANDED_WAITS = "waits"  # #2641: a later key, which an entry written before it lacks
 HAND_WHYS = ", ".join(w.value for w in HandWhy)
 
 
@@ -458,20 +459,32 @@ def in_flight_of(value: object) -> InFlight | None:
 
 
 def handed_pulls_of(value: object) -> tuple[HandedPull, ...]:
-    """in_flight.handed (S-138-11): each pull request's number, until (an ISO time or null) and why"""
+    """in_flight.handed (S-138-11): each pull request's number, until (an ISO time or null), why, and
+    waits (`<owner/repo>#<N>` or null), null in an entry without it"""
     what = "in_flight.handed"
     if not isinstance(value, list):
         raise ValueError(f"{what} must be a list of handed pull requests")
     found = []
     for entry in value:
-        if not isinstance(entry, dict) or set(entry) != HANDED_PULL_KEYS:
-            raise ValueError(f"{what}: expected exactly number, until, and why")
+        if not isinstance(entry, dict) or set(entry) - {HANDED_WAITS} != HANDED_PULL_KEYS:
+            raise ValueError(f"{what}: expected exactly number, until, why, and waits or not")
         why = entry["why"]
         if not isinstance(why, str) or why not in HandWhy:
             raise ValueError(f"{what}.why must be one of {HAND_WHYS}, got {why!r}")
         until = None if entry["until"] is None else moment(entry["until"], f"{what}.until")
-        found.append(HandedPull(number_of(entry["number"], f"{what}.number"), until, HandWhy(why)))
+        waits = waited_of(entry.get(HANDED_WAITS), f"{what}.waits")
+        found.append(HandedPull(number_of(entry["number"], f"{what}.number"), until, HandWhy(why), waits))
     return tuple(found)
+
+
+def waited_of(value: object, what: str) -> ItemRef | None:
+    """The item an idle hand waits on, or null"""
+    if value is None:
+        return None
+    found = WAITED.fullmatch(value) if isinstance(value, str) else None
+    if found is None:
+        raise ValueError(f"{what} must be <owner/repo>#<N> or null, got {value!r}")
+    return ItemRef(found[1], int(found[2]))
 
 
 def with_person_of(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:

@@ -57,7 +57,7 @@ def due(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> s
     found = InFlight((), (), (774,), None, result=None).holding(
         Handed({"PRS_OPEN #774": hand}), live, NOW, RETRY, idle_days
     )
-    return found.held()
+    return found.held(NOW)
 
 
 # -- S-138-10: each branch of when a hand falls due
@@ -65,7 +65,7 @@ def due(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> s
 
 def test_s138_10_a_hand_falls_due_at_its_at_plus_retry_hours() -> None:
     assert held(Hand(GateSession("s1"), NOW - 2 * HOUR)) == (HandedPull(774, NOW + 22 * HOUR, HandWhy.RETRY),)
-    assert due(Hand(GateSession("s1"), NOW - 2 * HOUR)) == "handed: #774 until 10:00 UTC"
+    assert due(Hand(GateSession("s1"), NOW - 2 * HOUR)) == "handed: #774 until 2026-10-28 10:00 UTC"
 
 
 def test_s138_10_a_hand_with_a_backoff_falls_due_at_its_until_not_retry_hours() -> None:
@@ -91,7 +91,7 @@ def test_s138_10_an_idle_hand_naming_nothing_falls_due_after_idle_days_until_han
     assert held(Hand(GateSession("s1"), at, idle=True), idle_days=7) == (
         HandedPull(774, at + 7 * 24 * HOUR, HandWhy.IDLE),
     )
-    assert due(Hand(GateSession("s1"), at, idle=True), idle_days=7) == "handed: #774 until 11:30 UTC"
+    assert due(Hand(GateSession("s1"), at, idle=True), idle_days=7) == "handed: #774 until 2026-11-01 11:30 UTC"
     # handed on time once (wake, S-092-5): it waits for a change after
     assert due(Hand(GateSession("s1"), at, idle=True, wake=True)) == "handed: #774 until it changes"
     assert held(Hand(GateSession("s1"), at, idle=True, wake=True)) == (HandedPull(774, None, HandWhy.IDLE),)
@@ -162,7 +162,7 @@ def test_s138_10_a_hands_time_is_said_in_utc() -> None:
     plus_two = dt.timezone(dt.timedelta(hours=2))
     assert (
         due(Hand(GateSession("s1"), dt.datetime(2026, 10, 27, 10, 0, tzinfo=plus_two)))
-        == "handed: #774 until 08:00 UTC"
+        == "handed: #774 until 2026-10-28 08:00 UTC"
     )
 
 
@@ -201,7 +201,7 @@ def test_s138_10_a_quiet_tick_names_the_hands_and_makes_no_read_for_them(checkou
     cursor = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
     assert quiet.reason == (
         f"no change since {cursor}; in flight: 2 wait on CI (#771, #773), 1 waits to land (#772), 1 fails CI (#774),"
-        " handed: #774 until 11:00 UTC; #772 until it changes; last landed #770 3 h ago;"
+        " handed: #774 until 2026-10-28 11:00 UTC; #772 until it changes; last landed #770 3 h ago;"
         " no session has ended with a result yet"
     )
     # no read beyond the change check's (S-048-23), and its fake has no answer left for one
@@ -235,7 +235,7 @@ def test_s138_10_a_pre_checks_quiet_names_the_hands_and_reads_nothing_more(check
     decision = pre_tick(checkout, source, forge, NOW + 5 * dt.timedelta(minutes=1), agents=cfg(idle_days=3))
     assert decision.reason.endswith(
         "pre-check unchanged; in flight: 1 waits to land (#9), 1 fails CI (#7), 1 conflicts with main (#8),"
-        " handed: #7 until 12:15 UTC; #9 until 11:00 UTC; #8 until other/lib#5 changes;"
+        " handed: #7 until 12:15 UTC; #9 until 2026-10-30 11:00 UTC; #8 until other/lib#5 changes;"
         " no landed pull request in the last 10 commits; no session has ended with a result yet"
     )
     assert source.reads == [] and sorted(forge.requests) == sorted(paths())  # the pre-check's reads alone
@@ -265,7 +265,7 @@ def test_s138_10_a_pull_request_a_live_session_was_handed_is_held_while_it_runs(
     assert launched is None and decision.in_flight is not None
     assert "1 fails CI (#774), handed: #774 while its session runs;" in decision.reason
     assert decision.in_flight.handed == (HandedPull(774, None, HandWhy.RUNNING),)
-    assert decision.in_flight.record()["handed"] == [{"number": 774, "until": None, "why": "running"}]
+    assert decision.in_flight.record()["handed"] == [{"number": 774, "until": None, "why": "running", "waits": None}]
 
 
 # -- S-138-11: tick.json's in_flight carries handed
@@ -284,8 +284,8 @@ def test_s138_11_tick_json_carries_each_handed_pull_request_with_its_until_and_w
     tick(checkout, source, LATER)
     written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
     assert written["in_flight"]["handed"] == [
-        {"number": 772, "until": None, "why": "idle"},
-        {"number": 774, "until": (NOW + 23 * HOUR).isoformat(), "why": "retry"},
+        {"number": 772, "until": None, "why": "idle", "waits": None},
+        {"number": 774, "until": (NOW + 23 * HOUR).isoformat(), "why": "retry", "waits": None},
     ]
 
 
@@ -310,7 +310,7 @@ def test_s138_11_tick_json_round_trips_handed_and_reads_one_written_before_it(tm
 @pytest.mark.parametrize(
     ("entry", "error"),
     [
-        ({"number": 774, "until": None}, r"in_flight\.handed: expected exactly number, until, and why"),
+        ({"number": 774, "until": None}, r"in_flight\.handed: expected exactly number, until, why, and waits or not"),
         ({"number": 774, "until": None, "why": "later"}, r"in_flight\.handed\.why must be one of retry, running, idle"),
         ({"number": "#774", "until": None, "why": "idle"}, r"in_flight\.handed\.number must be a pull request number"),
         ({"number": 774, "until": None, "why": "retry"}, "a hand held for retry falls due at a time"),

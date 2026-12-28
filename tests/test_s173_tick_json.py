@@ -15,6 +15,7 @@ from shipmill.policy.refused_key import RefusedKey
 from shipmill.refused import CATALOGUE
 from shipmill.store.gate_records import load_tick, save_tick
 
+from .fixtures.gate_records.write import rewritten
 from .old_cases import holds
 from .tick_world import HOUR, MINUTE, NOW
 
@@ -41,13 +42,13 @@ def test_s173_23_a_tick_records_the_refusals_its_settings_name_whatever_it_did(t
 
 def test_s173_24_the_last_ticks_refusals_read_as_written_and_are_matched_to_nothing(tmp_path: Path) -> None:
     """R-16: the old gate read an entry of the catalogue as that entry. A tick asks its last one for its run of
-    failures alone, so v2 reads what the file says, and the file written from it is those bytes again"""
+    failures alone, so v2 reads what the file says, and writes it back with `waits` alone added (S-138-11)"""
     found = load_tick(TICK)
     assert found is not None
     asked = found.refused[0]
     assert asked.record() == CATALOGUE[0].record() and asked != CATALOGUE[0]  # its lane is the catalogue's alone
     save_tick(tmp_path / "tick.json", found)
-    assert (tmp_path / "tick.json").read_bytes() == TICK.read_bytes()
+    assert (tmp_path / "tick.json").read_text(encoding="utf-8") == rewritten(TICK.read_text(encoding="utf-8"))
 
 
 @holds("test_sandbox_grant_labels::test_tick_json")

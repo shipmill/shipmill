@@ -12,17 +12,48 @@ from typing import Protocol
 from shipmill.domain import author as author_rules
 from shipmill.domain.author import Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import LOGIN, moment
+from shipmill.domain.grammar import DRAFT_LISTED, LOGIN, OPEN_LISTED, PULL_LIST, moment
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Item, ItemFacts, TextFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.marks.codec import READ_KIND, READ_VERSION, READINGS_KIND, Marker
 from shipmill.domain.reference import ItemRef
 
-# #3119: the triage states whose note lists what the item links rather than says what moves it,
-# each with the condition that moves it: NEEDS_PR's note is its linked pull requests and their
-# states (`#P:merged(part)`), kept for the state listing and never read as what clears it
-NOTE_LISTS: Mapping[str, str] = MappingProxyType({"NEEDS_PR": "a pull request that closes it"})
+# #3119, #3131: the triage states whose note lists the item's linked pull requests and their states
+# (`#P:merged(part)`) rather than says what moves it, each with what does, `{pull}` the listed pull
+# request it waits on. The list is kept for the state listing and never read as what clears the item
+NOTE_LISTS: Mapping[str, str] = MappingProxyType(
+    {
+        "NEEDS_PR": "a pull request that closes it",
+        "IN_PROGRESS": "{pull} merging",
+        "AGENT_DRAFT": "{pull}, the App's draft, landing",
+        "AGENT_DRAFT_HELD": "the answer on {pull}, the App's draft",
+        "DONE_NOT_CLOSED": "the issue closing: a merged pull request fixes it",
+    }
+)
+
+
+def awaited_pull(note: str) -> str | None:
+    """The pull request a note that lists them waits on, as `#N`: its first open one, else the
+    App's first draft that waits on a decision, else its first draft; None with none of them"""
+    opened = OPEN_LISTED.search(note)
+    if opened is not None:
+        return f"#{opened['number']}"
+    drafts = sorted(DRAFT_LISTED.finditer(note), key=lambda d: d["asks"] is None)
+    return f"#{drafts[0]['number']}" if drafts else None
+
+
+def cleared_by(state: str | None, note: str | None) -> str:
+    """S-173-32: what clears an issue by its state and that state's note, the one rule of the walk's
+    reason and `derive`: the note, unless it is empty or only lists linked pull requests; then what
+    NOTE_LISTS says of the state, and nothing for a state it doesn't name"""
+    if note and PULL_LIST.fullmatch(note.strip()) is None:
+        return note
+    said = NOTE_LISTS.get(state or "", "")
+    if "{pull}" not in said:
+        return said
+    pull = awaited_pull(note or "")
+    return "" if pull is None else said.format(pull=pull)
 
 
 # S-141-4, S-149-2: spec 141's `waiting` holder table, the one copy. An item no tier's row names
