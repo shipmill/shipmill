@@ -2,8 +2,9 @@
 clears `status --item` gave for an issue held through a comment's hold sentence: one blocked on an
 open pull request, one blocked on an issue in progress through its pull request, and an umbrella
 whose holds and sub-issues all closed and whose check waits on the maintainer. `status --item`, dropped in
-#3048, chained a BLOCKED issue through the targets its note names (`triage_line.waits_on`); `items show`
-reads the same note with the same parser, once the drill reads the items the holds name"""
+#3048, chained a BLOCKED issue through the targets its note names; since #3760 (S-094-18, D-245) `items
+show` chains it through the marks its facts record, as the read records a trusted waits-on comment
+(S-160-23), and a BLOCKED note adds nothing, once the drill reads the items the holds name"""
 
 import datetime as dt
 import json
@@ -58,20 +59,13 @@ def shown(tmp_path: Path, forge: Forge, number: int) -> dict[str, object]:
     }
 
 
-def status_waits(number: int, found: dict[str, object]) -> tuple[ItemRef, ...]:
-    """What `status --item` chains a reading through: its triage line's note, parsed as it parses it"""
-    line = json.dumps({"number": number, "state": found["state"], "note": found["note"]})
-    return waits_on(REPO, status.parse_issues(line)[0])
-
-
 def test_s158_14_an_issue_held_on_an_open_pull_request_chains_through_its_row(tmp_path: Path) -> None:
     forge = Forge()
-    forge.put(issue(105, comments=hold(ref(107))))
+    forge.put(issue(105, comments=hold(ref(107)), waits_on=(ref(107),)))  # the mark its read records
     forge.put(pull(107, ["needs-decision"]))
     found = shown(tmp_path, forge, 105)
     assert ref(107) in forge.item_reads  # the drill reads what a hold names
     assert found["state"] == "BLOCKED" and "unknown" not in str(found["note"])
-    assert status_waits(105, found) == (ref(107),)
     assert (found["holder"], found["own"], found["chain"], found["root"]) == ("maintainer", "nobody", [107], "#107")
     assert found["clears"] == "NEEDS_DECISION"  # status --item: `NEEDS_DECISION: #107`
 
@@ -79,11 +73,10 @@ def test_s158_14_an_issue_held_on_an_open_pull_request_chains_through_its_row(tm
 def test_s158_14_an_issue_held_on_an_issue_in_progress_chains_through_its_pull_request(tmp_path: Path) -> None:
     forge = Forge()
     linked = model.LinkedPull(97, model.PullState.OPEN, model.PullLink.WHOLE, author=OWNER)
-    forge.put(issue(77, comments=hold(ref(96))))
+    forge.put(issue(77, comments=hold(ref(96)), waits_on=(ref(96),)))  # the mark its read records
     forge.put(issue(96, closes=(ref(97),), pulls=(linked,)))
     forge.put(pull(97, ["needs-decision"]))
     found = shown(tmp_path, forge, 77)
-    assert status_waits(77, found) == (ref(96),)
     assert (found["holder"], found["own"], found["chain"], found["root"]) == ("maintainer", "nobody", [96, 97], "#97")
 
 
@@ -132,7 +125,7 @@ def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
 @pytest.mark.parametrize(
     ("state", "note", "expected"),
     [
-        ("BLOCKED", f"{REPO}#7:open {OTHER}#3:unknown {REPO}#8:closed", (ref(7), ItemRef(OTHER, 3))),
+        ("BLOCKED", f"{REPO}#7:open {OTHER}#3:unknown {REPO}#8:closed", ()),  # S-094-18: its facts' own
         ("IN_PROGRESS", "#97:open #98:merged", (ref(97),)),
         ("TRIAGED", f"{REPO}#7:open", ()),
     ],

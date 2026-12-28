@@ -5,7 +5,7 @@ lifted from `model.py`, which imports each back.
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -15,6 +15,7 @@ from shipmill.domain.items.holder import PRECEDENCE, Holder, carrier, placed
 from shipmill.domain.items.item import Item, ItemFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.state import Rules, Triaged, cleared_by, waiting_holder
+from shipmill.domain.items.waits import note_adds, open_waits
 from shipmill.domain.reference import ItemRef
 
 
@@ -274,6 +275,25 @@ def lapsed(walked: WalkReading, handed: dt.datetime | None, retry: dt.timedelta,
     return None
 
 
+def waiting_facts(facts: ItemFacts, reading: Triaged, closed: frozenset[ItemRef]) -> ItemFacts:
+    """S-094-18 (D-245): an open issue's facts as its reading reads them, its `waits_on` what it waits on
+    by the one rule (`waits.open_waits`): the targets of its blocked-by relations and marks and its
+    sub-issues, none the facts in hand know closed, then what its state note adds; its `blocked_by` those
+    of its relations still among them. The cached facts are left as GitHub holds them"""
+    blocked = facts.blocked_by
+    waits = open_waits(
+        facts.ref,
+        blocked_by=blocked,
+        marks=(r for r in facts.waits_on if r not in blocked),
+        sub_issues=facts.children,
+        added=note_adds(facts.ref.repo, reading.state, reading.note),
+        closed=closed,
+    )
+    if waits == facts.waits_on:
+        return facts
+    return replace(facts, waits_on=waits, blocked_by=tuple(r for r in blocked if r in waits))
+
+
 def derive(
     facts: Sequence[ItemFacts], gate: GateRecord, now: dt.datetime, rules: Rules
 ) -> tuple[tuple[Reading, ...], dict[ItemRef, Triaged]]:
@@ -289,6 +309,7 @@ def derive(
     if len(known) != len(facts):
         raise ValueError("derive reads one facts record per item")
     readings: list[Reading] = []
+    closed = frozenset(r for r, f in known.items() if not f.open)
     issues = rules.triaged(known, now)
     triaged: dict[ItemRef, Triaged] = {}
     for ref in sorted(known):
@@ -301,6 +322,8 @@ def derive(
             triaged[ref] = reading
         note = reading.note if reading is not None else None
         places = "" if reading is None else cleared_by(reading.state, note)
+        if reading is not None:
+            item_facts = waiting_facts(item_facts, reading, closed)
         item = Item(
             item_facts,
             Holder.NOBODY,

@@ -122,7 +122,11 @@ def test_s173_14_an_items_key_subjects_and_cut_are_as_before() -> None:
 
 def test_s173_14_an_issues_waits_and_a_stacks_branch_are_read_as_before() -> None:
     found = [[str(r) for r in waits_on(REPO, TriageIssue(1, state, note))] for state, note in fixture.NOTES]
-    assert found == EXPECTED["notes"]
+    # S-094-18 (D-245): a BLOCKED note adds nothing since #3760, its line's relations and marks are its waits
+    kept = [
+        [] if state == "BLOCKED" else want for (state, _), want in zip(fixture.NOTES, EXPECTED["notes"], strict=True)
+    ]
+    assert found == kept
     assert {name: start.safe_branch(name) for name in fixture.BRANCHES} == EXPECTED["branches"]
 
 

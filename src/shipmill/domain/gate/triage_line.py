@@ -9,13 +9,10 @@ import datetime as dt
 from dataclasses import dataclass, field
 
 from shipmill.domain.gate.start_record import Start
-from shipmill.domain.grammar import NOTE_PULL, NOTE_WAIT
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_text import KEPT_NOTE
+from shipmill.domain.items.waits import note_adds, open_waits
 from shipmill.domain.reference import ItemRef
-
-LINKED_STATES = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})  # whose note lists its pull requests
-DONE = frozenset({"closed", "merged", "not_planned"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +52,11 @@ class TriageIssue:
     start: Start | None = None
     # S-130-9: the triage read with a wip counts it among the agents' issues in progress ("in_flight")
     flight: bool = False
+    # S-094-18 (D-245): the not-closed targets of its blocked-by relations and of its marks, and its open
+    # sub-issues, as the triage read read them; none where it has none
+    blocked_by: tuple[ItemRef, ...] = ()
+    depends: tuple[ItemRef, ...] = ()
+    sub_issues: tuple[ItemRef, ...] = ()
 
 
 def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str | None:
@@ -78,23 +80,24 @@ def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str |
 
 
 def waits_on(repo: str, issue: TriageIssue) -> tuple[ItemRef, ...]:
-    """S-094-3: the not-closed targets of a BLOCKED note, of this repo or another, and the open
-    pull requests of an IN_PROGRESS or AGENT_DRAFT note; and the open opportunity issues a
-    request triaged as an opportunity is grouped into (S-094-6, #1643). S-153-4: each parsed
-    once here, and one item under two spellings of its repo is one, the first"""
-    if issue.state == "TRIAGED" and issue.verdict == "opportunity" and not issue.proposal:
-        return tuple(dict.fromkeys(ItemRef(repo, n) for n in issue.grouped))
-    return note_waits(repo, issue.state, issue.note)
+    """S-094-18 (D-245): what an open issue of the triage read's lines waits on, by the one rule
+    (`domain.items.waits.open_waits`): the not-closed targets of its blocked-by relations and marks and its
+    open sub-issues, as its line names them, then what its note adds (note_adds), the open opportunity
+    issues a request triaged as an opportunity is grouped into among them (S-094-6, #1643). S-153-4: each
+    parsed once, and one item under two spellings of its repo is one, the first"""
+    request = issue.state == "TRIAGED" and issue.verdict == "opportunity" and not issue.proposal
+    added = note_adds(repo, issue.state, issue.note, issue.grouped if request else ())
+    return open_waits(
+        ItemRef(repo, issue.number),
+        blocked_by=issue.blocked_by,
+        marks=issue.depends,
+        sub_issues=issue.sub_issues,
+        added=added,
+    )
 
 
 def note_waits(repo: str, state: str, note: str) -> tuple[ItemRef, ...]:
-    """#2947: what an open issue's state note says it waits on, as `status --item` reads it: the
-    open pull requests of an IN_PROGRESS or AGENT_DRAFT note, the not-closed targets of a BLOCKED
-    note (an `unknown` one among them), of this repo or another; none for any other state"""
-    if state in LINKED_STATES:
-        found = [ItemRef(repo, int(n)) for n in NOTE_PULL.findall(note)]
-    elif state == "BLOCKED":
-        found = [ItemRef.parse(w["ref"]) for w in NOTE_WAIT.finditer(note) if w["state"].lower() not in DONE]
-    else:
-        found = []
-    return tuple(dict.fromkeys(found))
+    """#2947, D-245: what an open issue's state note adds to what it waits on, as `items show` reads it
+    beside its facts: the open pull requests of an IN_PROGRESS or AGENT_DRAFT note (note_adds); a BLOCKED
+    note adds nothing, its relations, marks and sub-issues being the facts' own"""
+    return note_adds(repo, state, note)

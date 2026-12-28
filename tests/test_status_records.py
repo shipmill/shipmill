@@ -27,18 +27,22 @@ OTHER = "other/lib"
 
 
 def test_s094_3_waits_on_names_the_open_targets() -> None:
+    # S-094-3, dropped in #3760 (named on in docs/v2-cases/status.md): a BLOCKED note's targets no longer
+    # count; S-094-18's line relations, marks, sub-issues and an IN_PROGRESS note's open pull requests do
     note = f"waits on {REPO}#11:open, {REPO}#12:closed, {OTHER}#2:open, {OTHER}#3:merged"
+    blocked = Issue(3, "BLOCKED", note=note, blocked_by=(ItemRef(REPO, 11),), depends=(ItemRef(OTHER, 2),))
     found = facts(
         issues=[
-            Issue(3, "BLOCKED", note=note),
+            blocked,
             Issue(11, "NEEDS_PR"),
-            Issue(2, "IN_PROGRESS", note="#9:open #10:merged"),
+            Issue(2, "IN_PROGRESS", note="#9:open #10:merged", sub_issues=(ItemRef(REPO, 11),)),
+            Issue(4, "BLOCKED", note=note),
         ]
     )
     got = {i.number: waits_on(REPO, i) for i in found.issues}
     assert got[3] == (ItemRef(REPO, 11), ItemRef(OTHER, 2))
-    assert got[2] == (ItemRef(REPO, 9),)
-    assert got[11] == ()
+    assert got[2] == (ItemRef(REPO, 11), ItemRef(REPO, 9))  # its sub-issue, then its note's open pull request
+    assert got[11] == got[4] == ()
 
 
 @pytest.mark.parametrize(
