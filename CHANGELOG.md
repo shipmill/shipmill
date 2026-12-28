@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.434.0] - 2026-12-28
+
+### Changed
+
+- A headless `shipmill gate` that reads the plugin list and finds no shipmill install that applies to the checkout starts no session: the tick ends `PLUGIN_MISSING` with the install command as its fix and exits 2. It pauses no other gate, and the next tick starts sessions again once the plugin is installed (D-244, #3739)
+
+### Removed
+
+- `shipmill gate` no longer tests the delivery hooks before a session: its `HOOKS_FAILED` action and the host's `hooks_failed` pause are gone, and `gate --json` holds `hooks` as null. `shipmill doctor` still runs the full self-test, and is now the only place that shows an install without its hooks, hooks switched off in the settings, or hooks failing on one host. A pause or a journal line an earlier release left stops no gate and still reads in `shipmill history` (D-244, #3739)
+
 ## [0.433.0] - 2026-12-28
 
 ### Changed
@@ -6342,7 +6352,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.433.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.434.0...HEAD
+[0.434.0]: https://github.com/shipmill/shipmill/compare/v0.433.0...v0.434.0
 [0.433.0]: https://github.com/shipmill/shipmill/compare/v0.432.0...v0.433.0
 [0.432.0]: https://github.com/shipmill/shipmill/compare/v0.431.0...v0.432.0
 [0.431.0]: https://github.com/shipmill/shipmill/compare/v0.430.0...v0.431.0
