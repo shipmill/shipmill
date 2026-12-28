@@ -611,7 +611,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_refused_rows.py::test_s052_9_status_reads_the_refused_keys_of_the_checkouts_config` | `tests/test_refused_rows.py::test_s052_9_status_refuses_a_removed_key_of_its_config_with_exit_2` |
 | `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one` | `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one` |
 | `tests/test_refused_rows.py::test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix` | `tests/test_refused_rows.py::test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix` |
-| `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys` | `tests/test_refused_rows.py::test_s052_11_gate_json_lists_the_checkouts_refused_keys` |
+| `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys` | `tests/test_refused_rows.py::test_s052_11_gate_json_lists_no_removed_key_which_stops_the_tick_itself` |
 | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read` | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read` |
 | `tests/test_refused_rows.py::test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses` | `tests/test_refused_rows.py::test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses` |
 | `tests/test_refused_rows.py::test_s052_11_a_json_list_stays_a_list` | struck: `upgrade --json` prints an object since spec 175, as every v2 command does (S-161-19) |
@@ -669,7 +669,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_s169_items_show.py::test_the_writes_that_read_the_graph_keep_the_old_reader` | struck: `claim --build` reads its settings by `policy.load`, as `items show` does |
 | `tests/test_s169_items_show.py::test_a_home_repo_routes_its_own_upstream_reports` | `tests/test_s169_items_show.py::test_a_home_repo_routes_its_own_upstream_reports` |
 | `tests/test_s169_items_show.py::test_a_checkout_that_cant_be_read_is_refused` | `tests/test_s169_items_show.py::test_a_checkout_that_cant_be_read_is_refused` |
-| `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` | `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` |
+| `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` | struck: no read of the item's state exits by itself any more, each raises its refusal (spec 175) |
 | `tests/test_s169_items_show.py::test_the_hosts_login_is_a_persons` | `tests/test_s169_items_show.py::test_the_hosts_login_is_a_persons` |
 | `tests/test_s169_items_show.py::test_s169_17_the_architecture_page_states_what_4_0_and_the_first_reads_took` | `tests/test_s169_items_show.py::test_s169_17_the_architecture_page_states_what_4_0_and_the_first_reads_took` |
 | `tests/test_session_network_end.py::test_a_retried_connection_reset_before_an_ok_result_reads_ok` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
