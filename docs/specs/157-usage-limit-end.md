@@ -123,7 +123,7 @@ reported, and say so in the pass's report.
 - D-61
 - D-63
 - D-124
-- D-127
+- D-246 (supersedes D-127)
 - D-167
 - D-172
 
