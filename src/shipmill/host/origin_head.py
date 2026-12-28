@@ -40,6 +40,14 @@ def state_folder(checkout: Path, git: Git = run_git) -> Path | None:
     raise ShipmillError(f"git rev-parse in {checkout}: {proc.stderr.strip()}")
 
 
+def kept_folder(checkout: Path, git: Git = run_git) -> Path | None:
+    """The same folder for a command that goes on without it, such as one that writes the item cache after its
+    own GitHub write: None whenever git can't name it, a broken checkout included"""
+    proc = git(checkout, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    found = proc.stdout.strip()
+    return Path(found) / "shipmill" if proc.returncode == 0 and found else None
+
+
 @dataclass(frozen=True, slots=True)
 class OriginHead:
     """The commit origin/HEAD names, and each of its files under the paths asked for, with its mode"""

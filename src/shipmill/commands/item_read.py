@@ -42,7 +42,7 @@ from shipmill.host import checkout
 from shipmill.host.disk import mounts
 from shipmill.host.git import Git
 from shipmill.host.installed import source_checkout
-from shipmill.host.origin_head import state_folder
+from shipmill.host.origin_head import kept_folder
 from shipmill.ops.item_answer import (
     ItemStore,
     Limits,
@@ -373,7 +373,7 @@ def opened(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, fr
     """The item cache in the checkout's state folder, whose texts are read by the login the rules
     are set with. A cache that can't open at all is refused; one opened read-only is said on stderr,
     as the answer names no cache (D-216)"""
-    folder = state_folder(top)
+    folder = kept_folder(top)
     if folder is None:
         raise ShipmillError(f"{ref} can't be read: {top} has no git common dir to keep the item cache in")
     rules: Rules | None = None

@@ -522,6 +522,8 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "snapshot_rows",
     ),
     "gate.walk_records": ("Questions.record",),
+    # tier 6's kept readings, moved from the store's `not_taken` and `snapshot_of` (spec 173, slice 22)
+    "gate.untaken": ("holder_of", "untaken"),
     # a rate limit event of a session's log, moved with the old gate's `limit_status`
     "gate.credential_pause": ("limit_resets",),
     # `gate --json`, written from v2's report (spec 173, slice 18)

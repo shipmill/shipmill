@@ -23,7 +23,7 @@ from shipmill.forge.upgrade_issues import JobUpgradeIssues
 from shipmill.forge.workflow_writer import WorkflowWriter
 from shipmill.host import checkout, workflow_files
 from shipmill.host.disk import mounts
-from shipmill.host.origin_head import state_folder
+from shipmill.host.origin_head import kept_folder
 from shipmill.host.tree import WorkingTree
 from shipmill.ops.upgrade_apply import apply, raise_workflows
 from shipmill.ops.upgrade_issue import UpgradeIssues, propose
@@ -184,7 +184,7 @@ def proposed(top: Path, major: WorkflowsMajor | None, github: JobIssues) -> Upgr
     finally:
         wrote = tuple(github.wrote)
         follow(
-            lambda: state_folder(top),
+            lambda: kept_folder(top),
             mounts,
             f"shipmill {NAME}",
             tuple(dict.fromkeys(c.ref for c in wrote)),

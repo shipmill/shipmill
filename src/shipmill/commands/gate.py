@@ -135,7 +135,7 @@ from shipmill.host.disk import free_space, mounts
 from shipmill.host.gate_checkout import GitCheckout, check_origin, clear_drafts, origin_head, shared_landing
 from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
-from shipmill.host.origin_head import state_folder
+from shipmill.host.origin_head import kept_folder
 from shipmill.host.plugin import (
     SWITCHED,
     Exec,
@@ -1658,7 +1658,7 @@ class Wiring:
 
         def apply(changes: Sequence[Change], unnamed: Sequence[ItemRef]) -> None:
             refs = tuple(dict.fromkeys((*(ref for one in changes for ref in changed(one)), *unnamed)))
-            follow(lambda: state_folder(self.root), mounts, "a GitHub write", refs, tuple(changes), bot, kept=app_id)
+            follow(lambda: kept_folder(self.root), mounts, "a GitHub write", refs, tuple(changes), bot, kept=app_id)
 
         return WriteThrough(found, apply)
 

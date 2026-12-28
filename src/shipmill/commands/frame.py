@@ -21,7 +21,7 @@ from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import OneCall, Writer
 from shipmill.host import checkout, repo_checkout
 from shipmill.host.disk import mounts
-from shipmill.host.origin_head import state_folder
+from shipmill.host.origin_head import kept_folder
 from shipmill.ops.product_bounds import Bounds
 from shipmill.ops.progress import Progress, progress
 from shipmill.ops.relay import AGENT, Relay, RelayHub
@@ -57,7 +57,7 @@ class Desk[H]:
         return effect
 
     def _follow(self, done: ops.Done) -> None:
-        follow(lambda: state_folder(self.top), mounts, self.command, done.touched, done.wrote, self.bot)
+        follow(lambda: kept_folder(self.top), mounts, self.command, done.touched, done.wrote, self.bot)
 
 
 class At[H](Protocol):

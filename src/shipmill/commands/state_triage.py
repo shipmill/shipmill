@@ -649,7 +649,7 @@ from shipmill.forge.triage_queries import DECLINED_QUERY, DECLINED_SEARCH, NATIV
 from shipmill.forge.work_reads import LiveWork
 from shipmill.host import checkout
 from shipmill.host.disk import mounts
-from shipmill.host.origin_head import state_folder
+from shipmill.host.origin_head import kept_folder
 from shipmill.policy import role_table
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import GoalForm, Section
@@ -867,7 +867,7 @@ class Run:
         """Spec 158: the facts of each issue read in full (its native relations read too) written to
         the item cache of the checkout; outside a clone there is none, and a cache that can't be
         written is a note"""
-        folder = state_folder(self.root)
+        folder = kept_folder(self.root)
         if folder is None:
             return
         whole: list[ItemFacts] = []

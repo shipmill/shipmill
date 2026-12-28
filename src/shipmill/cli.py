@@ -212,7 +212,7 @@ from shipmill.host.disk import mounts
 from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
 from shipmill.host.hook_test import HookTest, run_hook, self_test
-from shipmill.host.origin_head import state_folder
+from shipmill.host.origin_head import kept_folder, state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
@@ -1238,7 +1238,7 @@ def _follow(
         return done
     folder: Path | None = None
     try:  # #2934: the writes went through, so a cache that fails here is said, never their result
-        folder = state_folder(root)
+        folder = kept_folder(root)
         if folder is None:
             return done
         found: list[str | None] = []
