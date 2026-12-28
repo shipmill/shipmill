@@ -26,6 +26,7 @@ from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.ops.project_moves import Heads
 from shipmill.store.cache import Cache, NoReads
+from shipmill.store.token_files import TokenFiles
 
 from .conftest import POLICY, TEMPLATES, guarded_home
 from .replay import Replay
@@ -173,7 +174,7 @@ class World:
     home: Path
     replay: Replay
     environ: dict[str, str] = field(default_factory=dict)
-    reach: AppReach | None = None
+    reach: AppReach = field(default_factory=lambda: AppReach.real(TokenFiles()))
     given: dict[str, dict[str, Any]] = field(default_factory=dict)  # what a command's `run` takes, by module
     heads: Heads = field(default_factory=lambda: heads_in("PROJECT_ACTIVE"))  # what a project move reads
     now: dt.datetime = dt.datetime(2026, 12, 24, 12, 0, 30, tzinfo=dt.UTC)  # just after replay.NOW

@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from shipmill import commands
-from shipmill.app import Answer
 from shipmill.commands import downstream_collect, downstream_start, entry
 from shipmill.domain.release.downstream import (
     CheckRun,
@@ -27,6 +26,7 @@ from shipmill.domain.release.downstream import (
     declares_sha,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.downstream_app import AppDispatcher, key_problem
 from shipmill.forge.downstream_library import GhLibrary, parse_check, parse_pull
 from shipmill.forge.workflow_writer import WorkflowWriter
@@ -34,6 +34,7 @@ from shipmill.forge.writer import AppReach
 from shipmill.init import downstream_caller_text
 from shipmill.ops.downstream_start import FORK_TITLE, DownstreamStarted, start
 from shipmill.policy.downstream import Downstream, DownstreamConfig
+from shipmill.store.token_files import TokenFiles
 
 from .conftest import POLICY
 from .test_app import FakeSigner, key_file
@@ -266,7 +267,7 @@ def console(
     """A command run as the console script runs it, off a terminal: its exit code, stdout and stderr"""
     found = commands.find(argv)
     assert found is not None
-    reach = AppReach(api, FakeSigner(), FakeWeb())
+    reach = AppReach(api, FakeSigner(), FakeWeb(), TokenFiles())
 
     module = found.module
 

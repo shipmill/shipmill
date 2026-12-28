@@ -494,7 +494,7 @@ FORBIDDEN = {
     "shipmill.github",
     "shipmill.gh",
     "shipmill.gh_call",
-    "shipmill.app",
+    "shipmill.forge.app_api",
     "shipmill.store.cache",
     "shipmill.item_list",
     "shipmill.items_show",

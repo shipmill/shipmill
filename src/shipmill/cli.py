@@ -117,29 +117,7 @@ from shipmill import (
 )
 from shipmill.agents import (
     AgentsConfig,
-    ProductConfig,
-    WriteAs,
     app_id_of,
-    gh_identity_of,
-    identity_choices,
-)
-from shipmill.app import (
-    CACHE,
-    Api,
-    Narrowing,
-    Openssl,
-    Signer,
-    UrllibApi,
-    app_login,
-    app_token,
-    availability,
-    cache_outside,
-    check_key,
-    credential,
-    default_key,
-    product_cache,
-    product_token,
-    session_key,
 )
 from shipmill.app_create import (
     FLOW_SECONDS,
@@ -158,7 +136,6 @@ from shipmill.app_create import (
 )
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
-from shipmill.app_login import UrllibWeb, UserLogin, Web, remove_login, store_login
 from shipmill.commands import entry
 from shipmill.config import CONFIG_PATH, config_path
 from shipmill.doctor import (
@@ -176,22 +153,23 @@ from shipmill.doctor import (
     session_app_on_host,
     trust_on_host,
 )
+from shipmill.domain.gate.app_identity import default_key, session_key
+from shipmill.domain.gate.app_tokens import product_cache
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.release.caller import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
+from shipmill.forge.app_api import Api, UrllibApi
+from shipmill.forge.app_installation import app_login
 from shipmill.forge.branch_rules import GhRules
 from shipmill.forge.command import run_command
 from shipmill.forge.downstream_app import app_on_host
 from shipmill.forge.downstream_setup import GhReader, Reader
 from shipmill.forge.gh_call import Execute
-from shipmill.forge.gh_product import coordinator
 from shipmill.forge.writer import (
     AppReach,
-    Folder,
     as_app,
-    owners_choice,
 )
 from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.github import (
@@ -199,6 +177,7 @@ from shipmill.github import (
     GitHub,
     WriteThrough,
 )
+from shipmill.host.app_key import Openssl, Signer, check_key
 from shipmill.host.claude import (
     absolute,
     inspect,
@@ -490,61 +469,6 @@ def _parser() -> argparse.ArgumentParser:
         ' such as \'["self-hosted", "linux"]\' (default: ubuntu-latest)',
     )
 
-    p = sub.add_parser(
-        "app-token",
-        help=(
-            "print an installation token of a GitHub App, limited to one repo; cached in the checkout, "
-            "else in $XDG_CACHE_HOME/shipmill/<owner>/<repo>/ (default ~/.cache)"
-        ),
-    )
-    p.add_argument(
-        "slug", metavar="owner/name", nargs="?", help="the GitHub repo the token is limited to; --repo is its checkout"
-    )
-    p.add_argument("--app-id", type=int, help="the App's id, as [agents] app_id names it; needed but with --check")
-    p.add_argument(
-        "--app-key",
-        type=Path,
-        help="the App's private key (default: $SHIPMILL_APP_KEY when set, else ~/.config/shipmill/app-<app_id>.pem)",
-    )
-    p.add_argument(
-        "--check",
-        action="store_true",
-        help=(
-            "say whether the App is available to this session, as the delivery hook tests it, and nothing more: "
-            "exit 0 with [agents] app_id set and a non-empty SHIPMILL_APP_KEY or a key file at "
-            "~/.config/shipmill/app-<app_id>.pem, else exit 2 naming why; mints, prints, and reads no token or "
-            "key (spec 033)"
-        ),
-    )
-    p.add_argument(
-        "--git-credential",
-        metavar="OPERATION",
-        help=(
-            "answer git's credential protocol on stdin: get prints username=x-access-token and the token "
-            "as password for https://github.com; store, erase, and other operations print nothing"
-        ),
-    )
-    p.add_argument(
-        "--permission",
-        action="append",
-        metavar="NAME=ACCESS",
-        help=(
-            "repeatable: ask for this permission alone instead of a session's whole table, such as "
-            "contents=write; each NAME is one the App's table has, at read or write but no more than the table's "
-            "access (metadata read comes with every token); the token is cached apart in "
-            "app-token-<permissions>.json; with --git-credential too, never with --check or --product (D-90)"
-        ),
-    )
-    p.add_argument(
-        "--product",
-        action="store_true",
-        help=(
-            "in the product's home repo: the coordinator's token over every repo [product] repos lists under "
-            "owner (owner/name must be listed), with contents read, issues write, pull requests read, and "
-            "metadata read, cached in app-token-product-<owner>.json (spec 038, D-47)"
-        ),
-    )
-
     for group in script_commands.COMMANDS:  # spec 148: main hands both to script_commands before parsing
         p = sub.add_parser(group, add_help=False, help=script_commands.HELP[group])
         p.add_argument("words", nargs=argparse.REMAINDER)
@@ -580,28 +504,6 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument("--json", action="store_true", help="print the result as one JSON object")
-
-    p = sub.add_parser(
-        "app-login",
-        help=(
-            "let [agents] app_id's GitHub App write as you: GitHub's device flow, your user access token stored "
-            "in ~/.config/shipmill/user-<app_id>-<login>.json with mode 0600 (spec 051)"
-        ),
-    )
-    p.add_argument(
-        "--app-key",
-        type=Path,
-        help="the App's private key (default: $SHIPMILL_APP_KEY when set, else ~/.config/shipmill/app-<app_id>.pem)",
-    )
-
-    p = sub.add_parser(
-        "app-logout",
-        help=(
-            "delete a login's stored user token and revoke it when SHIPMILL_APP_CLIENT_SECRET is set; else say "
-            "where to revoke the App in GitHub's settings (spec 051)"
-        ),
-    )
-    p.add_argument("login", help="the GitHub login app-login stored, such as octocat")
 
     p = sub.add_parser("launchd", help="run the gate for a dedicated checkout every few minutes (macOS)")
     p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its gate checkout")
@@ -669,7 +571,6 @@ def main(
     home: Path | None = None,
     downstream_reader: Reader | None = None,
     login: LoginReader | None = None,
-    web: Web | None = None,
     deprecation_reads: deprecations_report.Reads | None = None,
     today: dt.date | None = None,
     now: dt.datetime | None = None,
@@ -682,8 +583,7 @@ def main(
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
     downstream_reader for
     what doctor reads of the secrets and the downstream workflows, login for the
-    host's gh login, web for github.com's device flow and the token revoke app-login and
-    app-logout send (spec 051), deprecation_reads for what `deprecations` reads of each repo and
+    host's gh login, deprecation_reads for what `deprecations` reads of each repo and
     today for the date its report names (spec 047), now for the moment a command reads
     the clock at, rules_reader for the branch rules doctor's landing row reads (spec 054), git_env
     for the variables `queue`'s refusal runs its checkout's git with over this process's
@@ -706,14 +606,8 @@ def main(
     # S-081-16: the private file's home is the account's, never $HOME, which a session can set
     private_home = home if home is not None else account_home()
 
-    if args.command == "app-token":
-        return _app_token(root, args, api or UrllibApi(), signer or Openssl(), stdin or sys.stdin, env, user_home)
     if args.command == "app-install":
         return _app_install(root, args, api or UrllibApi(), signer or Openssl())
-    if args.command == "app-login":
-        return _user_login(root, args, api or UrllibApi(), web or UrllibWeb(), signer or Openssl(), env, user_home)
-    if args.command == "app-logout":
-        return _user_logout(root, args, web or UrllibWeb(), env, user_home)
     if args.command == "app-create":
         ask = input if sys.stdin.isatty() and not args.owner else None
         return _app_create(root, args, api or UrllibApi(), signer or Openssl(), ask=ask)
@@ -1028,127 +922,6 @@ SWITCH_TIMEOUT = 120.0
 def _switch_run(cmd: list[str], cwd: Path) -> str:
     """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
     return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
-
-
-def _cache(root: Path, repo: str, environ: Mapping[str, str], home: Path) -> Path:
-    """Spec 004's cache in a checkout's state folder; spec 012's under XDG_CACHE_HOME with none"""
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if git.ok("rev-parse", "--git-common-dir"):
-        return state_dir(git) / CACHE
-    return cache_outside(repo, environ, home)
-
-
-def _app_token(
-    root: Path,
-    args: argparse.Namespace,
-    api: Api,
-    signer: Signer,
-    stdin: TextIO,
-    environ: Mapping[str, str],
-    home: Path,
-) -> int:
-    """Specs 004 and 012, Tokens. Never falls back to the host's gh login (D-14): any failure exits 2"""
-    if args.check:
-        return _app_check(root, args, environ, home)
-    if args.slug is None or args.app_id is None:
-        raise ReleaseError("app-token needs owner/name and --app-id, or --check alone")
-    app_id: int = args.app_id
-    if app_id < 1:
-        raise ReleaseError(f"--app-id must be 1 or more, got {app_id}")
-    key: Path = args.app_key if args.app_key is not None else session_key(app_id, environ, home)
-    if args.product:
-        if args.permission is not None:
-            raise ReleaseError(
-                "--permission narrows a token limited to one repo, never --product's, "
-                "whose permissions are fixed (D-90)"
-            )
-        if args.git_credential is not None:
-            raise ReleaseError(
-                "--product's token never goes to git: the coordinator's pushes reach only the home repo, "
-                "through the session's own token (D-47)"
-            )
-        top, _, repos = coordinator(root, args.slug, f"app-token {args.slug} --product")
-        configured = app_id_of(top)
-        if configured != app_id:
-            raise ReleaseError(
-                f"--app-id {app_id} isn't the App the product's token comes from, [agents] app_id {configured}"
-            )
-        cache = state_dir(Git(top)) / product_cache(args.slug.partition("/")[0])
-        print(product_token(cache, repos, app_id, key, dt.datetime.now(dt.UTC), signer, api))
-        return 0
-    narrowing = None if args.permission is None else Narrowing.parse(tuple(args.permission))
-    cache = _cache(root, args.slug, environ, home)
-    _component_token(root, args.slug)
-
-    def token() -> str:
-        return app_token(cache, args.slug, app_id, key, dt.datetime.now(dt.UTC), signer, api, narrowing)
-
-    if args.git_credential is None:
-        print(token())
-        return 0
-    sys.stdout.write(credential(args.git_credential, stdin.read(), token))
-    return 0
-
-
-def _app_check(root: Path, args: argparse.Namespace, environ: Mapping[str, str], home: Path) -> int:
-    """S-033-16: whether the App is available to the session, by the delivery hook's test: the
-    checkout's [agents] app_id, then a non-empty SHIPMILL_APP_KEY or a key file at the default
-    path. One line either way; exit 2 (ReleaseError) when it isn't. Without app_id (S-082-6):
-    exit 0 for [agents] identity = "host", the owner's choice for "none", and the three choices
-    when nothing is chosen. It reads the config and git's origin and stats one path: no token,
-    no network, no key's bytes"""
-    passed = {
-        "owner/name": args.slug,
-        "--app-id": args.app_id,
-        "--app-key": args.app_key,
-        "--git-credential": args.git_credential,
-        "--permission": args.permission,
-        "--product": args.product or None,
-    }
-    given = [flag for flag, value in passed.items() if value is not None]
-    if given:
-        raise ReleaseError(f"app-token --check takes no {', '.join(given)}: it reads [agents] app_id from the checkout")
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    top = Path(git.run("rev-parse", "--show-toplevel").strip()) if git.ok("rev-parse", "--show-toplevel") else None
-    top = top or Folder.of(root).top or root
-    identity = gh_identity_of(top)
-    app_id = identity.app_id
-    if app_id is None:  # S-082-6: the repo's recorded choice, else the three choices
-        if identity.identity is WriteAs.HOST:
-            print(f'writes here go as the host\'s gh login: {top / CONFIG_PATH} sets [agents] identity = "host"')
-            return 0
-        repo = Folder(root, top, git.ok("rev-parse", "--show-toplevel")).named()
-        if identity.identity is WriteAs.NONE:
-            raise owners_choice(repo)
-        lines = [f"the App isn't available here: no [agents] app_id in {top / CONFIG_PATH}", *identity_choices(repo)]
-        raise ReleaseError("\n".join(lines))
-    found = availability(app_id, environ, home)
-    if not found.available:
-        raise ReleaseError(found.reason)
-    print(found.reason)
-    return 0
-
-
-def _component_token(root: Path, repo: str) -> None:
-    """S-065-7: a checkout whose config sets [product] home gets a token only for its origin
-    repo (D-84). Outside a checkout there is no config, so nothing to refuse; a checkout git
-    can't read still has its config, as `shipmill gh` reads it"""
-    git = Git(root)
-    readable = git.ok("rev-parse", "--show-toplevel")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip()) if readable else Folder.of(root).top
-    product = None if top is None else ProductConfig.load(top)
-    if top is None or product is None or not product.component:
-        return
-    if not readable:
-        raise ReleaseError(
-            f"git can't read the checkout at {top}, a component of {product.home}, so its origin repo "
-            f"can't be told; `git -C {top} status` names why"
-        )
-    product.refuse_outside(repo, _origin_repo(top), f"app-token {repo}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1563,49 +1336,6 @@ def _app_install_check(
         print(json.dumps(checked.record() | {"refused": refused.records(refused.in_checkout(root))}, indent=2))
     return 0 if checked.reads else 1
 
-
-def _login_app_id(root: Path, command: str) -> int:
-    """The App app-login and app-logout act for, `[agents] app_id`; exit 2 without it"""
-    app_id = app_id_of(root)
-    if app_id is None:
-        raise ReleaseError(f"{command} needs [agents] app_id in {root / CONFIG_PATH}: it names the App you authorize")
-    return app_id
-
-
-def _user_login(
-    root: Path,
-    args: argparse.Namespace,
-    api: Api,
-    web: Web,
-    signer: Signer,
-    environ: Mapping[str, str],
-    home: Path,
-    clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
-    sleep: Callable[[float], None] = time.sleep,
-) -> int:
-    """S-051-5: the device flow's code on stderr, the stored login on stdout; no token reaches either"""
-    app_id = _login_app_id(root, "app-login")
-    key = args.app_key if args.app_key is not None else session_key(app_id, environ, home)
-
-    def say(line: str) -> None:
-        print(line, file=sys.stderr, flush=True)
-
-    login, path = store_login(app_id, key, home, api, web, signer, say, clock, sleep)
-    print(f"stored the user access token of `@{login}` for the App {app_id} in {path}")
-    return 0
-
-
-def _user_logout(root: Path, args: argparse.Namespace, web: Web, environ: Mapping[str, str], home: Path) -> int:
-    """S-051-6: exit 0 once the token is deleted and revoked, 1 when deleted but not revoked"""
-    app_id = _login_app_id(root, "app-logout")
-    login = UserLogin.given(args.login)
-
-    def say(line: str) -> None:
-        print(line, file=sys.stderr, flush=True)
-
-    if not remove_login(app_id, login, home, web, environ, say):
-        return 1
-    print(f"deleted and revoked the user access token of `@{login}` for the App {app_id}")
     return 0
 
 

@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_product_token
 from shipmill.autonomy import Hold
 from shipmill.commands.gate import Prechecker
+from shipmill.domain.gate.app_tokens import TICK_CACHE, ProductToken
 from shipmill.domain.gate.gate_records import ERROR, NO_APP, Reader, ReadsAs, TickRecord
 from shipmill.domain.gate.precheck import KeptRead, PrecheckReads
 from shipmill.domain.gate.watch_row import GateRead
@@ -30,7 +30,9 @@ from shipmill.forge.precheck import through_tick
 from shipmill.forge.tick_read import AS_APP, TickReads, settle
 from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead
+from shipmill.store.app_files import load_product_token, save_product_token
 from shipmill.store.gate_records import TICK, save_tick
+from shipmill.store.token_files import TokenFiles
 
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import NOW, checkout
@@ -204,7 +206,9 @@ def test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it(tmp_path:
     config.write_text(WITH_APP + '\n[product]\nrepos = ["other/web"]\n', encoding="utf-8")
     api = TickApi()
     key = key_file(tmp_path)
-    reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+    reads = TickReads(
+        settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
+    )
     assert reads.env() is None and api.calls == []
     assert reads.reads_as == ReadsAs(Reader.HOST, "the product lists other/web of another owner")
 
@@ -215,7 +219,9 @@ def test_s093_5_a_malformed_kept_token_fails_the_tick_naming_its_file(tmp_path: 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{", encoding="utf-8")
     key = key_file(tmp_path)
-    reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+    reads = TickReads(
+        settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
+    )
     with pytest.raises(ReleaseError) as refused:
         reads.env()
     assert str(path) in str(refused.value) and api.calls == [] and path.read_text(encoding="utf-8") == "{"
@@ -234,7 +240,9 @@ def test_s093_6_a_ticks_reads_run_with_a_fresh_token_though_the_cached_one_has_2
     save_product_token(cache, ProductToken("cached", NOW + dt.timedelta(minutes=20), (REPO,), APP_ID))
     api = TickApi(now=NOW)
     key = key_file(tmp_path)
-    reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+    reads = TickReads(
+        settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
+    )
     gh, run = all_reads(reads, watched(tmp_path / "watched"), state_dir(git))
     assert api.minted() == [["demo"]]
     assert [env["GH_TOKEN"] for _, env in gh.seen + run.seen if env is not None] == ["token-1"] * 6
@@ -294,7 +302,9 @@ def precheck_at(
 ) -> tuple[PrecheckReads, TickReads]:
     """One tick's pre-check at `at`, its reads settled as the CLI settles a tick's (spec 093)"""
     key = key_file(git.root.parent)
-    settled = settle(git.root, REPO, state_dir(git), key, git.root.parent, lambda: at, FakeSigner(), api, True)
+    settled = settle(
+        git.root, REPO, state_dir(git), key, git.root.parent, lambda: at, FakeSigner(), api, TokenFiles(), True
+    )
     reads = TickReads(settled, environ)
     prechecker = Prechecker(through_tick(git.root, reads), lambda: (), lambda: "main")
     return prechecker.read(REPO, "main", kept), reads
@@ -327,7 +337,9 @@ def test_2482_a_tick_reuses_a_cached_token_past_its_margin_and_mints_within_it(t
     for left, minted in ((35, []), (25, [["demo"]])):
         save_product_token(cache, ProductToken("cached", NOW + dt.timedelta(minutes=left), (REPO,), APP_ID))
         api = TickApi(now=NOW, answer={"token": "fresh"})
-        reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+        reads = TickReads(
+            settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
+        )
         env = reads.env()
         assert env is not None and api.minted() == minted, left
         assert env["GH_TOKEN"] == ("cached" if not minted else "fresh"), left

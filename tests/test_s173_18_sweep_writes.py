@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX
-from shipmill.app import Access, AppRecord, Installation
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import AppRecord, Installation
+from shipmill.domain.gate.app_permissions import Access
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.domain.marks.config_marks import PermissionMark

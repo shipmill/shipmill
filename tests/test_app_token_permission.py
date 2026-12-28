@@ -11,25 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import (
-    CACHE,
-    OPTIONAL_PERMISSIONS,
-    PERMISSIONS,
-    Access,
-    Answer,
-    Narrowing,
-    Permission,
-    Token,
-    app_token,
-    load_token,
-    product_cache,
-    read_cache,
-    save_token,
-)
-from shipmill.cli import main
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS, Access, Narrowing, Permission
+from shipmill.domain.gate.app_tokens import CACHE, AppToken, product_cache, read_cache
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
+from shipmill.forge.app_tokens import app_token
 from shipmill.host.git import Git
+from shipmill.store.app_files import load_token, save_token
+from shipmill.store.token_files import TokenFiles
 
+from .gh_main import main
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 from .test_app_token import ACCESS_TOKENS, GET, HOUR, MintApi, cache_of, checkout, cli_args
 from .test_gate import NOW
@@ -59,7 +50,7 @@ class GrantingApi(MintApi):
 
 
 def narrowed(git: Git, tmp_path: Path, api: MintApi, narrowing: Narrowing | None, now: dt.datetime = NOW) -> str:
-    return app_token(cache_of(git), REPO, APP_ID, key_file(tmp_path), now, FakeSigner(), api, narrowing)
+    return app_token(TokenFiles(), cache_of(git), REPO, APP_ID, key_file(tmp_path), now, FakeSigner(), api, narrowing)
 
 
 # The request
@@ -162,12 +153,12 @@ def test_the_narrowed_cache_is_apart_and_never_crosses(checkout: Git, tmp_path: 
         "app-token-contents-write.json",
         CACHE,
     ]
-    assert load_token(folder / CACHE) == Token("token-1", NOW + HOUR, REPO, APP_ID)
-    assert load_token(folder / "app-token-contents-write.json") == Token("token-2", NOW + HOUR, REPO, APP_ID)
+    assert load_token(folder / CACHE) == AppToken("token-1", NOW + HOUR, REPO, APP_ID)
+    assert load_token(folder / "app-token-contents-write.json") == AppToken("token-2", NOW + HOUR, REPO, APP_ID)
 
 
 def test_a_cached_session_token_is_never_returned_narrowed(checkout: Git, tmp_path: Path) -> None:
-    save_token(cache_of(checkout), Token("session", NOW + HOUR, REPO, APP_ID))
+    save_token(cache_of(checkout), AppToken("session", NOW + HOUR, REPO, APP_ID))
     assert narrowed(checkout, tmp_path, GrantingApi(), CONTENTS_WRITE) == "token-1"
 
 

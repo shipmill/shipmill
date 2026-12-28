@@ -131,8 +131,9 @@ class Host:
 
     @classmethod
     def now(cls) -> Self:
-        from shipmill.app import Openssl, UrllibApi
-        from shipmill.app import app_login as login_of
+        from shipmill.forge.app_api import UrllibApi
+        from shipmill.forge.app_installation import app_login as login_of
+        from shipmill.host.app_key import Openssl
 
         return cls(
             lambda top: RepoGh(top).login(),

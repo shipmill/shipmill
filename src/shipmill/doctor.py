@@ -39,31 +39,15 @@ from shipmill.agents import (
     identity_choices,
 )
 from shipmill.agents import Mode as AgentsMode
-from shipmill.app import (
-    OPTIONAL_PERMISSIONS,
-    PRODUCT_PERMISSIONS,
-    Api,
-    Clock,
-    Installation,
-    Lacks,
-    NotInstalled,
-    Signer,
-    check_key,
-    contents,
-    default_key,
-    installation,
-    jwt,
-    mint_tick,
-    product_token,
-    with_home,
-)
 from shipmill.app_install import Checked
 from shipmill.app_install import check as app_reads
-from shipmill.app_login import client_secret_file, secret_refused, stored_logins
 from shipmill.autonomy import AGENT_STAGES, HOLD_LABEL, Autonomy, Hold, Stage
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
 from shipmill.domain import ShipmillError
+from shipmill.domain.gate.app_identity import Installation, default_key
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PRODUCT_PERMISSIONS
+from shipmill.domain.gate.app_tokens import with_home
 from shipmill.domain.gate.credential import (
     KEY_FLAG,
     LIFETIME,
@@ -95,6 +79,9 @@ from shipmill.domain.release.downstream import INPUTS, RUN_NAME_RULE, declares_s
 from shipmill.domain.release.fragments import entries
 from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, events
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Api, Clock, contents, jwt
+from shipmill.forge.app_installation import Lacks, NotInstalled, installation
+from shipmill.forge.app_tokens import mint_tick, product_token
 from shipmill.forge.downstream_app import Installed, not_installed
 from shipmill.forge.downstream_setup import SECRET, Reader, Unreadable
 from shipmill.forge.plugin_release import Fetch
@@ -102,8 +89,10 @@ from shipmill.forge.plugin_release import pypi as ask_pypi
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.host import disk, fragments, workflow_files
+from shipmill.host.app_key import Signer, check_key
 from shipmill.host.checkout import working_tree
 from shipmill.host.claude import credential_id
+from shipmill.host.client_secret import client_secret_file, secret_refused
 from shipmill.host.git import REMOTE, Git, state_dir
 from shipmill.host.hook_test import HookTest
 from shipmill.host.sandbox import (
@@ -142,7 +131,9 @@ from shipmill.store.credential_pauses import load_pause, pauses_dir
 from shipmill.store.files import synced
 from shipmill.store.gates import for_mode
 from shipmill.store.launches import RECORD, load_launch
+from shipmill.store.person_files import stored_logins
 from shipmill.store.preflight_pauses import preflight_pauses
+from shipmill.store.token_files import TokenFiles
 from shipmill.store.verified import VERIFY, load_verified
 from shipmill.version import Part, Version
 
@@ -1419,7 +1410,9 @@ class AppProductReads:
 
     def config(self, repos: tuple[str, ...], repo: str) -> str | None:
         owner = repo.partition("/")[0]
-        token = product_token(self.cache(owner), repos, self.app_id, self.key, self.clock(), self.signer, self.api)
+        token = product_token(
+            TokenFiles(), self.cache(owner), repos, self.app_id, self.key, self.clock(), self.signer, self.api
+        )
         return contents(repo, CONFIG_FILE, token, self.api)
 
 

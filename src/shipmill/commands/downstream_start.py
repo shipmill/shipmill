@@ -17,6 +17,7 @@ from shipmill.forge.writer import AppReach, Gh
 from shipmill.host import checkout
 from shipmill.ops.downstream_start import NAME, DownstreamStarted, dispatched_sha, start
 from shipmill.policy.table import CONFIG_PATH
+from shipmill.store.token_files import TokenFiles
 
 HELP = "write a check per downstream on the pull request's head and dispatch each one's workflow"
 ERRORS_AS_LINES = True  # the workflow's log
@@ -51,7 +52,7 @@ def run(
     if config is None:
         raise ShipmillError(f"{CONFIG_PATH} has no [downstream] section, so no downstream repository to test")
     writer = WorkflowWriter(top, NAME, environ=environ, gh=gh)
-    app = reach or AppReach.real()
+    app = reach or AppReach.real(TokenFiles())
     dispatcher = AppDispatcher(config.app_id, args.app_key, app.signer, app.api, clock)
     key = key_problem(config.app_id, args.app_key, app.signer, app.api, clock)
     return start(config, GhLibrary(writer), dispatcher, key, args.pr, actor, writer.repo, clock, pinned)

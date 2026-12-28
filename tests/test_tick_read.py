@@ -14,19 +14,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import ProductConfig
-from shipmill.app import (
-    CACHE,
-    PERMISSIONS,
-    TICK_CACHE,
-    TICK_READ_PERMISSIONS,
-    Answer,
-    OtherOwner,
-    ProductToken,
-    load_product_token,
-    save_product_token,
-)
+from shipmill.domain.gate.app_permissions import PERMISSIONS, TICK_READ_PERMISSIONS
+from shipmill.domain.gate.app_tokens import CACHE, TICK_CACHE, ProductToken
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
+from shipmill.forge.app_tokens import OtherOwner
 from shipmill.forge.tick_read import tick_repos, tick_token
+from shipmill.store.app_files import load_product_token, save_product_token
+from shipmill.store.token_files import TokenFiles
 
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 
@@ -101,7 +96,9 @@ def token(
 ) -> ProductToken:
     """The read token as a person's read command takes it (reuse), or as a gate's tick (#1980)"""
     state = tmp_path / "state"
-    return tick_token(state, REPO, product, APP_ID, key_file(tmp_path), now, FakeSigner(), api, write, reuse=reuse)
+    return tick_token(
+        state, REPO, product, APP_ID, key_file(tmp_path), now, FakeSigner(), api, TokenFiles(), write, reuse=reuse
+    )
 
 
 def cache_of(tmp_path: Path) -> Path:
@@ -259,7 +256,7 @@ def test_s093_6_cached_apart_in_app_token_tick_json_with_mode_0600(
 ) -> None:
     signer = FakeSigner()
     api = TickApi()
-    tick_token(tmp_path / "state", REPO, None, APP_ID, key_file(tmp_path), NOW, signer, api, True)
+    tick_token(tmp_path / "state", REPO, None, APP_ID, key_file(tmp_path), NOW, signer, api, TokenFiles(), True)
     cache = cache_of(tmp_path)
     assert cache.name == "app-token-tick.json"
     assert stat.S_IMODE(cache.stat().st_mode) == 0o600

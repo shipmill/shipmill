@@ -7,7 +7,6 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
-from shipmill.app import Api, Openssl, Signer, UrllibApi, app_login
 from shipmill.commands import entry, find
 from shipmill.commands.item_read import (
     GoalReads,
@@ -27,7 +26,10 @@ from shipmill.domain.author import Permission
 from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.state import Rules
 from shipmill.forge import gh_call
+from shipmill.forge.app_api import Api, UrllibApi
+from shipmill.forge.app_installation import app_login
 from shipmill.forge.item_list import GraphQL, checkout_graphql
+from shipmill.host.app_key import Openssl, Signer
 from shipmill.store.cache import Cache
 
 from .moved_commands import StandIn

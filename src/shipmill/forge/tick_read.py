@@ -28,22 +28,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.agents import app_id_of
-from shipmill.app import (
-    REUSE_FOR,
-    TICK_CACHE,
-    Api,
-    OtherOwner,
-    ProductToken,
-    Signer,
-    contents,
-    default_key,
-    load_product_token,
-    mint_tick,
-    save_product_token,
-)
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import default_key
+from shipmill.domain.gate.app_tokens import REUSE_FOR, TICK_CACHE, ProductToken
 from shipmill.domain.gate.gate_records import NO_APP, Reader, ReadsAs
+from shipmill.domain.gate.kept_tokens import KeptTokens
+from shipmill.forge.app_api import Api, contents
+from shipmill.forge.app_tokens import OtherOwner, mint_tick
 from shipmill.forge.call_path import BUCKET_ENV
+from shipmill.host.app_key import Signer
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.table import CONFIG_PATH
 
@@ -143,6 +136,7 @@ class TickSettle:
     clock: Callable[[], dt.datetime]
     signer: Signer
     api: Api
+    kept: KeptTokens
     write: bool
     margin: dt.timedelta
 
@@ -160,10 +154,21 @@ class TickSettle:
             product = ProductConfig.load(self.root)
         except ShipmillError as exc:
             return _host(exc), None
-        load_product_token(self.state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
+        self.kept.load_product_token(self.state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
         try:
             path = self.key if self.key is not None else default_key(app_id, self.home)
-            mint = (self.state, self.repo, product, app_id, path, self.clock(), self.signer, self.api, self.write)
+            mint = (
+                self.state,
+                self.repo,
+                product,
+                app_id,
+                path,
+                self.clock(),
+                self.signer,
+                self.api,
+                self.kept,
+                self.write,
+            )
             found = tick_token(*mint, reuse=reuse, margin=self.margin)
         except ShipmillError as exc:
             return _host(exc), None
@@ -179,6 +184,7 @@ def settle(
     clock: Callable[[], dt.datetime],
     signer: Signer,
     api: Api,
+    kept: KeptTokens,
     write: bool,
     *,
     reuse: bool = False,
@@ -192,7 +198,7 @@ def settle(
     write false. A malformed `app-token-tick.json` is no failed mint: it raises naming its path
     (Q-1, as S-004-8's cache), since no tick would ever rewrite it"""
     margin = REUSE_FOR if reuse else TICK_REUSE_FOR
-    return TickSettle(root, repo, state, key, home, clock, signer, api, write, margin)
+    return TickSettle(root, repo, state, key, home, clock, signer, api, kept, write, margin)
 
 
 def no_state(root: Path, why: str) -> Settle:
@@ -272,6 +278,7 @@ def tick_token(
     now: dt.datetime,
     signer: Signer,
     api: Api,
+    kept: KeptTokens,
     write: bool,
     *,
     reuse: bool = False,
@@ -286,7 +293,7 @@ def tick_token(
     failure raises a ShipmillError, and a refused token is never returned or cached"""
     base = tick_repos(repo, product)
     cache = state / TICK_CACHE
-    cached = load_product_token(cache) if reuse else None
+    cached = kept.load_product_token(cache) if reuse else None
     usable = cached if cached is not None and cached.app_id == app_id and cached.expires - now >= margin else None
     probe: ProductToken | None = None
     if product is not None and product.home is not None:
@@ -303,5 +310,5 @@ def tick_token(
     else:
         fresh = mint_tick(app_id, repos, key, now, signer, api)
     if write:
-        save_product_token(cache, fresh)
+        kept.save_product_token(cache, fresh)
     return fresh

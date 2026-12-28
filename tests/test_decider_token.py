@@ -7,6 +7,7 @@ FakeWeb, the records FakeCredit"""
 import datetime as dt
 import io
 import json
+import tempfile
 import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,32 +17,21 @@ from typing import cast
 import pytest
 
 from shipmill import cli_command
-from shipmill.app import Answer
-from shipmill.app_login import (
-    ACCESS_TOKEN,
-    CLIENT_SECRET,
-    AsApp,
-    SecretRefused,
-    Unreachable,
-    UserLogin,
-    UserToken,
-    client_secret,
-    client_secret_file,
-    decider_token,
-    load_user_token,
-    refreshed,
-    save_user_token,
-    user_file,
-)
 from shipmill.commands.gh import _issue_author
+from shipmill.domain.gate.person_token import UserLogin, UserToken, user_file
 from shipmill.domain.items.credit import Actor, FiledIssue, closed_by
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.credit_reads import issue_of
 from shipmill.forge.gh_run import GhCapture
 from shipmill.forge.gh_text import decided_in
+from shipmill.forge.person_login import ACCESS_TOKEN, CLIENT_SECRET, AsApp, Unreachable, decider_token, refreshed
 from shipmill.forge.writer import App, Speaker
+from shipmill.host.client_secret import SecretRefused, client_secret, client_secret_file
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels
+from shipmill.store.person_files import load_user_token, save_user_token
+from shipmill.store.token_files import TokenFiles
 
 from . import threads
 from .conftest import POLICY, Repo, guarded_home
@@ -595,13 +585,15 @@ def winner(login: str = "octocat", app_id: int = APP_ID) -> UserToken:
 
 
 def saved(token: UserToken) -> bytes:
-    return json.dumps(token.record()).encode()
+    """The token's file, as app-login writes it"""
+    with tempfile.TemporaryDirectory() as folder:
+        return save_user_token(Path(folder), token).read_bytes()
 
 
 def test_s051_8_a_refresh_refused_after_another_won_keeps_the_winners_file(tmp_path: Path) -> None:
     path = store(tmp_path, dt.timedelta(hours=-1))
     web = RacingWeb(path=path, content=saved(winner()))
-    token = decider_token(APP_ID, UserLogin("octocat"), tmp_path / "home", UserApi(), web, now()).token
+    token = decider_token(TokenFiles(), APP_ID, UserLogin("octocat"), tmp_path / "home", UserApi(), web, now()).token
     assert (token.access_token, token.refresh_token) == (NEW_ACCESS, NEW_REFRESH)
     [(_, _, fields)] = web.sent
     assert fields["refresh_token"] == REFRESH  # this call sent the refresh token the other spent
@@ -624,7 +616,7 @@ def test_s051_8_a_refused_refresh_with_no_winner_in_the_file_writes_as_the_app(
     path = store(tmp_path, dt.timedelta(hours=-1))
     web = RacingWeb(path=path, content=content)
     with pytest.raises(AsApp, match="GitHub refused to refresh `@octocat`'s token") as raised:
-        decider_token(APP_ID, UserLogin("octocat"), tmp_path / "home", UserApi(), web, now())
+        decider_token(TokenFiles(), APP_ID, UserLogin("octocat"), tmp_path / "home", UserApi(), web, now())
     assert not path.exists()
     assert raised.value.__cause__ is None and raised.value.__context__ is None
     assert not any(secret in str(raised.value) for secret in SECRETS)
@@ -636,10 +628,10 @@ def test_s051_8_a_dead_refresh_token_keeps_a_file_app_login_wrote_meanwhile(tmp_
     stale = load_user_token(path)
     save_user_token(home, winner())  # app-login ran again after this call read the file
     web = FakeWeb()
-    assert refreshed(stale, home, web, now()) == load_user_token(path)
+    assert refreshed(TokenFiles(), stale, home, web, now()) == load_user_token(path)
     path.unlink()  # app-logout ran after this call read the file: no crash on the missing file
     with pytest.raises(AsApp, match="token expired and can't be refreshed"):
-        refreshed(stale, home, web, now())
+        refreshed(TokenFiles(), stale, home, web, now())
     assert web.sent == []
 
 
@@ -850,5 +842,5 @@ def test_s051_9_a_malformed_file_quoting_a_token_never_reaches_the_error(tmp_pat
     path.write_text(json.dumps({"app_id": APP_ID, "client_id": "c", "login": "octocat", "access_token": 5,
                                 "refresh_token": REFRESH}), encoding="utf-8")  # fmt: skip
     with pytest.raises(AsApp) as raised:
-        decider_token(APP_ID, UserLogin("octocat"), tmp_path, UserApi(), FakeWeb(), now())
+        decider_token(TokenFiles(), APP_ID, UserLogin("octocat"), tmp_path, UserApi(), FakeWeb(), now())
     assert REFRESH not in str(raised.value)

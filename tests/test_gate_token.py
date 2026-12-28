@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli
-from shipmill.app import Identity
 from shipmill.doctor import auth_check, doctor, token_check
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
     OAUTH,
     ClaudeAuth,

@@ -123,7 +123,7 @@ def released(
 # a release's own entry, GitHub's answer of who the App is given
 MAIN = """
 import json, sys
-from shipmill.app import Answer
+from shipmill.forge.app_api import Answer
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 class App:

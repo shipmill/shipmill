@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import Answer
 from shipmill.domain.release.downstream import RUN_NAME_RULE, CheckRun, Conclusion, Status, one_line
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.downstream_app import AppRuns
 from shipmill.ops.downstream_collect import collect
 from shipmill.policy.downstream import DownstreamConfig

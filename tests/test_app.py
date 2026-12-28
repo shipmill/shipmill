@@ -13,22 +13,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig
-from shipmill.app import (
-    PERMISSIONS,
-    Access,
-    Answer,
-    Installation,
-    Openssl,
-    app_check,
-    app_login,
-    check_key,
-    default_key,
-    installation,
-    jwt,
-)
 from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
+from shipmill.domain.gate.app_identity import Installation, default_key
+from shipmill.domain.gate.app_permissions import PERMISSIONS, Access
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer, jwt
+from shipmill.forge.app_installation import app_check, app_login, installation
+from shipmill.host.app_key import Openssl, check_key
 from shipmill.host.plugin import SWITCHED
 
 from .conftest import inited_checkout

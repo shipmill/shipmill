@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, ProductConfig
-from shipmill.app import is_plain_repo
+from shipmill.domain.grammar import is_plain_repo
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 

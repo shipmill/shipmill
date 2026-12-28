@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import Identity
 from shipmill.commands import factory
 from shipmill.commands.factory import CheckName, Reads
 from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.status import LoginOf
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER, PruneRecord
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.worktrees import Judged

@@ -27,8 +27,9 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import cli_command
-from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Api
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Api
 
 # What a new App asks for: the session's table and the optional permissions (D-77), which a
 # new installation accepts with the rest

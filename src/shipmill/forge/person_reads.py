@@ -13,12 +13,15 @@ from functools import partial
 from pathlib import Path
 
 from shipmill.agents import app_id_of
-from shipmill.app import APP_KEY, Api, Openssl, Signer, UrllibApi
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import APP_KEY
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.gate_records import Reader, ReadsAs
+from shipmill.domain.gate.kept_tokens import KeptTokens
+from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.budget import SHIMS, Priority, write_shim
 from shipmill.forge.tick_read import TickReads, no_state, reads_line, settle
+from shipmill.host.app_key import Openssl, Signer
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +66,7 @@ def settled(
     state: Path | None,
     environ: Mapping[str, str],
     home: Path,
+    kept: KeptTokens,
     api: Api | None = None,
     signer: Signer | None = None,
 ) -> PersonReads:
@@ -76,7 +80,7 @@ def settled(
         key = Path(named).expanduser() if named else None
         clock = partial(dt.datetime.now, dt.UTC)
         settling = settle(
-            top, repo, state, key, home, clock, signer or Openssl(), api or UrllibApi(), write=True, reuse=True
+            top, repo, state, key, home, clock, signer or Openssl(), api or UrllibApi(), kept, write=True, reuse=True
         )
         reads = TickReads(settling, environ, partial(shim, top, repo, state, environ), partial(bucket, top, repo))
     env = reads.env()

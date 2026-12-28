@@ -15,7 +15,7 @@ from shipmill.domain.gate.launch_preflight import (
     login_passes,
 )
 from shipmill.domain.gate.preflight_pause import Preflight
-from shipmill.github_auth import GitHubAuth
+from shipmill.forge.auth_preflight import GitHubAuth
 
 NOW = dt.datetime(2026, 12, 25, 9, 0, tzinfo=dt.UTC)
 BY = PausedBy("acme/widget", "login", Bucket("host"))

@@ -12,20 +12,13 @@ import pytest
 
 from shipmill import cli_command, config_marks, thread_marks
 from shipmill.agent_marker import marked
-from shipmill.app import (
-    NOTICE_PERMISSIONS,
-    OPTIONAL_PERMISSIONS,
-    PERMISSIONS,
-    Access,
-    Answer,
-    AppRecord,
-    Identity,
-    Installation,
-)
+from shipmill.domain.gate.app_identity import AppRecord, Identity, Installation
+from shipmill.domain.gate.app_permissions import NOTICE_PERMISSIONS, OPTIONAL_PERMISSIONS, PERMISSIONS, Access
 from shipmill.domain.gate.sweep_writes import Notice
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 from shipmill.forge.installation_reads import open_reads
 from shipmill.github import PROPOSAL_LABEL, Forbidden
 from shipmill.ops.permission_issue import (

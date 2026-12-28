@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import APP_KEY
+from shipmill.domain.gate.app_identity import APP_KEY
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import REFUSED_EXIT, Bucket, Budget, BudgetRecord, Record
 from shipmill.github_budget import ledger_dir

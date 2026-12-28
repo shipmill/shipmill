@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Answer
 from shipmill.app_create import (
     Account,
     Created,
@@ -38,7 +37,9 @@ from shipmill.app_create import (
     slug,
 )
 from shipmill.cli import _app_create
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
 
 TOKEN = "gho_host"
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nsecret\n-----END RSA PRIVATE KEY-----\n"

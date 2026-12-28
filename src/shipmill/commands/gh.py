@@ -90,6 +90,7 @@ from shipmill.policy.private_file import account_home
 from shipmill.policy.settings import retired
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.follow import follow, kept_here
+from shipmill.store.token_files import TokenFiles
 
 HELP = "run gh as the identity the repo's config chooses, its output and exit code passed through"
 PASSES_THROUGH = True
@@ -141,7 +142,7 @@ class Place:
     home: Path = field(default_factory=Path.home)
     private_home: Path = field(default_factory=account_home)
     stdin: TextIO = field(default_factory=lambda: sys.stdin)
-    reach: AppReach = field(default_factory=AppReach.real)
+    reach: AppReach = field(default_factory=lambda: AppReach.real(TokenFiles()))
     runs: Runs = field(default_factory=Runs)
     pulls: MergeReader = pull_reads
     credit: CreditReader = credit_reads

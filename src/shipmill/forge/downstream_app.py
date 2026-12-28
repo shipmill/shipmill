@@ -8,25 +8,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from shipmill.app import (
-    Access,
-    Answer,
-    Api,
-    Lacks,
-    NotInstalled,
-    Permission,
-    Signer,
-    Token,
-    app_slug,
-    check_key,
-    default_key,
-    installation,
-    jwt,
-    mint,
-)
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import default_key
+from shipmill.domain.gate.app_permissions import Access, Permission
+from shipmill.domain.gate.app_tokens import AppToken
 from shipmill.domain.grammar import run_named
 from shipmill.domain.release.downstream import SERVER, DispatchRefused, Run, RunConclusion, one_line
+from shipmill.forge.app_api import Answer, Api, jwt
+from shipmill.forge.app_installation import Lacks, NotInstalled, app_slug, installation
+from shipmill.forge.app_tokens import mint
+from shipmill.host.app_key import Signer, check_key
 from shipmill.policy.downstream import Downstream
 
 type Clock = Callable[[], dt.datetime]
@@ -160,9 +151,9 @@ class AppRuns:
         self.signer = signer
         self.api = api
         self.clock = clock
-        self._tokens: dict[str, Token] = {}
+        self._tokens: dict[str, AppToken] = {}
 
-    def _token(self, repo: str) -> Token | DispatchRefused:
+    def _token(self, repo: str) -> AppToken | DispatchRefused:
         now = self.clock()
         held = self._tokens.get(repo)
         if held is not None and held.reusable(repo, self.app_id, now):

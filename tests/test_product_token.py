@@ -17,23 +17,16 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.app import (
-    CACHE,
-    HELPERS,
-    PERMISSIONS,
-    PRODUCT_PERMISSIONS,
-    Answer,
-    Api,
-    app_check,
-    load_product_token,
-    product_cache,
-    with_home,
-    write_helpers,
-)
+from shipmill.domain.gate.app_permissions import PERMISSIONS, PRODUCT_PERMISSIONS
+from shipmill.domain.gate.app_tokens import CACHE, HELPERS, product_cache, with_home
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer, Api
+from shipmill.forge.app_installation import app_check
 from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.gh_run import run_gh
 from shipmill.host.git import Git, state_dir
+from shipmill.store.app_files import load_product_token
+from shipmill.store.session_helpers import write_helpers
 
 from .conftest import guarded_home
 from .gate_wiring import wiring
@@ -548,7 +541,7 @@ def test_s038_9_gh_product_in_the_coordinators_session_skips_the_sessions_gh_hel
     root = checkout(tmp_path, HOME)
     python = executable(host.fakes / "python", FAKE_PYTHON)
     helpers = write_helpers(
-        state_dir(Git(root)) / HELPERS, python, root, REPO, APP_ID, key_file(tmp_path), host.env()["PATH"]
+        state_dir(Git(root)) / HELPERS, python, root, REPO, APP_ID, key_file(tmp_path), Path(host.gh)
     )
     environ = host.env(PATH=os.pathsep.join([str(helpers.folder), host.env()["PATH"]]))
     argv = ["--repo", str(root), "gh", "--app-key", str(key_file(tmp_path)), "--product", "romamo/api", "issue", "list"]

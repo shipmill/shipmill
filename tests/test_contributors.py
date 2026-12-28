@@ -16,11 +16,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, Plugin
-from shipmill.app import APP_KEY, Answer, Helpers, Identity, app_check, session_env
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import app_writes, doctor
+from shipmill.domain.gate.app_identity import APP_KEY, Identity
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import Answer
+from shipmill.forge.app_installation import app_check
 from shipmill.init import init
+from shipmill.store.session_helpers import Helpers, session_env
 
 from .conftest import Repo, guarded_home
 from .gh_main import main

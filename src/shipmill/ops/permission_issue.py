@@ -25,8 +25,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill import cli_command
-from shipmill.app import OPTIONAL_PERMISSIONS, AppRecord, Installation, OptionalPermission, missing
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import AppRecord, Installation
+from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, OptionalPermission, missing
 from shipmill.domain.gate.sweep_writes import Notice
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.label import ROLE

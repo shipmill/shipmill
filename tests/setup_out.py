@@ -8,11 +8,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill.app_login import UrllibWeb
 from shipmill.commands.state_setup import Machine, Setup, run
 from shipmill.domain.gate.watch_release import PLUGIN
+from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import AppReach, OneCall, Writer
+from shipmill.store.token_files import TokenFiles
 
 from .conftest import guarded_home, inited_checkout
 from .test_app import APP_ID, FakeSigner, key_file
@@ -128,7 +129,7 @@ class Setups:
 
     def writer(self, top: Path, repo: str, command: str, *, once: OneCall | None = None) -> Writer:
         api = ProductApi(installs={REPO: 55}, now=dt.datetime.now(dt.UTC))
-        reach = AppReach(api, FakeSigner(), UrllibWeb())
+        reach = AppReach(api, FakeSigner(), UrllibWeb(), TokenFiles())
         environ, home = self.environ, self.home
         return Writer(top, repo, command, environ=environ, home=home, reach=reach, gh=self.writes_as, once=once)
 

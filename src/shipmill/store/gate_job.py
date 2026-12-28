@@ -9,8 +9,8 @@ import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from shipmill.app import Identity, default_key
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import Identity, default_key
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.launchd import label
 from shipmill.policy.agents import AgentsConfig

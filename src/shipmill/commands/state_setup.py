@@ -37,7 +37,7 @@ from shipmill.commands._state_setup.host_rows import (
     skill_rows,
 )
 from shipmill.commands._state_setup.row import Row
-from shipmill.commands.frame import MakeWriter
+from shipmill.commands.frame import MakeWriter, own_writer
 from shipmill.commands.state_watch import Asked
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
@@ -78,7 +78,7 @@ class Machine:
 
     home: Path = field(default_factory=Path.home)
     gh: Callable[[Path], RepoGh] = RepoGh
-    writer: MakeWriter = Writer
+    writer: MakeWriter = own_writer
     installs: Callable[[], object] = lambda: installs(os.environ)
     watched: Callable[[str, Path, Path], Watched] = watched
 

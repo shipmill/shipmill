@@ -18,7 +18,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import LARGEST, RepoName
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.repo_gh import RepoGh
-from shipmill.forge.writer import OneCall, Writer
+from shipmill.forge.writer import AppReach, Folder, OneCall, Writer
 from shipmill.host import checkout, repo_checkout
 from shipmill.host.disk import mounts
 from shipmill.host.origin_head import kept_folder
@@ -27,7 +27,9 @@ from shipmill.ops.progress import Progress, progress
 from shipmill.ops.relay import AGENT, Relay, RelayHub
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, resolve
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.follow import follow
+from shipmill.store.token_files import TokenFiles
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +78,11 @@ class MakeWriter(Protocol):
     def __call__(self, top: Path, repo: str, command: str, /, *, once: OneCall | None = None) -> Writer: ...
 
 
+def own_writer(top: Path, repo: str, command: str, /, *, once: OneCall | None = None) -> Writer:
+    """The writer over this host: GitHub's API, openssl, and the tokens kept here"""
+    return Writer(top, repo, command, reach=AppReach.real(TokenFiles()), once=once)
+
+
 def desk(
     root: Path,
     command: str,
@@ -85,7 +92,7 @@ def desk(
     once: OneCall | None = None,
     environ: Mapping[str, str] = os.environ,
     login: LoginReader | None = None,
-    writer: MakeWriter = Writer,
+    writer: MakeWriter = own_writer,
 ) -> Desk[ItemHub]:
     """The desk of the checkout root is in, writing to its own repo or to the one given. Refused,
     before any read of GitHub, for a folder in no checkout, an origin that is no GitHub repo, a repo
@@ -127,6 +134,15 @@ def bounds_of(here: Desk[ItemHub]) -> Bounds:
     if own is None:
         raise ShipmillError(f"{here.top}'s origin is no GitHub repo, so what is outside its product can't be told")
     return Bounds(own, product, functools.cache(here.writer.home_repos))
+
+
+def app_of(root: Path, command: str) -> int:
+    """The App `app-login` and `app-logout` act for, the checkout's `[agents] app_id`; refused without it"""
+    top = checkout.top(root)
+    app_id = Folder.of(top).agents().app_id
+    if app_id is None:
+        raise ShipmillError(f"{command} needs [agents] app_id in {top / CONFIG_PATH}: it names the App you authorize")
+    return app_id
 
 
 def status_comment(top: Path, writer: Writer, number: int, text: str) -> str:

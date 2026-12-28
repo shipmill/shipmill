@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import INSTEAD_OF, SSH_REMOTES
 from shipmill.bundle import skills_dir
 from shipmill.commands import status as commands_status
 from shipmill.commands.state_watch import Asked as WatchAsked
@@ -22,6 +21,7 @@ from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_row import GateRead, GateReadFailed, made
 from shipmill.errors import ReleaseError
 from shipmill.reconcile.state_read import StateRead, watch_words
+from shipmill.store.session_helpers import INSTEAD_OF, SSH_REMOTES
 
 from . import watch_out
 from .test_s169_status import Ran, Reads, shipmill

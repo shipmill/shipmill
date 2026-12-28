@@ -75,7 +75,7 @@ def app_login(
     reports (S-044-4)"""
     if app_id is None:
         return None
-    from shipmill.app import default_key
+    from shipmill.domain.gate.app_identity import default_key
 
     key = None
     if platform == "darwin":

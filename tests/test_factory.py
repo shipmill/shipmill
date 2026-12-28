@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.app import Identity
 from shipmill.commands import factory
 from shipmill.commands.factory import Factory, Worktrees, worktrees_check
 from shipmill.commands.factory import Reads as FactoryReads
+from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.worktrees import Judged, Worktree
 from shipmill.domain.gate.worktrees import TreeVerdict as Kept

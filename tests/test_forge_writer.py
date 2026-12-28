@@ -18,6 +18,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.writer import App, AppReach, Decided, Folder, Host, OneCall, Writer, identity
+from shipmill.store.token_files import TokenFiles
 
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_decider_token import ACCESS, FakeWeb, UserApi, now, store
@@ -43,7 +44,7 @@ class Asked:
 
 
 def reach() -> AppReach:
-    return AppReach(UserApi(expires_from=now()), FakeSigner(), FakeWeb())
+    return AppReach(UserApi(expires_from=now()), FakeSigner(), FakeWeb(), TokenFiles())
 
 
 def as_app(tmp_path: Path) -> tuple[World, Writer, Asked]:
@@ -82,7 +83,16 @@ def test_s171_6_the_config_and_as_host_choose_the_identity(
         return
     with pytest.raises(ShipmillError, match=chosen):
         identity(folder, agents, reach(), {}, world.home, write=write, once=once)
-    writer = Writer(world.root, REPO, "decision answer", environ={}, home=world.home, once=once, gh=world.replay.gh)
+    writer = Writer(
+        world.root,
+        REPO,
+        "decision answer",
+        environ={},
+        home=world.home,
+        once=once,
+        gh=world.replay.gh,
+        reach=AppReach.real(TokenFiles()),
+    )
     with pytest.raises(ShipmillError, match=chosen):
         ItemHub(writer).comment(REF, "x")
     assert world.replay.state["calls"] == []
@@ -202,7 +212,9 @@ def test_s171_3_a_gh_killed_during_a_write_leaves_it_unknown(tmp_path: Path) -> 
         return subprocess.CompletedProcess(args, -9, "", "")
 
     world = World.at(tmp_path)
-    writer = Writer(world.root, REPO, "decision answer", environ={}, home=world.home, gh=killed)
+    writer = Writer(
+        world.root, REPO, "decision answer", environ={}, home=world.home, gh=killed, reach=AppReach.real(TokenFiles())
+    )
     with pytest.raises(Unsettled):
         writer.write(REF, ["issue", "edit", "7", "--add-label", "held"])
 

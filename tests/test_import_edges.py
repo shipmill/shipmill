@@ -1,15 +1,16 @@
 """#3178: `start` and `agents` read a claim, its lease bounds and the plain-repo rule from the model
-(`domain.gate.claim`, `domain.grammar`), so importing them loads neither the claims' operation nor `app`, nor the
-gate and the walk"""
+(`domain.gate.claim`, `domain.grammar`), so importing them loads neither the claims' operation nor the App's API,
+nor the gate and the walk"""
 
 import subprocess
 import sys
 
-from shipmill import agents, app, claim_lease, model
+from shipmill import agents, claim_lease, model
+from shipmill.domain import grammar
 from shipmill.domain.gate import claim
 
 HEAVY = (
-    "shipmill.app",
+    "shipmill.forge.app_api",
     "shipmill.ops.claim",
     "shipmill.commands.gate",
     "shipmill.domain.gate.listing",
@@ -35,7 +36,7 @@ def test_the_moved_names_are_the_same_objects_from_their_old_modules() -> None:
         assert getattr(claim, name) is getattr(claim_lease, name), name
     assert (claim.CLAIM_MINUTES, claim.MINUTES_MIN, claim.MINUTES_MAX) == (60, 15, 24 * 60)
     assert agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claim.CLAIM_MINUTES
-    assert app.is_plain_repo is model.is_plain_repo
+    assert grammar.is_plain_repo is model.is_plain_repo
 
 
 def test_a_claim_reads_as_before_the_move() -> None:

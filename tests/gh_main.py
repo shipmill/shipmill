@@ -1,19 +1,31 @@
-"""`shipmill gh` run in this process with stand-ins for what it reaches: its exit code, a refusal raised.
+"""`shipmill gh`, `app-token`, `app-login` and `app-logout` run in this process with stand-ins for what they
+reach: the exit code, a refusal raised, and for the last three the answer printed as the runner does.
 Any other command goes to the old CLI's `main`"""
 
+import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import fields
 from pathlib import Path
 from typing import Any, TextIO
 
 from shipmill import cli, commands, refused
-from shipmill.app import Api, Openssl, Signer, UrllibApi
-from shipmill.app_login import UrllibWeb, Web
-from shipmill.commands import gh
+from shipmill.commands import app__login, app__logout, app__token, entry, gh
+from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.credit_reads import CreditReader
 from shipmill.forge.gh_run import GhCapture, GhFeed, GhProbe, GhRunner, GhTee, Runs
+from shipmill.forge.person_login import UrllibWeb, Web
 from shipmill.forge.writer import AppReach
+from shipmill.host.app_key import Openssl, Signer
+from shipmill.store.token_files import TokenFiles
+from shipmill.views import View
 
 from .replay import Replay
+
+PLACES: dict[str, tuple[Any, Any]] = {
+    "app__token": (app__token.run, app__token.Place),
+    "app__login": (app__login.run, app__login.Place),
+    "app__logout": (app__logout.run, app__logout.Place),
+}
 
 
 def main(
@@ -38,6 +50,13 @@ def main(
     """gh_runner alone also runs the calls that feed gh its stdin and read what it printed; gh_capture
     alone also runs the reads whose 404 is an expected answer. old is what the old CLI's `main` alone takes"""
     found = commands.find(argv)
+    if found is not None and found.module in PLACES:
+        run, made = PLACES[found.module]
+        seams = {"api": api, "signer": signer, "web": web, "stdin": stdin, "environ": environ, "home": home, **old}
+        named = {f.name for f in fields(made)}
+        place = made(**{name: seam for name, seam in seams.items() if seam is not None and name in named})
+        answer = run(found.rest, place)
+        return entry.written(" ".join(found.words), answer, found.rest, sys.stdout, View.of)
     if found is None or found.module != "gh":
         given = {"api": api, "signer": signer, "web": web, "stdin": stdin, "environ": environ, "home": home}
         return cli.main(argv, **{name: value for name, value in given.items() if value is not None}, **old)  # type: ignore[arg-type]
@@ -54,7 +73,7 @@ def main(
         runs["tee"] = gh_tee or (lambda argv, env, fed: (gh_runner(argv, env), ""))
     if gh_capture is not None:
         runs["probe"] = probe_through(gh_capture)
-    seams: dict[str, Any] = {
+    given_seams: dict[str, Any] = {
         "environ": environ,
         "home": home,
         "private_home": home,
@@ -64,12 +83,12 @@ def main(
         "gate": merge_gate,
         "writer": gh_writer,
     }
-    place = gh.Place(
-        reach=AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()),
+    where = gh.Place(
+        reach=AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb(), TokenFiles()),
         runs=Runs(**{name: run for name, run in runs.items() if run is not None}),
-        **{name: seam for name, seam in seams.items() if seam is not None},
+        **{name: seam for name, seam in given_seams.items() if seam is not None},
     )
-    return gh.run(found.passed, place).code
+    return gh.run(found.passed, where).code
 
 
 def probe_through(capture: GhCapture) -> GhProbe:

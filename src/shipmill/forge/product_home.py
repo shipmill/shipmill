@@ -11,24 +11,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill import cli_command
-from shipmill.app import (
-    APP_KEY,
-    Api,
-    NotInstalled,
-    Openssl,
-    Signer,
-    UrllibApi,
-    cached_read_token,
-    contents,
-    install_fix,
-    mint_read,
-    read_cache,
-    require_key,
-    save_product_token,
-    session_key,
-)
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import APP_KEY, session_key
+from shipmill.domain.gate.app_tokens import read_cache
+from shipmill.domain.gate.kept_tokens import KeptTokens
+from shipmill.forge.app_api import Api, UrllibApi, contents
+from shipmill.forge.app_installation import NotInstalled, install_fix
+from shipmill.forge.app_tokens import cached_read_token, mint_read
 from shipmill.host import checkout
+from shipmill.host.app_key import Openssl, Signer, require_key
 from shipmill.host.origin_head import state_folder
 from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
@@ -43,16 +34,18 @@ type Texts = Callable[[str], str | None]
 @dataclass(frozen=True, slots=True)
 class HomeReach:
     """What a component reaches its home with: GitHub's REST API, the JWT's signer, the environment
-    that may name the App's key, and the user's home, under which the key lies by default"""
+    that may name the App's key, the user's home, under which the key lies by default, and the tokens
+    this host keeps"""
 
     environ: Mapping[str, str]
     home: Path
     api: Api
     signer: Signer
+    kept: KeptTokens
 
     @classmethod
-    def of_host(cls, environ: Mapping[str, str], home: Path) -> HomeReach:
-        return cls(environ, home, UrllibApi(), Openssl())
+    def of_host(cls, environ: Mapping[str, str], home: Path, kept: KeptTokens) -> HomeReach:
+        return cls(environ, home, UrllibApi(), Openssl(), kept)
 
 
 class HomeUnread(ShipmillError):
@@ -131,9 +124,9 @@ def _files(home: str, component: Component, reach: HomeReach, now: dt.datetime) 
 def _token(home: str, component: str, app_id: int, state: Path, reach: HomeReach, now: dt.datetime) -> str:
     """The kept read token, or a new one, kept once the home's config is seen to list the component"""
     cache = state / read_cache(home.partition("/")[0])
-    kept = cached_read_token(cache, (home,), app_id, now)
-    if kept is not None:
-        return kept.value
+    cached = cached_read_token(reach.kept, cache, (home,), app_id, now)
+    if cached is not None:
+        return cached.value
     key = session_key(app_id, reach.environ, reach.home)
     try:
         require_key(key)
@@ -146,7 +139,7 @@ def _token(home: str, component: str, app_id: int, state: Path, reach: HomeReach
             f"put the App's key at {key} or name it in {APP_KEY}, and check the App's installation on {home}",
         ) from None
     _require_listed(home, component, minted.value, reach.api)
-    save_product_token(cache, minted)
+    reach.kept.save_product_token(cache, minted)
     return minted.value
 
 

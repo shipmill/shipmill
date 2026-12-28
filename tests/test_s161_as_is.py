@@ -10,8 +10,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_list, model
-from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
+from shipmill.forge.app_api import UrllibApi
+from shipmill.host.app_key import Openssl
 from shipmill.model import AS_IS, GateRecord
 from shipmill.ops import item_answer
 from shipmill.store.answers import ANSWER_AGE, StoredReads
@@ -319,7 +320,7 @@ def test_3195_a_fresh_list_read_before_the_rules_asks_the_app_login_of_no_one_el
     """#3195: the list read keeps what it shows with no login asked of the cache, so under
     --fresh, while the rules are being set, the App's login (GET /app) is read by the list read
     alone, and never inside keep's transaction, where keeping its answer opened a second one"""
-    from shipmill.app import default_key
+    from shipmill.domain.gate.app_identity import default_key
 
     from .test_app import APP_ID, FakeApi, FakeSigner
 
