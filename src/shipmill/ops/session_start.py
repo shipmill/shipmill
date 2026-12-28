@@ -101,11 +101,16 @@ def in_own_tree[Made](
     return made
 
 
+def gate_holder(session: str) -> Holder:
+    """Who a gate's launch claims as"""
+    return Holder(f"gate {session}")
+
+
 def take(
     hub: ClaimsHub, reads: Sequence[ClaimRead], numbers: Sequence[int], session: str, minutes: int, now: dt.datetime
 ) -> Claimed | None:
     """S-102-3, S-102-8: each subject claimed as the session about to start, before any session is stopped or
     started: the claims won, None when another holder won every one"""
-    holder, until = Holder(f"gate {session}"), Until.at(now + dt.timedelta(minutes=minutes))
+    holder, until = gate_holder(session), Until.at(now + dt.timedelta(minutes=minutes))
     won = claim_each(hub, reads, numbers, holder, until, now)
     return Claimed(holder, won, until.value) if won else None

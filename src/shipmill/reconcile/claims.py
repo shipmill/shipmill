@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Claim, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.gate_records import End
@@ -59,6 +60,18 @@ class TickClaims:
         done = release_held(hub, before, holder, self.now)
         self._reads = None if done.beaten else list(done.reads)
         return tuple(a.number.value for b, a in zip(before, done.reads, strict=True) if a.tip != b.tip)
+
+    def give_back(self, holder: Holder) -> None:
+        """#3676: end the claims of a session that didn't start, read again, since the tick's reads predate them. A
+        release that fails leaves them to lapse, and the start's own error stays the tick's"""
+        hub = self.hub()
+        if hub is None:
+            return
+        self._reads = None
+        try:
+            release_held(hub, read_claims(hub), holder, self.now)
+        except ShipmillError:
+            return
 
     def renew(self, launch: Launch, minutes: Callable[[], int]) -> Launch:
         """S-102-9, S-116-15: a working session's claims, renewed once less than half of claim_minutes is left:
