@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.435.0] - 2026-12-28
+
+### Changed
+
+- Internal: the gate's move to the new core (spec 173) is done. The golden files of the old gate's decisions and the tests that ran them are gone, each case held by a test of the parts; `shipmill.history`, the old gate's journal code, is deleted; no import allowance waits on the gate any more (#3638)
+
+### Fixed
+
+- Gate: the summary of a session's end keeps a `- `, `* `, `> ` or `# ` inside its line; only one that opens the line is dropped (#3638)
+
 ## [0.434.0] - 2026-12-28
 
 ### Changed
@@ -6352,7 +6362,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.434.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.435.0...HEAD
+[0.435.0]: https://github.com/shipmill/shipmill/compare/v0.434.0...v0.435.0
 [0.434.0]: https://github.com/shipmill/shipmill/compare/v0.433.0...v0.434.0
 [0.433.0]: https://github.com/shipmill/shipmill/compare/v0.432.0...v0.433.0
 [0.432.0]: https://github.com/shipmill/shipmill/compare/v0.431.0...v0.432.0
