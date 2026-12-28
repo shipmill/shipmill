@@ -27,10 +27,10 @@ from shipmill.domain.release.hub_items import (
 from shipmill.domain.release.workflow_run import RunState
 from shipmill.errors import ReleaseError
 from shipmill.forge.doctor_hub import LABELLED_LIMIT
+from shipmill.forge.merge_settings import MergeMethods
 from shipmill.github import (
     Forbidden,
     Issue,
-    MergeMethods,
 )
 from shipmill.host.git import Git
 from shipmill.host.release_files import ReleaseFiles

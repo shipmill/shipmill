@@ -15,7 +15,7 @@ from shipmill import gh_call as gh_call_bridge
 from shipmill import model
 from shipmill.domain.items.triage_text import spec_status_of
 from shipmill.errors import ReleaseError
-from shipmill.forge import triage_answers, triage_reads
+from shipmill.forge import plan_reads, triage_answers, triage_reads
 
 # #3113: the item codec moved to item_facts; each name re-exported for the readers that still take it here
 from shipmill.item_facts import ANY_APP as ANY_APP
@@ -143,14 +143,12 @@ class LiveWork:
         return self._specs[key]
 
     def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
-        """Spec 165: the state intake reads plan repo#number in (github.read_plan_state); None for
+        """Spec 165: the state intake reads plan repo#number in (`forge.plan_reads`); None for
         no plan, and for one it can't read, with one stderr line: the issue stays held"""
         key = (repo.casefold(), number)
         if key not in self._plans:
-            from shipmill.github import read_plan_state  # noqa: PLC0415 - its imports reach back to this module
-
             try:
-                self._plans[key] = read_plan_state(self.run, repo, number, maintainers)
+                self._plans[key] = plan_reads.read_plan_state(self.run, repo, number, maintainers)
             except ReleaseError as error:
                 sys.stderr.write(f"plan {repo}#{number} can't be read, so its items stay held: {error}\n")
                 self._plans[key] = None

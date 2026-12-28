@@ -19,8 +19,8 @@ from shipmill.forge.plan_reads import read_plan_state
 from shipmill.forge.pool_reads import Meter, author, read_full, read_record, self_found_facts
 from shipmill.forge.relation import Reach, Relations
 from shipmill.forge.work_reads import LiveWork
+from shipmill.forge.write_answers import item_closed
 from shipmill.forge.writer import Writer
-from shipmill.github import item_closed
 from shipmill.policy.agents import ProductConfig
 
 type Read = Callable[[str, Mapping[str, str | int]], dict[str, Any]]

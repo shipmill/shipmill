@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.commands import script_pr__gate as pr_gate
 from shipmill.errors import ReleaseError
-from shipmill.github import MergeMethods
+from shipmill.forge.merge_settings import MergeMethods
 from shipmill.operations import Code
 
 from .conftest import POLICY, Repo

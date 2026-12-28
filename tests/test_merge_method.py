@@ -12,7 +12,7 @@ from shipmill.config import CONFIG_PATH, Table
 from shipmill.domain.items.credit import Message, Messages
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import with_body
-from shipmill.github import MergeMethods
+from shipmill.forge.merge_settings import MergeMethods
 
 from .conftest import POLICY, Repo
 from .test_app import REPO

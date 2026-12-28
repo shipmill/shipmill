@@ -13,6 +13,7 @@ from shipmill.domain.release.changelog import Changelog, Entry
 from shipmill.domain.release.cut_text import CUT_MARK, fit
 from shipmill.errors import ReleaseError
 from shipmill.forge.land_gh import NOTES_LIMIT
+from shipmill.forge.release_writes import ProposalGh
 from shipmill.github import BODY_LIMIT, PROPOSAL_LABEL, GhCli
 from shipmill.ops.release_proposal import Outcome, marker, upsert
 from shipmill.policy import Lane, Policy, Style
@@ -21,6 +22,7 @@ from shipmill.version import Part, Version
 
 from .conftest import POLICY
 from .moved_commands import command
+from .script_gh import ScriptCalls
 
 
 def v(text: str) -> Version:
@@ -496,6 +498,11 @@ class TestLongBodies:
         return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
     @staticmethod
+    def hub(tmp_path: Path, stored: str = "") -> ProposalGh:
+        """v2's writer of a proposal, over the same gh"""
+        return ProposalGh(ScriptCalls(Path(TestLongBodies.gh(tmp_path, stored).gh)), "CHANGELOG.md")
+
+    @staticmethod
     def big(chars: int) -> str:
         return "".join(f"- change {n}\n" for n in range(chars // 10 + 1))[:chars]
 
@@ -505,7 +512,7 @@ class TestLongBodies:
     def test_a_proposal_over_128_kib_opens_its_issue(self, tmp_path: Path) -> None:
         body = marker(Lane.STABLE) + "\n" + self.big(140 * 1024)
         assert len(body.encode()) > 128 * 1024
-        assert upsert(self.gh(tmp_path), frozenset(), marker(Lane.STABLE), "t", body, "fix") == (7, Outcome.OPENED)
+        assert upsert(self.hub(tmp_path), frozenset(), marker(Lane.STABLE), "t", body, "fix") == (7, Outcome.OPENED)
         sent = self.sent(tmp_path)
         assert len(sent) <= BODY_LIMIT
         assert sent.startswith(marker(Lane.STABLE) + "\n- change 0\n")
@@ -518,9 +525,9 @@ class TestLongBodies:
         mark = marker(Lane.STABLE)
         body = mark + "\n" + self.big(BODY_LIMIT * 2)
         stored = fit(body, BODY_LIMIT, f"{self.URL}/blob/HEAD/CHANGELOG.md")
-        assert upsert(self.gh(tmp_path, stored), frozenset(), mark, "t", body, "fix") == (7, Outcome.UNCHANGED)
+        assert upsert(self.hub(tmp_path, stored), frozenset(), mark, "t", body, "fix") == (7, Outcome.UNCHANGED)
         changed = mark + "\n- changed\n" + self.big(BODY_LIMIT * 2)
-        assert upsert(self.gh(tmp_path, stored), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
+        assert upsert(self.hub(tmp_path, stored), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
         assert self.sent(tmp_path).startswith(mark + "\n- changed\n")
 
     def test_a_line_break_now_inside_the_cut_updates(self, tmp_path: Path) -> None:
@@ -530,7 +537,10 @@ class TestLongBodies:
         stored = fit(head + "x" * BODY_LIMIT, BODY_LIMIT, link)  # cut before the long last line
         changed = head + "x" * 100 + "\n" + "x" * BODY_LIMIT  # its start now fits as a line
         assert fit(changed, BODY_LIMIT, link) != stored
-        assert upsert(self.gh(tmp_path, stored.strip()), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
+        assert upsert(self.hub(tmp_path, stored.strip()), frozenset(), mark, "t", changed, "fix") == (
+            7,
+            Outcome.UPDATED,
+        )
 
     def test_stdin_is_utf8_whatever_the_locale(self, tmp_path: Path) -> None:
         gh = tmp_path / "gh"

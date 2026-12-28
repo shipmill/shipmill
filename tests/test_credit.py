@@ -50,12 +50,12 @@ from shipmill.forge.credit_reads import (
     review_of,
 )
 from shipmill.forge.gh_merge import with_body
-from shipmill.github import GhCli
 from shipmill.model import Labels
 
 from . import questions
 from .conftest import POLICY, Repo, guarded_home
 from .gh_main import main
+from .script_gh import script_read
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh_merge import CODE, DIRECTION, FULL, FakeGate, FakeReads, Reader, connected, pinned_to
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -1033,7 +1033,7 @@ def test_s049_3_gh_reads_the_pull_request_its_reviews_commits_accounts_and_setti
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GitHubCredit(GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").text)
+    hub = GitHubCredit(script_read(tmp_path, script))
     assert hub.credit_pull(7) == Pull(7, APP, "Add it", "", "Bot")
     assert hub.credit_reviews(7) == [approved("octocat"), Review(None, "APPROVED", "NONE", False)]  # no draft
     assert hub.credit_commits(7) == [PullCommit("Add it", "A", "a@x", None)]
@@ -1069,7 +1069,7 @@ def test_s049_4_gh_reads_the_comments_closing_issues_label_events_and_permission
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GitHubCredit(GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").text)
+    hub = GitHubCredit(script_read(tmp_path, script))
     assert hub.credit_comments(7) == [ThreadComment(OCTO, "OWNER", "", True)]  # a null body can't be read: an agent's
     assert hub.credit_closes(7) == [FiledIssue(9, OCTO, "OWNER", Labels(), None, False)]
     assert hub.credit_labelers(9, "planned") == [OCTO, None]

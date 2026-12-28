@@ -1,7 +1,7 @@
 """#3067, S-160-6, D-62: a goal plan's plan pair (`plan goal=G-n`) counts only in shipmill's own
 text, as the item cache reads it for `items show G-n`: each reader of a plan pair (intake's
 plan_pair, plan_goal and is_plan, and through them its plan and goal rows; `goal-plan answer`'s
-accept; github.py's read_plan_state; chains' goal_plan) reads a pair a person typed as prose"""
+accept; forge.plan_reads' read_plan_state; chains' goal_plan) reads a pair a person typed as prose"""
 
 from typing import Any
 
@@ -9,7 +9,7 @@ import pytest
 
 from shipmill.agent_marker import marked
 from shipmill.domain.items import plan_answers
-from shipmill.github import read_plan_state
+from shipmill.forge.plan_reads import read_plan_state
 
 from . import plans, verdicts
 from .test_accepted_plan_work import PlanReads

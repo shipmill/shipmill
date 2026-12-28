@@ -6,6 +6,7 @@ import dataclasses
 import datetime as dt
 import importlib
 import os
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,9 @@ from shipmill.commands.gh import Place
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
+from shipmill.forge.pull_gh import PullGh
+from shipmill.forge.record_gh import RecordGh
 from shipmill.forge.writer import Writer
-from shipmill.github import GhCli
 
 from . import revert_world as red_repo
 from . import test_relay_commands as relays
@@ -31,6 +33,7 @@ from . import test_spec_open as spec
 from . import text_runs
 from .gh_main import runs_of
 from .replay_runs import args_of, kept, replays, world_of
+from .script_gh import script_read
 from .write_world import CACHED_AT, NUMBER, REPO, World
 
 NOT_ON_ITEMS = {
@@ -71,8 +74,8 @@ def recorded(name: str, *words: str, number: int = 7) -> Callable[[Path], Run]:
         world = world_of(held, tmp_path, replay)
         if name == "review_record":
             path = f"{replay.install(tmp_path / 'bin')}:{os.environ['PATH']}"
-            gh = GhCli(world.root, env={"PATH": path}, ledger=tmp_path / "budget")
-            world.given[name] = {"reads": lambda root: Reads(gh, gh, None)}
+            read = script_read(world.root, Path(shutil.which("gh", path=path) or "gh"))
+            world.given[name] = {"reads": lambda root: Reads(PullGh(read), RecordGh(read), None)}
         if words:  # `script chains`'s form of `link` or `unlink`, which names each item in full
             args = [*words, *(f"{repo}{arg}" if arg.startswith("#") else arg for arg in args[1:])]
         return world, tuple(args), ItemRef(repo, number)

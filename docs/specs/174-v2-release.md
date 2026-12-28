@@ -1,6 +1,6 @@
 # S-174: v2 phase 4.4, the release commands: moved in seven pull requests, each proved by the next real release
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -322,3 +322,62 @@ The maintainer decided the first on 2026-12-26. The next four are theirs. The re
 - shipmill/shipmill#3700: S-174-19
 
 ## Verification
+
+Checked on the head of shipmill/shipmill#3752 with the pull request that adds this section on top: every
+test that names a criterion ran and passed (`shipmill script specs coverage --spec 174` lists them), and the
+code named below was read. Each line gives the pull request that built it.
+
+The real runs of section 2, on 2026-12-28, after each slice merged:
+
+- Slice 4: [the dry run](https://github.com/shipmill/shipmill/actions/runs/52327941669), then
+  [the release of 0.437.0](https://github.com/shipmill/shipmill/actions/runs/52328194825)
+- Slice 5: [`operate`'s dry pass](https://github.com/shipmill/shipmill/actions/runs/52336005291), then
+  [its own pass on 0.438.0](https://github.com/shipmill/shipmill/actions/runs/52337585998), which found
+  `github-pages` healthy and up to date
+- Slice 6: [the dry run](https://github.com/shipmill/shipmill/actions/runs/52344248575), then
+  [the release of 0.439.0](https://github.com/shipmill/shipmill/actions/runs/52344493617), whose
+  commit `land` pushed to `main` with the release App's key. It reached PyPI, and `v0` moved to it
+
+No real run has reached these since they moved, so tests alone hold them: `propose`, `operate`'s deploys,
+rollbacks and approvals, and `land`'s sync of a `main` that moved.
+
+- S-174-1: shipmill/shipmill#3705: `tests/test_s174_slice_1.py`: `ruleset` answers from `commands/ruleset.py`,
+  and the old reader of workflow files is gone with its importers on v2's, holds
+- S-174-2: shipmill/shipmill#3705: `tests/test_s174_slice_1.py` and `tests/test_release_ready.py`: both
+  scripts run from `commands/`, and the landing skill calls them, holds
+- S-174-3: shipmill/shipmill#3702: `tests/test_downstream_start.py`, `tests/test_downstream_collect.py` and
+  `tests/test_workflow_writer.py`: the checks go out with the workflow's own token, and a session or a job
+  that passes none is refused, holds
+- S-174-4: shipmill/shipmill#3724: `tests/test_s174_slice_3.py`: both commands run from v2 and the old
+  modules are gone. The old `prepare` and `land` took the text from v2 until shipmill/shipmill#3750 moved
+  them, holds
+- S-174-5: shipmill/shipmill#3724: `tests/test_s174_slice_3.py`: the three refusals, holds
+- S-174-6: shipmill/shipmill#3747: `tests/test_s174_slice_4.py`: the bare number, and an empty stdout on a
+  refusal, holds
+- S-174-7: shipmill/shipmill#3747: `tests/test_s174_slice_4.py`: the keys written are the ones read out of
+  `prepare.yml` itself, holds
+- S-174-8: shipmill/shipmill#3747: `tests/test_s174_slice_4.py`: the version by heading and by path, nothing
+  released in each case of section 2, and a breaking change released by a person's start alone, holds
+- S-174-9: shipmill/shipmill#3747: `tests/test_s174_slice_4.py`: the job's own token, a session refused before
+  any call, and exit 1 after a failed write, holds
+- S-174-10: shipmill/shipmill#3747: `tests/test_s174_slice_4.py`: a pasted marker stays the person's, in a
+  thread with no comment of the App too, holds
+- S-174-11: shipmill/shipmill#3747: `tests/test_s174_slice_4.py` and `ops/release_proposal.py`: anybody else's
+  issue with the marker is no proposal and is left open, holds. The Apps are the ones of `[agents] app_id`
+  and `[release] app_id`
+- S-174-12: shipmill/shipmill#3749: `tests/test_s174_slice_5.py`: the report on stdout and in the step
+  summary, and exit 2 after it when a rollback did not start, holds
+- S-174-13: shipmill/shipmill#3749: `tests/test_s174_slice_5.py` and `commands/operate.py`: which token makes
+  each write, and no fallback from a refused App to the workflow's token, holds
+- S-174-14: shipmill/shipmill#3750: `tests/test_s174_slice_6.py`: uncommitted changes refused, an orphaned
+  work branch replaced, and one that may be in use left alone, holds
+- S-174-15: shipmill/shipmill#3750: `tests/test_s174_slice_6.py` and `ops/release_land.py`: every refusal comes
+  before the first push, holds
+- S-174-16: shipmill/shipmill#3750: `tests/test_s174_slice_6.py` and `ops/release_land.py`: the order of the
+  pushes, the tries again, and the two answers with the work branch gone, holds
+- S-174-17: shipmill/shipmill#3750: `tests/test_s174_slice_6.py`: nothing starts before the run passed and
+  PyPI serves the version, and a failed wait names what is left, holds
+- S-174-18: shipmill/shipmill#3750: `tests/test_s174_slice_6.py` and `ops/release_land.py`: the App's settings
+  go with the branch pushes alone, the tag's push never has them, holds
+- S-174-19: shipmill/shipmill#3779: `tests/test_v2_imports.py`: no entry of 4.4, the 15 modules gone, and the
+  page's row. The two entries for `agents.app_id_of` are marked for 4.5, holds

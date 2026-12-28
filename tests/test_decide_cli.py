@@ -21,7 +21,7 @@ from shipmill.domain.gate.pull_change import (
     SpecIssue,
 )
 from shipmill.errors import ReleaseError
-from shipmill.github import GhCli, spec_issue_of
+from shipmill.forge.pull_gh import PullGh, spec_issue_of
 from shipmill.model import Kind, Labels
 from shipmill.ops.area_record import RecordReads
 from shipmill.ops.change_zones import Pulls
@@ -31,6 +31,7 @@ from . import items
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
 from .moved_commands import Ran, answer, command, refused_by, text
+from .script_gh import script_read
 from .test_area_record import FakeReads
 
 CONFIG = CONFIG_PATH.as_posix()
@@ -77,7 +78,7 @@ REVIEW = """\
 
 @dataclass
 class FakePulls:
-    """A pull request as GhCli.pull_change and text_at read it, and the runs its Proof: lines
+    """A pull request as PullGh.pull_change and text_at read it, and the runs its Proof: lines
     name as run_attempt, attempt_jobs, and blob_at read them, with no network"""
 
     files: tuple[FileChange, ...] = ()
@@ -711,7 +712,7 @@ def test_2479_a_built_or_stopped_spec_never_approved_at_the_base_is_scope(
 
 
 def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(tmp_path: Path) -> None:
-    """GhCli.spec_issue, against a gh that answers from a script"""
+    """PullGh.spec_issue, against a gh that answers from a script"""
     found = {
         "number": 12,
         "state": "open",
@@ -732,7 +733,7 @@ def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(
         encoding="utf-8",
     )
     script.chmod(0o755)
-    read = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").spec_issue(12)
+    read = PullGh(script_read(tmp_path, script)).spec_issue(12)
     assert read == SpecIssue(
         12, "open", Labels.of(["opportunity", "planned"]), "shipmill-romamo[bot]", True, "NONE", ""
     )
@@ -749,7 +750,7 @@ def test_s067_5_a_spec_for_issue_github_has_not_stays_scope_rather_than_exiting_
     script = tmp_path / "gh"
     script.write_text(f'#!/bin/sh\necho "gh: Not Found (HTTP {status})" >&2\nexit 1\n', encoding="utf-8")
     script.chmod(0o755)
-    cli = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
+    cli = PullGh(script_read(tmp_path, script))
 
     @dataclass
     class Unfiled(FakePulls):
@@ -880,7 +881,7 @@ def test_s030_10_without_a_log_there_are_no_candidates(repo: Repo) -> None:
 
 
 def test_s030_8_gh_reads_the_merge_base_the_head_and_every_file_with_its_patch(tmp_path: Path) -> None:
-    """GhCli.pull_change and text_at, against a gh that answers from a script"""
+    """PullGh.pull_change and text_at, against a gh that answers from a script"""
     merge_base = "a" * 40
     labels = [{"name": "needs-decision", "color": "d93f0b"}, {"name": "bug"}]
     base = {"sha": "t" * 40, "repo": {"full_name": "o/demo"}}
@@ -906,7 +907,7 @@ def test_s030_8_gh_reads_the_merge_base_the_head_and_every_file_with_its_patch(t
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
+    hub = PullGh(script_read(tmp_path, script))
     change = hub.pull_change(5)
     assert (change.number, change.base, change.head) == (5, merge_base, HEAD)
     assert change.labels == ("needs-decision", "bug")  # S-030-23: read in the same call
@@ -951,7 +952,7 @@ def test_s030_8_gh_reads_a_pure_rename_as_an_empty_patch(tmp_path: Path) -> None
         encoding="utf-8",
     )
     script.chmod(0o755)
-    change = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").pull_change(5)
+    change = PullGh(script_read(tmp_path, script)).pull_change(5)
     assert change.files == (
         FileChange("docs/specs/032-x.md", "renamed", "", "docs/specs/031-x.md"),
         FileChange("docs/specs/033-x.md", "modified", None),  # too large a diff stays missing

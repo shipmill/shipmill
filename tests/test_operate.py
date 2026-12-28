@@ -15,6 +15,7 @@ import pytest
 from shipmill import cli_command
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.commands import operate as operate_command
+from shipmill.domain.items.labelled_issue import AuthoredIssue
 from shipmill.domain.release.answers import changes_answers
 from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.deployment import (
@@ -35,7 +36,7 @@ from shipmill.domain.release.release_marks import incident as said
 from shipmill.errors import ReleaseError
 from shipmill.forge.operate_gh import OperateGh
 from shipmill.forge.workflow_writer import WorkflowWriter
-from shipmill.github import PROPOSAL_LABEL, AuthoredIssue, Issue
+from shipmill.github import PROPOSAL_LABEL, Issue
 from shipmill.host.git import pull_numbers
 from shipmill.host.release_tree import ReleaseTree
 from shipmill.ops import area_record

@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.github import GH_MISSING, GhCli
+from shipmill.github import GhCli
+from shipmill.host.gh_path import GH_MISSING
 
 from .conftest import Repo
 

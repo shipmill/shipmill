@@ -109,11 +109,11 @@ The item as read:
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `store/cache` | `cli`, `ops/item_answer`, `store/cache` |
 | `domain/items/labelled_issue.LabelledIssue` | `number`, `title`, `body`, `closed_at`, `labels`, `author` | `domain/items/labelled_issue` | `deprecations_report`, `ops/release_proposal`, `policy/upgrade_issue` |
 | `domain/release/incident_issue.IncidentIssue` | `number`, `title`, `body`, `closed_at` of an issue with the incident label, open or closed | `forge/operate_gh` | `ops/incident` |
-| `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
+| `domain/items/labelled_issue.AuthoredIssue` | a `LabelledIssue`, `bot`, `association`, `login` | `forge/record_gh` | `ops/area_record` |
 | `domain/release/hub_items.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `domain/release/` | `reconcile/release_goal` |
 | `domain/release/hub_items.MilestoneIssues` | a milestone's issues, open and closed | `domain/release/` | `reconcile/release_goal` |
-| `github.SpecIssue` | `number`, `state`, `labels`, author, `body`, `kind: Kind` | `github` | `classify` |
-| `github.IssueParent` | `number`, `repo`, `state`, `labels` of a sub-issue parent | `github` | `classify` |
+| `domain/gate/pull_change.SpecIssue` | `number`, `state`, `labels`, author, `body`, `kind: Kind` | `forge/pull_gh` | `ops/spec_approval` |
+| `domain/gate/pull_change.IssueParent` | `number`, `repo`, `state`, `labels` of a sub-issue parent | `forge/pull_gh` | `ops/spec_approval` |
 | `domain/release/hub_items.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `domain/release/` | `reconcile/release_goal` |
 | `domain/release/hub_items.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `domain/release/` | `github` |
 | `github.Closing` | `number`, `here`, `closed_at`, `merge` of an expedite outcome's issue | `github` | `github` |
@@ -152,7 +152,7 @@ Writes to an item:
 | `status.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `status` | `cli` |
 | `domain/gate/worktrees.BranchPull` | `number`, `head` | `forge/worktree_pulls` | `deprecations_report`, `domain/gate/worktrees` |
 | `domain/gate/worktrees.EndedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `forge/worktree_pulls` | `domain/gate/worktrees`, `host/worktrees` |
-| `github.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `github` | `classify`, `cli`, `earned` |
+| `domain/gate/pull_change.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `forge/pull_gh` | `ops/classify`, `ops/merge`, `ops/earned_landing` |
 | `domain/release/hub_items.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `domain/release/` | `domain/release/veto` |
 | `domain.items.credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `forge.credit_reads` (through `CreditReads`) | `cli`, `domain.items.origin` |
 | `domain.items.credit.Review` | a review's `user`, `state`, `association`, `agent` | `forge.credit_reads` | `domain.items.credit` |
@@ -377,7 +377,7 @@ compare through `model.Labels`. No item label's name is lowercased by hand in `s
 `status.Pull.maintainer`, `domain/gate/depends.py` (`MAINTAINER_LABELS`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
 `item_list.Listed` (`needs-decision`), the change check's `Pull.asked` and `triage_state.py`
-(`needs-decision`) compare it as GitHub spells it. `github.PullChange.labels` keeps GitHub's
+(`needs-decision`) compare it as GitHub spells it. `pull_change.PullChange.labels` keeps GitHub's
 spelling on purpose (S-030-23).
 
 Case: `status.read_pulls` given a `gh pr list` answer whose pull request carries the labels
@@ -406,7 +406,7 @@ a `Kind` too, None for an unreadable item, with the read's trust apart from it i
 `Item.trusted` (shipmill/shipmill#2835): `show --json` reads `kind` `issue` and `trusted`
 false for the case below, its `state` still `UNTRUSTED`. As inventoried before:
 
-`item_list.Listed`, `answer.Item` and `github.SpecIssue` carry `pull: bool`. `item_status.Kind`
+`item_list.Listed`, `answer.Item` and `pull_change.SpecIssue` carry `pull: bool`. `item_status.Kind`
 is an enum of `issue` and `pull`. `chains.Item.kind` is a string that mixes the kind with the
 read's trust: `Issue`, `PullRequest`, `UNTRUSTED` (an issue by an untrusted author) or
 `UNREADABLE`. `intake_state.Item.kind` is `issue`, `discussion` or `opportunity`, and
@@ -620,9 +620,9 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 
 | Field | Types today |
 |---|---|
-| The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`github.IssueParent`, `permission_item.PermissionItem`), `int` alone |
+| The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`pull_change.IssueParent`, `permission_item.PermissionItem`), `int` alone |
 | The kind | `model.Kind` (spec 153); what remains: `intake_rows.Item.kind`, another concept |
-| Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
+| Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `pull_change.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
 | A head | `gate_records.Head`, `str` (`github.PullRequest.head`, `domain/release/downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
 | A session | `domain.items.origin.SessionId`, `domain.gate.gate_session.GateSession`, `str` (2.11) |

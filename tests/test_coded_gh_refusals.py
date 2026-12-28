@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from shipmill import UVX
-from shipmill.github import MergeMethods
+from shipmill.forge.merge_settings import MergeMethods
 from shipmill.operations import Code, Next, Refusal, Refused
 
 from .conftest import POLICY, Repo

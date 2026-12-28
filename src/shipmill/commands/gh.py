@@ -59,6 +59,8 @@ from shipmill.forge.gh_run import Runs, body_reader
 from shipmill.forge.gh_status import StatusWrite, status_write
 from shipmill.forge.gh_text import DECIDED_IN, GROUP_FLAGS, BodyRead, TextCall, decided_in, text_call
 from shipmill.forge.item_hub import VIEWER
+from shipmill.forge.pull_gh import PullGh
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.text_hub import TextHub
 from shipmill.forge.writer import (
     AS_HOST,
@@ -75,10 +77,10 @@ from shipmill.forge.writer import (
     refuse_as_host,
     with_key,
 )
-from shipmill.github import GhCli, find_gh
 from shipmill.host import change_base, checkout
 from shipmill.host.checkout import ORIGIN_HEAD
 from shipmill.host.disk import mounts
+from shipmill.host.gh_path import find_gh
 from shipmill.host.git import Git
 from shipmill.host.origin_head import kept_folder
 from shipmill.ops import merge as merge_op
@@ -119,11 +121,11 @@ type GateRead = Callable[[Asked, Mapping[str, str]], merge_op.Judgment]
 
 
 def pull_reads(top: Path, binary: Path, env: Mapping[str, str]) -> PullReads:
-    return GhCli(top, gh=str(binary), env=env)
+    return PullGh(RepoGh(top, environ=env, gh=str(binary)).read)
 
 
 def credit_reads(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
-    return GitHubCredit(GhCli(top, gh=str(binary), env=env).text)
+    return GitHubCredit(RepoGh(top, environ=env, gh=str(binary)).read)
 
 
 def gate_read(asked: Asked, env: Mapping[str, str]) -> PrGate:

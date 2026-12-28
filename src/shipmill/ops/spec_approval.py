@@ -19,7 +19,7 @@ from shipmill.domain.items import item_marks, label_registry
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.triage_text import spec_status_of
 from shipmill.domain.marks import agent_marker
-from shipmill.github import Missing
+from shipmill.domain.release.workflow_run import Missing
 from shipmill.ops.change_zones import Found, Pulls
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.decide import Zone

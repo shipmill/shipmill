@@ -14,7 +14,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import Candidate
 from shipmill.domain.gate.pull_change import RepoPath
 from shipmill.forge.branch_rules import GhRules
-from shipmill.github import GhCli
+from shipmill.forge.pull_gh import PullGh
+from shipmill.forge.record_gh import RecordGh
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import change_base, checkout, workflow_files
 from shipmill.host.git import Git
 from shipmill.host.release_tree import ReleaseTree
@@ -101,8 +103,8 @@ class Reads:
 
     @classmethod
     def of(cls, root: Path) -> Reads:
-        github = GhCli(root)
-        return cls(github, github, GhRules(root) if shutil.which("gh") is not None else None)
+        read = RepoGh(root).read
+        return cls(PullGh(read), RecordGh(read), GhRules(root) if shutil.which("gh") is not None else None)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,10 +1,24 @@
-"""The gh on this host behind the session's own helper (spec 004)"""
+"""The gh on this host: the one on PATH, and the one behind the session's own helper (spec 004)"""
 
 import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
+
+_INSTALL_GH = "install GitHub's CLI, https://cli.github.com"
+GH_MISSING = f"gh not found on PATH; {_INSTALL_GH}"
+
+
+def find_gh(environ: Mapping[str, str], gh: str = "gh") -> Path:
+    """gh's path: a bare name looked up on environ's PATH (none without PATH), a path checked
+    as given; a refusal naming the fix when there is none (#1000)"""
+    found = shutil.which(gh, path=environ.get("PATH", ""))
+    if found is not None:
+        return Path(found)
+    where = f"gh not found at {gh}" if os.path.dirname(gh) else f"{gh} not found on PATH"
+    raise ShipmillError(f"{where}; {_INSTALL_GH}")  # GH_MISSING for the default gh
 
 
 def resolve_gh(folder: Path, path: str) -> Path:

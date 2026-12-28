@@ -10,8 +10,9 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
+from shipmill.forge.record_gh import RecordGh
 from shipmill.forge.release_writes import Calls, ProposalGh
-from shipmill.forge.repo_gh import RepoGh
+from shipmill.forge.repo_gh import RepoGh, read_json
 
 PAGE = 100
 """The newest deployments, statuses, runs or labelled issues read: one page"""
@@ -50,13 +51,10 @@ class OperateGh(ProposalGh):
     def __init__(self, calls: Calls, changelog: str) -> None:
         super().__init__(calls, changelog)
         self._calls = calls
+        self._record = RecordGh(calls.read)
 
     def _json(self, *args: str) -> Any:
-        text = self._calls.read(*args)
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            raise ShipmillError(f"gh {' '.join(args[:4])} printed no JSON: {text.strip()[:200]!r}") from None
+        return read_json(self._calls.read, *args)
 
     def _page(self, route: str, *fields: str) -> Any:
         named = [a for field in (*fields, f"per_page={PAGE}") for a in ("-f", field)]
@@ -99,22 +97,10 @@ class OperateGh(ProposalGh):
         return body or ""
 
     def deployments(self, environment: str) -> list[Deployment]:
-        found = self._page("deployments", f"environment={environment}")
-        deployments = [Deployment(int(d["id"]), str(d["ref"]), str(d["sha"]), _time(d["created_at"])) for d in found]
-        return sorted(deployments, key=lambda d: d.id, reverse=True)
+        return self._record.deployments(environment)
 
     def deployment_statuses(self, deployment: int) -> list[DeploymentStatus]:
-        statuses = [
-            DeploymentStatus(
-                int(s["id"]),
-                DeploymentState(s["state"]),
-                _time(s["created_at"]),
-                s["description"] or "",
-                _environment_url(s, deployment),
-            )
-            for s in self._page(f"deployments/{deployment}/statuses")
-        ]
-        return sorted(statuses, key=lambda s: s.id)
+        return self._record.deployment_statuses(deployment)
 
     def create_deployment_status(self, deployment: int, state: DeploymentState, description: str) -> None:
         # auto_inactive=false: a status on an older deployment never retires the one that runs
@@ -148,14 +134,6 @@ class OperateGh(ProposalGh):
                 raise
             created = json.dumps({"ref": f"refs/heads/{branch}", "sha": sha})
             self._calls.write(["api", "-X", "POST", refs, "--input", "-"], created)
-
-
-def _environment_url(status: Mapping[str, Any], deployment: int) -> str:
-    """A deployment status's environment_url: GitHub sends "" or null when none was set"""
-    url = status.get("environment_url")
-    if url is not None and not isinstance(url, str):
-        raise ShipmillError(f"GitHub sent deployment {deployment} a status whose environment_url is {url!r}")
-    return url or ""
 
 
 def _time(text: str) -> dt.datetime:

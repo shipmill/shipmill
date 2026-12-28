@@ -28,7 +28,7 @@ from shipmill.domain.items.merge import Merge
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import merge_flags, merge_of, with_body
 from shipmill.forge.gh_run import GhCapture
-from shipmill.github import MergeMethods
+from shipmill.forge.merge_settings import MergeMethods
 from shipmill.ops.refusal import Code, Next
 from shipmill.ops.result import Reported
 
@@ -47,7 +47,7 @@ CODE = FileChange("src/app.py", "modified", "@@ -1,1 +1,1 @@\n-VALUE = 1\n+VALUE
 
 @dataclass
 class FakeReads:
-    """The pull request a merge names, as GhCli reads it"""
+    """The pull request a merge names, as PullGh reads it"""
 
     files: tuple[FileChange, ...]
     url: str = URL
@@ -108,7 +108,7 @@ HAND = "Shipmill-Session: none\nShipmill-Origin: hand"  # the origin OriginReads
 
 @dataclass
 class OriginReads:
-    """The pull request a merge's origin reads (spec 119), as GhCli reads it: a person's, by
+    """The pull request a merge's origin reads (spec 119), as PullGh reads it: a person's, by
     hand, its body naming no origin, its repo's messages BLANK; the credit's records aren't read"""
 
     read: list[str] = field(default_factory=list)

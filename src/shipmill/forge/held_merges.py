@@ -15,7 +15,7 @@ MERGED_PAGES = 4
 
 
 class Graphql(Protocol):
-    """GitHub's GraphQL API for the repository, with $owner and $name set; GhCli is one,
+    """GitHub's GraphQL API for the repository, with $owner and $name set; `RepoGh` is one,
     tests pass a fake"""
 
     def graphql(self, query: str) -> Any: ...

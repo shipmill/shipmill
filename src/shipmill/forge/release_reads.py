@@ -24,11 +24,8 @@ from shipmill.domain.release.hub_items import (
     ShippedIssue,
     ShippedPull,
 )
+from shipmill.forge.repo_gh import Read as Read
 from shipmill.forge.worktree_pulls import commit_oid
-
-type Read = Callable[..., str]
-"""gh's output for its arguments, a failure refused: `RepoGh.read`, or in a workflow's job `WorkflowWriter.read`"""
-
 
 MILESTONE_LIMIT = 1000  # a milestone's issues read at once; one with more is refused
 OPEN_MILESTONE_LIMIT = 100  # open milestones read at once, one page; a repository with more is refused
