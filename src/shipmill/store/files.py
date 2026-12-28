@@ -9,7 +9,6 @@ and `mount`'s lines, no GitHub text.
 
 import datetime as dt
 import re
-import subprocess
 from pathlib import Path
 
 from shipmill.store.codec import SCHEMA
@@ -21,19 +20,6 @@ KEEP_OLD = dt.timedelta(days=7)  # S-158-10: another schema's file not written f
 NETWORK = frozenset({"nfs", "nfs4", "smbfs", "cifs", "smb3", "afpfs", "webdav", "fuse.sshfs", "9p"})
 # S-158-13: folders a sync client keeps (iCloud Drive, a File Provider, Dropbox, OneDrive)
 SYNCED = re.compile(r"/(?:Library/Mobile Documents|Library/CloudStorage|Dropbox|OneDrive)(?:/|$)")
-
-
-def state_folder(cwd: Path) -> Path | None:
-    """The gate's state folder of the clone cwd is in, `<git common dir>/shipmill`; None outside a
-    git checkout, where there is no cache to write"""
-    proc = subprocess.run(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return Path(proc.stdout.strip()) / "shipmill" if proc.returncode == 0 and proc.stdout.strip() else None
 
 
 def mount_type(path: Path, mounts: str) -> str | None:
@@ -54,24 +40,13 @@ def mount_type(path: Path, mounts: str) -> str | None:
     return None if best is None else best[1]
 
 
-MOUNT = "/sbin/mount"  # by its path: macOS and the BSDs keep it in /sbin, which a launchd PATH may lack
-
-
-def mounts() -> str:
-    """The host's mounts: /proc/mounts on Linux, `/sbin/mount`'s lines elsewhere, whatever PATH holds"""
-    proc_mounts = Path("/proc/mounts")
-    if proc_mounts.exists():
-        return proc_mounts.read_text(encoding="utf-8")
-    return subprocess.run([MOUNT], capture_output=True, text=True, check=True).stdout
-
-
-def synced(path: Path, listed: str | None = None) -> str | None:
+def synced(path: Path, mounts: str) -> str | None:
     """S-158-13: why WAL's locks don't hold where path sits (a network file system, or a folder a
-    sync client keeps); None on a local disk. listed stands in for the host's mounts"""
+    sync client keeps); None on a local disk. mounts are the host's, as `host.disk` lists them"""
     resolved = str(path.resolve())
     if SYNCED.search(resolved) is not None:
         return f"{resolved} is in a synced folder"
-    kind = mount_type(path, mounts() if listed is None else listed)
+    kind = mount_type(path, mounts)
     if kind is not None and kind.lower() in NETWORK:
         return f"{resolved} is on a network file system ({kind})"
     return None

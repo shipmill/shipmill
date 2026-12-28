@@ -14,9 +14,9 @@ import pytest
 from shipmill import command_marks, item_facts, model
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
+from shipmill.host.origin_head import state_folder
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.codec import encode
-from shipmill.store.files import state_folder
 
 from . import items, threads, triage_rules, verdicts
 from .test_s158_triage_checks import read_check

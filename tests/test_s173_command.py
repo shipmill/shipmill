@@ -29,14 +29,15 @@ from shipmill.domain.items.item_rules import RulesFailed
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
+from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import DEFAULT_DOMAINS, DENIED
 from shipmill.policy.requires import running
 from shipmill.store.cache import Cache, NoReads
-from shipmill.store.files import state_folder
 from shipmill.store.proposed import PROPOSED, load
 
 from .gate_wiring import wiring
 from .gate_world import CONFIG, HERE, NEW, REPO, World, answers, git
+from .test_s166_store import LOCAL
 
 PAUSES = Path(__file__).parent / "fixtures" / "host_pauses" / "files"
 INTERACTIVE = CONFIG.replace('mode = "headless"', 'mode = "interactive"')
@@ -558,7 +559,7 @@ def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) ->
     written, other = ItemRef(REPO, NEW), ItemRef(REPO, 99)
 
     def cache() -> Cache:
-        return Cache(folder, NoReads(), login=lambda: None)
+        return Cache(folder, NoReads(), login=lambda: None, listed_mounts=LOCAL)
 
     before = cache()
     for ref in (written, other):

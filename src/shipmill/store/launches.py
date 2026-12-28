@@ -5,8 +5,6 @@ no gate"""
 
 import datetime as dt
 import json
-import os
-import subprocess
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -184,17 +182,6 @@ def launch_record(launch: Launch) -> dict[str, object]:
     if launch.worktree is not None:  # spec 116: written only with max_sessions above 1
         record["worktree"] = str(launch.worktree)
     return record
-
-
-def start_time(pid: int) -> str | None:
-    """The process's start time, `ps -p <pid> -o lstart=` (macOS and Linux), in the C locale so
-    every tick reads it the same; None when no process has that pid"""
-    env = {**os.environ, "LC_ALL": "C"}
-    proc = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True, check=False, env=env)
-    started = proc.stdout.strip()
-    if proc.returncode != 0 or not started:
-        return None
-    return started
 
 
 def running_launches(launches: Launches | None, started: StartTime, now: dt.datetime) -> set[str]:

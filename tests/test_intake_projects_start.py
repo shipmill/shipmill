@@ -123,7 +123,7 @@ def test_s106_14_one_slot_starts_the_oldest_accepted_plans_first_item() -> None:
         44: "PROJECT_HELD",
     }
     started = project_rows.start_due(heads, "o/r", two, product)[0]
-    assert (started.holder, started.base, started.note, "PROJECT_START_DUE" in project_rows.PROJECT_ACTION) == (
+    assert (started.word, started.base, started.note, "PROJECT_START_DUE" in project_rows.PROJECT_ACTION) == (
         "agent",
         "PROJECT_HELD",
         "its turn to start",

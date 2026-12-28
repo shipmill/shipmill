@@ -23,9 +23,10 @@ from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, HEADLESS_DENIED
 from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import spawn_detached
 from shipmill.host.git import Git, state_dir
+from shipmill.host.processes import start_time
 from shipmill.launchd import build
 from shipmill.reconcile.state_read import StateRead, watch_words
-from shipmill.store.launches import RECORD, load_launch, start_time
+from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.session_log import SESSIONS
 
 from . import watch_out

@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from shipmill.host.git import Git
-from shipmill.store.files import state_folder
+from shipmill.host.origin_head import state_folder
 
 from . import questions
 from .test_plans import POSTED as PLAN

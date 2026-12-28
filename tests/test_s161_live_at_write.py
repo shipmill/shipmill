@@ -7,17 +7,17 @@ import pytest
 
 from shipmill import item_list, model
 from shipmill.commands import claim as command
-from shipmill.commands import items_show
+from shipmill.commands import item_read
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.writer import OneCall, Writer
+from shipmill.host.origin_head import state_folder
 from shipmill.model import AS_IS
 from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
 from shipmill.store.cache import Cache
-from shipmill.store.files import state_folder
 from shipmill.views.claim import claimed_lines
 
 from . import item_commands
@@ -43,9 +43,9 @@ def no_graphql(top: Path) -> item_list.GraphQL:
     return graphql
 
 
-def reading(forge: Forge, rules: model.Rules = WIP) -> items_show.Sources:
+def reading(forge: Forge, rules: model.Rules = WIP) -> item_read.Sources:
     """What the CLI reads an item's graph through, the start record `candidate`'s"""
-    return items_show.Sources(
+    return item_read.Sources(
         lambda top, bot_login: forge,
         lambda settings, top, repo, cache, fresh: rules,
         lambda: NOW,
@@ -95,7 +95,7 @@ class Claims:
         self._reading = reading(forge)
 
     def start(self, here: Desk[object], item: ItemRef, other: Claim | None) -> model.ItemGraph:
-        return items_show.live(self._reading, items_show.ReadSettings(), here.top, item, other)
+        return item_read.live(self._reading, item_read.ReadSettings(), here.top, item, other)
 
     def run(self, *words: str) -> Claimed | ClaimList:
         return command.run(

@@ -24,12 +24,14 @@ from shipmill.commands.script_pr__gate import (
 )
 from shipmill.forge import item_facts
 from shipmill.forge.gate_threads import pull_field
+from shipmill.host.origin_head import state_folder
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.codec import EXTRACTION
-from shipmill.store.files import NAME, state_folder
+from shipmill.store.files import NAME
 
 from . import gate_command, items, threads
 from . import watch_out as watch
+from .test_s166_store import LOCAL
 
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
 HEAD = "a" * 40
@@ -84,7 +86,7 @@ def thread(**fields: Any) -> dict[str, Any]:
 
 
 def row_of(folder: Path, ref: model.ItemRef) -> model.Known | None:
-    cache = Cache(folder, NoReads())
+    cache = Cache(folder, NoReads(), listed_mounts=LOCAL)
     try:
         return cache.known(ref)
     finally:

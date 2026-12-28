@@ -208,6 +208,7 @@ from shipmill.host.claude import (
     read_token,
     token_source,
 )
+from shipmill.host.disk import mounts
 from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
 from shipmill.host.hook_test import HookTest, run_hook, self_test
@@ -264,7 +265,6 @@ from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.policy import Lane, Policy
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
-from shipmill.store import files
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
 from shipmill.store.gate_job import gate_cli_of
@@ -1234,10 +1234,13 @@ def _follow(
 ) -> operations.Done:
     """`operations.settle` on the item cache of the clone root is in; then
     S-158-37's listing drops of a hand-run route, unlisted and texts (`store.cache.Cache.unlist`)"""
-    folder = files.state_folder(root) if done.touched or done.wrote or unlisted or texts else None
-    if folder is None:
+    if not (done.touched or done.wrote or unlisted or texts):
         return done
+    folder: Path | None = None
     try:  # #2934: the writes went through, so a cache that fails here is said, never their result
+        folder = state_folder(root)
+        if folder is None:
+            return done
         found: list[str | None] = []
 
         def bot() -> str | None:
@@ -1245,7 +1248,7 @@ def _follow(
                 found.append(login(root, cache))
             return found[0]
 
-        cache = Cache(folder, NoReads(), login=bot)
+        cache = Cache(folder, NoReads(), listed_mounts=mounts(), login=bot)
         try:
             if cache.mode is not Mode.WRITE:
                 return done
@@ -1257,8 +1260,9 @@ def _follow(
             cache.close()
     except (ReleaseError, sqlite3.Error, OSError) as error:
         written = ", ".join(str(ref) for ref in done.touched) or ", ".join(unlisted)
+        where = folder or "its state folder"
         print(
-            f"shipmill: {operation} wrote on {written}, but the item cache in {folder} couldn't follow the writes "
+            f"shipmill: {operation} wrote on {written}, but the item cache in {where} couldn't follow the writes "
             f"({error}); their rows age out by a reader's max_age (S-158-12)",
             file=sys.stderr,
         )

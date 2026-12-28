@@ -17,11 +17,12 @@ from shipmill import item_list
 from shipmill.app import Openssl, UrllibApi
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
+from shipmill.host.origin_head import state_folder
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
 from shipmill.ops import item_answer
 from shipmill.store.cache import Cache
 from shipmill.store.codec import DRILL, EXTRACTION
-from shipmill.store.files import NAME, state_folder
+from shipmill.store.files import NAME
 from shipmill.store.gate_records import gate_record, walk_reading
 
 from . import answer_shown, item_commands, triage_rules

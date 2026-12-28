@@ -131,10 +131,11 @@ from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, github_auth
 from shipmill.host.claude import HOST as HOST_FILES
 from shipmill.host.claude import TokenFs, credential_id, inspect, named_source, preflight_auth, usage_probe
 from shipmill.host.claude_session import Claude, ClaudeCli, stop_group
-from shipmill.host.disk import free_space
+from shipmill.host.disk import free_space, mounts
 from shipmill.host.gate_checkout import GitCheckout, check_origin, clear_drafts, origin_head, shared_landing
 from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
+from shipmill.host.origin_head import state_folder
 from shipmill.host.plugin import (
     SWITCHED,
     Exec,
@@ -144,6 +145,7 @@ from shipmill.host.plugin import (
     session_project,
     switch,
 )
+from shipmill.host.processes import start_time
 from shipmill.host.replaced import replace_process
 from shipmill.host.sandbox import EXPERIMENTAL, Sandbox
 from shipmill.host.sandbox_grant import Deferred, Grant, GrantReads
@@ -202,7 +204,6 @@ from shipmill.store.launches import (
     save_launch,
     save_launches,
     save_unreleased,
-    start_time,
 )
 from shipmill.store.live_sessions import checked_live, live_record, live_sessions, running_of, still_running
 from shipmill.store.precheck import PRECHECK, keep_prechecks, known_changes, load_prechecks
@@ -1520,7 +1521,7 @@ class Wiring:
             progress=self.progress,
             # S-141-5: a dry run with --walk reads `script pr-gate` once for every open pull request
             verdicts=self.verdicts() if args.dry_run and args.walk else None,
-            cache=read_listing,
+            cache=partial(read_listing, mounts=mounts),
             switched=switched,
             stop=stop_group,
         )
@@ -1657,7 +1658,7 @@ class Wiring:
 
         def apply(changes: Sequence[Change], unnamed: Sequence[ItemRef]) -> None:
             refs = tuple(dict.fromkeys((*(ref for one in changes for ref in changed(one)), *unnamed)))
-            follow(self.root, "a GitHub write", refs, tuple(changes), bot, kept=app_id)
+            follow(lambda: state_folder(self.root), mounts, "a GitHub write", refs, tuple(changes), bot, kept=app_id)
 
         return WriteThrough(found, apply)
 

@@ -181,7 +181,7 @@ def schema_of(db: sqlite3.Connection) -> str | None:
     return None if row is None else str(row[0])
 
 
-def open_cache(folder: Path, at: dt.datetime, listed_mounts: str | None = None) -> Opened:
+def open_cache(folder: Path, at: dt.datetime, listed_mounts: str) -> Opened:
     """S-158-1, S-158-4, S-158-10, S-158-12, S-158-13: open items-v<N>.db in folder: WAL, or
     rollback-journal on a network or synced file system; a file of another schema deleted and
     created again; for writing, else read-only, else not at all, naming why"""
@@ -220,7 +220,8 @@ class Cache:
         folder: Path,
         reads: Reads,
         clock: Callable[[], dt.datetime] = now,
-        listed_mounts: str | None = None,
+        *,
+        listed_mounts: str,
         login: Callable[[], str | None] = lambda: None,
         extraction: int = EXTRACTION,
         text: TextRead = extracted,
@@ -877,6 +878,7 @@ def read_listing(
     login: str | None,
     read: Callable[[], Listing],
     clock: Callable[[], dt.datetime],
+    mounts: Callable[[], str],
 ) -> ListingRead:
     """A real gate tick's list read of repo, made through the item cache at freshness 0 (S-4): one call of
     read, begun at clock's time, and what it gave kept in the cache of the gate's state folder. The tick
@@ -885,7 +887,7 @@ def read_listing(
     decide on a read it didn't make. A read that fails raises; a cache that fails is said in `unkept`"""
     began = clock()
     listing = read()
-    return ListingRead(listing, _keep_listing(folder, repo, login, listing, began))
+    return ListingRead(listing, _keep_listing(folder, repo, login, listing, began, mounts))
 
 
 def recorded_waits(folder: Path, repo: str, login: str | None, *, dry_run: bool = False) -> dict[int, RecordedWaits]:
@@ -904,13 +906,20 @@ def recorded_waits(folder: Path, repo: str, login: str | None, *, dry_run: bool 
         return {}
 
 
-def _keep_listing(folder: Path, repo: str, login: str | None, listing: Listing, started: dt.datetime) -> str | None:
+def _keep_listing(
+    folder: Path,
+    repo: str,
+    login: str | None,
+    listing: Listing,
+    started: dt.datetime,
+    mounts: Callable[[], str],
+) -> str | None:
     """S-158-38 (D-217): keep a real gate tick's list read of repo, begun at started, as its listing
     in the cache of the gate's state folder, opened with login, the bot login the tick's reads use,
     through `Cache.keep`, with no GitHub call. None once the keep ran (the cache itself leaves the
     listing out after a newer tombstone); else why it kept nothing, which fails no tick"""
     try:
-        cache = Cache(folder, NoReads(), login=lambda: login)
+        cache = Cache(folder, NoReads(), listed_mounts=mounts(), login=lambda: login)
     except (OSError, ShipmillError) as error:
         return f"the item cache kept no listing: {' '.join(str(error).split())}"
     try:
@@ -941,12 +950,13 @@ def record(
     refused: Iterable[ItemRef] = (),
     *,
     login: str | None,
+    mounts: str,
 ) -> str | None:
     """Spec 158: a reader's full reads written to the cache in folder, each in its own short
     transaction, a write the cache refuses (S-158-29) left out, and the rows of the items whose
     facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None.
     login is the --bot-login the facts were extracted with, which each row records (S-158-31)"""
-    cache = Cache(folder, NoReads(), login=lambda: login)
+    cache = Cache(folder, NoReads(), listed_mounts=mounts, login=lambda: login)
     try:
         if cache.mode is not Mode.WRITE:
             return cache.why
@@ -961,11 +971,11 @@ def record(
 
 
 @contextmanager
-def verdict_store(folder: Path) -> Iterator[VerdictStore | None]:
+def verdict_store(folder: Path, mounts: str) -> Iterator[VerdictStore | None]:
     """Spec 159, section 4: the cache in folder as a writer's `model.VerdictStore`, closed after;
     None when it can't be opened for writing (S-158-12), and the writer then records nothing"""
     try:
-        cache = Cache(folder, NoReads())
+        cache = Cache(folder, NoReads(), listed_mounts=mounts)
     except ShipmillError, OSError:
         yield None
         return

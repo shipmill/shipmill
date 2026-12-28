@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Mapping
 
 from shipmill import model
-from shipmill.commands.items_show import start_of
+from shipmill.commands.item_read import start_of
 from shipmill.domain.items import item_rules
 from shipmill.model import GateRecord, ItemFacts, ItemRef, PullRow, Triaged
 from shipmill.ops import item_answer

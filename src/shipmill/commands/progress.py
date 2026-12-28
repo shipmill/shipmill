@@ -8,7 +8,7 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, Desk, body_of, desk, item_number, item_repo
-from shipmill.commands.items_show import Host, ReadSettings, Sources, live
+from shipmill.commands.item_read import Host, ReadSettings, Sources, live
 from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.progress import NAME, Progress, ProgressHub, StatusRecorded, progress

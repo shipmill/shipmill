@@ -36,7 +36,7 @@ def test_s173_15_s4_the_list_read_is_one_call_kept_from_when_it_began(tmp_path: 
         clock.at = LATER  # GitHub took a minute to answer
         return forge.listing(REPO)
 
-    found = read_listing(tmp_path, REPO, None, read, clock)
+    found = read_listing(tmp_path, REPO, None, read, clock, lambda: LOCAL)
     assert found.unkept is None and kept(tmp_path) == (found.listing, NOW)
     assert forge.list_reads == [REPO] and forge.item_reads == []
 
@@ -55,7 +55,7 @@ def test_s173_15_s4_a_newer_listing_another_process_kept_is_never_the_ticks(tmp_
             beside.close()
         return mine
 
-    found = read_listing(tmp_path, REPO, None, read, Clock(NOW))
+    found = read_listing(tmp_path, REPO, None, read, Clock(NOW), lambda: LOCAL)
     assert sorted(found.listing.items) == [4, 77]
     newest = kept(tmp_path)
     assert newest is not None and sorted(newest[0].items) == [4, 77, 99] and newest[1] == LATER
@@ -65,7 +65,7 @@ def test_s173_15_s4_a_newer_listing_another_process_kept_is_never_the_ticks(tmp_
 def test_s173_15_s4_a_cache_that_fails_gives_the_listing_and_a_read_that_fails_raises(tmp_path: Path) -> None:
     (tmp_path / NAME).mkdir()  # a path SQLite can't open as its file
     forge = held_forge()
-    found = read_listing(tmp_path, REPO, None, lambda: forge.listing(REPO), Clock(NOW))
+    found = read_listing(tmp_path, REPO, None, lambda: forge.listing(REPO), Clock(NOW), lambda: LOCAL)
     assert sorted(found.listing.items) == [4, 77] and forge.list_reads == [REPO]
     assert found.unkept is not None and found.unkept.startswith("the item cache kept no listing: ")
 
@@ -73,4 +73,4 @@ def test_s173_15_s4_a_cache_that_fails_gives_the_listing_and_a_read_that_fails_r
         raise ShipmillError("HTTP 502")
 
     with pytest.raises(ShipmillError, match="HTTP 502"):
-        read_listing(tmp_path, REPO, None, refused, Clock(NOW))
+        read_listing(tmp_path, REPO, None, refused, Clock(NOW), lambda: LOCAL)

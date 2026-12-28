@@ -78,7 +78,9 @@ from shipmill.forge.writer import (
 from shipmill.github import GhCli, find_gh
 from shipmill.host import change_base, checkout
 from shipmill.host.checkout import ORIGIN_HEAD
+from shipmill.host.disk import mounts
 from shipmill.host.git import Git
+from shipmill.host.origin_head import state_folder
 from shipmill.ops import merge as merge_op
 from shipmill.ops import text_write
 from shipmill.policy import judged as judged_settings
@@ -555,7 +557,7 @@ def _follow(
     texts: tuple[ItemRef, ...],
 ) -> None:
     """A checkout with no item cache yet holds no row to follow, so none is made (S-038-4)"""
-    if top is None or not kept_here(top):
+    if top is None or not kept_here(state_folder(top)):
         return
 
     @functools.cache
@@ -567,7 +569,17 @@ def _follow(
             return None
 
     kept = None if app is None else app.app_id
-    follow(top, "shipmill gh", touched, wrote, login, unlisted=unlisted, texts=texts, kept=kept)
+    follow(
+        lambda: state_folder(top),
+        mounts,
+        "shipmill gh",
+        touched,
+        wrote,
+        login,
+        unlisted=unlisted,
+        texts=texts,
+        kept=kept,
+    )
 
 
 # -- a merge ---------------------------------------------------------------------------------------

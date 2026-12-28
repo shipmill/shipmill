@@ -113,7 +113,7 @@ class SessionStart:
 
 @dataclass(frozen=True)
 class Decision:
-    """A tick's report under the names the old cases read"""
+    """A tick's report as one flat record"""
 
     action: Action
     reason: str
@@ -281,7 +281,7 @@ def decision_fix(decision: Decision) -> str | None:
     return decision.told().fix
 
 
-# -- one step or one read of the tick, by the old function's arguments ----------------------------------
+# -- one step or one read of the tick, by plain arguments ----------------------------------
 
 
 def _tick(state: Path, now: dt.datetime, dry_run: bool = False, **given: Any) -> Any:

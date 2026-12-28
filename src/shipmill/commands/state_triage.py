@@ -648,11 +648,12 @@ from shipmill.forge.repo_reads import DECIDED_PRS_PAGE, PAGE_SIZES, Execute, Git
 from shipmill.forge.triage_queries import DECLINED_QUERY, DECLINED_SEARCH, NATIVE_SCHEMA
 from shipmill.forge.work_reads import LiveWork
 from shipmill.host import checkout
+from shipmill.host.disk import mounts
+from shipmill.host.origin_head import state_folder
 from shipmill.policy import role_table
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import GoalForm, Section
 from shipmill.store import cache, triage_snapshot
-from shipmill.store.files import state_folder
 
 NAME = "state triage"
 HELP = "a repo's issues, each with the state triage reads it in and who takes its next step"
@@ -880,7 +881,7 @@ class Run:
             else:
                 whole.append(facts)
         # S-158-31: the login it extracted with
-        why = cache.record(folder, whole, self.now, refused, login=self.asked.setup.bot_login)
+        why = cache.record(folder, whole, self.now, refused, login=self.asked.setup.bot_login, mounts=mounts())
         if why is not None:
             self.say(f"item cache: read-only: {why}")
 

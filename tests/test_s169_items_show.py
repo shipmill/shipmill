@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import cli
 from shipmill.commands import MOVED, items_show
-from shipmill.commands.items_show import ReadSettings
+from shipmill.commands.item_read import ReadSettings
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.repo_gh import RepoGh

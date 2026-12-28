@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands import frame, items_show
+from shipmill.commands import frame, item_read
 from shipmill.commands import progress as command
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
@@ -255,7 +255,7 @@ def told(world: World, forge: Forge, *argv: str) -> list[str]:
     """The lines of the comment `progress 7 --holds` writes, its item graph read from forge"""
 
     def holds(here: Desk[ProgressHub], number: int) -> ItemGraph:
-        return items_show.live(reading(forge, RULES), items_show.ReadSettings(), here.top, on(number), None)
+        return item_read.live(reading(forge, RULES), item_read.ReadSettings(), here.top, on(number), None)
 
     effect = command.run(["7", "--text", "Waits", "--holds", *argv, "--repo", str(world.root)], world.desk, holds)
     body = effect.result.lines[0] if effect.result.dry_run else world.bodies[-1]

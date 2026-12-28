@@ -22,6 +22,7 @@ from shipmill.domain.release.workflow_pin import Pin, pins, raised
 from shipmill.forge.upgrade_issues import JobUpgradeIssues
 from shipmill.forge.workflow_writer import WorkflowWriter
 from shipmill.host import workflow_files
+from shipmill.host.origin_head import state_folder
 from shipmill.host.tree import WorkingTree
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import text as local_land
@@ -34,11 +35,11 @@ from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, marker, offers, title
 from shipmill.policy.workflows_major import WorkflowsMajor
 from shipmill.store.cache import Cache, NoReads
-from shipmill.store.files import state_folder
 
 from .conftest import POLICY, FakeGitHub
 from .moved_commands import Ran, answer, command, refused_by, text
 from .test_downstream_start import JOB, LIBRARY
+from .test_s166_store import LOCAL
 
 REFUSED = POLICY + '\n[agents]\nprompt = "/t"\nstate_labels = false\n'  # a key `policy.load` refuses
 DROPS = "drop-agents-state-labels"
@@ -194,9 +195,9 @@ def test_s175_11_a_proposed_upgrade_shows_in_the_item_caches_rows(tmp_path: Path
     top = checkout(tmp_path, REFUSED + '\n[autonomy]\nland = "propose"\n')
     folder = state_folder(top)
     assert folder is not None
-    Cache(folder, NoReads(), login=lambda: None).close()
+    Cache(folder, NoReads(), login=lambda: None, listed_mounts=LOCAL).close()
     assert run(top, "--propose").code == 0
-    cache = Cache(folder, NoReads(), login=lambda: None)
+    cache = Cache(folder, NoReads(), login=lambda: None, listed_mounts=LOCAL)
     try:
         row = cache.known(ItemRef(LIBRARY, 7))
     finally:

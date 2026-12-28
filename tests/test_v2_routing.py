@@ -198,9 +198,9 @@ def test_s169_1_python_m_shipmill_runs_a_moved_command_too(tmp_path: Path) -> No
 
 
 def test_s169_2_moved_names_exactly_the_command_modules() -> None:
-    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point
-    and the write frame left out, and can't be changed in place"""
-    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry", "frame"}
+    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point,
+    the write frame and the item read commands share left out, and can't be changed in place"""
+    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry", "frame", "item_read"}
     assert set(commands.MOVED.values()) == files
     assert all("_".join(words).replace("-", "__") == name for words, name in commands.MOVED.items())
     assert ("budget", "spend") in commands.MOVED
