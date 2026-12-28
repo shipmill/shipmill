@@ -93,7 +93,7 @@ def _after(report: TickReport, dry_run: bool) -> list[str]:
     default branch's catch-up"""
     prune, walk = report.prune, report.decision.walk
     verb = "would prune" if dry_run else "pruned"
-    found = [f"{verb} {one.path} ({one.worktree.branch})" for one in report.pruned]
+    found = [f"{verb} {one.path} ({one.worktree.branch or one.reason})" for one in report.pruned]  # inner: #3768
     if prune.due is not None and not prune.due.due and prune.due.at is not None:  # S-045-9: a dry run's alone
         found.append(f"prune due at {prune.due.at.isoformat(timespec='minutes')}")
     found += [] if prune.error is None else [f"prune failed: {prune.error}"]
