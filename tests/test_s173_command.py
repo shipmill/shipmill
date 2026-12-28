@@ -616,15 +616,18 @@ def on(world: World, commit: str) -> None:
 )
 def test_s175_27_a_refreshing_gate_heals_on_the_first_tick_after_the_fix_is_merged(tmp_path: Path, broken: str) -> None:
     world = World.made(tmp_path)
-    bad = merged(world, broken)
-    on(world, bad)
+    on(world, merged(world, broken))
+    bad = merged(world, f"{broken}\n# still broken\n")
     for _ in range(2):
         ran = world.gate("--refresh")
         assert ran.returncode == 2 and acted(world) == [], ran.stderr
+        assert "shipmill: fix: " in ran.stderr
+        # one that isn't TOML names no branch to refresh to, so the checkout waits for the fix where it is
+        assert (git(world.checkout, "rev-parse", "HEAD") == bad) is not broken.endswith("x\n")
 
     fixed = merged(world, CONFIG)
     dry = world.gate("--refresh", "--dry-run")
-    assert dry.returncode == 2 and git(world.checkout, "rev-parse", "HEAD") == bad  # a dry run moves nothing
+    assert dry.returncode == 2 and git(world.checkout, "rev-parse", "HEAD") != fixed  # a dry run moves nothing
     ran = world.gate("--refresh")
     assert ran.returncode == 0 and "LAUNCH: " in ran.stdout, ran.stderr
     assert git(world.checkout, "rev-parse", "HEAD") == fixed
@@ -638,6 +641,7 @@ def test_s175_27_a_tick_on_a_broken_config_moves_no_checkout_a_session_works_in(
     fixed = merged(world, CONFIG)
     ran = world.gate("--refresh")
     assert ran.returncode == 2 and alive(pid)
+    assert "plugin_update" in ran.stderr and "is live in it" in ran.stderr
     assert git(world.checkout, "rev-parse", "HEAD") == bad
 
     world.end()
@@ -659,7 +663,27 @@ def test_s175_27_a_checkout_that_cant_be_refreshed_says_so_beside_the_configs_fa
     (world.checkout / "CHANGELOG.md").write_text("someone's edit\n", encoding="utf-8")
     ran = world.gate("--refresh")
     assert ran.returncode == 2 and "plugin_update" in ran.stderr
-    assert "shipmill: the checkout can't be refreshed past a config that can't be read: " in ran.stderr
+    assert (
+        "shipmill: the checkout isn't refreshed past a config that can't be read: the gate needs a clean" in ran.stderr
+    )
+
+
+def test_s175_27_the_early_refresh_passes_the_checks_the_ticks_own_passes_first(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    bad = merged(world, REFUSED)
+    on(world, bad)
+    merged(world, CONFIG)
+    held = world.state / "held.json"
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_text("{", encoding="utf-8")
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and "isn't refreshed past a config that can't be read" in ran.stderr
+    assert "held.json" in ran.stderr and git(world.checkout, "rev-parse", "HEAD") == bad
+    held.unlink()
+    git(world.checkout, "remote", "set-url", "origin", "https://github.com/acme/other.git")
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and "'s origin is " in ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == bad
 
 
 MALFORMED = f'{CONFIG}\n[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\n'

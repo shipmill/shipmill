@@ -398,26 +398,33 @@ class Tick:
     def _mended(self) -> bool:
         """Whether a config that can't be read is worth reading again: the settings are read before the tick's
         refresh, so without one here a checkout on a broken config would never reach the commit that mends it.
-        Never beside a live session, whose files it would move, nor twice a tick (S-175-27)"""
+        It moves the checkout where the tick's own refresh would, never beside a live session, whose files it
+        would move, and once a tick; what keeps it still is said beside the config's fault (S-175-27)"""
         if not self.refresh_checkout or self.dry_run or self.refreshed:
             return False
+        still = "shipmill: the checkout isn't refreshed past a config that can't be read"
         try:
-            if running_launches(load_launches(self.state / RECORD), self.started, self.now) or any(
-                one.running or one.blocked for one in self.claude.sessions(self.git.root, self.repo)
-            ):
+            launched = running_launches(load_launches(self.state / RECORD), self.started, self.now)
+            listed = {s.id for s in self.claude.sessions(self.git.root, self.repo) if s.running or s.blocked}
+            if live := sorted(launched | listed):
+                to_stderr(f"{still}: session {', '.join(live)} is live in it")
                 return False
+            check_origin(self.git, self.repo)
+            walk_records.load_held(self.state / walk_records.HELD)
             self.refresh()
         except ShipmillError as exc:
-            to_stderr(f"shipmill: the checkout can't be refreshed past a config that can't be read: {exc}")
+            to_stderr(f"{still}: {exc}")
             return False
         return True
 
     def refresh(self) -> Detached | None:
-        """The checkout at the head of the branch releases land on; the branch a refresh of this tick took it off"""
+        """The checkout at the head of the branch releases land on, moved once a tick; the branch it was taken off"""
         if not self.refresh_checkout or self.dry_run:
             return None
+        if self.refreshed:
+            return self.detached
         self.refreshed = True
-        self.detached = refresh(GitCheckout(self.git), lambda: self.now, to_stderr, detach=True) or self.detached
+        self.detached = refresh(GitCheckout(self.git), lambda: self.now, to_stderr, detach=True)
         return self.detached
 
     @property
