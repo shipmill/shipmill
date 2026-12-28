@@ -1,3 +1,0 @@
-### Changed
-
-- v2: `operate`, its approvals and its rollbacks run from v2's commands (spec 174). A pass and an approval write only in a workflow's job, with the job's own token, and with the App's where operate.yml passes one: a deploy, a rollback's branch and its start, and a deploy proposal. `--dry-run` still runs anywhere. It reads the config strictly, as `plan` does: a key or a table v2 no longer reads stops it with exit 2 and is named, so a repository that still has one gets no health check, deploy or rollback until it is removed. A push environment's rollback that GitHub refused is named after the report, on stdout, and still exits 2 (#3698)
