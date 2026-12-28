@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.426.0] - 2026-12-28
+
+### Changed
+
+- D-239 records the maintainer's answer on #2857: under `[autonomy] land = "propose"`, a `shipmill-ready` pull request the merge gate reads UNREVIEWED is listed for a session to review, not in `PRS_PARKED`'s `TO_MERGE`; it refines S-061-11 and S-040-11
+
 ## [0.425.5] - 2026-12-28
 
 ### Fixed
@@ -6259,7 +6265,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.5...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.426.0...HEAD
+[0.426.0]: https://github.com/shipmill/shipmill/compare/v0.425.5...v0.426.0
 [0.425.5]: https://github.com/shipmill/shipmill/compare/v0.425.4...v0.425.5
 [0.425.4]: https://github.com/shipmill/shipmill/compare/v0.425.3...v0.425.4
 [0.425.3]: https://github.com/shipmill/shipmill/compare/v0.425.2...v0.425.3
