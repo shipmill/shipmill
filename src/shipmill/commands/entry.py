@@ -38,26 +38,8 @@ PROGRAM = "shipmill"
 
 LEFT: Mapping[Words, str] = MappingProxyType(
     {
-        ("app-create",): "create the gate's GitHub App in one click (spec 006)",
-        ("app-install",): "guide installing the gate's GitHub App on more repos (spec 007)",
-        ("app-login",): "let [agents] app_id's GitHub App write as you, by GitHub's device flow (spec 051)",
-        ("app-logout",): "delete a login's stored user token, and revoke it where the client secret is set (spec 051)",
-        ("app-token",): "print an installation token of a GitHub App, limited to one repo",
-        ("cleanup",): "delete a release commit's work branch",
-        ("close-milestone",): "close the milestone titled a stable release once land released it (spec 068)",
-        ("close-proposal",): "close the lane's proposal issue once land released it",
         ("deprecations",): "print which connected repos still rely on each deprecated key (spec 047)",
-        ("doctor",): "check that the repository is ready for the bot",
-        ("init",): "write the starting policy and the workflow that calls shipmill's",
-        ("land",): "push, tag, sync, and publish a release commit that passed CI",
-        ("launchd",): "run the gate for a dedicated checkout every few minutes (macOS)",
-        ("milestones",): "print the milestones a lane waits on, a stable tag overtook or shipped, or is missing",
-        ("operate",): "check environment health, promote after the bake",
-        ("plan",): "decide whether a lane releases now, the release plan; not a goal's (`goal-plan`, `product plans`)",
-        ("prepare",): "stamp a planned release into the checkout",
-        ("propose",): "open or update the issue for each release a plan proposed",
         ("script", "gh-call"): "run gh as the skills' scripts do, within the host's budget",
-        ("settle-minutes",): "print the longest quiet_minutes in the policy, 0 when its mode is off",
     }
 )
 """The commands the old CLI still runs, each under its words, with its line in `shipmill --help`. A
@@ -222,11 +204,6 @@ def answered(
     failure = refused(" ".join(group) or PROGRAM, unknown(group, word, rest, repo, (*moved, *left)))
     out.write(present.render(failure, present.Format.JSON))
     return failure.exit_code
-
-
-def route(argv: Sequence[str], old: Old, knows: Callable[[Words], bool]) -> int:
-    """`cli.run`'s way in. `knows`, whether the old parser has the words, is not asked: `LEFT` says it"""
-    return answered(argv, old)
 
 
 def unknown(

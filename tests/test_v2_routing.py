@@ -154,7 +154,7 @@ def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> No
         seen.append(given)
         return 7
 
-    assert entry.answered(argv, old, {("milestones",): "", ("launchd",): ""}) == 7
+    assert entry.answered(argv, old) == 7
     assert seen == [argv]
 
 
@@ -236,16 +236,9 @@ def test_s169_2_a_new_file_is_a_moved_command(tmp_path: Path) -> None:
 @pytest.mark.parametrize("words", commands.MOVED, ids=" ".join)
 def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
     """S-169-2: neither the old parser nor `script_commands` has a moved command's words"""
-    assert not cli.knows(words)
+    assert words not in entry.LEFT
     assert " ".join(words[1:]) not in script_commands.COMMANDS.get(words[0], {})
     assert cli_run(*words).returncode == 2
-
-
-def test_s169_2_knows_reads_the_old_parser() -> None:
-    for words in ((), ("deprecations",), ("script",), ("script", "gh-call")):
-        assert cli.knows(words), words
-    for words in (("nope",), ("product", "nope"), ("status", "nope")):
-        assert not cli.knows(words), words
 
 
 # -- S-169-7: `--repo` before a moved command, and help
@@ -359,5 +352,5 @@ def test_s175_29_left_is_what_the_old_cli_runs() -> None:
     (parsers,) = [a for a in cli._parser()._actions if isinstance(a, argparse._SubParsersAction)]
     scripts = {(group, name) for group, names in script_commands.COMMANDS.items() for name in names}
     alone = {(name,) for name in parsers.choices if name not in script_commands.COMMANDS}
-    assert set(entry.LEFT) == alone | scripts
+    assert set(entry.LEFT) == alone | scripts == {("deprecations",), ("script", "gh-call")}
     assert not set(entry.LEFT) & set(commands.MOVED)

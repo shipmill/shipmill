@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, commands
-from shipmill.commands import product_check, review_check
+from shipmill import commands
+from shipmill.commands import entry, product_check, review_check
 from shipmill.domain.gate.protected import protected_areas
 from shipmill.policy import rubric
 
@@ -37,7 +37,7 @@ RUBRIC = ("check", "show", "add-rule", "protect", "set-cap", "retire")
 )
 def test_s175_1_s175_2_each_command_runs_from_commands_alone(words: tuple[str, str]) -> None:
     assert words in commands.MOVED
-    assert not cli.knows(words)
+    assert words not in entry.LEFT
 
 
 @pytest.mark.parametrize(
