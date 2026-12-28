@@ -332,6 +332,7 @@ class Forge:
                     "nodes": [c.node() for c in t.comments],
                 },
                 "subIssues": {"pageInfo": {"hasNextPage": False}, "nodes": [self.native(s) for s in t.subs]},
+                "blockedBy": {"pageInfo": {"hasNextPage": False}, "nodes": [self.native(b) for b in t.blocked_by]},
             }
             return {"data": {"repository": {"issue": issue}}}
         count = sum(1 for key in variables if key.startswith("o"))
