@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.442.0] - 2026-12-28
+
+### Changed
+
+- v2: `shipmill gh`, `decide classify` and `decide record` read GitHub through v2's modules, and spec 174, the release commands' move, is built. `decide classify` given paths alone, or a change whose zones ask for no production record, now runs without `gh` installed. Where `gh` is missing and one of the two `decide` commands needs it, the refusal is `gh is not on PATH` with how to install it, as every other moved command says it (#3700)
+
 ## [0.441.0] - 2026-12-28
 
 ### Changed
@@ -6442,7 +6448,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.441.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.442.0...HEAD
+[0.442.0]: https://github.com/shipmill/shipmill/compare/v0.441.0...v0.442.0
 [0.441.0]: https://github.com/shipmill/shipmill/compare/v0.440.3...v0.441.0
 [0.440.3]: https://github.com/shipmill/shipmill/compare/v0.440.2...v0.440.3
 [0.440.2]: https://github.com/shipmill/shipmill/compare/v0.440.1...v0.440.2
