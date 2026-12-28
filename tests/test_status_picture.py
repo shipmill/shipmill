@@ -17,12 +17,12 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.commands.factory import config_of
 from shipmill.commands.status import Host, LoginOf
 from shipmill.domain.gate.app_identity import Identity, default_key
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.items import triage_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
 from shipmill.host.claude import HOST, TokenFs, inspect
-from shipmill.launchd import label
 from shipmill.status import (
     CLOSED_STATES,
     Described,

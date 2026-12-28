@@ -32,6 +32,7 @@ VALID_FOR = dt.timedelta(minutes=9)  # exp: GitHub refuses a JWT valid longer th
 
 
 _BODY_LIMIT = 1 << 20
+PAGE = 100  # the items of one page of a list
 
 
 Clock = Callable[[], dt.datetime]  # read when a JWT is signed, so a long tick never signs with its start (#694)
@@ -208,3 +209,29 @@ def contents(repo: str, file: str, token: str, api: Api) -> str | None:
         return base64.b64decode(content).decode("utf-8")
     except binascii.Error, UnicodeDecodeError:
         raise ShipmillError(f"GET {path} gave content that is not base64 of UTF-8 text") from None
+
+
+def get_json(api: Api, path: str, token: str | None) -> Any:
+    """The JSON of a 200 answer; any other status is refused quoting GitHub's message"""
+    answer = api.get(path, token)
+    if answer.status != 200:
+        raise ShipmillError(f"GET {path} answered {answer.status}: {answer.body.strip()[:300]}")
+    try:
+        return json.loads(answer.body)
+    except json.JSONDecodeError:
+        raise ShipmillError(f"GET {path} answered without JSON") from None
+
+
+def get_pages(api: Api, path: str, token: str) -> list[dict[str, Any]]:
+    """Every item of a listed resource, page by page"""
+    items: list[dict[str, Any]] = []
+    sep = "&" if "?" in path else "?"
+    page = 1
+    while True:
+        batch = get_json(api, f"{path}{sep}per_page={PAGE}&page={page}", token)
+        if not isinstance(batch, list):
+            raise ShipmillError(f"GET {path} gave no list")
+        items += [b for b in batch if isinstance(b, dict)]
+        if len(batch) < PAGE:
+            return items
+        page += 1

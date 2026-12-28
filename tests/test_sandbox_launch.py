@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 import shipmill
-from shipmill.cli import _parser
 from shipmill.commands.gate import STATE_FILES
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.session_launch import SANDBOX_REFUSED
@@ -21,6 +20,7 @@ from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
+from shipmill.host.launchd import build
 from shipmill.host.sandbox import (
     DENIED,
     GH_CONFIG,
@@ -33,11 +33,12 @@ from shipmill.host.sandbox import (
     project_folder,
 )
 from shipmill.host.session_sandbox import Sandboxer, sandbox_for, trusted_sandbox
-from shipmill.launchd import build, cli_fix, read_job
 from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
 from shipmill.policy.sandbox import Domain, GrantKind, SandboxConfig
+from shipmill.store.launchd_jobs import cli_fix, read_job
 
 from . import source_tree
+from .connecting import printed_job
 from .gate_wiring import asked
 from .test_app import APP_ID, REPO
 from .test_gate_headless import (
@@ -413,7 +414,7 @@ def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) ->
     assert asked(args[args.index("--repo") :]).sandbox is True
     plain = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing)
     assert "--sandbox" not in plistlib.loads(plain.document)["ProgramArguments"]
-    assert _parser().parse_args(["launchd", REPO, "--sandbox"]).sandbox is True
+    assert "--sandbox" in printed_job(tmp_path / "printed", REPO, "--sandbox")["ProgramArguments"]
     pinned = build(REPO, tmp_path / "gate", "shipmill==0.1.0", [], tmp_path, path, nothing, sandbox=True)
     pinned.plist.parent.mkdir(parents=True)
     pinned.plist.write_bytes(pinned.document)

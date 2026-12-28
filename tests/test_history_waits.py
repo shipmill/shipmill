@@ -12,8 +12,8 @@ import pytest
 from shipmill.commands import history as command
 from shipmill.domain.gate import gate_history
 from shipmill.domain.gate.gate_records import SessionEnd, TickLine
+from shipmill.domain.gate.launchd_job import label
 from shipmill.errors import ReleaseError
-from shipmill.launchd import label
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
 
 from .host_commands import main, refused

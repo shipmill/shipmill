@@ -15,8 +15,9 @@ import pytest
 
 from shipmill.commands._history import chart
 from shipmill.domain.gate.gate_records import Launched, SessionEnd, TickLine
-from shipmill.launchd import gate_repos, label
+from shipmill.domain.gate.launchd_job import label
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
+from shipmill.store.launchd_jobs import gate_repos
 
 from .host_commands import main, refused
 from .test_gate_prune import GATE, REPO, repo

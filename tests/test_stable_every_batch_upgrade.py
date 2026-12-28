@@ -8,18 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER
 from shipmill.github import UPGRADE_LABEL
 from shipmill.policy import Lane, Policy
+from shipmill.policy.ticks import crons
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, marker
-from shipmill.ticks import crons
 
 from .conftest import POLICY as NO_SOAK
 from .conftest import FakeGitHub, Repo
+from .connecting import main
 from .in_process import cli_run
 from .upgrading import refusal, upgraded
 

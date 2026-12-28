@@ -16,10 +16,10 @@ from shipmill.domain.leaks import FIX, Destination, Finding, Text, Visibility, b
 from shipmill.forge.call_ledger import host_ledger
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import Capture, HostVisibility, through
+from shipmill.host import checkout
 from shipmill.host.git import Git
 from shipmill.ops.leak_check import Found, Outcome, withheld
 from shipmill.policy.private_file import Private, account_home
-from shipmill.store.gates import origin_repo
 
 NAME = "leaks check"
 HELP = "exit 2 naming each finding a write of a file or stdin to a repo would be refused for"
@@ -103,7 +103,7 @@ def read(root: Path, to: str | None, field: str | None, file: str | None, here: 
     try:
         raw = here.stdin() if source is None else _bytes(source)
         text = Text(where if field is None else f"the {field}", raw.decode("utf-8", errors="replace"), source)
-        repo = to if to is not None or top is None else origin_repo(top)
+        repo = to if to is not None or top is None else checkout.origin(top)
         vetted = vet.read(f"shipmill {NAME}", [text], repo)
         unread = [blanked(line, vet.known()) for line in visibility.failed]
     except ShipmillError as exc:

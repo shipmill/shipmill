@@ -17,15 +17,15 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label_registry import UPGRADE
 from shipmill.domain.marks.agent_marker import marked, unmarked
 from shipmill.domain.reference import ItemRef
+from shipmill.domain.release.land_job import LOCAL_LAND
 from shipmill.domain.release.version import Version
 from shipmill.domain.release.workflow_pin import Pin, pins, raised
 from shipmill.forge.upgrade_issues import JobUpgradeIssues
 from shipmill.forge.workflow_writer import WorkflowWriter
 from shipmill.host import workflow_files
+from shipmill.host.land_job import text as local_land
 from shipmill.host.origin_head import state_folder
 from shipmill.host.tree import WorkingTree
-from shipmill.land_job import LOCAL_LAND
-from shipmill.land_job import text as local_land
 from shipmill.ops.upgrade_apply import raise_workflows
 from shipmill.ops.upgrade_issue import digest_of, propose
 from shipmill.policy.autonomy import Autonomy
@@ -263,7 +263,7 @@ def test_s175_12_crlf_stays_and_an_exact_tag_a_sha_and_a_branch_are_no_pin() -> 
 def test_s175_12_a_local_land_job_is_written_anew_where_a_workflow_calls_it(tmp_path: Path) -> None:
     local = RELEASE.replace('"shipmill/shipmill/.github/workflows/land.yml@v0"', f"./{LOCAL_LAND.as_posix()}", 1)
     top = checkout(tmp_path, workflows={".github/workflows/release.yml": local, LOCAL_LAND.as_posix(): "jobs: {}\n"})
-    wrote = raise_workflows(WorkingTree(top), major_of(top), workflow_files.in_checkout(top))
+    wrote = raise_workflows(WorkingTree(top), major_of(top), workflow_files.in_checkout(top), local_land)
     assert wrote == (Path(".github/workflows/release.yml"), LOCAL_LAND)
     assert (top / LOCAL_LAND).read_text(encoding="utf-8") == local_land()
 

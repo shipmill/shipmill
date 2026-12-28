@@ -27,8 +27,8 @@ from shipmill.domain.gate.credential import (
     job_source,
 )
 from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.launchd_job import SANDBOX_FLAG, label
 from shipmill.host.claude import inspect
-from shipmill.launchd import SANDBOX_FLAG, label
 from shipmill.store.gates import job_credential
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents

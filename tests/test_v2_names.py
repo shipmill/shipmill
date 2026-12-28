@@ -102,6 +102,20 @@ REPEATED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " (`start`, spec 162): the second lifted by spec 173's slice 10",
     ),
     (
+        "gate",
+        "Installed",
+        ("app_coverage", "plugin_install"),
+        "an installation of the App on an account (`app_coverage`, spec 007) and an install of the plugin on this"
+        " host (`plugin_install`, spec 031): lifted by slices 7 and 6 of spec 175",
+    ),
+    (
+        "gate",
+        "Step",
+        ("app_coverage", "plugin_clean"),
+        "what one account needs so that the App covers its repos (`app_coverage`, spec 007) and what"
+        " `plugin-clean` does with one install (`plugin_clean`, spec 039): lifted by slices 7 and 6 of spec 175",
+    ),
+    (
         "items",
         "Kind",
         ("clause", "kind"),

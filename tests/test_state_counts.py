@@ -18,10 +18,10 @@ from shipmill.commands import states
 from shipmill.commands._states import counts as state_counts
 from shipmill.deprecations_report import RepoName
 from shipmill.domain.gate.gate_records import RETENTION
+from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
-from shipmill.launchd import label
 from shipmill.present import plain
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
 from shipmill.store.gate_snapshot import SNAPSHOT

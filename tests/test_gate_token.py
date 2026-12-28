@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
 from shipmill.doctor import auth_check, doctor, token_check
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
@@ -32,14 +31,16 @@ from shipmill.domain.gate.launch import Launch
 from shipmill.host.claude import inspect, key_source, read_token, token_auth, token_source
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
-from shipmill.launchd import build, cli_fix
+from shipmill.host.launchd import build
 from shipmill.store.credential_pauses import save_pause
+from shipmill.store.launchd_jobs import cli_fix
 from shipmill.store.launches import RECORD, save_launch
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
 from tests.test_status_picture import checked, facts, gate_at, lines
 from tests.test_status_picture import gate as status_gate
 
+from .connecting import printed_job
 from .test_app import REPO
 from .test_gate import NOW
 from .test_gate_auth import FakeAuth
@@ -156,8 +157,8 @@ def test_s035_10_launchd_writes_the_flag_and_path_never_the_token(tmp_path: Path
         (folder / name).chmod(0o755)
     path = token_file(tmp_path / "home")
     given = path.parent / ".." / path.parent.name / path.name
-    args = cli._parser().parse_args(["launchd", REPO, "--claude-token", str(given)])
-    resolved = token_source(args.claude_token, tmp_path).path  # as _launchd makes it absolute
+    printed = printed_job(tmp_path / "printed", REPO, "--claude-token", str(given))["ProgramArguments"]
+    resolved = Path(printed[printed.index("--claude-token") + 1])  # made absolute
     assert resolved == given and resolved.resolve() == path.resolve()
     made = build(REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False, claude_token=resolved)
     plist = plistlib.loads(made.document)
@@ -181,10 +182,9 @@ def test_s035_10_s100_9_launchd_names_a_symlinked_token_and_keys_by_the_link_not
     links = {name: home / name for name in ("claude-token", "app.pem", "api-key")}
     for name, link in links.items():
         link.symlink_to(account / name)
-    argv = ["launchd", REPO, "--app-key", str(links["app.pem"]), "--claude-token", str(links["claude-token"])]
-    args = cli._parser().parse_args(argv)
-    key = cli._job_app_key(args.app_key)  # as _launchd makes them absolute
-    token = token_source(args.claude_token, tmp_path).path
+    given = ["--app-key", str(links["app.pem"]), "--claude-token", str(links["claude-token"])]
+    printed = printed_job(tmp_path / "printed", REPO, *given)["ProgramArguments"]
+    key, token = (Path(printed[printed.index(flag) + 1]) for flag in ("--app-key", "--claude-token"))
     assert (key, token) == (links["app.pem"], links["claude-token"])
     assert key_source(links["api-key"]).path == links["api-key"]
     # `..` after a linked folder stays: collapsed as text it would name home's claude-token link

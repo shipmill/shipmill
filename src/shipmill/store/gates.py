@@ -1,7 +1,6 @@
 """Where a gate keeps its records on this host: a checkout's state folder and its GitHub repo, and the
 same for each gate job launchd runs here. It reads git and the jobs' plists, and imports no gate"""
 
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,25 +17,13 @@ from shipmill.domain.gate.credential import (
     TokenSource,
     job_source,
 )
-from shipmill.domain.grammar import GITHUB_ORIGIN, RepoName
-from shipmill.launchd import SANDBOX_FLAG, gate_repos, loaded, read_job
+from shipmill.domain.gate.launchd_job import SANDBOX_FLAG
+from shipmill.domain.grammar import RepoName
 from shipmill.policy.agents import Mode
+from shipmill.store.launchd_jobs import gate_repos, read_job
 
 type ReadCredential = Callable[[TokenSource | KeySource], Credential]
 """A credential's file read or refused, `host.claude.inspect`: `store` imports no `host`"""
-
-type Loaded = Callable[[str], bool]
-"""Whether launchd has the gate job of a repo loaded"""
-
-job_loaded: Loaded = loaded
-
-
-def origin_repo(checkout: Path) -> str | None:
-    """The checkout's GitHub origin as owner/name; None without an origin, or with one elsewhere"""
-    asked = ["git", "-C", str(checkout), "remote", "get-url", "origin"]
-    proc = subprocess.run(asked, capture_output=True, text=True, check=False)
-    found = GITHUB_ORIGIN.search(proc.stdout.strip()) if proc.returncode == 0 else None
-    return None if found is None else found[1]
 
 
 @dataclass(frozen=True, slots=True)

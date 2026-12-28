@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, Check
 from shipmill.domain.release.branch_rules import Classic
@@ -22,6 +21,7 @@ from shipmill.policy import Policy
 from shipmill.policy.settings import judged, load
 
 from .conftest import POLICY, Repo
+from .connecting import main
 from .moved_commands import Ran, ran
 from .test_app import key_file
 from .test_app_token import MintApi

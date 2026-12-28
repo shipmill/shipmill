@@ -67,18 +67,14 @@ check refuses, or a repo deprecations can't read.
 """
 
 import argparse
-import dataclasses
 import datetime as dt
 import importlib
 import importlib.metadata
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import time
-import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
@@ -94,32 +90,8 @@ from shipmill import (
     script_commands,
     status,
 )
-from shipmill.agents import (
-    AgentsConfig,
-)
-from shipmill.app_create import (
-    FLOW_SECONDS,
-    accounts,
-    check_key_dir,
-    config_lines,
-    convert,
-    create,
-    free_name,
-    gated_repos,
-    given_repos,
-    host_token,
-    owner_menu,
-    pick_owner,
-    plan,
-)
-from shipmill.app_install import WAIT_SECONDS, guide
-from shipmill.app_install import check as app_install_check
 from shipmill.commands import entry
-from shipmill.config import CONFIG_PATH
 from shipmill.doctor import (
-    CALLER,
-    DOWNSTREAM_CALLER,
-    OPERATE_CALLER,
     LeakProbe,
     doctor,
     gitleaks_version,
@@ -131,11 +103,10 @@ from shipmill.doctor import (
     session_app_on_host,
     trust_on_host,
 )
-from shipmill.domain.gate.app_identity import default_key
 from shipmill.domain.gate.app_tokens import product_cache
-from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
+from shipmill.domain.gate.credential import ClaudeAuth, Token
+from shipmill.domain.gate.launchd_job import SANDBOX_FLAG
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.release.caller import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.domain.release.health import Http, Unreachable
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
@@ -151,48 +122,24 @@ from shipmill.github import (
     GhCli,
     GitHub,
 )
-from shipmill.host.app_key import Openssl, Signer, check_key
+from shipmill.host.app_key import Openssl, Signer
 from shipmill.host.claude import (
-    absolute,
     inspect,
-    key_source,
     preflight_auth,
-    read_key,
-    read_token,
-    token_source,
 )
-from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
 from shipmill.host.hook_test import HookTest, run_hook, self_test
 from shipmill.host.origin_head import state_folder
-from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
-from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
-from shipmill.land_job import LOCAL_LAND
-from shipmill.land_job import REFRESH as LOCAL_LAND_REFRESH
-from shipmill.launchd import (
-    CHECK_EVERY_FLAG,
-    DEFAULT_CHECK_EVERY,
-    DEFAULT_TOOL,
-    INTERVAL_FLAG,
-    INTERVAL_MAX,
-    SANDBOX_FLAG,
-    build,
-    gate_repos,
-    install,
-    job_arguments,
-    read_job,
-    remove,
-)
 from shipmill.leaks import (
     LeakRefused,
     account_home,
 )
-from shipmill.ops.checkout import refresh
 from shipmill.ops.required_contexts import RulesReader
 from shipmill.roles import LoginReader
 from shipmill.store.gate_job import gate_cli_of
-from shipmill.store.gates import NEEDS_SANDBOX, job_credential
+from shipmill.store.gates import job_credential
+from shipmill.store.launchd_jobs import gate_repos, job_arguments, read_job
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -236,128 +183,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--host", action="store_true", help="read this host's gate jobs' repos too, with --repo or --fleet")
     p.add_argument("--json", action="store_true", help="print the report as one JSON object")
 
-    p = sub.add_parser("init", help=f"write {CONFIG_PATH} and {CALLER}")
-    p.add_argument("--ci", default="ci.yml", help="the CI workflow a release commit must pass (default: ci.yml)")
-    p.add_argument("--force", action="store_true", help="overwrite existing files")
-    p.add_argument(
-        "--no-fragments",
-        action="store_true",
-        help="leave [changelog] fragments unset and write no changelog.d/README.md: each PR edits the CHANGELOG",
-    )
-    p.add_argument(
-        "--operate",
-        action="store_true",
-        help=f"write {OPERATE_CALLER}, which runs shipmill operate every 10 minutes, and add to the policy's"
-        " [autonomy] rollback and each deploy.<env> it doesn't set, at their defaults",
-    )
-    p.add_argument(
-        "--downstream",
-        action="store_true",
-        help=f"write only {DOWNSTREAM_CALLER}, which runs the [downstream] repositories' tests on each pull request",
-    )
-    p.add_argument(
-        "--caller",
-        action="store_true",
-        help=f"write only {CALLER}, from the existing {CONFIG_PATH}: its schedule follows the policy's triggers",
-    )
-    p.add_argument(
-        "--land-as-app",
-        action="store_true",
-        help=f"set land-environment on {CALLER}'s land job, the name it has already or {LAND_ENVIRONMENT}, so land"
-        " pushes the protected branches as the App in [release] app_id, else [agents] app_id, with the"
-        " environment's SHIPMILL_LAND_KEY; needs one of the two. A"
-        f" repository whose owner isn't shipmill gets the local land job, {LOCAL_LAND}, which its land job calls",
-    )
-    p.add_argument(
-        "--runs-on",
-        metavar="RUNNER",
-        help=f"the runner shipmill's release jobs run on, written into {CALLER} (with --operate, the operate"
-        f" job's, written into {OPERATE_CALLER}): a label, such as self-hosted, or a JSON list of labels,"
-        ' such as \'["self-hosted", "linux"]\' (default: ubuntu-latest)',
-    )
-
     for group in script_commands.COMMANDS:  # spec 148: main hands both to script_commands before parsing
         p = sub.add_parser(group, add_help=False, help=script_commands.HELP[group])
         p.add_argument("words", nargs=argparse.REMAINDER)
-
-    p = sub.add_parser("app-create", help="create the gate's GitHub App in one click (spec 006)")
-    p.add_argument(
-        "--owner", help="the personal account or org that owns the App (default: asked, else your personal account)"
-    )
-    visibility = p.add_mutually_exclusive_group()
-    visibility.add_argument(
-        "--public", dest="public", action="store_const", const=True, help="installable on any account"
-    )
-    visibility.add_argument(
-        "--private", dest="public", action="store_const", const=False, help="installable on the owner only"
-    )
-    p.add_argument("--name", help="the App's name, unique on GitHub (default: shipmill-<owner>, then shipmill-<login>)")
-    p.add_argument("--repos", help="the gated repos as owner/name,...; skips looking for them")
-    p.add_argument("--dry-run", action="store_true", help="print the plan; create nothing")
-    p.add_argument("--json", action="store_true", help="print the plan and the result as one JSON object")
-    p.add_argument("--no-browser", action="store_true", help="print the URLs instead of opening them")
-
-    p = sub.add_parser("app-install", help="guide installing the gate's GitHub App on more repos (spec 007)")
-    p.add_argument("repos", nargs="*", metavar="owner/name", help="the repos the App should cover (default: origin's)")
-    p.add_argument("--app-id", type=int, help="the App's id (default: [agents] app_id)")
-    p.add_argument("--app-key", type=Path, help="the App's private key (default: ~/.config/shipmill/app-<app_id>.pem)")
-    p.add_argument("--no-browser", action="store_true", help="print the page instead of opening it")
-    p.add_argument(
-        "--check",
-        action="store_true",
-        help=(
-            "open no page and wait for nothing: exit 0 when a token the App mints for the one repo reads it, "
-            "1 when it can't (spec 082)"
-        ),
-    )
-    p.add_argument("--json", action="store_true", help="print the result as one JSON object")
-
-    p = sub.add_parser("launchd", help="run the gate for a dedicated checkout every few minutes (macOS)")
-    p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its gate checkout")
-    p.add_argument(
-        "--every",
-        type=int,
-        help="accepted and ignored: the job's gate runs the change check on the tick that sees a move (spec 138)",
-    )
-    p.add_argument(
-        INTERVAL_FLAG,
-        CHECK_EVERY_FLAG,  # #2571: the old name, still accepted
-        dest="interval",
-        type=int,
-        default=DEFAULT_CHECK_EVERY,
-        help=(
-            f"minutes between runs, the job's StartInterval, each run a cheap pre-check and the change check"
-            f" on a move, 1..{INTERVAL_MAX} (default: {DEFAULT_CHECK_EVERY}); {CHECK_EVERY_FLAG} is the same option"
-        ),
-    )
-    p.add_argument("--tool", default=DEFAULT_TOOL, help=f"where uvx gets shipmill (default: {DEFAULT_TOOL})")
-    p.add_argument("--claude-arg", action="append", default=[], help="extra flag for the session (repeatable)")
-    p.add_argument(
-        "--sandbox",
-        action="store_true",
-        help=(
-            "pass --sandbox to the job's gate: its headless sessions run in Claude Code's sandbox (spec 087);"
-            f" {SANDBOX_EXPERIMENTAL}"
-        ),
-    )
-    p.add_argument(
-        "--app-key",
-        type=Path,
-        help="pass the private key of the App in [agents] app_id to the job's gate (made absolute)",
-    )
-    credentials = p.add_mutually_exclusive_group()  # S-100-7: one credential per gate
-    credentials.add_argument(
-        TOKEN_FLAG,
-        type=Path,
-        help="pass the Claude token file's path (never the token) to the job's gate (made absolute)",
-    )
-    credentials.add_argument(
-        KEY_FLAG,
-        type=Path,
-        help="pass the Console API key file's path (never the key) to the job's gate (made absolute)",
-    )
-    p.add_argument("--print", action="store_true", help="print the job's plist; install nothing")
-    p.add_argument("--remove", action="store_true", help="unload and delete the repo's job")
     return parser
 
 
@@ -408,75 +236,9 @@ def main(
     # S-081-16: the private file's home is the account's, never $HOME, which a session can set
     private_home = home if home is not None else account_home()
 
-    if args.command == "app-install":
-        return _app_install(root, args, api or UrllibApi(), signer or Openssl())
-    if args.command == "app-create":
-        ask = input if sys.stdin.isatty() and not args.owner else None
-        return _app_create(root, args, api or UrllibApi(), signer or Openssl(), ask=ask)
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
         reads = deprecation_reads or deprecations_report.GhReads(state or _run_gh)
         return _deprecations(args, reads, user_home, today or dt.datetime.now(dt.UTC).date())
-    if args.command == "init":
-        # checked before any write, on every path (spec 015)
-        runs_on = None if args.runs_on is None else RunsOn.parse(args.runs_on)
-        if args.downstream:
-            others = (
-                ("--caller", args.caller),
-                ("--operate", args.operate),
-                ("--no-fragments", args.no_fragments),
-                ("--runs-on", runs_on is not None),
-                ("--land-as-app", args.land_as_app),
-            )
-            for flag, given in others:
-                if given:
-                    raise ReleaseError(f"--downstream writes only {DOWNSTREAM_CALLER}; drop {flag}")
-            print(f"wrote {init_downstream(root, args.force).relative_to(root)}")
-            print(f"next: add the App's key as the SHIPMILL_DOWNSTREAM_KEY secret, then run `{cli_command()} doctor`")
-            return 0
-        if args.caller:
-            for flag, given in (("--operate", args.operate), ("--no-fragments", args.no_fragments)):
-                if given:
-                    raise ReleaseError(f"--caller writes only {CALLER}, from the existing policy; drop {flag}")
-            origin = _known_origin(root) if args.land_as_app else None  # the owner the opt-in needs (#1967)
-            caller = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
-            for path in caller.written:
-                print(f"wrote {path.relative_to(root)}")
-            if caller.unused_local_land:  # S-121-6
-                print(f"left {LOCAL_LAND} as it is: {CALLER} no longer calls it, so it can be deleted")
-            if args.land_as_app:
-                print(
-                    f"next: create the {caller.environment} environment, limited to the default branch, with the App's"
-                    f" private key as its SHIPMILL_LAND_KEY secret, then run `{cli_command()} doctor`"
-                )
-                if LOCAL_LAND in (p.relative_to(root) for p in caller.written):
-                    print(
-                        f"a later shipmill release may ask to refresh {LOCAL_LAND.name} with"
-                        f" `{cli_command()} {LOCAL_LAND_REFRESH}`"
-                    )
-            else:
-                print(f"next: run `{cli_command()} doctor`")
-            return 0
-        if args.operate:
-            if args.land_as_app:
-                raise ReleaseError(
-                    f"--land-as-app sets {CALLER}'s land job; --operate leaves {CALLER} alone; drop --land-as-app"
-                )
-            for path in init_operate(root, args.force, runs_on):
-                print(f"wrote {path.relative_to(root)}")
-            print(f"next: run `{cli_command()} doctor`")
-            return 0
-        initialized = init(
-            root,
-            args.ci,
-            args.force,
-            fragments=not args.no_fragments,
-            runs_on=runs_on,
-            land_as_app=args.land_as_app,
-        )
-        for path in initialized.written:
-            print(f"wrote {path.relative_to(root)}")
-        print(f"next: review the policy, then run `{cli_command()} doctor`")
-        return 0
     if args.command == "doctor":
         slug = _doctor_repo(root)
         plugins = None if slug is None else (lambda: read_plugin_rows(slug, root))
@@ -531,7 +293,7 @@ def main(
         for check in checks:
             print(f"{check.status} {check.name}: {check.detail}")
         return 1 if any(c.status == "FAIL" for c in checks) else 0
-    return _launchd(root, args)
+    raise ReleaseError(f"no command {args.command!r}")  # the parser lets no other through
 
 
 def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[], HookTest]:
@@ -589,71 +351,6 @@ def _login_or_none(root: Path) -> str | None:
         return host_login(root)
     except ReleaseError:
         return None
-
-
-def _app_create(
-    root: Path,
-    args: argparse.Namespace,
-    api: Api,
-    signer: Signer,
-    token: str | None = None,
-    browser: Callable[[str], None] | None = None,
-    key_dir: Path | None = None,
-    install_seconds: float = FLOW_SECONDS,
-    out: TextIO | None = None,
-    ask: Callable[[str], str] | None = None,
-) -> int:
-    """Spec 006: discover, plan, create, install. Exit 1 when an installation is still missing"""
-    host = token if token is not None else host_token()
-    keys = key_dir if key_dir is not None else Path.home() / ".config" / "shipmill"
-    stream = out if out is not None else (sys.stderr if args.json else sys.stdout)
-
-    def say(line: str) -> None:
-        print(line, file=stream, flush=True)  # S-006-19: each line as it happens, piped or not
-
-    say("looking for the accounts you administer and their repos with .github/shipmill.toml...")
-    found = accounts(api, host)
-    repos = given_repos(args.repos.split(","), found) if args.repos else gated_repos(api, host, found)
-    owner = args.owner
-    if owner is None and ask is not None and not args.dry_run and not args.json:
-        for line in owner_menu(found, repos):
-            say(line)
-        owner = pick_owner(found, ask(f"Owner [1-{len(found)}, Enter for {found[0].login}]: "))
-    planned = plan(found, repos, owner, args.public, args.name)
-    name, note = free_name(api, host, planned, found[0].login, args.name is not None)
-    planned = dataclasses.replace(planned, name=name)
-    if note is not None:
-        say(f"note: {note}")
-    record: dict[str, object] = planned.record()
-    for line in planned.lines():
-        say(line)
-    if args.dry_run:
-        if args.json:
-            print(json.dumps(record, indent=2))
-        return 0
-    check_key_dir(keys)
-
-    def open_url(url: str) -> None:
-        say(f"open {url}")
-        if browser is not None:
-            browser(url)
-        elif not args.no_browser:
-            webbrowser.open(url)
-
-    created = convert(create(planned, open_url), api, host, keys)
-    say(f"created {created.slug} (App ID {created.app_id}), key in {created.key}")
-    targets = planned.installable
-    guided = guide(created.app_id, created.key, targets, api, signer, say, open_url, seconds=install_seconds)
-    installed = guided.installed
-    for line in config_lines(created):
-        say(line)
-    missing = [r for r in targets if r not in installed]
-    for repo in missing:
-        say(f"not installed on {repo}; install it at {guided.page}")
-    record |= {"app_id": created.app_id, "slug": created.slug, "key": str(created.key), "installed": list(installed)}
-    if args.json:
-        print(json.dumps(record, indent=2))
-    return 1 if missing else 0
 
 
 def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, home: Path, today: dt.date) -> int:
@@ -716,78 +413,6 @@ def _git(root: Path, env: Mapping[str, str] | None = None) -> Git:
     return git
 
 
-def _app_install(
-    root: Path,
-    args: argparse.Namespace,
-    api: Api,
-    signer: Signer,
-    browser: Callable[[str], None] | None = None,
-    out: TextIO | None = None,
-    clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
-    sleep: Callable[[float], None] = time.sleep,
-    seconds: float = WAIT_SECONDS,
-) -> int:
-    """Spec 007: guide installing the App on the repos; exit 1 when one is still missing"""
-    stream = out if out is not None else (sys.stderr if args.json else sys.stdout)
-
-    def say(line: str) -> None:
-        print(line, file=stream, flush=True)  # S-007-7
-
-    repos: list[str] = list(args.repos)
-    if not repos:
-        origin = _origin_repo(root)
-        if origin is None:
-            raise ReleaseError(f"{root} is not a GitHub checkout; name the repos, such as owner/name")
-        repos = [origin]
-    app_id: int | None = args.app_id
-    if app_id is None:
-        app_id = AgentsConfig.load(root).app_id if (root / CONFIG_PATH).is_file() else None
-    if app_id is None:
-        raise ReleaseError("no [agents] app_id in this checkout's config; pass --app-id")
-    key = check_key(args.app_key if args.app_key is not None else default_key(app_id, Path.home()))
-    if args.check:
-        return _app_install_check(root, args, app_id, key, repos, api, signer, clock)
-
-    def browse(url: str) -> None:
-        if browser is not None:
-            browser(url)
-        elif not args.no_browser:
-            webbrowser.open(url)
-
-    guided = guide(app_id, key, repos, api, signer, say, browse, clock, sleep, seconds)
-    missing = [r for r in repos if r not in guided.installed]
-    for repo in missing:
-        say(f"not installed on {repo}; install it at {guided.page}")
-    if args.json:  # S-052-11
-        record = guided.record(app_id, repos) | {"refused": refused.records(refused.in_checkout(root))}
-        print(json.dumps(record, indent=2))
-    return 1 if missing else 0
-
-
-def _app_install_check(
-    root: Path,
-    args: argparse.Namespace,
-    app_id: int,
-    key: Path,
-    repos: Sequence[str],
-    api: Api,
-    signer: Signer,
-    clock: Callable[[], dt.datetime],
-) -> int:
-    """S-082-8: whether the App's token, minted for the one repo, reads it; no page, no wait.
-    Its line goes where app-install's lines go (S-007-7): stdout, or stderr under --json, whose
-    object is then stdout's. Exit 1 when it can't"""
-    if len(repos) != 1:
-        raise ReleaseError(f"app-install --check checks one repo, got {len(repos)}: {' '.join(repos)}")
-    checked = app_install_check(app_id, key, repos[0], api, signer, clock)
-    print(checked.line(), file=sys.stderr if args.json else sys.stdout, flush=True)
-    if args.json:
-        print(json.dumps(checked.record() | {"refused": refused.records(refused.in_checkout(root))}, indent=2))
-    return 0 if checked.reads else 1
-
-    return 0
-
-
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -814,74 +439,6 @@ def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None
     if repo is None or not PLAIN_SLUG.fullmatch(repo):  # an origin URL's text reaches no message as is
         repo = "owner/name"
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
-
-
-def _job_key(given: Path | None) -> Path | None:
-    """S-100-9: the key file --anthropic-api-key names, made absolute, for the job's arguments,
-    once the gate's own read_key passes it: a file the gate would refuse is TokenRefused, exit 2,
-    before anything is written. The key read stays here; only the path goes into the job"""
-    if given is None:
-        return None
-    source = key_source(given)
-    read_key(source)
-    return source.path
-
-
-def _job_app_key(given: Path | None) -> Path | None:
-    """The App key --app-key names, made absolute for the job's arguments, a symlink kept (#2560)"""
-    return None if given is None else absolute(given)
-
-
-def _launchd(root: Path, args: argparse.Namespace) -> int:
-    home = Path.home()
-    if args.remove:
-        removed = remove(args.slug, home)
-        print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
-        return 0
-    if args.anthropic_api_key is not None and not args.sandbox:  # S-100-22, D-144: before the key is read
-        named = key_source(args.anthropic_api_key).path
-        fix = f"run shipmill launchd {args.slug} {SANDBOX_FLAG} {KEY_FLAG} {named}"
-        raise ReleaseError(f"{KEY_FLAG} needs {SANDBOX_FLAG}: {NEEDS_SANDBOX}; fix: {fix}", fix)
-    api_key = _job_key(args.anthropic_api_key)  # the parser refused it with --claude-token (S-100-7)
-    if args.sandbox:  # #2082: stderr only, never written into the job or --print's plist
-        print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
-    git = Git(root)
-    check_origin(git, args.slug)
-    key = _job_app_key(args.app_key)
-    token: Path | None = None if args.claude_token is None else token_source(args.claude_token, home).path
-    path = os.environ.get("PATH", "")
-    job = build(  # S-138-15: args.every is accepted and ignored
-        args.slug,
-        root,
-        args.tool,
-        args.claude_arg,
-        home,
-        path,
-        app_key=key,
-        claude_token=token,
-        sandbox=args.sandbox,
-        check_minutes=args.interval,
-        anthropic_api_key=api_key,
-    )
-    if args.print:
-        sys.stdout.write(job.document.decode())
-        return 0
-    # a dedicated checkout, at the default branch's head; strict: one on a branch is refused
-    refresh(GitCheckout(git), lambda: dt.datetime.now(dt.UTC), partial(print, file=sys.stderr))
-    agents = AgentsConfig.load(root)  # the job would fail on every run without it
-    if key is not None:  # as would a key for no App, or one the gate refuses
-        if agents.app_id is None:
-            raise ReleaseError(f"--app-key names an App's key, but [agents] in {CONFIG_PATH} sets no app_id")
-        check_key(key)
-    if token is not None:  # S-035-9: a token file the gate would refuse fails every tick
-        read_token(TokenSource(token, named=True))
-    install(job)
-    print(
-        f"installed {job.plist}: a pre-check every {args.interval} min, the change check on the tick that"
-        f" sees a move, log {job.log}"
-    )
-    print(f"prompt: {agents.prompt}")
-    return 0
 
 
 def knows(words: Sequence[str]) -> bool:

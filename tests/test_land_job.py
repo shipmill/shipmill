@@ -15,13 +15,14 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli_command, land_job
-from shipmill.cli import main
+from shipmill import cli_command
 from shipmill.doctor import CALLER, Check, doctor
+from shipmill.domain.release.land_job import LOCAL_LAND, generated
 from shipmill.errors import ReleaseError
-from shipmill.land_job import LOCAL_LAND
+from shipmill.host import land_job
 
 from .conftest import POLICY, Repo
+from .connecting import main
 from .moved_commands import ran
 from .test_doctor_landing import APP, OPTED_IN, WITH_APP, FakeRules, rule, ruleset
 from .test_doctor_stable import GRANTS, NO_GRANTS, OBSERVE_UPGRADES
@@ -112,7 +113,7 @@ def test_s121_3_no_app_id_exits_2_naming_it_and_writes_nothing(repo: Repo) -> No
     (repo.root / ".github" / "shipmill.toml").unlink()
     argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "init", "--land-as-app"]
     out = subprocess.run(argv, capture_output=True, text=True, check=False)
-    assert out.returncode == 2 and "[agents] app_id" in out.stderr
+    assert out.returncode == 2 and "[agents] app_id" in out.stdout
     assert not (repo.root / CALLER).exists() and not (repo.root / ".github" / "shipmill.toml").exists()
     assert not (repo.root / LOCAL_LAND).exists()
 
@@ -174,7 +175,7 @@ def test_s121_5_the_wheel_ships_land_yml_and_the_generator_reads_it_from_there(
         archive.extractall(tmp_path / "site")
     site = tmp_path / "site"
     code = (
-        "import json, sys; sys.path.insert(0, sys.argv[1]); from shipmill import land_job;"
+        "import json, sys; sys.path.insert(0, sys.argv[1]); from shipmill.host import land_job;"
         " print(json.dumps([str(land_job.packaged()), land_job.text()]))"
     )
     done = subprocess.run([sys.executable, "-I", "-c", code, str(site)], capture_output=True, text=True, check=False)
@@ -217,7 +218,7 @@ def _landing(repo: Repo, copy: str | None, caller: str = CALLING, slug: str = OT
 
 def _marked(version: str, digest: str | None = None) -> str:
     """The copy as a shipmill of version wrote it, with digest in its marker"""
-    text = land_job.generated(LAND.read_bytes(), version)
+    text = generated(LAND.read_bytes(), version)
     return text if digest is None else re.sub(r"sha256:\w+", f"sha256:{digest}", text, count=1)
 
 

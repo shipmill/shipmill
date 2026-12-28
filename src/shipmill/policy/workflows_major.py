@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.release.version import Version
-from shipmill.domain.release.workflow_pin import Pin, pins
+from shipmill.domain.release.workflow_pin import Pin, pinned_major, pins
 from shipmill.policy.upgrade import UpgradeId
 
 WORKFLOWS_MAJOR = UpgradeId("workflows-major")
@@ -27,8 +27,7 @@ class WorkflowsMajor:
     def of(cls, running: Version, workflows: Workflows) -> WorkflowsMajor | None:
         """What the running shipmill offers; None for one whose major version nothing can pin below: 0.x,
         and a pre-release of X.0.0, whose tag `vX` isn't there yet. The files are read only past that"""
-        first = running.minor == running.patch == 0 and (running.pre is not None or running.dev is not None)
-        major = running.major - 1 if first else running.major
+        major = pinned_major(running)
         if major < 1:
             return None
         return cls(major, tuple(pin for pin in pins(workflows()) if pin.major < major))

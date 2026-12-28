@@ -1286,10 +1286,10 @@ def test_a_session_list_without_start_times_is_refused(ws: ModuleType) -> None:
 
 
 def test_the_gate_label_is_the_one_shipmill_launchd_installs(ws: ModuleType) -> None:
-    from shipmill import launchd
+    from shipmill.domain.gate import launchd_job
 
     for repo in ["shipmill/shipmill", "Owner/My_Repo.x"]:
-        assert ws.gate_label(repo) == launchd.label(repo)
+        assert ws.gate_label(repo) == launchd_job.label(repo)
 
 
 PRINTED = "gui/501/dev.shipmill.gate.o.r = {\n\tactive count = 0\n\tstate = not running\n\tlast exit code = 0\n}\n"
@@ -1353,9 +1353,9 @@ def gate_job(agents: Path, repo: str, checkout: Path, *extra: str) -> str:
     """A gate job's plist as shipmill launchd writes it, in a LaunchAgents folder of the test's"""
     import plistlib
 
-    from shipmill import launchd
+    from shipmill.domain.gate import launchd_job
 
-    name = launchd.label(repo)
+    name = launchd_job.label(repo)
     args = ["/u/bin/uvx", "--from", "shipmill@latest", "shipmill", "--repo", str(checkout), "gate", repo, "--refresh"]
     job = {"Label": name, "ProgramArguments": [*args, *extra], "WorkingDirectory": str(checkout)}
     agents.mkdir(parents=True, exist_ok=True)
@@ -1408,11 +1408,12 @@ def test_a_gone_checkouts_fix_keeps_the_jobs_intervals_as_cli_fix_does(
 ) -> None:
     """Spec 138: a job's fix keeps its interval and drops any --every, as shipmill's
     launchd.cli_fix does"""
-    from shipmill import launchd
+    from shipmill.domain.gate.launchd_job import OLD_TOOL
+    from shipmill.store.launchd_jobs import cli_fix
 
-    args = ["/u/bin/uvx", "--from", launchd.OLD_TOOL, "shipmill", "--repo", "/g", "gate", "acme/web", *extra]
+    args = ["/u/bin/uvx", "--from", OLD_TOOL, "shipmill", "--repo", "/g", "gate", "acme/web", *extra]
     job: dict[str, object] = {"ProgramArguments": args, "WorkingDirectory": "/g", "StartInterval": interval}
-    flags = launchd.cli_fix(job, "acme/web").split(" launchd acme/web", 1)[1]
+    flags = cli_fix(job, "acme/web").split(" launchd acme/web", 1)[1]
     assert ws.relaunch_fix("acme/web", job, args).endswith(f" launchd acme/web{flags}")
 
 

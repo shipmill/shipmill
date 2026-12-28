@@ -151,7 +151,6 @@ SITES = {
     ("forge/budget.py", "spawn"): "gh_call's spawn under the budget: _attempts' one runner",
     ("forge/budget.py", "gh_probe.probe"): "exception: the rate probe, `gh api rate_limit`",
     ("forge/budget.py", "graphql_probe.probe"): "exception: the rate probe, GraphQL's rateLimit",
-    ("app_create.py", "host_token.gh"): "exception: `gh auth token`, which asks GitHub nothing",
     (
         "forge/gh_run.py",
         "run_gh",
@@ -181,7 +180,7 @@ SITES = {
     ("host/suite_lock.py", "run"): "the test suite",
     ("host/proof_runs.py", "ProofRuns._ran"): "the test command",
     ("commands/state_watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
-    ("store/gate_job.py", "host_run"): "launchctl and sysctl, with this process's own environment (S-112-17)",
+    ("host/launchd.py", "host_run"): "launchctl and sysctl, with this process's own environment (S-112-17)",
     ("host/watch_checkout.py", "git_bytes"): "git",
 }
 

@@ -6,21 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser
+from shipmill.domain.gate.launchd_job import BASE_PATH, DEFAULT_TOOL, OLD_TOOL, label
 from shipmill.errors import ReleaseError
-from shipmill.launchd import (
-    BASE_PATH,
-    DEFAULT_TOOL,
-    OLD_TOOL,
-    build,
-    cli_fix,
-    find_tool,
-    is_temporary,
-    job_tool,
-    label,
-    read_job,
-)
+from shipmill.host.launchd import build, find_tool, is_temporary
+from shipmill.store.launchd_jobs import cli_fix, job_tool, read_job
 
+from .connecting import printed_job
 from .gate_wiring import asked
 
 
@@ -112,9 +103,9 @@ def test_the_interval_is_bounded(tmp_path: Path) -> None:
 
 def test_s031_18_the_job_runs_shipmill_at_latest_unless_tool_names_another(tmp_path: Path) -> None:
     assert DEFAULT_TOOL == "shipmill@latest"
-    parser = _parser()
-    assert parser.parse_args(["launchd", "romamo/treaty"]).tool == "shipmill@latest"
-    assert parser.parse_args(["launchd", "romamo/treaty", "--tool", "shipmill==0.50.0"]).tool == "shipmill==0.50.0"
+    assert job_tool(printed_job(tmp_path / "a", "romamo/treaty")) == "shipmill@latest"
+    pinned = printed_job(tmp_path / "b", "romamo/treaty", "--tool", "shipmill==0.50.0")
+    assert job_tool(pinned) == "shipmill==0.50.0"
     path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
     job = build("romamo/treaty", tmp_path / "gate", DEFAULT_TOOL, [], tmp_path, str(path), nothing)
     args = plistlib.loads(job.document)["ProgramArguments"]

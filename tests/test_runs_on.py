@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.doctor import CALLER, OPERATE_CALLER
 from shipmill.errors import ReleaseError
-from shipmill.init import RunsOn, operate_caller_text
+from shipmill.policy.callers import RunsOn, operate_caller_text
 
 from .conftest import Repo
+from .connecting import main
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -156,7 +156,7 @@ def test_s015_4_the_cli_exits_2_naming_the_value(repo: Repo) -> None:
     argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "init", "--runs-on", "self hosted"]
     out = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert out.returncode == 2
-    assert out.stderr.startswith("shipmill: --runs-on 'self hosted' is not a runner label")
+    assert "--runs-on 'self hosted' is not a runner label" in out.stdout
     assert not (repo.root / CALLER).exists() and not (repo.root / ".github" / "shipmill.toml").exists()
 
 

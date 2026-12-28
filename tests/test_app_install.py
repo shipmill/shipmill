@@ -1,22 +1,24 @@
 """Spec 007: shipmill app-install guides installing the gate's App on more repos"""
 
-import argparse
 import datetime as dt
 import io
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from contextlib import redirect_stderr
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from shipmill import cli_command
-from shipmill.app_install import Installed, Step, guide, steps
-from shipmill.cli import _app_install, _parser
+from shipmill.domain.gate.app_coverage import Installed, Step, steps
 from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
+from shipmill.forge.app_coverage import guide
 
+from .connecting import main
 from .test_app import APP_ID as IDENTITY_APP_ID
 from .test_app import REPO, key_file
 from .test_gate_github_auth import ACCESS, REPO_PATH, SECRET, ReachApi
@@ -91,8 +93,8 @@ PAGE = "https://github.com/settings/apps/shipmill-romamo/installations"
 
 
 def test_s007_3_a_covered_repo_opens_nothing() -> None:
-    said, opened, _ = run_guide(FakeApp(covered={"shipmill/shipmill"}), ["shipmill/shipmill"])
-    assert (said, opened) == (["already installed on shipmill/shipmill"], [])
+    said, opened, guided = run_guide(FakeApp(covered={"shipmill/shipmill"}), ["shipmill/shipmill"])
+    assert (said, opened, guided.installed) == ([], [], ("shipmill/shipmill",))  # type: ignore[attr-defined]
 
 
 def test_s007_3_another_status_names_the_repo() -> None:
@@ -132,16 +134,15 @@ def test_s007_6_installations_are_reported_and_the_wait_ends() -> None:
     assert partial.installed == ("acme/web",)  # type: ignore[attr-defined]
 
 
-def args(**given: object) -> argparse.Namespace:
-    values: dict[str, object] = {
-        "repos": [],
-        "app_id": APP_ID,
-        "app_key": None,
-        "no_browser": True,
-        "check": False,
-        "json": False,
-    }
-    return argparse.Namespace(**(values | given))
+def install(root: Path, app: Any, *argv: str, **seams: Any) -> int:
+    """`shipmill app-install <argv>` with stand-ins: a clock that moves by its own sleeps, and no page opened"""
+    clock = Clock()
+    given = {"browse": lambda url: None, "now": clock, "sleep": clock.sleep} | seams
+    return main(["--repo", str(root), "app-install", *argv], api=app, signer=FakeSigner(), **given)
+
+
+def ours(key: Path) -> tuple[str, ...]:
+    return ("--app-id", str(APP_ID), "--app-key", str(key))
 
 
 @pytest.fixture
@@ -159,81 +160,61 @@ def checkout(root: Path, origin: str) -> Path:
     return root
 
 
-def test_s007_1_the_default_repo_is_origins(tmp_path: Path, key: Path) -> None:
+def test_s007_1_the_default_repo_is_origins(tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = checkout(tmp_path / "repo", "git@github.com:acme/web.git")
     app = FakeApp(covered={"acme/web"})
-    out = io.StringIO()
-    assert _app_install(root, args(app_key=key), app, FakeSigner(), out=out) == 0
-    assert out.getvalue() == "already installed on acme/web\n"
+    assert install(root, app, *ours(key)) == 0
+    assert capsys.readouterr().out == "already installed on acme/web\n"
     with pytest.raises(ReleaseError, match=r"is not a GitHub checkout; name the repos"):
-        _app_install(tmp_path, args(app_key=key), app, FakeSigner())
+        install(tmp_path, app, *ours(key))
 
 
 def test_s007_2_the_app_id_comes_from_the_config_or_the_flag(tmp_path: Path, key: Path) -> None:
     root = checkout(tmp_path / "repo", "https://github.com/acme/web")
     with pytest.raises(ReleaseError, match=r"pass --app-id"):
-        _app_install(root, args(app_id=None, app_key=key), FakeApp(), FakeSigner())
+        install(root, FakeApp(), "--app-key", str(key))
     (root / ".github").mkdir()
     (root / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\napp_id = 77\n', encoding="utf-8")
-    out = io.StringIO()
-    assert _app_install(root, args(app_id=None, app_key=key), FakeApp(covered={"acme/web"}), FakeSigner(), out=out) == 0
+    assert install(root, FakeApp(covered={"acme/web"}), "--app-key", str(key)) == 0
     key.chmod(0o644)
     with pytest.raises(ReleaseError, match=r"chmod 600"):
-        _app_install(root, args(app_key=key), FakeApp(), FakeSigner())
+        install(root, FakeApp(), *ours(key))
 
 
-def test_s007_6_and_7_a_missing_repo_exits_1_with_lines_flushed(tmp_path: Path, key: Path) -> None:
+def test_s007_6_and_7_a_missing_repo_exits_1_with_lines_flushed(
+    tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     class Flushes(io.StringIO):
         count = 0
 
         def flush(self) -> None:
             Flushes.count += 1
 
-    out = Flushes()
+    told = Flushes()
     opened: list[str] = []
-    clock = Clock()
-    code = _app_install(
-        tmp_path,
-        args(repos=["beta/x"], app_key=key),
-        FakeApp(),
-        FakeSigner(),
-        opened.append,
-        out,
-        clock,
-        clock.sleep,
-        10,
-    )
-    lines = out.getvalue().splitlines()
+    with redirect_stderr(told):
+        code = install(tmp_path, FakeApp(), "beta/x", *ours(key), browse=opened.append, seconds=10)
     assert code == 1 and opened == [PAGE]
-    assert lines[-1] == f"not installed on beta/x; install it at {PAGE}"
-    assert Flushes.count == len(lines)
+    assert capsys.readouterr().out == f"not installed on beta/x; install it at {PAGE}\n"
+    assert Flushes.count == len(told.getvalue().splitlines()) > 0
 
 
 def test_s007_7_no_browser_prints_the_page_and_opens_nothing(
     tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    clock = Clock()
-    code = _app_install(
-        tmp_path, args(repos=["beta/x"], app_key=key), FakeApp(), FakeSigner(), None, None, clock, clock.sleep, 0
-    )
-    assert code == 1 and PAGE in capsys.readouterr().out
+    code = install(tmp_path, FakeApp(), "beta/x", *ours(key), "--no-browser", browse=no_browser, seconds=0)
+    shown = capsys.readouterr()
+    assert code == 1 and PAGE in shown.out and PAGE in shown.err
 
 
 def test_s007_8_json_lists_each_repo(tmp_path: Path, key: Path, capsys: pytest.CaptureFixture[str]) -> None:
     app = FakeApp(covered={"acme/web"}, accounts={"beta": ("Organization", "selected")}, appears_after={"beta/x": 0})
-    clock = Clock()
-    code = _app_install(
-        tmp_path,
-        args(repos=["acme/web", "beta/x"], app_key=key, json=True),
-        app,
-        FakeSigner(),
-        lambda url: None,
-        None,
-        clock,
-        clock.sleep,
-    )
+    code = install(tmp_path, app, "acme/web", "beta/x", *ours(key), "--json")
     assert code == 0
     assert json.loads(capsys.readouterr().out) == {
+        "ok": True,
+        "command": "app-install",
+        "complete": True,
         "app_id": APP_ID,
         "slug": "shipmill-romamo",
         "page": PAGE,
@@ -243,13 +224,6 @@ def test_s007_8_json_lists_each_repo(tmp_path: Path, key: Path, capsys: pytest.C
         ],
         "refused": [],  # S-052-11: no config here, so no refused key
     }
-
-
-def test_s007_9_app_create_guides_its_install_step_the_same_way() -> None:
-    root = Path(__file__).resolve().parents[1]
-    cli = (root / "src" / "shipmill" / "cli.py").read_text(encoding="utf-8")
-    body = cli.split("def _app_create(", 1)[1].split("\ndef ", 1)[0]
-    assert "guide(created.app_id, created.key, targets" in body
 
 
 def test_s007_10_the_docs_document_app_install() -> None:
@@ -276,14 +250,19 @@ def no_sleep(seconds: float) -> None:
 
 
 def run_check(
-    tmp_path: Path, api: ReachApi, capsys: pytest.CaptureFixture[str], **given: object
+    tmp_path: Path,
+    api: ReachApi,
+    capsys: pytest.CaptureFixture[str],
+    *argv: str,
+    repos: Sequence[str] = (REPO,),
+    app_key: Path | None = None,
 ) -> tuple[int, str, str]:
     """`shipmill app-install romamo/demo --app-id <id> --check`, its key at tmp_path/app.pem"""
     key = tmp_path / "app.pem"
     if not key.exists():
         key_file(tmp_path)
-    values = {"repos": [REPO], "app_id": IDENTITY_APP_ID, "app_key": key, "check": True} | given
-    code = _app_install(tmp_path, args(**values), api, FakeSigner(), no_browser, None, Clock(), no_sleep, 600)
+    asked = [*repos, "--app-id", str(IDENTITY_APP_ID), "--app-key", str(app_key or key), "--check", *argv]
+    code = install(tmp_path, api, *asked, browse=no_browser, sleep=no_sleep)
     out, err = capsys.readouterr()
     for text in (out, err):
         assert SECRET not in text  # the token is never printed
@@ -356,9 +335,13 @@ def test_s082_8_check_takes_one_repo(tmp_path: Path, capsys: pytest.CaptureFixtu
 def test_s082_8_check_json_prints_one_object(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], api: ReachApi, code: int, reads: bool
 ) -> None:
-    found, out, err = run_check(tmp_path, api, capsys, json=True)
+    found, out, err = run_check(tmp_path, api, capsys, "--json")
     assert found == code
-    assert json.loads(out) == {
+    found_out = json.loads(out)
+    assert REPO in found_out.pop("summary") and err == ""  # the line --check prints as text
+    assert found_out == {
+        "ok": True,
+        "command": "app-install",
         "app_id": IDENTITY_APP_ID,
         "slug": "demo-agent",
         "repo": REPO,
@@ -366,9 +349,3 @@ def test_s082_8_check_json_prints_one_object(
         "page": CHECK_PAGE,
         "refused": [],  # S-052-11: no config here, so no refused key
     }
-    assert REPO in err  # the line, on stderr under --json (S-007-7)
-
-
-def test_s082_8_check_is_a_flag_of_app_install() -> None:
-    parsed = _parser().parse_args(["app-install", "o/r", "--app-id", "7", "--check", "--json"])
-    assert (parsed.repos, parsed.app_id, parsed.check, parsed.json) == (["o/r"], 7, True, True)

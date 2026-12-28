@@ -105,7 +105,7 @@ from shipmill.forge.pinned_cli import no_version, pinned, unserved
 from shipmill.forge.precheck import gh_transport
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.watch_reads import DeploymentsForbidden, shown_command
-from shipmill.host import checkout, watch_checkout
+from shipmill.host import checkout, launchd, watch_checkout
 from shipmill.policy import role_table
 from shipmill.policy.autonomy import AGENT_STAGES, Autonomy, EnvironmentName, Hold, Stage, StageKind
 from shipmill.policy.environments import Environment
@@ -1111,7 +1111,7 @@ def launchd_rows(repo: str, now: dt.datetime, home: Path | None = None) -> list[
     plist = gate_plist(repo, home)
     if plist is None:
         return [watch_host.loop_row(label, None, None, None, now)]
-    printed = host_reads.launchctl_print(label)
+    printed = launchd.printed(label)
     log, log_path = host_reads.gate_log(plist)
     return [
         watch_host.loop_row(label, plist, printed, log, now),
@@ -1125,7 +1125,7 @@ def gate_checkout_rows(home: Path | None = None) -> list[WatchRow]:
     if sys.platform != "darwin":  # no launchd, and no os.getuid on every platform
         return []
     agents = home_folder(home) / host_reads.LAUNCH_AGENTS
-    return host_reads.checkout_missing_rows(agents, sys.platform, os.getuid(), host_reads.launchctl_print, shipmill_cli)
+    return host_reads.checkout_missing_rows(agents, sys.platform, os.getuid(), launchd.printed, shipmill_cli)
 
 
 def gate_wait_rows(w: Watch) -> list[WatchRow]:

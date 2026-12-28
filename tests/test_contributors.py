@@ -22,10 +22,10 @@ from shipmill.domain.gate.app_identity import APP_KEY, Identity
 from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_installation import app_check
-from shipmill.init import init
 from shipmill.store.session_helpers import Helpers, session_env
 
 from .conftest import Repo, guarded_home
+from .connecting import init
 from .gh_main import main
 from .setup_out import CONFIG, Setups
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file

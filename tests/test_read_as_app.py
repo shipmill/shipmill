@@ -35,8 +35,8 @@ from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.person_reads import PersonReads
 from shipmill.forge.writer import AppReach
 from shipmill.host.git import Git, state_dir
+from shipmill.host.launchd import host_run
 from shipmill.host.origin_head import state_folder
-from shipmill.store.gate_job import host_run
 from shipmill.store.token_files import TokenFiles
 
 from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner, key_file

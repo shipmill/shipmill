@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.doctor import CALLER, Check, doctor
 
 from .conftest import Repo
+from .connecting import main
 from .test_doctor_landing import CALLER_TEXT, OPTED_IN, WITH_APP, FakeRules, rule, ruleset
 from .test_land_environment import APP_POLICY, KEY_STEP, _bash
 

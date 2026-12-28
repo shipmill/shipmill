@@ -21,9 +21,11 @@ from shipmill.domain.gate.gate_history import AtOnce, Entry, TimedWait, entry_of
 from shipmill.domain.gate.gate_records import SessionEnd, TickLine
 from shipmill.domain.gate.host_pauses import PauseLine, held_pauses, pause_spans
 from shipmill.domain.grammar import DATE, SPAN
+from shipmill.host import checkout as host_checkout
+from shipmill.host import launchd
 from shipmill.host.origin_head import kept_folder
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, load_sessions, load_ticks
-from shipmill.store.gates import Loaded, gate_job, job_loaded, job_repos, origin_repo
+from shipmill.store.gates import gate_job, job_repos
 from shipmill.store.host_pauses import PAUSES, host_folder, load_pauses
 
 NAME = "history"
@@ -162,7 +164,7 @@ def place_of(checkout: Path) -> Place:
         raise ShipmillError(
             f"{checkout} is not a git checkout; run history in the gate's checkout, or pass --repo PATH"
         )
-    origin = origin_repo(checkout)
+    origin = host_checkout.origin(checkout)
     return Place(None, checkout.resolve().name, None if origin is None else origin.partition("/")[0], state)
 
 
@@ -219,7 +221,7 @@ def chart(
     paused: Sequence[PauseLine],
     since: dt.datetime,
     now: dt.datetime,
-    loaded: Loaded | None,
+    loaded: Callable[[str], bool] | None,
 ) -> Charted:
     """S-115-1: the SVG of the gates over since to now, in the host's local zone at each instant, so a
     window across a change of the clock keeps each time's own offset, written to path; loaded, given
@@ -394,7 +396,7 @@ class Here:
     home: Path = field(default_factory=Path.home)
     environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     now: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
-    loaded: Loaded = job_loaded
+    loaded: Callable[[str], bool] = launchd.loaded
     pace: Pace = field(default_factory=Pace)
 
 

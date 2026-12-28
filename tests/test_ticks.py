@@ -12,16 +12,15 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, doctor
 from shipmill.errors import ReleaseError
-from shipmill.init import init_caller
 from shipmill.policy import Policy
+from shipmill.policy.ticks import HOURLY, Tick, Ticks, crons, missing, needed
 from shipmill.schedule import Window
-from shipmill.ticks import HOURLY, Tick, Ticks, crons, missing, needed
 
 from .conftest import POLICY, Repo
+from .connecting import init_caller, main
 from .moved_commands import text
 from .release_commands import release as released
 
@@ -194,7 +193,7 @@ def test_s015_8_init_caller_exits_2_without_a_policy(repo: Repo) -> None:
     argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "init", "--caller"]
     out = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert out.returncode == 2
-    assert "no release policy at" in out.stderr
+    assert "no settings at" in out.stdout
     assert not (repo.root / CALLER).exists() and not (repo.root / CONFIG_PATH).exists()
 
 
@@ -210,7 +209,7 @@ def test_s015_8_init_caller_exits_2_with_operate_or_no_fragments(repo: Repo, fla
     argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "init", "--caller", flag]
     out = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert out.returncode == 2
-    assert f"drop {flag}" in out.stderr
+    assert f"drop {flag}" in out.stdout
     assert sorted(p.name for p in (repo.root / ".github").iterdir()) == ["shipmill.toml"]
 
 

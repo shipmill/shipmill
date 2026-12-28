@@ -116,6 +116,7 @@ from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.forge.writer import AppReach, Writer, as_host
 from shipmill.forge.writer import as_app as token_env
 from shipmill.github import GhCli, WriteThrough
+from shipmill.host import checkout as host_checkout
 from shipmill.host.app_key import Openssl, Signer
 from shipmill.host.claude import HOST as HOST_FILES
 from shipmill.host.claude import TokenFs, credential_id, inspect, named_source, preflight_auth, usage_probe
@@ -145,7 +146,6 @@ from shipmill.host.watch_checkout import watched
 from shipmill.host.workflow_files import at_landing_head
 from shipmill.host.worktrees import ClaudeSessions, GitTreeReads, GitWorktrees
 from shipmill.host.worktrees import unpushed as unpushed_trees
-from shipmill.launchd import gate_cli, read_job
 from shipmill.ops.checkout import refresh
 from shipmill.ops.claim import HOLDER_ENV
 from shipmill.ops.due_writes import Proposing
@@ -182,10 +182,12 @@ from shipmill.store.cache import read_listing, recorded_waits
 from shipmill.store.credential_pauses import held_pause, noted_end, pauses_dir
 from shipmill.store.follow import follow
 from shipmill.store.gate_cli import CLI_RECORD, save_cli
+from shipmill.store.gate_job import gate_cli
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
-from shipmill.store.gates import gate_credential, origin_repo
+from shipmill.store.gates import gate_credential
 from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host, noted_refusal
 from shipmill.store.host_pauses import host_folder
+from shipmill.store.launchd_jobs import read_job
 from shipmill.store.launches import (
     RECORD,
     UNRELEASED,
@@ -1638,7 +1640,7 @@ class Wiring:
 
     def followed(self, app_id: int) -> WriteThrough | None:
         """Where the App's writes name their changes: the origin's repo and its item cache"""
-        found = origin_repo(self.root) if self.git.ok("remote", "get-url", "origin") else None
+        found = host_checkout.origin(self.root) if self.git.ok("remote", "get-url", "origin") else None
         if found is None:
             return None
 

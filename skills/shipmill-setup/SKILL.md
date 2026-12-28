@@ -246,7 +246,7 @@ the release tags, since `land` starts the workflow on the tag (enabling GitHub P
 `<environment>` → Deployment branches and tags, or run
 `gh api -X POST repos/<owner>/<repo>/environments/<environment>/deployment-branch-policies -f name='v*' -f type=tag`.
 
-When an environment has `health` or `from`, also run `$CR init --operate` in step 4. It
+When an environment has `health` or `from`, also run `$CR init --operate` in step 4, with step 3's `--runs-on` for a self-hosted runner. It
 writes `.github/workflows/operate.yml` and adds `rollback` and each `deploy.<env>` the
 policy's `[autonomy]` doesn't set, at their default, `act`. operate.yml runs `shipmill operate` every 10 minutes:
 it checks each `health` URL (2xx within 10 s; a JSON body's `version` must name the
@@ -1000,15 +1000,16 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      GitHub App** on GitHub's page, where every field is filled in. If GitHub asks them to
      sign in first it shows *We didn't find an App Manifest*: they go back to the local
      page and click again. Then they pick the repos on the install page it opens next. It saves the key to `~/.config/shipmill/app-<app_id>.pem`
-     (mode `0600`), prints `installed on <owner/repo>` as each appears, and ends with the
-     `app_id = <id>` line to commit; exit 1 names a repo still missing the App
+     (mode `0600`), prints `installed on <owner/repo>` on stderr as each appears, and ends with
+     one JSON object: `app_id` is the id to commit, and on exit 1 `missing` names the repos
+     still without the App, to install at `page`
    - **Set `app_id`** in `[agents]` through a PR, in each gated repo: the printed id in
      place of the placeholder
    - **A repo connected later, or in another account:** run `$CR app-install <owner/repo>`.
      It never installs or adds anything itself: for a repo the App doesn't cover it opens
      the App's **Install App** page and says what to click there (Install for a new account,
      Configure to add a repo to an existing installation). Relay those steps, ask the user
-     to click, and wait for its `installed on <owner/repo>`
+     to click, and wait for its JSON, where the repo's row in `repos` has `installed: true`
 
    **Whom agents write as, asked once per repo (spec 082).** The checklist's Identity row
    (`setup_state.py <owner/repo>`) reads the choice from `[agents]`: `IDENTITY_APP` (`app_id`
@@ -1022,9 +1023,9 @@ on whom, from GitHub, with one `factory` line summing up those checks.
       this host, or a sibling checkout's `app_id`), offer it, so the usual answer is a
       confirmation; when it names none, offer to create one with `$CR app-create` (above).
       Before you write `app_id`, run `$CR app-install <owner/repo> --app-id <id> --check`.
-      On exit 0 (`App <id> (<slug>[bot]) can read <owner/repo>`), write `app_id = <id>`. On
-      any other exit write no `app_id`: pass on its message, which names the App's
-      installation settings page, and stop the identity step there; the user installs the
+      On exit 0 (its JSON has `reads: true`), write `app_id = <id>`. On any other exit write
+      no `app_id`: pass on its `summary`, or a refusal's `message`; on exit 1 it names the
+      App's installation settings page. Stop the identity step there; the user installs the
       App (`$CR app-install <owner/repo>`) and runs setup again
    2. **The owner's login** (`identity = "host"`). Before you write it, warn plainly: on
       GitHub, these writes can't be told from the owner's own
@@ -1221,8 +1222,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    decision and changes nothing. With `app_id` set, a tick that would launch also checks
    the key, the installation, and the permissions, writes no helpers and no token cache,
    and prints `would launch as <slug>[bot]`: that line proves the App's setup. A tick
-   that would launch nothing checks no App; then `$CR app-install <owner/repo>` printing
-   `already installed on <owner/repo>` confirms at least the installation. Don't go on to
+   that would launch nothing checks no App; then `$CR app-install <owner/repo>` answering
+   `installed: true` with `action: none` for the repo confirms at least the installation. Don't go on to
    step 7 until `app_id` is set and one of the two has passed. For the prune it follows
    the tick's schedule: `prune due at <time>` when not due, else the `would prune` lines;
    `$CR worktrees --prune --dry-run` lists them anytime
@@ -1231,7 +1232,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    it once now. The job pre-checks every `--interval` minutes (1 to 1440, default 5;
    its `StartInterval`; `--check-every`, its old name, is still accepted), and its gate runs
    the change check on the tick that sees a move (spec 138). The job passes the gate no
-   `--every`, and `launchd` accepts and ignores its own `--every`. Running it again writes an
+   `--every`, and `launchd` refuses one of its own. Running it again writes an
    existing job over with these, dropping the `--every` a job written before spec 138 carries. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
    shipmill writes the absolute path as the job's `WorkingDirectory`. Its log is under `~/Library/Logs/shipmill/`. `--remove` unloads it; on
    Linux, run the same `gate` command from a systemd timer. With an App whose key isn't at

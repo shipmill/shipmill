@@ -64,7 +64,7 @@ from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads, StoredReads
 from shipmill.store.cache import Cache, Mode, Reads
 from shipmill.store.gate_records import gate_record
-from shipmill.store.gates import app_login, origin_repo
+from shipmill.store.gates import app_login
 from shipmill.store.plugin_pin import verdict_rules
 
 LIVE = dt.timedelta(0)
@@ -397,7 +397,7 @@ def opened(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, fr
         if cache.mode is Mode.READ_ONLY:
             print(f"shipmill: item cache: read-only: {cache.why or 'it opened read-only'}", file=sys.stderr)
         rules = reading.rules_of(settings, top, ref.repo, cache, fresh)
-        origin = origin_repo(top)
+        origin = checkout.origin(top)
         yield Opened(cache, rules, folder, origin is not None and origin.casefold() == ref.repo.casefold())
     finally:
         cache.close()

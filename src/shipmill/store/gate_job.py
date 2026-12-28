@@ -11,16 +11,19 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity, default_key
+from shipmill.domain.gate.launchd_job import label, plist_of
 from shipmill.domain.gate.plugin_install import GateCli
-from shipmill.launchd import label
+from shipmill.domain.release.version import Version
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, JobFiles, first_line
+from shipmill.store.gate_cli import CLI_RECORD, load_cli
 from shipmill.store.gate_records import TICK, load_tick
 from shipmill.store.gates import ReadCredential, for_mode, job_credential, job_key
+from shipmill.store.launchd_jobs import cli_fix, floating, read_job
 from shipmill.store.walk_records import SWEEP, load_swept
 
 type Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
-"""A command's run: a test's stand-in, else `host_run`"""
+"""A command's run: a test's stand-in, else `host.launchd.host_run`"""
 # the gate log's decision lines (QUIET, LAUNCH, ...), and the lines a failed tick leaves:
 # cli.run's "shipmill: <error>", uvx's "error: ...", or a traceback
 DECISION = re.compile(r"^[A-Z][A-Z_]*: ")
@@ -87,10 +90,6 @@ def _checked(proc: subprocess.CompletedProcess[str], what: str) -> str:
     return proc.stdout
 
 
-def _plist_path(repo: str, home: Path) -> Path:
-    return home / "Library" / "LaunchAgents" / f"{label(repo)}.plist"
-
-
 def launchctl_printed(repo: str, uid: int, run: Runner) -> str | None:
     """`launchctl print` of the repo's gate job: its output, or None when the job isn't loaded"""
     proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])
@@ -128,7 +127,7 @@ def gate_of(
     job, key, woke = None, None, None
     job_args: list[str] | None = None
     job_error = None
-    plist_path = _plist_path(repo, home)
+    plist_path = plist_of(repo, home)
     if agents is not None and launchd and plist_path.is_file():
         try:  # spec 044: a job that can't be read is the gate check's error, never the report's end
             plist = _plist(plist_path)
@@ -190,18 +189,16 @@ def with_tick(gate: Gate, state: Path | None) -> Gate:
     return dataclasses.replace(gate, upgrades=None if swept is None else swept.upgrades)
 
 
+def gate_cli(version: Version, job: dict[str, object] | None, repo: str) -> GateCli:
+    """S-031-17: the gate's CLI at version, run by job (None: a tool install), with cli_fix's
+    fix; a job on @v0 owes that rewrite whether or not its CLI lags (#597)"""
+    return GateCli(version, cli_fix(job, repo), floating(job))
+
+
 def gate_cli_of(repo: str, state: Path | None, home: Path) -> GateCli | None:
     """S-031-17: the version the repo's gate last ran as (None before one recorded it), with the
     fix for its install: its launchd job's, else uv's"""
-    from shipmill.launchd import gate_cli, read_job
-    from shipmill.store.gate_cli import CLI_RECORD, load_cli
-
     if state is None:
         return None
     version = load_cli(state / CLI_RECORD)
     return None if version is None else gate_cli(version, read_job(repo, home), repo)
-
-
-def host_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    """launchctl and sysctl, run with this process's own environment, never a read token (S-112-17)"""
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)

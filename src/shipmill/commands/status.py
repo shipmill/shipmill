@@ -63,6 +63,7 @@ from shipmill.host import checkout, workflow_files
 from shipmill.host.claude import inspect
 from shipmill.host.gate_checkout import read_main as read_main
 from shipmill.host.git import Git
+from shipmill.host.launchd import host_run
 from shipmill.host.origin_head import state_folder
 from shipmill.host.repo_checkout import repo_of, top_of
 from shipmill.ops.host_checks import (
@@ -113,7 +114,6 @@ from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
     gate_cli_of,
     gate_of,
-    host_run,
     with_tick,
 )
 from shipmill.store.gate_job import parse_job as parse_job

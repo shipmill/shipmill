@@ -21,7 +21,7 @@ from shipmill.forge.labelled_issues import labelled_command, parse_labelled
 from shipmill.forge.landing_branch import gh_read
 from shipmill.forge.upgrade_issues import JobUpgradeIssues
 from shipmill.forge.workflow_writer import WorkflowWriter
-from shipmill.host import checkout, workflow_files
+from shipmill.host import checkout, land_job, workflow_files
 from shipmill.host.disk import mounts
 from shipmill.host.origin_head import kept_folder
 from shipmill.host.tree import WorkingTree
@@ -149,7 +149,7 @@ def applied(top: Path, upgrade: Upgrade) -> UpgradeApplied:
 
 def moved(top: Path, major: WorkflowsMajor | None) -> UpgradeApplied:
     """`workflows-major` applied"""
-    wrote = raise_workflows(WorkingTree(top), major, workflow_files.in_checkout(top))
+    wrote = raise_workflows(WorkingTree(top), major, workflow_files.in_checkout(top), land_job.text)
     return UpgradeApplied(
         NAME,
         id=str(WORKFLOWS_MAJOR),

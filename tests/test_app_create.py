@@ -1,6 +1,6 @@
 """Spec 006: shipmill app-create plans, creates, and installs the gate's GitHub App"""
 
-import argparse
+import datetime as dt
 import html
 import io
 import json
@@ -11,35 +11,23 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
+from contextlib import redirect_stderr
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from shipmill.app_create import (
-    Account,
-    Created,
-    accounts,
-    check_key_dir,
-    config_lines,
-    convert,
-    create,
-    free_name,
-    gated_repos,
-    given_repos,
-    manifest,
-    new_app_url,
-    owner_menu,
-    page,
-    pick_owner,
-    plan,
-    save_key,
-    slug,
-)
-from shipmill.cli import _app_create
+from shipmill import cli_command
 from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS
+from shipmill.domain.gate.app_plan import Account, given_repos, owner_menu, page, pick_owner, plan, slug
 from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
+from shipmill.forge.app_creation import Made, accounts, convert, free_name, gated_repos
+from shipmill.host.app_flow import create, manifest, new_app_url
+from shipmill.host.app_key import check_key_dir, save_key
+
+from .connecting import main
 
 TOKEN = "gho_host"
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nsecret\n-----END RSA PRIVATE KEY-----\n"
@@ -208,17 +196,25 @@ def test_s006_7_flags_override_the_plan_and_a_private_app_warns_about_other_acco
         plan((ME, SHIPMILL), repos, "theagenttimes", None, "n")
 
 
-def args(**given: object) -> argparse.Namespace:
-    values: dict[str, object] = {
-        "owner": None,
-        "public": None,
-        "name": None,
-        "repos": None,
-        "dry_run": False,
-        "json": False,
-        "no_browser": True,
-    }
-    return argparse.Namespace(**(values | given))
+class Late:
+    """A clock whose every reading is an hour after the last, so a wait ends at its first check"""
+
+    def __init__(self) -> None:
+        self.now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+
+    def __call__(self) -> dt.datetime:
+        self.now += dt.timedelta(hours=1)
+        return self.now
+
+
+def no_wait(seconds: float) -> None:
+    """A sleep that takes no time"""
+
+
+def run(home: Path, hub: FakeHub, *argv: str, **seams: Any) -> int:
+    """`shipmill app-create <argv>` as the host's login, off a terminal unless `ask` is given"""
+    given: dict[str, Any] = {"ask": None, "browse": lambda url: None} | seams
+    return main(["app-create", *argv], home=home, api=hub, signer=FakeSigner(), token=lambda: TOKEN, **given)
 
 
 def test_s006_8_a_dry_run_prints_the_plan_and_creates_nothing(
@@ -226,11 +222,10 @@ def test_s006_8_a_dry_run_prints_the_plan_and_creates_nothing(
 ) -> None:
     hub = FakeHub()
     opened: list[str] = []
-    keys = tmp_path / "keys"
-    code = _app_create(tmp_path, args(dry_run=True), hub, FakeSigner(), TOKEN, opened.append, keys)
-    assert code == 0 and opened == [] and not keys.exists()
+    code = run(tmp_path, hub, "--dry-run", browse=opened.append)
+    assert code == 0 and opened == [] and list(tmp_path.iterdir()) == []
     assert not any(method == "POST" for method, _, _ in hub.calls)
-    assert capsys.readouterr().out.splitlines()[1:4] == [
+    assert capsys.readouterr().out.splitlines()[:3] == [
         "plan: shipmill-romamo under romamo, public",
         f"  why: {PERSONAL_PUBLIC}",
         "  repos: cli-agent-spec/cli-agent-spec, shipmill/shipmill",
@@ -295,14 +290,15 @@ def test_s006_11_the_key_is_saved_0600_in_0700_and_the_secrets_never_appear(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     keys = tmp_path / "shipmill"
-    created = convert("the-code", FakeHub(), TOKEN, keys)
-    assert created == Created(4242, "shipmill-agent", keys / "app-4242.pem")
-    assert created.key.read_text(encoding="utf-8") == PEM
-    assert stat.S_IMODE(created.key.stat().st_mode) == 0o600 and stat.S_IMODE(keys.stat().st_mode) == 0o700
+    created = convert("the-code", FakeHub(), TOKEN)
+    assert created == Made(4242, "shipmill-agent", PEM) and PEM not in repr(created)
+    key = save_key(keys, created.app_id, created.pem)
+    assert key == keys / "app-4242.pem" and key.read_text(encoding="utf-8") == PEM
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600 and stat.S_IMODE(keys.stat().st_mode) == 0o700
     assert [p.name for p in keys.iterdir()] == ["app-4242.pem"]
     with pytest.raises(ReleaseError, match=r"never overwrites"):
         save_key(keys, 4242, "other")
-    assert created.key.read_text(encoding="utf-8") == PEM
+    assert key.read_text(encoding="utf-8") == PEM
     keys.chmod(0o755)
     with pytest.raises(ReleaseError, match=r"chmod 700"):
         check_key_dir(keys)
@@ -321,7 +317,7 @@ def test_s006_14_a_real_run_prints_the_app_id_line_and_edits_no_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     hub = FakeHub(installed=["shipmill/shipmill", "cli-agent-spec/cli-agent-spec"])
-    keys = tmp_path / "keys"
+    keys = tmp_path / ".config" / "shipmill"
     browser = Clicker()
     opened: list[str] = []
 
@@ -331,33 +327,38 @@ def test_s006_14_a_real_run_prints_the_app_id_line_and_edits_no_config(
             browser(url)
 
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
-    code = _app_create(tmp_path, args(json=True), hub, FakeSigner(), TOKEN, both, keys)
+    code = run(tmp_path, hub, "--json", browse=both, ask=lambda prompt: "")
     out = capsys.readouterr()
     assert code == 0
     assert all("/settings/apps/" not in url for url in opened)  # every repo was covered: no page to open
-    assert "  app_id = 4242" in out.err.splitlines()
     data = json.loads(out.out)
     assert data == {
+        "ok": True,
+        "command": "app-create",
         "owner": "romamo",
         "owner_type": "User",
         "public": True,
         "name": "shipmill-romamo",
-        "reason": PERSONAL_PUBLIC,
+        "reason": "romamo, as chosen; public, since 2 gated repos are elsewhere",
         "repos": ["cli-agent-spec/cli-agent-spec", "shipmill/shipmill"],
         "app_id": 4242,
         "slug": "shipmill-agent",
         "key": str(keys / "app-4242.pem"),
         "installed": ["cli-agent-spec/cli-agent-spec", "shipmill/shipmill"],
+        "missing": [],
+        "warnings": [],
+        "page": "https://github.com/settings/apps/shipmill-agent/installations",
+        "complete": True,
+        "prove": f"{cli_command()} --repo <gate checkout> gate <owner/repo> --dry-run",
     }
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and keys not in p.parents} == before
-    assert config_lines(Created(4242, "shipmill-agent", keys / "app-4242.pem"))[2] == "  app_id = 4242"
 
 
 def test_s006_15_json_on_a_dry_run_is_the_plan_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code = _app_create(tmp_path, args(dry_run=True, json=True), FakeHub(), FakeSigner(), TOKEN, None, tmp_path / "k")
-    out = capsys.readouterr()
-    assert code == 0 and "plan: shipmill-romamo under romamo, public" in out.err.splitlines()
-    assert set(json.loads(out.out)) == {"owner", "owner_type", "public", "name", "reason", "repos"}
+    code = run(tmp_path, FakeHub(), "--dry-run", "--json")
+    found = set(json.loads(capsys.readouterr().out))
+    plan_keys = {"owner", "owner_type", "public", "name", "reason", "repos", "warnings"}
+    assert code == 0 and found == {"ok", "command"} | plan_keys
 
 
 def test_s006_13_the_command_exits_1_naming_a_repo_left_uninstalled(
@@ -370,10 +371,10 @@ def test_s006_13_the_command_exits_1_naming_a_repo_left_uninstalled(
         if url.startswith("http://127.0.0.1"):
             browser(url)
 
-    code = _app_create(tmp_path, args(), hub, FakeSigner(), TOKEN, local, tmp_path / "keys", install_seconds=0)
+    code = run(tmp_path, hub, "--owner", "romamo", browse=local, sleep=no_wait, now=Late())
     lines = capsys.readouterr().out.splitlines()
     assert code == 1
-    assert "already installed on shipmill/shipmill" in lines
+    assert "  app_id = 4242" in lines
     assert (
         "not installed on cli-agent-spec/cli-agent-spec; "
         "install it at https://github.com/settings/apps/shipmill-agent/installations"
@@ -452,7 +453,9 @@ class Recorder(io.StringIO):
 
 def test_s006_19_each_line_is_flushed_as_it_happens(tmp_path: Path) -> None:
     stream = Recorder()
-    _app_create(tmp_path, args(dry_run=True), FakeHub(), FakeSigner(), TOKEN, out=stream)
+    hub = FakeHub(installed=["shipmill/shipmill", "cli-agent-spec/cli-agent-spec"])
+    with redirect_stderr(stream):
+        run(tmp_path, hub, "--owner", "romamo", browse=Clicker())
     lines = stream.getvalue().splitlines()
     assert lines[0].startswith("looking for the accounts you administer")
     assert [f.count("\n") for f in stream.flushed] == list(range(1, len(lines) + 1))
@@ -473,10 +476,21 @@ def test_s006_20_an_interactive_run_asks_for_the_owner(tmp_path: Path) -> None:
         if url.startswith("http://127.0.0.1"):
             browser(url)
 
-    keys = tmp_path / "keys"
-    _app_create(tmp_path, args(), hub, FakeSigner(), TOKEN, local, keys, install_seconds=0, out=stream, ask=answer)
+    with redirect_stderr(stream):
+        run(tmp_path, hub, browse=local, sleep=no_wait, now=Late(), ask=answer)
     lines = stream.getvalue().splitlines()
     assert asked == ["Owner [1-3, Enter for romamo]: "]
     assert "  1. romamo (personal) (default)" in lines
     assert "plan: shipmill-agent under shipmill, public" in lines
     assert "  why: shipmill, as chosen; public, since 1 gated repo is elsewhere" in lines
+
+
+def test_s007_9_the_install_step_is_app_installs_own_guide(tmp_path: Path) -> None:
+    """S-007-9: a new App on no repo yet names each account's click, as `app-install` does"""
+    told = io.StringIO()
+    with redirect_stderr(told):
+        run(tmp_path, FakeHub(), "--owner", "romamo", browse=Clicker(), sleep=no_wait, now=Late())
+    page = "https://github.com/settings/apps/shipmill-agent/installations"
+    lines = told.getvalue().splitlines()
+    assert f"GitHub needs your click. Open {page}" in told.getvalue()
+    assert "  shipmill: click Install, choose Only select repositories, pick shipmill/shipmill" in lines

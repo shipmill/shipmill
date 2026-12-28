@@ -12,7 +12,7 @@ from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, doctor
 from shipmill.errors import ReleaseError
 from shipmill.policy import Lane, Policy
-from shipmill.ticks import HOURLY, Ticks, needed
+from shipmill.policy.ticks import HOURLY, Ticks, needed
 
 from .conftest import POLICY, Repo
 

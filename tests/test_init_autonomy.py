@@ -6,14 +6,13 @@ import tomllib
 import pytest
 
 from shipmill.autonomy import DEPLOY_DEFAULT, AutonomyPolicy, EnvironmentName, Stage
-from shipmill.cli import main
 from shipmill.config import config_path
 from shipmill.doctor import OPERATE_CALLER
 from shipmill.errors import ReleaseError
-from shipmill.init import init_operate
 from shipmill.policy import Policy
 
 from .conftest import Repo
+from .connecting import init_operate, main
 
 DEFAULTS = AutonomyPolicy()
 ENVIRONMENTS = """
@@ -118,6 +117,6 @@ def test_s040_16_init_operate_refuses_an_edit_it_cant_make_and_writes_nothing(re
 
 def test_s040_16_init_operate_refuses_without_a_policy(repo: Repo) -> None:
     config_path(repo.root).unlink()
-    with pytest.raises(ReleaseError, match="no release policy"):
+    with pytest.raises(ReleaseError, match="no settings at"):
         init_operate(repo.root, force=False)
     assert not (repo.root / OPERATE_CALLER).exists()
