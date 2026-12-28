@@ -19,7 +19,7 @@ type Readers = Callable[[str], Runner]
 """The runner that reads a repo, owner/name, as the config spells it"""
 
 PAGE = 100
-"""A page of reports, comments, labels, and sub-issues (GitHub caps sub-issues at 100)"""
+"""A page of reports, comments, labels, sub-issues, and blocked-by issues (GitHub caps sub-issues at 100)"""
 
 CHUNK = 20
 """The children read in one query, each under its own alias"""
@@ -50,6 +50,9 @@ query($owner: String!, $name: String!, $number: Int!) {
         nodes { databaseId body createdAt lastEditedAt author { __typename login } authorAssociation }
       }
       subIssues(first: 100) {
+        pageInfo { hasNextPage } nodes { number state stateReason closedAt repository { nameWithOwner } }
+      }
+      blockedBy(first: 100) {
         pageInfo { hasNextPage } nodes { number state stateReason closedAt repository { nameWithOwner } }
       }
     }
@@ -164,13 +167,14 @@ def reports(run: Runner, repo: str) -> list[dict[str, Any]]:
 
 
 def report(run: Runner, repo: str, number: int) -> dict[str, Any]:
-    """A trusted report's body, labels, every comment (oldest first), and sub-issues"""
+    """A trusted report's body, labels, every comment (oldest first), sub-issues, and the issues it is
+    blocked by (#3718)"""
     ref = f"{repo}#{number}"
     base: Variables = {**named_repo(repo), "number": number}
     issue = repository(run, REPORT, base, ref).get("issue")
     if not isinstance(issue, dict):
         raise ShipmillError(f"reading {ref}: no such issue")
-    for field in ("labels", "subIssues"):
+    for field in ("labels", "subIssues", "blockedBy"):
         if issue[field]["pageInfo"]["hasNextPage"]:
             raise ShipmillError(f"{ref} has more than {PAGE} {field}, which this read does not page")
     comments = issue["comments"]

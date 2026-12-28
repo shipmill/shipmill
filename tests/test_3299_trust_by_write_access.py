@@ -264,6 +264,7 @@ def reporting(number: int, login: str) -> Runner:
             "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": "upstream"}]},
             "comments": {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": []},
             "subIssues": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+            "blockedBy": {"pageInfo": {"hasNextPage": False}, "nodes": []},
         }
         return {"data": {"repository": {"issue": issue}}}
 
