@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.438.1] - 2026-12-28
+
+### Fixed
+
+- `shipmill gate --dry-run --walk` and the tick's items now name the same `waits_on`, holder and chain as `shipmill items show`: an open issue waits on its not-closed blocked-by targets, shipmill's marks and its open sub-issues, which the triage read now prints on its line (`blocked_by`, `depends`, `sub_issues`), plus its IN_PROGRESS note's open pull requests and its grouped opportunity, so a held project's issue blocked by a postponed issue reads `postponed` in both, and `items show` counts a parent's open sub-issues too (#3760)
+
 ## [0.438.0] - 2026-12-28
 
 ### Changed
@@ -6386,7 +6392,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.438.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.438.1...HEAD
+[0.438.1]: https://github.com/shipmill/shipmill/compare/v0.438.0...v0.438.1
 [0.438.0]: https://github.com/shipmill/shipmill/compare/v0.437.0...v0.438.0
 [0.437.0]: https://github.com/shipmill/shipmill/compare/v0.436.0...v0.437.0
 [0.436.0]: https://github.com/shipmill/shipmill/compare/v0.435.0...v0.436.0
