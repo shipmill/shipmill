@@ -1998,7 +1998,7 @@ def test_s173_37_the_golden_files_and_the_old_ticks_cases_are_gone_and_the_page_
     assert [name for name in ("tick_cases.py", "golden/gate") if (root / "tests" / name).exists()] == []
     page = (root / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
     size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
-    assert "| 4.3 gate and tick, spec 173 | 31 | 89,732 | 25,327 | 20,934 and 17,931 |" in size
+    assert "| 4.3 gate and tick, spec 173 | 31 | 89,763 | 25,331 | 20,944 and 17,933 |" in size
 
 
 # -- S-173-4: `host`, D-237's rules -------------------------------------------------------------

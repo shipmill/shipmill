@@ -499,9 +499,9 @@ four more moved names and tests for the switch:
 
 | Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
 |---|---|---|---|---|
-| 4.3 gate and tick, spec 173 | 31 | 89,732 | 25,327 | 20,934 and 17,931 |
+| 4.3 gate and tick, spec 173 | 31 | 89,763 | 25,331 | 20,944 and 17,933 |
 
-Its code is 1.2 times as long as the code it replaced, and as long as spec 173 gave its slices. Of the 67,411
+Its code is 1.2 times as long as the code it replaced, and as long as spec 173 gave its slices. Of the 67,430
 lines the tests added, 42,475 were golden files, recordings and fixtures. The last pull request deletes the golden
 files with the old whole-tick tests, about 56,000 lines, so they are not in the row.
 
