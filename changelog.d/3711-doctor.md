@@ -1,3 +1,0 @@
-### Changed
-
-- v2: `shipmill doctor` runs from v2's commands, and `shipmill.doctor` and `shipmill.agent_as_person` are gone (spec 175). It gives the same rows, one line each on a terminal or with `--text`; off a terminal it prints one JSON object with `failed` and the `rows`, each a `status`, a `name` and a `detail`, and a refusal as an object with exit 2. It still exits 1 when a row is `FAIL`. A config that sets a key shipmill removed (`[notices]`, `[roadmap]`, or `prs`, `notify`, `remind_hours`, `credit` or `state_labels` of `[agents]`) gets a `FAIL` row that names the key and the `shipmill upgrade --apply` that takes it out, where `doctor` used to warn or say nothing, so it now exits 1 there. It no longer keeps the product token it mints on disk (#3711)

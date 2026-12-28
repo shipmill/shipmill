@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.441.0] - 2026-12-28
+
+### Changed
+
+- v2: `shipmill doctor` runs from v2's commands, and `shipmill.doctor` and `shipmill.agent_as_person` are gone (spec 175). It gives the same rows, one line each on a terminal or with `--text`; off a terminal it prints one JSON object with `failed` and the `rows`, each a `status`, a `name` and a `detail`, and a refusal as an object with exit 2. It still exits 1 when a row is `FAIL`. A config that sets a key shipmill removed (`[notices]`, `[roadmap]`, or `prs`, `notify`, `remind_hours`, `credit` or `state_labels` of `[agents]`) gets a `FAIL` row that names the key and the `shipmill upgrade --apply` that takes it out, where `doctor` used to warn or say nothing, so it now exits 1 there. It no longer keeps the product token it mints on disk (#3711)
+
 ## [0.440.3] - 2026-12-28
 
 ### Fixed
@@ -6436,7 +6442,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.441.0...HEAD
+[0.441.0]: https://github.com/shipmill/shipmill/compare/v0.440.3...v0.441.0
 [0.440.3]: https://github.com/shipmill/shipmill/compare/v0.440.2...v0.440.3
 [0.440.2]: https://github.com/shipmill/shipmill/compare/v0.440.1...v0.440.2
 [0.440.1]: https://github.com/shipmill/shipmill/compare/v0.440.0...v0.440.1
