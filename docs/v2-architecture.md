@@ -91,7 +91,9 @@ A test reads every v2 module's imports (an AST walk, no new dependency) and hold
   or the clock (the clock is an argument); `model.py`'s rule from spec 146, kept
 - `ops` imports `domain` and `policy`, and reaches GitHub, git and the store only through
   protocols `domain` declares (`ItemSource`, `Hub`, `VerdictStore`), so an operation is tested
-  with a fake and no network
+  with a fake and no network. It also holds the answers computed from the same facts that write nothing,
+  such as `item_answer.py`, `host_checks.py` and the merge gate's rules: a module's folder says what it may
+  import, not that it writes
 - `forge`, `store` and `host` implement those protocols and hold no rule. `store` and `host` import
   neither each other nor `forge`; `forge` may import `host`, which it asks what a push would send
 - `reconcile` and `commands` call `ops` and read through `domain`'s protocols; neither writes
@@ -100,6 +102,8 @@ A test reads every v2 module's imports (an AST walk, no new dependency) and hold
   type and the `View` type, never a result type or a field name
 - no v2 module imports an old flat module, except through the entries of one allowlist in that
   test; the list only shrinks, and the old tree is deleted when it is empty (section 4.6)
+- every layer but `domain` may import `cli_command` and `UVX`, how a hint names the CLI, from the package's
+  `__init__.py`, which is not part of the old tree (spec 175)
 
 Old code may import v2. That is how a moved concept stays declared once while unmoved commands
 still use it.
@@ -417,6 +421,10 @@ page first put in 4.4), `merge-checks`, `app-token`, `app-login`, `app-logout`, 
 maintainer's rule of 2026-12-26 nothing is compared with the old code: no case list, no recorded output, no
 replay, but ordinary tests, a review and a real run of each command.
 
+It is built. Of the old tree a v2 module now reaches two modules alone: `commands/entry.py` hands `deprecations` and
+`script gh-call` to `cli.py`, and `policy/legacy.py` hands the old settings reader's calls to `refused.py`. Both go with
+4.6.
+
 ### 4.6 Removal
 
 Spec 176 ([176-v2-removal.md](specs/176-v2-removal.md)) gives four slices. When 4.4 and 4.5 are done, the old
@@ -514,6 +522,16 @@ last, which holds the docs and this row:
 
 Its code is 1.2 times as long as the code it replaced, and 0.8 times what spec 174 gave its slices. The
 tests grew by about 2,100 lines (3,309 added, 1,174 deleted).
+
+4.5 is built. Its pull requests were measured on 2026-12-28, one for each build issue of spec 175 but the
+last, which holds the docs and this row:
+
+| Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
+|---|---|---|---|---|
+| 4.5 setup and the rest, spec 175 | 8 | 25,357 | 22,756 | 19,673 and 17,233 |
+
+Its code is 1.1 times as long as the code it replaced, and 0.9 times what spec 175 gave its slices. The
+tests grew by about 100 lines (5,413 added, 5,315 deleted).
 
 The effort was not measured, so its column stands as the first estimate. Most of a move's lines
 are lifted, so they cost less than new ones.

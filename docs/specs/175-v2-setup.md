@@ -1,6 +1,6 @@
 # S-175: v2 phase 4.5, setup and the rest: nine slices, four of them before the gate's switch
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -334,3 +334,70 @@ The first three are the maintainer's. The rest are technical.
 - shipmill/shipmill#3712: S-175-26, S-175-27, S-175-28, S-175-29, S-175-30
 
 ## Verification
+
+Checked on the head of shipmill/shipmill#3752 with the pull request that adds this section on top: every
+test file named below ran and passed. Each line gives the pull request that built it, and shipmill/shipmill#3712 is the
+last slice's issue, whose pull request holds this section.
+
+- S-175-1: shipmill/shipmill#3715: `tests/test_s175_line_files.py`: every edit leaves the other lines as they were,
+  and a retired id is not handed out again, holds
+- S-175-2: shipmill/shipmill#3715: `tests/test_s175_line_files.py`: `review check`, the merge gate and `decide
+  classify` read the same areas, holds
+- S-175-3: shipmill/shipmill#3715: `tests/test_s175_line_files.py` and `tests/test_delivery_hooks.py`: a broken file
+  exits 2 naming each problem, a crash exits 1, holds
+- S-175-4: shipmill/shipmill#3713: `tests/test_s175_repo_scripts.py`: both scripts exit by their answer, and `spec
+  open` and `state watch` read the checks in their own process, holds
+- S-175-5: shipmill/shipmill#3713: `tests/test_s175_repo_scripts.py`: a conflict marker fails, a path in backticks
+  is found, no log exits 0, and the three inputs give no finding, holds
+- S-175-6: shipmill/shipmill#3713: `tests/test_s175_repo_scripts.py`: `suite-lock` exits with its command's code,
+  and a package module named `test_*.py` is no test, holds
+- S-175-7: shipmill/shipmill#3717: `tests/test_s175_setup.py`: every form of the `[changelog]` table is read, and a
+  config `policy` refuses stops the command before a write, holds
+- S-175-8: shipmill/shipmill#3717: `tests/test_s175_setup.py`: nothing is written without `--fix`, and with it the
+  three things alone, holds
+- S-175-9: shipmill/shipmill#3717: `tests/test_s175_setup.py`: an App without its key never falls back to the
+  person, and no identity means no write, holds
+- S-175-10: shipmill/shipmill#3736: `tests/test_s175_upgrade.py`: a config with a removed key is listed and edited,
+  and `--propose` prints lines, holds
+- S-175-11: shipmill/shipmill#3736: `tests/test_s175_upgrade.py`: the proposed issue is in the item cache's rows,
+  holds
+- S-175-12: shipmill/shipmill#3736: `tests/test_s175_upgrade.py`: only a major above the pin offers it, and the edit
+  changes shipmill's `uses:` lines and the local land job alone, holds
+- S-175-13: shipmill/shipmill#3736: `tests/test_s175_merge_checks.py`: the one reader of a branch's rules has the
+  three callers, holds
+- S-175-14: shipmill/shipmill#3735: `tests/test_s175_app.py`: the token alone or git's lines on stdout, and nothing
+  on stdout at a failure, holds
+- S-175-15: shipmill/shipmill#3735: `tests/test_s175_app.py`: no token in an output, an argument, a ledger line or a
+  result's repr, and each file made 0600, holds
+- S-175-16: shipmill/shipmill#3735: `tests/test_s175_app.py`: the helper, started as a process, calls the stand-in
+  `gh` through `shipmill.forge.budget`, and an older login is still read, holds
+- S-175-17: shipmill/shipmill#3728: `tests/test_s175_plugin_checks.py`: the tick and `doctor` take the checks from
+  v2, and the old modules are gone, holds
+- S-175-18: shipmill/shipmill#3728: `tests/test_plugin_clean.py`: nothing changes without `--apply`, off a terminal,
+  or with no user-scope install, holds
+- S-175-19: shipmill/shipmill#3746: `tests/test_s175_connect.py`: no form overwrites a file without `--force`, and
+  actionlint accepts every workflow written, holds
+- S-175-20: shipmill/shipmill#3746: `tests/test_s175_connect.py`: every workflow pins the running version's major
+  tag, holds
+- S-175-21: shipmill/shipmill#3746: `tests/test_s175_connect.py`: the key is on disk with mode 0600 before the
+  install is asked for, and a missing answer names its flag, holds
+- S-175-22: shipmill/shipmill#3746: `tests/test_s175_connect.py` and `tests/test_launchd_precheck.py`: one
+  repository's job is written, printed or removed, and `--every` is refused, holds
+- S-175-23: shipmill/shipmill#3752: `tests/test_s175_doctor.py`: every row has its three fields, and exit 1 comes
+  from a `FAIL` alone, holds
+- S-175-24: shipmill/shipmill#3752: `tests/test_s175_doctor.py`: the removed key is one `FAIL` row beside every
+  other row, holds
+- S-175-25: shipmill/shipmill#3752: `tests/test_s175_doctor.py` and `tests/test_doctor_product.py`: nothing is
+  written in the three places, holds
+- S-175-26: shipmill/shipmill#3712: `tests/test_v2_imports.py`: `commands.MOVED` lacks the two commands alone, and
+  `ALLOWED` holds two entries, holds
+- S-175-27: shipmill/shipmill#3712: `tests/test_v2_imports.py`: no v2 module calls a settings type's own `load` or
+  `parse`. `shipmill gh` and the writes read the `[agents]` table alone, by `policy.raw` and its strict parser with
+  unknown keys read past, so a broken table elsewhere stops no write; the merge gate they ask reads `policy.judged`,
+  holds
+- S-175-28: shipmill/shipmill#3712: `tests/test_triage_state.py`: a proposal the release workflow closed is no
+  suspect close, holds
+- S-175-29: shipmill/shipmill#3712: `tests/test_v2_routing.py`: the console script and `python -m shipmill` give the
+  same answers, `shipmill.cli` never loaded, holds
+- S-175-30: shipmill/shipmill#3712: `tests/test_v2_imports.py` and section 5 of `docs/v2-architecture.md`: the row
+  of the eight pull requests, holds
