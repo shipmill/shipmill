@@ -15,7 +15,7 @@ from shipmill.store.walk_records import record_of, row_of
 
 from . import watch_out as watch
 from .fixtures.watch_rows import write as fixture
-from .old_tick import watch_state
+from .tick_parts import watch_state
 
 EXPECTED = json.loads((Path(fixture.__file__).parent / "expected.json").read_text(encoding="utf-8"))
 NOW = fixture.NOW

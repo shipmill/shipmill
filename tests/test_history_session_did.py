@@ -15,11 +15,10 @@ from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.errors import ReleaseError
 
 from .host_commands import main
-from .old_tick import history_step
-from .test_gate import FakeClaude
-from .test_gate_prune import GATE, REPO, repo, tick
+from .test_gate_prune import GATE, REPO, repo
 from .test_history import LATER, NOW, ends, gate_state, launch_line, own_state, quiet, show, write_log
 from .test_worktrees import Checkout
+from .tick_parts import history_step
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
 
@@ -121,25 +120,6 @@ def test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log(tmp_path: Pa
     record, decision = quiet()
     assert history_step(tmp_path, record, LATER, decision, None, repo=REPO) is None
     assert {e["session"]: e["touched"] for e in ends(tmp_path)} == {"abc": [], "gone": None}
-
-
-def test_s138_3_a_gate_tick_records_its_repos_touched_numbers(repo: Checkout) -> None:
-    """The gate passes its own repo to the end step"""
-    state = gate_state(repo)
-    now = dt.datetime.now(dt.UTC)
-    history.append(state / history.TICKS, launch_line("abc", now - dt.timedelta(minutes=30)))
-    write_log(
-        state,
-        "abc",
-        use("a", "uvx shipmill==0.293.1 gh issue comment 12 --body-file tmp/c.md"),
-        answer("a"),
-        OK | {"result": "Commented on #12"},
-        written=now - dt.timedelta(minutes=1),
-    )
-    decision, *_ = tick(repo, FakeClaude(), findings=())
-    assert decision.history_error is None
-    [end] = ends(state)
-    assert (end["summary"], end["touched"]) == ("Commented on #12", [12])
 
 
 # -- S-138-4: lines written before ------------------------------------------------------------------

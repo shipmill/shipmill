@@ -4,7 +4,6 @@
 modules answered it, kept in `expected.json` by the published wheel"""
 
 import ast
-import dataclasses
 import datetime as dt
 import json
 import typing
@@ -26,7 +25,7 @@ from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.listing import Blocker, Source
 from shipmill.domain.reference import ItemRef
 
-from . import source_tree, tick_cases
+from . import source_tree
 from .fixtures.start_predicate import write as fixture
 
 EXPECTED = json.loads(fixture.EXPECTED.read_text(encoding="utf-8"))
@@ -142,40 +141,6 @@ def test_s173_14_a_hold_goes_through_its_item_only_when_nobody_holds_it_by_itsel
     [found] = start.holds(candidate_of((hold,)), facts_of(fixture.FACTS[facts]), NOW)
     assert found.holder is holder
     assert listing.clause_of(found, REPO).on == through
-
-
-# -- the golden files keep the holder's old text, which the comparison writes from `on`
-
-GOLDEN_HOLD = tick_cases.load(tick_cases.GOLDEN / "test_start.json")[
-    "test_s130_2_the_walk_holds_a_build_row_with_an_open_wait_on_the_list_read"
-][0]["decision"]["held"][0][1][0]
-TYPED = start.Held(
-    Clause.BLOCKER, GOLDEN_HOLD["reason"], GOLDEN_HOLD["clears"], Holder.NOBODY, ItemRef.parse(GOLDEN_HOLD["holder"])
-)
-
-
-def as_recorded(clause: Clause) -> dict[str, Any]:
-    return {**GOLDEN_HOLD, "clause": clause.value}
-
-
-@pytest.mark.parametrize("clause", [Clause.BLOCKER, Clause.SPEC, Clause.REVERT])
-def test_s173_14_a_wrong_holder_or_item_still_differs_from_the_golden_file(clause: Clause) -> None:
-    right = dataclasses.replace(TYPED, clause=clause)
-    assert right.on is not None
-
-    def fields(held: start.Held) -> set[str]:
-        return {line.partition(":")[0] for line in tick_cases.differences(as_recorded(clause), tick_cases.plain(held))}
-
-    assert fields(right) == set()
-    for holder in set(Holder) - {Holder.NOBODY}:
-        assert fields(dataclasses.replace(right, holder=holder)) == {"holder"}
-    assert fields(dataclasses.replace(right, on=ItemRef(right.on.repo, 99))) == {"holder", "on.item"}
-    assert fields(dataclasses.replace(right, on=None)) == {"holder", "on"}
-
-
-def test_s173_14_a_veto_window_is_compared_as_nobodys() -> None:
-    window = dataclasses.replace(TYPED, clause=Clause.VETO)
-    assert tick_cases.plain(window)["holder"] == "nobody"
 
 
 # -- one predicate, one parse

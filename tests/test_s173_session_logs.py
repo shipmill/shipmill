@@ -232,6 +232,7 @@ def test_s173_9_a_dead_sessions_fix_is_what_failed_it(tmp_path: Path) -> None:
     assert unreached.summary().endswith("; its log is empty")
 
 
+# proves: S-048-24
 @pytest.mark.parametrize(
     ("state", "after", "seconds", "dead"),
     [("failed", 9000, None, True), ("done", 60, 60, True), ("done", 61, None, False), (None, 5, 5, True)],

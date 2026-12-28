@@ -5,6 +5,7 @@ import dataclasses
 import json
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -43,7 +44,7 @@ REPO = "acme/widgets"
 KEPT = Prechecks((KeptRead("p", '"e"', "d"),), NOW, ("#77",), None, "main", False)
 
 
-def called(git: Git, dry_run: bool = False, **more: object) -> gate.Tick:
+def called(git: Git, dry_run: bool = False, **more: Any) -> gate.Tick:
     """A tick of the command on this checkout, which starts nothing and reads no GitHub"""
 
     def settings() -> AgentsConfig:
@@ -116,7 +117,7 @@ class Lists:
 
     def listing(self) -> Listing:
         self.asked += 1
-        return Listing({}, NOW)
+        return Listing({})
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
@@ -175,13 +176,3 @@ def test_2668_only_an_ok_end_of_the_probe_lifts_a_refusal_however_long_it_ran(
     noted_by_end(seams, probe, end, EndReads(lambda: over - MINUTE, lambda: False), over, False)
     found = load_preflight(tmp_path, Preflight.REFUSED, key)
     assert found is not None and found.holds is not lifts
-
-
-@pytest.mark.parametrize("text", ["{", '{"cause": "claude_auth"}'])
-def test_2492_a_malformed_pause_record_is_refused_naming_its_file(tmp_path: Path, text: str) -> None:
-    path = preflight_path(tmp_path, Preflight.CLAUDE, "login")
-    path.parent.mkdir(parents=True)
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(ShipmillError, match=r"login\.json is malformed"):
-        load_preflight(tmp_path, Preflight.CLAUDE, "login")
-    assert path.read_text(encoding="utf-8") == text

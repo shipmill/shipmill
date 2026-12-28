@@ -26,7 +26,6 @@ from shipmill.policy.roles import ResolvedRole
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 
-from .old_cases import holds
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -62,10 +61,7 @@ def after(last: Launch = LAST, end: End | None = None) -> World:
 # -- the last session's end
 
 
-@holds(
-    "test_gate_in_flight::test_s048_24_the_first_tick",
-    "test_gate_in_flight::test_s048_24_an_interactive_session_listed",
-)
+# proves: S-048-24
 def test_the_first_tick_after_a_result_records_it_and_says_it() -> None:
     world = after()
     world.sessions.result = RESULT
@@ -77,12 +73,7 @@ def test_the_first_tick_after_a_result_records_it_and_says_it() -> None:
     assert "write last-result.json" not in world.seen
 
 
-@holds(
-    "test_gate_api_key_pause::test_s100_12_a_dead",
-    "test_gate_token::test_s035_13",
-    "test_gate_in_flight::test_s048_24_a_dead",
-    "test_gate_in_flight::test_s048_24_a_session_without",
-)
+# proves: S-035-13, S-048-24
 def test_a_session_that_died_or_gave_no_result_records_none() -> None:
     dead = after(end=End.ERROR)
     dead.sessions.result = RESULT
@@ -111,13 +102,7 @@ def kept_flight(world: World, flight: InFlight) -> None:
     world.precheck = replace(world.precheck, kept=replace(world.precheck.kept, flight=flight))
 
 
-@holds(
-    "test_gate_precheck::test_s103_1_an_unchanged",
-    "test_gate_precheck_move::test_s138_12_an_unchanged",
-    "test_gate_precheck::test_s103_11_a_tick_without",
-    "test_gate_fetch_once::test_2502_a_quiet_tick",
-    "test_questions_limit::test_s120_7_an_unchanged_pre_check",
-)
+# proves: S-120-7
 def test_a_pre_check_that_wants_nothing_reads_nothing_else_and_is_quiet() -> None:
     world = World()
     prechecked(world, runs=False)
@@ -130,11 +115,6 @@ def test_a_pre_check_that_wants_nothing_reads_nothing_else_and_is_quiet() -> Non
     assert not {"refresh", "settings", "change check", "hold"} & set(world.seen)
 
 
-@holds(
-    "test_gate_precheck::test_s103_1_the_quiet_line",
-    "test_gate_quiet_handed::test_s138_10_a_pre_checks",
-    "test_gate_quiet_handed::test_s138_11",
-)
 def test_that_quiet_names_what_was_in_flight_with_its_hands_and_the_last_result() -> None:
     world = World()
     prechecked(world, runs=False)
@@ -158,7 +138,6 @@ def test_that_quiet_reads_no_hand_when_nothing_in_flight_is_an_agents() -> None:
     assert "settings" not in world.seen
 
 
-@holds("test_gate_quiet_handed::test_s138_10_a_pull_request_a_live")
 def test_that_quiet_holds_a_live_sessions_pull_request_while_it_runs() -> None:
     world = World(config(max_sessions=2))
     prechecked(world, runs=False)
@@ -174,7 +153,6 @@ def test_that_quiet_holds_a_live_sessions_pull_request_while_it_runs() -> None:
     assert live is not None and gone is not None and live.handed != gone.handed
 
 
-@holds("test_gate_held::test_s130_14_a_malformed_held_json_fails")
 @pytest.mark.parametrize("runs_check", [True, False])
 def test_a_malformed_held_json_fails_a_walking_tick_and_a_quiet_one(runs_check: bool) -> None:
     world = World()
@@ -188,7 +166,6 @@ def test_a_malformed_held_json_fails_a_walking_tick_and_a_quiet_one(runs_check: 
 # -- the refreshed config
 
 
-@holds("test_app::test_s004_2_app_key_is", "test_app::test_s004_2_app_key_without_app_id")
 def test_an_app_key_without_an_app_id_fails_the_tick_after_the_refresh() -> None:
     world = World()
     with pytest.raises(ShipmillError, match="sets no app_id") as failed:
@@ -205,7 +182,6 @@ def test_a_refresh_that_makes_the_gate_interactive_stops_an_api_key() -> None:
     assert (found.action, found.facts.headless, read) == (Action.CLAUDE_AUTH, False, [])
 
 
-@holds("test_gate_prune::test_a_refresh")
 def test_a_gate_worktree_the_refresh_detached_is_said() -> None:
     """#247"""
     world = World()
@@ -213,11 +189,6 @@ def test_a_gate_worktree_the_refresh_detached_is_said() -> None:
     assert ended(tick(world.ports(), world.given())).decision.facts.detached == world.checkout.detached
 
 
-@holds(
-    "test_gate_config_once::test_2502_a_walk",
-    "test_gate_fetch_once::test_2502_a_tick_whose_head",
-    "test_gate_uncovered::test_2502_a_checkout",
-)
 def test_a_pre_check_that_saw_origins_head_spares_the_state_read_its_fetch() -> None:
     """D-158: the landing branch is current when the kept digest is the head's"""
     world = World()
@@ -238,13 +209,7 @@ def limit(session: str = "s1") -> CredentialPause:
     return CredentialPause(End.LIMIT, session, NOW)
 
 
-@holds(
-    "test_gate_pause::test_s089_6_while",
-    "test_gate_pause::test_s089_6_any",
-    "test_gate_limit_end_claims::test_s157_1_a_limit",
-    "test_gate_api_key_pause::test_s100_14_a_login",
-    "test_gate_github_auth::test_s048_5",
-)
+# proves: S-048-5, S-089-6
 def test_a_paused_credential_starts_nothing_once_the_claims_are_let_go() -> None:
     last = claimed(LAST, 3)
     world = after(last, End.LIMIT)
@@ -257,7 +222,7 @@ def test_a_paused_credential_starts_nothing_once_the_claims_are_let_go() -> None
     assert not {"app", "change check", "login check"} & set(world.seen)
 
 
-@holds("test_gate_uncovered::test_another_credentials", "test_gate_live_pauses::test_s116_13_a_limit")
+# proves: S-116-13
 def test_only_an_end_on_this_gates_credential_is_handed_to_its_pause() -> None:
     for ran_with, seen in (("login", limit()), ("0123456789abcdef", None)):
         world = after(replace(LAST, credential=ran_with), End.LIMIT)
@@ -278,7 +243,7 @@ class Noting(CredentialSide):
         return super().holds(noted, retry)
 
 
-@holds("test_gate_live_pauses::test_s116_13_the_end_is_read_once")
+# proves: S-116-13
 def test_a_live_launchs_end_on_this_credential_counts_when_the_newest_wrote_none() -> None:
     world = after()
     world.agents = config(max_sessions=3)
@@ -293,12 +258,6 @@ NETWORK = PreflightPause(Preflight.NETWORK, "host", NOW, REPO, "no route", "wait
 REFUSED = PreflightPause(Preflight.REFUSED, "login", NOW, REPO, "403", "ask", session="s2")
 
 
-@holds(
-    "test_gate_limit_end_claims::test_s157_1_a_github_limit",
-    "test_gate_limit_end_claims::test_s157_1_a_tick_held",
-    "test_gate_uncovered::test_a_session_whose_end_paused",
-    "test_gate_outside_ends::test_s095_3",
-)
 @pytest.mark.parametrize("end", [End.DISK, End.GITHUB_LIMIT, End.NETWORK])
 def test_an_end_that_pauses_the_host_keeps_its_claims_until_that_pause_is_over(end: End) -> None:
     last = claimed(LAST, 3)
@@ -314,11 +273,7 @@ def test_an_end_that_pauses_the_host_keeps_its_claims_until_that_pause_is_over(e
     assert (standing(hub), world.launches.kept) == ({}, Launches(LAST))
 
 
-@holds(
-    "test_gate_limit_end_claims::test_s157_1_a_live",
-    "test_gate_uncovered::test_a_live_launchs_network",
-    "test_gate_live_pauses::test_s116_13_a_github_limit",
-)
+# proves: S-116-13
 @pytest.mark.parametrize(
     ("host", "by_end", "kept"), [(HOST, None, True), (None, NETWORK, True), (None, REFUSED, False), (None, None, False)]
 )
@@ -338,7 +293,6 @@ def test_a_live_launchs_end_that_pauses_the_host_keeps_the_newests_claims_too(
     assert standing(hub) == ({3: ("gate s1", 60)} if kept else {})
 
 
-@holds("test_session_network_end::test_an_api_403", "test_session_network_end::test_one_probe_gate")
 def test_a_pause_by_an_end_is_asked_last_and_an_ok_end_may_lift_it() -> None:
     world = after()
     world.pauses.host = world.host
@@ -350,7 +304,7 @@ def test_a_pause_by_an_end_is_asked_last_and_an_ok_end_may_lift_it() -> None:
     assert ended(tick(world.ports(), world.given())).decision.reason == "limit"
 
 
-@holds("test_gate_live_pauses::test_s116_14_a_live_session_still")
+# proves: S-116-14
 def test_a_pause_beside_live_sessions_names_them() -> None:
     world, live = after(), launched("s2", pid=8)
     world.agents = config(max_sessions=3)
@@ -375,16 +329,7 @@ class Verdict:
         return f"GitHub can't be reached ({self.problem})"
 
 
-@holds(
-    "test_gate_github_auth::test_s048_4_a_failed_app_check",
-    "test_gate_github_auth::test_s048_4_any_other",
-    "test_gate_github_auth::test_s048_4_github_answering",
-    "test_gate_github_auth::test_s048_4_github_rate_limiting",
-    "test_gate_headless::test_s005_11_a_failing",
-    "test_gate_headless::test_d21_an_interactive_tick_whose_app",
-    "test_app::test_s004_3",
-    "test_app::test_s004_5",
-)
+# proves: S-048-4
 @pytest.mark.parametrize("mode", list(Mode))
 def test_an_app_that_fails_its_check_reads_no_state_and_may_pause_the_host(mode: Mode) -> None:
     world = World(replace(config(mode), app_id=7))
@@ -396,7 +341,6 @@ def test_an_app_that_fails_its_check_reads_no_state_and_may_pause_the_host(mode:
     assert "change check" not in world.seen
 
 
-@holds("test_gate_headless::test_s005_11_headless_with_app_id_and_no_app")
 def test_an_app_id_with_no_app_check_given_fails_the_tick() -> None:
     world = World(replace(config(), app_id=7))
     world.github.app_error = ShipmillError("app_id 7 is set, but no App check was given")
@@ -438,7 +382,7 @@ def test_the_host_holds_by_the_pause_this_tick_wrote_the_newests_first(newest: b
     assert world.host.noted == [own if newest else live]
 
 
-@holds("test_gate_live_pauses::test_s116_13_an_ok")
+# proves: S-116-13
 @pytest.mark.parametrize(
     ("last", "end", "asked"),
     [

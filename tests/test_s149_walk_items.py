@@ -5,22 +5,18 @@ tick writes `items` from its own reads; and the listing's text groups by the pla
 import ast
 import datetime as dt
 import json
-from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 from shipmill import model
-from shipmill.autonomy import Autonomy
-from shipmill.domain.gate.gate_records import Action, End, Hand
+from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.listing import Verdicts
-from shipmill.domain.gate.tick_items import NO_WALK, still_items, tick_items
+from shipmill.domain.gate.tick_items import still_items, tick_items
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import PLAN_ROWS
 from shipmill.domain.gate.walk_records import ListedMark, Snapshot
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Holder, Kind, Labels, Reading, Walk
@@ -28,10 +24,7 @@ from shipmill.store.gate_snapshot import snapshot_of, snapshot_roles
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
 
-from .old_tick import tick_lines
-from .test_gate_not_taken import FLAGS as TICK_FLAGS
-from .test_gate_not_taken import LISTED_ISSUES, WAITING, keep, tick_json
-from .test_gate_walk import LATER, NOW, REPO, Source, cfg, tick
+from .test_gate_walk import NOW, REPO, Source
 from .test_gate_walk import checkout as checkout
 from .test_s141_listing import AT, FIRST, SHA, by_number, issues, listed, pull, reading, walked
 from .test_s149_reading_chain import blocked_behind_a_question
@@ -43,7 +36,6 @@ from .test_watch_goal_states import ws as ws
 
 SRC = Path(model.__file__).parent
 LISTING = ("domain/gate/listing.py", "domain/gate/tick_items.py")
-PLACED = ("holder", "own", "chain", "root", "clears")
 PLAN = 60  # a goal plan waiting on the maintainer's accept
 ANSWER_BY = "2026-12-01"
 PLAN_ROWS_READ = [
@@ -177,20 +169,6 @@ def test_s149_9_next_frees_what_moves_behind_the_maintainers_root() -> None:
     assert found.lines() == ["  next: takes nothing", "  after #12 moves, #11 and #10 move"]
 
 
-def test_s149_9_the_listing_carries_next_and_prints_it_after_the_decision(tmp_path: Path, checkout: Git) -> None:
-    printed = listing_of(tmp_path)
-    assert printed["next"] == {"takes": [], "frees": [{"root": f"#{PULL}", "frees": [f"#{BLOCKER}", f"#{ISSUE}"]}]}
-    source = Source({3: [HANDED_PULL]}, pulls={AGENTS_PULL: pull()})
-    decision = tick(checkout, source, dry_run=True, walk_now=True, verdicts=lambda n, c, b: Verdicts({}))
-    assert decision.listing is not None and decision.listing.next.takes == (AGENTS_PULL,)
-    lines = tick_lines(decision, None, (), (), True, "holder")
-    at = lines.index(f"  next: takes #{AGENTS_PULL}")
-    assert lines[:at] == tick_lines(
-        replace(decision, listing=None), None, (), (), True, "holder"
-    )  # the decision's lines
-    assert lines[at + 1].startswith(f"{REPO}: ")  # then the listing
-
-
 def test_s149_9_the_text_names_what_an_answer_frees(tmp_path: Path) -> None:
     source = Source({4: [ASKED]}, pulls={PULL: pull()})
     found = listed(walked(tmp_path, source), fixture())
@@ -221,24 +199,6 @@ def test_s149_9_an_issue_with_a_second_blocker_moves_to_the_agent_once_the_root_
 # -- S-149-10
 
 
-def test_s149_10_a_walking_tick_writes_items_and_next_beside_not_taken(checkout: Git) -> None:
-    from shipmill.roles import resolve
-
-    keep(checkout, WAITING, NOW)
-    ran: list[object] = []
-    source = Source({3: [HANDED_PULL]}, pulls={AGENTS_PULL: pull()})
-    tick(checkout, source, agents=cfg(land=Autonomy.OBSERVE), roles=resolve, verdicts=lambda *a: ran.append(a))
-    data = tick_json(checkout)
-    assert data["not_taken"]["issues"] == LISTED_ISSUES  # as #2486 writes it
-    found = items_of(data)
-    assert sorted(found) == sorted([AGENTS_PULL, *(int(n) for n in WAITING)])
-    assert all(set(r) >= {"read_at", *PLACED} and not {"verdict", "verdict_error"} & set(r) for r in found.values())
-    assert found[AGENTS_PULL]["read_at"] == NOW.isoformat() and found[12]["read_at"] == NOW.isoformat()
-    assert all(r["walk"] != "due" for r in found.values())
-    assert data["next"] == {"takes": [], "frees": []}  # observe: the tick hands nothing, and no answer frees one
-    assert ran == []  # no pr_gate.py run for a tick's items
-
-
 def test_s149_10_an_item_past_the_one_the_tick_hands_is_not_reached(tmp_path: Path) -> None:
     source = Source({3: [HANDED_PULL], 6: [FIRST]}, pulls={AGENTS_PULL: pull()})
     ticked = walked(tmp_path, source)
@@ -259,39 +219,7 @@ def test_s149_10_a_tier_the_list_read_skipped_says_so(tmp_path: Path) -> None:
     assert (found[21]["walk"], found[21]["reason"]) == (None, "tier 4 skipped by the list read")
 
 
-def test_s149_10_a_tick_that_didnt_walk_writes_the_issues_of_the_snapshot_alone(checkout: Git) -> None:
-    from shipmill.roles import resolve
-
-    source = Source({3: [HANDED_PULL]}, pulls={AGENTS_PULL: pull()})
-    agents = cfg(land=Autonomy.OBSERVE)
-    tick(checkout, source, agents=agents, roles=resolve)
-    keep(checkout, WAITING, LATER)
-    quiet = tick(checkout, source, LATER, agents=agents, roles=resolve)
-    assert quiet.action is Action.QUIET and quiet.walk is not None and quiet.walk.tiers == ()
-    data = tick_json(checkout)
-    found = items_of(data)
-    assert sorted(found) == sorted(int(n) for n in WAITING)  # the issues alone
-    assert all((r["walk"], r["reason"]) == (None, NO_WALK) for r in found.values())
-    assert found[12]["own"] == "maintainer" and "next" not in data
-    assert data["not_taken"]["issues"] == LISTED_ISSUES
-
-
 # -- S-149-4
-
-
-def test_s149_4_the_listing_and_a_walking_tick_place_every_item_both_walked_alike(checkout: Git) -> None:
-    triage = {str(n): r for n, r in fixture().items()} | {"7": reading(7, "NEW")}
-    keep(checkout, triage, NOW, list(TICK_FLAGS))
-    source = Source({4: [ASKED], 6: [FIRST]}, pulls={PULL: pull()})
-    dry = tick(checkout, source, dry_run=True, walk_now=True, verdicts=lambda n, c, b: Verdicts({}))
-    assert dry.listing is not None
-    listing = items_of(dry.listing.record())
-    tick(checkout, source)
-    ticked = items_of(tick_json(checkout))
-    both = [n for n in listing if n in ticked and listing[n]["walk"] is not None and ticked[n]["walk"] is not None]
-    assert sorted(both) == sorted([ISSUE, 7, PULL, BLOCKER])
-    for n in both:
-        assert {k: ticked[n][k] for k in PLACED} == {k: listing[n][k] for k in PLACED}, n
 
 
 def test_s149_4_no_module_places_a_holder_through_links_but_model_chain() -> None:
@@ -356,17 +284,3 @@ def test_s149_10_a_snapshot_reading_this_release_cant_parse_leaves_the_items_unr
     assert snapshot_of(path) is None and still_items(REPO, None, None) is None
     path.write_text(json.dumps({"flags": [], "triage": {"7": reading(7, "NEW")}, "read": NOW.isoformat()}), "utf-8")
     assert snapshot_of(path) is not None
-
-
-def test_s149_10_a_quiet_tick_over_an_unreadable_snapshot_still_writes_not_taken(checkout: Git) -> None:
-    from shipmill.roles import resolve
-
-    source = Source({3: [HANDED_PULL]}, pulls={AGENTS_PULL: pull()})
-    agents = cfg(land=Autonomy.OBSERVE)
-    tick(checkout, source, agents=agents, roles=resolve)
-    broken = {n: {k: v for k, v in r.items() if k != "note"} for n, r in WAITING.items()}
-    keep(checkout, broken, LATER)
-    quiet = tick(checkout, source, LATER, agents=agents, roles=resolve)
-    assert quiet.action is Action.QUIET
-    data = tick_json(checkout)
-    assert "items" not in data and "next" not in data

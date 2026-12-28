@@ -7,13 +7,11 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from shipmill import cli_command, config_marks, thread_marks
 from shipmill.agent_marker import marked
-from shipmill.agents import Login, RoleName
 from shipmill.app import (
     NOTICE_PERMISSIONS,
     OPTIONAL_PERMISSIONS,
@@ -24,40 +22,26 @@ from shipmill.app import (
     Identity,
     Installation,
 )
-from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.sweep_writes import Notice
-from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.errors import ReleaseError
-from shipmill.forge.installation_reads import ApiReads, open_reads
+from shipmill.forge.installation_reads import open_reads
 from shipmill.github import PROPOSAL_LABEL, Forbidden
-from shipmill.host.git import Git, state_dir
 from shipmill.ops.permission_issue import (
-    LABEL,
-    NO_APP,
-    ROLE_LABEL,
     Candidate,
     Seams,
     carrier,
     notice,
     sweep_permissions,
 )
-from shipmill.roles import ResolvedRole
-from shipmill.store.walk_records import SWEEP, load_swept, save_swept
-from shipmill.version import Version
 
 from . import (
     configs,
-    items,
     test_units,  # its TestLongBodies' gh, read off the module so its tests aren't collected here
 )
 from .conftest import POLICY
-from .old_tick import Decision, tick_lines
 from .test_app import FakeSigner, key_file
-from .test_gate import checkout
-from .test_gate_walk import INCIDENT, LATER, NOW, REPO, Source, cfg, tick
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+from .test_gate_walk import NOW, REPO
 
 APP_ID = 7
 APP = Identity(APP_ID, "demo-agent", 99, Path("/k.pem"))
@@ -73,7 +57,6 @@ NEEDING = GATE + ENVIRONMENTS
 HOME = '\n[product]\nrepos = ["romamo/alpha"]\n'
 USER_APP = AppRecord("demo-agent", "romamo", False)
 ORG_APP = AppRecord("demo-agent", "shipmill", True)
-MAINTAINERS = (ResolvedRole(RoleName("maintainer"), (Login("amy"), Login("bob")), (), False),)
 
 
 @dataclass
@@ -137,59 +120,7 @@ def run(reads: FakeReads, repo: str = REPO, dry_run: bool = False) -> tuple[Noti
     return notice(reads, lambda: writer, repo, APP_ID, ("amy", "bob"), dry_run), writer
 
 
-@dataclass
-class Opened:
-    """The seams the gate is given, each opening logged"""
-
-    reads: FakeReads
-    writer: FakeWriter
-    opened: list[str] = field(default_factory=list)
-
-    def seams(self) -> Seams[Identity]:
-        def reads(identity: Identity) -> FakeReads:
-            self.opened.append("reads")
-            return self.reads
-
-        def writer(identity: Identity) -> FakeWriter:
-            self.opened.append("writer")
-            return self.writer
-
-        return Seams(reads, writer)
-
-
-def swept(git: Git, opened: Opened, source: Source | None = None, app: bool = True, **flags: Any) -> Decision:
-    return tick(
-        git,
-        source or Source(),
-        agents=cfg(app_id=APP_ID) if app else cfg(),
-        app=lambda app_id: APP,
-        app_env=lambda identity: {},
-        roles=lambda config, login: MAINTAINERS,
-        permissions=opened.seams(),
-        **flags,
-    )
-
-
-def stored(git: Git) -> dict[str, Any]:
-    found: dict[str, Any] = json.loads((state_dir(git) / SWEEP).read_text())
-    return found
-
-
 # -- filing
-
-
-def test_s060_2_the_carriers_sweep_files_one_issue_in_its_own_repo(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING})
-    opened = Opened(reads, FakeWriter(reads, REPO))
-    decision = swept(checkout, opened)
-    [(title, body, labels, assignees)] = opened.writer.created
-    assert body.split("\n")[:2] == items.pair(check=True, repo=REPO).split("\n")
-    under = "\n".join(body.split("\n")[2:4])  # under its `item check=yes` pair
-    assert under == PAIR == configs.permission_pair("deployments", "read")
-    assert title == "Grant the App Deployments: read and accept it on its installation"
-    assert labels == (LABEL, ROLE_LABEL) == ("shipmill-permission", "role:maintainer")
-    assert assignees == ("amy", "bob")  # the users the maintainer role resolves to on this tick
-    assert decision.permissions == "permissions: filed #100 Deployments: read"
 
 
 def test_s060_2_gh_assigns_the_issue_as_it_creates_it(tmp_path: Path) -> None:
@@ -231,16 +162,6 @@ def test_s060_4_an_issue_with_the_marker_anywhere_in_the_installation_files_no_s
     assert done.parts == (f"Deployments: read in {where}#5{'' if still_open else ' (closed)'}",)
 
 
-def test_s060_4_a_later_sweep_files_no_second_issue(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING})
-    opened = Opened(reads, FakeWriter(reads, REPO))
-    swept(checkout, opened)
-    # a later sweep runs the notice only at a new version (D-171)
-    later = swept(checkout, opened, sweep_now=True, now=LATER, version=lambda: Version.parse("999.0.0"))
-    assert len(opened.writer.created) == 1
-    assert later.permissions == f"permissions: Deployments: read in {REPO}#100"
-
-
 def test_s060_5_no_repo_needing_the_permission_files_nothing() -> None:
     reads = FakeReads({REPO: GATE, "romamo/other": GATE})
     done, writer = run(reads)
@@ -280,77 +201,6 @@ def test_s060_6_a_closed_issue_or_a_granted_one_still_missing_is_left_as_it_is()
     still = FakeReads({REPO: NEEDING}, {REPO: [PermissionItem(REPO, 5, MARK, True)]})
     done, writer = run(still)
     assert writer.closed == [] and writer.created == []  # open and still missing: nothing written
-
-
-# -- when it runs
-
-
-def test_s060_16_a_tick_at_the_same_version_reads_no_installation(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING})
-    opened = Opened(reads, FakeWriter(reads, REPO))
-    source = Source({1: [INCIDENT]})
-    swept(checkout, opened, source)
-    assert opened.opened == ["reads", "writer"]
-    opened.opened.clear()
-    reads.log.clear()
-    for when, signature, sweep in ((LATER, "sig", False), (LATER, "moved", False), (LATER, "moved", True)):
-        source.signature = signature  # no change, then a change, then a sweep: none at a new version
-        decision = swept(checkout, opened, source, now=when, sweep_now=sweep)
-        assert decision.permissions is None
-    assert opened.opened == [] and reads.log == []
-    assert stored(checkout)["permissions"] == {"parts": ["filed #100 Deployments: read"]}  # the last notice's, kept
-
-
-def test_s060_16_a_gate_without_app_id_reads_and_writes_nothing_and_says_so(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING})
-    opened = Opened(reads, FakeWriter(reads, REPO))
-    decision = swept(checkout, opened, app=False)
-    assert opened.opened == [] and reads.log == []
-    assert decision.permissions == NO_APP == "permissions: none read, [agents] sets no app_id"
-    assert "permissions" not in stored(checkout)
-
-
-def test_s060_16_a_dry_run_writes_nothing_and_names_what_it_would_file(checkout: Git) -> None:
-    reads = FakeReads(
-        {REPO: NEEDING}, {REPO: [PermissionItem(REPO, 3, config_marks.PermissionMark("x", "read"), True)]}
-    )
-    opened = Opened(reads, FakeWriter(reads, REPO))
-    decision = swept(checkout, opened, dry_run=True, sweep_now=True)
-    assert "writer" not in opened.opened and opened.writer.created == []
-    assert decision.permissions == "permissions: would file Deployments: read"
-    assert tick_lines(decision, None, (), (), True)[0].endswith("; permissions: would file Deployments: read")
-    assert not (state_dir(checkout) / SWEEP).exists()
-    granted = FakeReads({REPO: NEEDING}, {REPO: [PermissionItem(REPO, 5, MARK, True)]}, GRANTING)
-    done, writer = run(granted, dry_run=True)
-    assert writer.closed == [] and done.line() == "permissions: would close #5"
-
-
-# -- where it shows
-
-
-def test_s060_8_the_decision_line_and_sweep_json_carry_the_notice(checkout: Git) -> None:
-    reads = FakeReads({REPO: NEEDING})
-    decision = swept(checkout, Opened(reads, FakeWriter(reads, REPO)))
-    assert tick_lines(decision, None, (), (), False)[0].endswith("; permissions: filed #100 Deployments: read")
-    assert stored(checkout)["permissions"] == {"parts": ["filed #100 Deployments: read"]}
-    for kept in (Notice(("closed #5",)), Notice(error="refused"), None):
-        save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (), None, None, kept))
-        assert load_swept(state_dir(checkout) / SWEEP) == Swept(NOW, (), None, None, kept)
-
-
-def test_s060_8_a_refused_write_is_the_lines_and_the_tick_goes_on(checkout: Git, tmp_path: Path) -> None:
-    reads = FakeReads({REPO: NEEDING})
-    failed = swept(checkout, Opened(reads, Refusing(reads, REPO)), Source({1: [INCIDENT]}))
-    other = Git(tmp_path / "other")
-    other.root.mkdir()
-    other.run("init", "-q")
-    other.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
-    plain = tick(other, Source({1: [INCIDENT]}), agents=cfg(app_id=APP_ID), app=lambda a: APP, app_env=lambda i: {})
-    assert (failed.action, failed.work, failed.walk) == (plain.action, plain.work, plain.walk)
-    assert failed.action is Action.LAUNCH
-    error = "gh issue create failed: Resource not accessible by integration (HTTP 403)"
-    assert failed.permissions == f"permissions failed: {error}"
-    assert stored(checkout)["permissions"] == {"error": error}
 
 
 # -- the carrier
@@ -488,72 +338,6 @@ def test_s060_14_a_token_granting_more_is_refused(tmp_path: Path, granted: dict[
     identity = Identity(APP_ID, "demo-agent", 99, key_file(tmp_path))
     with pytest.raises(ReleaseError, match="broader than the notice asks; refusing it"):
         open_reads(identity, REPO, FakeSigner(), api, lambda: NOW)
-
-
-def test_s060_14_the_token_reaches_no_session_and_every_write_goes_through_the_gates_writer(
-    checkout: Git, tmp_path: Path
-) -> None:
-    api = InstallationApi()
-    identity = Identity(APP_ID, "demo-agent", 99, key_file(tmp_path))
-    held: list[ApiReads] = []
-    written: list[Identity] = []
-    reads_seen = FakeReads({REPO: NEEDING})
-    writer = FakeWriter(reads_seen, REPO)
-
-    def reads(who: Identity) -> ApiReads:
-        opened = open_reads(who, REPO, FakeSigner(), api, lambda: NOW)
-        held.append(opened)
-        return opened
-
-    def as_gate(who: Identity) -> FakeWriter:
-        written.append(who)
-        return writer
-
-    envs: list[Mapping[str, str]] = []
-
-    def app_env(who: Identity) -> dict[str, str]:
-        env = {"GH_TOKEN_HELPER": "bin/gh"}
-        envs.append(env)
-        return env
-
-    decision = tick(
-        checkout,
-        Source({1: [INCIDENT]}),
-        agents=cfg(app_id=APP_ID),
-        app=lambda app_id: identity,
-        app_env=app_env,
-        roles=lambda config, login: MAINTAINERS,
-        permissions=Seams(reads, as_gate),
-    )
-    assert decision.action is Action.LAUNCH and len(held) == 1
-    # the only repo's config isn't on the fake API: no candidate, so nothing filed and nothing written
-    assert decision.permissions is not None and written == []
-    assert all("ghs_installation-wide" not in value for env in envs for value in env.values())
-    for path in state_dir(checkout).rglob("*"):
-        if path.is_file():
-            assert "ghs_installation-wide" not in path.read_text(encoding="utf-8", errors="replace"), path
-
-
-def test_s060_15_a_refused_token_files_nothing_names_the_failure_and_the_tick_goes_on(
-    checkout: Git, tmp_path: Path
-) -> None:
-    api = InstallationApi(mint_status=403)
-    identity = Identity(APP_ID, "demo-agent", 99, key_file(tmp_path))
-    reads_seen = FakeReads({REPO: NEEDING})
-    writer = FakeWriter(reads_seen, REPO)
-    decision = tick(
-        checkout,
-        Source({1: [INCIDENT]}),
-        agents=cfg(app_id=APP_ID),
-        app=lambda app_id: identity,
-        app_env=lambda who: {},
-        permissions=Seams(lambda who: open_reads(who, REPO, FakeSigner(), api, lambda: NOW), lambda who: writer),
-    )
-    assert decision.action is Action.LAUNCH and decision.work == (INCIDENT,)
-    assert writer.created == []
-    assert decision.permissions is not None and decision.permissions.startswith("permissions failed: POST ")
-    assert "answered 403" in decision.permissions
-    assert stored(checkout)["permissions"]["error"] == decision.permissions.removeprefix("permissions failed: ")
 
 
 def test_s060_15_a_refused_read_files_nothing() -> None:

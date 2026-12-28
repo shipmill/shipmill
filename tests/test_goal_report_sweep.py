@@ -18,7 +18,7 @@ from shipmill.reconcile.state_read import StateRead
 from tests.test_intake_plans import BOT
 
 from . import watch_out
-from .old_tick import watch_state
+from .tick_parts import watch_state
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the scripts' spelling)

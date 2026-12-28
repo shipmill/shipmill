@@ -26,7 +26,7 @@ from shipmill.model import ItemRef
 from . import questions, threads, watch_out
 from .conftest import at_origin_head, inited_checkout
 from .moved_commands import Ran, Run, help_of, moved, refusal
-from .old_tick import decide
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -1,27 +1,22 @@
-"""What the old cases still read of a tick, over v2's report (spec 173, slice 18): the decision as one record, the
-record of `gate --json` and the printed lines by the arguments the old gate's own functions took. Slice 22 deletes
-this file with the cases"""
+"""One step or one read of a tick, by plain arguments: a decision as one record, the record of `gate --json` and the
+printed lines, the change check with its walk, and the walk alone"""
 
 import datetime as dt
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from shipmill.app import Identity
 from shipmill.commands.gate import (
     CheckoutConfig,
     EndedLog,
     Files,
     HostSide,
     Journal,
-    Plugin,
     Prechecker,
     RunFiles,
     first_read,
-    prune_trees,
     watched_tier,
 )
 from shipmill.domain.gate import depends
@@ -74,9 +69,9 @@ from shipmill.domain.gate.tick_items import TickItems
 from shipmill.domain.gate.tick_journal import TickEntry, noted
 from shipmill.domain.gate.tick_report import TickBeside, TickReport, TickTold
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, ListedMark, Questions, StartHeld, Swept
-from shipmill.domain.gate.walked import Live, Met, Picked, Walked
+from shipmill.domain.gate.walked import Live, Met, Pick, Picked, Sweep, Walked
 from shipmill.domain.gate.watch_row import GateRead, WatchRow
-from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls
+from shipmill.domain.gate.worktrees import Judged
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import ChangeReads, through_gh
@@ -85,7 +80,6 @@ from shipmill.forge.open_pulls import open_pulls
 from shipmill.forge.tick_read import TickReads
 from shipmill.github import GhCli
 from shipmill.github_auth import GitHubAuth
-from shipmill.host.git import Git
 from shipmill.ops import gate_prune
 from shipmill.policy.agents import AgentsConfig, Mode
 from shipmill.policy.autonomy import Autonomy, Hold
@@ -98,7 +92,8 @@ from shipmill.reconcile.journal import journal_step
 from shipmill.reconcile.precheck import Prechecked
 from shipmill.reconcile.running import busy
 from shipmill.reconcile.state_read import StateRead, WatchState
-from shipmill.reconcile.walk import Rows, WalkInput, walk
+from shipmill.reconcile.walk import Rows, WalkInput
+from shipmill.reconcile.walk import walk as v2_walk
 from shipmill.refused import CATALOGUE
 from shipmill.store import gate_records
 from shipmill.store.gate_snapshot import SNAPSHOT
@@ -170,71 +165,6 @@ class Decision:
     def told(self) -> TickReport:
         """The report it reads, which `gate --json` and the lines are written from"""
         return _made(self) if self.report is None else self.report
-
-
-def of_report(report: TickReport) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
-    """The old gate's return: the decision, the launched session, the waiting ones and the pruned worktrees"""
-    found, one, told, beside = report.decision, report.launch.chosen, report.told, report.beside
-    facts, handing, walked, checks = found.facts, found.handing, found.walk, found.checks
-    taken = () if walked is None or walked.taken is None else (walked.taken,)
-    decision = Decision(
-        found.action,
-        found.reason,
-        taken if handing is None else (handing.item,),
-        identity=found.writes_as,
-        follow=one.follow,
-        mode=None if facts.headless is None else Mode.HEADLESS if facts.headless else Mode.INTERACTIVE,
-        asks_as=found.asks_as,
-        loaded=checks.plugin.raw if isinstance(checks.plugin, Plugin) else None,
-        switched=told.switched,
-        detached=facts.detached,
-        auth=checks.login,
-        github=checks.github if isinstance(checks.github, GitHubAuth) else None,
-        dead=facts.dead,
-        credential=facts.credential,
-        prune=report.prune,
-        catch_up=report.catch_up,
-        walk=report.walk,
-        running=found.running,
-        in_flight=found.in_flight,
-        refused=tuple(key for key in told.refused if isinstance(key, RefusedKey)),
-        verify=one.verify,
-        denied=beside.denied,
-        reads_as=told.reads_as,
-        history_error=report.history_error,
-        sandbox_refused=beside.sandbox_refused,
-        sandbox_grant=one.grant,
-        live=beside.live,
-        not_taken=beside.not_taken,
-        starts=tuple(SessionStart(begun.session, begun.at) for begun in report.launch.begun),
-        ready=report.launch.ready,
-        items=beside.items,
-        report=report,
-    )
-    if handing is not None:
-        decision = replace(
-            decision,
-            stop=handing.finished,
-            tier=handing.tier,
-            subjects=handing.subjects,
-            idle=handing.idle,
-            more=handing.more,
-        )
-    if walked is not None:
-        said = walked.said
-        decision = replace(
-            decision,
-            decisions=walked.asked,
-            upgrades=said.upgrades,
-            permissions=said.permissions,
-            cache_error=walked.unkept,
-            questions=said.questions,
-            wip=said.wip,
-            held=said.held,
-            rows=walked.rows,
-            listing=walked.listing,
-        )
-    return decision, one.session, report.waiting, report.pruned
 
 
 def _whole(
@@ -316,7 +246,7 @@ def decide(
     changes = rows.changes(None)
     swept = Swept(now, tuple(rows.sweep(changes)), None)
     lands = land is not Autonomy.OBSERVE
-    found = walk(WalkInput(rows, changes, swept, handed, now, retry, lands, questions=questions))
+    found = v2_walk(WalkInput(rows, changes, swept, handed, now, retry, lands, questions=questions))
     return walked_decision(found, sessions, retry, land)
 
 
@@ -597,16 +527,10 @@ def tick_walk(
 
 # -- small reads --------------------------------------------------------------------------------------
 
-type SessionEnv = Callable[[Identity], Mapping[str, str]]
-
 
 def state_scripts(found: Loaded | None, version: Version | None = None) -> StateScripts:
     install = None if found is None or found.error is not None else found.install
     return StateScripts.of(None if install is None else install.version, version or running())
-
-
-def pruner(git: Git, pulls: TreePulls, sessions: OpenSessions) -> Callable[[dt.datetime, bool], Sequence[Judged]]:
-    return partial(prune_trees, git, pulls, sessions)
 
 
 def held_items(changes: Changes, repo: str) -> list[ItemRef]:
@@ -625,3 +549,49 @@ def ends_hold(seams: EndSeams, state: Path, last: Launch, end: End, now: dt.date
     """What holds the tick that noted its last session's end (#2493)"""
     noted = noted_by_end(seams, last, end, end_reads(state, last), now, False)
     return held_by_end(seams, () if noted is None else (noted,), now, False)
+
+
+def walk(
+    source: Source,
+    changes: Changes,
+    swept: Sweep,
+    handed: Handed,
+    now: dt.datetime,
+    retry: dt.timedelta,
+    lands: bool,
+    dead: str | None = None,
+    idle_days: int = 0,
+    waited_read: Mapping[ItemRef, WaitedItem] | None = None,
+    claimed: Callable[[], Mapping[int, Claim]] | None = None,
+    questions: int | None = None,
+    pick: Pick | None = None,
+    *,
+    room: int = 1,
+    one_each: bool = False,
+    live: Live | None = None,
+    cleared: Mapping[int, dt.datetime] | None = None,
+    wip: int | None = None,
+    trace: dict[int, Met] | None = None,
+) -> Walked:
+    """The walk by plain arguments, those a test leaves out as a tick with nothing to say gives them"""
+    given = WalkInput(
+        source,
+        changes,
+        swept,
+        handed,
+        now,
+        retry,
+        lands,
+        None if dead is None else GateSession(dead),
+        idle_days,
+        waited_read or {},
+        claimed,
+        questions,
+        pick,
+        room=room,
+        one_each=one_each,
+        live=live or Live(),
+        cleared=cleared or {},
+        wip=wip,
+    )
+    return v2_walk(given, trace)

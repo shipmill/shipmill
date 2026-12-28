@@ -37,7 +37,6 @@ from shipmill.policy.agents import Mode
 from shipmill.policy.autonomy import Hold
 from shipmill.reconcile.journal import journal_step
 
-from .old_cases import holds
 from .run_world import ENDED, ONE, THREE, TWO, Log, RunWorld
 from .tick_world import HOUR, MINUTE, NOW, REPO, CredentialSide, config, hand, issue, launched, moved, runs, walk_of
 
@@ -78,7 +77,6 @@ def ran(*sessions: str) -> RunWorld:
 # -- the tick's line
 
 
-@holds("test_history::test_s113_1_a_quiet", "test_history::test_s113_1_every")
 def test_every_tick_adds_a_line_with_its_record_and_its_end() -> None:
     world = RunWorld()
     world.run()
@@ -92,11 +90,7 @@ def test_every_tick_adds_a_line_with_its_record_and_its_end() -> None:
     assert "count the states" not in world.seen
 
 
-@holds(
-    "test_history::test_s113_2",
-    "test_gate_journal_why::test_s113_3",
-    "test_gate_precheck_move::test_s138_16",
-)
+# proves: S-113-2
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_launchs_line_names_its_session_its_item_its_tier_and_when_it_began(mode: Mode) -> None:
     world = due(3)
@@ -113,7 +107,7 @@ def test_a_launchs_line_names_its_session_its_item_its_tier_and_when_it_began(mo
     assert world.seconds()["session_start"] == 1.0
 
 
-@holds("test_gate_waits::test_s136_1", "test_gate_live_record::test_s116_18_a_launch")
+# proves: S-136-1
 def test_above_max_sessions_1_the_line_names_each_session_with_its_item_and_waits_in_launch_order() -> None:
     world = due(3, cap=3)
     ready = NOW - 10 * MINUTE
@@ -130,7 +124,6 @@ def test_above_max_sessions_1_the_line_names_each_session_with_its_item_and_wait
     assert entry.waits == (Wait(ONE, 8, ready, WaitFrom.UPDATED, 660), Wait(TWO, 3, NOW, WaitFrom.SEEN, 60))
 
 
-@holds("test_gate_not_taken::test_ticks_jsonl")
 def test_a_walks_line_keeps_its_rows_what_it_cant_take_and_the_states_tier_6_read() -> None:
     world = due(3)
     world.files.waits, world.journal.counted = NotTaken(NOW, ()), {"NEW": 2}
@@ -179,7 +172,6 @@ def test_a_row_is_kept_as_its_kind_and_numbers_and_never_its_text() -> None:
 # -- the end of each session
 
 
-@holds("test_history_session_did::", "test_gate_journal_gaps::test_s173_24_a_sessions")
 def test_a_sessions_end_is_read_once_from_its_log_and_counted_from_its_own_start() -> None:
     world = ran(ONE)
     start = BEGAN + 5 * MINUTE
@@ -212,7 +204,6 @@ def test_a_session_with_no_log_has_an_end_that_says_nothing_of_it() -> None:
     assert world.journal.asked == [("log", ONE, BEGAN + MINUTE)]
 
 
-@holds("test_gate_journal_gaps::test_s173_24_a_malformed_result")
 def test_a_malformed_log_is_the_history_error_alone() -> None:
     world = ran(ONE)
     world.journal.logs[ONE] = log(End.OK, ValueError("a result's result must be a string, got 5"))
@@ -222,10 +213,6 @@ def test_a_malformed_log_is_the_history_error_alone() -> None:
     assert (world.journal.ended, world.recorded().action, world.journal.retained) == ({}, "QUIET", [])
 
 
-@holds(
-    "test_gate_journal_gaps::test_s173_24_a_session_a",
-    "test_gate_journal_gaps::test_s173_24_a_session_gate",
-)
 @pytest.mark.parametrize("by", ["a STALLED tick", "gate.json", "gate.json's live"])
 def test_a_session_the_gate_stopped_ended_stopped_whatever_its_log_says(by: str) -> None:
     world = ran(ONE, TWO)
@@ -320,7 +307,6 @@ def test_an_error_ticks_line_is_all_it_adds() -> None:
 # -- retention, and a history that can't be written
 
 
-@holds("test_gate_live_record::test_s116_18_d122", "test_gate_journal_gaps::test_s173_24_an_old")
 def test_retention_keeps_the_logs_gate_json_and_handed_json_name() -> None:
     world = RunWorld()
     world.run()

@@ -12,27 +12,21 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import _parser, main
-from shipmill.commands.gate import STATE_FILES
+from shipmill.commands.gate import STATE_FILES, Tick
 from shipmill.deprecations import STATE_LABELS_ROW
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git, state_dir
 from shipmill.policy import Policy
 
 from . import source_tree
 from .conftest import POLICY, Repo
 from .test_deprecations_report import PLAIN, Fake, run
-from .test_gate_walk import INCIDENT, cfg, tick
 from .test_gate_walk import checkout as checkout
-from .test_state_from_labels import Listed4, item, listing
-from .tick_cases import gate
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"
 STATE_PREFIXES = ("holder:", "step:", "zone:")
 LABELS_JSON = "labels.json"
-# labels.json as an earlier release's reconcile left it, malformed so a read of it would fail
-LEFT = '{"at": "not a time"}\n'
 WARNING = Check(
     "WARN",
     STATE_LABELS_ROW,
@@ -65,28 +59,7 @@ def test_s131_4_no_module_names_a_state_label_or_labels_json() -> None:
     ]
     assert named == []
     assert LABELS_JSON not in STATE_FILES  # the gate keeps no such file
-    assert "labels" not in inspect.signature(gate).parameters  # no reconcile to pass
-
-
-@pytest.mark.parametrize("key", [None, False, True])
-def test_s131_4_a_sweep_tick_leaves_a_labels_json_an_earlier_release_wrote_unread_and_unwritten(
-    checkout: Git, key: bool | None
-) -> None:
-    path = state_dir(checkout) / LABELS_JSON
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(LEFT, encoding="utf-8")
-    source = Listed4({1: [INCIDENT]}, listed=listing(item(7, "holder:agent")))
-    decision = tick(checkout, source, agents=cfg(state_labels=key))  # a first tick sweeps
-    assert decision.walk is not None and decision.walk.sweep
-    assert path.read_text(encoding="utf-8") == LEFT  # malformed, so a read would have failed the tick
-    assert not hasattr(decision, "labels")
-
-
-def test_s131_4_a_sweep_tick_writes_no_labels_json(checkout: Git) -> None:
-    source = Listed4({1: [INCIDENT]}, listed=listing(item(7)))
-    decision = tick(checkout, source, agents=cfg(state_labels=True))
-    assert decision.walk is not None and decision.walk.sweep
-    assert not (state_dir(checkout) / LABELS_JSON).exists()
+    assert "labels" not in inspect.signature(Tick).parameters  # no reconcile to pass
 
 
 # -- S-131-5: `shipmill labels` and its modules are gone

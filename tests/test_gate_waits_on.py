@@ -10,76 +10,25 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from shipmill import command_marks
 from shipmill.agent_marker import marked
-from shipmill.agents import Mode
-from shipmill.domain.gate.change_check import Marker, Pull
-from shipmill.domain.gate.gate_records import Action, Hand, Handed, Head, WaitedItem
-from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.gate.change_check import Marker
+from shipmill.domain.gate.gate_records import WaitedItem
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import waited_items, waits, waits_on
 from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
-from shipmill.store.gate_records import HANDED, save_handed
 
-from .old_tick import watch_state
 from .test_gate import checkout
-from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
+from .test_gate_walk import NOW, REPO
+from .tick_parts import watch_state
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
-SHA = "a" * 40
-HEAD = Head(SHA, "SUCCESS")
-BEFORE = NOW - dt.timedelta(hours=25)  # a hand past retry_hours (24)
 BOT = "shipmill-demo[bot]"
 APP = {"__typename": "Bot", "login": "shipmill-demo"}  # the bot as GraphQL spells its login
 PERSON = {"__typename": "User", "login": "amy"}
-PRS = Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")
-
-
-def seed(git: Git, idle: bool = False) -> None:
-    hands = {"PRS_OPEN #3": Hand(GateSession("s0"), BEFORE, HEAD, idle=idle)}  # an interactive gate's: no end
-    save_handed(state_dir(git) / HANDED, Handed(hands))
-
-
-def unchanged() -> dict[int, Pull]:
-    return {3: Pull(HEAD, BEFORE - dt.timedelta(hours=1))}
-
-
-# -- the walk
-
-
-@pytest.mark.parametrize("idle", [False, True], ids=["past retry", "already idle"])
-def test_s089_12_an_idle_subject_whose_waited_item_changed_since_its_hand_is_handed_again(
-    checkout: Git, idle: bool
-) -> None:
-    seed(checkout, idle)
-    source = Source({3: [PRS]}, pulls=unchanged(), waits={3: BEFORE + dt.timedelta(hours=2)})
-    decision = tick(checkout, source, NOW, cfg())
-    assert decision.action is Action.LAUNCH
-    assert "waited #3" in source.reads
-    assert handed(checkout)["PRS_OPEN #3"]["session"] != "s0"
-
-
-def test_s089_12_a_subject_whose_waited_item_didnt_change_stays_idle(checkout: Git) -> None:
-    seed(checkout)
-    source = Source({3: [PRS]}, pulls=unchanged(), waits={3: BEFORE - dt.timedelta(minutes=1)})
-    decision = tick(checkout, source, NOW, cfg())
-    assert decision.action is Action.UNCHANGED and handed(checkout)["PRS_OPEN #3"]["idle"] is True
-
-
-def test_s089_12_a_subject_within_retry_reads_no_marker(checkout: Git) -> None:
-    save_handed(
-        state_dir(checkout) / HANDED,
-        Handed({"PRS_OPEN #3": Hand(GateSession("s0"), NOW - dt.timedelta(hours=1), HEAD)}),
-    )
-    source = Source({3: [PRS]}, pulls=unchanged())
-    tick(checkout, source, NOW, cfg(Mode.INTERACTIVE))
-    assert not any(r.startswith("waited") for r in source.reads)
 
 
 # -- reading the markers

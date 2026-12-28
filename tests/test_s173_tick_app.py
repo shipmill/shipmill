@@ -28,7 +28,6 @@ from shipmill.domain.gate.session_launch import background_command
 from shipmill.errors import ReleaseError
 from shipmill.github_auth import GitHubAuth, github_auth
 
-from .old_cases import holds
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
 from .test_optional_permissions import PAGE, WITH_DEPLOYMENTS, Granting
 from .test_product_token import LISTED, ProductApi
@@ -52,7 +51,6 @@ def issued(token: str) -> dict[str, int]:
     return claims
 
 
-@holds("test_app::test_s004_4_694")
 def test_a_check_signs_with_the_time_it_is_called_at(tmp_path: Path) -> None:
     """#694: a check made once, asked 10 minutes into its tick, isn't refused as expired"""
     clock, api = [NOW], FakeApi()
@@ -64,7 +62,6 @@ def test_a_check_signs_with_the_time_it_is_called_at(tmp_path: Path) -> None:
     assert [issued(t) for t in tokens] == [{"iat": called - 60, "exp": called + 9 * 60, "iss": APP_ID}]
 
 
-@holds("test_app::test_s004_4_a_missing")
 def test_a_missing_openssl_is_named_with_the_app_and_the_repo(tmp_path: Path) -> None:
     missing = str(tmp_path / "bin" / "openssl")
     api = FakeApi()
@@ -75,7 +72,7 @@ def test_a_missing_openssl_is_named_with_the_app_and_the_repo(tmp_path: Path) ->
     assert api.calls == []
 
 
-@holds("test_gate_github_auth::test_s048_4_a_missing_key")
+# proves: S-048-4
 def test_a_missing_key_names_its_path_and_the_two_ways_to_get_one(tmp_path: Path) -> None:
     key = tmp_path / ".config" / "shipmill" / f"app-{APP_ID}.pem"
     with pytest.raises(ReleaseError) as failed:
@@ -90,7 +87,7 @@ def others(error: str) -> tuple[str, str]:
     return f"the App {APP_ID} can't reach {REPO}: {error}", install_fix(REPO)
 
 
-@holds("test_gate_app::test_s004_6_a_bad", "test_gate_github_auth::test_s048_4_a_403")
+# proves: S-048-4
 @pytest.mark.parametrize(
     ("answer", "problem", "fix"),
     [
@@ -112,7 +109,6 @@ def test_a_bot_account_not_read_fails_the_check(tmp_path: Path, answer: Answer, 
     assert (found.problem, found.fix) == (problem, fix)
 
 
-@holds("test_product_token::test_s038_7")
 @pytest.mark.parametrize("lacking", [False, True])
 def test_a_home_repos_check_fails_on_a_listed_repo_the_app_misses(tmp_path: Path, lacking: bool) -> None:
     api = ProductApi()
@@ -140,7 +136,6 @@ def bots(tmp_path: Path, content: str) -> Path:
     return path
 
 
-@holds("test_gate_app::test_1034_a_tick_with")
 def test_a_kept_id_is_used_with_no_read_of_the_account(tmp_path: Path) -> None:
     path = bots(tmp_path, json.dumps({str(APP_ID): {"slug": "demo-agent", "bot_id": CACHED_ID}}))
     api = FakeApi()
@@ -149,7 +144,6 @@ def test_a_kept_id_is_used_with_no_read_of_the_account(tmp_path: Path) -> None:
     assert [call for call, _ in api.calls] == ["/app", f"/repos/{REPO}/installation"]
 
 
-@holds("test_gate_app::test_1034_a_dry_run")
 def test_ids_that_may_not_be_written_are_read_and_not_kept(tmp_path: Path) -> None:
     """A dry run's"""
     path, api = tmp_path / "bots.json", FakeApi()
@@ -157,7 +151,6 @@ def test_ids_that_may_not_be_written_are_read_and_not_kept(tmp_path: Path) -> No
     assert api.calls == [(BOT_PATH, None)] and not path.exists()
 
 
-@holds("test_gate_app::test_1034_a_malformed")
 @pytest.mark.parametrize(
     ("content", "reason"),
     [
@@ -210,7 +203,7 @@ def prepared(tmp_path: Path, path: str) -> dict[str, str]:
     return prepare_session(identity, tmp_path / "helpers", Path(sys.executable), tmp_path, REPO, path)
 
 
-@holds("test_gate_app::test_s004_6_a_launch", "test_gate_app::test_s004_6_claude")
+# proves: S-062-10
 def test_a_sessions_env_names_the_bot_and_the_helpers_and_holds_no_token(tmp_path: Path) -> None:
     path = tools(tmp_path)
     env = prepared(tmp_path, path)
@@ -236,7 +229,6 @@ def test_a_sessions_env_names_the_bot_and_the_helpers_and_holds_no_token(tmp_pat
     assert sorted(p.name for p in folder.iterdir()) == ["gh", CREDENTIAL_HELPER]
 
 
-@holds("test_gate_app::test_s004_6_claude")
 def test_an_interactive_session_gets_its_settings_after_its_name_and_before_the_given_flags() -> None:
     found = background_command("a name", '{"env": {}}', ["--permission-mode=auto"], "the prompt")
     assert found == [
@@ -245,7 +237,6 @@ def test_an_interactive_session_gets_its_settings_after_its_name_and_before_the_
     ]
 
 
-@holds("test_gate_app::test_s004_6_git")
 def test_git_reads_the_bot_and_the_helper_from_a_sessions_env(tmp_path: Path) -> None:
     host = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env = {**host, **prepared(tmp_path, tools(tmp_path))}
@@ -263,7 +254,6 @@ def test_git_reads_the_bot_and_the_helper_from_a_sessions_env(tmp_path: Path) ->
         assert git("var", who)[0].startswith(f"{BOT} <{BOT_ID}+{BOT}@users.noreply.github.com>")
 
 
-@holds("test_gate_app::test_s004_6_helpers")
 def test_with_no_gh_to_wrap_there_is_no_env_and_no_helper(tmp_path: Path) -> None:
     """D-14: a failure to set up the App's identity, never a session as the host's login"""
     with pytest.raises(ReleaseError, match="gh not found on PATH"):
@@ -279,7 +269,6 @@ def unasked(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     raise AssertionError("with an App the host's login is never asked")
 
 
-@holds("test_optional_permissions::")
 @pytest.mark.parametrize("granted", [False, True])
 def test_a_missing_optional_permission_is_a_notice_of_a_preflight_that_passes(tmp_path: Path, granted: bool) -> None:
     """S-060-9: whether a config needs it or not; the folder here holds none"""

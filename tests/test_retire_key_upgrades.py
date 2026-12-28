@@ -16,19 +16,14 @@ from shipmill.deprecations import find as find_deprecation
 from shipmill.deprecations_report import StateKind, upgrade_state
 from shipmill.doctor import doctor
 from shipmill.github import UPGRADE_LABEL
-from shipmill.host.git import Git
 from shipmill.policy import Policy
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find
-from shipmill.policy.upgrade_issue import body, marked, marker
+from shipmill.policy.upgrade_issue import body, marker
 
 from .conftest import POLICY, FakeGitHub, Repo
 from .in_process import cli_run
-from .test_gate import checkout
-from .test_gate_upgrades import setup, swept_tick
 from .upgrading import refusal, upgraded
-
-__all__ = ["checkout"]  # the fixture, imported for the sweep's test
 
 DROP_PRS = find(UpgradeId("drop-agents-prs"))
 DROP_ROADMAP = find(UpgradeId("drop-roadmap"))
@@ -321,15 +316,3 @@ def test_s047_20_the_deprecations_name_the_two_upgrades() -> None:
     # the prompt's land reading stays agent-autonomy's; [agents] credit's came with spec 169
     assert find_deprecation(DeprecationId("agents-prompt-land")).upgrade == UpgradeId("agent-autonomy")
     assert find_deprecation(DeprecationId("agents-credit")).upgrade == UpgradeId("drop-agents-credit")
-
-
-def test_s047_20_a_sweep_opens_an_issue_for_each(checkout: Git) -> None:
-    text = BASE + '\n[agents]\nprompt = "/t"\nprs = true\n\n[roadmap]\nwip = 3\n'
-    source, seams = setup(text)
-    swept_tick(checkout, source, seams)
-    opened = seams.github.open_labelled_issues(UPGRADE_LABEL)
-    assert sorted(str(marked(i)) for i in opened) == ["drop-agents-prs", "drop-roadmap"]
-    raw = tomllib.loads(text)
-    for upgrade in (DROP_PRS, DROP_ROADMAP):  # shipmill deprecations reads each as open
-        state = upgrade_state(upgrade, raw, opened, [])
-        assert state.kind is StateKind.ISSUE_OPEN

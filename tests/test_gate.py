@@ -27,19 +27,16 @@ from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import parse_launched, parse_sessions
 from shipmill.host.gate_checkout import GitCheckout
-from shipmill.host.git import Git, state_dir
+from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
 from shipmill.ops.checkout import refresh
 from shipmill.policy import Policy
 from shipmill.policy.autonomy import Levels
-from shipmill.reconcile.state_read import StateRead
-from shipmill.store.launches import RECORD
 
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
-from .old_tick import decide, tick_lines
 from .prompt_text import prompt
-from .tick_cases import gate
+from .tick_parts import decide, tick_lines
 from .watch_lines import parse_findings
 
 NOW = dt.datetime(2026, 10, 4, 12, 0, tzinfo=dt.UTC)
@@ -71,11 +68,6 @@ def host() -> str:
 
 def watch_line(state: str, subject: str = "romamo/demo", detail: str = "", **extra: object) -> str:
     return json.dumps({"state": state, "subject": subject, "detail": detail, **extra}, sort_keys=True)
-
-
-def cfg(text: str = "/t", land: Autonomy = OBSERVE, prs: bool | None = None) -> AgentsConfig:
-    """land observe by default, so open pull requests are no work unless a test says so"""
-    return AgentsConfig(prompt=text, prs=prs, retry_hours=24, autonomy=AutonomyPolicy(land=land))
 
 
 def bg(id: str, status: str | None, state: str | None) -> Session:
@@ -406,142 +398,9 @@ def test_the_watch_script_is_found() -> None:
     assert (skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py").is_file()
 
 
-def test_a_launch_is_recorded_and_not_repeated(checkout: Git) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        lambda: cfg("/triage {repo}"),
-        claude,
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=host,
-    )
-    assert (decision.action, launched, claude.stopped) == (Action.LAUNCH, "s1", ["old"])
-    name, text = claude.launched[0]
-    assert name == "shipmill romamo/demo 2026-10-04 12:00" and text.startswith("/triage romamo/demo")
-    assert json.loads((state_dir(checkout) / RECORD).read_text())["session"] == "s1"
-
-    later = NOW + dt.timedelta(minutes=15)
-    claude.listed = [bg("s1", "idle", "done")]
-    decision, launched, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        lambda: cfg("/triage {repo}"),
-        claude,
-        lambda _: [ISSUES],
-        later,
-        Hold,
-        NO_PRUNE,
-        login=host,
-    )
-    assert (decision.action, launched, len(claude.launched)) == (Action.UNCHANGED, None, 1)
-
-
-def test_a_busy_session_skips_the_state_read(checkout: Git) -> None:
-    def unread(read: StateRead) -> list[Finding]:
-        raise AssertionError("the state read should not run")
-
-    claude = FakeClaude([bg("a", "busy", "working")])
-    decision, _, _, _ = gate(
-        checkout, "romamo/demo", lambda: cfg("/triage {repo}"), claude, unread, NOW, Hold, NO_PRUNE
-    )
-    assert decision.action is Action.RUNNING
-
-
-def test_a_dry_run_launches_nothing(checkout: Git) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        lambda: cfg("/t"),
-        claude,
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        dry_run=True,
-        login=host,
-    )
-    assert (decision.action, launched, claude.launched, claude.stopped) == (Action.LAUNCH, None, [], [])
-    assert not (state_dir(checkout) / RECORD).exists()
-
-
-def test_a_checkout_of_another_repo_is_refused(checkout: Git) -> None:
-    with pytest.raises(ReleaseError, match="not romamo/other"):
-        gate(checkout, "romamo/other", lambda: cfg("/t"), FakeClaude(), lambda _: [], NOW, Hold, NO_PRUNE)
-
-
-def test_a_malformed_record_fails(checkout: Git) -> None:
-    record = state_dir(checkout) / RECORD
-    record.parent.mkdir(parents=True)
-    record.write_text("{}", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="malformed"):
-        gate(
-            checkout,
-            "romamo/demo",
-            lambda: cfg("/t"),
-            FakeClaude(),
-            lambda _: [ISSUES],
-            NOW,
-            Hold,
-            NO_PRUNE,
-        )
-
-
 def write_config(root: Path, text: str) -> None:
     (root / ".github").mkdir(exist_ok=True)
     (root / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
-
-
-def tick_config(checkout: Git, text: str, rows: list[Finding]) -> tuple[Action, list[tuple[str, str]]]:
-    """A real tick on the config text, read as the gate reads it; its action and launches"""
-    write_config(checkout.root, text)
-    claude = FakeClaude()
-    decision, _, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        lambda: AgentsConfig.load(checkout.root),
-        claude,
-        lambda _: rows,
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=host,
-    )
-    return decision.action, claude.launched
-
-
-@pytest.mark.parametrize(
-    ("text", "action"),
-    [
-        ('[agents]\nprompt = "/t"\nprs = true\n[autonomy]\nland = "observe"\n', Action.QUIET),
-        ('[agents]\nprompt = "/t"\nprs = false\n[autonomy]\nland = "propose"\n', Action.LAUNCH),
-        ('[agents]\nprompt = "/t"\nprs = false\n[autonomy]\nland = "act"\n', Action.LAUNCH),
-        ('[agents]\nprompt = "/t"\nprs = false\n', Action.LAUNCH),  # land's default, propose
-        ('[agents]\nprompt = "/t"\n', Action.LAUNCH),
-    ],
-)
-def test_s040_9_open_prs_follow_land_whatever_prs_says(checkout: Git, text: str, action: Action) -> None:
-    assert tick_config(checkout, text, [OPEN_PRS])[0] is action
-
-
-def test_3490_the_gate_reads_no_level_from_the_prompt(checkout: Git) -> None:
-    # .github/shipmill.toml here before its agent-autonomy upgrade (#684): prs = true, no agent
-    # stage keys, and a prompt that merges when green, whose words set no level
-    ours = tomllib.loads((Path(__file__).parents[1] / ".github" / "shipmill.toml").read_text("utf-8"))
-    text = f"[agents]\nprompt = {json.dumps(ours['agents']['prompt'])}\nprs = true\n"
-    action, launched = tick_config(checkout, text, [OPEN_PRS])
-    assert action is Action.LAUNCH
-    assert "\n\nAutonomy: triage act, fix act, land propose\n\n" in launched[0][1]
-
-
-def test_s040_8_the_launch_prompt_names_each_agent_stages_level(checkout: Git) -> None:
-    text = '[agents]\nprompt = "/t"\n[autonomy]\ntriage = "propose"\nfix = "observe"\nland = "act"\n'
-    _, launched = tick_config(checkout, text, [ISSUES])
-    assert "\n\nAutonomy: triage propose, fix observe, land act\n\n" in launched[0][1]
 
 
 def test_s040_8_the_autonomy_line_names_the_hold_and_its_lowered_levels() -> None:
@@ -865,83 +724,3 @@ def test_refresh_refuses_a_dirty_linked_worktree_naming_the_files(linked_gate: t
     with pytest.raises(ReleaseError, match=r"has tracked changes \(a.txt, b.txt, c.txt and 2 more\): commit them"):
         refreshed(git, detach=True)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "fix/1-thing"
-
-
-def test_a_working_session_reads_no_config(checkout: Git) -> None:
-    def unread() -> AgentsConfig:
-        raise AssertionError("the config should not be read")
-
-    claude = FakeClaude([bg("a", "busy", "working")])
-    decision, _, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        unread,
-        claude,
-        lambda _: [],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        refresh_checkout=True,
-    )
-    assert decision.action is Action.RUNNING
-
-
-def test_a_blocked_session_reads_the_config_without_moving_the_checkout(checkout: Git) -> None:
-    """refresh would fail on this checkout, which has no commit: a waiting tick must not move it"""
-    claude = FakeClaude([bg("a", "idle", "blocked")])
-    decision, _, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        lambda: cfg(),
-        claude,
-        lambda _: [],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        refresh_checkout=True,
-    )
-    assert decision.action is Action.WAITING
-
-
-def on_hold() -> Hold:
-    return Hold(("#50 Payments are down",))
-
-
-def test_a_hold_starts_nothing(checkout: Git) -> None:
-    def unread(read: StateRead) -> list[Finding]:
-        raise AssertionError("a hold should stop before the state read")
-
-    claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = gate(checkout, "romamo/demo", lambda: cfg(), claude, unread, NOW, on_hold, NO_PRUNE)
-    assert (decision.action, launched, claude.launched, claude.stopped) == (Action.HELD, None, [], [])
-    assert decision.reason == "held by shipmill-hold #50: no session starts"
-
-
-def test_a_hold_names_the_sessions_still_open(checkout: Git) -> None:
-    claude = FakeClaude([bg("a", "busy", "working"), bg("b", "idle", "blocked"), bg("c", "idle", "done")])
-    decision, _, _, _ = gate(checkout, "romamo/demo", lambda: cfg(), claude, lambda _: [ISSUES], NOW, on_hold, NO_PRUNE)
-    assert decision.action is Action.HELD
-    assert decision.reason.endswith("still open: claude stop a, claude stop b")
-
-
-def test_a_hold_launches_nothing_for_an_operate_failure_or_an_incident(checkout: Git) -> None:
-    incident = Finding("INCIDENT_OPEN", "#9", "Payments are down; open 10 min", True)
-    rows = [OPERATE_FAILED, incident, *REPORT_ONLY, OPEN_PRS]
-    claude = FakeClaude()
-    decision, launched, _, _ = gate(
-        checkout, "romamo/demo", lambda: cfg(land=ACT), claude, lambda _: rows, NOW, on_hold, NO_PRUNE
-    )
-    assert (decision.action, decision.work, launched, claude.launched) == (Action.HELD, (), None, [])
-    decision, _, _, _ = gate(
-        checkout,
-        "romamo/demo",
-        lambda: cfg(),
-        claude,
-        lambda _: rows,
-        NOW,
-        Hold,
-        NO_PRUNE,
-        dry_run=True,
-        login=host,
-    )
-    assert (decision.action, decision.work) == (Action.LAUNCH, (incident,))  # tier 1's first item (spec 046)

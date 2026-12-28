@@ -8,13 +8,13 @@ files. The reads run through the runner in `tests/host_commands.py`, on a host t
 
 | Old test | Held by |
 |---|---|
-| `tests/test_history.py::test_s113_1_a_quiet_tick_appends_its_record_with_its_end_and_no_findings` | `tests/test_history.py::test_s113_1_a_quiet_tick_appends_its_record_with_its_end_and_no_findings` |
-| `tests/test_history.py::test_s113_1_every_tick_appends_and_none_rewrites` | `tests/test_history.py::test_s113_1_every_tick_appends_and_none_rewrites` |
-| `tests/test_history.py::test_s113_1_an_error_tick_appends_its_error_record` | `tests/test_history.py::test_s113_1_an_error_tick_appends_its_error_record` |
-| `tests/test_history.py::test_s113_1_a_dry_run_appends_nothing` | `tests/test_history.py::test_s113_1_a_dry_run_appends_nothing` |
+| `tests/test_history.py::test_s113_1_a_quiet_tick_appends_its_record_with_its_end_and_no_findings` | `tests/test_s173_run_journal.py::test_every_tick_adds_a_line_with_its_record_and_its_end` |
+| `tests/test_history.py::test_s113_1_every_tick_appends_and_none_rewrites` | `tests/test_s173_run_journal.py::test_every_tick_adds_a_line_with_its_record_and_its_end` |
+| `tests/test_history.py::test_s113_1_an_error_tick_appends_its_error_record` | `tests/test_s173_run_recording.py::test_an_error_is_recorded_by_its_first_line_with_the_dry_run_as_its_fix_and_goes_on` |
+| `tests/test_history.py::test_s113_1_a_dry_run_appends_nothing` | `tests/test_s173_run_recording.py::test_a_dry_run_reads_and_writes_no_tick_json_and_journals_nothing` |
 | `tests/test_history.py::test_s113_1_findings_keep_kind_and_numbers_never_the_detail` | `tests/test_history.py::test_s113_1_findings_keep_kind_and_numbers_never_the_detail` |
 | `tests/test_history.py::test_s113_1_a_prs_open_finding_keeps_its_pull_requests_numbers` | `tests/test_history.py::test_s113_1_a_prs_open_finding_keeps_its_pull_requests_numbers` |
-| `tests/test_history.py::test_s113_2_a_launch_names_its_session_and_item` | `tests/test_history.py::test_s113_2_a_launch_names_its_session_and_item` |
+| `tests/test_history.py::test_s113_2_a_launch_names_its_session_and_item` | `tests/test_s173_run_journal.py::test_a_launchs_line_names_its_session_its_item_its_tier_and_when_it_began` |
 | `tests/test_history.py::test_s113_3_a_settled_tick_records_a_launched_sessions_end_once` | `tests/test_history.py::test_s113_3_a_settled_tick_records_a_launched_sessions_end_once` |
 | `tests/test_history.py::test_s113_3_each_session_a_launch_tick_started_gets_its_end_once` | `tests/test_history.py::test_s113_3_each_session_a_launch_tick_started_gets_its_end_once` |
 | `tests/test_history.py::test_s116_18_a_malformed_launches_entry_fails_naming_the_line` | `tests/test_history.py::test_s116_18_a_malformed_launches_entry_fails_naming_the_line` |
@@ -81,9 +81,9 @@ files. The reads run through the runner in `tests/host_commands.py`, on a host t
 | `tests/test_history_no_data.py::test_s115_14_view_b_draws_a_quick_no_op_tick_at_a_third_of_the_opacity` | `tests/test_history_no_data.py::test_s115_14_view_b_draws_a_quick_no_op_tick_at_a_third_of_the_opacity` |
 | `tests/test_history_no_data.py::test_s115_14_view_b_names_its_row_end_shares_in_words` | `tests/test_history_no_data.py::test_s115_14_view_b_names_its_row_end_shares_in_words` |
 | `tests/test_history_no_data.py::test_s115_14_a_mark_in_one_minute_names_one_time` | `tests/test_history_no_data.py::test_s115_14_a_mark_in_one_minute_names_one_time` |
-| `tests/test_history_pauses.py::test_s115_9_a_github_limit_pause_journals_its_start_and_its_lift` | `tests/test_history_pauses.py::test_s115_9_a_github_limit_pause_journals_its_start_and_its_lift` |
-| `tests/test_history_pauses.py::test_s115_9_a_pause_that_starts_and_lifts_between_ticks_is_journalled` | `tests/test_history_pauses.py::test_s115_9_a_pause_that_starts_and_lifts_between_ticks_is_journalled` |
-| `tests/test_history_pauses.py::test_s115_9_a_disk_pause_journals_its_start_and_its_lift_with_no_bucket` | `tests/test_history_pauses.py::test_s115_9_a_disk_pause_journals_its_start_and_its_lift_with_no_bucket` |
+| `tests/test_history_pauses.py::test_s115_9_a_github_limit_pause_journals_its_start_and_its_lift` | `tests/test_s173_run_files.py::test_a_host_pause_is_journalled_once_as_it_starts_and_once_as_it_lifts` |
+| `tests/test_history_pauses.py::test_s115_9_a_pause_that_starts_and_lifts_between_ticks_is_journalled` | `tests/test_s173_run_files.py::test_a_host_pause_is_journalled_once_as_it_starts_and_once_as_it_lifts` |
+| `tests/test_history_pauses.py::test_s115_9_a_disk_pause_journals_its_start_and_its_lift_with_no_bucket` | `tests/test_s173_run_files.py::test_a_host_pause_is_journalled_once_as_it_starts_and_once_as_it_lifts` |
 | `tests/test_history_pauses.py::test_s115_9_lines_older_than_30_days_are_dropped` | `tests/test_history_pauses.py::test_s115_9_lines_older_than_30_days_are_dropped` |
 | `tests/test_history_pauses.py::test_s115_9_gates_writing_at_once_lose_no_line` | `tests/test_history_pauses.py::test_s115_9_gates_writing_at_once_lose_no_line` |
 | `tests/test_history_pauses.py::test_s115_9_a_malformed_line_fails_naming_it` | `tests/test_history_pauses.py::test_s115_9_a_malformed_line_fails_naming_it` |
@@ -105,7 +105,7 @@ files. The reads run through the runner in `tests/host_commands.py`, on a host t
 | `tests/test_history_session_did.py::test_s138_3_a_failed_call_a_read_and_another_repo_add_none` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
 | `tests/test_history_session_did.py::test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log` | `tests/test_history_session_did.py::test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log` |
 | `tests/test_history_session_did.py::test_s138_3_a_malformed_tool_result_fails_naming_the_log` | `tests/test_s173_session_logs.py::test_s173_9_each_recorded_log_reads_as_the_last_release_read_it` |
-| `tests/test_history_session_did.py::test_s138_3_a_gate_tick_records_its_repos_touched_numbers` | `tests/test_history_session_did.py::test_s138_3_a_gate_tick_records_its_repos_touched_numbers` |
+| `tests/test_history_session_did.py::test_s138_3_a_gate_tick_records_its_repos_touched_numbers` | `tests/test_s173_run_journal.py::test_a_sessions_end_is_read_once_from_its_log_and_counted_from_its_own_start` |
 | `tests/test_history_session_did.py::test_s138_4_a_line_without_summary_and_touched_reads_as_both_null` | `tests/test_history_session_did.py::test_s138_4_a_line_without_summary_and_touched_reads_as_both_null` |
 | `tests/test_history_session_did.py::test_s138_4_a_line_with_only_one_of_them_or_a_wrong_type_fails_naming_it` | `tests/test_history_session_did.py::test_s138_4_a_line_with_only_one_of_them_or_a_wrong_type_fails_naming_it` |
 | `tests/test_history_session_did.py::test_s138_5_history_ends_a_session_with_its_summary_and_the_numbers_it_wasnt_handed` | `tests/test_history_session_did.py::test_s138_5_history_ends_a_session_with_its_summary_and_the_numbers_it_wasnt_handed` |
@@ -139,7 +139,7 @@ gate records' lift, fixed nothing of their own; their tests are cases above.
 | #2030, each time of the chart at its own offset (fc02a246b) | `tests/test_history_chart.py::test_s115_5_a_window_across_a_change_of_the_clock_keeps_each_times_offset`, `tests/test_history_chart.py::test_s115_5_the_cli_charts_in_the_hosts_zone_at_each_instant` |
 | #2031, an hour the clock repeats labelled twice (e6536971a) | `tests/test_history_chart.py::test_s115_5_an_hour_the_clock_repeats_is_labelled_once_and_one_it_skips_moves_on`, `tests/test_history_chart.py::test_s115_5_after_a_half_hour_change_of_the_clock_the_labels_stay_on_whole_hours` |
 | #2049, a span with no journal drawn as idle (9bce51304) | `tests/test_history_no_data.py::test_s115_12_before_the_first_tick_and_a_gap_over_an_hour_are_no_data`, `tests/test_history_no_data.py::test_s115_12_no_data_is_never_idle_and_a_journal_that_covers_the_gap_wins` |
-| #2050, a pause that starts and lifts between ticks left no trace (f510c0915) | `tests/test_history_pauses.py::test_s115_9_a_pause_that_starts_and_lifts_between_ticks_is_journalled`, `tests/test_history_pauses.py::test_s115_11_the_text_view_prints_each_pause_line_in_time_order` |
+| #2050, a pause that starts and lifts between ticks left no trace (f510c0915) | `tests/test_s173_run_files.py::test_a_host_pause_is_journalled_once_as_it_starts_and_once_as_it_lifts`, `tests/test_history_pauses.py::test_s115_11_the_text_view_prints_each_pause_line_in_time_order` |
 | #2116, a session's seconds read from its last turn (3e5b9e622) | `tests/test_history.py::test_s113_3_a_multi_turn_sessions_seconds_are_its_wall_clock_span` |
 | #2340, one end for a tick that started several sessions (5e9a2593c) | `tests/test_history.py::test_s113_3_each_session_a_launch_tick_started_gets_its_end_once`, `tests/test_history_session_did.py::test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_session_ends` |
 | #2361, the chart drew one session of several and counted one twice (57ca91e43) | `tests/test_history_chart.py::test_s116_8_a_tick_that_launched_several_draws_and_counts_each_session_once`, `tests/test_history_chart.py::test_s116_8_each_session_bar_a_tick_started_shows_above_the_longer_ones` |

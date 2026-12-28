@@ -3,7 +3,6 @@ untaken item. A fake source logs every read the tick makes; the change check run
 fake GraphQL and REST reader"""
 
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -16,16 +15,16 @@ from typing import Any
 import pytest
 
 from shipmill.agents import AgentsConfig, Mode
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.config import Table
 from shipmill.domain.gate.change_check import Changes, Marker, Pull
-from shipmill.domain.gate.gate_records import Action, Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_state import Deaths
-from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, SweepFailed, Swept, phase_point, sweep_due
+from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, SweepFailed, Swept, sweep_due
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import check
@@ -36,22 +35,14 @@ from shipmill.policy.land_window import read as read_window
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.launches import RECORD, save_launch
-from shipmill.store.session_waits import DECISIONS
 from shipmill.store.walk_records import (
-    CURSOR,
-    SWEEP,
     SWEEP_FAILED,
-    load_cursor,
     load_sweep_failed,
-    load_swept,
-    save_sweep_failed,
-    save_swept,
 )
 
-from .old_tick import Decision, tick_lines, tick_record, watch_state
-from .test_gate import NO_PRUNE, FakeClaude, checkout, host
+from .test_gate import checkout
 from .test_gate_headless import PID, STARTED, log_of
-from .tick_cases import gate, walk
+from .tick_parts import walk, watch_state
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -64,7 +55,6 @@ PRS = Finding("PRS_OPEN", REPO, "#3", False, ((3, "a" * 40),), None)
 DECIDED = Finding("ISSUES", REPO, "DECIDED #4", True, (), "triage")
 NEW = Finding("ISSUES", REPO, "NEW #5 #6", True, (), "triage")
 NEEDS_PR = Finding("ISSUES", REPO, "NEEDS_PR #7", True, (), "triage")
-STALLED = Finding("BOT_STALLED", "release.yml", "due and not running", True, (), "gh workflow run")
 PLANS = Finding("PLANS", REPO, "PLAN_DUE G-1", True, (), "intake")
 WAITING = Finding("NEEDS_DECISION", REPO, "#8", False, (), "answer")
 UPDATED = "2026-10-27T12:10:00Z"  # an updated issue's updatedAt, as the change check reads it (S-117-16)
@@ -126,82 +116,7 @@ def cfg(mode: Mode = Mode.INTERACTIVE, land: Autonomy = Autonomy.PROPOSE, **keys
     return AgentsConfig(prompt="/t", prs=None, retry_hours=24, mode=mode, autonomy=AutonomyPolicy(land=land), **keys)
 
 
-def tick(
-    git: Git,
-    source: Source,
-    now: dt.datetime = NOW,
-    agents: AgentsConfig | None = None,
-    claude: FakeClaude | None = None,
-    **flags: Any,
-) -> Decision:
-    decision, _, _, _ = gate(
-        git,
-        REPO,
-        lambda: agents or cfg(),
-        claude or FakeClaude(),
-        lambda _: source,
-        now,
-        Hold,
-        NO_PRUNE,
-        login=host,
-        started=lambda pid: None,
-        new_session=lambda: ONE,
-        **flags,
-    )
-    return decision
-
-
-def walked(git: Git, source: Source) -> Decision:
-    """A tick after a first one: the cursor, the sweep, and handed.json are as it left them"""
-    tick(git, source)
-    source.reads.clear()
-    return tick(git, source, LATER)
-
-
-def handed(git: Git) -> dict[str, Any]:
-    found: dict[str, Any] = json.loads((state_dir(git) / HANDED).read_text())
-    return found
-
-
 # -- the change check
-
-
-def test_s046_1_no_change_reads_nothing_more_and_is_quiet(checkout: Git) -> None:
-    source = Source({1: [INCIDENT]}, signature="same")
-    claude = FakeClaude()
-    first = tick(checkout, source, claude=claude)
-    assert first.action is Action.LAUNCH
-    (state_dir(checkout) / RECORD).unlink()  # the session ended: no dead last session, no gate.json
-    source.reads.clear()
-    decision = tick(checkout, source, LATER, claude=claude)
-    cursor = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
-    assert (decision.action, decision.reason) == (Action.QUIET, f"no change since {cursor}")
-    assert source.reads == ["changes"]  # no tier, no sweep: no watch_state.py run
-    assert len(claude.launched) == 1
-
-
-@pytest.mark.parametrize(
-    "change",
-    ["updated", "signature", "handed past retry_hours", "dead last session", "no cursor"],
-)
-def test_s046_2_each_change_makes_the_tick_walk(checkout: Git, change: str) -> None:
-    source = Source({1: [INCIDENT]}, signature="same")
-    tick(checkout, source)
-    (state_dir(checkout) / RECORD).unlink()
-    now = LATER
-    if change == "updated":
-        source.updated = (12,)
-    elif change == "signature":
-        source.signature = "moved"  # a new head, rollup, default head, tag, incident, or run
-    elif change == "handed past retry_hours":
-        now = NOW + dt.timedelta(hours=25)
-    elif change == "dead last session":
-        dead_launch(checkout, INCIDENT, None)  # its launch recorded its hand, as every launch does
-    else:
-        (state_dir(checkout) / CURSOR).unlink()
-    source.reads.clear()
-    decision = tick(checkout, source, now, agents=cfg(sweep_hours=48))
-    assert decision.walk is not None and decision.walk.change and "tier 1" in source.reads
 
 
 def graphql_answer(
@@ -506,22 +421,6 @@ def test_s046_3_more_than_20_open_pull_requests_are_read_over_pages() -> None:
 # -- the walk
 
 
-def test_s046_4_a_walk_reads_no_tier_below_the_one_with_an_untaken_item(checkout: Git) -> None:
-    source = Source({1: [], 2: [BOT_FAILED], 3: [PRS], 6: [NEW]})
-    decision = tick(checkout, source)
-    assert (decision.action, decision.work, decision.tier) == (Action.LAUNCH, (BOT_FAILED,), 2)
-    assert source.reads == ["changes", "sweep", "tier 1", "tier 2"]
-    assert decision.walk is not None and decision.walk.tiers == (1, 2)
-
-
-def test_s046_5_an_untaken_item_in_tier_3_reads_no_triage_and_no_notices(checkout: Git) -> None:
-    source = Source({3: [PRS], 4: [DECIDED], 6: [NEW]}, tag="v1.1.0")
-    tick(checkout, source)
-    assert source.reads == ["changes", "sweep", "tier 1", "tier 2", "tier 3"]
-    # tier 4 and 6 run triage_state.py: neither ran, and no tier runs shipped.py since D-69
-    assert not {"tier 4", "tier 6", "tier 8"} & set(source.reads)
-
-
 def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
     # WatchState hands a tier the change check's data as a value (S-148-10), so the watch reads
     # none of it again (tests/test_watch_tiers.py runs tiers 1 and 3 against a gh that logs);
@@ -529,7 +428,7 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
     from shipmill.domain.gate.watch_row import GateRead
     from shipmill.reconcile.state_read import StateRead
 
-    from .old_tick import watch_state
+    from .tick_parts import watch_state
 
     seen: list[tuple[list[str], Any]] = []
 
@@ -546,36 +445,6 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
     assert json.loads((state_dir(checkout) / "known.json").read_text()) == known
 
 
-def test_s046_8_a_sweep_runs_when_due_and_its_rows_serve_tiers_2_5_and_7(checkout: Git) -> None:
-    upgrade = Finding("UPGRADE_PENDING", "#11", "x: ask", True, (), "watch")
-    source = Source(swept=[STALLED, upgrade, PLANS])
-    first = tick(checkout, source, agents=cfg(sweep_hours=6))
-    assert first.walk is not None and first.walk.sweep and first.work == (STALLED,)
-    stored = load_swept(state_dir(checkout) / SWEEP)
-    assert stored is not None and stored.at == NOW and set(stored.rows) == {STALLED, upgrade, PLANS}
-    # between sweeps the tiers read the stored rows: each handed item gives way to the next
-    for expected in (upgrade, PLANS):
-        source.reads.clear()
-        source.signature = expected.state  # a change, so the tick walks
-        decision = tick(checkout, source, NOW + dt.timedelta(hours=1), agents=cfg(sweep_hours=6))
-        assert "sweep" not in source.reads and decision.work == (expected,)
-    # sweep_hours later it sweeps again, with or without a change
-    source.reads.clear()
-    later = tick(checkout, source, NOW + dt.timedelta(hours=6), agents=cfg(sweep_hours=6))
-    assert "sweep" in source.reads and later.walk is not None and later.walk.sweep
-
-
-def test_d69_an_unannounced_row_a_sweep_stored_before_d69_is_never_an_item(checkout: Git) -> None:
-    # D-69 (#921): no tier 8, and a new tag runs no check of its own; a sweep.json written
-    # before the upgrade keeps loading, and its UNANNOUNCED row is never handed
-    old = Finding("UNANNOUNCED", "v1.0.0", "#5 (since v0.9.0)", True, (), "post")
-    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (old,), "v1.0.0"))
-    source = Source(tag="v1.1.0", signature="tagged")
-    decision = tick(checkout, source, NOW + dt.timedelta(hours=1), agents=cfg(sweep_hours=6))
-    assert "sweep" not in source.reads and not any(r.startswith("tier 8") for r in source.reads)
-    assert decision.action is Action.QUIET and decision.work == ()
-
-
 def test_s046_10_sweep_hours_defaults_to_6_and_is_refused_outside_1_to_168() -> None:
     def read(text: str) -> AgentsConfig:
         return AgentsConfig.parse(Table({"prompt": "/t", **json.loads(text)}, "[agents]"))
@@ -587,58 +456,6 @@ def test_s046_10_sweep_hours_defaults_to_6_and_is_refused_outside_1_to_168() -> 
             read(bad)
 
 
-def test_s046_11_the_cursor_is_the_walks_start_less_5_minutes(checkout: Git) -> None:
-    tick(checkout, Source({1: [INCIDENT]}, signature="s1"))
-    assert load_cursor(state_dir(checkout) / CURSOR) == Cursor(NOW - dt.timedelta(minutes=5), "s1")
-
-
-def test_s046_11_a_failed_read_writes_no_cursor_or_sweep(checkout: Git) -> None:
-    @dataclass
-    class Failing(Source):
-        def tier(self, number: int, changes: Changes) -> list[Finding]:
-            raise ReleaseError("watch_state.py --tier 1 failed (exit 2): error")
-
-    with pytest.raises(ReleaseError, match="--tier 1 failed"):
-        tick(checkout, Failing())
-    assert not (state_dir(checkout) / CURSOR).exists() and not (state_dir(checkout) / SWEEP).exists()
-
-
-def test_s046_12_tiers_4_and_6_hold_one_item_per_triage_state(checkout: Git) -> None:
-    unplaced = Finding("SOMETHING_NEW", REPO, "", True, (), "fix")
-    source = Source({4: [DECIDED], 6: [NEEDS_PR, unplaced, NEW]})
-    assert tick(checkout, source).work == (DECIDED,)  # tier 4, ahead of tier 6's NEW
-    order: list[Finding] = []
-    for minutes in (0, 15, 30):
-        source.signature = f"next {minutes}"  # a change, so each tick walks
-        order += tick(checkout, source, LATER + dt.timedelta(minutes=minutes)).work
-    # tier 6 in its fixed order: NEW, then NEEDS_PR, then a state no tier names
-    assert order == [NEW, NEEDS_PR, unplaced]
-
-
-def test_s046_13_a_launch_names_one_item_with_its_tier_and_records_it(checkout: Git) -> None:
-    claude = FakeClaude()
-    decision = tick(checkout, Source({1: [INCIDENT], 2: [BOT_FAILED]}), claude=claude)
-    assert decision.work == (INCIDENT,)
-    _, text = claude.launched[0]
-    assert "\n- INCIDENT_OPEN #9 (tier 1)\n  fix: resolve #9\n" in text
-    assert "BOT_FAILED" not in text and "staging is down" not in text  # one item, never its detail
-    assert handed(checkout) == {item_key(INCIDENT): {"session": "s1", "at": NOW.isoformat()}}
-
-
-def test_s046_14_a_handed_item_gives_way_and_every_item_handed_is_unchanged(checkout: Git) -> None:
-    source = Source({1: [INCIDENT], 2: [BOT_FAILED]})
-    tick(checkout, source)
-    source.signature = "next"
-    second = tick(checkout, source, LATER)
-    assert (second.action, second.work) == (Action.LAUNCH, (BOT_FAILED,))
-    source.signature = "again"
-    third = tick(checkout, source, LATER + dt.timedelta(minutes=15))
-    assert (third.action, third.work) == (Action.UNCHANGED, (INCIDENT,))
-    again = (NOW + dt.timedelta(hours=24)).isoformat(timespec="minutes")
-    assert third.reason.startswith("every item was handed; the first, INCIDENT_OPEN #9 (tier 1), went to session s1;")
-    assert f"retried after {again}; read tiers 1-7" in third.reason
-
-
 def dead_launch(git: Git, item: Finding, deaths: Deaths | None) -> None:
     """A headless launch of item at NOW whose session died 5 s later"""
     save_launch(state_dir(git) / RECORD, Launch(item_key(item), str(ONE), NOW, Process(PID, STARTED), deaths))
@@ -647,89 +464,6 @@ def dead_launch(git: Git, item: Finding, deaths: Deaths | None) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text("", encoding="utf-8")
     os.utime(log, (NOW.timestamp() + 5, NOW.timestamp() + 5))
-
-
-def test_s046_15_a_dead_sessions_item_is_handed_again(checkout: Git) -> None:
-    # spec 089 (S-089-11): after its backoff, 15 minutes after the death; the walk goes past it until then
-    dead_launch(checkout, INCIDENT, None)
-    claude = FakeClaude()
-    held = tick(checkout, Source({1: [INCIDENT]}), LATER, cfg(Mode.HEADLESS), claude)
-    assert held.action is Action.SESSION_DEAD and not claude.started
-    again = LATER + dt.timedelta(seconds=5)  # the death came 5 s after the launch
-    decision = tick(
-        checkout, Source({1: [INCIDENT], 2: [BOT_FAILED]}, signature="next"), again, cfg(Mode.HEADLESS), claude
-    )
-    assert (decision.action, decision.work) == (Action.SESSION_DEAD, (INCIDENT,))
-    assert len(claude.started) == 1
-
-
-def test_s046_15_after_dead_streak_dead_sessions_the_walk_goes_past_the_item(checkout: Git) -> None:
-    dead_launch(checkout, INCIDENT, Deaths(2, NOW - dt.timedelta(minutes=30)))
-    decision = tick(checkout, Source({1: [INCIDENT], 2: [BOT_FAILED]}), LATER, cfg(Mode.HEADLESS), FakeClaude())
-    assert decision.work == (BOT_FAILED,)
-
-
-def test_s046_16_untrusted_and_waiting_items_are_never_items(checkout: Git) -> None:
-    # with --trusted-only, watch_state.py prints them in UNTRUSTED and NEEDS_DECISION, neither an
-    # agent row (tests/test_watch_tiers.py); a walk hands neither
-    untrusted = Finding("UNTRUSTED", REPO, "#20 #21", False, (), "review")
-    source = Source({3: [untrusted, WAITING], 4: [WAITING], 6: [untrusted]})
-    decision = tick(checkout, source, agents=cfg(Mode.HEADLESS))
-    assert (decision.action, decision.work) == (Action.QUIET, ())
-
-
-def test_s046_17_a_walk_above_tier_4_reads_it_only_for_an_updated_needs_decision_item(checkout: Git) -> None:
-    source = Source({1: [INCIDENT], 4: [WAITING]}, asked=True)
-    first = tick(checkout, source, agents=cfg(Mode.HEADLESS))
-    assert "tier 4" in source.reads and [a.item for a in first.decisions] == [8]
-    assert (state_dir(checkout) / DECISIONS).is_file()
-    # no updated needs-decision item: the waiting items come from needs-decision.json, read from nowhere
-    source.asked, source.signature = False, "next"
-    source.tiers[2] = [BOT_FAILED]  # the walk stops at tier 2, above tier 4
-    source.reads.clear()
-    later = NOW + dt.timedelta(hours=5)
-    decision = tick(checkout, source, later, agents=cfg(Mode.HEADLESS))
-    assert "tier 4" not in source.reads
-    assert [(a.item, a.waited_hours) for a in decision.decisions] == [(8, 5)]
-
-
-def test_s046_18_json_prints_walk_and_item_and_the_line_names_how_far(checkout: Git) -> None:
-    decision = tick(checkout, Source({2: [BOT_FAILED]}))
-    record = tick_record(decision, "s1", (), (), dry_run=False)
-    assert record["walk"] == {"change": True, "tiers": [1, 2], "sweep": True, "sweep_backoff": None}
-    assert record["item"] == "BOT_FAILED release.yml"
-    line = tick_lines(decision, "s1", (), (), dry_run=False)[0]
-    assert line == "LAUNCH: BOT_FAILED release.yml needs an agent (tier 2); read tiers 1-2"
-    quiet = tick(checkout, Source(signature="other"), LATER)
-    assert tick_record(quiet, None, (), (), dry_run=False)["item"] is None
-
-
-def test_s046_19_a_dry_run_writes_no_record_and_walk_and_sweep_force_them(checkout: Git) -> None:
-    source = Source({1: [INCIDENT]}, signature="same")
-    tick(checkout, source, dry_run=True)
-    for name in (CURSOR, SWEEP, HANDED):
-        assert not (state_dir(checkout) / name).exists()
-    tick(checkout, source)
-    (state_dir(checkout) / RECORD).unlink()
-    source.reads.clear()
-    quiet = tick(checkout, source, LATER)
-    assert quiet.action is Action.QUIET and source.reads == ["changes"]
-    source.reads.clear()
-    forced = tick(checkout, source, LATER, walk_now=True, sweep_now=True)
-    assert forced.walk is not None and forced.walk.change and forced.walk.sweep
-    assert source.reads[:3] == ["changes", "sweep", "tier 1"]
-
-
-def test_s046_2_a_handed_item_past_retry_hours_is_one_change_not_one_every_tick(checkout: Git) -> None:
-    source = Source({1: [INCIDENT]}, signature="same")
-    tick(checkout, source)  # gate.json and handed.json record the launch
-    source.tiers = {}  # the incident closed
-    day = NOW + dt.timedelta(hours=25)
-    expired = tick(checkout, source, day, agents=cfg(sweep_hours=48))
-    assert expired.walk is not None and expired.walk.change
-    source.reads.clear()
-    after = tick(checkout, source, day + dt.timedelta(minutes=15), agents=cfg(sweep_hours=48))
-    assert after.reason.startswith("no change since") and source.reads == ["changes"]
 
 
 # review findings: each a regression test
@@ -752,62 +486,10 @@ def test_s046_3_a_later_page_declares_only_the_variables_it_uses() -> None:
     assert set(sent[1]) == {"owner", "name"}
 
 
-def test_s046_13_an_incident_that_only_aged_is_still_handed(checkout: Git) -> None:
-    source = Source({1: [INCIDENT]})
-    tick(checkout, source)
-    older = Finding("INCIDENT_OPEN", "#9", "staging is down; open 25 min, no PR links it", True, (), "resolve #9")
-    source.tiers, source.signature = {1: [older]}, "commented"
-    assert tick(checkout, source, LATER).action is Action.UNCHANGED
-
-
-def test_s046_15_a_capped_item_is_no_change_on_every_tick_and_its_deaths_stay_its_own(checkout: Git) -> None:
-    dead_launch(checkout, INCIDENT, Deaths(2, NOW - dt.timedelta(minutes=30)))
-    source = Source({1: [INCIDENT], 2: [BOT_FAILED]})
-    first = tick(checkout, source, LATER, cfg(Mode.HEADLESS, sweep_hours=48), FakeClaude())
-    assert first.work == (BOT_FAILED,)
-    record = json.loads((state_dir(checkout) / RECORD).read_text())
-    assert "dead" not in record  # another item starts its own run of dead sessions
-
-
-def test_s046_2_a_dead_session_is_one_change_not_one_every_tick(checkout: Git) -> None:
-    dead_launch(checkout, INCIDENT, None)
-    source = Source({}, signature="same")  # the dead session's incident closed: nothing to launch
-    first = tick(checkout, source, LATER, cfg(Mode.HEADLESS, sweep_hours=48), FakeClaude())
-    assert first.walk is not None and first.walk.change
-    source.reads.clear()
-    after = tick(checkout, source, LATER + dt.timedelta(minutes=15), cfg(Mode.HEADLESS, sweep_hours=48), FakeClaude())
-    assert after.reason.startswith("no change since") and source.reads == ["changes"]
-
-
 def test_s046_2_a_run_still_going_is_no_change() -> None:
     done = changed(graphql_answer(pulls=[pull(3)]), runs((1, "ops.yml", "success")))
     going = changed(graphql_answer(pulls=[pull(3)]), runs((2, "ops.yml", None), (1, "ops.yml", "success")))
     assert going.signature == done.signature
-
-
-def test_s046_11_a_failed_tier_4_read_for_notifications_writes_no_sweep(checkout: Git) -> None:
-    @dataclass
-    class Failing(Source):
-        def tier(self, number: int, changes: Changes) -> list[Finding]:
-            if number == 4:
-                raise ReleaseError("watch_state.py --tier 4 failed (exit 2): error")
-            return super().tier(number, changes)
-
-    with pytest.raises(ReleaseError, match="--tier 4 failed"):
-        tick(checkout, Failing({1: [INCIDENT]}, asked=True), agents=cfg(Mode.HEADLESS))
-    assert not (state_dir(checkout) / SWEEP).exists()
-
-
-def test_s046_17_an_answered_item_is_read_again_when_it_is_updated(checkout: Git) -> None:
-    source = Source({1: [INCIDENT], 4: [WAITING]}, asked=True)
-    tick(checkout, source, agents=cfg(Mode.HEADLESS))
-    # the label moved to decided: the update carries no needs-decision label, but #8 is waiting in the record
-    source.tiers = {1: [INCIDENT], 2: [BOT_FAILED], 4: []}
-    source.asked, source.updated, source.signature = False, (8,), "answered"
-    source.reads.clear()
-    decision = tick(checkout, source, LATER, agents=cfg(Mode.HEADLESS))
-    assert "tier 4" in source.reads and decision.decisions == ()
-    assert not (state_dir(checkout) / DECISIONS).exists()
 
 
 def test_s046_12_subjects_order_by_number() -> None:
@@ -829,32 +511,6 @@ def test_914_an_agent_draft_is_an_item_only_when_land_isnt_observe() -> None:
         found = walk(rows, rows.changes(None), swept, Handed(), NOW, dt.timedelta(hours=6), lands)
         assert (found.item, found.tier) == (item, None if item is None else 3)
         assert draft in found.rows  # read and reported either way
-
-
-def test_926_a_handed_item_a_full_walk_misses_is_handed_again_when_it_returns(checkout: Git) -> None:
-    """#926: the session asks on #3 and ends; while the question waits, #3 leaves PRS_OPEN and a
-    full walk drops its hand, so the same row, back once the answer took the label off, goes to a
-    session on the next tick instead of waiting out retry_hours"""
-    source = Source({3: [PRS]})
-    assert tick(checkout, source).work == (PRS,)
-    source.tiers, source.signature = {3: [Finding("NEEDS_DECISION", REPO, "#3", False, (), "answer")]}, "asked"
-    asked = tick(checkout, source, LATER)
-    assert (asked.action, handed(checkout)) == (Action.QUIET, {})
-    source.tiers, source.signature = {3: [PRS]}, "answered"
-    answered = tick(checkout, source, LATER + dt.timedelta(minutes=15))
-    assert (answered.action, answered.work) == (Action.LAUNCH, (PRS,))
-
-
-def test_926_a_walk_that_stops_early_keeps_the_hands_of_tiers_it_didnt_read(checkout: Git) -> None:
-    source = Source({6: [NEW]})
-    tick(checkout, source)
-    source.tiers, source.signature = {1: [INCIDENT], 6: [NEW]}, "incident"
-    assert tick(checkout, source, LATER).work == (INCIDENT,)
-    assert set(handed(checkout)) == {
-        "ISSUES NEW #5",
-        "ISSUES NEW #6",
-        item_key(INCIDENT),
-    }  # NEW's by subject (spec 061)
 
 
 # -- spec 056: the land window's queue drains when the window opens
@@ -938,21 +594,6 @@ def test_s056_11_next_merge_passing_since_the_cursor_while_open_is_a_change(
     assert not window_change(unspaced, True, utc(9, 10), utc(9, 20), never_read)  # open throughout, no spacing
 
 
-def test_s056_11_an_open_window_is_one_change_not_one_every_tick(checkout: Git) -> None:
-    """With nothing else changed on GitHub, the window opening makes the tick walk and hand the
-    queue's head; the next tick, with no new opening, is quiet"""
-    source = Source({3: [LAND_DUE]}, signature="same")
-    tick(checkout, source, agents=cfg(land=Autonomy.ACT))
-    (state_dir(checkout) / RECORD).unlink()
-    source.reads.clear()
-    source.window = True
-    opened = tick(checkout, source, LATER, agents=cfg(land=Autonomy.ACT, sweep_hours=48))
-    assert opened.walk is not None and opened.walk.change and "tier 3" in source.reads
-    source.window, source.reads = False, []
-    quiet = tick(checkout, source, LATER + dt.timedelta(minutes=15), agents=cfg(land=Autonomy.ACT, sweep_hours=48))
-    assert quiet.action is Action.QUIET and source.reads == ["changes"]
-
-
 def queued_pull(number: int, *labels: str, draft: bool = False) -> Any:
     return {**pull(number), "labels": {"nodes": [{"name": n} for n in labels]}, "isDraft": draft}
 
@@ -1005,54 +646,10 @@ def test_s056_12_land_due_comes_before_prs_open_and_only_when_land_isnt_observe(
 
 # romamo/demo's phase points with sweep_hours = 6: 03:42:12, 09:42:12, 15:42:12, 21:42:12 UTC
 PHASE = dt.datetime(2026, 10, 27, 15, 42, 12, tzinfo=dt.UTC)
-FAILURE = "watch_state.py --sweep failed (exit 2): HTTP 502: Bad Gateway"
-
-
-@dataclass
-class FailingSweep(Source):
-    """A state read whose sweep fails as watch_state.py --sweep's does"""
-
-    def sweep(self, changes: Changes) -> list[Finding]:
-        self.reads.append("sweep")
-        raise ReleaseError(f"{FAILURE}\nmore")
 
 
 def failed(git: Git) -> SweepFailed | None:
     return load_sweep_failed(state_dir(git) / SWEEP_FAILED)
-
-
-def test_s112_12_a_sweep_is_due_at_the_repos_phase_points(checkout: Git) -> None:
-    offset = int(hashlib.sha256(b"romamo/demo").hexdigest()[:8], 16) % (6 * 3600)
-    assert int(PHASE.timestamp()) % (6 * 3600) == offset
-    last = PHASE + dt.timedelta(hours=6, seconds=-1)
-    assert phase_point("Romamo/Demo", PHASE, 6) == PHASE == phase_point(REPO, last, 6)
-    assert phase_point(REPO, PHASE - dt.timedelta(seconds=1), 6) == PHASE - dt.timedelta(hours=6)
-    assert phase_point("acme/app", PHASE, 6) != phase_point(REPO, PHASE, 6)  # another repo, another phase
-    assert sweep_due(None, None, NOW, 6, REPO) == (True, None)  # no sweep.json
-    # the last sweep at NOW (12:00): not due until the next phase point, 15:42:12, whatever the change
-    source = Source(signature="same")
-    first = tick(checkout, source, agents=cfg(sweep_hours=6))
-    assert first.walk is not None and first.walk.sweep
-    source.reads.clear()
-    before = tick(checkout, source, PHASE - dt.timedelta(seconds=1), agents=cfg(sweep_hours=6))
-    assert before.walk is not None and not before.walk.sweep and "sweep" not in source.reads
-    at = tick(checkout, source, PHASE, agents=cfg(sweep_hours=6))
-    assert at.walk is not None and at.walk.sweep and "sweep" in source.reads
-    stored = load_swept(state_dir(checkout) / SWEEP)
-    assert stored is not None and stored.at == PHASE
-    assert not stored.due(PHASE + dt.timedelta(hours=6, seconds=-1), 6, REPO)
-    assert stored.due(PHASE + dt.timedelta(hours=6), 6, REPO)
-
-
-def test_s112_13_a_failed_sweep_writes_sweep_failed_json_and_keeps_sweep_json(checkout: Git) -> None:
-    good = Swept(NOW, (STALLED,), None)
-    save_swept(state_dir(checkout) / SWEEP, good)
-    for count, at in ((1, PHASE), (2, PHASE + dt.timedelta(minutes=5))):
-        with pytest.raises(ReleaseError, match="--sweep failed"):
-            tick(checkout, FailingSweep(), at, agents=cfg(sweep_hours=6))
-        assert failed(checkout) == SweepFailed(at, count, f"{FAILURE}")  # the first line
-        assert load_swept(state_dir(checkout) / SWEEP) == good  # tiers 2, 5, and 7 keep its rows
-    assert json.loads((state_dir(checkout) / SWEEP_FAILED).read_text()).keys() == {"at", "count", "error"}
 
 
 def test_s112_14_a_failed_sweep_backs_off_and_only_on_the_phase_rule() -> None:
@@ -1073,61 +670,3 @@ def test_s112_14_a_failed_sweep_backs_off_and_only_on_the_phase_rule() -> None:
         False,
         None,
     )
-
-
-def test_s112_14_a_malformed_sweep_failed_json_fails_the_tick(checkout: Git) -> None:
-    path = state_dir(checkout) / SWEEP_FAILED
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for bad in ("{", '{"at": "2026-10-27T12:00:00+00:00", "count": 0, "error": "e"}', '{"at": "x", "count": 1}'):
-        path.write_text(bad, encoding="utf-8")
-        with pytest.raises(ReleaseError, match="sweep-failed.json is malformed"):
-            tick(checkout, Source())
-
-
-def test_s112_15_success_deletes_it_a_dry_run_leaves_it_and_sweep_forces_it(checkout: Git) -> None:
-    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (), None))
-    with pytest.raises(ReleaseError, match="--sweep failed"):
-        tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6), dry_run=True)
-    assert failed(checkout) is None  # a dry run writes none
-    with pytest.raises(ReleaseError, match="--sweep failed"):
-        tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6))
-    with pytest.raises(ReleaseError, match="--sweep failed"):
-        tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6))
-    twice = failed(checkout)
-    assert twice is not None and (twice.at, twice.count) == (PHASE, 2)  # 30 minutes on
-    source, minute, six = Source(), PHASE + dt.timedelta(minutes=1), cfg(sweep_hours=6)
-    backed = tick(checkout, source, minute, agents=six)
-    assert backed.walk is not None and not backed.walk.sweep and "sweep" not in source.reads
-    dry = tick(checkout, source, minute, agents=six, sweep_now=True, dry_run=True)
-    assert dry.walk is not None and dry.walk.sweep and failed(checkout) is not None  # a dry run deletes none
-    forced = tick(checkout, source, minute, agents=six, sweep_now=True)
-    assert forced.walk is not None and forced.walk.sweep and forced.walk.backoff is None
-    assert failed(checkout) is None  # the sweep succeeded: the back-off ends
-    stored = load_swept(state_dir(checkout) / SWEEP)
-    assert stored is not None and stored.at == minute
-
-
-def backoff_of(decision: Decision) -> object:
-    """--json's walk.sweep_backoff, as the JSON prints it"""
-    walk = json.loads(json.dumps(tick_record(decision, None, (), (), dry_run=False)))["walk"]
-    assert isinstance(walk, dict)
-    return walk["sweep_backoff"]
-
-
-def test_s112_16_a_backed_off_tick_names_the_wait_in_its_line_and_json(checkout: Git) -> None:
-    source = Source(signature="same")
-    tick(checkout, source, agents=cfg(sweep_hours=6))  # the cursor and the last good sweep, at 12:00
-    quiet = tick(checkout, source, NOW + dt.timedelta(minutes=15), agents=cfg(sweep_hours=6))
-    assert backoff_of(quiet) is None  # null otherwise
-    save_sweep_failed(state_dir(checkout) / SWEEP_FAILED, SweepFailed(PHASE, 3, "e"))  # 60 minutes after 3 failures
-    source.reads.clear()
-    decision = tick(checkout, source, PHASE + dt.timedelta(minutes=10), agents=cfg(sweep_hours=6))
-    assert decision.action is Action.QUIET and "sweep" not in source.reads
-    line = tick_lines(decision, None, (), (), dry_run=False)[0]
-    assert line.endswith("; sweep backs off until 16:42 UTC after 3 failures")
-    assert backoff_of(decision) == {"until": (PHASE + dt.timedelta(hours=1)).isoformat(), "count": 3}
-    # a walk on a change names it too
-    source.signature = "moved"
-    walked_on = tick(checkout, source, PHASE + dt.timedelta(minutes=20), agents=cfg(sweep_hours=6))
-    assert walked_on.walk is not None and walked_on.walk.change and not walked_on.walk.sweep
-    assert tick_lines(walked_on, None, (), (), dry_run=False)[0].endswith("after 3 failures")

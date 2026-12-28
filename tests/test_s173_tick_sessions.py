@@ -21,7 +21,6 @@ from shipmill.policy.agents import Mode
 from shipmill.reconcile.claims import TickClaims
 from shipmill.reconcile.tick import tick
 
-from .old_cases import holds
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -56,15 +55,6 @@ def beside(max_sessions: int = 3, newest: Launch = FIRST, live: tuple[Launch, ..
 # -- a stalled session
 
 
-@holds("test_gate_real_ticks::test_a_tick_after_running")
-@holds(
-    "test_gate_running_reads::test_an_unheld_repo_with_its_session_stalled",
-    "test_gate_stalled::test_s048_16_json_names_a_stalled",
-    "test_gate_stalled::test_s048_19_a_log_silent_for_stall_minutes",
-    "test_gate_stalled::test_s048_19_a_launch_after",
-    "test_gate_stalled::test_s048_20_a_stalled_tick_stops",
-    "test_gate_host_preflight::test_a_stalled_session_at_max_sessions_1",
-)
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_stalled_session_is_stopped_after_the_hold_and_before_the_hosts_own_pause(mode: Mode) -> None:
     world = World(config(mode))
@@ -80,7 +70,7 @@ def test_a_stalled_session_is_stopped_after_the_hold_and_before_the_hosts_own_pa
     assert not {"the host's own pauses", "refresh", "login check"} & set(world.seen)
 
 
-@holds("test_gate_stalled::test_s048_20_a_later_tick", "test_gate_stalled::test_s089_1_a_session_a_stalled_tick")
+# proves: S-089-1
 def test_the_first_stop_of_a_stalled_session_is_recorded_and_a_later_one_is_not() -> None:
     world, stopped = World(), replace(FIRST, stopped=NOW)
     world.launches.kept = Launches(FIRST)
@@ -97,13 +87,6 @@ def test_the_first_stop_of_a_stalled_session_is_recorded_and_a_later_one_is_not(
 # -- the claims of a session that works, at max_sessions 1
 
 
-@holds(
-    "test_gate_claims::test_s102_9_a_still_working_tick",
-    "test_gate_running_reads::test_s103_32",
-    "test_gate_real_ticks::test_a_running_session_names",
-    "test_gate_host_preflight::test_s102_9",
-    "test_gate_uncovered::test_at_max_sessions_lowered_to_1_the_newest",
-)
 @pytest.mark.parametrize(("left", "after"), [(29, 60), (30, 30), (59, 59)])
 def test_a_working_sessions_claims_are_renewed_once_under_half_the_lease_is_left(left: int, after: int) -> None:
     world, last = World(), claimed(FIRST, 3, 5, minutes=left)
@@ -116,7 +99,6 @@ def test_a_working_sessions_claims_are_renewed_once_under_half_the_lease_is_left
     assert world.launches.kept == Launches(claimed(FIRST, 3, 5, minutes=after))
 
 
-@holds("test_gate_claims::test_s102_9_an_interactive_tick")
 def test_a_session_claude_lists_as_working_renews_its_claims_only_when_it_is_the_gates() -> None:
     last = claimed(launched("a"), 3, minutes=10)
     for shown, left in (("a", 60), ("b", 10)):
@@ -128,10 +110,7 @@ def test_a_session_claude_lists_as_working_renews_its_claims_only_when_it_is_the
         assert standing(hub) == {3: ("gate a", left)}
 
 
-@holds(
-    "test_gate_live_pauses::test_s116_15_a_live_session_far",
-    "test_gate_running_reads::test_a_dry_run_with_walk_past_running",
-)
+# proves: S-116-15
 def test_a_dry_run_renews_no_claim() -> None:
     world, last = World(), claimed(FIRST, 3, minutes=10)
     world.launches.kept = Launches(last)
@@ -144,12 +123,7 @@ def test_a_dry_run_renews_no_claim() -> None:
 # -- the live launches above max_sessions 1
 
 
-@holds("test_gate_max_sessions::test_s116_6_the_pre")
-@holds(
-    "test_gate_max_sessions::test_s116_6_at_the_cap",
-    "test_gate_live_pauses::test_s116_14_at_the_cap",
-    "test_gate_live_record::test_s116_16_tick_json_and",
-)
+# proves: S-116-6, S-116-14, S-116-16
 def test_at_the_cap_a_tick_says_running_with_each_live_session_and_checks_no_change() -> None:
     world = beside(max_sessions=2)
     prechecked(world)
@@ -165,10 +139,7 @@ def test_under_the_cap_the_tick_goes_on_and_names_the_live_sessions() -> None:
     assert "2 of 3 sessions running: " in found.reason
 
 
-@holds(
-    "test_gate_max_sessions::test_s116_6_a_session_the_gate",
-    "test_gate_live_launches::test_s116_4_a_live_launch_still_running",
-)
+# proves: S-116-4, S-116-6
 def test_a_session_the_gate_did_not_launch_counts_toward_the_cap() -> None:
     world = beside(max_sessions=3)
     world.sessions.found = (listed("x"),)
@@ -177,7 +148,7 @@ def test_a_session_the_gate_did_not_launch_counts_toward_the_cap() -> None:
     assert found.reason.startswith("3 of 3") and "session x, not started by the gate" in found.reason
 
 
-@holds("test_gate_waiting::test_s003_10_another_blocked")
+# proves: S-003-10
 def test_a_session_that_waits_on_the_user_holds_the_repo_under_the_cap_too() -> None:
     world = beside(max_sessions=9)
     world.sessions.found = (listed("b", "blocked"),)
@@ -185,7 +156,7 @@ def test_a_session_that_waits_on_the_user_holds_the_repo_under_the_cap_too() -> 
     assert (found.action, found.reason) == (Action.WAITING, "session b waits on you: claude attach b")
 
 
-@holds("test_gate_live_launches::test_s116_5_a_stalled_newest", "test_gate_live_launches::test_s116_5_of_two")
+# proves: S-116-5
 def test_at_the_cap_a_stalled_newest_is_stopped_and_named_beside_the_running_one() -> None:
     world = beside(max_sessions=2)
     world.machine.runs["s1"] = runs(FIRST, stalled=True)
@@ -195,10 +166,7 @@ def test_at_the_cap_a_stalled_newest_is_stopped_and_named_beside_the_running_one
     assert [s for s in world.seen if s.startswith("stop")] == ["stop s1"]
 
 
-@holds(
-    "test_gate_live_launches::test_s116_2",
-    "test_gate_uncovered::test_at_max_sessions_lowered_to_1_a_live",
-)
+# proves: S-116-2
 def test_with_max_sessions_lowered_to_1_a_live_launch_still_holds_the_repo() -> None:
     world = beside(max_sessions=1)
     del world.machine.runs["s1"]
@@ -206,10 +174,7 @@ def test_with_max_sessions_lowered_to_1_a_live_launch_still_holds_the_repo() -> 
     assert (found.action, found.reason) == (Action.RUNNING, "session s2 runs")
 
 
-@holds(
-    "test_gate_live_pauses::test_s116_15_two",
-    "test_gate_host_preflight::test_s116_15",
-)
+# proves: S-116-15
 def test_each_live_session_has_its_claims_renewed_and_its_new_lease_recorded() -> None:
     newest, live = claimed(FIRST, 3, minutes=10), claimed(SECOND, 4, minutes=10)
     world = beside(max_sessions=2, newest=newest, live=(live,))
@@ -228,11 +193,7 @@ def test_a_stalled_live_session_keeps_the_lease_it_has() -> None:
     assert standing(hub) == {4: ("gate s2", 10)}
 
 
-@holds(
-    "test_gate_live_launches::test_s116_4_an_ended",
-    "test_gate_live_launches::test_s116_5_a_stalled_live",
-    "test_gate_live_launches::test_s116_4_a_dry_run",
-)
+# proves: S-116-4, S-116-5
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_an_ended_live_launch_settles_its_own_hands_and_claims_alone(dry_run: bool) -> None:
     live = claimed(SECOND, 4)
@@ -265,10 +226,6 @@ def test_the_last_live_launch_to_end_after_max_sessions_went_to_1_leaves_no_live
 # -- a dry run that walks past a running session
 
 
-@holds(
-    "test_gate_running_reads::test_a_dry_run_with_walk_lists",
-    "test_gate_running_reads::test_a_dry_run_with_walk_keeps",
-)
 def test_a_dry_run_with_walk_lists_on_past_a_running_session_and_says_running() -> None:
     """#3220"""
     world = World()
@@ -325,12 +282,6 @@ def limit_end(end: End = End.LIMIT) -> World:
     return world
 
 
-@holds(
-    "test_gate_claims::test_s102_9_the_tick_that_records",
-    "test_gate_limit_end_claims::test_s157_2",
-    "test_gate_limit_end_claims::test_s157_1_a_limit_ends_tick",
-    "test_gate_limit_end_report::test_s157_3",
-)
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_the_tick_after_a_session_releases_its_claims_and_no_one_elses(dry_run: bool) -> None:
     world, report = limit_end(), Report()
@@ -341,7 +292,6 @@ def test_the_tick_after_a_session_releases_its_claims_and_no_one_elses(dry_run: 
     assert world.launches.kept == Launches(claimed(FIRST, 3, 5) if dry_run else FIRST)
 
 
-@holds("test_gate_real_ticks::test_a_renewal_whose_ref")
 def test_a_claim_another_writer_moved_is_left_to_it() -> None:
     world = limit_end(End.OK)
     hub = claims(world, claimed(FIRST, 3, 5))
@@ -351,7 +301,6 @@ def test_a_claim_another_writer_moved_is_left_to_it() -> None:
     assert hub.refs["refs/shipmill/claims/3"] == hub.race
 
 
-@holds("test_gate_limit_end_report::test_s157_4", "test_gate_limit_end_report::test_s157_6_each")
 def test_a_limit_ends_comment_names_the_worktrees_of_its_own_item() -> None:
     world = limit_end()
     world.report = report = Report([Unpushed(".claude/worktrees/a", "fix/3-a", "abcdef0" + "1" * 33, 2)])
@@ -362,7 +311,6 @@ def test_a_limit_ends_comment_names_the_worktrees_of_its_own_item() -> None:
     assert report.said[5].endswith("It left no unpushed worktree naming this item.")
 
 
-@holds("test_gate_uncovered::test_a_limit_ends_report", "test_gate_limit_end_report::test_s157_6_a_failed")
 def test_a_limit_ends_failed_read_or_write_is_warned_and_stops_nothing() -> None:
     world = limit_end()
     world.report = report = Report(unread=True, refused=frozenset({3}))
@@ -375,7 +323,6 @@ def test_a_limit_ends_failed_read_or_write_is_warned_and_stops_nothing() -> None
     ]
 
 
-@holds("test_gate_limit_end_report::test_s157_7", "test_gate_limit_end_report::test_s157_6_a_repo")
 @pytest.mark.parametrize(("end", "writes"), [(End.OK, True), (End.AUTH, True), (End.LIMIT, False)])
 def test_another_end_or_a_repo_with_no_writer_posts_nothing(end: End, writes: bool) -> None:
     world = limit_end(end)

@@ -24,7 +24,6 @@ from shipmill.policy.agents import Mode
 from shipmill.policy.autonomy import Hold
 from shipmill.reconcile.tick import tick
 
-from .old_cases import holds
 from .tick_world import HOUR, MINUTE, NOW, World, config, ended, launched, listed, prechecked, runs
 
 KEY = Path("/keys/console-key")
@@ -38,7 +37,6 @@ def waited(session: str, stopped: bool) -> Waiting:
 # -- the checkout and Claude's credential
 
 
-@holds("test_gate::test_a_checkout_of_another", "test_product_token::test_s038_3")
 def test_a_checkout_of_another_repo_fails_the_tick_before_it_reads_a_session() -> None:
     world = World()
     world.checkout.refused = ShipmillError("origin is another repo", "clone it")
@@ -47,18 +45,7 @@ def test_a_checkout_of_another_repo_fails_the_tick_before_it_reads_a_session() -
     assert world.seen == ["checkout"]
 
 
-@holds(
-    "test_gate_token::test_s035_5",
-    "test_gate_token::test_s035_6",
-    "test_gate_token::test_s035_7",
-    "test_gate_token::test_s035_8",
-    "test_gate_token::test_s035_9",
-    "test_gate_api_key::test_s100_4",
-    "test_gate_api_key::test_s100_5",
-    "test_gate_api_key::test_s100_6",
-    "test_gate_api_key::test_s100_21",
-    "test_gate_reads_as::test_s093_12",
-)
+# proves: S-035-6, S-035-7, S-035-8, S-035-9, S-100-5, S-100-6, S-100-21
 @pytest.mark.parametrize(
     ("source", "kind"), [(TokenSource(KEY), CredentialKind.TOKEN_FILE), (KeySource(KEY), CredentialKind.API_KEY)]
 )
@@ -73,7 +60,7 @@ def test_a_refused_credential_file_ends_the_tick_before_the_sessions(
     assert world.seen == ["checkout"]
 
 
-@holds("test_gate_api_key::test_s100_8")
+# proves: S-100-8
 @pytest.mark.parametrize("mode", list(Mode))
 def test_an_api_key_starts_headless_sessions_alone(mode: Mode) -> None:
     world = World(config(mode), Credential(KeySource(KEY), ApiKey(KEY, "made-up", NOW)))
@@ -94,12 +81,6 @@ def test_a_subscription_token_may_start_interactive_sessions() -> None:
 # -- a session that runs or waits
 
 
-@holds(
-    "test_gate::test_a_busy_session",
-    "test_gate::test_a_working_session",
-    "test_gate_running_reads::test_s103_31",
-    "test_app::test_with_app_id_set_a_tick_that_reads_no_state",
-)
 def test_a_working_session_ends_the_tick_before_the_pre_check_and_the_hold() -> None:
     world = World()
     prechecked(world)
@@ -110,8 +91,6 @@ def test_a_working_session_ends_the_tick_before_the_pre_check_and_the_hold() -> 
     assert not {"pre-check", "hold", "refresh"} & set(world.seen)
 
 
-@holds("test_gate_auth::test_an_interactive_session_that_waits")
-@holds("test_gate_running::test_s048_15_an_interactive", "test_gate_stalled::test_s048_16_json_names_an_interactive")
 def test_the_gates_own_interactive_session_names_its_item_and_minutes() -> None:
     world = World()
     world.launches.kept = Launches(launched("a", minutes=25))
@@ -121,14 +100,6 @@ def test_the_gates_own_interactive_session_names_its_item_and_minutes() -> None:
     assert found.running is not None and (found.running.item, found.running.minutes) == ("NEW #3", 25)
 
 
-@holds(
-    "test_gate_headless::test_s005_20_a_running",
-    "test_gate_headless::test_s005_20_a_headless",
-    "test_gate_headless::test_s005_20_it_still",
-    "test_gate_running::test_s048_15_a_headless",
-    "test_gate_stalled::test_s048_16_json_names_a_headless",
-    "test_gate_auth::test_a_session_that_still_runs",
-)
 def test_a_headless_launch_whose_process_runs_ends_the_tick() -> None:
     world, last = World(), launched()
     world.launches.kept = Launches(last)
@@ -138,12 +109,7 @@ def test_a_headless_launch_whose_process_runs_ends_the_tick() -> None:
     assert "hold" not in world.seen
 
 
-@holds("test_gate::test_a_blocked", "test_gate_decisions::test_s005_15_the_session")
-@holds(
-    "test_gate_waiting::test_a_held_tick_still_records",
-    "test_gate::test_a_hold_names",
-    "test_gate_waiting::test_s003_15",
-)
+# proves: S-003-15, S-005-15
 def test_a_session_that_waits_on_the_user_lets_the_hold_decide_first() -> None:
     world = World()
     world.sessions.found = (listed("b", "blocked"),)
@@ -157,7 +123,7 @@ def test_a_session_that_waits_on_the_user_lets_the_hold_decide_first() -> None:
     assert held.decision.reason.endswith("; still open: claude stop b")
 
 
-@holds("test_gate_waiting::test_s003_12", "test_gate_waiting::test_s003_17")
+# proves: S-003-12, S-003-17
 def test_a_session_stopped_for_waiting_too_long_is_gone_for_the_rest_of_the_tick() -> None:
     world = World()
     world.sessions.found = (listed("b", "blocked"), listed("c", "blocked"))
@@ -171,13 +137,7 @@ def test_a_session_stopped_for_waiting_too_long_is_gone_for_the_rest_of_the_tick
 # -- the hold
 
 
-@holds(
-    "test_gate::test_a_hold_starts",
-    "test_gate::test_a_hold_launches",
-    "test_gate_decisions::test_s005_12_a_tick_that_reads_no_state",
-    "test_gate_decisions::test_s005_15_a_tick_that_reads_no_config",
-    "test_gate_refused::test_s052_10_a_tick_that_reads_no_config",
-)
+# proves: S-005-12, S-005-15
 def test_a_hold_starts_nothing_and_reads_no_state() -> None:
     world = World()
     world.github.holding = HELD
@@ -186,7 +146,6 @@ def test_a_hold_starts_nothing_and_reads_no_state() -> None:
     assert not {"refresh", "settings", "change check", "login check", "github check"} & set(world.seen)
 
 
-@holds("test_gate_running_reads::test_a_held_repo_with_its_session_stalled")
 def test_a_hold_names_a_stalled_session_and_stops_none() -> None:
     """D-15"""
     world, last = World(), launched()
@@ -197,7 +156,6 @@ def test_a_hold_names_a_stalled_session_and_stops_none() -> None:
     assert "stop s1" not in world.seen
 
 
-@holds("test_gate_precheck::test_s103_7_a_tick_without")
 def test_a_pre_check_that_wants_nothing_decides_the_hold_from_the_kept_one() -> None:
     world = World()
     prechecked(world, runs=False, hold=HELD.issues)
@@ -206,7 +164,6 @@ def test_a_pre_check_that_wants_nothing_decides_the_hold_from_the_kept_one() -> 
     assert [r.digest for r in world.prechecks[-1].reads] == ["new"]
 
 
-@holds("test_gate_precheck::test_s103_7_no_launch")
 def test_a_pre_check_that_runs_reads_the_hold_and_keeps_it() -> None:
     """S-103-7: the hold as read now, not as kept, is what decides and what precheck.json holds"""
     world = World()
@@ -221,7 +178,7 @@ def test_a_pre_check_that_runs_reads_the_hold_and_keeps_it() -> None:
 # -- the host's pauses
 
 
-@holds("test_github_budget::test_s114_9", "test_gate_outside_ends::test_s095_4")
+# proves: S-095-4, S-114-9
 def test_the_buckets_pause_ends_the_tick_before_any_github_read() -> None:
     """S-114-9"""
     world = World()
@@ -243,7 +200,6 @@ def test_the_hosts_own_pause_is_read_before_the_pre_check_with_no_session_to_set
     assert not {"pre-check", "hold"} & set(world.seen)
 
 
-@holds("test_gate_host_preflight::test_a_finished")
 def test_an_end_not_recorded_yet_is_recorded_before_the_hosts_own_pause_decides() -> None:
     """#2492"""
     world, last = World(), launched()
@@ -260,11 +216,7 @@ def test_an_end_not_recorded_yet_is_recorded_before_the_hosts_own_pause_decides(
     assert "hold" not in world.seen
 
 
-@holds(
-    "test_gate_live_pauses::test_s116_14_under_the_cap",
-    "test_gate_live_pauses::test_s116_14_a_session_the_gate",
-    "test_gate_uncovered::test_a_bucket_pause",
-)
+# proves: S-116-14
 def test_above_max_sessions_1_an_early_pause_names_the_live_sessions_and_stops_none() -> None:
     """S-116-14"""
     world, last = World(config(max_sessions=3)), launched()
@@ -281,7 +233,7 @@ def test_above_max_sessions_1_an_early_pause_names_the_live_sessions_and_stops_n
     assert "stop s1" not in world.seen
 
 
-@holds("test_gate_live_pauses::test_s116_14_at_max_sessions_1")
+# proves: S-116-14
 def test_at_max_sessions_1_a_pause_names_no_session() -> None:
     world, last = World(), launched()
     world.launches.kept = Launches(last)

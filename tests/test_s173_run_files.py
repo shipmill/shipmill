@@ -42,7 +42,6 @@ from shipmill.store.host_pauses import PAUSES, load_pauses
 from shipmill.store.tick_journal import entry_record, log_result
 from shipmill.version import Version
 
-from .old_cases import holds
 from .run_world import ENDED, ONE, TWO, RunWorld
 from .tick_world import MINUTE, NOW
 
@@ -97,7 +96,6 @@ def test_a_key_only_a_walk_or_a_launch_has_is_left_out_without_one() -> None:
     assert walked["rows"] == [] and not {"not_taken", "states"} & set(walked)
 
 
-@holds("test_gate_not_taken::test_the_journal")
 def test_a_line_names_fifty_of_the_issues_no_walk_can_take_and_counts_them_all() -> None:
     kept = waiting(*range(100, 160))
     line = entry_record(TickEntry(replace(RECORD, not_taken=kept), ENDED, rows=(), not_taken=kept))
@@ -115,7 +113,6 @@ def test_a_log_says_what_its_last_result_says() -> None:
     assert log_result([{"type": "result"}]) == log_result([]) == LogResult()
 
 
-@holds("test_gate_journal_gaps::test_s173_24_a_malformed_result")
 @pytest.mark.parametrize(
     ("wrong", "said"),
     [
@@ -148,7 +145,6 @@ def test_the_refusals_are_the_settings_own_and_read_back_as_written_whatever_the
     assert json.loads(path.read_text(encoding="utf-8"))["refused"] == [known.record(), unknown.record()]
 
 
-@holds("test_gate_switch::test_2497_a_switch_refused", "test_gate_switch::test_2497_the_tick_records")
 def test_a_switch_is_in_tick_json_unless_the_plugins_version_would_refuse_the_key(tmp_path: Path) -> None:
     path, world = tmp_path / "tick.json", RunWorld()
     here = Version.parse("1.0.0")
@@ -162,7 +158,7 @@ def test_a_switch_is_in_tick_json_unless_the_plugins_version_would_refuse_the_ke
         assert entry_record(world.journal.entries[-1])["switched"] == switch.record()
 
 
-@holds("test_gate_live_record::test_s116_16_a_live", "test_gate_live_record::test_s116_16_tick_json_refuses")
+# proves: S-116-16
 @pytest.mark.parametrize(
     "change",
     [
@@ -185,7 +181,6 @@ def test_the_live_sessions_read_back_and_a_malformed_list_is_refused(tmp_path: P
         load_tick(path)
 
 
-@holds("test_gate_not_taken::test_a_not_taken")
 def test_an_issue_another_release_wrote_in_its_own_words_is_dropped_and_fails_nothing(tmp_path: Path) -> None:
     path = tmp_path / "tick.json"
     save_tick(path, replace(RECORD, not_taken=waiting(12)))
@@ -206,7 +201,6 @@ def test_an_issue_another_release_wrote_in_its_own_words_is_dropped_and_fails_no
 # -- when the pre-check's reads spare a fetch
 
 
-@holds("test_gate_fetch_once::test_2502_a_failed", "test_gate_fetch_once::test_2502_a_release")
 def test_the_head_read_is_trusted_only_beside_a_release_read_that_answered_and_stood() -> None:
     def read(path: str, *, moved: bool = False, failed: bool = False) -> Read:
         return Read(KeptRead(f"repos/acme/app{path}", None, "digest"), moved, False, failed)
@@ -226,7 +220,6 @@ def test_the_head_read_is_trusted_only_beside_a_release_read_that_answered_and_s
 # -- the plugin a session here loads
 
 
-@holds("test_gate_plugin::test_s031_17_the_gates", "test_gate_plugin::test_s031_21")
 def test_a_lagging_plugin_or_cli_is_read_named_with_its_fix_and_never_updated(tmp_path: Path) -> None:
     root, ran = tmp_path.resolve(), []
     install = {"id": "shipmill@shipmill", "version": "0.31.0", "scope": "user", "enabled": True}
@@ -259,7 +252,6 @@ def test_a_tick_keeps_the_gates_own_version_whatever_it_decides() -> None:
 # -- the host's pauses, journalled as they start and lift
 
 
-@holds("test_history_pauses::")
 @pytest.mark.parametrize(
     ("end", "bucket", "reason", "lifted"),
     [

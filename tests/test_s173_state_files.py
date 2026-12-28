@@ -126,6 +126,7 @@ def test_s173_12_the_snapshot_is_written_byte_for_byte_over_the_readings_it_keep
     assert path.read_bytes() == (FILES / SNAPSHOT).read_bytes()
 
 
+# proves: S-003-9, S-005-13, S-048-24, S-120-7
 @pytest.mark.parametrize(("name", "load"), [(n, load) for n, load, _ in CODECS])
 def test_s173_12_a_missing_file_is_none_and_a_malformed_one_fails_with_its_fix(
     name: str, load: Load, tmp_path: Path

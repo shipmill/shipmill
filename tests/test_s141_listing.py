@@ -6,8 +6,7 @@ import datetime as dt
 import io
 import json
 import os
-import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -22,11 +21,10 @@ from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
-from shipmill.domain.gate.listing import LISTING_SCHEMA, GateVerdict, Listed, ListingReads, Verdicts, listing
+from shipmill.domain.gate.listing import GateVerdict, Listed, ListingReads, Verdicts, listing
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.domain.gate.walked import Live
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
 from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listing
@@ -35,14 +33,12 @@ from shipmill.model import Kind, Labels, Walk
 from shipmill.ops.refusal import Code, Refusal, Refused
 from shipmill.policy.role_table import parsed
 from shipmill.store.gate_records import HANDED, save_handed
-from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
 
-from .old_tick import Ticked, tick_lines, tick_record
-from .test_gate_walk import NOW, REPO, Source, tick
+from .test_gate_walk import NOW, REPO, Source
 from .test_gate_walk import checkout as checkout
-from .tick_cases import tick_walk
+from .tick_parts import Ticked, tick_walk
 
 RETRY = dt.timedelta(hours=24)
 AT = NOW.replace(hour=9, minute=12)  # 2026-10-27 09:12 UTC
@@ -55,7 +51,6 @@ ASKED = Finding("NEEDS_DECISION", REPO, "#8 #9", False, (), "answer")
 BUILD = Finding("ISSUES", REPO, "NEEDS_PR #12", True, (), "triage")
 PARKED = Finding("PRS_PARKED", REPO, "WITH_PERSON #20 (@romamo); TO_MERGE #21; WAITS_ON #22 (other/repo#5)", False)
 OTHER = Holder("8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b")
-FLAGS = ("--role", "maintainer=romamo", "--trusted-only")
 ROLES = parsed(["maintainer=romamo"])
 
 
@@ -112,39 +107,7 @@ def by_number(found: Listed) -> dict[int, dict[str, Any]]:
     return {r["number"]: r for r in items}
 
 
-# S-149-5: spec 149 adds own, chain, root, and clears beside the placed holder; S-149-7: since, title, and clause
-KEYS = [
-    "number", "kind", "row", "tier", "state", "note", "walk", "reason", "until", "session", "holder", "own", "chain",
-    "root", "clears", "verdict", "verdict_error", "waits_on", "accept", "parent", "blocks", "answer_by", "since",
-    "title", "clause",
-]  # fmt: skip
-
-
 # -- S-141-1
-
-
-def test_s141_1_the_listing_prints_schema_first_and_one_record_per_open_item(checkout: Git) -> None:
-    state = state_dir(checkout)
-    state.mkdir(parents=True, exist_ok=True)
-    snapshot = {"flags": list(FLAGS), "triage": {"7": reading(7, "NEW"), "30": reading(30, "POSTPONED", "later")}}
-    (state / SNAPSHOT).write_text(json.dumps(snapshot), encoding="utf-8")
-    source = Source({3: [PRS], 6: [FIRST]}, pulls={n: pull() for n in (3, 4, 5, 6)})
-    ran: list[Sequence[int]] = []
-
-    def verdicts(numbers: Sequence[int], checkout: Path, bot: str | None) -> Verdicts:
-        ran.append(numbers)
-        return Verdicts({})
-
-    decision = tick(checkout, source, dry_run=True, walk_now=True, verdicts=verdicts)
-    record = json.loads(json.dumps(tick_record(decision, None, (), (), True)))
-    assert list(record)[:6] == ["schema", "repo", "checkout", "totals", "split", "items"]
-    assert record["schema"] == LISTING_SCHEMA == 2 and record["repo"] == REPO
-    assert record["checkout"] == str(checkout.root)
-    assert record["totals"] == {"issues": 2, "pulls": 4}
-    assert [i["number"] for i in record["items"]] == [3, 4, 5, 6, 7, 30]
-    assert all(list(i) == KEYS for i in record["items"])
-    assert record["action"] == "LAUNCH" and record["reason"].startswith("PRS_OPEN")
-    assert ran == [[3, 4, 5, 6]]  # S-141-5: one pr_gate.py run on every open pull request
 
 
 def test_s141_1_the_decision_and_the_tick_s_state_are_the_walk_s_own(tmp_path: Path) -> None:
@@ -158,22 +121,6 @@ def test_s141_1_the_decision_and_the_tick_s_state_are_the_walk_s_own(tmp_path: P
     assert found.decision == own.decision
     assert (found.cursor, found.handed, found.rows, found.hand) == (own.cursor, own.handed, own.rows, own.hand)
     assert own.listing is None and found.listing is not None
-
-
-def test_s141_1_a_real_tick_and_a_dry_run_without_walk_list_nothing_and_run_no_gate(checkout: Git) -> None:
-    ran: list[Sequence[int]] = []
-
-    def verdicts(numbers: Sequence[int], checkout: Path, bot: str | None) -> Verdicts:
-        ran.append(numbers)
-        return Verdicts({})
-
-    source = Source({3: [PRS]}, pulls={3: pull()})
-    runs: list[dict[str, Any]] = [{"dry_run": True}, {"walk_now": True}]
-    for flags in runs:
-        decision = tick(checkout, source, verdicts=verdicts, **flags)
-        record = tick_record(decision, None, (), (), bool(flags.get("dry_run")))
-        assert decision.listing is None and not {"schema", "items", "split", "checkout"} & set(record)
-    assert ran == []
 
 
 # -- S-141-2
@@ -388,34 +335,12 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
         lines(found, "fleet")
 
 
-def test_s141_6_json_is_the_same_under_both_views_and_view_needs_dry_run_walk(checkout: Git) -> None:
-    source = Source({3: [PRS]}, pulls={3: pull()})
-    decision = tick(checkout, source, dry_run=True, walk_now=True, verdicts=lambda n, c, b: Verdicts({}))
-    holder = tick_lines(decision, None, (), (), True, "holder")
-    tier = tick_lines(decision, None, (), (), True, "tier")
-    assert holder != tier and holder[0] == tier[0]  # the decision's lines, then the listing by view
-    assert decision.listing is not None and json.dumps(decision.listing.record())  # one record for both views
-    from shipmill.commands.gate import Machine, run
-
-    with pytest.raises(ReleaseError, match="--view"):  # before the plugin is read, or GitHub
-        run(["--repo", str(checkout.root), REPO, "--view", "tier"], Machine(environ={}))
-
-
 def test_s141_listing_waits_on_and_blocks_come_from_the_readings(tmp_path: Path) -> None:
     triage = issues(reading(7, "BLOCKED", f"waits on {REPO}#9:open"), reading(9, "POSTPONED", "later"))
     found = by_number(listed(walked(tmp_path, Source({})), triage))
     assert found[7]["waits_on"] == [f"{REPO}#9"]
     assert [b["ref"] for b in found[9]["blocks"]] == [f"{REPO}#7"]
     assert found[9]["blocks"][0]["bucket"] == found[7]["holder"]  # the waiting issue's holder
-
-
-def test_s141_listing_reads_no_snapshot_it_can_t_parse(checkout: Git) -> None:
-    state = state_dir(checkout)
-    state.mkdir(parents=True, exist_ok=True)
-    (state / SNAPSHOT).write_text("{", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="snapshot"):
-        tick(checkout, Source({}), dry_run=True, walk_now=True, verdicts=lambda n, c, b: Verdicts({}))
-    shutil.rmtree(state)
 
 
 # -- review of #2853: a whole item, a subject two rows name, a claimed build subject, and the list read

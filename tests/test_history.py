@@ -25,11 +25,11 @@ from shipmill.views.gate import stamped
 
 from . import watch_out
 from .host_commands import main
-from .old_tick import Decision, history_step
-from .test_gate import ISSUES, FakeClaude
-from .test_gate_prune import GATE, REPO, repo, tick
+from .test_gate import ISSUES
+from .test_gate_prune import GATE, REPO, repo
 from .test_status_picture import FILES
 from .test_worktrees import Checkout
+from .tick_parts import Decision, history_step
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
 
@@ -83,42 +83,6 @@ def quiet(at: dt.datetime = NOW) -> tuple[TickRecord, Decision]:
 # -- S-113-1, S-113-2: the tick journal ---------------------------------------------------------
 
 
-def test_s113_1_a_quiet_tick_appends_its_record_with_its_end_and_no_findings(repo: Checkout) -> None:
-    decision, *_ = tick(repo, FakeClaude(), findings=())
-    assert decision.action is Action.QUIET
-    [line] = journal(gate_state(repo))
-    assert line["action"] == "QUIET" and line["reason"] == decision.reason
-    assert dt.datetime.fromisoformat(str(line["ended"])) >= dt.datetime.fromisoformat(str(line["at"]))
-    assert (line["session"], line["item"], line["tier"], line["findings"]) == (None, None, None, [])
-    assert {"fix", "failing", "running", "in_flight", "reads_as"} <= set(line)  # tick.json's record, whole
-
-
-def test_s113_1_every_tick_appends_and_none_rewrites(repo: Checkout) -> None:
-    tick(repo, FakeClaude(), findings=())
-    tick(repo, FakeClaude(), findings=())
-    assert [line["action"] for line in journal(gate_state(repo))] == ["QUIET", "QUIET"]
-
-
-def test_s113_1_an_error_tick_appends_its_error_record(repo: Checkout) -> None:
-    def broken(_: object) -> list[Finding]:
-        raise ReleaseError("watch_state.py failed", "rerun it")
-
-    with pytest.raises(ReleaseError):
-        tick(repo, FakeClaude(), rows=broken)
-    [line] = journal(gate_state(repo))
-    assert (line["action"], line["reason"], line["fix"], line["findings"]) == (
-        "ERROR",
-        "watch_state.py failed",
-        "rerun it",
-        [],
-    )
-
-
-def test_s113_1_a_dry_run_appends_nothing(repo: Checkout) -> None:
-    tick(repo, FakeClaude(), dry_run=True)
-    assert not (gate_state(repo) / history.TICKS).exists()
-
-
 def test_s113_1_findings_keep_kind_and_numbers_never_the_detail() -> None:
     rows = [ISSUES, Finding("INCIDENT_OPEN", "#297", "deploy failed, see #5", True)]
     assert history.noted(rows) == [
@@ -131,15 +95,6 @@ def test_s113_1_a_prs_open_finding_keeps_its_pull_requests_numbers() -> None:
     """#1972: PRS_OPEN's numbers are its detail, only `#N` tokens; a detail with text adds none"""
     rows = [Finding("PRS_OPEN", "romamo/demo", "#8 #9", True), Finding("CI_RED", "romamo/demo", "#7 failed", True)]
     assert history.noted(rows) == [{"kind": "PRS_OPEN", "numbers": [8, 9]}, {"kind": "CI_RED", "numbers": []}]
-
-
-def test_s113_2_a_launch_names_its_session_and_item(repo: Checkout) -> None:
-    decision, launched, *_ = tick(repo, FakeClaude())
-    assert (decision.action, launched) == (Action.LAUNCH, "s1")
-    [line] = journal(gate_state(repo))
-    assert (line["action"], line["session"], line["item"]) == ("LAUNCH", "s1", ISSUES.brief())
-    assert line["tier"] == decision.tier
-    assert line["findings"] == history.noted(decision.work)
 
 
 # -- S-113-3, S-113-4: the session's end --------------------------------------------------------

@@ -10,28 +10,26 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import Action, Hand, Handed
+from shipmill.domain.gate.gate_records import Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import freed_issue
 from shipmill.domain.gate.start import Candidate, IssueTake, clauses, gather, holds, take
-from shipmill.domain.gate.start_record import Hold, Start, parse_start
+from shipmill.domain.gate.start_record import Start, parse_start
 from shipmill.domain.gate.walk_records import ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, Walked, due_items
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.domain.items.clause import Clause, HoldState, Kind
-from shipmill.host.git import Git, state_dir
+from shipmill.domain.items.clause import Clause
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import Action as TakeAction
 from shipmill.model import Answer, ItemRef, Take
 
-from .test_gate import FakeClaude
-from .test_gate_walk import NOW, tick
+from .test_gate_walk import NOW
 from .test_gate_walk import checkout as checkout  # noqa: F401  (the fixture)
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
 from .test_s171_link import issue
 from .test_state_from_labels import Listed4, item, listing
-from .tick_cases import walk
+from .tick_parts import walk
 from .write_world import World
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,14 +44,6 @@ def build_row(*records: tuple[int, Start]) -> Finding:
     return Finding(
         "ISSUES", REPO, "NEEDS_PR " + " ".join(f"#{n}" for n, _ in records), True, (), "triage", start=records
     )
-
-
-def blocked_row(*records: tuple[int, Start]) -> Finding:
-    return Finding("ISSUES_OPEN", REPO, "BLOCKED " + " ".join(f"#{n}" for n, _ in records), False, start=records)
-
-
-def waits_on(number: int, state: HoldState) -> Start:
-    return Start("NEEDS_PR", (Hold(Kind.BLOCKER, f"{REPO}#{number}", state),))
 
 
 # -- S-168-1, S-168-2: the skills
@@ -159,35 +149,6 @@ def test_s168_3_the_wait_holds_b_on_a_while_a_is_open_and_frees_it_once_a_closes
 
 
 # -- S-168-4: the walk hands B on the first walk after A closes, within retry_hours
-
-
-@pytest.mark.parametrize("walked_while_open", [False, True], ids=["first-walk-after-the-close", "a-walk-between"])
-def test_s168_4_a_tick_launches_b_once_a_closes_within_retry_hours_and_not_before(
-    checkout: Git,  # noqa: F811
-    walked_while_open: bool,
-) -> None:
-    claude = FakeClaude()
-    both = build_row((A, READY), (B, READY))
-    source = Listed4({6: [both]}, listed=listing(item(A), item(B)))
-    first = tick(checkout, source, NOW, claude=claude)
-    assert first.action is Action.LAUNCH and first.work == (both,)  # handed at once
-    (state_dir(checkout) / "gate.json").unlink()  # the session built A and waited B on it, then ended
-
-    waited = NOW + dt.timedelta(minutes=10)
-    if walked_while_open:
-        source.tiers = {6: [blocked_row((B, waits_on(A, HoldState.OPEN)))]}  # A is in progress
-        source.listed = listing(item(A), item(B, updated=waited, blockers=(Blocker(REPO, A, False, None),)))
-        source.signature = "waited"
-        while_open = tick(checkout, source, NOW + dt.timedelta(minutes=20), claude=claude)
-        assert while_open.action is not Action.LAUNCH
-
-    closed = NOW + dt.timedelta(minutes=34)
-    source.tiers = {6: [build_row((B, waits_on(A, HoldState.CLOSED)))]}
-    source.listed = listing(item(B, updated=waited, blockers=(Blocker(REPO, A, True, closed),)))
-    source.signature = "closed"
-    after = tick(checkout, source, closed + dt.timedelta(minutes=5), claude=claude)
-    assert after.action is Action.LAUNCH, after  # not UNCHANGED naming B
-    assert [f.detail for f in after.work] == [f"NEEDS_PR #{B}"]
 
 
 def walked(row: Finding, listed: Listing | None, hand: Hand) -> Walked:

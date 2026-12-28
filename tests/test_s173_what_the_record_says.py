@@ -27,13 +27,13 @@ from shipmill.errors import ReleaseError
 from shipmill.reconcile.walk import walk
 from shipmill.store.gate_records import TICK, save_tick
 
-from .old_tick import load_tick
 from .test_gate_tick_report import gate_line, ticked
 from .test_gate_walk import NOW, REPO
 from .test_s141_listing import reading
 from .test_s165_self_found_hold import IMPLEMENT, facts_of, filed, node, rules
 from .test_s165_self_found_hold import NOW as FOUND_NOW
 from .test_s173_walk import Unread, given
+from .tick_parts import load_tick
 
 ROOT = Path(__file__).parents[1]
 DAY = dt.timedelta(days=1)

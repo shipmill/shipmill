@@ -11,20 +11,12 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 
 from . import watch_out
 from .conftest import at_origin_head
-from .test_gate import checkout
-from .test_gate_walk import Source, cfg, tick
 from .test_status_picture import URL, facts, lines
 from .test_watch_gate_idle import FAKE_GH, Host
-from .watch_lines import parse_findings
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.UTC)
@@ -263,17 +255,6 @@ def test_s070_13_the_class_rows_wait_on_the_maintainer_in_shipmill_status(ws: Mo
     assert "                 fix: remove one of `expedite` and `fixed-date` from #21" in text
     assert f"                 FIXED_DATE_NO_DATE #23 {URL}/issues/23: it is in no milestone" in text
     assert not any(line.startswith("  other") for line in text)
-
-
-def test_s070_13_a_gate_tick_with_only_the_class_rows_launches_no_session(ws: ModuleType, checkout: Git) -> None:
-    printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in class_rows(ws))
-    findings: list[Finding] = parse_findings(printed)
-    assert findings and not any(f.agent for f in findings)
-    # no --tier prints them, so a walk never meets one; even met in every tier, none is an item
-    assert not any(f.state in kinds for kinds in ws.TIERS.values() for f in findings)
-    source = Source({n: list(findings) for n in (1, 2, 3, 4, 6)}, swept=list(findings))
-    decision = tick(checkout, source, agents=cfg())
-    assert (decision.action, decision.work) == (Action.QUIET, ())
 
 
 # -- #1377: only a read that prints the class rows reads the accepted opportunities

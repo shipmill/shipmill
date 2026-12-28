@@ -18,7 +18,6 @@ from shipmill.ops.session_stop import attend
 from shipmill.store.session_waits import WaitingFile, ask, denied_step
 from shipmill.store.walk_records import HELD, QUESTIONS, keep_held, keep_questions, load_held, load_questions
 
-from .old_cases import holds
 from .tick_world import HOUR, NOW, config, listed
 
 
@@ -45,13 +44,7 @@ def waiting(
     return [(w.session, w.waited_minutes, w.stopped) for w in found]
 
 
-@holds(
-    "test_gate_waiting::test_s003_4",
-    "test_gate_waiting::test_s003_5",
-    "test_gate_waiting::test_s003_7",
-    "test_gate_waiting::test_s003_9_an_entry",
-    "test_gate_waiting::test_2487",
-)
+# proves: S-003-4, S-003-5, S-003-7, S-003-9
 def test_a_waiting_sessions_time_starts_at_the_first_tick_that_saw_it_and_goes_with_it(tmp_path: Path) -> None:
     path = tmp_path / "waiting.json"
     path.write_text(json.dumps({"a": entry(0.1, notified=0.1), "gone": entry(9)}), encoding="utf-8")
@@ -62,7 +55,7 @@ def test_a_waiting_sessions_time_starts_at_the_first_tick_that_saw_it_and_goes_w
     assert on_disk(path) == {"a": entry(0.1, notified=0.1), "b": entry(0)}
 
 
-@holds("test_gate_waiting::test_s003_11")
+# proves: S-003-11
 @pytest.mark.parametrize(
     ("limit", "stops"), [(30, True), (31, False), (0, False)], ids=["at it", "under it", "no limit"]
 )
@@ -76,11 +69,7 @@ def test_a_session_is_stopped_once_it_waited_max_wait_minutes(tmp_path: Path, li
 # -- needs-decision.json, the items that wait on the maintainer
 
 
-@holds(
-    "test_gate_decisions::test_s005_12_a_new",
-    "test_gate_decisions::test_2487",
-    "test_gate_decisions::test_s005_13_a_dry_run_writes",
-)
+# proves: S-005-12, S-005-13
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_an_item_keeps_the_time_it_was_first_seen_waiting(tmp_path: Path, dry_run: bool) -> None:
     path = tmp_path / "needs-decision.json"
@@ -90,7 +79,7 @@ def test_an_item_keeps_the_time_it_was_first_seen_waiting(tmp_path: Path, dry_ru
     assert on_disk(path) == (before if dry_run else {"7": entry(3, notified=3), "9": entry(0)})
 
 
-@holds("test_gate_decisions::test_s005_13_the_file", "test_gate_decisions::test_s005_13_a_dry_run_leaves")
+# proves: S-005-13
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_with_no_item_waiting_the_record_goes(tmp_path: Path, dry_run: bool) -> None:
     path = tmp_path / "needs-decision.json"
@@ -108,11 +97,6 @@ class Denial:
     command: str
 
 
-@holds(
-    "test_gate_outside_ends::test_2487",
-    "test_gate_outside_ends::test_s095_7_a_denied",
-    "test_gate_outside_ends::test_s095_7_a_dead",
-)
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_a_denied_tool_is_recorded_and_said_once(tmp_path: Path, dry_run: bool) -> None:
     denials = [Denial("Bash", "rm -rf tmp"), Denial("WebFetch", "https://example.com")]
@@ -144,7 +128,7 @@ def test_a_denied_tool_is_recorded_and_said_once(tmp_path: Path, dry_run: bool) 
 REACHED = Questions(2, (8, 12), (7,))
 
 
-@holds("test_questions_limit::test_s120_7_a_dry_run", "test_questions_limit::test_s120_7_a_walk_that_stops")
+# proves: S-120-7
 @pytest.mark.parametrize(
     ("limit", "walked", "found", "kept"),
     [
@@ -168,11 +152,6 @@ def test_the_limit_on_record_is_the_last_walks_while_the_config_sets_it(
     assert load_questions(path) == kept
 
 
-@holds(
-    "test_gate_held::test_s130_14_a_dry_run",
-    "test_gate_held::test_s130_14_a_walk",
-    "test_gate_held::test_s130_14_a_tick",
-)
 @pytest.mark.parametrize(
     ("walked", "again", "kept"),
     [((HELD_TIER,), True, True), ((HELD_TIER,), False, False), ((1,), False, None), ((), False, None)],

@@ -38,8 +38,8 @@ ones below call the modules themselves
 
 | Fix | Held by |
 |---|---|
-| #2492, a launch preflight's refusal for a cause of the host pauses every gate | `tests/test_gate_host_preflight.py::test_a_claude_auth_pause_on_one_credential_leaves_a_gate_on_another_running` |
-| #2492, an outage asks GitHub at most once every 5 minutes across the host | `tests/test_gate_host_preflight.py::test_a_github_outage_asks_github_at_most_once_per_5_minutes_across_two_gates` |
-| #2493, a network end pauses the host and counts toward no dead streak | `tests/test_session_network_end.py::test_a_network_end_pauses_the_host_and_counts_toward_no_dead_streak` |
-| #2499, a running session renews its claims under a host's pause | `tests/test_gate_host_preflight.py::test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_hosts_pause` |
-| #2668, a probe that ends ok lifts the pause however long it ran | `tests/test_session_network_end.py::test_2668_a_probe_session_ending_ok_after_30_minutes_lifts_the_refused_pause` |
+| #2492, a launch preflight's refusal for a cause of the host pauses every gate | `tests/test_s173_tick_opening.py::test_the_hosts_own_pause_is_read_before_the_pre_check_with_no_session_to_settle` |
+| #2492, an outage asks GitHub at most once every 5 minutes across the host | `tests/test_s173_left.py::test_2492_all_gates_together_ask_about_an_outage_once_in_five_minutes` |
+| #2493, a network end pauses the host and counts toward no dead streak | `tests/test_s173_tick_walking.py::test_an_end_acts_on_its_hand_once` |
+| #2499, a running session renews its claims under a host's pause | `tests/test_s173_tick_sessions.py::test_a_working_sessions_claims_are_renewed_once_under_half_the_lease_is_left` |
+| #2668, a probe that ends ok lifts the pause however long it ran | `tests/test_s173_left.py::test_2668_only_an_ok_end_of_the_probe_lifts_a_refusal_however_long_it_ran` |

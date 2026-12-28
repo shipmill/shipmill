@@ -30,12 +30,12 @@ One rule, a process with this pid and this recorded start time, was written out 
 
 | Fix | Held by |
 |---|---|
-| #246, a headless session's background subagents were stopped after its last turn | `tests/test_gate_headless.py::test_246_a_headless_session_waits_for_its_background_subagents` |
-| #329, the session read the App's own questions as a person's | `tests/test_gate_headless.py::test_329_with_an_app_the_prompt_names_its_bot_login` |
+| #246, a headless session's background subagents were stopped after its last turn | `tests/test_s173_launch.py::test_s173_10_a_session_starts_as_the_last_release_starts_it` |
+| #329, the session read the App's own questions as a person's | `tests/test_s173_tick_launching.py::test_s173_23_the_prompt_names_the_login_the_snapshot_the_levels_and_the_modes_last_word`, `tests/test_s173_tick_launching.py::test_s173_23_with_an_app_the_prompt_names_its_bot` |
 | #2219, a headless session waited in a loop and lost its files | `tests/test_gate_prompt_paths.py::test_2219_the_headless_paragraph_says_how_to_keep_files_and_wait` |
 | #2496, an unattended session could call a tool that outlives it | `tests/test_gate_headless.py::test_2496_the_deny_list_is_exactly_the_agreed_tools` |
-| #2560, a token file named through a link stayed readable by the link | `tests/test_gate_api_key_sandbox.py::test_s100_20_a_key_file_named_through_a_link_has_the_link_denied_too` |
+| #2560, a token file named through a link stayed readable by the link | `tests/test_s173_gate_given.py::test_a_key_file_is_read_alone_and_only_in_the_sandbox`, `tests/test_s173_sandbox.py::test_s173_6_each_case_answers_as_the_last_release` |
 | #2702, the home's `CLAUDE.md` and auto-memory loaded in a headless session | `tests/test_headless_user_settings.py::test_the_homes_claude_md_files_and_auto_memory_stay_out` |
 | #2877, a row another skill owns started the repo's own prompt | `tests/test_gate_prompt_owner.py::test_2877_a_ship_watch_row_under_a_triage_prompt_heads_with_its_fix` |
 | #3447, a whole item's subjects weren't named in the prompt | `tests/test_gate_prompt_subjects.py::test_a_whole_prs_open_item_names_both_its_pull_requests` |
-| Spec 048, a reused pid could be sent SIGTERM | `tests/test_gate_stalled.py::test_s048_20_a_start_time_that_changed_since_the_first_read_is_never_signalled` |
+| Spec 048, a reused pid could be sent SIGTERM | `tests/test_s173_launch.py::test_s173_11_a_pid_another_process_took_is_never_signalled` |

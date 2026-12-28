@@ -20,7 +20,6 @@ import pytest
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.host_pause import HostPause, Rate
 from shipmill.errors import ReleaseError
-from shipmill.forge.budget import BudgetRecord
 from shipmill.forge.gh_run import admitted
 from shipmill.forge.host_rate import rate_of, rate_probe
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
@@ -47,22 +46,17 @@ from shipmill.github_budget import (
     spends,
     write_shim,
 )
-from shipmill.host.git import Git
 from shipmill.host.sandbox import Where, write_scope
 from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.host_pause import HostSeams, host_paused, load_host_pause, noted_host, save_host_pause
 from shipmill.store.session_log import SessionLog
 from shipmill.store.watch_host import host_pauses
 
-from .old_tick import bucket_held
-from .test_gate import checkout
 from .test_gate_ends import INIT, OK, SESSION, logged
 from .test_gate_outside_ends import failed
-from .test_gate_precheck import Forge, Holds, at, first, tick
-from .test_gate_walk import Source
 from .test_watch_gate_idle import ws
 
-__all__ = ["checkout", "ws"]  # the fixtures, imported for the tests below
+__all__ = ["ws"]  # the fixtures, imported for the tests below
 
 NOW = dt.datetime(2026, 12, 2, 4, 0, tzinfo=dt.UTC)
 APP = Bucket.app(5209412, "Shipmill")
@@ -569,38 +563,6 @@ def test_s114_8_a_pause_record_names_its_bucket(tmp_path: Path) -> None:
     (folder / "github_limit" / "host.json").write_text((folder / "github_limit" / f"{APP}.json").read_text())
     with pytest.raises(ReleaseError, match="malformed"):
         load_host_pause(folder, End.GITHUB_LIMIT, HOST)
-
-
-# -- S-114-9: a paused bucket reads nothing
-
-
-def test_s114_9_a_bucket_at_the_ticks_reserve_reads_nothing_and_starts_nothing(checkout: Git, tmp_path: Path) -> None:
-    source, forge, holds = Source(), Forge(), Holds()
-    first(checkout, source, forge)
-    folder = tmp_path / "host"
-    seams = HostSeams(folder, Probes(), lambda _: 10**12)
-    BudgetRecord(folder / "github").save(rate_record(HOST, 100, at(60), at(5)))
-    forge.head = "h2"
-    paused = tick(checkout, source, forge, at(5), holds, host_seams=seams)
-    assert paused.action.value == "PAUSED" and "budget of host is at the tick's reserve" in paused.reason
-    assert (forge.requests, holds.calls, source.reads) == ([], 0, [])
-    assert tick(checkout, source, forge, at(61), holds, host_seams=seams).action.value != "PAUSED"
-    assert forge.requests
-
-
-def test_s114_9_a_paused_bucket_reads_nothing_until_its_probe_shows_room(checkout: Git, tmp_path: Path) -> None:
-    source, forge, holds = Source(), Forge(), Holds()
-    first(checkout, source, forge)
-    folder = tmp_path / "host"
-    save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", at(1), at(60), bucket=HOST))
-    probes = Probes(host=rate_of(rate_text(0, 0, at(60)), Budget(0, LIMIT, at(60), at(1))))
-    seams = HostSeams(folder, probes, lambda _: 10**12)
-    forge.head = "h2"
-    paused = tick(checkout, source, forge, at(5), holds, host_seams=seams)
-    assert paused.action.value == "PAUSED" and (forge.requests, holds.calls) == ([], 0)
-    probes.rates[HOST] = rate_of(rate_text(10, 10, at(60)), Budget(10, LIMIT, at(60), at(1)))
-    assert tick(checkout, source, forge, at(15), holds, host_seams=seams).action.value != "PAUSED"
-    assert bucket_held(seams, HOST, at(15), False) is None
 
 
 # -- S-114-10: the watch names the bucket

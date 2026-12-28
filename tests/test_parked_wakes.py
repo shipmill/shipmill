@@ -11,10 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.gate.change_check import Pull
-from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import waited_items
 from shipmill.host.git import Git, state_dir
@@ -22,23 +20,18 @@ from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 
-from .old_tick import watch_state
 from .test_config import agents, refusal
 from .test_gate import checkout
-from .test_gate_walk import LATER, NOW, REPO, Source, cfg, handed, tick
+from .test_gate_walk import NOW, REPO
 from .test_watch_gate_idle import ws
+from .tick_parts import watch_state
 
 __all__ = ["checkout", "ws"]  # the fixtures, imported for the tests below
 
 SHA = "a" * 40
 HEAD = Head(SHA, "SUCCESS")
 BEFORE = NOW - dt.timedelta(hours=25)  # a hand past retry_hours (24)
-PRS = Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")
 UPSTREAM = ItemRef("o/r", 5)
-
-
-def unchanged() -> dict[int, Pull]:
-    return {3: Pull(HEAD, BEFORE - dt.timedelta(hours=1))}
 
 
 # -- S-092-1: the two [agents] keys
@@ -73,32 +66,6 @@ def test_s092_1_a_value_outside_0_to_90_or_not_an_integer_fails_naming_the_key(
 
 
 # -- S-092-2: an idle hand records what its subject waits on
-
-
-def seed(git: Git, hand: Hand) -> None:
-    save_handed(state_dir(git) / HANDED, Handed({"PRS_OPEN #3": hand}))
-
-
-def test_s092_2_a_walk_marking_a_hand_idle_records_the_item_its_marker_names(checkout: Git) -> None:
-    seed(checkout, Hand(GateSession("s0"), BEFORE, HEAD))
-    source = Source({3: [PRS]}, pulls=unchanged(), named={3: UPSTREAM})  # GitHub answers null: no wake
-    decision = tick(checkout, source, NOW, cfg())
-    assert decision.action is Action.UNCHANGED
-    assert handed(checkout)["PRS_OPEN #3"] == {
-        "session": "s0",
-        "at": BEFORE.isoformat(),
-        "head": SHA,
-        "rollup": "SUCCESS",
-        "idle": True,
-        "waits": "o/r#5",
-    }
-
-
-def test_s092_2_a_walk_marking_a_hand_idle_without_a_marker_records_no_waits(checkout: Git) -> None:
-    seed(checkout, Hand(GateSession("s0"), BEFORE, HEAD))
-    tick(checkout, Source({3: [PRS]}, pulls=unchanged()), NOW, cfg())
-    hand = handed(checkout)["PRS_OPEN #3"]
-    assert hand["idle"] is True and "waits" not in hand
 
 
 def test_s092_2_a_hand_without_idle_never_carries_waits(tmp_path: Path) -> None:
@@ -150,36 +117,6 @@ def test_s092_2_the_watch_reads_a_hand_with_waits_and_refuses_a_malformed_one(ws
 # -- S-092-3 and S-092-4: the change check reads what idle subjects wait on
 
 
-def parked(git: Git, source: Source) -> None:
-    """A first tick that walks (no cursor yet) and marks #3 idle, waiting on o/r#5"""
-    seed(git, Hand(GateSession("s0"), BEFORE, HEAD))
-    first = tick(git, source, NOW, cfg(sweep_hours=48))
-    assert first.action is Action.UNCHANGED and handed(git)["PRS_OPEN #3"]["waits"] == "o/r#5"
-    source.reads.clear()
-
-
-def test_s092_3_a_tick_whose_waited_item_changed_walks_and_hands_the_subject_again(checkout: Git) -> None:
-    source = Source({3: [PRS]}, pulls=unchanged(), named={3: UPSTREAM})
-    source.items[UPSTREAM] = WaitedItem(BEFORE - dt.timedelta(hours=1), False)
-    parked(checkout, source)
-    source.items[UPSTREAM] = WaitedItem(BEFORE + dt.timedelta(hours=2), True)  # the upstream report closed
-    decision = tick(checkout, source, LATER, cfg(sweep_hours=48))
-    assert decision.action is Action.LAUNCH
-    assert source.reads[:2] == ["changes", "waited items o/r#5"] and "tier 3" in source.reads
-    hand = handed(checkout)["PRS_OPEN #3"]
-    assert hand["session"] != "s0" and "idle" not in hand and "waits" not in hand
-
-
-def test_s092_3_a_tick_whose_waited_item_didnt_change_reads_quiet(checkout: Git) -> None:
-    source = Source({3: [PRS]}, pulls=unchanged(), named={3: UPSTREAM})
-    source.items[UPSTREAM] = WaitedItem(BEFORE - dt.timedelta(hours=1), False)
-    parked(checkout, source)
-    decision = tick(checkout, source, LATER, cfg(sweep_hours=48))
-    assert decision.action is Action.QUIET
-    assert source.reads == ["changes", "waited items o/r#5"]
-    assert handed(checkout)["PRS_OPEN #3"]["waits"] == "o/r#5"
-
-
 def test_s092_3_the_change_check_takes_the_mark_and_waits_off_a_stirred_hand() -> None:
     hands = Handed(
         {
@@ -195,22 +132,6 @@ def test_s092_3_the_change_check_takes_the_mark_and_waits_off_a_stirred_hand() -
     assert hands.waiting() == [UPSTREAM, ItemRef("o/r", 6)]
     assert hands.stirred(read) == ["PRS_OPEN #3"]
     assert hands.unmarked(hands.stirred(read)).hands["PRS_OPEN #3"] == Hand(GateSession("s0"), BEFORE, HEAD)
-
-
-def test_s092_4_no_idle_hand_with_waits_runs_no_such_query(checkout: Git) -> None:
-    source = Source({3: [PRS]}, pulls=unchanged())  # no marker: the idle hand has no waits
-    seed(checkout, Hand(GateSession("s0"), BEFORE, HEAD))
-    tick(checkout, source, NOW, cfg(sweep_hours=48))
-    source.reads.clear()
-    assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
-    assert source.reads == ["changes"]
-
-
-def test_s092_4_an_item_github_answers_null_for_is_no_change(checkout: Git) -> None:
-    source = Source({3: [PRS]}, pulls=unchanged(), named={3: UPSTREAM})  # nothing in items: null
-    parked(checkout, source)
-    assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
-    assert source.reads == ["changes", "waited items o/r#5"]
 
 
 class Counted:

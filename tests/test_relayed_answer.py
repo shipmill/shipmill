@@ -29,7 +29,7 @@ from .test_gate_walk import NEW, Source
 from .test_needs_decision import QUESTION, REPO, comment, issue
 from .test_ship_watch import BOT, Upgrades, upgrade_issue
 from .test_ship_watch import QUESTION as UPGRADE_QUESTION
-from .tick_cases import walk
+from .tick_parts import walk
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 AGENT = "\n\n<!-- shipmill:agent -->"

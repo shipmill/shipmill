@@ -2,13 +2,12 @@
 first in tier 2, and the gate's change check reading the default head's check rollup, so a check
 failing on an unchanged head makes the tick walk"""
 
-import datetime as dt
 import importlib.util
 import json
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -18,22 +17,17 @@ import pytest
 from shipmill.commands import state_watch
 from shipmill.commands.script_base__red import BaseRed, RunOf
 from shipmill.domain.gate.change_check import BASE_READ, Changes, base_read, base_reading
-from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.red_base import BaseState, BlamedMerge
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_records import Cursor
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import change_query, check
-from shipmill.host.git import Git, state_dir
 from shipmill.store.walk_records import CURSOR, load_cursor, save_cursor
 
 from . import watch_out
-from .test_gate import checkout
-from .test_gate_walk import LATER, NOW, REPO, Gh, Source, cfg, graphql_answer, runs, tick
+from .test_gate_walk import NOW, REPO, Gh, graphql_answer, runs
 from .watch_lines import parse_findings
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -298,58 +292,3 @@ def test_s079_7_a_cursor_keeps_the_last_reading_and_an_old_one_still_loads(tmp_p
     path.write_text(json.dumps({"at": NOW.isoformat(), "signature": "s", "base_red": "no"}), encoding="utf-8")
     with pytest.raises(ReleaseError, match="base_red must be true, false, or null"):
         load_cursor(path)
-
-
-@dataclass
-class Checked(Source):
-    """A state read whose change check runs the real one against a fake GitHub answering the
-    default head's rollup as base says, and whose tier 2 returns rows2, logging each read and
-    each known tier 2 was given"""
-
-    base: str = "SUCCESS"
-    rows2: list[Finding] = field(default_factory=list)
-    known: list[bool] = field(default_factory=list)
-
-    def changes(self, since: dt.datetime | None) -> Changes:
-        self.reads.append("changes")
-        gh = Gh([graphql_answer(head="h1", base=self.base)], runs())
-        return check(REPO, since, "incident", (), gh.graphql, gh.read, NOW)
-
-    def tier(self, number: int, changes: Changes) -> list[Finding]:
-        self.reads.append(f"tier {number}")
-        if number != 2:
-            return []
-        self.known.append(bool(changes.known[BASE_READ]))
-        return list(self.rows2)
-
-    def sweep(self, changes: Changes) -> list[Finding]:
-        return []
-
-    def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
-        return {}
-
-
-def test_s079_7_a_check_failing_on_an_unchanged_head_makes_the_tick_walk(checkout: Git) -> None:
-    agents = cfg(sweep_hours=48)
-    source = Checked(base="SUCCESS")
-    tick(checkout, source, agents=agents)  # the first tick walks: no cursor, the reading unknown
-    assert source.known == [True]
-    source.reads.clear()
-    quiet = tick(checkout, source, LATER, agents=agents)
-    assert quiet.action is Action.QUIET and quiet.reason.startswith("no change since")
-    assert source.reads == ["changes"]
-    # the same head, its check now failed: a change, so the tick walks to tier 2's base_red.py read
-    source.base = "FAILURE"
-    source.rows2 = [Finding("BASE_RED", "main@ccccccc", "rerun due", False, (), "gh run rerun 5 --failed -R o/r")]
-    decision = tick(checkout, source, LATER + dt.timedelta(minutes=15), agents=agents)
-    # under observe the row is no agent's, so the walk reads every tier and hands nothing
-    assert decision.walk is not None and decision.walk.change and "tier 2" in source.reads
-    assert not decision.reason.startswith("no change since")
-    assert source.known == [True, True]
-    assert json.loads((state_dir(checkout) / CURSOR).read_text())["base_red"] is True
-    # green again on the same head: the last reading wasn't GREEN, so tier 2 reads it once more
-    source.base, source.rows2 = "SUCCESS", []
-    source.reads.clear()
-    tick(checkout, source, LATER + dt.timedelta(minutes=30), agents=agents)
-    assert "tier 2" in source.reads and source.known[-1] is True
-    assert json.loads((state_dir(checkout) / CURSOR).read_text())["base_red"] is False

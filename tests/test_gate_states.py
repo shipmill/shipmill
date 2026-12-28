@@ -15,7 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.store import triage_snapshot
 from shipmill.store.gate_snapshot import SNAPSHOT
 
-from .old_tick import Decision, history_step
+from .tick_parts import Decision, history_step
 
 NOW = dt.datetime(2026, 12, 1, 9, 15, tzinfo=dt.UTC)
 LATER = NOW + dt.timedelta(seconds=40)

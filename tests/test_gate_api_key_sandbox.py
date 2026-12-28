@@ -10,25 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.autonomy import Hold
 from shipmill.domain.gate.credential import TOKEN_DEFAULT as DEFAULT
-from shipmill.domain.gate.credential import ApiKey, Credential, Token
-from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
-from shipmill.host.claude import inspect, key_source, read_key, read_token, token_source
+from shipmill.domain.gate.credential import ApiKey, Token
+from shipmill.host.claude import key_source, read_key, read_token, token_source
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.host.sandbox import SHIPMILL_CONFIG
 from shipmill.host.session_sandbox import Sandboxer
 from shipmill.policy.sandbox import GrantKind, SandboxConfig, SandboxPath
 
-from .test_app import REPO
-from .test_gate import NO_PRUNE, NOW
 from .test_gate_api_key import KEY, key_file
-from .test_gate_headless import LOGIN, NAME, SESSION, STARTED, Reads, Spawned, checkout, headless, login, same
+from .test_gate_headless import LOGIN, NAME, SESSION, Spawned, checkout
 from .test_gate_token import SENTINEL, pieces
 from .test_sandbox_launch import sandboxer
-from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -40,29 +34,6 @@ def inside(home: Path) -> Path:
     path.write_text(KEY + "\n", encoding="utf-8")
     path.chmod(0o600)
     return path
-
-
-def ticked(git: Git, found: Credential, sandbox: Sandboxer | None) -> Spawned:
-    """One headless tick of a key gate, sandboxed when sandbox is given; what it spawned"""
-    spawned = Spawned()
-    claude = ClaudeCli([], run=spawned.runner, spawn=spawned)
-    decision, launched, _, _ = gate(
-        git,
-        REPO,
-        lambda: headless(),
-        claude,
-        Reads(),
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=login,
-        started=same(STARTED),
-        new_session=lambda: SESSION,
-        sandbox=sandbox,
-        credential=lambda: found,
-    )
-    assert (decision.action, launched) == (Action.LAUNCH, str(SESSION))
-    return spawned
 
 
 def settings_of(spawned: Spawned) -> tuple[list[str], dict[str, object]]:
@@ -105,43 +76,6 @@ def started(
 
 
 @pytest.mark.parametrize("where", ["outside", "inside"])
-def test_s100_20_an_unsandboxed_key_gates_session_has_the_key_file_denied(
-    checkout: Git, tmp_path: Path, where: str
-) -> None:
-    home = tmp_path / "home"
-    path = key_file(tmp_path) if where == "outside" else inside(home)
-    cmd, settings = settings_of(ticked(checkout, inspect(key_source(path)), None))
-    assert_key_denied(settings, path)
-    reads, rules = denied(settings)
-    assert reads == [str(path)] and rules == [f"Read(/{path})", f"Edit(/{path})"]  # nothing more is denied
-    sandbox = settings["sandbox"]
-    assert isinstance(sandbox, dict) and "enabled" not in sandbox  # turns no sandbox on
-    # its Bash runs only the allowlist's commands, none of which is cat
-    allowed = cmd[cmd.index("--allowedTools") + 1]
-    assert allowed == HEADLESS_TOOLS and "Bash(cat" not in allowed and "Bash " not in f"{allowed} "
-
-
-@pytest.mark.parametrize("where", ["outside", "inside"])
-@pytest.mark.parametrize("read", ["none", "the path", "its folder", "the home"])
-def test_s100_20_a_sandboxed_key_gates_session_has_the_key_file_denied_whatever_read_names(
-    checkout: Git, tmp_path: Path, where: str, read: str
-) -> None:
-    home = tmp_path / "home"
-    path = key_file(tmp_path) if where == "outside" else inside(home)
-    entries = {
-        "none": (),
-        "the path": (SandboxPath(str(path)),),
-        "its folder": (SandboxPath(str(path.parent)),),
-        "the home": (SandboxPath(str(home)),),
-    }[read]
-    config = SandboxConfig(read=entries)
-    _, settings = settings_of(ticked(checkout, inspect(key_source(path)), sandboxer(checkout, home, config)))
-    assert_key_denied(settings, path)
-    sandbox = settings["sandbox"]
-    assert isinstance(sandbox, dict) and sandbox["enabled"] is True
-
-
-@pytest.mark.parametrize("where", ["outside", "inside"])
 def test_s100_20_a_trusted_sandbox_read_grant_never_takes_the_key_file_out(
     checkout: Git, tmp_path: Path, where: str
 ) -> None:
@@ -156,29 +90,6 @@ def test_s100_20_a_trusted_sandbox_read_grant_never_takes_the_key_file_out(
         assert str(path) not in reads
     _, settings = started(tmp_path, key, sandboxer(checkout, home, config), {GrantKind.READ})
     assert_key_denied(settings, path)
-
-
-def test_s100_20_a_key_file_named_through_a_link_is_denied_where_it_resolves(checkout: Git, tmp_path: Path) -> None:
-    path = key_file(tmp_path)
-    link = tmp_path / "link-to-key"
-    link.symlink_to(path)
-    _, settings = settings_of(ticked(checkout, inspect(key_source(link)), None))
-    assert_key_denied(settings, path.resolve())
-
-
-@pytest.mark.parametrize("boxed", [False, True])
-def test_s100_20_a_key_file_named_through_a_link_has_the_link_denied_too(
-    checkout: Git, tmp_path: Path, boxed: bool
-) -> None:
-    path = key_file(tmp_path)
-    link = tmp_path / "link-to-key"
-    link.symlink_to(path)
-    source = key_source(link)
-    assert source.path == link  # the launchd job keeps the link, so repointing it switches keys (#2560)
-    sandbox = sandboxer(checkout, tmp_path / "home") if boxed else None
-    _, settings = settings_of(ticked(checkout, inspect(source), sandbox))
-    assert_key_denied(settings, link)
-    assert_key_denied(settings, path.resolve())
 
 
 def test_s100_20_a_gate_without_a_credential_file_keeps_its_settings_as_they_were(

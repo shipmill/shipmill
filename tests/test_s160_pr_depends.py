@@ -22,8 +22,8 @@ from shipmill.state import triage
 
 from . import items, threads
 from . import watch_out as watch
-from .old_tick import cleared_pulls, held_items, pull_waits
 from .test_gate_parked_holds import BEFORE, HEAD
+from .tick_parts import cleared_pulls, held_items, pull_waits
 
 REPO = "o/r"
 BOT = "shipmill-o[bot]"
@@ -228,9 +228,6 @@ def test_s160_23_the_watch_parks_a_pull_request_by_its_reading_never_its_line() 
     prs = watch.listed_prs(REPO, BOT, False, fake(answers))
     assert [(p["number"], p["depends"]) for p in prs] == [(7, []), (8, ["o/r#12"])]
     assert watch.depends_holds(prs, REPO, lambda refs: dict.fromkeys(refs, "OPEN")) == {8: ["o/r#12"]}
-
-
-# -- chains.py link on a pull request
 
 
 # -- chains.py unlink on a pull request

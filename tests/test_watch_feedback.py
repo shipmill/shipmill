@@ -29,7 +29,7 @@ from .conftest import at_origin_head
 from .test_status_picture import REPO as STATUS_REPO
 from .test_status_picture import facts
 from .test_watch_gate_idle import Host
-from .tick_cases import walk
+from .tick_parts import walk
 from .watch_lines import parse_findings
 from .watch_out import watch_run
 

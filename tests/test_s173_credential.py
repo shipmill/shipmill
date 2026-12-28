@@ -148,6 +148,7 @@ def test_s173_7_claude_missing_names_the_install() -> None:
 # -- /usage
 
 
+# proves: S-089-7
 def test_s173_7_usage_shows_room_only_when_every_window_is_under_100() -> None:
     assert usage_room(ROOM) is True
     for full in ("100%", "101%"):
@@ -220,6 +221,7 @@ def test_s173_7_a_pause_file_shipmill_doesnt_write_is_refused(tmp_path: Path, ch
         pauses.load_pause(tmp_path, LOGIN)
 
 
+# proves: S-089-5
 def test_s173_7_a_credentials_name_never_leaves_the_folder(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="16 hex digits"):
         pauses.pause_path(tmp_path, "../../escaped")
@@ -239,6 +241,7 @@ def test_s173_7_resets_at_is_the_rejected_limits_not_a_later_windows_warning() -
         limit_resets([{"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": "soon"}}])
 
 
+# proves: S-089-5
 @pytest.mark.parametrize(
     ("held", "end", "written"),
     [
@@ -255,6 +258,7 @@ def test_s173_7_an_end_replaces_only_a_limit_pause_with_an_auth_one(held: End, e
     assert not writes(found, "other", end) and not writes(found.lifting(NOW), "other", end)
 
 
+# proves: S-089-5
 def test_s173_7_an_end_is_noted_once_and_a_dry_run_writes_nothing(tmp_path: Path) -> None:
     def note(end: End, dry_run: bool) -> CredentialPause | None:
         return pauses.note_pause(tmp_path, LOGIN, "mine", end, lambda: NOW + HOUR, lambda: NOW, dry_run)
@@ -289,6 +293,7 @@ AUTH = CredentialPause(End.AUTH, "s0", NOW)
 STOPPED = "stopped session s0; no session starts until"
 
 
+# proves: S-089-7, S-089-8
 @pytest.mark.parametrize(
     ("room", "after", "said"),
     [
@@ -304,6 +309,7 @@ def test_s173_7_a_limit_lifts_on_room_or_by_the_clock_when_usage_is_unread(
     assert holding(LIMIT, "a" * 16, A_TOKEN, None, answering(room), DAY, NOW + after) == said
 
 
+# proves: S-089-8
 def test_s173_7_a_limit_without_a_reset_or_a_probe_lifts_after_retry_hours() -> None:
     found = CredentialPause(End.LIMIT, "s0", NOW)
     held = f"limit: a usage limit {STOPPED} 2026-12-26T09:15+00:00"
@@ -317,6 +323,7 @@ def test_s173_7_a_keys_limit_runs_no_probe() -> None:
     assert holding(LIMIT, "a" * 16, A_KEY, None, never, DAY, NOW + HOUR) is None
 
 
+# proves: S-089-7, S-089-9
 @pytest.mark.parametrize(
     ("credential", "token", "until", "fix"),
     [

@@ -11,17 +11,12 @@ from typing import Any
 import pytest
 
 from shipmill import model
-from shipmill.domain.gate.listing import Verdicts
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.host.git import Git, state_dir
 from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
-from shipmill.store.gate_snapshot import SNAPSHOT
 
-from .old_tick import tick_record
-from .test_gate_walk import NOW, REPO, Source, tick
+from .test_gate_walk import REPO, Source
 from .test_gate_walk import checkout as checkout
-from .test_s141_listing import FLAGS, listed, pull, reading, walked
-from .test_s141_queue import Scratched
+from .test_s141_listing import listed, pull, reading, walked
 
 SRC = Path(model.__file__).parent
 ISSUE, BLOCKER, PULL = 4, 11, 9
@@ -120,31 +115,3 @@ def test_s149_5_the_listings_records_carry_their_placing(tmp_path: Path) -> None
     assert (queued["holder"], queued["chain"], queued["root"]) == ("maintainer", [BLOCKER, PULL], f"#{PULL}")
     assert queued["clears"] == records(printed)[PULL]["reason"]
     assert queued["own"] != "maintainer"  # its holder came through the chain
-
-
-# -- S-149-6
-
-
-def test_s149_6_a_checkout_with_no_gate_state_walks_and_chains_every_record(checkout: Git, tmp_path: Path) -> None:
-    assert not state_dir(checkout).exists()  # no gate ever ran here
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    snapshot = {"flags": list(FLAGS), "triage": {str(n): r for n, r in fixture().items()}, "read": NOW.isoformat()}
-    (scratch / SNAPSHOT).write_text(json.dumps(snapshot), encoding="utf-8")
-    source = Scratched({4: [ASKED]}, pulls={PULL: pull()}, folder=scratch)
-    decision = tick(checkout, source, dry_run=True, walk_now=True, verdicts=lambda n, c, b: Verdicts({}))
-    printed = json.loads(json.dumps(tick_record(decision, None, (), (), True)))
-    found = records(printed)
-    assert sorted(found) == sorted((ISSUE, BLOCKER, PULL))
-    assert all(r["walk"] is not None for r in found.values())  # S-141-9
-    issue = found[ISSUE]
-    assert (issue["holder"], issue["chain"], issue["root"]) == ("maintainer", [BLOCKER, PULL], f"#{PULL}")
-    assert issue["own"] != "maintainer"  # its holder came through the chain
-    assert issue["clears"] == found[PULL]["reason"]
-    assert (found[BLOCKER]["holder"], found[BLOCKER]["chain"]) == ("maintainer", [PULL])
-    assert printed["split"]["maintainer"] == {"issues": [ISSUE, BLOCKER], "pulls": [PULL]}  # placed holders
-    assert decision.listing is not None
-    readings = decision.listing.readings
-    assert {k: v.record() for k, v in decision.listing.placed.items()} == {
-        k: v.record() for k, v in model.chain(readings, REPO).items()
-    }

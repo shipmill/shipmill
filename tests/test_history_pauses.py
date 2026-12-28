@@ -13,25 +13,21 @@ from shipmill import history
 from shipmill.commands._history import chart
 from shipmill.domain.gate import host_pauses
 from shipmill.domain.gate.gate_records import End
-from shipmill.domain.gate.host_pause import DISK_FLOOR, HostPause, Rate
+from shipmill.domain.gate.host_pause import HostPause
 from shipmill.errors import ReleaseError
 from shipmill.github_budget import HOST, Bucket
-from shipmill.host.git import Git
 from shipmill.store import host_pauses as pause_store
 from shipmill.store.host_pause import journal_pause
 
 from .host_commands import main, refused
-from .test_gate import checkout
-from .test_gate_ends import INIT, OK
-from .test_gate_outside_ends import DISK_FULL, GH_LIMIT, HostGate, folder
-from .test_gate_pause import SESSION as LAUNCHED
+from .test_gate_outside_ends import folder
 from .test_gate_prune import GATE, REPO, repo
 from .test_gate_walk import NOW
 from .test_history import gate_state
 from .test_history_chart import SVG, at, root, tick, titled
 from .test_worktrees import Checkout
 
-__all__ = ["checkout", "folder", "repo"]  # the fixtures, imported for the tests below
+__all__ = ["folder", "repo"]  # the fixtures, imported for the tests below
 
 APP_HERE = Bucket.app(7, "romamo")  # an App bucket on the gate repo's owner (REPO is romamo/demo)
 APP_ELSEWHERE = Bucket.app(7, "someone-else")
@@ -41,73 +37,12 @@ def line(minutes: float, event: str, cause: str = "github_limit", bucket: Bucket
     return history.PauseLine(at(minutes), event, cause, bucket, f"{event} of {cause}")
 
 
-def journalled(folder: Path) -> list[dict[str, object]]:
-    return [json.loads(text) for text in (folder / history.PAUSES).read_text(encoding="utf-8").splitlines()]
-
-
 def write(folder: Path, *lines: history.PauseLine) -> None:
     for found in lines:
         history.append(folder / history.PAUSES, found.record())
 
 
 # -- S-115-9: the journal ------------------------------------------------------------------------
-
-
-def test_s115_9_a_github_limit_pause_journals_its_start_and_its_lift(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder)
-    gate.tick(NOW)
-    gate.ended(INIT, GH_LIMIT, OK)
-    gate.tick(NOW + dt.timedelta(minutes=10))  # writes the pause, which holds
-    gate.tick(NOW + dt.timedelta(minutes=20))  # still held: no second start
-    gate.rate = Rate(True, None)
-    gate.tick(NOW + dt.timedelta(minutes=30))  # lifts it
-    gate.tick(NOW + dt.timedelta(minutes=40))  # lifted: nothing more
-    assert journalled(folder) == [
-        {
-            "at": (NOW + dt.timedelta(minutes=1)).isoformat(),
-            "event": "start",
-            "cause": "github_limit",
-            "bucket": "host",
-            "reason": f"GitHub's rate limit stopped session {LAUNCHED}",
-        },
-        {
-            "at": (NOW + dt.timedelta(minutes=30)).isoformat(),
-            "event": "lift",
-            "cause": "github_limit",
-            "bucket": "host",
-            "reason": "gh api rate_limit shows room on host",
-        },
-    ]
-
-
-def test_s115_9_a_pause_that_starts_and_lifts_between_ticks_is_journalled(checkout: Git, folder: Path) -> None:
-    """#2050: the pause starts at the session's end and lifts on the next tick, which journals no PAUSED"""
-    gate = HostGate(checkout, folder)
-    gate.tick(NOW)
-    gate.ended(INIT, GH_LIMIT, OK)
-    gate.rate = Rate(True, None)  # room again by the tick that reads the session's end
-    decision = gate.tick(NOW + dt.timedelta(minutes=10))
-    assert decision.action.value != "PAUSED"
-    assert [(r["event"], r["at"]) for r in journalled(folder)] == [
-        ("start", (NOW + dt.timedelta(minutes=1)).isoformat()),
-        ("lift", (NOW + dt.timedelta(minutes=10)).isoformat()),
-    ]
-
-
-def test_s115_9_a_disk_pause_journals_its_start_and_its_lift_with_no_bucket(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder)
-    gate.tick(NOW)
-    gate.ended(INIT, DISK_FULL, OK)
-    gate.free = 100
-    gate.tick(NOW + dt.timedelta(minutes=10))
-    gate.free = DISK_FLOOR
-    gate.tick(NOW + dt.timedelta(minutes=20))
-    found = pause_store.load_pauses(folder / history.PAUSES)
-    assert [(p.event, p.cause, p.bucket) for p in found] == [("start", "disk", None), ("lift", "disk", None)]
-    assert found[0].reason == f"no space left on device stopped session {LAUNCHED}"
-    assert found[1].reason == "the checkout's file system has 2.0 GiB free"
-    for record in journalled(folder):  # the keys the spec names and nothing else: no token, no path
-        assert set(record) == set(pause_store.PAUSE_KEYS)
 
 
 def test_s115_9_lines_older_than_30_days_are_dropped(folder: Path) -> None:

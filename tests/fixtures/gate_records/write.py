@@ -57,7 +57,7 @@ from shipmill.store.gate_records import HANDED, TICK, load_handed, save_handed, 
 from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.session_log import SESSIONS
 from shipmill.version import Version
-from tests.old_tick import Decision, SessionStart, history_step, load_tick
+from tests.tick_parts import Decision, SessionStart, history_step, load_tick
 
 LOGIN = "login"  # the credential of a gate with no token file
 NOW = dt.datetime(2026, 12, 23, 9, 15, tzinfo=dt.UTC)

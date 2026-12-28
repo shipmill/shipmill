@@ -26,7 +26,6 @@ from shipmill.policy.agents import Mode
 from shipmill.reconcile.tick import tick
 from shipmill.reconcile.walking import SweepError
 
-from .old_cases import holds
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -60,13 +59,7 @@ OLD, NEW = Head("a" * 40, "SUCCESS"), Head("b" * 40, "SUCCESS")
 # -- no change
 
 
-@holds(
-    "test_gate_walk::test_s046_1",
-    "test_gate_in_flight::test_s048_23",
-    "test_gate_auth::test_a_tick_with_nothing_to_launch",
-    "test_gate_plugin::test_a_tick_that_launches_nothing",
-    "test_gate_headless::test_d21_an_interactive_tick_that_launches_nothing",
-)
+# proves: S-046-1, S-046-11, S-046-13, S-046-14, S-046-15, S-046-16, S-046-17, S-046-18, S-046-19, S-048-23
 def test_a_tick_with_no_change_reads_the_change_check_alone_and_leaves_its_cursor() -> None:
     world = calm()
     found = ended(tick(world.ports(), world.given())).decision
@@ -76,7 +69,7 @@ def test_a_tick_with_no_change_reads_the_change_check_alone_and_leaves_its_curso
     assert walk_of(world).cursor is None and walk_of(world).swept is None
 
 
-@holds("test_gate_walk::test_s046_19", "test_gate_precheck::test_s103_11_walk_and_sweep")
+# proves: S-046-19
 @pytest.mark.parametrize("flag", ["walk", "sweep"])
 def test_a_flag_walks_with_no_change(flag: str) -> None:
     world = calm()
@@ -84,11 +77,7 @@ def test_a_flag_walks_with_no_change(flag: str) -> None:
     assert "tier 6" in world.seen and ("sweep" in world.seen) is (flag == "sweep")
 
 
-@holds(
-    "test_questions_limit::test_s120_7_a_tick_with_no_change",
-    "test_questions_limit::test_s120_7_a_limit_the_config",
-    "test_questions_limit::test_s120_4_an_unchanged",
-)
+# proves: S-120-7
 @pytest.mark.parametrize(("limit", "said"), [(1, True), (2, False), (None, False)])
 def test_a_tick_with_no_change_repeats_the_questions_limit_the_config_still_sets(limit: int | None, said: bool) -> None:
     world = calm()
@@ -102,12 +91,7 @@ def test_a_tick_with_no_change_repeats_the_questions_limit_the_config_still_sets
 # -- the sweep
 
 
-@holds(
-    "test_gate_walk::test_s046_8",
-    "test_gate_walk::test_s112_12",
-    "test_gate_walk::test_s112_15",
-    "test_gate_backoff::",
-)
+# proves: S-046-8, S-112-12, S-112-15
 def test_a_due_sweep_is_read_first_kept_and_ends_a_back_off() -> None:
     world = calm()
     world.files.swept_kept = Swept(NOW - 48 * HOUR, (), None)
@@ -119,7 +103,7 @@ def test_a_due_sweep_is_read_first_kept_and_ends_a_back_off() -> None:
     assert world.files.failed is None
 
 
-@holds("test_gate_walk::test_s112_13", "test_gate_walk::test_s046_11")
+# proves: S-046-11, S-112-13
 def test_a_failed_sweep_fails_the_tick_and_is_counted_with_nothing_else_written() -> None:
     world = moved(calm())
     world.files.swept_kept = before = Swept(NOW - 48 * HOUR, (), None)
@@ -136,7 +120,7 @@ def test_a_failed_sweep_fails_the_tick_and_is_counted_with_nothing_else_written(
     assert not {"write the walk", "write proposed.json", "write sweep.json", "tier 1"} & set(world.seen)
 
 
-@holds("test_gate_walk::test_s112_16", "test_gate_precheck::test_s112_14")
+# proves: S-112-16
 @pytest.mark.parametrize("known", [Swept(NOW - 48 * HOUR, (), None), None])
 def test_a_sweep_that_backs_off_is_said_and_the_walk_reads_the_last_rows(known: Swept | None) -> None:
     world = moved(calm())
@@ -149,7 +133,7 @@ def test_a_sweep_that_backs_off_is_said_and_the_walk_reads_the_last_rows(known: 
     assert "write sweep.json" not in world.seen
 
 
-@holds("test_proposed_on_change::test_s047_21_s060_16_the_first", "test_permission_notice::test_s060_8")
+# proves: S-047-21, S-060-8
 @pytest.mark.parametrize("walks", [False, True])
 def test_the_two_due_writes_are_kept_in_the_last_sweeps_record(walks: bool) -> None:
     """D-171: they run on a change of the version or the config, sweep or none"""
@@ -192,10 +176,6 @@ def died(count: int = 1, end: End = End.ERROR) -> Dead:
     return Dead("s1", Path("/log"), 40, False, "boom", Deaths(count, NOW - HOUR), end=end)
 
 
-@holds(
-    "test_gate_ends::test_s089_2_a_headless",
-    "test_gate_ends::test_s089_2_a_quiet",
-)
 def test_a_sessions_end_is_recorded_on_every_hand_it_had_and_no_other() -> None:
     world = after((ISSUE, hand()), ("ISSUES NEW #4", hand()), ("ISSUES NEW #5", hand("s0", ended=End.OK)))
     tick(world.ports(), world.given())
@@ -203,7 +183,6 @@ def test_a_sessions_end_is_recorded_on_every_hand_it_had_and_no_other() -> None:
     assert {k: h.ended for k, h in kept.items()} == {ISSUE: End.OK, "ISSUES NEW #4": End.OK, "ISSUES NEW #5": End.OK}
 
 
-@holds("test_gate_ends::test_s089_2_an_interactive")
 def test_an_interactive_gates_hands_get_no_end() -> None:
     world = after((ISSUE, hand()))
     world.agents = config(Mode.INTERACTIVE)
@@ -211,7 +190,7 @@ def test_an_interactive_gates_hands_get_no_end() -> None:
     assert walk_of(world).handed.hands[ISSUE].ended is None
 
 
-@holds("test_gate_walk::test_s046_15", "test_gate_walk::test_s046_2_a_dead", "test_gate_auth::test_a_session_that_ran")
+# proves: S-046-15
 def test_an_interactive_death_hands_its_item_again_and_an_end_that_ran_does_not() -> None:
     world = after((ISSUE, hand()), dead=died(end=End.ERROR))
     world.agents = config(Mode.INTERACTIVE)
@@ -223,7 +202,6 @@ def test_an_interactive_death_hands_its_item_again_and_an_end_that_ran_does_not(
     assert ended(tick(ran.ports(), ran.given())).decision.action is Action.UNCHANGED
 
 
-@holds("test_gate_auth::test_a_third_dead_interactive")
 def test_at_its_streak_an_interactive_death_keeps_its_hand() -> None:
     world = moved(after((ISSUE, hand()), dead=died(3)))
     world.agents = config(Mode.INTERACTIVE)
@@ -232,7 +210,6 @@ def test_at_its_streak_an_interactive_death_keeps_its_hand() -> None:
     assert found.action is Action.SESSION_DEAD
 
 
-@holds("test_gate::test_a_launch_is_recorded")
 @pytest.mark.parametrize(("hours", "held"), [(1, True), (25, False)])
 def test_with_no_hands_on_record_the_last_launch_still_holds_its_item(hours: int, held: bool) -> None:
     """A gate from before `handed.json` names its launch in `gate.json` alone"""
@@ -245,8 +222,6 @@ def test_with_no_hands_on_record_the_last_launch_still_holds_its_item(hours: int
     assert (found.action is Action.UNCHANGED) is held
 
 
-@holds("test_gate_real_ticks::test_a_dead_sessions")
-@holds("test_session_network_end::test_a_network_end", "test_gate_auth::test_a_quick_session")
 @pytest.mark.parametrize(
     ("end", "errors", "walks"), [(End.ERROR, 3, False), (End.LIMIT, None, True), (End.OK, 0, False)]
 )
@@ -259,18 +234,13 @@ def test_an_end_acts_on_its_hand_once(end: End, errors: int | None, walks: bool)
     assert ("tier 6" in world.seen) is walks
 
 
-@holds("test_gate_outside_ends::test_s095_9_the_tick")
 def test_an_end_that_never_reached_github_walks_once() -> None:
     world = after((ISSUE, hand()), end=End.NO_GITHUB, dead=died(end=End.NO_GITHUB))
     tick(world.ports(), world.given())
     assert "tier 6" in world.seen
 
 
-@holds(
-    "test_gate_max_sessions::test_s116_7_the_live",
-    "test_gate_max_sessions::test_s116_8_a_tick_beside",
-    "test_gate_max_sessions::test_s116_7_a_live_sessions",
-)
+# proves: S-116-7
 def test_a_live_sessions_hands_get_no_end_and_stay_past_retry_hours() -> None:
     world = moved(after((ISSUE, hand("s2", hours=30))))
     live = launched("s2", minutes=30 * 60, pid=8)
@@ -290,7 +260,6 @@ def asked_pull(world: World) -> None:
     world.state.found = Changes("sig", pulls={8: Pull(OLD, NOW, asked=True)})
 
 
-@holds("test_gate_hands::test_1447")
 @pytest.mark.parametrize(("session", "dropped"), [("s1", True), ("s0", False)])
 def test_a_pull_request_the_ended_session_left_a_question_on_loses_its_hand(session: str, dropped: bool) -> None:
     world = after((PULL, hand(session, head=OLD, ended=End.OK)))
@@ -299,7 +268,6 @@ def test_a_pull_request_the_ended_session_left_a_question_on_loses_its_hand(sess
     assert (PULL not in walk_of(world).handed.hands) is dropped
 
 
-@holds("test_parked_wakes::test_s092_3", "test_parked_wakes::test_s092_4", "test_gate_parked_holds::test_s092_18")
 @pytest.mark.parametrize(
     ("updated", "walks"), [(NOW, True), (NOW - 3 * HOUR, False), (None, False)], ids=["moved", "same", "null"]
 )
@@ -312,7 +280,6 @@ def test_an_idle_hand_wakes_when_the_item_it_waits_on_moves(updated: dt.datetime
     assert ("tier 6" in world.seen) is walks
 
 
-@holds("test_gate_parked_holds::test_s092_17", "test_gate_uncovered::test_a_dry_runs_listing")
 def test_what_the_hands_and_pull_requests_wait_on_is_one_read_and_none_without_any() -> None:
     world = calm()
     asked: list[tuple[ItemRef, ...]] = []
@@ -328,9 +295,7 @@ def test_what_the_hands_and_pull_requests_wait_on_is_one_read_and_none_without_a
     assert asked == [both, both]
 
 
-@holds(
-    "test_gate_parked_holds::test_s092_19", "test_gate_parked_holds::test_s092_20", "test_gate_uncovered::test_a_linked"
-)
+# proves: S-092-20
 @pytest.mark.parametrize(("linked", "walks"), [({5}, True), ({6}, False), (set(), False)])
 def test_a_closed_issue_walks_only_when_a_kept_reading_links_it(linked: set[int], walks: bool) -> None:
     world = calm()
@@ -342,7 +307,6 @@ def test_a_closed_issue_walks_only_when_a_kept_reading_links_it(linked: set[int]
     assert ("tier 6" in world.seen) is walks
 
 
-@holds("test_gate_waits_on::test_s089_12", "test_parked_wakes::test_s092_2")
 def test_a_hand_past_retry_hours_reads_its_marker_and_turns_idle() -> None:
     world, item = calm(), ItemRef("acme/lib", 12)
     world.hands.kept = Handed({ISSUE: hand(hours=30, ended=End.OK)})
@@ -357,12 +321,7 @@ def test_a_hand_past_retry_hours_reads_its_marker_and_turns_idle() -> None:
 # -- the tick's two walks, and the files a walk leaves
 
 
-@holds(
-    "test_gate_walk::test_s046_4_a_walk",
-    "test_gate_walk::test_s046_5_an",
-    "test_gate_walk::test_s046_14",
-    "test_gate_walk::test_926",
-)
+# proves: S-046-4, S-046-5, S-046-14
 def test_a_walk_that_read_every_tier_drops_the_hand_of_an_item_it_no_longer_finds() -> None:
     world = moved(calm())
     world.hands.kept = Handed({ISSUE: hand(ended=End.OK), "ISSUES NEW #4": hand(ended=End.OK)})
@@ -382,7 +341,6 @@ def test_a_walk_that_stopped_at_an_item_keeps_the_hands_of_the_tiers_below() -> 
     assert "tier 6" not in world.seen
 
 
-@holds("test_base_red_row::")
 @pytest.mark.parametrize(("last", "reads"), [(True, True), (None, True), (False, False)])
 def test_the_default_branch_is_read_again_until_its_last_reading_was_green(last: bool | None, reads: bool) -> None:
     world = moved(calm())
@@ -395,12 +353,7 @@ def test_the_default_branch_is_read_again_until_its_last_reading_was_green(last:
     assert cursor is not None and cursor.base_red is False
 
 
-@holds(
-    "test_tier_skip_every_repo::test_s131_1",
-    "test_tier_skip_every_repo::test_s131_2",
-    "test_state_from_labels::test_s123_5",
-    "test_state_from_labels::test_s123_6",
-)
+# proves: S-131-1
 def test_tiers_4_and_6_are_read_only_when_the_list_shows_an_item_due() -> None:
     world = moved(calm())
     world.files.mark = ListedMark(NOW - HOUR, frozenset({3}))
@@ -416,8 +369,7 @@ def test_tiers_4_and_6_are_read_only_when_the_list_shows_an_item_due() -> None:
     assert walk_of(world).listed == ListedMark(NOW - 5 * MINUTE, frozenset({3}))
 
 
-@holds("test_tier_skip_every_repo::")
-@holds("test_state_from_labels::test_s123_6_a_skip")
+# proves: S-131-1, S-131-3
 def test_a_walk_that_hands_from_a_listed_tier_drops_the_list_mark() -> None:
     world = moved(calm())
     world.lists(an_issue(3, NOW))
@@ -426,7 +378,6 @@ def test_a_walk_that_hands_from_a_listed_tier_drops_the_list_mark() -> None:
     assert (found.listed, found.unlisted) == (None, True)
 
 
-@holds("test_s141_listing::", "test_s141_queue::", "test_s149_walk_items::")
 def test_a_dry_runs_listing_walks_twice_over_one_read_of_each_tier() -> None:
     world = calm()
     world.lists(an_issue(3, NOW - 2 * HOUR), an_issue(4, NOW - 2 * HOUR))
@@ -442,7 +393,7 @@ def test_a_dry_runs_listing_walks_twice_over_one_read_of_each_tier() -> None:
     assert walk is not None and walk.listing is None and walk.items is not None
 
 
-@holds("test_gate_waiting::test_s003_10_after")
+# proves: S-003-10
 def test_a_finished_session_is_named_for_the_launch_to_stop() -> None:
     world = moved(calm())
     world.sessions.found = (listed("a", "done"),)

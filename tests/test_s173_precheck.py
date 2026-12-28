@@ -28,7 +28,6 @@ from shipmill.store.launches import load_launches
 from shipmill.store.precheck_side import GateSide
 from shipmill.views.script_precheck import VIEWS
 
-from .old_tick import prechecked
 from .precheck_cases import (
     NOW,
     RECORD,
@@ -47,6 +46,7 @@ from .precheck_cases import (
 from .test_gate import checkout
 from .test_gate_walk import INCIDENT, cfg, dead_launch
 from .test_gate_walk import NOW as LAUNCHED
+from .tick_parts import prechecked
 
 __all__ = ["checkout"]  # the fixture, imported for the test below
 

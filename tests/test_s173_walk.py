@@ -1,6 +1,6 @@
 """Spec 173 slice 14 (#3629), S-173-19: the walk runs from `reconcile` with its inputs and trace typed,
-over one table of the tiers. That it hands the same item of the same tier for each case is what the golden
-records of `tests/golden/gate/` prove, which `tests/tick_cases.py`'s `walk` compares every call with"""
+over one table of the tiers. Which item of which tier it hands is what the cases of `tests/test_gate_walk.py` and
+the files beside it prove"""
 
 import ast
 import dataclasses

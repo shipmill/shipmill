@@ -8,60 +8,24 @@ import pytest
 
 from shipmill import item_list
 from shipmill.domain.gate.change_check import Pull
-from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, ListedMark, Swept
+from shipmill.domain.gate.walk_records import ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, due_items
-from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Blocker, Listed
 from shipmill.model import ItemRef
-from shipmill.store.walk_records import LISTED, SWEEP, load_listed, save_listed, save_swept
 
-from .test_gate import FakeClaude
-from .test_gate_walk import DECIDED, LATER, NEEDS_PR, NOW, PLANS, Source, cfg, changed, graphql_answer, pull, tick
+from .test_gate_walk import NEEDS_PR, NOW, changed, graphql_answer, pull
 from .test_gate_walk import checkout as checkout
-from .test_state_from_labels import AFTER, BEFORE, REPO, RETRY, T0, Listed4, Pages, item, listing, mark_of, node, page
-from .tick_cases import walk
+from .test_state_from_labels import AFTER, REPO, RETRY, T0, Listed4, Pages, item, listing, mark_of, node, page
+from .tick_parts import walk
 
-KEYS = [{}, {"state_labels": False}, {"state_labels": True}]
-KEY_IDS = ["unset", "false", "true"]
 ERRORED = Hand(GateSession("s"), T0, ended=End.ERROR, errors=1, until=AFTER)
 
 
 def idle_on(number: int) -> Hand:
     """An idle hand waiting on #number of the repo"""
     return Hand(GateSession("s"), T0, idle=True, waits=ItemRef(REPO, number))
-
-
-def first_tick(git: Git, source: Listed4, keys: dict[str, Any]) -> None:
-    """A first tick: it sweeps, reads both tiers, hands from neither, and leaves listed.json"""
-    tick(git, source, agents=cfg(**keys), claude=FakeClaude())
-
-
-@pytest.mark.parametrize("keys", KEYS, ids=KEY_IDS)
-def test_s131_1_whatever_state_labels_says_a_walk_with_no_item_due_skips_tiers_4_and_6(
-    checkout: Git, keys: dict[str, Any]
-) -> None:
-    source = Listed4({}, listed=listing(item(7, "holder:agent")))
-    first_tick(checkout, source, keys)
-    (state_dir(checkout) / "gate.json").unlink(missing_ok=True)
-    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (PLANS,), None))  # a tier 7 row the sweep left
-    source.tiers = {4: [DECIDED], 6: [NEEDS_PR]}
-    source.reads.clear()
-    source.signature = "moved"  # a change, and no item written on since listed.json's at
-    later = tick(checkout, source, LATER, agents=cfg(**keys), claude=FakeClaude())
-    assert source.reads.count("list") == 1
-    assert "tier 4" not in source.reads and "tier 6" not in source.reads
-    assert later.walk is not None and 4 not in later.walk.tiers and 6 not in later.walk.tiers
-    assert later.action is Action.LAUNCH and later.work == (PLANS,)
-
-
-def test_s131_1_a_source_that_cant_list_reads_both_tiers_and_no_list(checkout: Git) -> None:
-    plain = Source({})
-    tick(checkout, plain, agents=cfg())
-    assert "tier 4" in plain.reads and "tier 6" in plain.reads
-    assert not any(r == "list" for r in plain.reads)
-    assert not (state_dir(checkout) / LISTED).exists()
 
 
 @pytest.mark.parametrize(
@@ -129,25 +93,6 @@ def test_s131_2_an_item_closed_since_and_a_hand_by_fingerprint_past_retry_are_du
     assert "tier 4" in printed.reads and "tier 6" in printed.reads
 
 
-@pytest.mark.parametrize("keys", KEYS, ids=KEY_IDS)
-def test_s131_2_an_item_updated_since_listed_json_is_due_whatever_labels_json_holds(
-    checkout: Git, keys: dict[str, Any]
-) -> None:
-    source = Listed4({}, listed=listing(item(7, updated=BEFORE)))
-    first_tick(checkout, source, keys)
-    (state_dir(checkout) / "gate.json").unlink(missing_ok=True)
-    written = NOW + dt.timedelta(minutes=1)  # after listed.json's at
-    # labels.json as an earlier release's reconcile left it, naming its own write on #7
-    (state_dir(checkout) / "labels.json").write_text(
-        f'{{"at": "{NOW.isoformat()}", "changed": 1, "error": null, "written": {{"7": "{written.isoformat()}"}}}}\n',
-        encoding="utf-8",
-    )
-    source.listed, source.signature = listing(item(7, updated=written)), "moved"
-    source.reads.clear()
-    tick(checkout, source, LATER, agents=cfg(**keys), claude=FakeClaude())
-    assert "list" in source.reads and "tier 4" in source.reads and "tier 6" in source.reads
-
-
 @pytest.mark.parametrize("is_pull", [False, True])
 def test_s131_2_the_idle_test_reads_the_raw_updated_at(is_pull: bool) -> None:
     """An idle subject written on since its hand is handed again, whoever wrote: no labels.json
@@ -165,25 +110,6 @@ def test_s131_2_the_idle_test_reads_the_raw_updated_at(is_pull: bool) -> None:
     hands = Handed({"ISSUES NEEDS_PR #7": hand})
     found = walk(source, source.changes(None), Swept(NOW, (), None), hands, NOW, RETRY, True, idle_days=3, pick=pick)
     assert found.item == NEEDS_PR
-
-
-@pytest.mark.parametrize("keys", KEYS[:2], ids=KEY_IDS[:2])
-def test_s131_3_without_state_labels_a_tick_that_read_both_tiers_writes_listed_json(
-    checkout: Git, keys: dict[str, Any]
-) -> None:
-    source = Listed4({1: []}, listed=listing(item(7)))
-    first_tick(checkout, source, keys)
-    assert "tier 4" in source.reads and "tier 6" in source.reads
-    path = state_dir(checkout) / LISTED
-    assert load_listed(path) == ListedMark(NOW - CURSOR_OVERLAP, frozenset({7}))
-    # a walk that hands an item of tier 6 deletes it, as S-123-6 says
-    (state_dir(checkout) / "gate.json").unlink(missing_ok=True)
-    save_listed(path, ListedMark(T0, frozenset({7})))
-    source.tiers = {6: [NEEDS_PR]}
-    source.listed, source.signature = listing(item(7, updated=AFTER)), "moved"
-    handed = tick(checkout, source, LATER, agents=cfg(**keys), claude=FakeClaude())
-    assert handed.action is Action.LAUNCH and handed.work == (NEEDS_PR,)
-    assert not path.exists()
 
 
 def test_s131_9_the_list_read_gives_an_item_no_holder_step_kind_or_zone() -> None:

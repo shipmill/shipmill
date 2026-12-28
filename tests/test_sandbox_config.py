@@ -4,7 +4,6 @@ the config loads and the session starts without that key. A key shipmill never k
 [agents.sandbox] fails the load (D-63)"""
 
 import tomllib
-from pathlib import Path
 
 import pytest
 
@@ -13,17 +12,11 @@ from shipmill.agents import AgentsConfig
 from shipmill.cli import main
 from shipmill.config import Table
 from shipmill.doctor import REFUSED, Check, doctor
-from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
-from shipmill.host.git import state_dir
 from shipmill.policy.sandbox import Domain, LocalPort, RemoteAddress, SandboxConfig, SandboxPath, SshDestination, Tunnel
 from shipmill.refused import Refusal
-from shipmill.store.gate_records import TICK
-from tests.test_gate import FakeClaude
-from tests.test_gate_refused import checkout, run, tick_json
 
 from .conftest import POLICY, Repo
-from .old_tick import load_tick, tick_lines
 
 AGENTS = '[agents]\nprompt = "/t"\n'
 DECLARED = """\
@@ -198,23 +191,3 @@ def test_s087_9_every_command_that_loads_the_config_says_it_once_on_stderr(
     captured = capsys.readouterr()
     assert captured.err == f"shipmill: refused: {_refusal().message}\n"
     assert captured.out == "30\n"
-
-
-def test_s087_9_a_tick_launches_without_the_key_and_names_it(tmp_path: Path) -> None:
-    plain = checkout(tmp_path / "plain", AGENTS + '[agents.sandbox]\nwrite = ["~/.cache/pnpm"]\n')
-    malformed = checkout(tmp_path / "malformed", AGENTS + BAD_DOMAIN)
-    plain_claude, malformed_claude = FakeClaude(), FakeClaude()
-    without, launched_without = run(plain, plain_claude)
-    with_key, launched_with = run(malformed, malformed_claude)
-
-    assert with_key.action is Action.LAUNCH  # the session starts, without the key
-    assert launched_with == launched_without
-    # spec 103: each prompt names its own checkout's snapshot.json, the rest is the same
-    named = [(n, t.replace(str(state_dir(malformed)), "STATE")) for n, t in malformed_claude.launched]
-    assert named == [(n, t.replace(str(state_dir(plain)), "STATE")) for n, t in plain_claude.launched]
-    assert with_key.refused == (_refusal(),)
-    first = tick_lines(with_key, launched_with, (), (), dry_run=False)[0]
-    assert first.endswith("; refused: [agents.sandbox] domains (spec 087)")
-    assert tick_json(malformed)["refused"] == [_refusal().record()]
-    loaded = load_tick(state_dir(malformed) / TICK)
-    assert loaded is not None and loaded.refused == (_refusal(),)

@@ -17,7 +17,6 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.ops.session_start import Confined
 
 from .launch_world import FIRST, SECOND, THIRD, LaunchWorld, Tree, handing, issues, launch, only, raced, two, verifying
-from .old_cases import holds
 from .tick_world import HOUR, MINUTE, NOW, REPO, Rereading, claims, issue, launched, listed, own, runs, standing
 
 INCIDENT = WatchRow("INCIDENT_OPEN", "#9", "down", True)
@@ -41,12 +40,7 @@ def started(made: LaunchWorld) -> list[str]:
     return [str(start.session) for start in made.starts.begun]
 
 
-@holds(
-    "test_gate_max_sessions::test_s116_8_with_room_r",
-    "test_gate_max_sessions::test_s116_9_above",
-    "test_gate_session_worktrees::test_s116_10_each",
-    "test_gate_live_launches::",
-)
+# proves: S-116-2, S-116-4, S-116-5, S-116-9
 def test_s173_23_each_item_gets_its_session_in_walk_order_in_a_worktree_of_its_own() -> None:
     made = handing(issues(5, 6), max_sessions=3)
     made.world.state.tiers[1] = [INCIDENT]
@@ -83,7 +77,7 @@ def test_s173_23_above_1_a_hand_is_on_record_before_its_session_starts() -> None
     ]
 
 
-@holds("test_gate_session_worktrees::test_s116_11", "test_sandbox_grant_labels::test_s087_25_a_grant")
+# proves: S-116-11
 def test_s173_23_a_session_is_boxed_to_its_own_worktree() -> None:
     made = two()
     made.starts.boxed = Confined("the box")
@@ -92,27 +86,19 @@ def test_s173_23_a_session_is_boxed_to_its_own_worktree() -> None:
     assert [start.box for start in made.starts.begun] == ["the box", "the box"]
 
 
-@holds("test_gate_max_sessions::test_s116_8_the_tiers")
 def test_s173_23_a_walk_that_held_fewer_items_than_the_room_starts_as_many() -> None:
     made = handing(issue(3), max_sessions=3)
     found = only(made)
     assert started(made) == [FIRST] and "also" not in found.decision.reason
 
 
-@holds("test_gate_max_sessions::test_s116_8_one")
 def test_s173_23_a_pull_request_due_to_land_is_handed_once() -> None:
     made = handing(LAND_DUE, PULL, tier=3, max_sessions=3)
     only(made)
     assert started(made) == [FIRST]
 
 
-@holds(
-    "test_gate_max_sessions::test_s116_6_under",
-    "test_gate_max_sessions::test_s116_8_with_room_1",
-    "test_gate_max_sessions::test_s116_9_with_room_1",
-    "test_gate_session_worktrees::test_s116_10_a_tick",
-    "test_gate_journal_gaps::test_s173_23_a_launch_beside",
-)
+# proves: S-116-6, S-116-9
 def test_s173_23_beside_a_live_session_the_room_left_is_filled_and_the_drafts_stay() -> None:
     made = handing(issues(5, 6), max_sessions=2)
     live = beside(made)
@@ -125,7 +111,6 @@ def test_s173_23_beside_a_live_session_the_room_left_is_filled_and_the_drafts_st
     assert "refresh" in made.world.seen and "clear the drafts" not in made.world.seen
 
 
-@holds("test_gate_journal_gaps::test_s173_23_a_launch_at_max")
 def test_s173_23_at_max_sessions_1_a_launch_leaves_no_list_of_live_ones() -> None:
     made = handing(issue(3))
     made.world.launches.kept = Launches(launched("s1", "NEW #9"), (launched("s2", "NEW #10"),))
@@ -137,7 +122,6 @@ def test_s173_23_at_max_sessions_1_a_launch_leaves_no_list_of_live_ones() -> Non
 # a start or a claim that fails
 
 
-@holds("test_gate_session_worktrees::test_s116_10_a_launch", "test_gate_max_sessions::test_s116_8_a_launch")
 def test_s173_23_a_second_start_that_fails_leaves_the_first_session_and_nothing_of_its_own() -> None:
     made = two()
     made.starts.fails_at = 2
@@ -161,7 +145,6 @@ def test_s173_23_a_worktree_with_changes_outlives_the_start_that_failed() -> Non
     assert made.said == [f"shipmill: kept gate session {FIRST[:8]}'s worktree {tree(FIRST)}: {why}"]
 
 
-@holds("test_gate_launch_gaps::test_s173_23_a_later")
 def test_s173_23_a_later_launch_that_loses_its_claim_is_named_and_leaves_no_worktree() -> None:
     made = two()
     raced(made, 6)
@@ -171,7 +154,6 @@ def test_s173_23_a_later_launch_that_loses_its_claim_is_named_and_leaves_no_work
     assert made.hands() == {"ISSUES NEW #5": FIRST}
 
 
-@holds("test_gate_launch_gaps::test_s173_23_a_first", "test_gate_journal_gaps::test_s173_23_the_second")
 def test_s173_23_the_second_launch_leads_when_the_first_lost_its_claim() -> None:
     made = two()
     made.world.sessions.found = (listed("old", "done"),)
@@ -195,7 +177,6 @@ def test_s173_23_with_every_claim_lost_the_first_items_reason_stands_and_names_t
     assert made.trees.there == [] and made.world.launches.kept is None and made.world.files.kept_walk is None
 
 
-@holds("test_gate_launch_gaps::test_s173_23_an_item")
 def test_s173_23_an_item_a_live_session_claimed_itself_is_lost_to_that_claim() -> None:
     made = handing(issue(5), max_sessions=2)
     live = beside(made)
@@ -210,7 +191,6 @@ def test_s173_23_an_item_a_live_session_claimed_itself_is_lost_to_that_claim() -
 # what only the first does
 
 
-@holds("test_gate_journal_gaps::test_s173_23_only_the_first_of_two_launches_clears")
 def test_s173_23_only_the_first_clears_the_drafts_checks_the_commands_and_stops_the_finished() -> None:
     made = two(verify=("pnpm test",))
     made.world.sessions.found = (listed("old", "done"),)
@@ -222,7 +202,6 @@ def test_s173_23_only_the_first_clears_the_drafts_checks_the_commands_and_stops_
         assert seen.count(once) == 1, once
 
 
-@holds("test_gate_journal_gaps::test_s173_23_only_the_first_of_two_launches_names")
 def test_s173_23_only_the_first_names_the_session_that_died() -> None:
     made = two()
     dead = dying(made)
@@ -231,7 +210,6 @@ def test_s173_23_only_the_first_names_the_session_that_died() -> None:
     assert found.decision.reason.count(dead.summary()) == 1 and "; also session " in found.decision.reason
 
 
-@holds("test_gate_journal_gaps::test_s173_23_a_second")
 def test_s173_23_a_second_launch_that_leads_names_no_death() -> None:
     made = two()
     dying(made)
@@ -247,7 +225,6 @@ def dying(made: LaunchWorld) -> Dead:
     return dead
 
 
-@holds("test_gate_journal_gaps::test_s173_23_two")
 def test_s173_23_two_hand_offs_share_one_read_again() -> None:
     four, five = (WatchRow("ISSUES", REPO, f"HANDOFF_DUE #{n}", True) for n in (4, 5))
     made = handing(four, five, max_sessions=2)
