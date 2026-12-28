@@ -19,10 +19,13 @@ from shipmill.domain.gate.session_launch import (
     HEADLESS_TOOLS,
     Session,
     background_command,
+    gate_read,
     headless_command,
     headless_env,
     session_name,
 )
+from shipmill.domain.gate.watch_host import GATES
+from shipmill.domain.gate.worktrees import tree_session
 from shipmill.domain.grammar import ATTACH_HINT
 from shipmill.domain.items.origin import GATE_ENV, SESSION_ENV
 from shipmill.host.sandbox import Sandbox, deny_file
@@ -47,6 +50,26 @@ def unloaded(home: Path | None) -> dict[str, object]:
     if home is not None:
         keys["claudeMdExcludes"] = [str(home / pattern) for pattern in HOME_INSTRUCTIONS]
     return keys
+
+
+def checkout_reads(workspace: Path, home: Path | None) -> tuple[str, ...]:
+    """#2221: the allow rules a headless session started in workspace gains for its gate's own
+    checkout, the folder it runs in or whose spec 116 worktree (`.claude/worktrees/gate-<id>`) it
+    runs in, when that checkout is where shipmill-setup puts it, `<home>/<GATES>/<owner>/<name>`:
+    one read-only rule naming that owner/name. None for any other folder, or with no home"""
+    if home is None:
+        return ()
+    root = workspace.absolute()
+    if tree_session(root) is not None:
+        root = root.parent.parent.parent
+    try:
+        under = root.relative_to(home.absolute() / GATES)
+    except ValueError:
+        return ()
+    if len(under.parts) != 2:
+        return ()
+    rule = gate_read(*under.parts)
+    return () if rule is None else (rule,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +336,8 @@ class ClaudeCli:
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
+        # #2221: the fixed part, then the read of this gate's own checkout alone (D-14)
+        allowed = " ".join((allowed, *checkout_reads(workspace, self._home)))
         carried = user.into({**unloaded(self._home), **carried})
         if token is not None:
             # the path as named, which a launchd job keeps a link (#2560), then the file it
