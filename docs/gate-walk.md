@@ -64,7 +64,13 @@ the session ended wants the change check, as a dead session does. Above `max_ses
 116) the order is as the table shows.
 
 A call that fails along the way (a GitHub read, `git fetch`, a session's end) runs again, waits,
-pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-174).
+pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-174). One GitHub's
+limit refused ends it `PAUSED`, and the next tick walks again (S-155-12).
+
+The tick that records a session's end releases its claims (S-102-9), unless an end it records
+pauses the host (GitHub's limit, a full disk, the network). Then it releases no session's claims:
+the newest launch keeps its own in `gate.json`, the others wait in `unreleased.json`, and the
+first tick the pause lets through releases them all (S-157-1).
 
 ## 2. The change check
 

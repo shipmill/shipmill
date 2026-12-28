@@ -93,6 +93,14 @@ refusal is a wait on GitHub's primary or secondary limit, or a call that ended `
 
 **What a tick does when its retries run out.** A failure a tick can't get past ends it `ERROR`
 (`tick.json`'s action), naming the failure; the next tick starts over, save for a failed sweep.
+A call GitHub's limit refused is no such failure: it ends the tick `PAUSED`, starts no session
+and counts no failed sweep (S-155-12). When the refusal is shipmill's own (`GH_SPENT`, or the
+bucket at the tick's reserve) the line names the bucket and its reset, which the bucket's record
+holds, so the next tick stops before any read. GitHub's secondary limit past its waits carries no
+reset: unless the record knows one, the tick writes the bucket's `github_limit` pause, a
+10 min hold (`SECONDARY_HOLD`), and no tick on that bucket reads GitHub until it ends, whatever
+`gh api rate_limit` shows. When the refusal meets a later launch of the same tick, the sessions
+already started stand.
 A sweep whose read fails ends the tick `ERROR` too (`gate.SweepError`, S-112-13) and leaves
 `sweep-failed.json` with the failures in a row; the next tick sweeps again at once after one
 failure, but after two in a row the due sweep backs off 30 min (`walk_records.FIRST_WAIT`), then twice
@@ -171,6 +179,7 @@ rebuild with the release's error).
 | the credential's pause and how it lifts | `domain/gate/credential_pause.py` `writes`, `holding`; `store/credential_pauses.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `domain/gate/host_pause.py` `still_held`; `store/host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
 | a session end's pause of the host: `network` lifted once GitHub answers, at most every 5 min; Claude's 403 lifted by one probe gate's session, a probe at most every 30 min | `store/preflight_pauses.py` `noted_by_end`, `noted_network`, `noted_refused`, `refused_held`, `probe_passed`; `domain/gate/preflight_pause.py` `REFUSED_EVERY`; `gate.py` `end_step` (D-183) | `network`, `auth` on Claude's 403 |
+| a tick a limit refuses ends `PAUSED`; the 10 min hold of a refusal that names no reset | `domain/gate/limit_refusal.py` `limit_refusal`; `reconcile/pausing.py` `refused_by_limit`; `domain/gate/host_pause.py` `SECONDARY_HOLD`; `store/host_pause.py` `noted_refusal` (S-155-12) | a gate tick's GitHub calls |
 | a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `domain/gate/walk_records.py` `FIRST_WAIT`, `SweepFailed.until`, `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
 | the error backoff and `DEAD_STREAK` | `domain/gate/gate_records.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `domain/gate/session_state.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
 
@@ -182,5 +191,3 @@ rebuild with the release's error).
   `forge.budget.run_relayed`), admitted on the bucket and run outside `forge.call`; each other
   module that spawns gh itself moves to `forge.call` with its command (spec 166, F-8: 4.1 to
   4.5, #3254), and `tests/test_s166_forge_spawns.py` lists each until then
-- a tick refused by the limit ending `PAUSED` with the bucket's reset, and the secondary limit's
-  10 min hold (`SECONDARY_HOLD`): neither is built yet (#2819)

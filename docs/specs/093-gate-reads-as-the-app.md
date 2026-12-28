@@ -139,7 +139,7 @@ identity": the tests of S-004-12 change to this spec's.
 - S-093-8: with `[agents] app_id` unset, the tick's reads run in the gate's environment with no `GH_TOKEN` added, and `tick.json`'s `reads_as` is `{"identity": "host", "why": "no [agents] app_id"}`
 - S-093-9: with `[agents] app_id` set and the mint failing with a shipmill error, the tick reads as the host, its decision and exit code are those of the same tick reading as the host, `tick.json`'s `reads_as` is `{"identity": "host", "why": <the error's first line>}`, and its text line ends `; reads as host: <the error's first line>`
 - S-093-10: with the token minted, `tick.json` and `shipmill gate --json` record `reads_as` as `{"identity": "app", "why": null}` and the text line carries no `reads as` part
-- S-093-11: a read as the App that fails (such as GitHub's rate limit) ends the tick `ERROR` with exit 2 as a host read's failure does, `tick.json` records `reads_as` app, and the read is not run again as the host
+- S-093-11: a read as the App that fails (such as GitHub's rate limit) ends the tick `ERROR` with exit 2 as a host read's failure does, `tick.json` records `reads_as` app, and the read is not run again as the host. Its rate limit part is replaced by S-155-12: a read the limit refuses ends the tick `PAUSED`
 - S-093-12: a tick that reads nothing from GitHub records `reads_as` null, and a `tick.json` without `reads_as` loads as null
 - S-093-13: `docs/install.md` says the gate's own reads go as the App with a read-only token when `[agents] app_id` is set, and as the maintainer's `gh` login without one
 

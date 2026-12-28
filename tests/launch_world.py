@@ -39,6 +39,7 @@ class Starts:
     unconfined: ShipmillError | None = None
     fails_at: int | None = None  # which start fails, the first being 1
     process_read: bool = True
+    refused_at: tuple[int, ShipmillError] | None = None  # which session's sandbox can't be read, and why
 
     def _start(self, what: str) -> None:
         self.seen.append(what)
@@ -64,6 +65,8 @@ class Starts:
     def confined(self, number: int | None, bot_login: str | None, tree: Path | None) -> Confined[str] | None:
         self.seen.append("sandbox")
         self.asked.append((number, bot_login, tree))
+        if self.refused_at is not None and len(self.asked) == self.refused_at[0]:
+            raise self.refused_at[1]
         if self.unconfined is not None:
             raise self.unconfined
         return self.boxed

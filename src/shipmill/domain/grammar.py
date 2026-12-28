@@ -293,6 +293,11 @@ GITHUB_LIMITED = re.compile(
     r"API rate limit (?:already )?exceeded|secondary rate limit|budget of \S+ is at its \w+ reserve",
     re.IGNORECASE,
 )
+# S-155-12: shipmill's own refusals of a call, forge.budget's GH_SPENT and BudgetHold.line
+GITHUB_SPENT = re.compile(
+    rf"GitHub's (?P<resource>core|graphql) (?:limit|budget) of (?P<bucket>{BUCKET.pattern}) "
+    r"is (?:spent|at its \w+ reserve) until (?P<until>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)"
+)
 DISK_FULL = re.compile(r"No space left on device")
 # A tool call Claude Code refused, as its result reads, and a character no printed line holds
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")

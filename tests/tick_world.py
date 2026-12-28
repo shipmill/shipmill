@@ -171,9 +171,17 @@ class Machine:
 class LaunchFile:
     seen: list[str]
     kept: Launches | None = None
+    owed: tuple[Launch, ...] = ()  # those whose claims wait for the host's pause to end
 
     def load(self) -> Launches | None:
         return self.kept
+
+    def unreleased(self) -> tuple[Launch, ...]:
+        return self.owed
+
+    def keep_unreleased(self, launches: Sequence[Launch]) -> None:
+        self.seen.append("write unreleased.json")
+        self.owed = tuple(launches)
 
     def newest(self, launch: Launch) -> None:
         self.save(Launches(launch, None if self.kept is None else self.kept.live))
@@ -301,6 +309,10 @@ class HostSide:
     noted: list[HostPause | None] = field(default_factory=list)  # the tick's own, each time it asked what holds
     ended: list[PreflightPause] = field(default_factory=list)  # and those its sessions' ends wrote
     ends: list[tuple[str, End]] = field(default_factory=list)  # each end asked to pause the host
+
+    def refused(self) -> str:
+        self.seen.append("pause the bucket")
+        return "github_limit: paused for 10 minutes"
 
     def note(self, launch: Launch, end: End | None) -> HostPause | None:
         return self.notes.get(launch.session)

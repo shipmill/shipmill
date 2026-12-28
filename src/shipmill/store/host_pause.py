@@ -23,7 +23,7 @@ from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import malformed, write
 from shipmill.store.host_pauses import journal_line
 
-KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})
+KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket", "gate"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,17 +52,19 @@ def load_host_pause(folder: Path, cause: End, bucket: Bucket | None = None) -> H
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or not {"cause", "session", "at"} <= set(data) <= KEYS:
-            raise ValueError("expected cause, session, at, and resets_at and lifted or not")
+        if not isinstance(data, dict) or not {"cause", "at"} <= set(data) <= KEYS:
+            raise ValueError("expected cause, session or gate, at, and resets_at and lifted or not")
         if data["cause"] != cause.value:
             raise ValueError(f"cause must be {cause.value}, got {data['cause']!r}")
-        if not isinstance(data["session"], str):
-            raise ValueError("session must be a string")
+        for key in ("session", "gate"):
+            if key in data and not isinstance(data[key], str):
+                raise ValueError(f"{key} must be a string")
         if data.get("bucket", None if bucket is None else bucket.name) != (None if bucket is None else bucket.name):
             raise ValueError(f"bucket must be {bucket}")
         resets = moment(data["resets_at"], "resets_at") if "resets_at" in data else None
         lifted = moment(data["lifted"], "lifted") if "lifted" in data else None
-        return HostPause(cause, data["session"], moment(data["at"], "at"), resets, lifted, bucket)
+        at = moment(data["at"], "at")
+        return HostPause(cause, data.get("session"), at, resets, lifted, bucket, data.get("gate"))
     except ValueError as exc:
         raise malformed(path, exc) from None
 
@@ -72,8 +74,12 @@ def save_host_pause(folder: Path, pause: HostPause) -> None:
 
 
 def lift_host_pause(folder: Path, pause: HostPause, now: dt.datetime, why: str) -> None:
-    """The pause kept, marked lifted at now, and its lift journalled with why (S-115-9)"""
-    save_host_pause(folder, pause.lifting(now))
+    """The pause kept, marked lifted at now, and its lift journalled with why (S-115-9). One a tick's refusal wrote
+    is dropped: no later tick writes it again for a session's end"""
+    if pause.gate is None:
+        save_host_pause(folder, pause.lifting(now))
+    else:
+        pause_path(folder, pause.cause, pause.bucket).unlink(missing_ok=True)
     journal_pause(folder, pause, "lift", now, why)
 
 
@@ -102,6 +108,19 @@ def noted_host(
     if not dry_run:
         save_host_pause(seams.folder, pause)
         journal_pause(seams.folder, pause, "start", ended, pause.started())
+    return pause
+
+
+def noted_refusal(seams: HostSeams, repo: str, bucket: Bucket, now: dt.datetime, dry_run: bool) -> HostPause:
+    """S-155-12: GitHub's limit refused a call of repo's tick and named no reset, so the bucket pauses for
+    SECONDARY_HOLD; one that holds already is kept. A dry run writes nothing"""
+    found = load_host_pause(seams.folder, End.GITHUB_LIMIT, bucket)
+    if found is not None and found.holds:
+        return found
+    pause = HostPause.by_tick(repo, bucket, now)
+    if not dry_run:
+        save_host_pause(seams.folder, pause)
+        journal_pause(seams.folder, pause, "start", now, pause.started())
     return pause
 
 

@@ -23,10 +23,10 @@
 ],
 "test_s093_11_a_failed_read_as_the_app_ends_the_tick_error_and_is_not_read_as_the_host": [
  {
-  "refused": {"kind": "ShipmillError", "message": "gh api graphql failed: API rate limit already exceeded for installation ID 55"},
+  "refused": {"kind": "ShipmillError", "message": "gh api graphql failed: HTTP 502: Bad Gateway"},
   "files": {
-   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "gh api graphql failed: API rate limit already exceeded for installation ID 55", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": {"identity": "app", "why": null}}},
-   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "gh api graphql failed: API rate limit already exceeded for installation ID 55", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": {"identity": "app", "why": null}, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "gh api graphql failed: HTTP 502: Bad Gateway", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": {"identity": "app", "why": null}}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "gh api graphql failed: HTTP 502: Bad Gateway", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": {"identity": "app", "why": null}, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
   }
  }
 ],

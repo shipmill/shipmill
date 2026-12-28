@@ -52,6 +52,12 @@ class LaunchRecord(Protocol):
 
     def save(self, launches: Launches) -> None: ...
 
+    def unreleased(self) -> tuple[Launch, ...]:
+        """S-157-1: the launches that left gate.json with their claims, which wait for the host's pause to end"""
+        ...
+
+    def keep_unreleased(self, launches: Sequence[Launch]) -> None: ...
+
 
 class HandRecord(Protocol):
     """handed.json as the end of a live session changes it"""
@@ -179,9 +185,10 @@ def own_end(session: str, end: End, of: str) -> End | None:
     return end if of == session else None
 
 
-def end_live(step: RunningStep, ended: Sequence[tuple[Launch, End]], report: LimitReport | None) -> None:
+def end_live(step: RunningStep, ended: Sequence[tuple[Launch, End]], report: LimitReport | None, waits: bool) -> None:
     """S-116-4: a live session's end on its own hands alone, every other hand as it is, then its claims
-    released (S-157-2) and a limit end's report"""
+    released (S-157-2) and a limit end's report. waits: an end pauses the host, so the claims are kept for the
+    first tick it lets read GitHub (S-157-1)"""
     if not ended:
         return
     before = handed = step.hands.load()
@@ -191,6 +198,10 @@ def end_live(step: RunningStep, ended: Sequence[tuple[Launch, End]], report: Lim
         handed = recorded.settled(mine, lambda hand: step.hands.died(hand.session, hand.at), step.lease.retry())
     if handed != before:
         step.hands.save(handed)
+    if waits:
+        if step.claims is not None and (owed := [launch for launch, _ in ended if launch.claims is not None]):
+            step.record.keep_unreleased((*step.record.unreleased(), *owed))
+        return
     for launch, end in ended:
         if step.claims is not None and launch.claims is not None:
             released = step.claims.release(launch.claims.holder)
@@ -215,10 +226,12 @@ class Beside:
     running: LiveSessions | None = None
 
 
-def settle_live(step: RunningStep, launches: Launches, live: LiveChecked, report: LimitReport | None) -> LiveChecked:
+def settle_live(
+    step: RunningStep, launches: Launches, live: LiveChecked, report: LimitReport | None, waits: bool
+) -> LiveChecked:
     """The launches besides the newest: those that ended leave gate.json, and the rest keep their claims"""
     if launches.others and not step.dry_run:
-        end_live(step, live.ended, report)
+        end_live(step, live.ended, report, waits)
         if live.live != launches.others:
             kept = live.live if step.lease.max_sessions() > 1 or live.live else None  # S-116-2: no live key at 1
             step.record.save(Launches(launches.newest, kept))

@@ -2,13 +2,15 @@
 one that holds this gate, read before a launch. A held pause starts nothing and stops nothing (S-116-14)"""
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Protocol
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential_pause import CredentialPause
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.host_pause import HOST_CAUSES, HostPause
 from shipmill.domain.gate.launch import Launch
+from shipmill.domain.gate.limit_refusal import limit_refusal
 from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause
 from shipmill.domain.gate.session_state import Dead
 
@@ -52,6 +54,11 @@ class HostPauses(Protocol):
         """#2492 (D-167): the host's failed hooks or Claude login, which a running session doesn't wait on"""
         ...
 
+    def refused(self) -> str:
+        """S-155-12: why the bucket starts nothing once GitHub's limit refused a call of this tick and named no
+        reset: what the ledger knows of it, else the pause this writes"""
+        ...
+
     def holds_end(self, written: Sequence[PreflightPause]) -> str | None: ...
 
 
@@ -84,11 +91,28 @@ def note_live(ended: Sequence[tuple[Launch, End]], pauses: TickPauses) -> LiveNo
     return LiveNoted(tuple(credentials), host, tuple(ends))
 
 
-def host_waits(dead: Dead | None, live: LiveNoted) -> bool:
-    """S-157-1: an end this tick records pauses the host, so its claims are released on the first tick that
-    pause lets read GitHub"""
+def refused_by_limit(pauses: TickPauses, error: ShipmillError) -> str | None:
+    """S-155-12: the PAUSED of a tick whose GitHub call the limit refused; None for any other failure"""
+    found = limit_refusal(error)
+    if found is None:
+        return None
+    if found.spent is not None:
+        return found.spent.reason()
+    if pauses.host is None:
+        return "github_limit: GitHub's rate limit refused a call of this tick; no session starts"
+    return pauses.host.refused()
+
+
+def host_waits(dead: Dead | None, live: LiveNoted, ends: Iterable[End] = ()) -> bool:
+    """S-157-1: an end this tick records pauses the host, so no claim is released before the first tick that
+    pause lets read GitHub. ends: how the live launches ended, whose pause another end may have written before"""
     newest = dead is not None and dead.end in HOST_ENDS
-    return newest or live.host is not None or any(p.cause is Preflight.NETWORK for p in live.ended)
+    return (
+        newest
+        or any(end in HOST_ENDS for end in ends)
+        or live.host is not None
+        or any(p.cause is Preflight.NETWORK for p in live.ended)
+    )
 
 
 def held_by(

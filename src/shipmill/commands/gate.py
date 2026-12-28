@@ -67,7 +67,7 @@ from shipmill.domain.gate.gate_records import (
     Unpushed,
 )
 from shipmill.domain.gate.gate_records import Reader as ReadIdentity
-from shipmill.domain.gate.host_pause import HostHeld, HostPause
+from shipmill.domain.gate.host_pause import HostHeld, HostPause, refused_until
 from shipmill.domain.gate.launch import Launch, Launches, Process, StartTime
 from shipmill.domain.gate.launch_preflight import (
     GitHubVerdict,
@@ -198,9 +198,19 @@ from shipmill.store.follow import follow
 from shipmill.store.gate_cli import CLI_RECORD, save_cli
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.gates import gate_credential, origin_repo
-from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host
+from shipmill.store.host_pause import HostSeams, bucket_paused, host_paused, noted_host, noted_refusal
 from shipmill.store.host_pauses import host_folder
-from shipmill.store.launches import RECORD, load_launches, running_launches, save_launch, save_launches, start_time
+from shipmill.store.launches import (
+    RECORD,
+    UNRELEASED,
+    load_launches,
+    load_unreleased,
+    running_launches,
+    save_launch,
+    save_launches,
+    save_unreleased,
+    start_time,
+)
 from shipmill.store.live_sessions import checked_live, live_record, live_sessions, running_of, still_running
 from shipmill.store.precheck import PRECHECK, keep_prechecks, known_changes, load_prechecks
 from shipmill.store.precheck_side import GateSide
@@ -242,6 +252,7 @@ METRICS = "metrics"  # the metrics windows the sweep's goal report cached (spec 
 
 STATE_FILES = (
     RECORD,
+    UNRELEASED,
     session_waits.WAITING,
     session_waits.DECISIONS,
     SESSIONS,
@@ -550,6 +561,12 @@ class LaunchFile:
     def save(self, launches: Launches) -> None:
         save_launches(self.path, launches)
 
+    def unreleased(self) -> tuple[Launch, ...]:
+        return load_unreleased(self.path.with_name(UNRELEASED))
+
+    def keep_unreleased(self, launches: Sequence[Launch]) -> None:
+        save_unreleased(self.path.with_name(UNRELEASED), launches)
+
 
 @dataclass(frozen=True, slots=True)
 class HandFile:
@@ -742,6 +759,14 @@ class HostSide:
         if held is not None:
             return held
         return at_reserve(BudgetRecord(self.seams.folder / "github"), self.seams.rate, self.bucket_of, c.now)
+
+    def refused(self) -> str:
+        c = self.tick
+        held = self.at_limit()
+        if held is None:
+            pause = noted_refusal(self.seams, c.repo, self.bucket_of, c.now, c.dry_run)
+            held = HostHeld(refused_until(f"{pause.started()} on {self.bucket_of}", pause.lifts_at()))
+        return held.reason
 
     def asks_github(self) -> Callable[[], GitHubVerdict] | None:
         """#2492: with app_id the App's check, whose first read is GET /app, else the host login's read of the

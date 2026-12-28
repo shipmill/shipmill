@@ -103,7 +103,7 @@ def idle_rows(
 
 LOGIN_CREDENTIAL = "login"  # a gate with no token file: the host's Claude Code login
 PAUSE_KEYS = frozenset({"cause", "session", "at", "resets_at", "notified", "lifted"})
-HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})  # store.host_pause.KEYS
+HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket", "gate"})  # store.host_pause.KEYS
 GITHUB_WINDOW_HOURS = 1  # domain.gate.host_pause.GITHUB_WINDOW
 DISK_FLOOR_GIB = 2  # domain.gate.host_pause.DISK_FLOOR, in GiB
 
@@ -111,14 +111,16 @@ DISK_FLOOR_GIB = 2  # domain.gate.host_pause.DISK_FLOOR, in GiB
 @dataclass(frozen=True)
 class Pause:
     """A pause as the gate wrote it: a credential's (spec 089) or the host's (spec 095), whose bucket a
-    github_limit one names (spec 114)"""
+    github_limit one names (spec 114). gate: the repo whose tick GitHub's limit refused, in place of a session
+    (S-155-12)"""
 
     cause: str
-    session: str
+    session: str | None
     at: dt.datetime
     resets_at: dt.datetime | None = None
     lifted: dt.datetime | None = None
     bucket: str | None = None
+    gate: str | None = None
 
 
 def pause_times(path: Path, data: Mapping[str, object], keys: tuple[str, ...]) -> dict[str, dt.datetime]:
@@ -147,16 +149,19 @@ def credential_pause(path: Path, data: object) -> Pause:
 def host_pause(path: Path, data: object, cause: str) -> Pause:
     """A host pause as store.host_pause.load_host_pause reads it, from its file's JSON; anything
     else the gate never writes is refused"""
-    if not isinstance(data, dict) or not {"cause", "session", "at"} <= set(data) <= HOST_KEYS:
-        raise WatchRefused(f"{path}: expected cause, session, at, and resets_at and lifted or not")
-    if data["cause"] != cause or not isinstance(data["session"], str):
+    if not isinstance(data, dict) or not {"cause", "at"} <= set(data) <= HOST_KEYS:
+        raise WatchRefused(f"{path}: expected cause, session or gate, at, and resets_at and lifted or not")
+    session, gate = data.get("session"), data.get("gate")
+    if data["cause"] != cause or not isinstance(gate if session is None else session, str):
         raise WatchRefused(f"{path}: cause must be {cause}, and session a string")
+    if gate is not None and (session is not None or "resets_at" not in data):
+        raise WatchRefused(f"{path}: a pause that names a gate has resets_at and names no session")
     bucket = path.stem if cause == "github_limit" else None  # spec 114: a github_limit pause is its bucket's
     if data.get("bucket") != bucket:
         wanted = f"bucket must be {bucket}" if bucket else f"a {cause} pause has no bucket"
         raise WatchRefused(f"{path}: {wanted}")
     times = pause_times(path, data, ("at", "resets_at", "lifted"))
-    return Pause(cause, data["session"], times["at"], times.get("resets_at"), times.get("lifted"), bucket)
+    return Pause(cause, session, times["at"], times.get("resets_at"), times.get("lifted"), bucket, gate)
 
 
 def paused_rows(
@@ -204,7 +209,11 @@ def host_paused_rows(pauses: Sequence[Pause]) -> list[WatchRow]:
         if found.lifted is not None:
             continue
         cause, session = found.cause, found.session
-        if cause == "github_limit":
+        if found.gate is not None and found.resets_at is not None:
+            until = f"until {found.resets_at:%Y-%m-%d %H:%M} UTC"
+            why = f"GitHub's rate limit refused a call of {found.gate}'s tick on {found.bucket}"
+            rows.append(made("GATE_PAUSED", cause, f"{until}: {why}"))
+        elif cause == "github_limit":
             window = dt.timedelta(hours=GITHUB_WINDOW_HOURS)
             lifts = found.at + window if found.resets_at is None else found.resets_at
             detail = (

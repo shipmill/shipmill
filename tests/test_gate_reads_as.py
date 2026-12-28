@@ -545,14 +545,14 @@ def test_s093_11_a_failed_read_as_the_app_ends_the_tick_error_and_is_not_read_as
 
     def limited(read: StateRead) -> Sequence[Finding]:
         envs.append(reads.env())
-        raise ReleaseError("gh api graphql failed: API rate limit already exceeded for installation ID 55")
+        raise ReleaseError("gh api graphql failed: HTTP 502: Bad Gateway")
 
-    with pytest.raises(ReleaseError, match="rate limit"):
+    with pytest.raises(ReleaseError, match="502"):
         tick(checkout, reads, findings=limited)
     assert len(envs) == 1 and envs[0] is not None and envs[0]["GH_TOKEN"] == TOKEN  # read once, as the App
     record = written(checkout)
     assert (record["action"], record["reads_as"]) == (ERROR, {"identity": "app", "why": None})
-    assert record["reason"] == "gh api graphql failed: API rate limit already exceeded for installation ID 55"
+    assert record["reason"] == "gh api graphql failed: HTTP 502: Bad Gateway"
 
 
 def test_s093_12_the_cli_records_null_for_an_error_before_any_read(checkout: Git, tmp_path: Path) -> None:

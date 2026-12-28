@@ -14,6 +14,7 @@ from shipmill.domain.gate.walk_records import Cursor, sweep_due
 from shipmill.domain.gate.walked import Live
 from shipmill.policy.agents import AgentsConfig, sessions_cap
 from shipmill.store.gate_records import HANDED, load_handed
+from shipmill.store.launches import UNRELEASED, load_unreleased
 from shipmill.store.live_sessions import live_sessions, sessions_held, still_running
 from shipmill.store.proposed import PROPOSED
 from shipmill.store.proposed import load as load_proposed
@@ -59,6 +60,8 @@ class GateSide:
         return bool(load_handed(self.state / HANDED).due(self.now, self.settings().idle_days, {}))
 
     def session_dead(self) -> bool:
+        if load_unreleased(self.state / UNRELEASED):  # S-157-1: its claims go on the first tick let through
+            return True
         last = None if self.last is not None and self.last.session in self.live().at else self.last
         dead = ended_dead(last, self.state) or listed_dead(last, self.sessions, self.now)
         if dead is None or (dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK):

@@ -195,7 +195,7 @@ scripts are.
 - S-112-10: a `metrics.py` or `retro.py` read refused with `secondary rate limit` waits 60, 120, and 240 seconds, printing one stderr line per wait, and a fourth refusal fails as a failed read does
 - S-112-11: a read refused with `API rate limit exceeded` or `API rate limit already exceeded` is not retried
 - S-112-12: a sweep is due with no `sweep.json`, or when the repo's latest phase point at or before now (epoch plus `int(sha256(owner/name lowercased)[:8], 16) mod (sweep_hours * 3600)` seconds plus a multiple of `sweep_hours`) is later than `sweep.json`'s `at`, and not otherwise
-- S-112-13: a failed sweep writes `sweep-failed.json` with `at`, `count`, and `error`, counting failures in a row, and leaves `sweep.json` unchanged
+- S-112-13: a failed sweep writes `sweep-failed.json` with `at`, `count`, and `error`, counting failures in a row, and leaves `sweep.json` unchanged. Its rate limit part is replaced by S-155-12: a sweep the limit refuses counts as no failure
 - S-112-14: with `sweep-failed.json` present, a sweep is due only when the phase rule holds and now is at least `at` plus 0 after 1 failure, 30 minutes after 2, 60 after 3, doubling, at most `sweep_hours`
 - S-112-15: a sweep that succeeds deletes `sweep-failed.json`; a dry run writes and deletes no `sweep-failed.json`; `shipmill gate --sweep` sweeps whatever it says
 - S-112-16: a tick that skips a due sweep for the back-off ends its text line `; sweep backs off until <HH:MM> UTC after <count> failures`, and `--json`'s `walk.sweep_backoff` names the time and count, null otherwise
