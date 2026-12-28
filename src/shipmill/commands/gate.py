@@ -375,6 +375,8 @@ class Tick:
     phases: PhaseClock = field(init=False)
     settings: Callable[[], AgentsConfig] = field(init=False)
     refused: tuple[RefusedKey, ...] = field(default=(), init=False)
+    refreshed: bool = field(default=False, init=False)
+    detached: Detached | None = field(default=None, init=False)
     prechecked: PrecheckRun | None = field(default=None, init=False)
     sources: list[Source] = field(default_factory=list, init=False)
 
@@ -384,9 +386,39 @@ class Tick:
 
     def _reading(self) -> AgentsConfig:
         """[agents] as it reads now, its refused keys kept for the tick's line (S-052-10)"""
-        found = self.config()
+        try:
+            found = self.config()
+        except ShipmillError:
+            if not self._mended():
+                raise
+            found = self.config()
         self.refused = found.refused
         return found
+
+    def _mended(self) -> bool:
+        """Whether a config that can't be read is worth reading again: the settings are read before the tick's
+        refresh, so without one here a checkout on a broken config would never reach the commit that mends it.
+        Never beside a live session, whose files it would move, nor twice a tick (S-175-27)"""
+        if not self.refresh_checkout or self.dry_run or self.refreshed:
+            return False
+        try:
+            if running_launches(load_launches(self.state / RECORD), self.started, self.now) or any(
+                one.running or one.blocked for one in self.claude.sessions(self.git.root, self.repo)
+            ):
+                return False
+            self.refresh()
+        except ShipmillError as exc:
+            to_stderr(f"shipmill: the checkout can't be refreshed past a config that can't be read: {exc}")
+            return False
+        return True
+
+    def refresh(self) -> Detached | None:
+        """The checkout at the head of the branch releases land on; the branch a refresh of this tick took it off"""
+        if not self.refresh_checkout or self.dry_run:
+            return None
+        self.refreshed = True
+        self.detached = refresh(GitCheckout(self.git), lambda: self.now, to_stderr, detach=True) or self.detached
+        return self.detached
 
     @property
     def state(self) -> Path:
@@ -475,9 +507,7 @@ class Checkout:
         check_origin(self.tick.git, self.tick.repo)
 
     def refresh(self) -> Detached | None:
-        if not self.tick.refresh_checkout or self.tick.dry_run:
-            return None
-        return refresh(GitCheckout(self.tick.git), lambda: self.tick.now, to_stderr, detach=True)
+        return self.tick.refresh()
 
     def landing(self, current: bool) -> str | None:
         return shared_landing(self.tick.git, current)

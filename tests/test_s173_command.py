@@ -587,6 +587,81 @@ def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) ->
 REFUSED = CONFIG + "plugin_update = true\n"
 
 
+def merged(world: World, config: str) -> str:
+    """The config landed on origin's main, and its commit"""
+    seed = world.root / "seed"
+    (seed / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    git(seed, "commit", "-qam", "config")
+    git(seed, "push", "-q", str(world.root / "origin.git"), "main")
+    head = git(seed, "rev-parse", "HEAD")
+    world.answer(answers(head))
+    return head
+
+
+def on(world: World, commit: str) -> None:
+    """The gate's checkout at a commit of origin's, as a refresh left it"""
+    git(world.checkout, "fetch", "-q", str(world.root / "origin.git"), "main")
+    git(world.checkout, "switch", "-q", "--detach", commit)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        REFUSED,
+        f"{CONFIG}\n[environments.prod]\nzzz = 1\n",
+        CONFIG.replace("[agents]", "[agents]\nwip = 'x'"),
+        f"{CONFIG}x\n",
+    ],
+    ids=["a removed key", "an unknown key elsewhere", "a bad value of [agents]", "not TOML"],
+)
+def test_s175_27_a_refreshing_gate_heals_on_the_first_tick_after_the_fix_is_merged(tmp_path: Path, broken: str) -> None:
+    world = World.made(tmp_path)
+    bad = merged(world, broken)
+    on(world, bad)
+    for _ in range(2):
+        ran = world.gate("--refresh")
+        assert ran.returncode == 2 and acted(world) == [], ran.stderr
+
+    fixed = merged(world, CONFIG)
+    dry = world.gate("--refresh", "--dry-run")
+    assert dry.returncode == 2 and git(world.checkout, "rev-parse", "HEAD") == bad  # a dry run moves nothing
+    ran = world.gate("--refresh")
+    assert ran.returncode == 0 and "LAUNCH: " in ran.stdout, ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == fixed
+
+
+def test_s175_27_a_tick_on_a_broken_config_moves_no_checkout_a_session_works_in(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    pid = int(launched(world)["pid"])
+    bad = merged(world, REFUSED)
+    on(world, bad)
+    fixed = merged(world, CONFIG)
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and alive(pid)
+    assert git(world.checkout, "rev-parse", "HEAD") == bad
+
+    world.end()
+    world.until(lambda: not alive(pid))
+    world.live([LISTED | {"status": "waiting", "state": "blocked", "cwd": str(world.checkout)}])
+    assert world.gate("--refresh").returncode == 2  # one that waits on the user is in it too
+    assert git(world.checkout, "rev-parse", "HEAD") == bad
+
+    world.live([])
+    ran = world.gate("--refresh")
+    assert ran.returncode == 0, ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == fixed
+
+
+def test_s175_27_a_checkout_that_cant_be_refreshed_says_so_beside_the_configs_fault(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    on(world, merged(world, REFUSED))
+    merged(world, CONFIG)
+    (world.checkout / "CHANGELOG.md").write_text("someone's edit\n", encoding="utf-8")
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and "plugin_update" in ran.stderr
+    assert "shipmill: the checkout can't be refreshed past a config that can't be read: " in ran.stderr
+
+
 MALFORMED = f'{CONFIG}\n[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\n'
 
 
