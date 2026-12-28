@@ -286,7 +286,9 @@ The first three are the maintainer's. The rest are technical.
 - S-175-26: `commands.MOVED` holds every command but `deprecations` and `script gh-call`, and `ALLOWED` has no entry
   but those of `commands/entry.py` and `policy/legacy.py`
 - S-175-27: no v2 module calls the old settings reader, and each command reads the config through `policy.load`,
-  `policy.judged` or `policy.raw`
+  `policy.judged` or `policy.raw`. `shipmill gh` and the writes read the `[agents]` table alone, by one function of
+  `policy` over `policy.raw`: an unknown or removed key is read past and named, and a malformed value of a known key,
+  or a file that isn't valid TOML, refuses the write with exit 2
 - S-175-28: a release proposal that shipmill's own workflow closed reads as no suspect close (#3057)
 - S-175-29: `shipmill` with `--help`, `--version`, `--repo PATH` before a command, no command, an unknown command and
   the dropped `queue` is answered by `commands/entry.py`, as is `python -m shipmill`, without importing `cli.py`
