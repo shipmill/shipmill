@@ -1,13 +1,15 @@
 """A repository's worktrees and which of them provably landed (specs 002 and 116). Each gets one
 verdict, REMOVABLE or KEPT, a KEPT one with the first check it failed, in the spec's order. A REMOVABLE
 one whose pull request merged or closed unmerged, though not every commit is proven landed, loses its
-directory and keeps its branch (D-127). What git, GitHub and Claude Code say comes in by the protocols
+directory and keeps its branch (D-127); such a pull request lifts the 24-hour floor once the session
+that started the worktree's subagent exited, and a clean detached worktree inside a REMOVABLE one at a
+landed commit goes with it (#3768, D-246). What git, GitHub and Claude Code say comes in by the protocols
 here and in `domain.gate.host`; judging changes nothing"""
 
 import datetime as dt
 import enum
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -114,7 +116,7 @@ class TreeVerdict(enum.StrEnum):
 class Judged:
     """A worktree and its verdict; reason is None for a REMOVABLE one, except one whose branch
     the prune keeps (keeps_branch), whose reason names that branch and its commits not proven
-    landed"""
+    landed, and one holding worktrees the prune removes first (inner), whose reason names them"""
 
     worktree: Worktree
     path: str  # relative to the main checkout
@@ -123,9 +125,18 @@ class Judged:
     verdict: TreeVerdict
     reason: str | None
     keeps_branch: bool = False  # its pull request merged or closed, but not every commit is proven landed (#1926)
+    inner: tuple[Worktree, ...] = ()  # clean, detached, landed worktrees inside it, the deepest first (#3768)
 
 
 # -- what judging reads -----------------------------------------------------------------------
+
+
+class ParentSession(enum.StrEnum):
+    """Whether the session that started a subagent in a worktree still runs (#3768)"""
+
+    EXITED = "EXITED"
+    RUNNING = "RUNNING"
+    UNKNOWN = "UNKNOWN"  # not a subagent's worktree, or Claude Code's files don't say: the floor stays
 
 
 class OpenSessions(Protocol):
@@ -133,6 +144,11 @@ class OpenSessions(Protocol):
 
     def live(self) -> Sequence[LiveSession]:
         """Every active one, interactive and background"""
+        ...
+
+    def parent(self, tree: Path) -> ParentSession:
+        """Whether the session that started the subagent working in the worktree at tree exited; never
+        raises, UNKNOWN when it can't tell"""
         ...
 
 
@@ -181,6 +197,10 @@ class TreeReads(Protocol):
 
     def on_landing(self, branch: str) -> bool:
         """Whether the landing branch holds the local branch's tip"""
+        ...
+
+    def holds(self, commit: str) -> bool:
+        """Whether the landing branch holds the commit"""
         ...
 
     def ahead(self, branch: str, *, merges: bool = False, but: Sequence[str] = ()) -> Sequence[str]:
@@ -274,71 +294,142 @@ class _Context:
     live: tuple[LiveSession, ...]
     pulls: tuple[BranchPull, ...]
     upstream: Mapping[str, str]
+    placed: Mapping[Path, PlacedTree]  # every worktree by its place
 
 
 def _relative(path: Path, main: Path) -> str:
     return str(path.relative_to(main, walk_up=True))
 
 
-def _local_reason(ctx: _Context, reads: TreeReads, placed: PlacedTree, age: dt.timedelta | None) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _Local:
+    """The local checks' answer: reason, the first one failed, None when they all passed; young, the
+    floor's reason for a worktree under a day old that passed the rest only because the session that
+    started its subagent exited, which only its merged or closed pull request lifts (#3768); inner,
+    the clean detached worktrees inside it, the deepest first, whose HEADs must still prove landed"""
+
+    reason: str | None
+    young: str | None = None
+    inner: tuple[PlacedTree, ...] = ()
+
+
+def _baseline(ctx: _Context, reads: TreeReads, placed: PlacedTree) -> bool:
+    """Whether a worktree inside another may go with it, as far as git's local state tells: a detached
+    HEAD, its directory there, not locked, no uncommitted change (#3768). Its HEAD is asked later"""
+    tree, path = placed.tree, placed.place
+    if path in (ctx.main, ctx.current) or tree.bare or tree.branch is not None or tree.head is None:
+        return False
+    if tree.prunable or not placed.there or tree.locked is not None:
+        return False
+    return not reads.changed(path)
+
+
+def _local_reason(
+    ctx: _Context,
+    reads: TreeReads,
+    placed: PlacedTree,
+    age: dt.timedelta | None,
+    parent: Callable[[Path], ParentSession],
+) -> _Local:
     """The first check the worktree fails that git and the live sessions answer, in the spec's
-    order; None when it passes them all, and only then is GitHub asked whether it landed"""
+    order; no reason when it passes them all, and only then is GitHub asked whether it landed.
+    A worktree under a day old goes on past the floor only when parent says the session that
+    started its subagent exited, and keeps the floor's reason should a later check fail"""
     tree, path = placed.tree, placed.place
     if path == ctx.main:
-        return "main checkout"
+        return _Local("main checkout")
     if path == ctx.current:
-        return "current checkout"
+        return _Local("current checkout")
     if not shipmill_worktree(path, (r for r in ctx.roots if r != path)):
-        return "not a shipmill worktree"
+        return _Local("not a shipmill worktree")
     if tree.prunable or not placed.there:
-        return "directory missing"
+        return _Local("directory missing")
     if tree.locked is not None:
-        return f"locked: {tree.locked}" if tree.locked else "locked"
+        return _Local(f"locked: {tree.locked}" if tree.locked else "locked")
     if tree.branch is None:
-        return "detached HEAD"
+        return _Local("detached HEAD")
     if tree.branch == ctx.default:
-        return "holds the default branch"
+        return _Local("holds the default branch")
     if age is None:
         raise ShipmillError(f"git keeps no creation record for {path} under its common dir")
+    young = None
     if age < FLOOR:
-        return f"created {_hours(age)}h ago"
+        young = f"created {_hours(age)}h ago"
+        if parent(path) is not ParentSession.EXITED:
+            return _Local(young)
     for session in ctx.live:
         if session.cwd == path or path in session.cwd.parents:
-            return f"live session {session.name}"
+            return _Local(young or f"live session {session.name}")
+    inner = []
     for other in ctx.roots:
         if path in other.parents:  # git status here can't see it, and git worktree remove deletes it
-            return f"holds worktree {_relative(other, ctx.main)}"
-    return "uncommitted changes" if reads.changed(path) else None
+            if not _baseline(ctx, reads, ctx.placed[other]):
+                return _Local(young or f"holds worktree {_relative(other, ctx.main)}")
+            inner.append(ctx.placed[other])
+    if reads.changed(path):
+        return _Local(young or "uncommitted changes")
+    deepest = sorted(inner, key=lambda one: len(one.place.parts), reverse=True)
+    return _Local(None, young, tuple(deepest))
 
 
 @dataclass(frozen=True, slots=True)
 class _Landed:
     """The spec's last checks' answer: KEPT with its reason, or REMOVABLE, with a note when
-    the prune keeps its branch"""
+    the prune keeps its branch or removes worktrees inside it first"""
 
     reason: str | None
     removable: bool
     keeps_branch: bool = False
+    inner: tuple[Worktree, ...] = ()
 
 
-def _landed_reason(ctx: _Context, reads: TreeReads, tree: Worktree, finished: Sequence[EndedPull]) -> _Landed:
+def _landed_reason(
+    ctx: _Context, reads: TreeReads, tree: Worktree, finished: Sequence[EndedPull], local: _Local
+) -> _Landed:
     """The spec's last checks, for a worktree that passed the local ones: its commits landed,
     by git or by a merged pull request, and no open pull request has its branch. A worktree
     whose pull request merged or closed unmerged (found as D-91 finds it) is REMOVABLE even
     when some commits aren't proven landed, its branch then kept and its note naming them
-    (#1926, #2062, D-127); a closed one proves no commit landed"""
+    (#1926, #2062, D-127); a closed one proves no commit landed. A young one is REMOVABLE only
+    with such a pull request, and a worktree inside it goes with it only when the landing branch
+    or a merged pull request found holds its HEAD (#3768)"""
     if tree.branch is None:
         raise ShipmillError(f"{tree.path} passed the local checks without a branch")
     names = {tree.branch, ctx.upstream.get(tree.branch, tree.branch)}
     number = pull_number(tree.branch)
     found = [pr for pr in finished if (pr.head in names or pr.number == number) and pr.base == ctx.default]
+    if local.young is not None and not found:
+        return _Landed(local.young, removable=False)
     landed = [pr for pr in found if pr.merged]
     merged_heads = frozenset[str]().union(*(pr.heads for pr in landed))
-    left = unlanded(reads, tree.branch, merged_heads)
+    for one in local.inner:
+        head = one.tree.head
+        if head is None or not (head in merged_heads or reads.holds(head)):
+            return _Landed(f"holds worktree {_relative(one.place, ctx.main)}", removable=False)
+    removable = _removable(ctx, reads, tree.branch, names, landed, merged_heads, bool(found))
+    if not removable.removable or not local.inner:
+        return removable
+    with_it = "with worktree " + ", ".join(_relative(one.place, ctx.main) for one in local.inner)
+    note = with_it if removable.reason is None else f"{removable.reason}; {with_it}"
+    return _Landed(note, True, removable.keeps_branch, tuple(one.tree for one in local.inner))
+
+
+def _removable(
+    ctx: _Context,
+    reads: TreeReads,
+    branch: str,
+    names: set[str],
+    landed: Sequence[EndedPull],
+    merged_heads: frozenset[str],
+    found: bool,
+) -> _Landed:
+    """Whether the branch's commits landed, or a pull request found for it merged or closed, and no
+    open pull request has it"""
+    left = unlanded(reads, branch, merged_heads)
     if left and landed:  # only then are the pull requests' commits fetched and compared
         ids = [reads.pull_ids(pr) for pr in landed]
         own = (frozenset[str]().union(*(i[0] for i in ids)), frozenset[str]().union(*(i[1] for i in ids)))
-        left = unlanded(reads, tree.branch, merged_heads, own)
+        left = unlanded(reads, branch, merged_heads, own)
     if left and not found:
         return _Landed(f"{len(left)} commit(s) not landed", removable=False)
     for pr in ctx.pulls:
@@ -346,7 +437,7 @@ def _landed_reason(ctx: _Context, reads: TreeReads, tree: Worktree, finished: Se
             return _Landed(f"open PR #{pr.number}", removable=False)
     if left:
         named = ", ".join(c[:12] for c in left)
-        note = f"branch {tree.branch} kept: {len(left)} commit(s) not proven landed ({named})"
+        note = f"branch {branch} kept: {len(left)} commit(s) not proven landed ({named})"
         return _Landed(note, removable=True, keeps_branch=True)
     return _Landed(None, removable=True)
 
@@ -377,7 +468,8 @@ def judge(reads: TreeReads, pulls: TreePulls, sessions: OpenSessions, now: dt.da
     """Every worktree of the repository with its verdict, in git's order (the main checkout first).
     The live sessions, the open pull requests, and the merged ones from the branches of the
     worktrees the local checks leave undecided are read before any verdict, so a failure of any
-    judges nothing"""
+    judges nothing. The session that started a subagent is asked only of a worktree under a day
+    old that passed every check before the floor (#3768)"""
     default = reads.landing()
     live = sessions.live()
     opened = tuple(pulls.open())
@@ -392,17 +484,22 @@ def judge(reads: TreeReads, pulls: TreePulls, sessions: OpenSessions, now: dt.da
         live=tuple(LiveSession(s.name, reads.follow(s.cwd)) for s in live),
         pulls=opened,
         upstream=upstream,
+        placed={p.place: p for p in placed},
     )
     local = []
     for one in placed:
         when = None if one.place == main else one.created
         age = None if when is None else now - when
-        local.append((one, when, age, _local_reason(ctx, reads, one, age)))
-    undecided = [one.tree for one, _, _, reason in local if reason is None]
+        local.append((one, when, age, _local_reason(ctx, reads, one, age, sessions.parent)))
+    undecided = [one.tree for one, _, _, checked in local if checked.reason is None]
     finished = pulls.ended(*_asked(reads, undecided, ctx))
     judged = []
-    for one, when, age, found in local:
-        last = _Landed(found, removable=False) if found is not None else _landed_reason(ctx, reads, one.tree, finished)
+    for one, when, age, checked in local:
+        last = (
+            _Landed(checked.reason, removable=False)
+            if checked.reason is not None
+            else _landed_reason(ctx, reads, one.tree, finished, checked)
+        )
         judged.append(
             Judged(
                 worktree=one.tree,
@@ -412,6 +509,7 @@ def judge(reads: TreeReads, pulls: TreePulls, sessions: OpenSessions, now: dt.da
                 verdict=TreeVerdict.REMOVABLE if last.removable else TreeVerdict.KEPT,
                 reason=last.reason,
                 keeps_branch=last.keeps_branch,
+                inner=last.inner,
             )
         )
     return judged

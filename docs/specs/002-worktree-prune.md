@@ -39,9 +39,9 @@ that fails, in this order, is its reason:
 | It isn't locked (no `locked` line) | `locked: <git's lock reason>` |
 | Its HEAD is on a branch | `detached HEAD` |
 | Its branch isn't the default branch | `holds the default branch` |
-| It was created 24 hours ago or earlier | `created <N>h ago` |
+| It was created 24 hours ago or earlier, or (D-246) the session that started its subagent exited and a pull request found for it merged or closed (below) | `created <N>h ago` |
 | No live Claude Code session's `cwd` is the worktree or inside it | `live session <name>` |
-| No other worktree of the repository lies inside it (`git status` can't see one under an ignored path, and `git worktree remove` would delete it) | `holds worktree <path>` |
+| No other worktree of the repository lies inside it (`git status` can't see one under an ignored path, and `git worktree remove` would delete it), except (D-246) a detached, unlocked, clean one whose HEAD landed (below) | `holds worktree <path>` |
 | `git status --porcelain` in it prints nothing (untracked files count) | `uncommitted changes` |
 | Every commit on its branch landed on `origin/<default>` (below) | `<N> commit(s) not landed` |
 | No open pull request has its branch as head | `open PR #<n>` |
@@ -56,6 +56,32 @@ Age is the modification time of the worktree's `commondir` file under
 `<git-common-dir>/worktrees/<id>/`, which git writes once when it creates the worktree. The
 24-hour floor covers a session that just created a worktree and hasn't committed yet: its
 branch has no commit outside the default branch, which the landed check alone would pass.
+
+Since #3768 (D-246, superseding D-127), the floor doesn't keep a worktree whose work is over:
+one under a day old goes on to the later checks when the session that started the subagent
+working in it has exited, and is then REMOVABLE only when a pull request found for it as below
+(by name, upstream, or number) merged or closed unmerged into the default branch; with no such
+pull request it stays KEPT as `created <N>h ago`, and so it does when any later check fails.
+The parent is read from Claude Code's files, which are no public contract: a worktree
+`<W>/.claude/worktrees/agent-<id>` is a subagent's, its transcript
+`~/.claude/projects/<folder>/<parent session id>/subagents/agent-<id>.jsonl` names its parent,
+and a running session has a `~/.claude/sessions/<pid>.json` whose `sessionId` is its id. The
+parent exited when exactly one transcript names it and no session file has its id; any other
+name, no transcript or two, a parent folder that isn't a session id, a missing sessions folder,
+or a session file that isn't a JSON object with a string `sessionId` leaves the floor in place,
+and none of it is an error.
+
+**Inner worktrees.** Since #3768 (D-246), a worktree inside a candidate, such as a baseline
+checkout a subagent made at `tmp/wt-main` or `tmp/main-<N>` to compare against, no longer keeps
+it for good: when every inner worktree is detached, has its directory, isn't locked, and has no
+uncommitted or untracked change, and its HEAD is an ancestor of `origin/<default>` or one of
+the heads of a pull request found for the candidate that merged into the default branch, the
+candidate is judged on its remaining checks. When it is REMOVABLE, its reason names them
+(`with worktree <path>, ...`, after the branch-kept note when it has one), and the prune
+removes each inner worktree with `git worktree remove`, the deepest first, before the
+candidate; their own rows then print REMOVED (WOULD_REMOVE on a dry run) with the reason
+`inside worktree <path>`. One inner worktree on a branch, locked, missing, changed, or at a
+commit found nowhere else keeps the candidate as `holds worktree <path>`, naming it.
 
 **Landed.** The branch's commits are `git rev-list --no-merges origin/<default>..<branch>`;
 none means its tip is on the default branch. The rules are those of
@@ -216,6 +242,7 @@ a failing plan does.
 - S-002-3: the main checkout is KEPT as `main checkout`, the checkout `--repo` names as `current checkout`, and a linked worktree outside `.claude/worktrees/` and `tmp/wt-*` (such as a detached, clean `tmp/shipmill-gate` whose every other check passes) as `not a shipmill worktree`
 - S-002-4: a candidate worktree whose directory is missing, that is locked, that is on a detached HEAD, or that holds the default branch is KEPT with `directory missing`, `locked: <reason>`, `detached HEAD`, or `holds the default branch`
 - S-002-5: a candidate worktree created less than 24 hours ago, by its `commondir` file's modification time, is KEPT as `created <N>h ago`
+  - Amended by D-246 (#3768): unless the session that started its subagent exited and a pull request found for it merged or closed (S-002-25)
 - S-002-6: a candidate worktree whose path is, or contains, the `cwd` of a session `claude agents --json` lists is KEPT as `live session <name>`
 - S-002-7: a candidate worktree with a modified, staged, or untracked file is KEPT as `uncommitted changes`
 - S-002-8: a candidate worktree whose branch has a commit not on `origin/<default>` by ancestry, by patch id, or by patch id without `CHANGELOG.md`, and whose whole diff matches no default-branch commit either, is KEPT as `<N> commit(s) not landed`; a commit that changes only `CHANGELOG.md` counts as not landed
@@ -233,6 +260,7 @@ a failing plan does.
 - S-002-17: dropped in #731, see S-044-7 (`shipmill factory` lists the kept shipmill worktrees older than 7 days)
 - S-002-18: `skills/github-ship-watch/SKILL.md` documents where the kept worktrees are reported (the `WORKTREE_STALE` row until #731, a pointer to `shipmill factory` since spec 044), and `skills/shipmill-setup/SKILL.md`'s gate section documents the gate's prune and `shipmill worktrees`, and the github-issue-resolve, github-pr-triage, and github-issue-triage skills each say that the worktrees a session leaves behind once it exits are the gate's prune's to remove
 - S-002-19: a candidate worktree that holds another worktree of the repository inside it, even under an ignored path, is KEPT as `holds worktree <path>`, its path relative to the main checkout (added in #131)
+  - Amended by D-246 (#3768): unless every inner worktree is detached, unlocked, clean, and at a landed commit (S-002-26)
 - S-002-20: a candidate worktree whose branch tip is, or was before a force-push, the head of a pull request merged into the default branch whose head branch is its branch or that branch's upstream, matched by commit SHA, and that passes every other check, is REMOVABLE; one with commits after such a head is KEPT as `<N> commit(s) not landed`, counting only those commits; the merged pull requests are read in one request before judging, and a failing read exits 2 and removes nothing (added in #244)
   - Amended by D-91 (#1207): a local branch named `review-<N>`, `review-<N>-<suffix>`, `push-<N>`, or `land-<N>` also finds pull request #N, read by number in the same request (a number with no pull request finds nothing); once a pull request merged into the default branch is found by name, upstream, or number, a commit whose patch id matches one of its commits (from `refs/pull/<N>/head`), exactly or without `CHANGELOG.md`, landed too, so a locally rebased copy is REMOVABLE and one with a commit of its own is KEPT as `1 commit(s) not landed`; a `refs/pull/<N>/head` that can't be fetched proves nothing
   - Amended by D-127 (#1926): a worktree whose commits after a merged head, or of its own, aren't proven landed, while a pull request from it merged into the default branch, is REMOVABLE with its branch kept (S-002-23) instead of KEPT as `<N> commit(s) not landed`
@@ -243,6 +271,8 @@ a failing plan does.
   - Amended by D-127 (#1926): the rebased copy of a merged pull request's commit is REMOVABLE with its branch kept (S-002-23), its commit named as not proven landed
 - S-002-23: a candidate worktree with commits not proven landed, whose branch, upstream, or number finds a pull request merged into the default branch, and that passes every local check and has no open pull request, is REMOVABLE with the reason `branch <name> kept: <N> commit(s) not proven landed (<sha>, ...)`; `--prune` removes its directory and keeps its local branch at the same commit, while a worktree with a modified or untracked file stays KEPT as `uncommitted changes` and one whose branch is the head of an open pull request as `open PR #<n>` (added in #1926)
 - S-002-24: a candidate worktree with commits not proven landed, whose branch, upstream, or number finds a pull request into the default branch closed unmerged, read in the same request as the merged ones, and that passes every local check and has no open pull request, is REMOVABLE with the reason `branch <name> kept: <N> commit(s) not proven landed (<sha>, ...)`; `--prune` removes its directory and keeps its local branch at the same commit, while one with a modified or untracked file stays KEPT as `uncommitted changes`, one whose branch heads a newer open pull request as `open PR #<n>`, and a `review-<N>` whose #N was reopened, or one whose pull request closed into another branch, as `<N> commit(s) not landed`; a merged pull request found for the same worktree takes precedence (added in #2062)
+- S-002-25: a candidate worktree `<W>/.claude/worktrees/agent-<id>` created less than 24 hours ago, whose pull request into the default branch, found by name, upstream, or number, merged or closed unmerged, and the session that started its subagent exited (exactly one transcript `~/.claude/projects/*/<parent>/subagents/agent-<id>.jsonl` names it and no `~/.claude/sessions/*.json` has its `sessionId`), is judged on the later checks and REMOVABLE when it passes them; it stays KEPT as `created <N>h ago` while that session runs, when the parent can't be found or Claude Code's files can't be read (never an error), when no such pull request is found, and when a later check fails (added in #3768)
+- S-002-26: a candidate worktree whose every inner worktree is detached, unlocked, clean, and at a commit `origin/<default>` holds or among a merged pull request's heads found for it, and that passes every other check, is REMOVABLE with `with worktree <path>` in its reason; `--prune` removes each inner worktree with `git worktree remove` before it, and their rows print REMOVED (WOULD_REMOVE under `--dry-run`, which touches nothing) as `inside worktree <path>`; one inner worktree with a change, on a branch, locked, or at a commit found nowhere else keeps the candidate as `holds worktree <path>` (added in #3768)
 
 ## Out of scope
 
@@ -258,7 +288,7 @@ a failing plan does.
 - D-15
 - D-212 (supersedes D-91, which superseded D-24, adding `land-<N>-<8 hex>`)
 - D-92
-- D-127 (refines D-91)
+- D-246 (supersedes D-127, which refined D-91, adding the floor for a finished subagent worktree and inner baseline checkouts)
 
 ## Issues
 
@@ -270,6 +300,7 @@ a failing plan does.
 - shipmill/shipmill#1213: S-002-21, S-002-22
 - shipmill/shipmill#1926: S-002-23
 - shipmill/shipmill#2062: S-002-24
+- shipmill/shipmill#3768: S-002-25, S-002-26
 
 ## Verification
 
@@ -301,4 +332,6 @@ so `gh pr list` and `claude agents --json` ran for real) with one worktree per c
 - S-002-21: by the tests only, on git 2.50.1: a commit that moves one Python line out of an `if` by its indentation alone read `1 commit(s) not landed` against both a default-branch commit and a merged pull request's commit, each of which read REMOVABLE with `--stable`, and the byte-identical copies read REMOVABLE; holds in the tests
 - S-002-23: by the tests only, in a scratch repository with origin beside it: a worktree pushed, then rewritten on origin as pull request #7 that squash-merged, read REMOVABLE with `branch feat/rw kept: 1 commit(s) not proven landed (<sha>)`, printed WOULD_REMOVE under `--prune --dry-run` with nothing touched, and under `--prune` lost its directory while `feat/rw` stayed at its commit and a landed worktree beside it went with its branch; the same with a modified file or an untracked one read `uncommitted changes` and `--prune` left both whole; one whose branch heads open #9 read `open PR #9`; holds in the tests
 - S-002-24: by the tests only, in a scratch repository with a fake gh answering the real GhCli read: `feat/gone` (closed #6) and `review-7` (closed #7, by number) read REMOVABLE with the branch-kept note from one GraphQL call, and `--prune` removed both directories while both branches stayed at their commits; a modified and an untracked file read `uncommitted changes` and `--prune` touched nothing; a reopened #8 for `review-8` and a closed #11 into `feat/parent` read `1 commit(s) not landed`, closed #9 beside open #10 `open PR #10`; a branch at merged #13's head beside closed #12 read REMOVABLE with no note; holds in the tests
+- S-002-25: by the tests only, in a scratch repository with origin beside it: an `agent-a1` worktree 5 hours old whose pull request merged at its commit, its parent EXITED, read REMOVABLE and `--prune` removed it with its branch; closed unmerged, REMOVABLE with the branch-kept note; a RUNNING or UNKNOWN parent, no finished pull request, an untracked file, or a session inside kept `created 5h ago`; `ClaudeSessions.parent` over a fixture home read EXITED and RUNNING from a transcript and session files, and UNKNOWN for a path that isn't an agent's worktree, no transcript, two parents, a parent folder that isn't a session id, a broken or odd session file, and no sessions folder, raising nothing; the transcript layout was checked against this host's Claude Code (version 2.1.330), whose subagent transcripts sit under their parent's id; holds in the tests
+- S-002-26: by the tests only: an outer agent worktree holding a clean detached `tmp/wt-main` at `origin/main` read REMOVABLE `with worktree <path>`, the dry run printed both WOULD_REMOVE (the inner one `inside worktree <path>`) touching nothing, and `--prune` removed the inner one, then the outer one and its branch; a `tmp/main-3543` at an older landed commit and a `tmp/wt-pr` at the merged pull request's head went too; an untracked file in the inner one, a commit only there, a lock, or an inner one on a branch kept the outer one as `holds worktree <path>` and the prune touched nothing; holds in the tests
 - S-002-22: by the tests only, with the capability injected as missing (no git older than 2.40 on the host): a cherry-picked copy and a rebased copy of a merged pull request's commit read `1 commit(s) not landed` with no `refs/pull/<N>/head` fetched, while a branch merged with a merge commit and one whose tip was a merged head read REMOVABLE; the real `git patch-id --verbatim` probe returned true on git 2.50.1; holds in the tests

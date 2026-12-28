@@ -16,12 +16,15 @@ type Say = Callable[[str], None]
 
 def prune(trees: Worktrees, judged: Sequence[Judged], dry_run: bool) -> list[Judged]:
     """Remove each REMOVABLE worktree of judged (git refuses one that changed since it was judged),
-    then delete the local branch it held, unless the row keeps its branch (#1926), whose branch is
-    never deleted; those rows come back REMOVED, or WOULD_REMOVE under dry_run, which touches
-    nothing. Every other row comes back unchanged. The first failure stops the prune: what it
-    removed before stays removed, and no worktree after it is touched"""
+    the worktrees inside it the row names first, the deepest first (#3768), then delete the local
+    branch it held, unless the row keeps its branch (#1926), whose branch is never deleted; those
+    rows, and the rows of the worktrees removed inside them, come back REMOVED, or WOULD_REMOVE under
+    dry_run, which touches nothing. Every other row comes back unchanged. The first failure stops the
+    prune: what it removed before stays removed, and no worktree after it is touched"""
     done: list[str] = []
     out = []
+    inside: dict[Path, str] = {}  # each worktree removed inside another, and that one's path
+    gone = TreeVerdict.WOULD_REMOVE if dry_run else TreeVerdict.REMOVED
     for one in judged:
         if one.verdict is not TreeVerdict.REMOVABLE:
             out.append(one)
@@ -31,6 +34,8 @@ def prune(trees: Worktrees, judged: Sequence[Judged], dry_run: bool) -> list[Jud
             raise ShipmillError(f"{one.path} was judged REMOVABLE without a branch")
         if not dry_run:
             try:
+                for inner in one.inner:
+                    trees.remove(inner.path)
                 trees.remove(one.worktree.path)
                 if not one.keeps_branch:
                     trees.drop_branch(branch)
@@ -38,8 +43,14 @@ def prune(trees: Worktrees, judged: Sequence[Judged], dry_run: bool) -> list[Jud
                 before = f"; removed before it: {', '.join(done)}" if done else ""
                 raise ShipmillError(f"prune stopped at {one.path} ({branch}): {exc}{before}") from None
             done.append(one.path)
-        out.append(replace(one, verdict=TreeVerdict.WOULD_REMOVE if dry_run else TreeVerdict.REMOVED))
-    return out
+        inside.update((inner.path, one.path) for inner in one.inner)
+        out.append(replace(one, verdict=gone))
+    return [
+        replace(one, verdict=gone, reason=f"inside worktree {inside[one.worktree.path]}")
+        if one.worktree.path in inside
+        else one
+        for one in out
+    ]
 
 
 @dataclass(frozen=True, slots=True)

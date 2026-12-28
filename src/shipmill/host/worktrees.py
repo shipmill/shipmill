@@ -1,5 +1,6 @@
 """Git and Claude Code on a repository's worktrees: `domain.gate.worktrees`' and `domain.gate.host`'s
-protocols over git and `claude agents --json`, and the worktrees a session left unpushed (S-157-4).
+protocols over git, `claude agents --json` and Claude Code's session files, and the worktrees a session
+left unpushed (S-157-4).
 
 Reading changes nothing but the fetched `origin/<default>` and the objects of a merged pull request's
 `refs/pull/<N>/head`, fetched without a ref (#1207)"""
@@ -7,6 +8,7 @@ Reading changes nothing but the fetched `origin/<default>` and the objects of a 
 import datetime as dt
 import json
 import subprocess
+import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from shipmill.domain.gate.worktrees import (
     SESSION_TREES,
     EndedPull,
     LiveSession,
+    ParentSession,
     PatchIds,
     PlacedTree,
     Worktree,
@@ -31,6 +34,7 @@ EXCLUDE = "CHANGELOG.md"  # its conflicts are often resolved by hand, so a secon
 LOOSE = ("--", ":(top)", f":(top,exclude){EXCLUDE}")  # from the top, as --repo may name a subdirectory
 DIFF = ("--no-color", "--no-ext-diff")
 HEADS = "refs/heads/"
+AGENT_TREE = "agent-"  # Claude Code's isolated subagent worktree's name, before the agent's id
 
 
 # -- git worktree list ------------------------------------------------------------------------
@@ -123,6 +127,34 @@ def parse_live_sessions(text: str) -> list[LiveSession]:
     return sessions
 
 
+def _session_id(text: str) -> bool:
+    """Whether text is a session id as Claude Code writes one, a UUID in its canonical form"""
+    try:
+        return str(uuid.UUID(text)) == text
+    except ValueError:
+        return False
+
+
+def _running(folder: Path) -> frozenset[str] | None:
+    """The `sessionId` of each `<pid>.json` in Claude Code's sessions folder; None when the folder is
+    missing or any file in it isn't an object with a string `sessionId`, since the one unread could be
+    the parent"""
+    if not folder.is_dir():
+        return None
+    found = set()
+    for path in folder.glob("*.json"):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue  # its session ended while the folder was read
+        except ValueError:  # undecodable text, broken JSON, or an integer past Python's digit limit
+            return None
+        if not isinstance(row, dict) or not isinstance(row.get("sessionId"), str):
+            return None
+        found.add(row["sessionId"])
+    return frozenset(found)
+
+
 def _session_name(row: dict[str, Any]) -> str:
     for key in ("name", "id", "sessionId", "pid"):
         value = row.get(key)
@@ -132,11 +164,39 @@ def _session_name(row: dict[str, Any]) -> str:
 
 
 class ClaudeSessions:
-    """`claude agents --json`, without --cwd, which would list background sessions only"""
+    """`claude agents --json`, without --cwd, which would list background sessions only; and the
+    session that started a subagent, from Claude Code's files under home (#3768), the real home
+    when None"""
 
-    def __init__(self, root: Path, claude: str = "claude") -> None:
+    def __init__(self, root: Path, claude: str = "claude", home: Path | None = None) -> None:
         self.root = root
         self.claude = claude
+        self.home = home
+
+    def parent(self, tree: Path) -> ParentSession:
+        """A subagent's worktree is `.claude/worktrees/agent-<id>`; Claude Code keeps its transcript
+        as `~/.claude/projects/<folder>/<parent session id>/subagents/agent-<id>.jsonl`, and a running
+        session as `~/.claude/sessions/<pid>.json` with its `sessionId`. That layout is no public
+        contract, so anything else (no such transcript, two parents, a file shipmill can't read) is
+        UNKNOWN, never an error"""
+        agent = tree.name.removeprefix(AGENT_TREE)
+        if agent == tree.name or not (agent.isascii() and agent.isalnum()):  # no glob character reaches glob
+            return ParentSession.UNKNOWN
+        if Path(tree.parent.parent.name, tree.parent.name) != SESSION_TREES:
+            return ParentSession.UNKNOWN
+        try:
+            claude = (self.home if self.home is not None else Path.home()) / ".claude"
+            transcripts = (claude / "projects").glob(f"*/*/subagents/{AGENT_TREE}{agent}.jsonl")
+            parents = {path.parent.parent.name for path in transcripts}
+            running = _running(claude / "sessions")
+        except OSError, RuntimeError:
+            return ParentSession.UNKNOWN
+        if len(parents) != 1 or running is None:
+            return ParentSession.UNKNOWN
+        (session,) = parents
+        if not _session_id(session):
+            return ParentSession.UNKNOWN
+        return ParentSession.RUNNING if session in running else ParentSession.EXITED
 
     def live(self) -> list[LiveSession]:
         cmd = [self.claude, "agents", "--json"]
@@ -208,6 +268,9 @@ class GitTreeReads:
 
     def on_landing(self, branch: str) -> bool:
         return self._git.ok("merge-base", "--is-ancestor", f"{HEADS}{branch}", self._onto)
+
+    def holds(self, commit: str) -> bool:
+        return self._git.ok("merge-base", "--is-ancestor", commit, self._onto)
 
     def ahead(self, branch: str, *, merges: bool = False, but: Sequence[str] = ()) -> list[str]:
         # rev-list leaves out every commit onto holds, so ancestry needs no check of its own
