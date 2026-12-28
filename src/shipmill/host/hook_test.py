@@ -1,5 +1,5 @@
 """The delivery hooks' self-test (spec 026, S-026-15, S-026-16): run the PreToolUse hook of the
-shipmill@shipmill install a session in a checkout would load (D-35, plugin.effective) on a
+shipmill@shipmill install a session in a checkout would load (D-35, plugin_install.effective) on a
 refused input, and expect its refusal.
 
 The test reads that install's hooks/hooks.json, runs the command it declares for Bash through
@@ -31,58 +31,26 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.errors import ReleaseError
-from shipmill.plugin import (
-    PLUGIN,
-    USER_INSTALL,
-    Runner,
-    effective,
-    listed_installs,
-    session_project,
-    update_command,
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.hook_test import (
+    CASE,
+    COMMIT,
+    COMMIT_CASE,
+    COMMIT_CONFIG,
+    COMMIT_REFUSAL,
+    MAINTAINER,
+    REFUSAL,
+    REFUSED,
+    STOP_REFUSAL,
+    hook_input,
+    stop_input,
+    stop_transcript,
 )
-
-REFUSED = "gh pr merge 1 --rebase"  # what the hook is shown; rebase-merge refuses it in every repo with [agents]
-REFUSAL = "shipmill hook rebase-merge: "  # the refusal's first line starts so
-SESSION = "00000000-0000-4000-8000-000000000000"  # the self-test inputs' session_id
-# S-118-16: a commit without its session trailer, shown in a repo whose config sets app_id while
-# the App is available (SHIPMILL_APP_KEY set), which session-trailer refuses
-COMMIT = "git commit -m x"
-COMMIT_REFUSAL = "shipmill hook session-trailer: "
-COMMIT_CONFIG = "[agents]\napp_id = 1\n"
-COMMIT_CASE = "a config with app_id and the App available"
-MAINTAINER = "shipmill-self-test"  # the Stop cases' SHIPMILL_MAINTAINER (spec 062)
-ASKED = "Triaged the issue.\n\nFor you: @shipmill-self-test, decide whether to rotate the key."  # asks, files nothing
-CASE = "a final message asking the maintainer with no request on GitHub"  # the Stop cases, as failures name them
-STOP_REFUSAL = "shipmill hook request-on-github: "  # the Stop refusal's first line starts so
-SETTINGS = (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")  # project, then local
-DEFAULT_TIMEOUT = 60  # Claude Code's, for a hook that sets none
-
-Which = Callable[[str], str | None]  # a program's path on the PATH a session gets; None when it isn't there
-
-
-@dataclass(frozen=True, slots=True)
-class HookRun:
-    """A hook command's exit code (None when it didn't finish) and its stderr"""
-
-    code: int | None
-    stderr: str
-
-
-HookRunner = Callable[[list[str], str, Path, Mapping[str, str], float], HookRun]  # (argv, stdin, cwd, env, timeout)
-
-
-def run_hook(argv: list[str], stdin: str, cwd: Path, env: Mapping[str, str], timeout: float) -> HookRun:
-    """argv with stdin, as Claude Code runs a hook; a hook past its timeout didn't finish"""
-    try:
-        proc = subprocess.run(
-            argv, input=stdin, cwd=cwd, env=dict(env), capture_output=True, text=True, timeout=timeout, check=False
-        )
-    except subprocess.TimeoutExpired:
-        return HookRun(None, f"timed out after {timeout:g} s")
-    except OSError as exc:
-        return HookRun(None, f"could not start: {exc}")
-    return HookRun(proc.returncode, proc.stderr)
+from shipmill.domain.gate.plugin_install import effective, update_command
+from shipmill.domain.gate.watch_plugin import USER_INSTALL
+from shipmill.domain.gate.watch_release import PLUGIN
+from shipmill.host.plugin import LIST, Runner, listed_installs, session_project
+from shipmill.policy.requires import running
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +110,35 @@ def unread(problem: str, fix: str) -> HookTest:
     return HookTest(problem, fix, unread=True)
 
 
+SETTINGS = (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")  # project, then local
+DEFAULT_TIMEOUT = 60  # Claude Code's, for a hook that sets none
+Which = Callable[[str], str | None]  # a program's path on the PATH a session gets; None when it isn't there
+
+
+@dataclass(frozen=True, slots=True)
+class HookRun:
+    """A hook command's exit code (None when it didn't finish) and its stderr"""
+
+    code: int | None
+    stderr: str
+
+
+HookRunner = Callable[[list[str], str, Path, Mapping[str, str], float], HookRun]  # (argv, stdin, cwd, env, timeout)
+
+
+def run_hook(argv: list[str], stdin: str, cwd: Path, env: Mapping[str, str], timeout: float) -> HookRun:
+    """argv with stdin, as Claude Code runs a hook; a hook past its timeout didn't finish"""
+    try:
+        proc = subprocess.run(
+            argv, input=stdin, cwd=cwd, env=dict(env), capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired:
+        return HookRun(None, f"timed out after {timeout:g} s")
+    except OSError as exc:
+        return HookRun(None, f"could not start: {exc}")
+    return HookRun(proc.returncode, proc.stderr)
+
+
 def disabling(paths: list[Path]) -> tuple[HookTest | None, HookTest | None]:
     """A failure naming the first settings file that sets disableAllHooks, and a warning naming
     the first one that isn't a JSON object, since whether it sets it can't be read"""
@@ -190,12 +187,12 @@ def declared(hooks_json: Path, event: str, matcher: str | None) -> tuple[str, fl
             if h.get("type") == "command"
         ]
     except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError, AttributeError) as exc:
-        raise ReleaseError(f"{hooks_json} isn't a hooks file: {exc!r}") from None
+        raise ShipmillError(f"{hooks_json} isn't a hooks file: {exc!r}") from None
     if len(found) != 1:
-        raise ReleaseError(f"{hooks_json} declares {len(found)} {named} commands, not one")
+        raise ShipmillError(f"{hooks_json} declares {len(found)} {named} commands, not one")
     command, timeout = found[0]
     if not isinstance(command, str) or isinstance(timeout, bool) or not isinstance(timeout, int | float):
-        raise ReleaseError(f"{hooks_json}: the {named} command or its timeout is malformed")
+        raise ShipmillError(f"{hooks_json}: the {named} command or its timeout is malformed")
     return command, float(timeout)
 
 
@@ -207,22 +204,6 @@ def pre_command(hooks_json: Path) -> tuple[str, float]:
 def stop_command(hooks_json: Path) -> tuple[str, float]:
     """The command hooks.json runs on Stop, from its entry with no matcher, and its timeout"""
     return declared(hooks_json, "Stop", None)
-
-
-def hook_input(cwd: Path, command: str = REFUSED) -> str:
-    """A PreToolUse input for command, REFUSED unless given, in the shape Claude Code sends"""
-    return json.dumps(
-        {
-            "session_id": SESSION,
-            "transcript_path": "",
-            "cwd": str(cwd),
-            "permission_mode": "default",
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": command, "description": "shipmill doctor's hook self-test"},
-            "tool_use_id": "toolu_shipmill_self_test",
-        }
-    )
 
 
 def commit_test(
@@ -244,48 +225,6 @@ def commit_test(
     exited = "didn't finish" if done.code is None else f"exited {done.code}"
     shown = "; ".join(said)[:300] or "no stderr"
     return f"the PreToolUse hook of {named} {exited} on `{COMMIT}` under {COMMIT_CASE}, not 2 with its refusal", shown
-
-
-def stop_transcript(cwd: Path) -> str:
-    """A headless session's JSONL transcript, in Claude Code's shape: a task, then a final
-    message that asks the maintainer while the session filed nothing on GitHub"""
-    session = {"isSidechain": False, "userType": "external", "cwd": str(cwd), "sessionId": SESSION}
-    task_id, final_id = "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"
-    task = {
-        **session,
-        "parentUuid": None,
-        "type": "user",
-        "message": {"role": "user", "content": "shipmill doctor's Stop hook self-test"},
-        "uuid": task_id,
-    }
-    final = {
-        **session,
-        "parentUuid": task_id,
-        "type": "assistant",
-        "message": {
-            "id": "msg_shipmill_self_test",
-            "type": "message",
-            "role": "assistant",
-            "content": [{"type": "text", "text": ASKED}],
-            "stop_reason": "end_turn",
-        },
-        "uuid": final_id,
-    }
-    return "".join(json.dumps(entry) + "\n" for entry in (task, final))
-
-
-def stop_input(cwd: Path, transcript: Path, active: bool) -> str:
-    """A Stop input for the self-test's transcript, in the shape Claude Code sends"""
-    return json.dumps(
-        {
-            "session_id": SESSION,
-            "transcript_path": str(transcript),
-            "cwd": str(cwd),
-            "permission_mode": "bypassPermissions",
-            "hook_event_name": "Stop",
-            "stop_hook_active": active,
-        }
-    )
 
 
 def stop_test(
@@ -322,7 +261,7 @@ def self_test(
         return NO_CLAUDE
     try:
         common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], checkout)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return unread(f"can't tell the project a session in {checkout} loads: {exc}", "run it in a git checkout")
     project = session_project(checkout, common)
     disabled, unreadable = disabling(settings_files(checkout, project, home))
@@ -337,9 +276,9 @@ def self_test(
     if shell is None:
         return unread("sh isn't on PATH, and Claude Code runs a hook through it", "put a POSIX sh on PATH")
     try:
-        installs = listed_installs(run(["claude", "plugin", "list", "--json"], checkout))
+        installs = listed_installs(run(LIST, checkout))
         install = effective(installs, project)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return unread(f"can't read the {PLUGIN} install a session loads: {exc}", "fix the read, then run doctor again")
     if install is None:
         return failed(
@@ -349,12 +288,12 @@ def self_test(
     root = install.files(home)
     hooks_json = root / "hooks" / "hooks.json"
     named = f"{PLUGIN} {install.version} ({install.where()})"
-    update = update_command(install, installs)
+    update = update_command(install, installs, running())
     if not hooks_json.is_file():
         return failed(f"{named} has no hooks/hooks.json in {root}, an install older than the hooks", update)
     try:
         command, timeout = pre_command(hooks_json)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return failed(str(exc), update)
     env = {**environ, "CLAUDE_PLUGIN_ROOT": str(root)}
     done = hook([shell, "-c", command], hook_input(checkout), checkout, env, timeout)
@@ -370,7 +309,7 @@ def self_test(
         return failed(f"{problem}: {shown}", fix)
     try:  # S-062-12: the Stop cases, against the same install
         stop, stop_timeout = stop_command(hooks_json)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return failed(str(exc), update)
     stopped = stop_test(checkout, stop, stop_timeout, shell, hook, env, named)
     if stopped is not None:

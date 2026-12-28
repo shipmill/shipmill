@@ -35,10 +35,10 @@ from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.session_launch import BG_WAIT_CEILING
 from shipmill.errors import ReleaseError
-from shipmill.hooks import HookTest
 from shipmill.host.claude import COMMAND, KEY_METHOD, inspect, key_source, preflight_auth, read_key, usage_probe
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import HookTest
 from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.store.gate_records import HANDED
 from shipmill.store.launches import RECORD

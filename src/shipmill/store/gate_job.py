@@ -11,8 +11,8 @@ from pathlib import Path
 
 from shipmill.app import Identity, default_key
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.launchd import label
-from shipmill.plugin import GateCli
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, JobFiles, first_line
 from shipmill.store.gate_records import TICK, load_tick
@@ -194,7 +194,7 @@ def gate_cli_of(repo: str, state: Path | None, home: Path) -> GateCli | None:
     """S-031-17: the version the repo's gate last ran as (None before one recorded it), with the
     fix for its install: its launchd job's, else uv's"""
     from shipmill.launchd import gate_cli, read_job
-    from shipmill.plugin import CLI_RECORD, load_cli
+    from shipmill.store.gate_cli import CLI_RECORD, load_cli
 
     if state is None:
         return None

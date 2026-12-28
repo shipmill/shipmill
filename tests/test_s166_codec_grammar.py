@@ -53,17 +53,18 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     `domain.items.pool_text` (an item's prose, compared and never read for a state),
     `domain.items.pool_record` (the pool review's own record), `domain.gate.patch` (a git patch's
     lines), `domain.gate.same_spec` (a spec file's) and `domain.gate.spec_text`
-    (a spec's lines and the tests that prove it, repo files), and since spec 174
+    (a spec's lines and the tests that prove it, repo files), since spec 174
     `domain.release.workflow_file`, `.changelog_guard` and `.ready` (a workflow's, a changelog's and a
     manifest's lines, repo files too), and since spec 175 `domain.gate`'s
     `spec_format`, `spec_names`, `spec_proofs`, `spec_split` (specs, code and tests of the repo), `proof` (a plan's
-    `Tests changed:` entries) and `run_failures` (a run's log), and `domain.release`'s `caller`, `command_kind`,
-    `deploy_runner` and `workflow_pin` (a workflow's lines and its steps' commands) and `branch_rules` (a ref
-    pattern)"""
+    `Tests changed:` entries), `run_failures` (a run's log) and `command_rules` (a session's tool rules and a
+    shell command's parts, never GitHub text), and `domain.release`'s `caller`, `command_kind`, `deploy_runner`
+    and `workflow_pin` (a workflow's lines and its steps' commands) and `branch_rules` (a ref pattern)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
         "shipmill.domain.gate.claim",
+        "shipmill.domain.gate.command_rules",
         "shipmill.domain.gate.decision_log",
         "shipmill.domain.gate.spec_text",
         "shipmill.domain.gate.spec_format",

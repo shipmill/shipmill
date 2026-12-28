@@ -5,7 +5,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from shipmill.verify import substitutions
+from shipmill.domain.gate.command_rules import substitutions
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"

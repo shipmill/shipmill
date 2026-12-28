@@ -17,12 +17,14 @@ from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
 from shipmill.domain.gate.gate_records import Action
+from shipmill.domain.gate.hook_test import REFUSED
+from shipmill.domain.gate.plugin_install import CACHE, Installed, Scope
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.hooks import NO_CLAUDE, REFUSED, HookRun, HookTest, Which, run_hook, self_test
 from shipmill.host.git import Git
-from shipmill.plugin import CACHE, Listed, Scope, listed_installs
+from shipmill.host.hook_test import NO_CLAUDE, HookRun, HookTest, Which, run_hook, self_test
+from shipmill.host.plugin import listed_installs
 from shipmill.version import Version
 
 from .conftest import Repo
@@ -314,7 +316,7 @@ def test_s026_15_origin_head_unset_warns(agents_repo: Repo) -> None:
 
 def test_s026_15_the_listing_reads_install_path() -> None:
     text = '[{"id": "shipmill@shipmill", "scope": "user", "version": "0.52.0", "installPath": "/c/0.52.0"}]'
-    assert listed_installs(text) == [Listed(Scope.USER, None, Version.parse("0.52.0"), Path("/c/0.52.0"))]
+    assert listed_installs(text) == [Installed(Scope.USER, None, Version.parse("0.52.0"), Path("/c/0.52.0"))]
     with pytest.raises(ReleaseError, match="installPath is 3"):
         listed_installs('[{"id": "shipmill@shipmill", "scope": "user", "version": "0.52.0", "installPath": 3}]')
 

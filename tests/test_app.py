@@ -35,7 +35,7 @@ from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
-from shipmill.plugin import SWITCHED
+from shipmill.host.plugin import SWITCHED
 from shipmill.store.launches import RECORD
 
 from .conftest import inited_checkout

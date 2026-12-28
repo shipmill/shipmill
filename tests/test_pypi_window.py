@@ -21,12 +21,12 @@ from shipmill.commands import state_upstream
 from shipmill.commands.state_watch import Watch
 from shipmill.doctor import Check, PluginRow, plugin_checks
 from shipmill.domain import ShipmillError
+from shipmill.domain.gate.plugin_install import GateCli, publish_fix
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.forge import gh_call
 from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.launchd import DEFAULT_TOOL, OLD_TOOL, build, gate_cli, read_job
-from shipmill.plugin import GateCli, publish_fix
 from shipmill.status import report
 from shipmill.version import Version
 from tests.test_status_picture import facts, lines

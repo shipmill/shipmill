@@ -17,9 +17,9 @@ from shipmill.commands._state_setup import host_rows
 from shipmill.commands.state_watch import Asked
 from shipmill.doctor import Check, PluginRow, doctor, plugin_checks
 from shipmill.domain.gate.gate_records import Action
+from shipmill.domain.gate.watch_plugin import USER_INSTALL, USER_UPDATE
 from shipmill.domain.gate.watch_row import ACTION
 from shipmill.host.git import Git
-from shipmill.plugin import USER_INSTALL, USER_UPDATE
 from shipmill.requires import Requires
 from tests.conftest import Repo
 from tests.test_gate_plugin import READS, FakeRunner, agents, plugin_host, plugin_lines, report_tick

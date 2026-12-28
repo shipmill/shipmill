@@ -15,9 +15,9 @@ from shipmill.commands.gate import run as gate_command
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
+from shipmill.host.plugin import SWITCHED
 from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
 from shipmill.host.session_sandbox import sandbox_for
-from shipmill.plugin import SWITCHED
 from shipmill.policy.sandbox import LINUX_PROBE, SandboxConfig
 from shipmill.store.gate_records import TICK
 from shipmill.store.launches import RECORD

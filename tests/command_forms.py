@@ -5,7 +5,7 @@ A form is a line of a `bash` or `sh` fenced block, or a code span whose first wo
 uv, uvx, or shipmill, in a Markdown file under skills/ (but skills/shipmill-setup/, which a
 person runs). Each form, made runnable (placeholders become `x`, a `...` word is dropped, a
 bare shipmill runs as `uvx shipmill==<version>`), goes through steps 1 and 2 of spec 064's check
-(src/shipmill/verify.py) and is never run:
+(src/shipmill/host/verify.py) and is never run:
 
 1. Each part matches an allow rule of HEADLESS_TOOLS, the baseline every headless gate has
 2. The repository's own delivery hook, hooks/hooks.json run through a shell, lets each part run
@@ -29,11 +29,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.command_rules import Allowlist, Hook, every_part, rules, substitutions
 from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
-from shipmill.errors import ReleaseError
-from shipmill.hooks import HookRun, run_hook
-from shipmill.verify import Allowlist, DeliveryHook, Hook, every_part, rules, substitutions
+from shipmill.host.hook_test import HookRun, run_hook
+from shipmill.host.verify import DeliveryHook
 
 SKILLS = Path("skills")
 EXEMPT = SKILLS / "command-forms.toml"
@@ -244,12 +245,12 @@ def exemptions(root: Path) -> tuple[list[Exempt], list[Failure]]:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
-        raise ReleaseError(f"{EXEMPT} doesn't parse: {exc}") from None
+        raise ShipmillError(f"{EXEMPT} doesn't parse: {exc}") from None
     if set(data) - {"exempt"}:
-        raise ReleaseError(f"{EXEMPT} holds only [[exempt]] tables, not {sorted(set(data) - {'exempt'})[0]}")
+        raise ShipmillError(f"{EXEMPT} holds only [[exempt]] tables, not {sorted(set(data) - {'exempt'})[0]}")
     entries = data.get("exempt", [])
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        raise ReleaseError(f"{EXEMPT}: exempt must be an array of tables, [[exempt]]")
+        raise ShipmillError(f"{EXEMPT}: exempt must be an array of tables, [[exempt]]")
     found: list[Exempt] = []
     failures: list[Failure] = []
     for k, entry in enumerate(entries, start=1):
@@ -290,7 +291,7 @@ def checkout() -> Iterator[Path]:
             ["git", "init", "-q", "-b", "main", str(where)], capture_output=True, text=True, check=False
         )
         if done.returncode != 0:
-            raise ReleaseError(f"git init failed in {where}: {done.stderr.strip()}")
+            raise ShipmillError(f"git init failed in {where}: {done.stderr.strip()}")
         (where / ".github").mkdir()
         (where / ".github" / "shipmill.toml").write_text(CONFIG, encoding="utf-8")
         yield where
@@ -343,7 +344,7 @@ def version(root: Path) -> str:
     project = data.get("project")
     found = project.get("version") if isinstance(project, dict) else None
     if not isinstance(found, str) or not found:
-        raise ReleaseError(f"{root / 'pyproject.toml'} names no [project] version")
+        raise ShipmillError(f"{root / 'pyproject.toml'} names no [project] version")
     return found
 
 

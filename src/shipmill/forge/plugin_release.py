@@ -1,0 +1,45 @@
+"""The plugin's latest release, read from the marketplace on shipmill's default branch (spec 031, D-50),
+the installs of this host against it, and what PyPI answers for a release (S-031-24)"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.plugin_install import PYPI, GateCli, PyPI
+from shipmill.domain.gate.watch_release import MARKETPLACE_FILE, SHIPMILL_REPO, marketplace_release
+from shipmill.domain.release.version import Version
+from shipmill.host.plugin import LIST, Runner, listed_installs
+from shipmill.policy.plugin import Loaded, judged
+from shipmill.policy.requires import Requires
+
+READ_MARKETPLACE = [
+    "gh",
+    "api",
+    "-H",
+    "Accept: application/vnd.github.raw+json",
+    f"repos/{SHIPMILL_REPO}/contents/{MARKETPLACE_FILE}",
+]
+Fetch = Callable[[str], int]  # GET a URL -> its HTTP status; ShipmillError when no answer comes back
+
+
+def latest_release(run: Runner, cwd: Path) -> Version:
+    """The latest release, read from the marketplace on shipmill/shipmill's default branch"""
+    return Version.of_tag(marketplace_release(run(READ_MARKETPLACE, cwd)))
+
+
+def loaded(checkout: Path, project: Path, run: Runner, cli: GateCli | None, bound: Requires | None) -> Loaded:
+    """Spec 031: read the installs, the one a session in the checkout (Claude Code's project
+    `project`) would load, and the latest release, and find what lags it. A failed read is
+    returned as the error, for the tick to report"""
+    try:
+        installs = listed_installs(run(LIST, checkout))
+        return judged(installs, project, checkout.resolve(), latest_release(run, checkout), cli, bound)
+    except ShipmillError as exc:
+        return Loaded(project, None, None, error=str(exc))
+
+
+def pypi(version: Version, fetch: Fetch) -> PyPI:
+    try:
+        return PyPI(version, fetch(PYPI.format(version=version)))
+    except ShipmillError as exc:
+        return PyPI(version, None, str(exc))

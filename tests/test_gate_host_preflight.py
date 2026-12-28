@@ -28,10 +28,10 @@ from shipmill.domain.gate.launch import Claimed
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.errors import ReleaseError
 from shipmill.github_auth import host_reach
-from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id
 from shipmill.host.disk import free_space
 from shipmill.host.git import Git, state_dir
+from shipmill.host.hook_test import HookTest
 from shipmill.reconcile.state_read import StateRead
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.host_pause import HostSeams

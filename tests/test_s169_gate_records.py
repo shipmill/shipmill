@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history, plugin
+from shipmill import history
 from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
@@ -113,14 +113,11 @@ def names(module: object, wanted: Iterable[str]) -> dict[str, object]:
 
 def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
     """Each record's type is `domain.gate.gate_records`' and its reader `store.gate_records`', and the old
-    modules hold the same objects under the names old code imports"""
-    for module, moved in (
-        (history, "TickLine SessionEnd Launched Phases Ready Wait WaitFrom"),
-        (plugin, "Switch"),
-    ):
-        found = names(module, moved.split())
-        assert found == names(records, moved.split())
-        assert {getattr(t, "__module__", None) for t in found.values()} == {records.__name__}
+    `history` holds the same objects under the names old code imports"""
+    types = ["TickLine", "SessionEnd", "Launched", "Phases", "Ready", "Wait", "WaitFrom"]
+    found = names(history, types)
+    assert found == names(records, types)
+    assert {getattr(t, "__module__", None) for t in found.values()} == {records.__name__}
     moved = "load_ticks load_sessions append"
     assert names(history, moved.split()) == names(codec, moved.split())
 
