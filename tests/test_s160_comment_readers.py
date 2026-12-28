@@ -239,8 +239,9 @@ def test_s160_21_a_typed_done_reports_only_through_its_reading() -> None:
 
 
 def test_s160_21_the_veto_windows_count_a_veto_only_through_its_reading() -> None:
-    from shipmill import veto
-    from shipmill.github import GitHub, IssueComment
+    from shipmill.domain.release import veto
+    from shipmill.domain.release.hub_items import IssueComment
+    from shipmill.github import GitHub
 
     from . import questions
 
@@ -328,8 +329,9 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     """Spec 160 section 1 (#3034): a reading bound to an outside assignee's comment counts for
     `done=yes` alone: its `veto=yes`, `holds=` or `question=` with `option=` counts for nothing in
     triage, the veto windows, pr_gate and intake, since the binding drops every other key"""
-    from shipmill import veto
-    from shipmill.github import GitHub, IssueComment
+    from shipmill.domain.release import veto
+    from shipmill.domain.release.hub_items import IssueComment
+    from shipmill.github import GitHub
     from shipmill.ops import gate_vetoes
 
     from . import questions

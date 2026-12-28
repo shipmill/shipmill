@@ -13,17 +13,18 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, veto
+from shipmill import item_facts
 from shipmill.commands import state_upstream
 from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
 from shipmill.domain import author
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items.state import trusts
+from shipmill.domain.release import veto
+from shipmill.domain.release.hub_items import IssueComment
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.forge.graphql_pages import Runner, Variables
 from shipmill.forge.upstream_reads import Product
-from shipmill.github import IssueComment
 
 from . import watch_out as watch
 from .test_pr_gate import asked, at, comment, directed, headed, permission_reads, protected, thread

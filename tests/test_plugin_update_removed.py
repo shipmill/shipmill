@@ -30,12 +30,11 @@ def test_the_refusal_keeps_spec_031s_words() -> None:
 
 @pytest.mark.parametrize("value", VALUES)
 def test_every_reader_of_agents_drops_the_key(repo: Repo, value: str) -> None:
-    # the policy (plan, doctor, status, watch), the gate's and launchd's [agents] alone, and app_id_of
+    # the policy (doctor, prepare, land), the gate's and launchd's [agents] alone, and app_id_of
     repo.write(repo.policy_file, POLICY + AGENTS + f"plugin_update = {value}\n")
     assert AgentsConfig.load(repo.root).refused == (PLUGIN_UPDATE,)
     assert app_id_of(repo.root) is None
-    # environ={}: plan reads $GITHUB_EVENT_NAME, which CI sets to pull_request, not a plan event
-    assert main(["--repo", str(repo.root), "plan"], github=repo.github, environ={}) == 0
+    assert main(["--repo", str(repo.root), "cleanup", "--version", "9.9.9"], github=repo.github, environ={}) == 0
 
 
 def test_a_config_without_the_key_reads_as_before(repo: Repo) -> None:

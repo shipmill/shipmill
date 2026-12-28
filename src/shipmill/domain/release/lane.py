@@ -13,3 +13,11 @@ class Lane(StrEnum):
     @property
     def is_pre(self) -> bool:
         return self in (Lane.DEV, Lane.RC)
+
+
+class Mode(StrEnum):
+    """What a release run does: nothing, everything but the writes, or a release"""
+
+    OFF = "off"
+    DRY_RUN = "dry-run"
+    RELEASE = "release"

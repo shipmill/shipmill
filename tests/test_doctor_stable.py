@@ -3,7 +3,7 @@
 off while it is set (spec 052)"""
 
 from shipmill.doctor import CALLER, doctor
-from shipmill.planner import Event
+from shipmill.domain.release.plan import Event
 from shipmill.policy import Lane
 from shipmill.refused import MIN_SOAK_DAYS
 

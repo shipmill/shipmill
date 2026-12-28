@@ -13,8 +13,7 @@ import pytest
 from shipmill.domain.gate.walk_order import EXPEDITED, order, tier_of
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
-from shipmill.github import (
+from shipmill.domain.release.hub_items import (
     Closing,
     IssueComment,
     Milestone,
@@ -22,10 +21,11 @@ from shipmill.github import (
     OpenIssue,
     Outcome,
     ShippedPull,
-    parse_expedite_outcomes,
 )
+from shipmill.domain.release.plan import BREAKING, Decision, Event
+from shipmill.errors import ReleaseError
+from shipmill.forge.release_reads import parse_expedite_outcomes
 from shipmill.model import Labels
-from shipmill.planner import BREAKING, Decision, Event
 
 from . import questions
 from .conftest import Repo, Repos, at_day

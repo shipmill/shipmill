@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import release_marks
 from shipmill.agent_marker import PAIR as AGENT
 from shipmill.domain.items import intake_rows
+from shipmill.domain.marks import intake_marks
 from shipmill.forge import intake_reads
 
 from . import plans, releases, threads, verdicts
@@ -102,9 +102,9 @@ def test_s101_6_a_held_row_never_makes_the_run_exit_1(tmp_path: Path) -> None:
         held("2026-11-24T10:00:00Z", STRANGER),
         held("2026-11-24T10:00:00Z", ("CONTRIBUTOR", "someone", "User")),
         held("2026-11-24T10:00:00Z", ("NONE", "other-app", "Bot")),
-        held("2026-11-24T10:00:00Z", APP, f"{release_marks.held_pair()}\nWaits for room."),
-        held("2026-11-24T10:00:00Z", MEMBER, f"{release_marks.held_pair()}\nWaits for room."),
-        held("2026-11-24T10:00:00Z", APP, releases.held().replace(release_marks.held_pair(), "Waits for room.\n\n")),
+        held("2026-11-24T10:00:00Z", APP, f"{intake_marks.held_pair()}\nWaits for room."),
+        held("2026-11-24T10:00:00Z", MEMBER, f"{intake_marks.held_pair()}\nWaits for room."),
+        held("2026-11-24T10:00:00Z", APP, releases.held().replace(intake_marks.held_pair(), "Waits for room.\n\n")),
         held("2026-11-24T10:00:00Z", APP, "Waits for room.\n" + releases.held()),
         # spec 160, D-199: the legacy spelling, its marker line under no visible line, holds none
         held("2026-11-24T10:00:00Z", APP, "<!-- shipmill:intake-held -->\nWaits.\n\n" + AGENT),

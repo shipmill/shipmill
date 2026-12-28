@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.fragments import Fragment
+from shipmill.domain.release.milestone_goal import NOT_SPECS, SPEC_FILE, SPECS
 from shipmill.host import fragments
 from shipmill.host.git import Git
 from shipmill.policy.settings import Settings
@@ -37,6 +38,20 @@ class ReleaseFiles:
         if found is None:
             raise ShipmillError(f"no {path} at {rev}")
         return found
+
+    def fragments_at(self, rev: str) -> list[Fragment]:
+        """The changelog fragments at rev, read through git, never the checkout (spec 013)"""
+        return fragments.at_revision(self._git, self._policy, rev)
+
+    def specs_at(self, rev: str) -> list[tuple[str, str]]:
+        """Each spec file's name and text in docs/specs at rev, by name; none when rev has no such
+        folder. A file not named NNN-<slug>.md is no spec: the spec checker reports it, and a
+        repository that keeps other notes there plans as before (S-022-7)"""
+        source = fragments.AtRevision(self._git, rev)
+        if not source.has(SPECS):
+            return []
+        names = sorted(n for n in source.files(SPECS) if n not in NOT_SPECS and SPEC_FILE.match(n))
+        return [(n, source.text(f"{SPECS}/{n}")) for n in names]
 
     def fragments(self) -> list[Fragment]:
         return fragments.in_checkout(self._git.root, self._policy)

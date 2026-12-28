@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from shipmill import refused
-from shipmill.cli import _app_install, _refused_or_none, main
+from shipmill.cli import _app_install, _refused_or_none
 from shipmill.commands.factory import config_of, refused_keys
 from shipmill.doctor import REFUSED, Check, doctor
 from shipmill.domain.errors import ShipmillError
@@ -18,10 +18,9 @@ from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.status import Verdict, report
 
 from . import test_app_install
-from .conftest import POLICY, Repo, at_day
+from .conftest import POLICY, Repo
 from .moved_commands import answer
 from .test_decide_cli import classified, commit
-from .test_milestone_status import on_github
 from .test_refused import AGENTS, soaked
 from .test_s169_status import Reads, checkout, shipmill
 from .test_s169_status import host as new_host
@@ -139,12 +138,6 @@ def decide_classify(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Pa
     return answer(classified(repo, "--files", "src/x.py"))  # the config at origin/HEAD
 
 
-def milestones(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
-    argv = ["--repo", str(repo.root), "milestones", "--now", at_day(5).isoformat(), "--json"]
-    assert main(argv, github=repo.github) == 0
-    return printed(capsys)
-
-
 def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
     key = tmp_path / "app.pem"
     key.write_text("not a real key\n", encoding="utf-8")
@@ -155,7 +148,7 @@ def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) 
     return printed(capsys)
 
 
-COMMANDS: list[Runner] = [decide_classify, milestones, app_install]
+COMMANDS: list[Runner] = [decide_classify, app_install]
 
 
 @pytest.mark.parametrize("command", COMMANDS, ids=lambda c: c.__name__)
@@ -169,7 +162,6 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
     without: str,
     refusals: tuple[Refusal, ...],
 ) -> None:
-    on_github(repo)  # milestones reads a GitHub origin; the others don't mind
     commit(repo, without)
     plain = command(repo, capsys, tmp_path)
     assert plain["refused"] == []

@@ -22,6 +22,10 @@ USERS = {
     "shipmill.commands.downstream_collect",
     "shipmill.forge.downstream_library",
     "shipmill.commands.upgrade",
+    "shipmill.commands.propose",
+    "shipmill.commands.close__proposal",
+    "shipmill.commands.close__milestone",
+    "shipmill.forge.release_writes",
     "shipmill.forge.upgrade_issues",
 }
 """Every module that may import the writer: a release command of spec 174, `upgrade --propose` in the land job

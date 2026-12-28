@@ -7,17 +7,18 @@ fake and nothing reaches the network"""
 
 import pytest
 
-from shipmill import release_marks
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
 from shipmill.doctor import incident_checks
+from shipmill.domain.marks import intake_marks
 from shipmill.domain.marks.hand import held
+from shipmill.domain.release import release_marks
 from shipmill.errors import ReleaseError
 from shipmill.github import PROPOSAL_LABEL, Issue
 from shipmill.operate import Incident, approve, deploy_marker, read_incident
 from shipmill.operations import Code, Refused
+from shipmill.ops.release_proposal import Outcome, close_released, marker, propose
 from shipmill.policy import Lane
-from shipmill.propose import Outcome, close_released, marker, propose
 from shipmill.version import Version
 
 from . import releases
@@ -61,7 +62,7 @@ def test_s160_3d_the_lane_proposals_marker_line_is_the_one_its_lookup_searches_f
 def test_s160_3d_a_lane_proposal_opens_with_its_propose_and_tag_pairs(repo: Repo) -> None:
     repo.merge(1, "Added", "Feature A")
     set_autonomy(repo, 'release = "propose"\n')
-    rc, _ = propose(repo.git, repo.policy, repo.github, proposed(repo, at_day(1)).proposals)
+    rc, _ = propose(repo.files, repo.policy, repo.github, proposed(repo, at_day(1)).proposals)
     body = repo.github.issues[rc.issue].body
     assert body.startswith(release_marks.lane_pairs("rc", Version.parse("1.1.0rc1")) + "\n")
     assert held(body)[1] == []  # every pair it writes parses
@@ -71,7 +72,7 @@ def test_s160_3d_a_legacy_lane_proposal_is_found_and_rewritten_in_place(repo: Re
     repo.merge(1, "Added", "Feature A")
     set_autonomy(repo, 'release = "propose"\n')
     old = repo.github.create_issue("Ready to release v9.0.0 on rc", LEGACY_LANE, (PROPOSAL_LABEL,))
-    rc, _ = propose(repo.git, repo.policy, repo.github, proposed(repo, at_day(1)).proposals)
+    rc, _ = propose(repo.files, repo.policy, repo.github, proposed(repo, at_day(1)).proposals)
     assert (rc.issue, rc.outcome) == (old, Outcome.UPDATED)  # no duplicate
     assert release_marks.proposed_tag(repo.github.issues[old].body) == Version.parse("1.1.0rc1")
 
@@ -187,7 +188,7 @@ def test_s160_d1_the_session_renders_and_posts_its_intake_pairs(kind: str, keys:
     body = marked(f"{marker_render.render(kind, keys, REPO)}\nWhy, for people.")
     checked(created(body))
     checked(created(body))
-    assert release_marks.stop_reason(body) == "out of budget" if kind == "project-stopped" else release_marks.held(body)
+    assert intake_marks.stop_reason(body) == "out of budget" if kind == "project-stopped" else intake_marks.held(body)
 
 
 @pytest.mark.parametrize("line", ["<!-- shipmill:intake-held -->", "<!-- shipmill:project-stopped -->"])
@@ -212,6 +213,6 @@ def test_s160_3d_a_pair_further_down_or_in_a_persons_text_counts_for_nothing() -
     assert release_marks.incident(marked(f"A note first.\n\n{pair}")) is None  # quoted, not opening
     assert release_marks.incident(pair.replace(marked("x").splitlines()[-1], "")) is None  # no agent marker
     held = releases.held("Waits for room.")
-    assert release_marks.held(held) and not release_marks.held(releases.stopped("moved"))
+    assert intake_marks.held(held) and not intake_marks.held(releases.stopped("moved"))
     assert release_marks.proposal(releases.incident("production", tag="v1.1.0")) is None
     assert read_incident(Issue(5, "t", releases.lane_proposal("rc", "v1.0.0"))) is None

@@ -98,6 +98,8 @@ from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_text import added_by_person, direction_issue, waits_on_decision
 from shipmill.domain.measures import drift
 from shipmill.domain.reference import ItemRef
+from shipmill.domain.release.release_marks import incident as incident_pair
+from shipmill.domain.release.release_marks import proposal as proposal_pair
 from shipmill.forge import gh_call, permission, watch_reads
 from shipmill.forge.pinned_cli import no_version, pinned, unserved
 from shipmill.forge.precheck import gh_transport
@@ -112,8 +114,6 @@ from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH, raw
 from shipmill.policy.trends import TrendsConfig
 from shipmill.policy.triage_settings import TriageSettings
-from shipmill.release_marks import incident as incident_pair
-from shipmill.release_marks import proposal as proposal_pair
 from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure
 from shipmill.store import plugin_pin
 from shipmill.store import watch_host as host_reads

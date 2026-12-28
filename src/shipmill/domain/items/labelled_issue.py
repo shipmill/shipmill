@@ -13,6 +13,7 @@ class LabelledIssue:
     body: str
     closed_at: dt.datetime | None = None  # None while open
     labels: Labels = Labels()  # empty where the read doesn't take them
+    author: str | None = None  # its login as gh lists it, an App's as `app/<slug>`; None where the read doesn't take it
 
     @property
     def closed(self) -> bool:

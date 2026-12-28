@@ -54,14 +54,15 @@ def test_s059_1_a_value_not_a_list_of_releasing_lanes_exits_2_naming_the_key(val
     path = tmp_path / CONFIG_PATH
     path.parent.mkdir()
     path.write_text(POLICY + _gates(value), encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
+        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "settle-minutes"],
         capture_output=True,
         text=True,
         check=False,
     )
     assert done.returncode == 2
-    assert done.stderr.startswith("shipmill: shipmill.toml [gates]: veto_lanes ")
+    assert done.stderr.startswith("shipmill: .github/shipmill.toml [gates]: veto_lanes ")
 
 
 # lanes that, without veto_lanes, need no hourly tick: quiet_minutes only, or a window

@@ -12,12 +12,12 @@ import pytest
 from shipmill.doctor import doctor
 from shipmill.domain.release.changelog import Changelog, Entry, fragment_entries
 from shipmill.domain.release.fragments import entries
+from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
 from shipmill.errors import ReleaseError
 from shipmill.host import fragments
 from shipmill.land import prepare
-from shipmill.planner import Decision, Event, Hotfix, Proposal
+from shipmill.ops.release_proposal import propose
 from shipmill.policy import Lane, Policy, Style
-from shipmill.propose import propose
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
@@ -277,12 +277,12 @@ def test_a_proposal_lists_the_fragments_at_its_base(repos: Repos, tmp_path: Path
     repo, _ = repos.after(tmp_path, use_fragments)
     base = add_fragment(repo, "1-a.md", "### Added\n\n- Feature A (#1)\n")
     proposal = Proposal(Lane.RC, Version.parse("1.1.0rc1"), base, "release autonomy is propose")
-    (done,) = propose(repo.git, repo.policy, repo.github, (proposal,))
+    (done,) = propose(repo.files, repo.policy, repo.github, (proposal,))
     assert "#### Added\n\n- Feature A (#1)\n" in repo.github.issues[done.issue].body
     # proves: S-013-17
     older = Proposal(Lane.RC, Version.parse("1.1.0rc1"), repo.git.sha("v1.0.0"), "release autonomy is propose")
     repo.github.issues.clear()
-    (done,) = propose(repo.git, repo.policy, repo.github, (older,))  # v1.0.0 predates the folder: none there
+    (done,) = propose(repo.files, repo.policy, repo.github, (older,))  # v1.0.0 predates the folder: none there
     assert "Nothing pending under Unreleased or in changelog.d." in repo.github.issues[done.issue].body
 
 
@@ -519,7 +519,7 @@ def test_s013_17_a_revision_whose_config_sets_the_key_still_needs_the_folder(rep
     assert f"[changelog] fragments names {FOLDER}, which is not a folder at v1.1.0rc1" in done.stderr
     proposal = Proposal(Lane.RC, Version.parse("1.1.0rc1"), asked, "release autonomy is propose")
     with pytest.raises(ReleaseError, match=f"names {FOLDER}, which is not a folder at"):
-        propose(repo.git, repo.policy, repo.github, (proposal,))
+        propose(repo.files, repo.policy, repo.github, (proposal,))
 
 
 def test_s013_17_the_current_revision_still_needs_the_folder(repo: Repo) -> None:

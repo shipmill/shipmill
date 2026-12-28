@@ -37,7 +37,7 @@ from shipmill.policy.workflows_major import WorkflowsMajor
 from shipmill.store.cache import Cache, NoReads
 
 from .conftest import POLICY, FakeGitHub
-from .moved_commands import Ran, answer, command, refused_by, text
+from .moved_commands import Ran, answer, command, text
 from .test_downstream_start import JOB, LIBRARY
 from .test_s166_store import LOCAL
 
@@ -135,6 +135,12 @@ def in_job(gh: Gh, top: Path) -> JobUpgradeIssues:
     return JobUpgradeIssues(WorkflowWriter(top, upgrade.NAME, environ=JOB, gh=gh))
 
 
+def stopped(ran: Ran) -> str:
+    """The refusal `upgrade` stopped with, exit 2: lines on stderr, as the command declares (`ERRORS_AS_LINES`)"""
+    assert (ran.code, ran.out) == (2, ""), ran
+    return ran.err.removeprefix("shipmill: ")
+
+
 def run(root: Path, *argv: str, gh: Gh | None = None, at: Version | None = None) -> Ran:
     given: dict[str, Any] = {"issues": lambda top: (), "job": partial(in_job, gh or Gh())}
     if at is not None:
@@ -184,7 +190,7 @@ def test_s175_10_propose_is_refused_outside_a_job_and_its_failure_names_the_gran
 
 
 def test_s175_10_an_unknown_id_is_refused_naming_every_upgrade(tmp_path: Path) -> None:
-    said = refused_by(run(checkout(tmp_path), "--apply", "nightly-builds"))
+    said = stopped(run(checkout(tmp_path), "--apply", "nightly-builds"))
     assert "unknown upgrade nightly-builds; known: changelog-fragments" in said and "workflows-major" in said
 
 
@@ -241,9 +247,9 @@ def test_s175_12_it_changes_shipmills_uses_lines_and_nothing_else(tmp_path: Path
     assert (top / ".github/workflows/ci.yml").read_text(encoding="utf-8") == ci
     assert (top / CONFIG_PATH).read_bytes() == config
     assert not (top / LOCAL_LAND).exists()
-    again = refused_by(run(top, "--apply", "workflows-major", at=ONE))
+    again = stopped(run(top, "--apply", "workflows-major", at=ONE))
     assert "upgrade workflows-major doesn't apply" in again
-    assert "doesn't apply" in refused_by(run(checkout(tmp_path / "b", workflows=FILES), "--apply", "workflows-major"))
+    assert "doesn't apply" in stopped(run(checkout(tmp_path / "b", workflows=FILES), "--apply", "workflows-major"))
 
 
 def test_s175_12_crlf_stays_and_an_exact_tag_a_sha_and_a_branch_are_no_pin() -> None:

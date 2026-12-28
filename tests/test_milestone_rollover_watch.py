@@ -8,7 +8,7 @@ import pytest
 
 from shipmill import status as shipmill_status
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.github import OpenMilestone
+from shipmill.domain.release.hub_items import OpenMilestone
 from shipmill.status import Row
 
 from .conftest import Repos, at_day
@@ -36,13 +36,13 @@ MISSING_ITEM = {
 
 
 def test_s068_9_the_watch_lists_the_released_and_missing_rows_from_shipmill_milestones(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    repos: Repos, tmp_path: Path
 ) -> None:
     repo, _ = repos.after(tmp_path, stable_released)
     repo.github.open = [OpenMilestone(3, "1.1.0", 0)]
     on_github(repo)
     ws = watch_state()
-    released, missing = ws.milestone_rows(milestones(repo, at_day(6), capsys, "--json"))
+    released, missing = ws.milestone_rows(milestones(repo, at_day(6), "--json"))
     assert released.json() == {
         "state": "MILESTONE_RELEASED",
         "subject": "1.1.0",

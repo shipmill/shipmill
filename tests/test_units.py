@@ -8,16 +8,18 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.cli import main
+from shipmill.commands import settle__minutes
 from shipmill.domain.release.changelog import Changelog, Entry
+from shipmill.domain.release.cut_text import CUT_MARK, fit
 from shipmill.errors import ReleaseError
-from shipmill.github import BODY_LIMIT, CUT_MARK, NOTES_LIMIT, PROPOSAL_LABEL, Forbidden, GhCli, fit
+from shipmill.github import BODY_LIMIT, NOTES_LIMIT, PROPOSAL_LABEL, Forbidden, GhCli
+from shipmill.ops.release_proposal import Outcome, marker, upsert
 from shipmill.policy import Lane, Policy, Style
-from shipmill.propose import Outcome, marker, upsert
 from shipmill.schedule import Freeze, Window
 from shipmill.version import Part, Version
 
 from .conftest import POLICY
+from .moved_commands import command
 
 
 def v(text: str) -> Version:
@@ -97,15 +99,14 @@ class TestPolicy:
         assert policy.blocker_lanes == {Lane.RC, Lane.STABLE}
 
     @pytest.mark.parametrize(("mode", "minutes"), [("off", "0"), ("dry-run", "30"), ("release", "30")])
-    def test_settle_minutes_is_0_when_the_mode_is_off(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], mode: str, minutes: str
-    ) -> None:
+    def test_settle_minutes_is_0_when_the_mode_is_off(self, tmp_path: Path, mode: str, minutes: str) -> None:
         # a private repo pays for the settle job's sleep; with mode off plan skips anyway (#318)
         path = tmp_path / ".github" / "shipmill.toml"
         path.parent.mkdir()
         path.write_text(POLICY.replace('mode = "release"', f'mode = "{mode}"'), encoding="utf-8")
-        assert main(["--repo", str(tmp_path), "settle-minutes"]) == 0
-        assert capsys.readouterr().out == f"{minutes}\n"
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        done = command(settle__minutes, "--repo", str(tmp_path))
+        assert (done.code, done.out, done.err) == (0, f"{minutes}\n", "")
         assert self.load(POLICY.replace('mode = "release"', f'mode = "{mode}"')).quiet_minutes == 30
 
     def test_settle_minutes_is_0_with_no_quiet_lane(self) -> None:
@@ -471,7 +472,8 @@ class TestLongBodies:
         """A gh that logs its arguments to `args` and its stdin to `stdin`; `issue list` prints
         the stored body as an open labelled issue when one is given"""
         issues = tmp_path / "issues.json"
-        found = [{"number": 7, "title": "t", "body": stored}] if stored else []
+        by = {"login": "app/github-actions"}
+        found = [{"number": 7, "title": "t", "body": stored, "author": by}] if stored else []
         issues.write_text(json.dumps(found), encoding="utf-8")
         script = tmp_path / "gh"
         script.write_text(
@@ -502,7 +504,7 @@ class TestLongBodies:
     def test_a_proposal_over_128_kib_opens_its_issue(self, tmp_path: Path) -> None:
         body = marker(Lane.STABLE) + "\n" + self.big(140 * 1024)
         assert len(body.encode()) > 128 * 1024
-        assert upsert(self.gh(tmp_path), marker(Lane.STABLE), "t", body, "fix") == (7, Outcome.OPENED)
+        assert upsert(self.gh(tmp_path), frozenset(), marker(Lane.STABLE), "t", body, "fix") == (7, Outcome.OPENED)
         sent = self.sent(tmp_path)
         assert len(sent) <= BODY_LIMIT
         assert sent.startswith(marker(Lane.STABLE) + "\n- change 0\n")
@@ -515,9 +517,9 @@ class TestLongBodies:
         mark = marker(Lane.STABLE)
         body = mark + "\n" + self.big(BODY_LIMIT * 2)
         stored = fit(body, BODY_LIMIT, f"{self.URL}/blob/HEAD/CHANGELOG.md")
-        assert upsert(self.gh(tmp_path, stored), mark, "t", body, "fix") == (7, Outcome.UNCHANGED)
+        assert upsert(self.gh(tmp_path, stored), frozenset(), mark, "t", body, "fix") == (7, Outcome.UNCHANGED)
         changed = mark + "\n- changed\n" + self.big(BODY_LIMIT * 2)
-        assert upsert(self.gh(tmp_path, stored), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
+        assert upsert(self.gh(tmp_path, stored), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
         assert self.sent(tmp_path).startswith(mark + "\n- changed\n")
 
     def test_a_line_break_now_inside_the_cut_updates(self, tmp_path: Path) -> None:
@@ -527,7 +529,7 @@ class TestLongBodies:
         stored = fit(head + "x" * BODY_LIMIT, BODY_LIMIT, link)  # cut before the long last line
         changed = head + "x" * 100 + "\n" + "x" * BODY_LIMIT  # its start now fits as a line
         assert fit(changed, BODY_LIMIT, link) != stored
-        assert upsert(self.gh(tmp_path, stored.strip()), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
+        assert upsert(self.gh(tmp_path, stored.strip()), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
 
     def test_stdin_is_utf8_whatever_the_locale(self, tmp_path: Path) -> None:
         gh = tmp_path / "gh"

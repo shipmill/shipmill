@@ -107,16 +107,16 @@ The item as read:
 | `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
 | `domain/gate/spec_format.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `domain/gate/spec_format` | `domain/gate/spec_format` |
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `store/cache` | `cli`, `ops/item_answer`, `store/cache` |
-| `domain/items/labelled_issue.LabelledIssue` | `number`, `title`, `body`, `closed_at`, `labels` | `domain/items/labelled_issue` | `deprecations_report`, `operate`, `propose`, `policy/upgrade_issue` |
+| `domain/items/labelled_issue.LabelledIssue` | `number`, `title`, `body`, `closed_at`, `labels`, `author` | `domain/items/labelled_issue` | `deprecations_report`, `operate`, `ops/release_proposal`, `policy/upgrade_issue` |
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
-| `github.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `github` | `milestones` |
-| `github.MilestoneIssues` | a milestone's issues, open and closed | `github` | `milestones` |
+| `domain/release/hub_items.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `domain/release/` | `reconcile/release_goal` |
+| `domain/release/hub_items.MilestoneIssues` | a milestone's issues, open and closed | `domain/release/` | `reconcile/release_goal` |
 | `github.SpecIssue` | `number`, `state`, `labels`, author, `body`, `kind: Kind` | `github` | `classify` |
 | `github.IssueParent` | `number`, `repo`, `state`, `labels` of a sub-issue parent | `github` | `classify` |
-| `github.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `github` | `milestones` |
-| `github.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `github` | `github` |
+| `domain/release/hub_items.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `domain/release/` | `reconcile/release_goal` |
+| `domain/release/hub_items.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `domain/release/` | `github` |
 | `github.Closing` | `number`, `here`, `closed_at`, `merge` of an expedite outcome's issue | `github` | `github` |
-| `github.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `github` | `agent_as_person`, `milestones`, `veto` |
+| `domain/release/hub_items.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `domain/release/` | `agent_as_person`, `reconcile/release_goal`, `domain/release/veto` |
 | `domain.items.area_history.IncidentIssue` | `number`, `title`, `body`, `created`, `closed`, `author` of an issue labelled as an incident | `forge.area_reads` | `domain.items.area_history` |
 | `github.LabelledItems` | the `numbers` and `total` carrying a label | `github` | `github` |
 | `domain.items.credit.FiledIssue` | `number`, author, `labels`, `parent` of an issue a merge closes | `forge.credit_reads` | `domain.items.credit`, `cli` |
@@ -152,7 +152,7 @@ Writes to an item:
 | `domain/gate/worktrees.BranchPull` | `number`, `head` | `forge/worktree_pulls` | `deprecations_report`, `domain/gate/worktrees` |
 | `domain/gate/worktrees.EndedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `forge/worktree_pulls` | `domain/gate/worktrees`, `host/worktrees` |
 | `github.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `github` | `classify`, `cli`, `earned` |
-| `github.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `github` | `veto` |
+| `domain/release/hub_items.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `domain/release/` | `domain/release/veto` |
 | `domain.items.credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `forge.credit_reads` (through `CreditReads`) | `cli`, `domain.items.origin` |
 | `domain.items.credit.Review` | a review's `user`, `state`, `association`, `agent` | `forge.credit_reads` | `domain.items.credit` |
 | `domain/release/downstream.Pull` | `number`, `head_sha`, `head_repo`, `repo`, `default_branch` | `forge/downstream_library` | `ops/downstream_start`, `ops/downstream_collect` |
@@ -498,8 +498,7 @@ it; waits on owner/repo#N`.
 (`model.py:256` its `key`, the repo `casefold()`ed). **Open** for the text forms the type never
 reached: the launch's brief line (`gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`,
 `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, all but
-`gate.Launch` in `domain/gate/gate_records.py`), `veto.Window.item`
-(`veto.py:36`) and `triage_line.Issue.note`
+`gate.Launch` in `domain/gate/gate_records.py`), `domain/release/veto.Window.item` and `triage_line.Issue.note`
 (`triage_line.py:24`, moved from `status.Issue` by #3178). The chain walk's row order lowercases a
 repo's owner and name with `lower()` (`place`, `domain/items/chain.py`) where `ItemRef` uses
 `casefold()`; they agree on every name GitHub allows, as below.
@@ -587,20 +586,20 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `GateState` | `ops/host_checks.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
 | `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
-| `State` | `release_marks.IncidentState`, `release_marks.IncidentMark` (the state moved from `operate` with spec 160), `operate.Incident`, `operate.CommitIncident`, `operate.Rollback`, `operate.CommitRollback`, `operate.Compared` | an environment's incident and rollback |
+| `State` | `domain/release/release_marks.IncidentState`, `domain/release/release_marks.IncidentMark` (the state moved from `operate` with spec 160), `operate.Incident`, `operate.CommitIncident`, `operate.Rollback`, `operate.CommitRollback`, `operate.Compared` | an environment's incident and rollback |
 | `State` | `policy.land_window.WindowState` | whether a landing window is open |
 | `State` | `forge/tick_read.TickSettle` | the tick's read token |
-| `Wait` | `milestones.Wait`, `planner.MilestoneWaiting` | what holds a milestone's spec, not an item's blocker |
+| `Wait` | `domain/release/milestone_goal.SpecWait`, `domain/release/plan.MilestoneWaiting` | what holds a milestone's spec, not an item's blocker |
 | `Waiting` | `land.Waiting` | how land waits for PyPI |
 | `Decision` | `gate.Decision` | what one tick decided to do |
-| `Decision` | `planner.Decision` | a release plan's decision |
+| `Decision` | `domain/release/plan.Decision` | a release plan's decision |
 | `Decision` | `domain.measures.measured.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
 | `Plan` | `app_create.Plan` | the App to create |
-| `Plan` | `planner.Planner`, `domain.gate.verified.Planned` | a release plan, and a planned verification |
+| `Plan` | `reconcile/release_plan.Planner`, `domain.gate.verified.Planned` | a release plan, and a planned verification |
 | `Check` | `ops/host_checks.Check` | one check of the host's machinery |
 | `Request` | `ops.project_check.Check` | a project's check issue to file |
 | Session-shaped | `host.sandbox.Where`, `host.sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
-| Number-shaped | `milestones.SpecId`, `domain.gate.spec_file.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
+| Number-shaped | `domain/release/milestone_goal.SpecId`, `domain.gate.spec_file.SpecPath`, `review.RuleId`, `domain/release/hub_items.OpenMilestone` | a spec, a review rule, a milestone |
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
 | `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chain.ChainItem.holds` |
@@ -889,21 +888,21 @@ the issue that splits it.
 | `ops.merge` | Guardrails | `shipmill gh pr merge` as the App: the holds of spec 030 and S-072-6, `script pr-gate`'s verdict read in this process, the head it judged READY alone merged (spec 055, S-171-40), the queued label (spec 056), and the body's credit and origin (specs 049, 051, 119) |
 | `forge.gh_landing` | Adapter | What a gh call would land on a branch, by any form of a merge but `gh pr merge` or a direct write; refused, as is a call it can't read for certain |
 | `forge.gh_merge` | Adapter | gh's words for a merge, read once into `domain.items.merge` and said again with the head, the body and the author the operation chose |
-| `milestones` | Model | whether a milestone's goal is done (spec 022) |
+| `domain/release/milestone_goal`, `domain/release/milestone_rows`, `reconcile/release_goal` | Model, Reconciler | whether a milestone's goal is done (spec 022) |
 | `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `ops.permission_issue` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
 | `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair; declared in `domain/marks/plan_marks.py` since spec 169, which the flat module imports back |
 | `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts; declared in `domain/items/plan_rule.py` since spec 169, which the flat module imports back |
-| `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
+| `reconcile/release_plan`, `domain/release/plan` | Reconciler, Model | whether a lane releases now: its candidate, triggers and gates |
 | `domain/gate/plugin_install`, `policy/plugin` | Model | the plugin's installs, the one a session would load, and what lags or shadows it (spec 031) |
 | `host/plugin`, `forge/plugin_release`, `store/gate_cli` | Adapter | those installs as Claude Code lists them and the gate's switch to their version (D-164), the latest release and PyPI's answer, and the version the gate last ran as |
 | `ops/plugin__clean`, `domain/gate/plugin_clean`, `host/plugin_folders` | Operations | `plugin-clean`: removes shadowing plugin installs (spec 039), its listing, and one removal in its folder |
 | `policy` | Policy | the release policy: lanes, triggers, gates, what a release rewrites |
-| `propose` | Operations | opens or updates the release proposal issue of a lane |
+| `ops/release_proposal`, `ops/milestone_close` | Operations | opens, updates or closes the release proposal issue of a lane, and closes a released milestone |
 | `ops.readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/items/readings.py` since spec 169, and the flat module is gone since spec 171 slice 11 |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
-| `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
+| `domain/release/release_marks` | Model | the release kinds' markers (spec 160): the one reader of the `propose`, `tag` and `incident` pairs, and their writers' pairs; the two intake kinds are `domain/marks/intake_marks`' |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
 | `ops.revert_open` | Operations | `revert open`: every check before the first write (spec 079) |
 | `commands.review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
@@ -927,7 +926,7 @@ the issue that splits it.
 | `domain/gate/command_rules`, `domain/gate/verified` | Model | a command line's parts and the rules that allow them, and what the check of `[agents] verify` found (spec 064) |
 | `host/verify`, `store/verified` | Adapter | checks `[agents] verify` as a headless session would run it, and `verify.json` (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
-| `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
+| `domain/release/veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
 | `reconcile/walk` | Reconciler | the walk of the tiers, over `domain/gate/walk_order`, `hands` and `walked` (#3629) |
 | `workflows` | Adapter | a workflow's jobs, read from its text (spec 063) |
 

@@ -1,18 +1,18 @@
 """Spec 032: the [downstream] section of .github/shipmill.toml"""
 
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from shipmill import cli
+from shipmill.commands import settle__minutes
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 
 from .conftest import POLICY
+from .moved_commands import command
 
 APP = "\n[downstream]\napp_id = 123456\n"
 CONSUMER = '\n[downstream.consumer-app]\nrepo = "example-org/consumer-app"\nworkflow = "library-tests.yml"\n'
@@ -229,19 +229,6 @@ def test_s032_2_a_bad_downstream_section_exits_2(name: str, tmp_path: Path) -> N
     path = tmp_path / ".github" / "shipmill.toml"
     path.parent.mkdir()
     path.write_text(POLICY + text, encoding="utf-8")
-    words = ["--repo", str(tmp_path), "settle-minutes"]
-    if name != next(iter(REFUSALS)):
-        # #3136: the CLI's main in this process; run() turns its ReleaseError into this exit and
-        # line, which the first case reads through the process
-        with pytest.raises(ReleaseError) as caught:
-            cli.main(words)
-        assert str(caught.value) == message
-        return
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", *words],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr == f"shipmill: {message}\n"
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    done = command(settle__minutes, "--repo", str(tmp_path))
+    assert (done.code, done.out, done.err) == (2, "", f"shipmill: .github/{message}\n")

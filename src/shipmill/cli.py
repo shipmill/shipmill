@@ -1,24 +1,10 @@
 """shipmill: release lanes driven by a hand-written CHANGELOG.
 
-  settle-minutes  how long to wait after a push for more merges
-  plan            decide whether a lane releases now, the release plan; JSON on stdout (a goal's plan is
-                  `goal-plan`, its rows `product plans`)
-  propose         open or update the issue for each release a plan proposed
   prepare         stamp a planned release into the checkout, optionally commit and push it
   land            push, tag, sync main, and publish a release commit that passed CI
-  close-proposal  close the lane's proposal issue once land released it
-  close-milestone close the milestone titled a stable release once land released it, first moving
-                  its open issues to the lowest stable milestone above it, on a lane with
-                  close_milestone (spec 068); exits 1 naming the command of a write left undone
   cleanup         delete a release commit's work branch
   operate         check environment health, promote after the bake, roll back; approve a proposal
   doctor          check that the repository is ready for the bot
-  milestones      read-only: with a lane that sets milestone = true, print MILESTONE_WAITING for a goal's
-                  milestone waiting on its specs or holds, MILESTONE_OVERTAKEN for an open milestone a
-                  stable tag took, with the version to rename it to and the `gh api` rename,
-                  MILESTONE_RELEASED for one its release shipped, with the close, and MILESTONE_MISSING
-                  when none is above the newest stable tag, with the create; each fix run through
-                  shipmill gh; --json for one JSON object (specs 022 and 068)
   deprecations    read-only: which connected repos still rely on each deprecated key or reading
                   (spec 047, D-63), each with its migrating upgrade's state there, read from each
                   repo's config on its default branch and its shipmill-upgrade issues; the repos of
@@ -177,6 +163,7 @@ from shipmill.github import (
     GitHub,
     WriteThrough,
 )
+from shipmill.host import github_output
 from shipmill.host.app_key import Openssl, Signer, check_key
 from shipmill.host.claude import (
     absolute,
@@ -202,7 +189,6 @@ from shipmill.land import (
     Stop,
     Waiting,
     cleanup,
-    close_milestone,
     land,
     mint_land,
     prepare,
@@ -240,9 +226,7 @@ from shipmill.operate import (
 )
 from shipmill.ops.checkout import refresh
 from shipmill.ops.required_contexts import RulesReader
-from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.policy import Lane, Policy
-from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
@@ -251,31 +235,12 @@ from shipmill.store.gates import NEEDS_SANDBOX, job_credential
 from shipmill.version import Version
 
 
-def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
-    """Append key=value lines for $GITHUB_OUTPUT; newlines are flattened so a value (which
-    may quote an issue title) can't set another output"""
-    if path is None:
-        return
-    with path.open("a", encoding="utf-8") as out:
-        out.writelines(f"{k}={' '.join(v.splitlines())}\n" for k, v in values.items())
-
-
 def _ints(text: str) -> tuple[int, ...]:
     parts = [p for p in text.replace(",", " ").split() if p]
     try:
         return tuple(int(p.lstrip("#")) for p in parts)
     except ValueError:
         raise ReleaseError(f"pull request numbers are integers, such as 12,15; got {text!r}") from None
-
-
-def _proposals(text: str) -> tuple[Proposal, ...]:
-    try:
-        raw = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ReleaseError(f"--proposals is the plan's proposals output, a JSON list: {exc}") from None
-    if not isinstance(raw, list) or not raw:
-        raise ReleaseError(f"--proposals is a non-empty JSON list; got {text!r}")
-    return tuple(Proposal.from_dict(item) for item in raw)
 
 
 def _now(text: str | None) -> dt.datetime:
@@ -296,29 +261,6 @@ def _parser() -> argparse.ArgumentParser:
         "--version", action="version", version=f"shipmill {importlib.metadata.version('shipmill')}"
     )
     sub = parser.add_subparsers(dest="command", required=True)
-
-    sub.add_parser("settle-minutes", help="print the longest quiet_minutes in the policy, 0 when its mode is off")
-
-    p = sub.add_parser(
-        "plan",
-        help="decide whether a lane releases now, the release plan; not a goal's (`goal-plan`, `product plans`)",
-    )
-    p.add_argument("--event", choices=[e.value for e in Event], help="default: $GITHUB_EVENT_NAME, else manual")
-    p.add_argument("--lane", choices=[ln.value for ln in Lane], help="release this lane by hand")
-    p.add_argument("--dry-run", action="store_true", help="plan as dry-run whatever the policy's mode")
-    p.add_argument("--hotfix-prs", default="", help="hotfix: merged pull requests, such as 12,15")
-    p.add_argument("--hotfix-from", default="", help="hotfix: the stable tag to fix (default: the latest)")
-    p.add_argument("--now", help="ISO time with offset (default: now)")
-    p.add_argument(
-        "--actor",
-        default=os.environ.get("GITHUB_TRIGGERING_ACTOR", ""),
-        help="who started the run; a breaking stable release started by hand needs a person"
-        " (default: $GITHUB_TRIGGERING_ACTOR)",
-    )
-    p.add_argument("--github-output", type=Path)
-
-    p = sub.add_parser("propose", help="open or update the issue for each release a plan proposed")
-    p.add_argument("--proposals", required=True, help="the plan's proposals output, a JSON list")
 
     p = sub.add_parser("prepare", help="stamp a planned release into the checkout")
     _release_args(p)
@@ -358,16 +300,6 @@ def _parser() -> argparse.ArgumentParser:
         " sync commits to their branches as the App, for a protected default branch (spec 054)",
     )
 
-    p = sub.add_parser("close-proposal", help="close the lane's proposal issue once land released it")
-    _release_args(p)
-
-    p = sub.add_parser(
-        "close-milestone",
-        help="close the milestone titled a stable release once land released it, moving its open issues"
-        " to the next milestone, on a lane with close_milestone (spec 068)",
-    )
-    _release_args(p)
-
     p = sub.add_parser("cleanup", help="delete a release commit's work branch")
     p.add_argument("--version", required=True, type=Version.parse)
 
@@ -401,16 +333,6 @@ def _parser() -> argparse.ArgumentParser:
         help=f"check the sandbox as `{cli_command()} gate --sandbox` runs it, for a gate that isn't this host's"
         " launchd job (a launchd job's --sandbox is read from the job; spec 087)",
     )
-
-    p = sub.add_parser(
-        "milestones",
-        help=(
-            "print the milestones a lane with milestone = true waits on, a stable tag overtook or shipped,"
-            " or is missing (specs 022 and 068)"
-        ),
-    )
-    p.add_argument("--json", action="store_true", help="print the rows and the read's error as one JSON object")
-    p.add_argument("--now", help="ISO time with offset (default: now)")
 
     p = sub.add_parser(
         "deprecations",
@@ -611,8 +533,6 @@ def main(
     if args.command == "app-create":
         ask = input if sys.stdin.isatty() and not args.owner else None
         return _app_create(root, args, api or UrllibApi(), signer or Openssl(), ask=ask)
-    if args.command == "milestones":
-        return _milestones(root, args, github)
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
         reads = deprecation_reads or deprecations_report.GhReads(state or _run_gh)
         return _deprecations(args, reads, user_home, today or dt.datetime.now(dt.UTC).date())
@@ -736,8 +656,7 @@ def main(
     policy = Policy.load(config_path(root))
 
     def hub() -> GitHub:
-        """gh, built only by the commands that read GitHub, so settle-minutes and
-        cleanup run on a host without it (#1000)"""
+        """gh, built only by the commands that read GitHub, so cleanup runs on a host without it (#1000)"""
         if github is not None:
             return github
         # a body cut to fit links the policy's changelog (#499), the default one without [changelog]
@@ -748,23 +667,7 @@ def main(
 
     git = Git(root, policy.bot_name, policy.bot_email)
     today = dt.datetime.now(dt.UTC).date()
-    if args.command == "settle-minutes":
-        print(policy.settle_minutes)
-    elif args.command == "plan":
-        event = Event(args.event or env.get("GITHUB_EVENT_NAME") or Event.MANUAL.value)
-        lane = Lane(args.lane) if args.lane else None
-        hotfix = Hotfix(_ints(args.hotfix_prs), args.hotfix_from or None) if lane is Lane.HOTFIX else None
-        if hotfix is None and (args.hotfix_prs or args.hotfix_from):
-            raise ReleaseError("--hotfix-prs and --hotfix-from go with --lane hotfix")
-        actor = Actor(args.actor) if args.actor else None
-        decision = Planner(git, policy, hub(), _now(args.now)).plan(event, lane, args.dry_run, hotfix, actor)
-        outputs = decision.outputs()
-        print(json.dumps(outputs, indent=2))
-        _outputs(args.github_output, outputs)
-    elif args.command == "propose":
-        for done in propose(git, policy, hub(), _proposals(args.proposals)):
-            print(f"{done.outcome} #{done.issue}: {done.proposal.lane} {done.proposal.version}, {done.proposal.cause}")
-    elif args.command == "prepare":
+    if args.command == "prepare":
         prepared = prepare(
             git,
             policy,
@@ -784,7 +687,7 @@ def main(
         if args.push:
             _report_work_branch(prepared, work_branch(args.version), args.workflow_ref, args.step_summary)
         sha = prepared.sha if (prepared.pushed or not args.push) else ""
-        _outputs(args.github_output, {"sha": sha})
+        github_output.append(args.github_output, {"sha": sha})
     elif args.command == "land":
         # minted before land reads or pushes anything: a failure pushes nothing (S-054-5)
         pusher = None if args.app_key is None else _land_app(root, policy, args.app_key, env, api, signer)
@@ -811,20 +714,6 @@ def main(
                 indent=2,
             )
         )
-    elif args.command == "close-proposal":
-        print(close_released(policy, hub(), Lane(args.lane), args.version, run_url(os.environ)))
-    elif args.command == "close-milestone":
-        # land.yml's milestone job, after the land job; a pre-release or a lane without
-        # close_milestone calls GitHub for nothing, so it needs no `issues` grant (S-068-5)
-        rolled = close_milestone(policy, hub(), Lane(args.lane), args.version)
-        if rolled.said:
-            print(rolled.said)  # stdout is the Release run's summary (land.yml)
-        if rolled.failed:
-            # S-068-6: the land job pushed the tag and published the release; this job fails after them
-            problem = f"{args.version.tag} is released; {rolled.failed}"
-            print(problem)
-            print(f"shipmill: {problem}", file=sys.stderr)
-            return 1
     elif args.command == "cleanup":
         print("deleted the work branch" if cleanup(git, args.version) else "no work branch to delete")
     elif args.command == "operate":
@@ -1151,49 +1040,6 @@ def _refused_or_none(root: Path) -> tuple[refused.Refusal, ...]:
         return refused.in_checkout(root)
     except status.CHECK_FAILURES:
         return ()
-
-
-def _milestones(root: Path, args: argparse.Namespace, github: GitHub | None) -> int:
-    """#475, spec 022: the milestone rows of the lanes with milestone = true, read with the
-    release's planner at the branch releases land on (the branch the config at origin's
-    default branch names, else that default branch), fetched first; without such a lane nothing
-    is fetched or read. It never writes GitHub: an overtaken milestone's rename is its row's
-    fix. A read the planner fails (a goal, a policy, or GitHub) is printed as the error, and
-    exits 0 as a report does; a checkout without a GitHub origin exits 2"""
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(
-            f"{root} is not a git checkout; run milestones in a checkout of the repo, or pass --repo PATH"
-        )
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    slug = _origin_repo(top)
-    if slug is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo")
-    rows: list[status.MilestoneRow] = []
-    error = None
-    if status.wants_milestones(top):
-        checkout = Git(top)
-        branch = checkout.landing_branch()  # the branch origin's default config names, else that default (#694, #697)
-        # --force, as watch_state.py fetches: a moving major tag (v0) would refuse the fetch otherwise
-        checkout.run("fetch", "-q", "--force", "--tags", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
-        head = checkout.sha(f"refs/remotes/origin/{branch}")
-        hub = github or GhCli(top)
-        rows, error = status.read_milestones(slug, top, head, hub, _now(args.now), cli_command())
-    if args.json:
-        record = {
-            "milestones": [r.record() for r in rows],
-            "error": error,
-            "refused": refused.records(refused.in_checkout(top)),  # S-052-11
-        }
-        print(json.dumps(record, indent=2))
-        return 0
-    for row in rows:
-        print(row.text())
-    if error is not None:
-        print(f"not read: {error}")
-    elif not rows:
-        print("no milestone waits or was overtaken")
-    return 0
 
 
 def _doctor_repo(root: Path) -> str | None:

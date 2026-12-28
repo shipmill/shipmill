@@ -572,8 +572,9 @@ def test_s003_2_a_bad_wait_key_exits_2(tmp_path: Path) -> None:
     path = tmp_path / ".github" / "shipmill.toml"
     path.parent.mkdir()
     path.write_text(POLICY + '\n[agents]\nprompt = "/t"\nremind_hours = 0\n', encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
+        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "cleanup", "--version", "9.9.9"],
         capture_output=True,
         text=True,
         check=False,
@@ -593,8 +594,9 @@ def test_d69_a_notices_section_still_loads_and_an_unknown_key_still_exits_2(tmp_
     path = tmp_path / ".github" / "shipmill.toml"
     path.parent.mkdir()
     path.write_text(POLICY + "\n[notices]\ninstall = 'uv add demo'\nupgrade = 'uv add -U demo'\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "settle-minutes"],
+        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "cleanup", "--version", "9.9.9"],
         capture_output=True,
         text=True,
         check=False,

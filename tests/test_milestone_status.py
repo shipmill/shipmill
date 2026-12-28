@@ -8,19 +8,25 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
-from shipmill.cli import main
+from shipmill import cli_command
+from shipmill.commands import milestones as command
 from shipmill.domain.gate import watch_release
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.release.hub_items import Milestone, OpenMilestone
+from shipmill.domain.release.milestone_rows import MilestoneRow
 from shipmill.errors import ReleaseError
-from shipmill.github import Milestone, OpenMilestone, parse_open_milestones
+from shipmill.forge.release_reads import parse_open_milestones
 from shipmill.policy import Lane
-from shipmill.status import MilestoneRow, Row, Verdict, read_milestones, report
+from shipmill.status import Row, Verdict, report
 
 from . import watch_out
 from .conftest import Repo, Repos, at_day, at_origin_head
+from .moved_commands import text
+from .release_commands import release as release_command
 from .test_lanes import plan, release
 from .test_milestones import closed, in_milestone, land_on_main, milestone_policy, plan_stable, rc_cut, spec
 from .test_status_picture import facts, lines
@@ -33,10 +39,10 @@ OPEN = OpenMilestone(3, "1.1.0", 0)
 
 
 def read(repo: Repo, now: dt.datetime) -> tuple[list[MilestoneRow], str | None]:
-    """The read `shipmill milestones` makes once it fetched the default branch"""
-    repo.git.fetch("+refs/heads/main:refs/remotes/origin/main")
-    head = repo.git.sha("origin/main")
-    return read_milestones("o/demo", repo.root, head, repo.github, now, "shipmill")
+    """The rows `shipmill milestones` reads, and its error"""
+    on_github(repo)
+    found = command.read(repo.root, now, repo.github)
+    return list(found.milestones), found.error
 
 
 def watch_state() -> ModuleType:
@@ -47,17 +53,26 @@ def on_github(repo: Repo) -> None:
     """origin's URL names o/demo on GitHub, as the CLI reads it, while git fetches from a
     local bare copy of the origin"""
     origin = Path(repo.git.run("remote", "get-url", "origin").strip())
+    if "github.com" in origin.parts:
+        return
     copy = origin.parent / "github.com" / "o" / "demo.git"
     repo.git.run("clone", "-q", "--bare", str(origin), str(copy))
     repo.git.run("remote", "set-url", "origin", str(copy))
 
 
-def milestones(repo: Repo, now: dt.datetime, capsys: pytest.CaptureFixture[str], *flags: str) -> str:
+def milestones(repo: Repo, now: dt.datetime, *flags: str) -> str:
     """`shipmill milestones`'s output in the repo's checkout"""
-    capsys.readouterr()
-    argv = ["--repo", str(repo.root), "milestones", "--now", now.isoformat(), *flags]
-    assert main(argv, github=repo.github) == 0
-    return capsys.readouterr().out
+    return text(release_command(repo, "milestones", "--now", now.isoformat(), *flags))
+
+
+def shown(printed: str) -> dict[str, Any]:
+    """The printed JSON object less what every result has"""
+    return {key: value for key, value in json.loads(printed).items() if key not in ("ok", "command")}
+
+
+def watched(row: MilestoneRow) -> WatchRow:
+    """The row as the watch makes it"""
+    return WatchRow(row.state, row.milestone, row.detail, False, fix=row.fix)
 
 
 def test_s022_8_a_milestone_whose_goal_isnt_built_reads_waiting_with_its_reasons(repos: Repos, tmp_path: Path) -> None:
@@ -72,7 +87,7 @@ def test_s022_8_a_milestone_whose_goal_isnt_built_reads_waiting_with_its_reasons
         "milestone 1.1.0: S-021 is approved, not built; milestone 1.1.0: S-023's #12 closed with no merged pull request"
     )
     assert (rows, error) == ([MilestoneRow("MILESTONE_WAITING", "1.1.0", reasons)], None)
-    found = facts(*(r.row() for r in rows))
+    found = facts(*(watched(r) for r in rows))
     assert f"  milestone      MILESTONE_WAITING {reasons}" in lines(found)
     assert report(found).verdict is Verdict.IDLE  # the build work is the factory's, not a reason
 
@@ -118,9 +133,7 @@ def milestone_policy_off(repo: Repo) -> None:
     land_on_main(repo, "no milestone", {repo.policy_file: text.replace("milestone = true\n", "")})
 
 
-def test_a_goal_the_plan_cant_read_is_shown_not_dropped(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_goal_the_plan_cant_read_is_shown_not_dropped(repos: Repos, tmp_path: Path) -> None:
     """#475: `shipmill milestones` prints the error, and watch_state.py warns with it on
     stderr, with no row"""
     repo, _ = repos.after(tmp_path, rc_cut, {"021-goal.md": spec(21, "built", "#99")})
@@ -128,9 +141,9 @@ def test_a_goal_the_plan_cant_read_is_shown_not_dropped(
     rows, error = read(repo, at_day(5))
     assert rows == [] and error is not None and "Could not resolve" in error
     on_github(repo)
-    printed = milestones(repo, at_day(5), capsys, "--json")
-    assert json.loads(printed) == {"milestones": [], "error": error, "refused": []}
-    assert f"not read: {error}" in milestones(repo, at_day(5), capsys)
+    printed = milestones(repo, at_day(5), "--json")
+    assert shown(printed) == {"milestones": [], "error": error, "refused": []}
+    assert f"not read: {error}" in milestones(repo, at_day(5), "--text")
     found, warned = watch_release.milestone_rows(printed)
     assert found == [] and warned is not None
     assert warned.startswith("shipmill milestones: not read: ") and "Could not resolve" in warned
@@ -156,9 +169,9 @@ def test_s022_10_an_open_milestone_a_stable_tag_took_reads_overtaken_with_the_ne
     rename = "gh api -X PATCH repos/o/demo/milestones/3 -f title=1.1.1"  # no app_id: plain gh (S-037-12)
     detail = "v1.1.0 exists; the stable lane cuts 1.1.1 next"
     assert (rows, error) == ([MilestoneRow("MILESTONE_OVERTAKEN", "1.1.0", detail, 3, "1.1.1", rename)], None)
-    found = report(facts(*(r.row() for r in rows)))
+    found = report(facts(*(watched(r) for r in rows)))
     assert found.verdict is Verdict.WAITS
-    text = lines(facts(*(r.row() for r in rows)))
+    text = lines(facts(*(watched(r) for r in rows)))
     assert "  milestone      MILESTONE_OVERTAKEN 1.1.0: v1.1.0 exists; the stable lane cuts 1.1.1 next" in text
     assert f"                 fix: {rename}" in text
 
@@ -170,8 +183,8 @@ def test_s037_12_the_rename_goes_through_shipmill_gh_only_with_app_id_set(repos:
     config.write_text(config.read_text(encoding="utf-8") + '\n[agents]\nprompt = "/t"\napp_id = 7\n', encoding="utf-8")
     rows, _ = read(repo, at_day(6))
     assert [r.fix for r in rows] == [
-        "shipmill gh api -X PATCH repos/o/demo/milestones/3 -f title=1.1.1",
-        "shipmill gh api -X POST repos/o/demo/milestones -f title=1.1.1",  # S-068-8's, no milestone above v1.1.0
+        f"{cli_command()} gh api -X PATCH repos/o/demo/milestones/3 -f title=1.1.1",
+        f"{cli_command()} gh api -X POST repos/o/demo/milestones -f title=1.1.1",  # S-068-8's
     ]
 
 
@@ -226,7 +239,7 @@ def test_s022_10_a_milestone_never_changes_the_bump(repos: Repos, tmp_path: Path
 
 
 def test_s022_10_shipmill_milestones_prints_the_overtaken_row_and_the_watch_reads_it(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    repos: Repos, tmp_path: Path
 ) -> None:
     """#475: the row's milestone, number, next version, and the rename through `shipmill gh`;
     watch_state.py makes it an action with the rename as its fix, never an agent's"""
@@ -235,16 +248,16 @@ def test_s022_10_shipmill_milestones_prints_the_overtaken_row_and_the_watch_read
     on_github(repo)
     repo.git.run("push", "-q", "origin", "+HEAD:refs/tags/v0")  # a moving major tag, moved on origin
     repo.git.run("tag", "-f", "v0", "HEAD~1")
-    printed = milestones(repo, at_day(6), capsys, "--json")
+    printed = milestones(repo, at_day(6), "--json")
     rename = "gh api -X PATCH repos/o/demo/milestones/3 -f title=1.1.1"  # no app_id (S-037-12)
     detail = "v1.1.0 exists; the stable lane cuts 1.1.1 next"
     row = {"state": "MILESTONE_OVERTAKEN", "milestone": "1.1.0", "detail": detail}
-    assert json.loads(printed) == {
+    assert shown(printed) == {
         "milestones": [row | {"number": 3, "next": "1.1.1", "fix": rename}],
         "error": None,
         "refused": [],
     }
-    assert milestones(repo, at_day(6), capsys) == f"MILESTONE_OVERTAKEN 1.1.0: {detail}\n  fix: {rename}\n"
+    assert milestones(repo, at_day(6), "--text") == f"MILESTONE_OVERTAKEN 1.1.0: {detail}\n  fix: {rename}\n"
     ws = watch_state()
     (found,) = ws.milestone_rows(printed)
     assert found.json() == {"state": "MILESTONE_OVERTAKEN", "subject": "1.1.0", "detail": detail} | {
@@ -255,14 +268,12 @@ def test_s022_10_shipmill_milestones_prints_the_overtaken_row_and_the_watch_read
     assert "MILESTONE_OVERTAKEN" in ws.ACTION and "MILESTONE_OVERTAKEN" not in ws.AGENT
 
 
-def test_s022_8_the_watch_reads_a_waiting_milestone_from_shipmill_milestones(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s022_8_the_watch_reads_a_waiting_milestone_from_shipmill_milestones(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, rc_cut, {"021-goal.md": spec(21, "approved", "#11")})
     in_milestone(repo, (11, "Build A"))
     repo.github.open = [OPEN]
     on_github(repo)
-    printed = milestones(repo, at_day(5), capsys, "--json")
+    printed = milestones(repo, at_day(5), "--json")
     ws = watch_state()
     (found,) = ws.milestone_rows(printed)
     reason = "milestone 1.1.0: S-021 is approved, not built"
@@ -275,12 +286,12 @@ def test_s022_8_the_watch_reads_a_waiting_milestone_from_shipmill_milestones(
     assert status_row == [Row("MILESTONE_WAITING", "1.1.0", reason, False)]  # the summary reads it as before
 
 
-def test_s022_8_without_a_milestone_lane_nothing_is_run_or_read(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s022_8_without_a_milestone_lane_nothing_is_run_or_read(repo: Repo) -> None:
     """#475: no lane sets milestone = true: the watch runs no `shipmill milestones`, and the
     command itself reads no milestone"""
     on_github(repo)
-    assert json.loads(milestones(repo, at_day(5), capsys, "--json")) == {"milestones": [], "error": None, "refused": []}
-    assert milestones(repo, at_day(5), capsys) == "no milestone waits or was overtaken\n"
+    assert shown(milestones(repo, at_day(5), "--json")) == {"milestones": [], "error": None, "refused": []}
+    assert milestones(repo, at_day(5), "--text") == "no milestone waits or was overtaken\n"
     assert repo.github.milestone_reads == [] and repo.github.open_reads == 0
     ran: list[list[str]] = []
 

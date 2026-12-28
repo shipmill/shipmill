@@ -7,15 +7,17 @@ import json
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.domain.release.plan import BREAKING, Actor, Decision, Event, Proposal
 from shipmill.errors import ReleaseError
 from shipmill.github import PROPOSAL_LABEL
-from shipmill.planner import BREAKING, Actor, Decision, Event, Planner, Proposal
+from shipmill.ops.release_proposal import Outcome, close_released, propose
 from shipmill.policy import Lane
-from shipmill.propose import Outcome, close_released, propose
+from shipmill.reconcile.release_plan import Planner
 from shipmill.version import Version
 
 from .conftest import Repo, at_day
+from .moved_commands import text
+from .release_commands import release as released
 from .test_fragments import add_fragment, use_fragments
 from .test_lanes import _tag_on_main, plan, release
 
@@ -69,7 +71,7 @@ def start(repo: Repo, now: dt.datetime, actor: str | None, lane: Lane | None = L
     repo.at(now)
     repo.git.fetch("+refs/heads/main:refs/remotes/origin/main")
     repo.git.run("checkout", "-q", "--detach", "origin/main")
-    planner = Planner(repo.git, repo.policy, repo.github, now)
+    planner = Planner(repo.git, repo.files, repo.policy, repo.github, now)
     return planner.plan(Event.MANUAL, lane, actor=Actor(actor) if actor else None)
 
 
@@ -282,7 +284,7 @@ def test_s029_4_an_rc_release_proposes_the_breaking_stable_candidate_in_the_same
     assert f"stable: 2.0.0 is due, proposed instead of released: {BREAKING}" in decision.reason
     assert decision.reason.startswith("rc 2.0.0rc1: 1 pending entries; window 'daily 07:00 UTC' opened")
     assert json.loads(decision.outputs()["proposals"]) == [p.as_dict() for p in decision.proposals]
-    [first] = propose(repo.git, repo.policy, repo.github, decision.proposals)
+    [first] = propose(repo.files, repo.policy, repo.github, decision.proposals)
     assert first.outcome is Outcome.OPENED
     release(repo, decision)
     # the next day's rc moves the proposal along with main, in place
@@ -290,7 +292,7 @@ def test_s029_4_an_rc_release_proposes_the_breaking_stable_candidate_in_the_same
     repo.merge(2, "Fixed", "Fix B")
     later = plan(repo, at_day(1, 8))
     assert (later.action, str(later.version)) == ("release", "2.0.0rc2")
-    [again] = propose(repo.git, repo.policy, repo.github, later.proposals)
+    [again] = propose(repo.files, repo.policy, repo.github, later.proposals)
     assert (again.issue, again.outcome) == (first.issue, Outcome.UPDATED)
     assert "- Fix B (#2)" in repo.github.issues[first.issue].body and len(repo.github.issues) == 1
 
@@ -309,7 +311,7 @@ def test_s029_5_the_breaking_proposal_issue_lists_the_breaking_entries_first(rep
     use_policy(repo, HEAD + HEADINGS + EVERY_BATCH)
     repo.merge(1, "Breaking", "Drop the old API")
     repo.merge(2, "Added", "Feature A")  # merge writes it above the Breaking section
-    [done] = propose(repo.git, repo.policy, repo.github, plan(repo, at_day(0, 7)).proposals)
+    [done] = propose(repo.files, repo.policy, repo.github, plan(repo, at_day(0, 7)).proposals)
     issue = repo.github.issues[done.issue]
     assert issue.title == "Ready to release v2.0.0 on stable"
     assert repo.github.labels[done.issue] == (PROPOSAL_LABEL,)
@@ -357,49 +359,49 @@ def test_s029_6_a_bot_still_starts_a_non_breaking_stable_release(repo: Repo) -> 
         assert started.reason == "stable 1.1.0: 1 pending entries; started by hand"
 
 
-def test_s029_6_the_cli_takes_the_actor_and_refuses_a_malformed_login(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def planned(repo: Repo, *argv: str) -> dict[str, str]:
+    """The outputs `shipmill plan` prints"""
+    found: dict[str, str] = json.loads(text(released(repo, "plan", *argv)))
+    return found
+
+
+def test_s029_6_the_cli_takes_the_actor_and_refuses_a_malformed_login(repo: Repo) -> None:
     repo.at(at_day(0, 6))
     use_policy(repo, HEAD + HEADINGS + EVERY_BATCH)
     repo.merge(1, "Breaking", "Drop the old API")
     start(repo, at_day(0, 7), None)  # checks out main's head, as the workflow does
     now = at_day(0, 7).isoformat()
-    argv = ["--repo", str(repo.root), "plan", "--event", "workflow_dispatch", "--lane", "stable", "--now", now]
-    assert main([*argv, "--actor", "octocat"], repo.github) == 0
-    outputs = json.loads(capsys.readouterr().out)
+    argv = ["--event", "workflow_dispatch", "--lane", "stable", "--now", now]
+    outputs = planned(repo, *argv, "--actor", "octocat")
     assert (outputs["action"], outputs["version"]) == ("release", "2.0.0")
     assert outputs["reason"].endswith("; breaking, started by @octocat")
-    assert main([*argv, "--actor", "dependabot[bot]"], repo.github) == 0
-    assert json.loads(capsys.readouterr().out)["reason"].endswith("not dependabot[bot]")
+    assert planned(repo, *argv, "--actor", "dependabot[bot]")["reason"].endswith("not dependabot[bot]")
     for bad in ("octo cat", "-octocat", "octocat[app]", "a" * 40):
         with pytest.raises(ReleaseError, match="--actor is a GitHub login"):
             Actor(bad)
-    with pytest.raises(ReleaseError, match="--actor is a GitHub login"):
-        main([*argv, "--actor", "octo;cat"], repo.github)
+    done = released(repo, "plan", *argv, "--actor", "octo;cat")
+    assert (done.code, done.out) == (2, "") and "--actor is a GitHub login" in done.err
 
 
-def test_s029_6_an_enterprise_managed_users_login_plans_a_push_and_starts_stable(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s029_6_an_enterprise_managed_users_login_plans_a_push_and_starts_stable(repo: Repo) -> None:
     # the workflow passes every run's actor, so a login it refused would fail every release
     repo.at(at_day(0, 6))
     use_policy(repo, HEAD + HEADINGS + EVERY_BATCH)
     repo.merge(1, "Breaking", "Drop the old API")
     start(repo, at_day(0, 7), None)
     now = at_day(0, 7).isoformat()
-    argv = ["--repo", str(repo.root), "plan", "--now", now, "--actor", "octocat_acme"]
-    assert main([*argv, "--event", "push"], repo.github) == 0
-    assert json.loads(capsys.readouterr().out)["action"] == "propose"
-    assert main([*argv, "--event", "workflow_dispatch", "--lane", "stable"], repo.github) == 0
-    assert json.loads(capsys.readouterr().out)["reason"].endswith("; breaking, started by @octocat_acme")
+    argv = ["--now", now, "--actor", "octocat_acme"]
+    assert planned(repo, *argv, "--event", "push")["action"] == "propose"
+    assert planned(repo, *argv, "--event", "workflow_dispatch", "--lane", "stable")["reason"].endswith(
+        "; breaking, started by @octocat_acme"
+    )
 
 
 def test_s029_6_land_closes_the_breaking_proposal_under_act(repo: Repo) -> None:
     repo.at(at_day(0, 6))
     use_policy(repo, HEAD + HEADINGS + EVERY_BATCH)
     repo.merge(1, "Breaking", "Drop the old API")
-    [done] = propose(repo.git, repo.policy, repo.github, plan(repo, at_day(0, 7)).proposals)
+    [done] = propose(repo.files, repo.policy, repo.github, plan(repo, at_day(0, 7)).proposals)
     release(repo, start(repo, at_day(0, 7), "octocat"))
     closed = close_released(repo.policy, repo.github, Lane.STABLE, Version.parse("2.0.0"), None)
     assert closed == f"closed proposal #{done.issue}: v2.0.0 released"

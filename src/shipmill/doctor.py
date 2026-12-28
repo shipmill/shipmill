@@ -22,7 +22,6 @@ from shipmill import (
     deprecations,
     gh_call,
     label_registry,
-    release_marks,
     ticks,
 )
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
@@ -69,7 +68,7 @@ from shipmill.domain.gate.verified import fix as verify_fix
 from shipmill.domain.gate.watch_plugin import USER_UPDATE
 from shipmill.domain.gate.watch_release import PLUGIN
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
-from shipmill.domain.release import command_kind, deploy_runner, required_check
+from shipmill.domain.release import command_kind, deploy_runner, release_marks, required_check
 from shipmill.domain.release.caller import CALLER as CALLER
 from shipmill.domain.release.caller import DOWNSTREAM_CALLER as DOWNSTREAM_CALLER
 from shipmill.domain.release.caller import OPERATE_CALLER as OPERATE_CALLER

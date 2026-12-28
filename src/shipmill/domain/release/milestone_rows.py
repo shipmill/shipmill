@@ -1,22 +1,16 @@
-"""Spec 022's and 068's milestone rows, which `shipmill milestones` prints and `state watch` reads from
-it (#475): the planner's milestone findings for the lanes with milestone = true, read at the branch
-releases land on. Moved from `status` (spec 169, slice 20), which reads none of them itself;
-`milestones` moves with the releases in 4.4"""
+"""Spec 022's and 068's milestone rows, which `shipmill milestones` prints and `state watch` reads from it (#475):
+the planner's milestone findings for the lanes with milestone = true"""
 
-import datetime as dt
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING
 
-from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.policy.settings import Policy
-from shipmill.policy.table import CONFIG_PATH, raw
-
-if TYPE_CHECKING:
-    from shipmill.github import GitHub
-    from shipmill.planner import MilestoneFinding
+from shipmill.domain.release.plan import (
+    MilestoneFinding,
+    MilestoneMissing,
+    MilestoneOvertaken,
+    MilestoneReleased,
+    MilestoneWaiting,
+)
 
 MILESTONE_WAITING = "MILESTONE_WAITING"
 MILESTONE_OVERTAKEN = "MILESTONE_OVERTAKEN"
@@ -39,20 +33,6 @@ class MilestoneRow:
     next: str | None = None
     fix: str | None = None
 
-    def row(self) -> WatchRow:
-        """As one of the watch's rows"""
-        return WatchRow(self.state, self.milestone, self.detail, False, fix=self.fix)
-
-    def record(self) -> dict[str, object]:
-        return {
-            "state": self.state,
-            "milestone": self.milestone,
-            "detail": self.detail,
-            "number": self.number,
-            "next": self.next,
-            "fix": self.fix,
-        }
-
     def text(self) -> str:
         line = f"{self.state} {self.milestone}: {self.detail}"
         return line if self.fix is None else f"{line}\n  fix: {self.fix}"
@@ -65,8 +45,6 @@ def milestone_rows(repo: str, findings: Sequence[MilestoneFinding], command: str
     version next and the create. Each fix is a write, so through `shipmill gh` (command is
     cli_command()'s form) as the App when [agents] app_id is set (D-14), and plain gh without
     it (S-037-12), where `shipmill gh` refuses a write; app is whether it is set"""
-    from shipmill.planner import MilestoneMissing, MilestoneOvertaken, MilestoneReleased, MilestoneWaiting
-
     rows = []
     writer = f"{command} gh" if app else "gh"
     for f in findings:
@@ -93,38 +71,3 @@ def milestone_rows(repo: str, findings: Sequence[MilestoneFinding], command: str
                 create = f"{writer} api -X POST repos/{repo}/milestones -f title={title}"
                 rows.append(MilestoneRow(MILESTONE_MISSING, title, detail, None, title, create))
     return rows
-
-
-def _raw(root: Path) -> Mapping[str, object]:
-    path = root / CONFIG_PATH
-    return raw(path.read_text(encoding="utf-8"), str(CONFIG_PATH)) if path.is_file() else {}
-
-
-def wants_milestones(root: Path) -> bool:
-    """A lane of the checkout's config sets milestone = true: only then are milestones read"""
-    lanes = _raw(root).get("lanes")
-    return isinstance(lanes, dict) and any(
-        isinstance(t, Mapping) and t.get("milestone") is True for t in lanes.values()
-    )
-
-
-def read_milestones(
-    repo: str, root: Path, head: str, github: GitHub, now: dt.datetime, command: str
-) -> tuple[list[MilestoneRow], str | None]:
-    """Spec 022's rows for the lanes with milestone = true, from the planner the release runs,
-    at head (the branch releases land on, fetched); none and nothing read without such a lane.
-    The one source of the rows: `shipmill milestones` prints them, and `state watch` reads that
-    (#475). A read that fails (a policy, a changelog, or a goal the plan can't read, or GitHub) is
-    the second value: the plan's own error is BOT_PLAN_FAILED's already"""
-    if not wants_milestones(root):
-        return [], None
-    from shipmill.agents import app_id_of
-    from shipmill.host.git import Git
-    from shipmill.planner import Planner
-
-    try:
-        policy = Policy.load(root / CONFIG_PATH)
-        findings = Planner(Git(root, policy.bot_name, policy.bot_email), policy, github, now).milestone_findings(head)
-    except ShipmillError as error:
-        return [], str(error)
-    return milestone_rows(repo, findings, command, app_id_of(root) is not None), None
