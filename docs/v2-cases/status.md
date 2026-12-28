@@ -747,7 +747,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_ship_watch.py::test_operate_idle_reasons` | `tests/test_ship_watch.py::test_operate_idle_reasons` |
 | `tests/test_ship_watch.py::test_the_operate_caller_is_found` | `tests/test_ship_watch.py::test_the_operate_caller_is_found` |
 | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` |
-| `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` | `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` |
+| `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` | `tests/test_ship_watch.py::test_every_form_toml_accepts_is_read` |
 | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` |
 | `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` | struck: the reader for Python 3.10 is gone (spec 175) |
 | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` |

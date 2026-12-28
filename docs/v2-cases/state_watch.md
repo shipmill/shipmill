@@ -536,7 +536,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_ship_watch.py::test_operate_idle_reasons` | `tests/test_ship_watch.py::test_operate_idle_reasons` |
 | `tests/test_ship_watch.py::test_the_operate_caller_is_found` | `tests/test_ship_watch.py::test_the_operate_caller_is_found` |
 | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` | `tests/test_ship_watch.py::test_environments_and_the_incident_label_come_from_the_config` |
-| `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` | `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` |
+| `tests/test_ship_watch.py::test_every_form_shipmill_accepts_is_read_on_311` | `tests/test_ship_watch.py::test_every_form_toml_accepts_is_read` |
 | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` | `tests/test_ship_watch.py::test_deploy_autonomy_comes_from_the_config` |
 | `tests/test_ship_watch.py::test_the_310_fallback_refuses_what_it_cannot_read` | struck: the reader for Python 3.10 is gone (spec 175) |
 | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` | `tests/test_ship_watch.py::test_694_the_watch_reads_the_policys_branch_not_githubs_default` |
@@ -845,9 +845,9 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_watch_precheck_in_package.py::test_s148_7_doctor_gate_and_the_moved_modules_import_the_package` | `tests/test_watch_precheck_in_package.py::test_s148_7_doctor_gate_and_the_moved_modules_import_the_package` |
 | `tests/test_watch_precheck_in_package.py::test_s148_7_no_package_module_loads_either_script_from_a_file` | `tests/test_watch_precheck_in_package.py::test_s148_7_no_package_module_loads_either_script_from_a_file` |
 | `tests/test_watch_precheck_in_package.py::test_s148_7_run_as_a_program_the_script_runs_the_modules_main` | `tests/test_watch_precheck_in_package.py::test_s148_7_run_as_a_program_the_script_runs_its_command` |
-| `tests/test_watch_product_standalone.py::test_s043_1_standalone_reads_as_no_product_table` | `tests/test_watch_product_standalone.py::test_s043_1_standalone_reads_as_no_product_table` |
-| `tests/test_watch_product_standalone.py::test_s043_1_a_bad_standalone_is_refused_naming_the_key` | `tests/test_watch_product_standalone.py::test_s043_1_a_bad_standalone_is_refused_naming_the_key` |
-| `tests/test_watch_product_standalone.py::test_s043_1_a_second_standalone_or_an_unknown_key_beside_it_is_refused` | `tests/test_watch_product_standalone.py::test_s043_1_a_second_standalone_or_an_unknown_key_beside_it_is_refused` |
+| `tests/test_watch_product_standalone.py::test_s043_1_standalone_reads_as_no_product_table` | `tests/test_product_config.py::test_s043_1_standalone_parses_as_no_product_table` |
+| `tests/test_watch_product_standalone.py::test_s043_1_a_bad_standalone_is_refused_naming_the_key` | `tests/test_product_config.py::test_s043_1_a_bad_standalone_exits_2_naming_the_key_in_plan_and_the_gate` |
+| `tests/test_watch_product_standalone.py::test_s043_1_a_second_standalone_or_an_unknown_key_beside_it_is_refused` | `tests/test_product_config.py::test_s043_1_a_bad_standalone_exits_2_naming_the_key_in_plan_and_the_gate` |
 | `tests/test_watch_snapshot.py::test_s103_14_a_fresh_snapshot_prints_the_tiers_rows_and_reads_nothing_but_the_pre_check` | `tests/test_watch_snapshot.py::test_s103_14_a_fresh_snapshot_prints_the_tiers_rows_and_reads_nothing_but_the_pre_check` |
 | `tests/test_watch_snapshot.py::test_3035_the_snapshot_the_gate_writes_is_read_back_with_every_key_a_row_has` | `tests/test_watch_snapshot.py::test_3035_the_snapshot_the_gate_writes_is_read_back_with_every_key_a_row_has` |
 | `tests/test_watch_snapshot.py::test_3035_a_start_the_gate_never_writes_leaves_the_snapshot_unused` | `tests/test_watch_snapshot.py::test_3035_a_start_the_gate_never_writes_leaves_the_snapshot_unused` |
