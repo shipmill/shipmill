@@ -147,7 +147,7 @@ def _running(folder: Path) -> frozenset[str] | None:
             row = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             continue  # its session ended while the folder was read
-        except UnicodeDecodeError, json.JSONDecodeError:
+        except ValueError:  # undecodable text, broken JSON, or an integer past Python's digit limit
             return None
         if not isinstance(row, dict) or not isinstance(row.get("sessionId"), str):
             return None

@@ -161,6 +161,10 @@ def test_s002_25_3768_claude_sessions_cannot_tell_and_never_raise(tmp_path: Path
     (broken / ".claude/sessions/7.json").write_text("{not json", encoding="utf-8")
     assert parent_of(broken) is ParentSession.UNKNOWN
 
+    huge = claude_home(tmp_path / "huge")  # json reads an integer past Python's digit limit as a ValueError
+    (huge / ".claude/sessions/10.json").write_text('{"pid": ' + "9" * 5000 + "}", encoding="utf-8")
+    assert parent_of(huge) is ParentSession.UNKNOWN
+
     odd = claude_home(tmp_path / "odd")
     write_json(odd / ".claude/sessions/8.json", {"pid": 8, "sessionId": 8})
     assert parent_of(odd) is ParentSession.UNKNOWN
