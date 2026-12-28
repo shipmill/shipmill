@@ -1,5 +1,6 @@
 """shipmill: release lanes driven by a hand-written CHANGELOG.
 
+  doctor          check that the repository is ready for the bot
   deprecations    read-only: which connected repos still rely on each deprecated key or reading
                   (spec 047, D-63), each with its migrating upgrade's state there, read from each
                   repo's config on its default branch and its shipmill-upgrade issues; the repos of
