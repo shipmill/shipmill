@@ -400,8 +400,8 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
 - S-173-35: `ALLOWED` has no entry marked for 4.3
 - S-173-36: the modules of section 4's first list are gone
 - S-173-37: `tests/tick_cases.py`, `tests/golden/gate/` and the old whole-tick tests are gone, each case
-  held by a test `docs/v2-cases/gate.md` names, and `docs/v2-architecture.md` states the
-  phase's measured pull requests and lines
+  held by a test `docs/v2-cases/gate.md` names or struck there with a reason, and
+  `docs/v2-architecture.md` states the phase's measured pull requests and lines
 
 ## Out of scope
 
