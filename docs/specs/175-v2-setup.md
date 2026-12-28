@@ -286,10 +286,10 @@ The first three are the maintainer's. The rest are technical.
 - S-175-26: `commands.MOVED` holds every command but `deprecations` and `script gh-call`, and `ALLOWED` has no entry
   but those of `commands/entry.py` and `policy/legacy.py`
 - S-175-27: no v2 module calls the old settings reader, and each command reads the config through `policy.load`,
-  `policy.judged` or `policy.raw`. `shipmill gh`, the writes and the choice of whom the reads go as read the
-  `[agents]` table, by one function of `policy` over `policy.raw`, and `[product]`, and no other: a removed key of
+  `policy.judged` or `policy.raw`. `shipmill gh`, the writes' identity and the reads' come from the
+  `[agents]` table, by one function of `policy` over `policy.raw`, and `[product]`, and from no other: a removed key of
   `[agents]` is read past and named; a key no release knew, a malformed value of a known key, or a file that isn't
-  valid TOML refuses the write with exit 2, and a read goes on and says so (D-246). A gate with `--refresh` whose
+  valid TOML refuses the write with exit 2. A read goes on past an unknown key of `[agents]` and says so (D-246). A gate with `--refresh` whose
   config can't be read refreshes its checkout once and reads it again, unless a session is live or the checkout can't
   be moved, which it says, so the first tick after the fix is merged runs
 - S-175-28: a release proposal that shipmill's own workflow closed reads as no suspect close (#3057)

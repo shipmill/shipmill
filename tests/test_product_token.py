@@ -483,6 +483,18 @@ def test_s038_9_gh_product_runs_gh_with_the_product_token(
     assert product_cache_of(root).is_file() and not (state_dir(Git(root)) / CACHE).exists()
 
 
+@pytest.mark.parametrize("args", [["label", "create", "bug"], ["issue", "comment", "2", "--body", "x"]])
+def test_s175_27_gh_product_writes_past_no_unknown_agents_key_and_reads_on(
+    tmp_path: Path, host: Host, args: list[str]
+) -> None:
+    root = checkout(tmp_path, HOME.replace("[agents]\n", '[agents]\nidentiy = "none"\n'))
+    api, runner = ProductApi(), Runner()
+    with pytest.raises(ReleaseError, match=r"\[agents\] identiy: no key shipmill reads"):
+        gh(root, tmp_path, ["--product", "romamo/api", *args], host, api, runner)
+    assert (api.posts, runner.calls) == ([], [])  # refused before any mint
+    assert gh(root, tmp_path, ["--product", "romamo/api", "issue", "list"], host, api, runner) == 7
+
+
 def test_s050_3_under_product_the_edit_reads_with_the_product_token(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOME)
     current, runner = Current(body=AGENTS), Runner()

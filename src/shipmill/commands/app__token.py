@@ -250,6 +250,8 @@ def answer(args: argparse.Namespace, place: Place) -> TokenPrinted | CredentialL
     token = minting(root, repo, app_id, key, narrowing, place)
     if args.git_credential is None:
         return TokenPrinted(NAME, token())
+    if args.git_credential == "get":  # a push asks here, and the protocol doesn't tell it from a fetch
+        Folder.of(_folder(root)).agents().refuse_unknown()
     said = credential(args.git_credential, place.stdin.read(), token)
     return CredentialLines(NAME, tuple(said.splitlines()))
 
