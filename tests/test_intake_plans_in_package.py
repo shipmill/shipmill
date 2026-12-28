@@ -48,8 +48,9 @@ def test_s169_26_a_script_loaded_by_its_path_holds_no_names() -> None:
 
 
 def test_s169_26_the_module_the_old_readers_imported_is_gone() -> None:
-    """#3585: `state/intake.py` held no command of its own, and once its last readers moved it went"""
-    assert importlib.util.find_spec("shipmill.state.intake") is None
+    """#3585: `state/intake.py` held no command of its own, and once its last readers moved it went, as
+    its package did after it (#3729)"""
+    assert importlib.util.find_spec("shipmill.state") is None
 
 
 def fakes(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
