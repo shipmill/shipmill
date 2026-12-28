@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.440.3] - 2026-12-28
+
+### Fixed
+
+- A component's read of its product's home (`shipmill product show`, `product check`) keeps its token over the home alone in its own cache, `app-token-home-<owner>.json`, so a later `shipmill gh --product <home>` no longer takes that token and fails with `Could not resolve to a Repository` on the product's other repos until it nears expiry (#3771)
+
 ## [0.440.2] - 2026-12-28
 
 ### Fixed
@@ -6430,7 +6436,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.3...HEAD
+[0.440.3]: https://github.com/shipmill/shipmill/compare/v0.440.2...v0.440.3
 [0.440.2]: https://github.com/shipmill/shipmill/compare/v0.440.1...v0.440.2
 [0.440.1]: https://github.com/shipmill/shipmill/compare/v0.440.0...v0.440.1
 [0.440.0]: https://github.com/shipmill/shipmill/compare/v0.439.0...v0.440.0
