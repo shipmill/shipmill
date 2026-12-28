@@ -304,6 +304,8 @@ def claude(root: Path, words: list[str]) -> int:
         print(json.dumps({"loggedIn": True}))
     elif words[:1] == ["--version"]:
         print("2.1.200 (Claude Code)")
+    elif words[:1] == ["plugin"] and (root / "no-plugin").exists():
+        print("[]")
     elif words[:1] == ["plugin"]:
         print(
             json.dumps(

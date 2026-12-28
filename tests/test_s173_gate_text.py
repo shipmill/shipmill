@@ -67,7 +67,7 @@ REFUSAL = RefusedKey("[agents]", "plugin_update", "031", "nothing", "remove it")
 class Plugin:
     said: tuple[str, ...] = ()
 
-    def loads(self) -> None:
+    def none_for(self) -> None:
         return None
 
     def lines(self) -> list[str]:

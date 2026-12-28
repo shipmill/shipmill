@@ -23,6 +23,7 @@ SETTLED = frozenset(
         Action.SESSION_DEAD,
         Action.PAUSED,
         Action.LAUNCH,
+        Action.PLUGIN_MISSING,
     }
 )
 """S-113-3: the decisions a tick reaches only once no session it doesn't know of runs, so every journalled one, save

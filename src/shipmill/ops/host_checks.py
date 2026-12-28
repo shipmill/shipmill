@@ -26,6 +26,7 @@ from shipmill.domain.gate.gate_records import (
 )
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.domain.gate.plugin_install import GateCli
+from shipmill.domain.gate.watch_plugin import USER_INSTALL
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import TOKEN_FIX, TOKEN_REJECTED
 from shipmill.domain.release.version import Version
@@ -145,7 +146,7 @@ def _log_fix(job: Job, repo: str) -> str:
 
 FAILING_EXIT = 2  # a failing tick's exit code (spec 048, cli._gate_exit)
 # spec 048: a failing tick's decisions that wait on the maintainer; ERROR, a ReleaseError, is STUCK
-TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value})
+TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Action.PLUGIN_MISSING.value})
 # #2602: an UNCHANGED walk's part naming what each hand waits on when every one holds on the maintainer
 HOLDS_ON_MAINTAINER = re.compile(rf"; ({re.escape(MAINTAINER_PART)}: [^;]+)")
 
@@ -194,7 +195,7 @@ def running_shown(record: TickRecord, now: dt.datetime) -> str | None:
 def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> JobProblem | None:
     """Spec 048: the current tick.json's own line on the gate line. A failing tick's cause, `failing
     since <since> (<count> ticks): <action>: <reason>` with the record's fix (S-048-11),
-    waiting on the maintainer for CLAUDE_AUTH and GITHUB_AUTH, and STUCK for
+    waiting on the maintainer for CLAUDE_AUTH, GITHUB_AUTH and PLUGIN_MISSING, and STUCK for
     ERROR (S-048-13); STALLED's line, STUCK, its fix the one its reason ends with; RUNNING's
     session, no problem; QUIET's in-flight part, the gate's own line for it aged to now, no
     problem (S-048-26). None for any other tick"""
@@ -277,6 +278,9 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(
             JobProblem(Verdict.WAITS, f"the gate: {last}", shown, attach.group() if attach else _log_fix(job, repo))
         )
+    elif last.startswith("PLUGIN_MISSING"):  # #3739: no headless session starts until an install applies
+        shown = "paused: the shipmill plugin isn't installed here"
+        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, USER_INSTALL))
     elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
         shown = "paused: Claude Code can't authenticate"
         named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file

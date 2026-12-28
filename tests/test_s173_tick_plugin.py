@@ -3,11 +3,13 @@
 whole-tick cases each test holds"""
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.plugin_install import INSTALLED, GateCli, Installed, Scope
 from shipmill.forge.plugin_release import READ_MARKETPLACE, loaded
 from shipmill.policy.plugin import Loaded
@@ -183,3 +185,18 @@ def test_no_install_that_applies_is_said() -> None:
         f"plugin: no shipmill@shipmill install applies to {MAIN}; the session loads no shipmill skills"
     ]
     assert (read.record()["scope"], read.record()["version"]) == (None, None)
+
+
+def test_s031_32_only_a_list_that_was_read_tells_that_no_install_applies() -> None:
+    """A release GitHub doesn't give hides no missing install; a list that can't be read tells of none"""
+    elsewhere = keyed("local", LATEST, Path("/elsewhere"))
+    assert found(user(LATEST)).none_for() is None
+    assert found(elsewhere).none_for() == str(MAIN)
+    unanswered = loaded(MAIN, MAIN, Host((elsewhere,), ref="latest"), None, None)
+    assert (unanswered.none_for(), unanswered.error) == (str(MAIN), None)
+
+    def refused(argv: Sequence[str], cwd: Path) -> str:
+        raise ShipmillError("claude plugin list failed")
+
+    unread = loaded(MAIN, MAIN, refused, None, None)
+    assert (unread.none_for(), unread.error) == (None, "claude plugin list failed")

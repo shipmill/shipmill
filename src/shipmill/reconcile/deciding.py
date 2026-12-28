@@ -257,7 +257,8 @@ def checked(ports: Ports, given: Given, ready: Ready) -> Ended | Ready:
     if given.dry_run:
         return Ended(shown(step, decision, ready.source, ready.walked.changes), ready.waiting)
     ports.preflights.prepare(identity)
-    return replace(ready, decision=plugin_read(step, decision))
+    decision = plugin_read(step, decision)
+    return replace(ready, decision=decision) if decision.action is Action.LAUNCH else unsettled(ports, ready, decision)
 
 
 def unsettled(ports: Ports, ready: Ready, decision: TickDecision) -> Ended:

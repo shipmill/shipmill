@@ -202,8 +202,9 @@ hooks come with the plugin, asks whether the repo has paths to list under `[hook
 private`, and reads the doctor block before it reports the agent side connected.
 
 The gate runs no self-test before a session, headless or interactive (D-239). It runs from
-`uvx`, so uv and Python are there, and CI tests the rules before each release. Hooks switched
-off in a settings file, or failing on one host, are seen by doctor alone.
+`uvx`, so uv and Python are there, and CI tests the rules before each release. It does start no
+headless session when no install applies to the checkout (S-031-32). An install without its hooks,
+hooks switched off in a settings file, or hooks failing on one host are seen by doctor alone.
 
 ### One rule list with the headless allowlist: no
 

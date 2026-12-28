@@ -363,6 +363,48 @@ def test_a_check_that_fails_stops_the_launch_pauses_the_host_and_leaves_the_chan
     assert [r.digest for r in world.prechecks[-1].reads] == ["old"]
 
 
+@dataclass(frozen=True)
+class Listed:
+    """A plugin list as a launch reads it: folder, the one no install applies to"""
+
+    folder: str | None
+
+    def none_for(self) -> str | None:
+        return self.folder
+
+    def lines(self) -> list[str]:
+        return []
+
+    def record(self) -> dict[str, object]:
+        return {}
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_s031_32_no_headless_session_starts_where_no_install_applies(dry_run: bool) -> None:
+    world = due(3)
+    prechecked(world)
+    world.checks.loaded = Listed("/work/web")
+    found = ended(tick(world.ports(), world.given(dry_run=dry_run))).decision
+    assert (found.action, found.reason) == (
+        Action.PLUGIN_MISSING,
+        "no shipmill@shipmill install applies to /work/web: no headless session starts;"
+        " fix: claude plugin install shipmill@shipmill --scope user",
+    )
+    assert world.checks.refusals == [] and "write the walk" not in world.seen  # the host isn't paused
+    if not dry_run:
+        assert [r.digest for r in world.prechecks[-1].reads] == ["old"]  # the next tick walks again
+
+
+@pytest.mark.parametrize(("mode", "folder"), [(Mode.INTERACTIVE, "/work/web"), (Mode.HEADLESS, None)])
+def test_s031_32_an_interactive_session_starts_and_so_does_one_whose_list_names_no_gap(
+    mode: Mode, folder: str | None
+) -> None:
+    world = due(3)
+    world.agents = config(mode)
+    world.checks.loaded = Listed(folder)
+    assert ready(tick(world.ports(), world.given())).decision.action is Action.LAUNCH
+
+
 # -- a dry run
 
 

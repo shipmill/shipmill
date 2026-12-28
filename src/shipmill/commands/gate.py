@@ -889,6 +889,9 @@ class Plugin:
 
     raw: Loaded
 
+    def none_for(self) -> str | None:
+        return self.raw.none_for()
+
     def lines(self) -> list[str]:
         return self.raw.lines()
 

@@ -19,6 +19,7 @@ from shipmill.domain.gate.launch_preflight import (
     dead_again,
     github_stops,
     login_stops,
+    plugin_stops,
 )
 from shipmill.domain.gate.watch_row import ISSUES, WatchRow
 
@@ -87,10 +88,13 @@ def _asked[Identity](step: Launching[Identity], decision: TickDecision) -> TickD
 
 
 def plugin_read[Identity](step: Launching[Identity], decision: TickDecision) -> TickDecision:
-    """Spec 031: the plugin a session would load, read and reported; it stops no launch"""
+    """Spec 031: the plugin a session would load, read and reported. With none, no headless session starts
+    (#3739), and no pause is written: a person's install clears it on the next tick"""
     with step.timed("preflights"):
         plugin = step.preflights.plugin()
-    return replace(decision, checks=replace(decision.checks, plugin=plugin))
+    checks = replace(decision.checks, plugin=plugin)
+    stop = None if plugin is None or not decision.facts.headless else plugin_stops(plugin.none_for())
+    return replace(decision, checks=checks) if stop is None else decision.stopped(stop.action, stop.reason, checks)
 
 
 def still_due(decision: TickDecision, read: Callable[[], Sequence[WatchRow]]) -> TickDecision:

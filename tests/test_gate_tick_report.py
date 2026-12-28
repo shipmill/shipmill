@@ -119,6 +119,18 @@ WAITS = [
         "GITHUB_AUTH: the App 7 has no installation on acme/web; fix: shipmill app-install acme/web",
         False,
     ),
+    (
+        TickRecord(
+            AT,
+            "PLUGIN_MISSING",
+            "no shipmill@shipmill install applies to /w; fix: claude plugin install shipmill@shipmill --scope user",
+            "claude plugin install shipmill@shipmill --scope user",
+            Failing(AT, 1),
+        ),
+        "PLUGIN_MISSING: no shipmill@shipmill install applies to /w; fix: claude plugin install shipmill@shipmill"
+        " --scope user",
+        False,
+    ),
 ]
 
 

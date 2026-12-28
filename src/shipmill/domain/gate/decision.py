@@ -182,6 +182,10 @@ class PluginRead(Protocol):
 
     def record(self) -> dict[str, object]: ...
 
+    def none_for(self) -> str | None:
+        """The folder no install applies to; None when one does, or when the list couldn't be read"""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Checks:

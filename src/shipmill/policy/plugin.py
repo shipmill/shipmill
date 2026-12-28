@@ -1,6 +1,7 @@
 """What the gate reports of the install its sessions load (spec 031, D-44): each that lags the latest
 release or shadows the user install, one keyed on its linked worktree, its own CLI, and a config whose
-`requires` that install doesn't meet, each with its fix. None of them holds a session"""
+`requires` that install doesn't meet, each with its fix. Of them only the
+lack of an install holds a session, a headless one (#3739)"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -35,7 +36,8 @@ class Loaded:
     against the latest release (None when it wasn't read); each install that applies and lags
     it, each install keyed on the gate's linked worktree, which no session loads, the gate's
     CLI when it lags, and the config's requires when the version sessions load doesn't meet
-    it, with its fix; or the failure that stopped the read. None of them holds a session"""
+    it, with its fix; or the failure that stopped the read. Of them only the
+    lack of an install holds a session, and only a headless one (#3739)"""
 
     project: Path
     install: Installed | None
@@ -47,6 +49,9 @@ class Loaded:
     bound_fix: str | None = None
     error: str | None = None
     shadowing: tuple[Shadow, ...] = ()
+
+    def none_for(self) -> str | None:
+        return str(self.project) if self.install is None and self.error is None else None
 
     def lines(self) -> list[str]:
         """The tick's lines: a failed read, no install that applies, then each finding with its

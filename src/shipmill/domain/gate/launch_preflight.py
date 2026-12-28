@@ -16,6 +16,8 @@ from shipmill.domain.gate.credential import HEADLESS_ONLY, HEADLESS_ONLY_FIX, Ap
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.gate.session_state import Dead
+from shipmill.domain.gate.watch_plugin import USER_INSTALL
+from shipmill.domain.gate.watch_release import PLUGIN
 
 
 class ProbeVerdict(Protocol):
@@ -58,6 +60,15 @@ def github_stops(found: ProbeVerdict) -> LaunchStop | None:
     """Spec 048: a launch still standing after the Claude Code preflight, in either mode and dry run or not,
     asks whether the identity the session writes with reaches the repo"""
     return None if found.ok else LaunchStop(Action.GITHUB_AUTH, found.reason())
+
+
+def plugin_stops(none_for: str | None) -> LaunchStop | None:
+    """#3739: a headless session with no install that applies would have neither the skill its prompt names nor a
+    delivery hook, so none starts. It is this tick's alone: the next one reads the list again"""
+    if none_for is None:
+        return None
+    reason = f"no {PLUGIN} install applies to {none_for}: no headless session starts; fix: {USER_INSTALL}"
+    return LaunchStop(Action.PLUGIN_MISSING, reason)
 
 
 def dead_again(dead: Dead | None, findings: int) -> LaunchStop | None:

@@ -525,6 +525,7 @@ class Action(enum.Enum):
     UNCHANGED = "UNCHANGED"  # the same findings already got a session
     CLAUDE_AUTH = "CLAUDE_AUTH"  # Claude Code can't authenticate on this host: no session starts (#500)
     GITHUB_AUTH = "GITHUB_AUTH"  # the identity sessions write as can't reach the repo: no session starts (spec 048)
+    PLUGIN_MISSING = "PLUGIN_MISSING"  # no install of the plugin applies: no headless session starts (#3739)
     SESSION_DEAD = "SESSION_DEAD"  # the last session ended dead, and another starts (#500)
     PAUSED = "PAUSED"  # a usage limit or a refused credential pauses the sessions' credential (spec 089)
     LAUNCH = "LAUNCH"

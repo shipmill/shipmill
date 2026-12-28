@@ -251,6 +251,12 @@ report, each as one line with its fix:
   bound, the version, and the fix (release, or lower `requires`). It starts the session:
   its CLI calls then refuse with the message above
 
+One finding does hold a headless session (D-239): the list was read and **no install applies to
+the checkout**. The session would have neither the skill its prompt names nor a delivery hook,
+so the tick ends `PLUGIN_MISSING` with `claude plugin install shipmill@shipmill --scope user` as
+its fix and exits 2, writing no pause for the host. The next tick reads the list again. An
+interactive session starts, and so does any session when the list can't be read.
+
 In `doctor` each of these is a WARN, and so is a version sessions load that PyPI doesn't
 serve. `[agents] notify = true` (the default) sends one desktop notification per
 release on the host, when a release first finds an install that lags: the first gate to
@@ -371,6 +377,7 @@ It follows the path D-32 set for `[roadmap]`:
 - S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way to get a person's CLI, say to run `uv tool upgrade shipmill` after each plugin update, and say `doctor` and `status` report a `shipmill` on PATH whose version differs from the plugin's; the run without the install they name is `uvx shipmill <command>`, and neither contains `git+https://github.com/shipmill/shipmill@v0`
   - Amended by D-160 (#2498): `README.md` and `docs/install.md` give the CLI as `uvx shipmill==<plugin version> <command>`, the version in the plugin's `plugin.json`, with no global install, ahead of `uv tool install shipmill`, which is only for use without the plugin and is upgraded with `uv tool upgrade shipmill`; neither calls it the one way nor says to upgrade it after each plugin update; they still say `doctor` and `status` report a `shipmill` on PATH whose version differs from the plugin's, and neither contains `git+https://github.com/shipmill/shipmill@v0`
 - S-031-31: the gate's `claude -p` and `claude --bg` commands carry no `--plugin-dir` (S-031-24's second part, kept when D-164 dropped the rest in #2497)
+- S-031-32: A headless launch whose plugin list was read and names no install that applies to the checkout starts no session: the tick ends `PLUGIN_MISSING` with the install command as its fix, exits 2, pauses no host, and the next tick launches once an install applies; an interactive launch, and one whose list can't be read, start
 
 ## Out of scope
 
@@ -397,6 +404,7 @@ It follows the path D-32 set for `[roadmap]`:
 
 ## Issues
 
+- shipmill/shipmill#3739: S-031-32
 - shipmill/shipmill#548: S-031-1, S-031-2, S-031-3, S-031-4, S-031-5
 - shipmill/shipmill#549: S-031-6, S-031-7
 - shipmill/shipmill#551: S-031-13, S-031-15, S-031-16, S-031-17, S-031-18, S-031-19, S-031-20, S-031-24, S-031-31
@@ -442,3 +450,4 @@ S-031-25 to S-031-30 checked on main at v0.71.0 plus #583's pull request, on 202
 - S-031-29: `doctor.plugin_checks` turns the row into a WARN (doctor exits 1 only on a FAIL); `status.YOURS_ROWS` holds `SHIPMILL_OUTDATED`, and `shipmill_lines` names `uv tool upgrade shipmill` once when S-011-15's line says it too; the row isn't in `AGENT`, so no gate starts or holds a session on it, and a `--version` that times out (10 s) or can't start is the same row (`doesn't answer shipmill --version: <reason>`, `uv tool upgrade shipmill`), never an exit 2 that would stop the gate's tick, held
 - S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way, `uv tool upgrade shipmill` after each plugin update, doctor and status reporting the drift, and `uvx shipmill <command>` (`CR="uvx shipmill"`); neither contains `git+https://github.com/shipmill/shipmill@v0` (grep, 0 matches), held; as amended by D-160 (#2498), `test_s031_30_as_d159_amends_it_the_readme_and_install_md_lead_with_the_plugins_release` and `test_install_md_defines_cr_as_the_plugins_release_and_the_tool_install_after_it` in `tests/test_cli_docs.py` show the plugin's pinned form ahead of `uv tool install shipmill`, passing
 - S-031-31: split from S-031-24 in #2594; `test_s031_31_the_gates_claude_commands_carry_no_plugin_dir` shows neither the `claude --bg` nor the `claude -p` command carries `--plugin-dir`, and no `--plugin-dir` in `src/` (grep), held
+- S-031-32: `test_s031_32_*` pass: a whole `shipmill gate` run without the plugin starts no session, writes no host pause, and launches on the next tick once it is installed; a release that can't be read hides no missing install (D-239)

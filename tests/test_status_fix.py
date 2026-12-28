@@ -259,6 +259,14 @@ def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() ->
     assert status.DECISION.match(last) is not None
 
 
+def test_s031_32_a_gate_without_the_plugin_waits_on_you_with_the_install() -> None:
+    fix = "claude plugin install shipmill@shipmill --scope user"
+    last = f"PLUGIN_MISSING: no shipmill@shipmill install applies to /w: no headless session starts; fix: {fix}"
+    found = facts(gate=gate(job=job(last=last)))
+    assert report(found).verdict is status.Verdict.WAITS
+    assert [(r.text, r.fix) for r in report(found).reasons] == [(f"the gate: {last}", fix)]
+
+
 def test_2497_status_reads_no_pypi_hold_from_the_gates_last_line() -> None:
     # D-164: no tick decides PYPI_WAIT, so status has no paused row for one; a launching tick says nothing
     assert not hasattr(status, "PYPI_WAIT")

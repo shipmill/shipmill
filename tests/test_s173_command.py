@@ -92,6 +92,11 @@ def freed(world: World) -> bool:
     return datetime.fromisoformat(until) <= datetime.now(UTC)
 
 
+def record_of(world: World) -> dict[str, object]:
+    kept: dict[str, object] = json.loads((world.state / "tick.json").read_text(encoding="utf-8"))
+    return kept
+
+
 def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Path) -> None:
     world = World.made(tmp_path)
     first = launched(world)
@@ -132,6 +137,21 @@ def test_s026_16_a_gate_launches_past_what_an_older_release_left_of_the_hooks_se
     cmd = [*HERE, "--repo", str(world.checkout), "history"]
     told = subprocess.run(cmd, capture_output=True, text=True, env=world.env, check=False)
     assert (told.returncode, told.stderr) == (0, "") and "HOOKS_FAILED" in told.stdout
+
+
+def test_s031_32_a_gate_without_the_plugin_starts_no_session_until_it_is_installed(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    gone = tmp_path / "no-plugin"
+    gone.touch()
+    refused = world.gate()
+    assert refused.returncode == 2 and "PLUGIN_MISSING: no shipmill@shipmill install applies to " in refused.stdout
+    assert record_of(world)["fix"] == "claude plugin install shipmill@shipmill --scope user"
+    assert not (tmp_path / "state" / "shipmill" / "host" / "pauses.jsonl").exists()
+
+    gone.unlink()
+    ran = world.gate()
+    assert (ran.returncode, ran.stderr) == (0, "") and "LAUNCH: " in ran.stdout
+    assert [json.loads(line)["action"] for line in world.journal()] == ["PLUGIN_MISSING", "LAUNCH"]
 
 
 # -- a dry run
