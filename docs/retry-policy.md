@@ -151,8 +151,7 @@ caller's own runner. A
 path that retries on its own joins them rather than adding a second mechanism. One path
 predates this page and keeps its own: `ops/release_land.py`'s pushes, which are git's, not gh's, and never
 land twice (the tag's runs again only once `git ls-remote` shows no tag on origin; the sync's
-is rebuilt on a fresh fetch, and a sync that landed leaves a CHANGELOG section that stops the
-rebuild with the release's error).
+is rebuilt on a fresh fetch, unless that fetch shows the sync landed; the release commit's runs once).
 
 | Rule | Built in | Covers |
 |---|---|---|
