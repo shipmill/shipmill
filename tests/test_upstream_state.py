@@ -92,6 +92,7 @@ class Forge:
         self.issues: dict[tuple[str, str, int], dict[str, Any]] = {}
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self.broken: str | None = None  # a repo whose runner answers every query with an error
+        self.missing = "NOT_FOUND"  # the error of a child that isn't there
 
     def add(
         self,
@@ -179,7 +180,9 @@ class Forge:
                     wanted = (variables[f"o{i}"].lower(), variables[f"n{i}"].lower(), variables[f"k{i}"])
                     if wanted not in self.issues:
                         data[f"c{i}"] = {"issueOrPullRequest": None}
-                        errors.append({"type": "NOT_FOUND", "message": f"Could not resolve to an issue {wanted[2]}"})
+                        path = [f"c{i}", "issueOrPullRequest"]
+                        why = f"Could not resolve to an issue {wanted[2]}"
+                        errors.append({"type": self.missing, "path": path, "message": why})
                         continue
                     item = self.issues[wanted]
                     node = {"__typename": item["kind"], "state": item["state"], "closedAt": item["closedAt"]}
@@ -454,6 +457,47 @@ def test_3718_a_report_with_more_than_a_page_of_blocked_by_exits_2(tmp_path: Pat
     assert f"{HOME}#1 has more than 100 blockedBy, which this read does not page" in message
 
 
+@pytest.mark.parametrize("missing", ["NOT_FOUND", "FORBIDDEN"])
+def test_3758_an_unreadable_child_outside_the_product_is_its_own_reports_alone(tmp_path: Path, missing: str) -> None:
+    """Deleted, or made private: the other reports, one that shares the query among them, read as before"""
+    forge = Forge()
+    forge.missing = missing
+    forge.add(f"{HOME}#1")
+    forge.add(f"{HOME}#2", read_by(depends=(f"{STRANGER}#99", f"{API}#8")))
+    forge.add(f"{HOME}#3", read_by(depends=(f"{STRANGER}#7",)))
+    forge.add(f"{API}#8", labels=(), state="CLOSED", reason="COMPLETED")
+    forge.add(f"{STRANGER}#7", labels=())
+    code, rows = run_state(forge, checkout(tmp_path), "--bot-login", BOT)
+    progress = f"children 1/2 closed {API}#8:closed {STRANGER}#99:unreadable"
+    assert (code, states(rows)) == (
+        1,
+        {
+            f"{HOME}#1": ("ROUTE_DUE", "no children"),
+            f"{HOME}#2": (
+                "CHILD_UNREADABLE",
+                f"{STRANGER}#99 can't be read: Could not resolve to an issue 99, {progress}",
+            ),
+            f"{HOME}#3": ("ROUTED", f"children 0/1 closed {STRANGER}#7:open"),
+        },
+    )
+
+
+def test_3758_a_report_with_an_unreadable_child_alone_needs_no_agent(tmp_path: Path) -> None:
+    forge = Forge()
+    forge.add(f"{HOME}#2", read_by(depends=(f"{STRANGER}#99",)))
+    code, rows = run_state(forge, checkout(tmp_path), "--bot-login", BOT)
+    assert (code, [row["state"] for row in rows]) == (0, ["CHILD_UNREADABLE"])
+
+
+@pytest.mark.parametrize("missing", ["RATE_LIMITED", "INTERNAL"])
+def test_3758_another_error_on_an_outside_child_still_exits_2(tmp_path: Path, missing: str) -> None:
+    forge = Forge()
+    forge.missing = missing
+    forge.add(f"{HOME}#1")
+    forge.add(f"{HOME}#2", read_by(depends=(f"{STRANGER}#99",)))
+    assert "Could not resolve to an issue 99" in refused(forge, checkout(tmp_path), "--bot-login", BOT)
+
+
 @pytest.mark.parametrize(
     ("config", "said"),
     [
@@ -655,6 +699,7 @@ def test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports(ws: Modul
         upstream_row(f"{SDK}#5", "CLOSE_DUE"),
         upstream_row(f"{SDK}#6", "UNTRUSTED"),
         upstream_row(f"{SDK}#7", "ASKED"),
+        upstream_row(f"{SDK}#8", "CHILD_UNREADABLE"),
     ]
     read, calls = answering(reports(*lines))
     w = ws.configured(CONFIG, tmp_path, repo=HOME, bot_login=BOT)
@@ -662,10 +707,12 @@ def test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports(ws: Modul
     assert [(r.state, r.subject, r.detail) for r in rows] == [
         ("UPSTREAM_DUE", HOME, f"ROUTE_DUE {HOME}#1; ANSWERED {API}#3; CLOSE_DUE {SDK}#5"),
         ("UPSTREAM_ASKED", HOME, f"{HOME}#2 {SDK}#7"),
+        ("UPSTREAM_CHILD_UNREADABLE", HOME, f"{SDK}#8"),
         ("UPSTREAM_UNTRUSTED", HOME, f"{SDK}#6"),
     ]
-    assert [r.json()["agent"] for r in rows] == [True, False, False]
+    assert [r.json()["agent"] for r in rows] == [True, False, False, False]
     assert "UPSTREAM_DUE" in ws.AGENT and "UPSTREAM_ASKED" in ws.ACTION and "UPSTREAM_ASKED" not in ws.AGENT
+    assert "UPSTREAM_CHILD_UNREADABLE" in ws.ACTION and "UPSTREAM_CHILD_UNREADABLE" not in ws.AGENT
     assert "UPSTREAM_UNTRUSTED" not in ws.ACTION and "UPSTREAM_UNTRUSTED" not in ws.AGENT
     assert all("a note" not in (r.detail + (r.fix or "")) for r in rows)  # refs only, never a report's text (D-16)
     # one read, of the checkout, with the --bot-login
@@ -683,6 +730,7 @@ def test_s038_21_the_gate_starts_a_session_for_due_reports_only(ws: ModuleType, 
     assert decision(upstream_row(f"{API}#3", "CLOSE_DUE")) == Action.LAUNCH
     assert decision(upstream_row(f"{API}#3", "ASKED"), upstream_row(f"{API}#4", "UNTRUSTED")) == Action.QUIET
     assert decision(upstream_row(f"{API}#4", "ROUTED")) == Action.QUIET
+    assert decision(upstream_row(f"{API}#4", "CHILD_UNREADABLE")) == Action.QUIET
 
 
 @pytest.mark.parametrize(

@@ -56,6 +56,11 @@ class ReportState(StrEnum):
     with a check whose children landed and whose newest check comment is check-waiting: a person runs
     its check by hand (#740)"""
 
+    CHILD_UNREADABLE = "CHILD_UNREADABLE"
+    """A child outside the product can't be read any more, deleted or made private (D-243): a person takes
+    the wait off or restores the access. The note names each such child and GitHub's reason, then the
+    children as ROUTED's does"""
+
     ROUTED = "ROUTED"
     """A child is still open; the note is "children K/N closed", then each child"""
 
@@ -82,10 +87,16 @@ NOT_LANDED = frozenset({"NOT_PLANNED", "CLOSED_UNMERGED"})
 
 @dataclass(frozen=True, slots=True)
 class Child:
-    """A child's state as `ref_state` reads it, and when it closed, None while open"""
+    """A child's state as `ref_state` reads it, and when it closed, None while open; or `UNREADABLE`, with
+    GitHub's reason in `unread`"""
 
     state: str
     closed: str | None
+    unread: str | None = None
+
+    @classmethod
+    def unreadable(cls, why: str) -> Child:
+        return cls("UNREADABLE", None, why)
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +181,9 @@ def classify(
     shown = " ".join(f"{named(at)}:{kids[at].state.lower()}" for at in sorted(kids, key=fold))
     closed = sum(1 for kid in kids.values() if kid.state in CLOSED)
     progress = f"children {closed}/{len(kids)} closed {shown}"
+    lost = [f"{named(at)} can't be read: {kids[at].unread}" for at in sorted(kids, key=fold) if kids[at].unread]
+    if lost:
+        return ReportState.CHILD_UNREADABLE, f"{'; '.join(lost)}, {progress}"
     if closed < len(kids):
         return ReportState.ROUTED, progress
     if any(kid.state in NOT_LANDED for kid in kids.values()):

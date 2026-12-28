@@ -80,25 +80,29 @@ def link(hub: RelationHub, given: Link) -> Effect[Linking]:
     if failed is None and one.plan and not given.relation_only:
         lines.append(f"{one.ref} is a goal plan: its body kept as accepted (spec 028), no record of the wait")
     error = None if failed is None else str(failed)
-    return Effect(_linking(given, one, other, state, lines, error), writes.done)
+    return Effect(_linking(given, one, other.ref, state, lines, error), writes.done)
 
 
 def unlink(hub: RelationHub, given: Link) -> Effect[Linking]:
     """The link and every record of it gone. The relation goes first, since only its removal tells
     whether the forge refuses it, and one that stays still holds the item, so no comment says otherwise.
-    That comment goes before the records, which a run that failed leaves for the next to find"""
-    one, other = _both(hub, given, Code.BAD_ARGUMENTS, leaving=True)
+    That comment goes before the records, which a run that failed leaves for the next to find. An issue
+    outside the product that no login reads any more leaves only the records to take off"""
+    one = _waiting(hub, given)
+    try:
+        other = _other(hub, given, one, Code.BAD_ARGUMENTS, leaving=True)
+    except ItemUnread as unread:
+        if given.child or not given.outside:
+            raise
+        return _unlink_unread(hub, given, one, unread)
     lines: list[str] = []
     failed, related, kept = None, False, False
-    if one.kind is Kind.PULL:
-        held = [wait.comment for wait in one.waits] if one.wait == other.ref else []
-    else:
-        held = [] if given.child else [w.comment for w in one.waits if w.holds and w.item == other.ref]
+    paired, held = (False, []) if given.child else _records(one, other.ref)
+    if one.kind is not Kind.PULL:
         try:
             related = hub.related(one, other, given.kind)
         except RelationFailed as error:
             failed = error
-    paired = not given.child and other.ref in one.pair
     with Writes() as writes:
         if related:
             try:
@@ -109,35 +113,74 @@ def unlink(hub: RelationHub, given: Link) -> Effect[Linking]:
             except RelationFailed as error:
                 failed, kept = error, True
         if not kept and (related or paired or held):
-            note = UNLINKED.format(other="a private item" if _unnameable(one, other) else other.ref)
-            if one.newest is None or not one.newest.startswith(note):
-                writes.made(hub.comment(one.ref, note))
-        if paired:
-            left = tuple(ref for ref in one.pair if ref != other.ref)
-            body = item_marks.with_depends(one.body, one.ref.repo, left)
-            if body is None:
-                raise ValueError(f"{one.ref}'s item pair names {other.ref}, so it opens the body")
-            writes.made(hub.rewrite(one.ref, body))
-            lines.append(f"removed from {one.ref}: depends={other.ref} in its item pair")
-        for comment in held:  # oldest first, so that the pair which holds is the last to go
-            writes.made(hub.delete_comment(one.ref, comment))
-            if one.kind is Kind.ISSUE:
-                lines.append(f"removed from {one.ref}: the waits-on comment {comment} on {other.ref}")
-        if held and one.kind is Kind.PULL:
-            lines.append(f"removed from {one.ref}: the waits-on pair on {other.ref}")
+            _note_unlinked(hub, writes, one, "a private item" if _unnameable(one, other) else other.ref)
+        _drop_records(hub, writes, one, other.ref, paired, held, lines)
         gone = bool(lines)
     if failed is not None:
         lines.append(f"text only: {failed}")
     if not gone and not kept:
         lines.append(LinkState.NOT_LINKED)
     state = LinkState.NOT_LINKED if failed is None else LinkState.TEXT_ONLY
-    return Effect(_linking(given, one, other, state, lines, None if failed is None else str(failed)), writes.done)
+    return Effect(_linking(given, one, other.ref, state, lines, None if failed is None else str(failed)), writes.done)
+
+
+def _unlink_unread(hub: RelationHub, given: Link, one: Linkable, unread: ItemUnread) -> Effect[Linking]:
+    """The records of a wait on an issue that no login reads any more, deleted or made private, taken off.
+    The forge shows no relation to such an issue and removes none, so the answer says that one may be left"""
+    ref = given.other
+    lines: list[str] = []
+    paired, held = _records(one, ref)
+    with Writes() as writes:
+        if paired or held:  # it may be private by now, so a public item's text doesn't name it
+            _note_unlinked(hub, writes, one, ref if one.private else "an issue that can't be read")
+        _drop_records(hub, writes, one, ref, paired, held, lines)
+    if not lines:
+        said = f"{one.ref} has no record of a wait on {ref}, which can't be read: {unread}"
+        fix = f"remove a relation GitHub still shows on {one.ref}'s own page, as someone who reads both"
+        raise refuse(Code.UNREAD_BLOCKER, said, fix, rule="D-241")
+    if one.kind is Kind.PULL:
+        return Effect(_linking(given, one, ref, LinkState.NOT_LINKED, lines), writes.done)
+    error = f"GitHub's own blocked-by relation to {ref}, if there is one: the issue can't be read ({unread})"
+    lines.append(f"not removed: {error}")
+    return Effect(_linking(given, one, ref, LinkState.TEXT_ONLY, lines, error), writes.done)
+
+
+def _records(one: Linkable, ref: ItemRef) -> tuple[bool, list[int]]:
+    """Shipmill's own records of one's wait on ref: whether its item pair names it, and the waits-on
+    comments, on a pull request every one once the newest holds it on ref"""
+    if one.kind is Kind.PULL:
+        return ref in one.pair, [wait.comment for wait in one.waits] if one.wait == ref else []
+    return ref in one.pair, [wait.comment for wait in one.waits if wait.holds and wait.item == ref]
+
+
+def _note_unlinked(hub: RelationHub, writes: Writes, one: Linkable, other: ItemRef | str) -> None:
+    note = UNLINKED.format(other=other)
+    if one.newest is None or not one.newest.startswith(note):
+        writes.made(hub.comment(one.ref, note))
+
+
+def _drop_records(
+    hub: RelationHub, writes: Writes, one: Linkable, ref: ItemRef, paired: bool, held: Sequence[int], lines: list[str]
+) -> None:
+    if paired:
+        left = tuple(on for on in one.pair if on != ref)
+        body = item_marks.with_depends(one.body, one.ref.repo, left)
+        if body is None:
+            raise ValueError(f"{one.ref}'s item pair names {ref}, so it opens the body")
+        writes.made(hub.rewrite(one.ref, body))
+        lines.append(f"removed from {one.ref}: depends={ref} in its item pair")
+    for comment in held:  # oldest first, so that the pair which holds is the last to go
+        writes.made(hub.delete_comment(one.ref, comment))
+        if one.kind is Kind.ISSUE:
+            lines.append(f"removed from {one.ref}: the waits-on comment {comment} on {ref}")
+    if held and one.kind is Kind.PULL:
+        lines.append(f"removed from {one.ref}: the waits-on pair on {ref}")
 
 
 def _linking(
-    given: Link, one: Linkable, other: Linkable, state: LinkState, lines: Sequence[str], error: str | None = None
+    given: Link, one: Linkable, other: ItemRef, state: LinkState, lines: Sequence[str], error: str | None = None
 ) -> Linking:
-    return Linking(given.command, item=one.ref, other=other.ref, link=state, error=error, lines=tuple(lines))
+    return Linking(given.command, item=one.ref, other=other, link=state, error=error, lines=tuple(lines))
 
 
 # -- what `wait` does too --------------------------------------------------------------------------
@@ -207,18 +250,27 @@ def kept_plan(one: Linkable, failed: RelationFailed) -> Refusal | None:
 # -- a link's own steps ----------------------------------------------------------------------------
 
 
-def _both(hub: RelationHub, given: Link, on_pull: Code, *, leaving: bool = False) -> tuple[Linkable, Linkable]:
-    """Both items read; a pull request may wait, on an issue or a pull request, and be nothing else. A link
-    that leaves is taken off an outside item the host's login reads, once the App can't"""
+def _both(hub: RelationHub, given: Link, on_pull: Code) -> tuple[Linkable, Linkable]:
+    """Both items read; a pull request may wait, on an issue or a pull request, and be nothing else"""
+    one = _waiting(hub, given)
+    return one, _other(hub, given, one, on_pull)
+
+
+def _waiting(hub: RelationHub, given: Link) -> Linkable:
     if given.item == given.other:
         raise refuse(Code.BAD_ARGUMENTS, f"{given.item} can't be linked to itself", rule="S-041-11")
     one = hub.item(given.item)
     if given.child and one.kind is Kind.PULL:
         raise refuse(Code.BAD_ARGUMENTS, f"{one.ref} is a pull request, not an issue")
+    return one
+
+
+def _other(hub: RelationHub, given: Link, one: Linkable, on_pull: Code, *, leaving: bool = False) -> Linkable:
+    """A link that leaves is taken off an outside item the host's login reads, once the App can't"""
     other = _outside(hub, given.other, leaving=leaving) if given.outside else hub.item(given.other)
     if other.kind is Kind.PULL and one.kind is not Kind.PULL:
         raise refuse(on_pull, f"{other.ref} is a pull request, not an issue")
-    return one, other
+    return other
 
 
 def _outside(hub: RelationHub, ref: ItemRef, *, leaving: bool) -> Linkable:
@@ -240,13 +292,13 @@ def _hold_pull(hub: RelationHub, given: Link, one: Linkable, other: Linkable) ->
         fix = f"record its body's reading, depends={other.ref}, with `{cli_command()} readings record`"
         raise refuse(Code.BAD_ARGUMENTS, said, fix, rule="S-160-23")
     if other.ref in one.depends:
-        return Effect(_linking(given, one, other, LinkState.ALREADY, [LinkState.ALREADY]), Writes().done)
+        return Effect(_linking(given, one, other.ref, LinkState.ALREADY, [LinkState.ALREADY]), Writes().done)
     collect(*unholdable(one, other))
     with Writes() as writes:
         why = "a pull request has no blocked-by relation to hold it"
         writes.made(hub.comment(one.ref, hold_text(other.ref, one.ref.repo, why)))
     lines = [f"added to {one.ref}: a waits-on pair on {other.ref}"]
-    return Effect(_linking(given, one, other, LinkState.LINKED, lines), writes.done)
+    return Effect(_linking(given, one, other.ref, LinkState.LINKED, lines), writes.done)
 
 
 def _unrecordable(given: Link, one: Linkable, other: Linkable, failed: RelationFailed) -> Refusal | None:

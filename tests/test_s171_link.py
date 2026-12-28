@@ -365,6 +365,79 @@ def test_2862_a_wait_is_taken_off_an_issue_the_app_no_longer_reads(tmp_path: Pat
     assert OUTSIDE not in world.item["issue"]["body"] and world.labels == []
 
 
+def gone(world: Product, *repos: str) -> None:
+    """Issues deleted or made private after a wait on them was recorded: no login reads them any more"""
+    for login in (HOST, SESSION):
+        world.gh.hidden[login] = set(repos)
+
+
+# proves: S-038-11
+@pytest.mark.parametrize("config", [COMPONENT, HOME, APP], ids=["component", "home", "no product"])
+@pytest.mark.parametrize("record", ["pair", "comment", "pull"])
+def test_3758_the_records_of_a_wait_on_an_issue_no_login_reads_are_taken_off(
+    tmp_path: Path, config: str, record: str
+) -> None:
+    world = product(tmp_path, config)
+    if record == "comment":
+        world.state["items"]["7"] = issue(7, login="amy")
+    if record == "pull":
+        world.item["issue"]["pull_request"] = {}
+    refusing(world, "addBlockedBy")
+    link, _ = both(f"{OUTSIDE}#9")
+    assert world.run(*link).code == 0
+    assert OUTSIDE in "".join((world.item["issue"]["body"], *world.bodies))
+    gone(world, OUTSIDE)
+    done = world.run("unlink", *link[1:], "--json")
+    assert done.code == 0, done.out
+    assert OUTSIDE not in "".join((world.item["issue"]["body"], *world.bodies)) and world.labels == []
+    assert ["an issue that can't be read" in body for body in world.bodies] == [True]
+    if record == "pull":  # no relation holds a pull request, so nothing is left
+        assert (done.json["link"], done.json["error"]) == ("not linked", None)
+    else:
+        assert done.json["link"] == "text only" and done.json["lines"][-1] == f"not removed: {done.json['error']}"
+        assert f"GitHub's own blocked-by relation to {OUTSIDE}#9" in done.json["error"]
+
+
+# proves: S-038-11, S-126-20
+def test_3758_a_wait_no_record_holds_is_refused_with_what_is_left_to_do(tmp_path: Path) -> None:
+    world = product(tmp_path, COMPONENT)
+    link, _ = both(f"{OUTSIDE}#9")
+    assert world.run(*link, "--json").json["link"] == "linked"
+    gone(world, OUTSIDE)
+    before = list(world.steps)
+    done = world.run("unlink", *link[1:], "--json")
+    assert (done.code, done.codes, world.steps) == (2, ["UNREAD_BLOCKER"], before)
+    assert f"{OUTSIDE}#9" in done.json["refusals"][0]["message"] and done.json["refusals"][0]["fix"]
+
+
+# proves: S-038-11
+@pytest.mark.parametrize("broken", [0, 1])
+def test_3758_an_unlink_from_an_unreadable_issue_that_fails_is_finished_by_a_rerun(tmp_path: Path, broken: int) -> None:
+    world = product(tmp_path, COMPONENT)
+    body = item_marks.with_depends(OWN, REPO, (ItemRef(OUTSIDE, 9),))
+    assert body is not None
+    world.state["items"]["7"] = issue(7, body=body)
+    gone(world, OUTSIDE)
+    world.fail(broken)
+    argv = ("unlink", "#7", "--blocked-by", f"{OUTSIDE}#9", "--json")
+    assert world.run(*argv).code == 2
+    again = world.run(*argv)
+    assert OUTSIDE not in world.item["issue"]["body"] and len(world.bodies) == 1
+    assert again.code == 0 and world.labels == []
+
+
+# proves: S-038-29
+def test_3758_an_unreadable_issue_of_the_products_own_repos_keeps_its_records(tmp_path: Path) -> None:
+    """The product's token may still see the relation, so no note says that nothing holds the item"""
+    world = product(tmp_path)
+    body = item_marks.with_depends(OWN, REPO, (ItemRef(API, 9),))
+    assert body is not None
+    world.state["items"]["7"] = issue(7, body=body)
+    gone(world, API)
+    done = world.run("unlink", "#7", "--blocked-by", f"{API}#9", "--json")
+    assert (done.code, done.codes, world.steps) == (2, ["FAILED"], [])
+
+
 # proves: S-038-11, S-038-29
 @pytest.mark.parametrize(
     ("config", "login", "argv"),

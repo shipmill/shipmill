@@ -56,6 +56,7 @@ ACTION = frozenset(
         "MILESTONE_RELEASED",  # spec 068: a watch pass closes it, as it renames an overtaken one
         "UPSTREAM_DUE",
         "UPSTREAM_ASKED",
+        "UPSTREAM_CHILD_UNREADABLE",  # D-243: a person's, since no session can restore the access
         "UPSTREAM_UNREADABLE",
         "VETOED",
         "AGENT_DRAFT",  # D-67: the App's own draft with nothing open on it, a session marks it ready (#914)

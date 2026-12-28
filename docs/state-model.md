@@ -75,7 +75,7 @@ Who reads which forms:
 | `status` buckets | needs decision, upgrade, to triage, to build, in progress, parked, open; for pull requests to land, to merge, parked, drafts, open | `triage_states.py`, `status.py` (code) | none | `status` |
 | Hand states | a hand keyed by fingerprint (tiers 1, 2, 5, 7) or by `<kind> #N` per subject (tiers 3, 4, 6), with `at`, `session`, `head`, `rollup`, `idle`, `waits`, `wake`, `ended` (ok, limit, auth, error, github_limit, disk, no_github), `errors`, `until` | `domain/gate/gate_records.py` `Hand` (code) | `handed.json`, local to the gate's host | the walk (retry, idle, wake), `watch_state.py` (GATE_IDLE), `item_status.py` |
 | Intake, plans, goals, projects | OVERLAP, ACCEPTED, NEW_FEEDBACK, ...; PLAN_DUE ... PLAN_DECLINED; GOAL_*; PROJECT_* | `intake_state.py` (script) | none | tier 7, sessions |
-| Upstream reports | ROUTE_DUE, ANSWERED, CLOSE_DUE, VERIFY_DUE, CHECK_FAILED, ASKED, ROUTED, UNTRUSTED | `upstream_state.py` (script) | none | tier 5, sessions |
+| Upstream reports | ROUTE_DUE, ANSWERED, CLOSE_DUE, VERIFY_DUE, CHECK_FAILED, ASKED, CHILD_UNREADABLE, ROUTED, UNTRUSTED | `upstream_state.py` (script) | none | tier 5, sessions |
 | Pull request verdicts | READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED | `pr_gate.py` (script) | none | github-pr-triage |
 | Claims | claimed, released, not claimed, held, not ready | `ops/claim.py` (code, spec 102) | `refs/shipmill/claims/<N>` on GitHub, with `holder` and `until` | the walk skips a claimed subject (S-102-4); sessions |
 

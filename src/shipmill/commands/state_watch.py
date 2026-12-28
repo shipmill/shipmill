@@ -1079,7 +1079,7 @@ def upstream_rows(w: Watch, read: UpstreamRead = read_upstream) -> list[WatchRow
         if waits is not None and waits == plugin_version():
             return [pypi_wait_row(waits, "upstream reports")]
         return [watch_upstream.upstream_unreadable_row(w.repo, w.root, f"error: {reason(exc)}", UPSTREAM_STATE)]
-    return watch_upstream.upstream_report_rows(w.repo, found.rows)
+    return watch_upstream.upstream_report_rows(w.repo, found.rows, " ".join(shipmill_cli(w.asked.tool)))
 
 
 # -- this host: its sessions, its gate and its plugin -----------------------------------------------

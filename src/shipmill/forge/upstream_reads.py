@@ -1,10 +1,11 @@
 """The open `upstream` reports of a product's repos, read from GitHub for `state upstream` (spec 038):
 the home repo through plain gh, the session's, and each listed repo through `shipmill gh --product
 <repo>`, with the coordinator's product token. Any GraphQL error, or a page that can't be read, fails
-the read, so a report is never partial."""
+the read, so a report is never partial; the one exception is a child outside the product that GitHub
+says isn't there or may not be read, which is its own report's to show (D-243)."""
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
@@ -14,6 +15,7 @@ from shipmill.domain.items.upstream_reports import Child, named
 from shipmill.forge import pinned_cli
 from shipmill.forge.graphql_pages import Runner, Variables
 from shipmill.forge.repo_reads import Execute
+from shipmill.forge.whole_reads import NO_ACCESS
 
 type Readers = Callable[[str], Runner]
 """The runner that reads a repo, owner/name, as the config spells it"""
@@ -120,14 +122,25 @@ def product_readers(home: str, product_gh: Callable[[], list[str]], execute: Exe
 
 def data_of(run: Runner, query: str, variables: Variables, what: str) -> dict[str, Any]:
     """The data of one query; any GraphQL error refuses the read"""
-    response = run(query, variables)
-    errors = response.get("errors")
+    return answered(run(query, variables), what)
+
+
+def answered(response: dict[str, Any], what: str, allowed: Collection[str] = ()) -> dict[str, Any]:
+    """The data of a response; any GraphQL error refuses the read, but one that says an item under an
+    alias in allowed isn't there or may not be read"""
+    errors = [e for e in response.get("errors") or [] if unread_alias(e) not in allowed]
     if errors:
-        raise ShipmillError(f"reading {what}: {first_error(list(errors))}")
+        raise ShipmillError(f"reading {what}: {first_error(errors)}")
     data = response.get("data")
     if not isinstance(data, dict):
         raise ShipmillError(f"reading {what}: no data in the GraphQL response")
     return data
+
+
+def unread_alias(error: object) -> str | None:
+    """The alias of the repo or the item an error says isn't there or may not be read; None for any other"""
+    path = error.get("path") if isinstance(error, dict) and error.get("type") in NO_ACCESS else None
+    return str(path[0]) if isinstance(path, list) and 1 <= len(path) <= 2 else None
 
 
 def first_error(errors: list[Any]) -> str:
@@ -213,7 +226,9 @@ class Product:
 
     def child_states(self, refs: Sequence[Ref]) -> dict[Ref, Child]:
         """Each child's state, an issue's or a pull request's, and when it closed, grouped by the runner
-        of its repo, CHUNK per query; a child that can't be read refuses the read"""
+        of its repo, CHUNK per query. A child that can't be read refuses the read, but one outside the
+        product, whose access nobody here controls, reads as unreadable, with why (D-243)"""
+        outside = {ref for ref in refs if f"{ref[0]}/{ref[1]}".lower() not in self.spelled}
         groups: dict[str, list[Ref]] = {}
         for ref in refs:
             key, _ = self.reader(f"{ref[0]}/{ref[1]}")
@@ -222,18 +237,23 @@ class Product:
         for key, group in groups.items():
             _, run = self.reader(key)
             for start in range(0, len(group), CHUNK):
-                states.update(child_chunk(run, group[start : start + CHUNK]))
+                states.update(child_chunk(run, group[start : start + CHUNK], outside))
         return states
 
 
-def child_chunk(run: Runner, chunk: Sequence[Ref]) -> dict[Ref, Child]:
+def child_chunk(run: Runner, chunk: Sequence[Ref], outside: Collection[Ref]) -> dict[Ref, Child]:
     variables: Variables = {}
     for i, (owner, name, number) in enumerate(chunk):
         variables.update({f"o{i}": owner, f"n{i}": name, f"k{i}": number})
     what = "the children " + " ".join(named(r) for r in chunk)
-    data = data_of(run, children_query(len(chunk)), variables, what)
+    response = run(children_query(len(chunk)), variables)
+    data = answered(response, what, {f"c{i}" for i, ref in enumerate(chunk) if ref in outside})
+    unread = {unread_alias(error): first_error([error]) for error in response.get("errors") or []}
     states = {}
     for i, ref in enumerate(chunk):
+        if f"c{i}" in unread:
+            states[ref] = Child.unreadable(unread[f"c{i}"])
+            continue
         node = (data.get(f"c{i}") or {}).get("issueOrPullRequest")
         if not isinstance(node, dict):
             raise ShipmillError(f"reading the child {named(ref)}: no such issue or pull request")
