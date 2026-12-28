@@ -505,6 +505,16 @@ Its code is 1.2 times as long as the code it replaced, and as long as spec 173 g
 lines the tests added, 42,475 were golden files, recordings and fixtures. The last pull request deletes the golden
 files with the old whole-tick tests, about 56,000 lines, so they are not in the row.
 
+4.4 is built. Its pull requests were measured on 2026-12-28, one for each build issue of spec 174 but the
+last, which holds the docs and this row:
+
+| Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
+|---|---|---|---|---|
+| 4.4 release workflows, spec 174 | 6 | 12,170 | 8,293 | 8,753 and 7,046 |
+
+Its code is 1.2 times as long as the code it replaced, and 0.8 times what spec 174 gave its slices. The
+tests grew by about 2,100 lines (3,309 added, 1,174 deleted).
+
 The effort was not measured, so its column stands as the first estimate. Most of a move's lines
 are lifted, so they cost less than new ones.
 

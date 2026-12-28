@@ -7,9 +7,9 @@ from typing import Any, NoReturn
 import pytest
 
 from shipmill.domain.gate.pull_change import FileChange
+from shipmill.domain.items.labelled_issue import AuthoredIssue
 from shipmill.domain.release.deployment import Deployment, DeploymentStatus
 from shipmill.errors import ReleaseError
-from shipmill.github import AuthoredIssue
 
 from .conftest import POLICY, Repo
 from .moved_commands import answer, refused_by, text

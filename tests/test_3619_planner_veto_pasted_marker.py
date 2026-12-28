@@ -8,7 +8,6 @@ from typing import cast
 
 from shipmill.domain.release import veto
 from shipmill.domain.release.hub_items import IssueComment
-from shipmill.github import GitHub
 from shipmill.item_marks import HOME
 
 from . import questions, threads
@@ -30,7 +29,7 @@ class Apps:
 
 
 def trust(app_id: int | None) -> veto.Trust:
-    return veto.Trust(cast(GitHub, Apps()), app_id)
+    return veto.Trust(cast(veto.AppIds, Apps()), app_id)
 
 
 def thread(body: str, author: str = "amy", bot: bool = False) -> list[IssueComment]:

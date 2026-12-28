@@ -15,8 +15,8 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.reference import ItemRef
+from shipmill.forge.write_answers import comment_edited, commented, created, item_closed, write_answer
 from shipmill.forge.writer import Writer
-from shipmill.github import comment_edited, commented, created, item_closed, write_answer
 
 VIEWER = ("api", "graphql", "-f", "query={viewer{login}}", "--jq", ".data.viewer.login")
 COMMENTS = (

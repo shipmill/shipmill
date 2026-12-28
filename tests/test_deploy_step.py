@@ -9,9 +9,10 @@ import pytest
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.pull_change import FileChange, RunAttempt, RunJob
 from shipmill.domain.release.workflow_file import jobs
-from shipmill.github import GhCli
+from shipmill.forge.pull_gh import PullGh
 
 from .conftest import POLICY, Repo
+from .script_gh import script_read
 from .test_decide_cli import BASE, HEAD, FakePulls, commit, run, zones_of
 
 CONFIG = CONFIG_PATH.as_posix()
@@ -248,7 +249,7 @@ def test_s063_5_an_attempt_url_reads_that_attempt_and_a_job_url_the_latest(repo:
 def test_s063_5_every_request_classify_makes_is_a_get(
     tmp_path: Path, repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Through GhCli against a gh that answers from a script and records each call"""
+    """Through PullGh against a gh that answers from a script and records each call"""
     commit(repo, POLICY + ENVIRONMENTS)
     body = f"- Proof: {RUN}"
     pull = {
@@ -278,7 +279,7 @@ def test_s063_5_every_request_classify_makes_is_a_get(
         encoding="utf-8",
     )
     script.chmod(0o755)
-    found = run(repo, "--pr", "7", pulls=GhCli(repo.root, gh=str(script), ledger=tmp_path / "host-ledger"))
+    found = run(repo, "--pr", "7", pulls=PullGh(script_read(repo.root, script)))
     assert zones_of(found) == {"security": "ask"}  # the run covers build
     calls = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert any("actions/runs/55/attempts/2/jobs" in c for c in calls)

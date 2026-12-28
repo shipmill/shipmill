@@ -18,3 +18,15 @@ class LabelledIssue:
     @property
     def closed(self) -> bool:
         return self.closed_at is not None
+
+
+@dataclass(frozen=True, slots=True)
+class AuthoredIssue:
+    """An issue with who opened it: whether the account is a Bot, and its author_association
+    (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...), as the issues REST endpoint gives them;
+    login is the author's, which the trust read asks write access of (D-223), None unread"""
+
+    issue: LabelledIssue
+    bot: bool
+    association: str
+    login: str | None = None

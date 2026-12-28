@@ -12,13 +12,16 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import MARKER, marked
 from shipmill.domain.gate.pull_change import IssueParent, SpecIssue
+from shipmill.domain.release.workflow_run import Missing
 from shipmill.errors import ReleaseError
-from shipmill.github import GhCli, Missing, issue_parent_of, read_plan_state
+from shipmill.forge.plan_reads import read_plan_state
+from shipmill.forge.pull_gh import PullGh, issue_parent_of
 from shipmill.model import Labels
 
 from . import items, plans, threads
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
+from .script_gh import script_read
 from .test_decide_cli import SPEC, FakePulls, approving, commit, issue, run, zones_of
 
 NOTIFY = POLICY + '\n[decisions]\naccepted-spec = "notify"\n'
@@ -202,7 +205,7 @@ def test_s122_5_gh_reads_an_issues_parent_through_graphql(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     script.chmod(0o755)
-    assert GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").issue_parent(12) == IssueParent(
+    assert PullGh(script_read(tmp_path, script)).issue_parent(12) == IssueParent(
         5, "o/demo", "open", Labels.of(["goal-plan"])
     )
     (args,) = (tmp_path / "args").read_text(encoding="utf-8").splitlines()

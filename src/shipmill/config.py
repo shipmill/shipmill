@@ -16,6 +16,7 @@ from shipmill.policy.table import _REQUIRED as _REQUIRED
 from shipmill.policy.table import CONFIG_PATH as CONFIG_PATH
 from shipmill.policy.table import Table as Table
 from shipmill.policy.table import _branch_refusal as _branch_refusal
+from shipmill.policy.table import branch_in as branch_in
 from shipmill.policy.table import branch_name as branch_name
 from shipmill.policy.table import loads as loads
 from shipmill.policy.table import raw as _parse
@@ -61,17 +62,6 @@ def policy_branch(root: Path) -> str | None:
     if not path.is_file():
         return None
     return branch_in(path.read_text(encoding="utf-8"), str(path))
-
-
-def branch_in(text: str, where: str) -> str | None:
-    """The top-level `branch` a config's text sets, None without the key; where names the
-    file, or the ref it was read at, in a refusal"""
-    value = _parse(text, where).get("branch")
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value:
-        raise ReleaseError(f"{where}: branch must be a non-empty string, got {value!r}")
-    return branch_name(value, where)
 
 
 # -- the watch's reader (#3115): the environments, the autonomy levels, [agents], and [product]

@@ -241,7 +241,6 @@ def test_s160_21_a_typed_done_reports_only_through_its_reading() -> None:
 def test_s160_21_the_veto_windows_count_a_veto_only_through_its_reading() -> None:
     from shipmill.domain.release import veto
     from shipmill.domain.release.hub_items import IssueComment
-    from shipmill.github import GitHub
 
     from . import questions
 
@@ -250,7 +249,7 @@ def test_s160_21_the_veto_windows_count_a_veto_only_through_its_reading() -> Non
     typed = IssueComment("amy", False, "OWNER", later, "veto: keep it open", 2)
     stamp = later.strftime("%Y-%m-%dT%H:%M:%SZ")
     reading = IssueComment("amy", False, "OWNER", later, threads.reading(2, stamp, repo=REPO, veto=True), 3)
-    trust = veto.Trust(cast(GitHub, None), None)  # an OWNER is trusted with no App asked
+    trust = veto.Trust(cast(veto.AppIds, None), None)  # an OWNER is trusted with no App asked
     now = DECIDED_AT + dt.timedelta(days=30)  # the window's until is long past
     # spec 160 section 1: a trusted typed veto no reading covers yet holds as unread, never releases
     [waiting] = veto.windows("#5", [decision, typed], now, trust)
@@ -331,7 +330,6 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     triage, the veto windows, pr_gate and intake, since the binding drops every other key"""
     from shipmill.domain.release import veto
     from shipmill.domain.release.hub_items import IssueComment
-    from shipmill.github import GitHub
     from shipmill.ops import gate_vetoes
 
     from . import questions
@@ -359,7 +357,7 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     decision = IssueComment("amy", False, "OWNER", DECIDED_AT, questions.decided("triage-verdict", DECIDED_AT), 1)
     typed = IssueComment("eve", False, "NONE", later, "veto: keep it open", 2)
     reading = IssueComment("amy", False, "OWNER", later, threads.reading(2, stamp, repo=REPO, veto=True), 3)
-    trust = veto.Trust(cast(GitHub, None), None)
+    trust = veto.Trust(cast(veto.AppIds, None), None)
     assert veto.windows("#5", [decision, typed, reading], DECIDED_AT + dt.timedelta(days=30), trust) == []
     planned = read({**plan(said("accept W-1", 11, **eve)), **assignee}, 0, answer="accept", works=["W-1"])
     assert plan_answers.plan_answer(planned, BOT, MAINTAINERS) is None

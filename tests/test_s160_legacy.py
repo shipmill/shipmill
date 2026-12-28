@@ -19,7 +19,6 @@ from shipmill.domain.release import veto
 from shipmill.domain.release.hub_items import IssueComment
 from shipmill.errors import ReleaseError
 from shipmill.forge.release_reads import parse_shipped_pulls
-from shipmill.github import GitHub
 from shipmill.item_marks import HOME
 
 from . import reviews, source_tree, threads
@@ -269,7 +268,7 @@ class Apps:
         return 7
 
 
-trusted = veto.Trust(cast(GitHub, Apps()), 7)
+trusted = veto.Trust(cast(veto.AppIds, Apps()), 7)
 
 
 def windows(

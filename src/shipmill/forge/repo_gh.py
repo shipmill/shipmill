@@ -11,11 +11,15 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import LOGIN
+from shipmill.domain.release.workflow_run import Forbidden, Missing
 from shipmill.forge.call_ledger import host_ledger
 from shipmill.forge.call_path import call
+from shipmill.forge.gh_output import status_named
 
 type Run = Callable[[list[str]], subprocess.CompletedProcess[str]]
 """Runs one gh command"""
+type Read = Callable[..., str]
+"""gh's output for its arguments, a failure refused: `RepoGh.read`, or a workflow's `WorkflowWriter.read`"""
 
 INSTALL = "install the GitHub CLI (https://cli.github.com) and put it on PATH"
 HELD = 50
@@ -24,9 +28,12 @@ HELD = 50
 
 class RepoGh:
     """The reads of one checkout's repo, by the host's gh login or the token in the environment.
-    run stands in for gh"""
+    run stands in for gh, and gh is the program run: a name on the environment's PATH, or a path"""
 
-    def __init__(self, root: Path, run: Run | None = None, environ: Mapping[str, str] = os.environ) -> None:
+    def __init__(
+        self, root: Path, run: Run | None = None, environ: Mapping[str, str] = os.environ, gh: str = "gh"
+    ) -> None:
+        self._program = gh
         self._root = root
         self._environ = environ
         self._run = run or self._call
@@ -39,18 +46,14 @@ class RepoGh:
 
     def read(self, *args: str) -> str:
         """gh's output"""
-        done = self._run(["gh", *args])
+        done = self._run([self._program, *args])
         if done.returncode != 0:
             said = (done.stderr or done.stdout).strip()[:500]
             raise ShipmillError(f"gh {' '.join(args[:3])} failed: {said}")
         return done.stdout
 
     def _json(self, *args: str) -> Any:
-        text = self.read(*args)
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            raise ShipmillError(f"gh {' '.join(args[:3])} printed no JSON: {text.strip()[:200]!r}") from None
+        return read_json(self.read, *args)
 
     def open_issues(self, label: str) -> list[str]:
         """`#N title` of each open issue with the label"""
@@ -69,3 +72,31 @@ class RepoGh:
         if LOGIN.fullmatch(login) is None or login.endswith("[bot]"):
             raise ShipmillError(f"gh api user -q .login printed {login[:100]!r}, not a GitHub login")
         return login
+
+
+def read_json(read: Read, *args: str) -> Any:
+    """gh's output read as JSON; one that is none is refused"""
+    text = read(*args)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        raise ShipmillError(f"gh {' '.join(args[:4])} printed no JSON: {text.strip()[:200]!r}") from None
+
+
+def by_status(read: Read) -> Read:
+    """read, its refusal for the token's permissions a `Forbidden`, and for a record GitHub doesn't have a
+    `Missing`"""
+
+    def asked(*args: str) -> str:
+        try:
+            return read(*args)
+        except ShipmillError as exc:
+            said = str(exc)
+            code = status_named(said)
+            if code == 403 and "rate limit" not in said.lower():  # a 403 for a rate limit isn't a permission
+                raise Forbidden(said) from None
+            if code in (404, 410):
+                raise Missing(said) from None
+            raise
+
+    return asked

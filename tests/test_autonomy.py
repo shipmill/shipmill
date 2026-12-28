@@ -13,8 +13,8 @@ from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentN
 from shipmill.domain.release import release_marks
 from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
 from shipmill.errors import ReleaseError
-from shipmill.github import OPEN_LIMIT, PROPOSAL_LABEL
-from shipmill.ops.release_proposal import Outcome, close_released, marker, propose, run_url
+from shipmill.github import PROPOSAL_LABEL
+from shipmill.ops.release_proposal import OPEN_LIMIT, Outcome, close_released, marker, propose, run_url
 from shipmill.policy import Lane, Policy
 from shipmill.version import Version
 

@@ -75,6 +75,17 @@ def branch_name(value: str, where: str) -> str:
     return value
 
 
+def branch_in(text: str, where: str) -> str | None:
+    """The top-level `branch` a config's text sets, None without the key; where names the
+    file, or the ref it was read at, in a refusal"""
+    value = raw(text, where).get("branch")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise ShipmillError(f"{where}: branch must be a non-empty string, got {value!r}")
+    return branch_name(value, where)
+
+
 def _branch_refusal(name: str) -> str | None:
     if not name:
         return "it is empty"

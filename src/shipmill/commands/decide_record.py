@@ -9,7 +9,8 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.release.area_record import Area, AreaState
-from shipmill.github import GhCli
+from shipmill.forge.record_gh import RecordGh
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout
 from shipmill.host.git import Git
 from shipmill.host.release_tree import ReleaseTree
@@ -46,6 +47,10 @@ class DecideRecord(ops.Result):
     areas: tuple[AreaRow, ...]
 
 
+def record_reads(root: Path) -> RecordReads:
+    return RecordGh(RepoGh(root).read)
+
+
 def read(root: Path, reads: RecordReads) -> DecideRecord:
     settings = checkout.required(root)
     tree, label = ReleaseTree(Git(root)), settings.operate.incident_label
@@ -53,6 +58,6 @@ def read(root: Path, reads: RecordReads) -> DecideRecord:
     return DecideRecord(NAME, found.clean_releases, tuple(AreaRow.of(area) for area in found.areas))
 
 
-def run(argv: Sequence[str], reads: Callable[[Path], RecordReads] = GhCli) -> DecideRecord:
+def run(argv: Sequence[str], reads: Callable[[Path], RecordReads] = record_reads) -> DecideRecord:
     root = checkout.top(arguments(NAME, f"Print {HELP}.").parse_args(argv).repo)
     return read(root, reads(root))

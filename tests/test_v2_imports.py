@@ -74,13 +74,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " form moves with setup's commands, 4.5",
     ),
     (
-        "shipmill.host.git",
-        "shipmill.config",
-        ("branch_in",),
-        "the `branch` a config's text sets, read with no `requires` check (#694), which `config.policy_branch`"
-        " reads too. Removed by 4.4, when the releases' readers of one key move to `policy`",
-    ),
-    (
         "shipmill.host.checkout",
         "shipmill.cli_command",
         (),
@@ -113,7 +106,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             f"shipmill.{old}",
             names,
             "the read token a person's read commands mint (spec 112): the App's id, its key and API, and the"
-            " tick's settling, shared with the gate and `status`. Removed when those move, 4.4 and 4.5",
+            " tick's settling, shared with the gate and `status`. Removed when `agents` moves, 4.5 (S-175-27)",
         )
         for old, names in (("agents", ("app_id_of",)),)
     ),
@@ -123,7 +116,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             f"shipmill.{old}",
             names,
             "the read token of the gate's App (spec 093): the App's id, its key, its API and the minting, shared"
-            " with a session's own token. Removed when the App's module moves, 4.4 and 4.5",
+            " with a session's own token. Removed when `agents` moves, 4.5 (S-175-27)",
         )
         for old, names in (("agents", ("app_id_of",)),)
     ),
@@ -251,13 +244,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         (),
         "the config's refused keys, said once per command with those the old reader says. Removed by 4.6, with it",
     ),
-    (
-        "shipmill.commands.gh",
-        "shipmill.github",
-        ("GhCli", "find_gh"),
-        "gh found on PATH, and the reads of the pull request a merge names and of who decided it. Removed by 4.4,"
-        " with the last caller of `GhCli`",
-    ),
     *(
         ("shipmill.forge.writer", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
         for old, names, why, phase in (
@@ -297,18 +283,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the pinned command in an upgrade issue. Removed by 4.6, with the package's own names",
     ),
     (
-        "shipmill.forge.item_hub",
-        "shipmill.github",
-        ("comment_edited", "commented", "created", "item_closed", "write_answer"),
-        "how GitHub's answer to a write reads, which `GhCli`'s own writes read too. Removed by 4.4, the releases",
-    ),
-    (
-        "shipmill.forge.pool_hub",
-        "shipmill.github",
-        ("item_closed",),
-        "how GitHub gives an issue's close, as `forge.item_hub` reads it. Removed by 4.4, the releases",
-    ),
-    (
         "shipmill.commands.entry",
         "shipmill.cli",
         (),
@@ -327,30 +301,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.cli_command",
         (),
         "the CLI's form of `init`, which a missing release workflow's refusal names. Removed by 4.5, setup",
-    ),
-    (
-        "shipmill.ops.area_record",
-        "shipmill.github",
-        ("AuthoredIssue",),
-        "the incident record `GhCli` returns, its author with it. Removed by 4.6, with `GhCli`",
-    ),
-    (
-        "shipmill.ops.spec_approval",
-        "shipmill.github",
-        ("Missing",),
-        "the 404 `GhCli` raises for an issue that is gone. Removed by 4.4, with the last caller of `GhCli`",
-    ),
-    (
-        "shipmill.commands.decide_classify",
-        "shipmill.github",
-        ("GhCli",),
-        "the pull request's and the production record's reads. Removed by 4.4, with operate's",
-    ),
-    (
-        "shipmill.commands.decide_record",
-        "shipmill.github",
-        ("GhCli",),
-        "the incidents' and deployments' reads, which operate makes too. Removed by 4.4, with operate",
     ),
     (
         "shipmill.forge.product_gh",
@@ -1806,6 +1756,23 @@ def test_s173_37_the_golden_files_and_the_old_ticks_cases_are_gone_and_the_page_
     page = (root / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
     size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
     assert "| 4.3 gate and tick, spec 173 | 31 | 89,763 | 25,331 | 20,944 and 17,933 |" in size
+
+
+# What spec 174's section 4 lists as deleted in the phase
+RELEASE_MODULES = (
+    *("planner", "land", "propose", "stamp", "changelog", "fragments", "milestones", "veto", "release_marks"),
+    *("operate", "downstream", "ruleset", "workflows", "scripts/changelog_guard", "scripts/release_ready"),
+)
+
+
+# proves: S-174-19
+def test_s174_19_no_entry_waits_on_the_releases_their_modules_are_gone_and_the_page_measures_them() -> None:
+    assert [entry[:2] for entry in ALLOWED if re.search(r"\b4\.4\b", entry[3])] == []
+    old = Path(__file__).resolve().parent.parent / "src" / "shipmill"
+    assert [name for name in RELEASE_MODULES if (old / f"{name}.py").exists() or (old / name).is_dir()] == []
+    page = (Path(__file__).resolve().parent.parent / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
+    size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
+    assert "| 4.4 release workflows, spec 174 | 6 | 12,170 | 8,293 | 8,753 and 7,046 |" in size
 
 
 # -- S-173-4: `host`, D-237's rules -------------------------------------------------------------

@@ -17,12 +17,12 @@ from typing import Protocol
 
 from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.labelled_issue import AuthoredIssue
 from shipmill.domain.release.area_record import Area, AreaState, Record
 from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, tag_of
 from shipmill.domain.release.release_marks import incident as incident_pair
 from shipmill.domain.release.tag import Tag
 from shipmill.domain.release.version import Version
-from shipmill.github import AuthoredIssue
 from shipmill.policy.decide import CleanReleases
 
 

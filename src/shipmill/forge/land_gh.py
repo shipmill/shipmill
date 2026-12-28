@@ -2,20 +2,16 @@
 release starts, written by the workflow's own token (`forge.workflow_writer`)"""
 
 import datetime as dt
-import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.cut_text import fit
 from shipmill.domain.release.deployment import StartedRun
-from shipmill.domain.release.workflow_run import ACTIVE_STATUSES, Forbidden, Missing, RunState
-from shipmill.forge.gh_output import status_named
+from shipmill.domain.release.workflow_run import ACTIVE_STATUSES, RunState
+from shipmill.forge.repo_gh import Read, by_status, read_json
 from shipmill.forge.workflow_writer import WorkflowWriter
-
-type Read = Callable[..., str]
-"""gh's output for its arguments, a failure refused: `RepoGh.read` or `WorkflowWriter.read`"""
 
 NOTES_LIMIT = 125_000
 """The characters GitHub takes in a release's notes"""
@@ -27,20 +23,10 @@ class RunReads:
     GitHub doesn't serve `Missing`"""
 
     def __init__(self, read: Read) -> None:
-        self._read = read
+        self._read = by_status(read)
 
     def _api(self, *args: str) -> Any:
-        try:
-            text = self._read("api", "-X", "GET", *args)
-        except ShipmillError as exc:
-            said = str(exc)
-            code = status_named(said)
-            if code == 403 and "rate limit" not in said.lower():  # a 403 for a rate limit isn't a permission
-                raise Forbidden(said) from None
-            if code in (404, 410):
-                raise Missing(said) from None
-            raise
-        return json.loads(text)
+        return read_json(self._read, "api", "-X", "GET", *args)
 
     def active_runs(self, workflow: str) -> list[StartedRun]:
         """The workflow's runs on any branch that haven't finished, newest first (the newest 100 of each status)"""

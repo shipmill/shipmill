@@ -748,17 +748,17 @@ def test_s050_5_ghcli_writes_end_with_the_marker_a_cut_body_included(tmp_path: P
 
 
 def test_s050_5_a_proposal_stored_with_the_marker_reads_unchanged(tmp_path: Path) -> None:
-    """upsert compares the stored body less the marker GhCli ended it with, cut or not"""
+    """upsert compares the stored body less the marker the writer ended it with, cut or not"""
     bodies = TestLongBodies()
     mark = marker(Lane.STABLE)
     short = f"{mark}\nshort"
-    assert upsert(bodies.gh(tmp_path, marked(short)), frozenset(), mark, "t", short, "fix") == (7, Outcome.UNCHANGED)
+    assert upsert(bodies.hub(tmp_path, marked(short)), frozenset(), mark, "t", short, "fix") == (7, Outcome.UNCHANGED)
     long = f"{mark}\n{bodies.big(BODY_LIMIT * 2)}"
-    assert upsert(bodies.gh(tmp_path), frozenset(), mark, "t", long, "fix") == (7, Outcome.OPENED)
+    assert upsert(bodies.hub(tmp_path), frozenset(), mark, "t", long, "fix") == (7, Outcome.OPENED)
     stored = bodies.sent(tmp_path)
-    assert upsert(bodies.gh(tmp_path, stored), frozenset(), mark, "t", long, "fix") == (7, Outcome.UNCHANGED)
+    assert upsert(bodies.hub(tmp_path, stored), frozenset(), mark, "t", long, "fix") == (7, Outcome.UNCHANGED)
     changed = f"{mark}\n- changed\n{bodies.big(BODY_LIMIT * 2)}"
-    assert upsert(bodies.gh(tmp_path, stored), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
+    assert upsert(bodies.hub(tmp_path, stored), frozenset(), mark, "t", changed, "fix") == (7, Outcome.UPDATED)
 
 
 # -- S-050-6 -------------------------------------------------------------------------------------

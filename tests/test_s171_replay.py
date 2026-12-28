@@ -3,6 +3,7 @@ recording. `RUNS` holds each recorded run; `CHANGED` names the runs whose outcom
 
 import os
 import re
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -10,10 +11,12 @@ from typing import Any
 import pytest
 
 from shipmill.commands.decide_classify import Reads
-from shipmill.github import GhCli
+from shipmill.forge.pull_gh import PullGh
+from shipmill.forge.record_gh import RecordGh
 
 from .replay import Replay, differences
 from .replay_runs import FOLDER, args_of, kept, pushed, replays, world_of
+from .script_gh import script_read
 from .write_world import BOT, REPO, World, comment, item
 
 HELD = {path.stem: kept(path.stem) for path in FOLDER.glob("*.json")}
@@ -217,8 +220,8 @@ def test_s171_31_review_record_writes_the_bytes_the_release_wrote(tmp_path: Path
     for at, (run, replay) in enumerate(replays(held)):
         world = world_of(held, tmp_path, replay)
         path = f"{replay.install(tmp_path / str(at))}:{os.environ['PATH']}"
-        classify = GhCli(world.root, env={"PATH": path}, ledger=tmp_path / "budget")
-        world.given["review_record"] = {"reads": lambda root, gh=classify: Reads(gh, gh, None)}
+        read = script_read(world.root, Path(shutil.which("gh", path=path) or "gh"))
+        world.given["review_record"] = {"reads": lambda root, read=read: Reads(PullGh(read), RecordGh(read), None)}
         done = world.run(*args_of(run, tmp_path), "--text")
         assert replay.state["unknown"] == [], run["name"]
         # `writes`, not `sent()`: a review is sent once, so it must hold no call pair either

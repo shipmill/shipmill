@@ -8,11 +8,10 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from shipmill.config import branch_in
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.tag import Tag
 from shipmill.domain.release.version import PATTERN, TAG_PREFIX, Version
-from shipmill.policy.table import CONFIG_PATH
+from shipmill.policy.table import CONFIG_PATH, branch_in
 
 REMOTE = "origin"
 WORKFLOWS = ".github/workflows/"  # the CI a run resolves at its own commit, not at the tree it releases
