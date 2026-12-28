@@ -20,11 +20,11 @@ def upstream_unreadable_row(repo: str, repo_dir: Path, error: str, script: Path)
     return made("UPSTREAM_UNREADABLE", repo, first, fix)
 
 
-def upstream_report_rows(repo: str, reports: Sequence[ReportRow]) -> list[WatchRow]:
+def upstream_report_rows(repo: str, reports: Sequence[ReportRow], shipmill: str) -> list[WatchRow]:
     """UPSTREAM_DUE (the reports the coordinator routes, takes the answer of, closes, or runs or follows
     up the ## Check of, spec 042), UPSTREAM_ASKED (a question the maintainer owes), UPSTREAM_CHILD_UNREADABLE
     (a child outside the product a person takes off or gets back, D-242), and UPSTREAM_UNTRUSTED (reports by
-    an author the coordinator doesn't trust, D-16)"""
+    an author the coordinator doesn't trust, D-16). shipmill is how a person runs the CLI"""
     listed: dict[ReportState, list[str]] = {}
     for report in reports:
         listed.setdefault(report.state, []).append(report.ref)
@@ -35,8 +35,8 @@ def upstream_report_rows(repo: str, reports: Sequence[ReportRow]) -> list[WatchR
     if asked := " ".join(listed.get(ReportState.ASKED, ())):
         rows.append(made("UPSTREAM_ASKED", repo, asked, f"answer the needs-decision question on {asked}"))
     if stuck := " ".join(listed.get(ReportState.CHILD_UNREADABLE, ())):
-        see = f"see each one's child with `shipmill state upstream {repo}`"
-        fix = f"{see}, then `shipmill unlink` it in the report's repo"
+        see = f"see each one's child with `{shipmill} state upstream {repo}`"
+        fix = f"{see}, then `{shipmill} unlink` it in the report's repo"
         rows.append(made("UPSTREAM_CHILD_UNREADABLE", repo, stuck, fix))
     if untrusted := " ".join(listed.get(ReportState.UNTRUSTED, ())):
         review = f"review them in an interactive session: {skill_fix('github-issue-triage', repo)}"

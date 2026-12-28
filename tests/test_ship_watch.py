@@ -1915,6 +1915,7 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
                 ReportRow("x/b#4", ReportState.UNTRUSTED, TITLE),
                 ReportRow("x/b#5", ReportState.CHILD_UNREADABLE, TITLE),
             ],
+            "uvx shipmill==0.36.0",
         ),
         ws.upstream_unreadable_row(REPO, CHECKOUT, f"error: {TITLE}", ws.UPSTREAM_STATE),
         ws.pypi_wait_row("0.66.0", "the release plan"),
@@ -2008,7 +2009,8 @@ FIXES = {
     "UPSTREAM_DUE": ["/shipmill:github-issue-triage o/r"],
     "UPSTREAM_ASKED": ["answer the needs-decision question on x/b#2"],
     "UPSTREAM_CHILD_UNREADABLE": [  # #3758
-        "see each one's child with `shipmill state upstream o/r`, then `shipmill unlink` it in the report's repo"
+        "see each one's child with `uvx shipmill==0.36.0 state upstream o/r`, "
+        "then `uvx shipmill==0.36.0 unlink` it in the report's repo"
     ],
     "UPSTREAM_UNTRUSTED": ["review them in an interactive session: /shipmill:github-issue-triage o/r"],
     "UPSTREAM_UNREADABLE": ["see why: uv run --directory /work/r --no-project python {upstream} o/r"],
