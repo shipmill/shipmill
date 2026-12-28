@@ -180,6 +180,7 @@ def two_blockers(with_root: bool) -> tuple[Source, dict[int, dict[str, Any]]]:
     closes the maintainer's root, the pull request waiting on the answer"""
     blocked = reading(ISSUE, "BLOCKED")
     blocked["note"] = f"waits on {REPO}#{BLOCKER}:open, {REPO}#{AGENTS_PULL}:open"
+    blocked |= {"blocked_by": [f"{REPO}#{BLOCKER}"], "depends": [f"{REPO}#{AGENTS_PULL}"]}  # S-094-18
     triage = {ISSUE: blocked, BLOCKER: reading(BLOCKER, "IN_PROGRESS", f"#{PULL}:open")}
     pulls = {AGENTS_PULL: pull()} | ({PULL: pull()} if with_root else {})
     return Source({3: [HANDED_PULL], 4: [ASKED] if with_root else []}, pulls=pulls), triage

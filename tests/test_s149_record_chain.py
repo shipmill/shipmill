@@ -37,7 +37,7 @@ ROWS = {
 
 def fixture() -> dict[int, dict[str, Any]]:
     return {
-        ISSUE: reading(ISSUE, "BLOCKED", f"waits on {REPO}#{BLOCKER}:open"),
+        ISSUE: reading(ISSUE, "BLOCKED", f"waits on {REPO}#{BLOCKER}:open", blocked_by=[f"{REPO}#{BLOCKER}"]),
         BLOCKER: reading(BLOCKER, "IN_PROGRESS", f"#{PULL}:open"),
     }
 

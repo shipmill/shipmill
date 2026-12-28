@@ -63,7 +63,8 @@ def pull_verdict(number: int, word: str, head: str, *said: str) -> PullVerdict:
 
 
 def reading(number: int, state: str, note: str = "", **more: Any) -> dict[str, Any]:
-    return {"number": number, "state": state, "note": note, "title": f"issue {number}", "updated": NOW.isoformat()}
+    line = {"number": number, "state": state, "note": note, "title": f"issue {number}", "updated": NOW.isoformat()}
+    return line | more  # S-094-18: a line's relations, such as blocked_by, beside its note
 
 
 def issues(*found: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -308,7 +309,8 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
     hands = {"PRS_OPEN #3": Hand(GateSession("s1"), AT, ended=End.OK)}
     source = Source({3: [PRS], 6: [FIRST, NEXT]}, pulls={n: pull() for n in (3, 4, 5, 6)})
     printed = (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
-    triage = issues(reading(7, "NEW"), reading(11, "UNBLOCKED"), reading(30, "BLOCKED", "waits on romamo/demo#7:open"))
+    blocked = reading(30, "BLOCKED", "waits on romamo/demo#7:open", blocked_by=["romamo/demo#7"])
+    triage = issues(reading(7, "NEW"), reading(11, "UNBLOCKED"), blocked)
     found = listed(walked(tmp_path, source, hands), triage, Verdicts({3: GateVerdict("BLOCKED", SHA, printed)}))
     text = lines(found, "holder")[len(found.next.lines()) :]  # S-149-9: next comes first
     assert text[:2] == [f"{REPO}: 3 open issues, 4 pull requests", "  open items: 7"]
@@ -336,7 +338,8 @@ def test_s141_6_the_text_by_holder_and_by_tier(tmp_path: Path) -> None:
 
 
 def test_s141_listing_waits_on_and_blocks_come_from_the_readings(tmp_path: Path) -> None:
-    triage = issues(reading(7, "BLOCKED", f"waits on {REPO}#9:open"), reading(9, "POSTPONED", "later"))
+    blocked = reading(7, "BLOCKED", f"waits on {REPO}#9:open", blocked_by=[f"{REPO}#9"])
+    triage = issues(blocked, reading(9, "POSTPONED", "later"))
     found = by_number(listed(walked(tmp_path, Source({})), triage))
     assert found[7]["waits_on"] == [f"{REPO}#9"]
     assert [b["ref"] for b in found[9]["blocks"]] == [f"{REPO}#7"]

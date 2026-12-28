@@ -143,9 +143,10 @@ def test_s153_3_shown_is_the_number_in_home() -> None:
 # -- S-153-4: the record's references stop being text --------------------------------------------
 
 
-def lines(note: str) -> list[status.Issue]:
+def lines(note: str, blocked_by: tuple[str, ...] = ()) -> list[status.Issue]:
+    relations = {"blocked_by": list(blocked_by)} if blocked_by else {}  # S-094-18: the line's relations
     found = [
-        {"number": 3, "state": "BLOCKED", "title": "t", "note": note, "parent": "Acme/Home#7"},
+        {"number": 3, "state": "BLOCKED", "title": "t", "note": note, "parent": "Acme/Home#7"} | relations,
         {"number": 11, "state": "NEEDS_PR", "title": "t", "note": ""},
     ]
     return parse_issues("\n".join(json.dumps(x) for x in found))
@@ -158,27 +159,28 @@ def test_s153_4_the_records_references_are_item_refs() -> None:
     assert not hasattr(status, "PARENT_REF")
 
 
-def blocked(note: str) -> status.Issue:
-    """#3, as the gate's walk reads it (triage_line.waits_on gives its record's waits_on)"""
-    return lines(note)[0]
+def blocked(note: str, *on: str) -> status.Issue:
+    """#3, as the gate's walk reads it (triage_line.waits_on gives its record's waits_on), blocked by on"""
+    return lines(note, on)[0]
 
 
 def test_s153_4_the_walks_waits_on_and_parent_are_item_refs() -> None:
-    issue = blocked("waits on other/lib#2:open, acme/web#11:open")
+    issue = blocked("waits on other/lib#2:open, acme/web#11:open", "other/lib#2", "acme/web#11")
     assert waits_on("acme/web", issue) == (ItemRef("other/lib", 2), ItemRef("acme/web", 11))
     assert issue.parent == ItemRef("acme/home", 7)
     assert waits_on("acme/web", lines("")[1]) == ()
 
 
 def test_s153_4_one_item_under_two_spellings_of_its_repo_is_listed_once() -> None:
-    got = waits_on("acme/web", blocked("waits on Other/Lib#2:open, other/lib#2:open"))
+    got = waits_on("acme/web", blocked("waits on Other/Lib#2:open, other/lib#2:open", "Other/Lib#2", "other/lib#2"))
     assert [str(r) for r in got] == ["Other/Lib#2"]  # the first spelling
 
 
 def test_s153_4_a_closed_wait_on_no_item_counts_for_nothing_as_on_main() -> None:
-    # triage_state.py reads `Depends on #0` and drops the gone item as a closed one: the walk
-    # counts only the waits that are open
-    assert waits_on("acme/web", blocked("waits on acme/web#0:closed, acme/web#11:open")) == (ItemRef("acme/web", 11),)
+    # triage_state.py drops a gone or closed item from the line's relations: the walk counts only the
+    # waits that are open, and never reads them off the note (S-094-18)
+    issue = blocked("waits on acme/web#0:closed, acme/web#11:open", "acme/web#11")
+    assert waits_on("acme/web", issue) == (ItemRef("acme/web", 11),)
 
 
 def test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message() -> None:

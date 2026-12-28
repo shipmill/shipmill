@@ -405,6 +405,7 @@ def test_773_the_script_prints_the_coordinator_note_with_home(tmp_path: Path) ->
                     {"kind": "blocker", "on": f"{HOME}#11", "state": "open", "until": None, "vetoed": None, "pr": None}
                 ],
             },
+            "depends": [f"{HOME}#11"],  # S-094-18: its mark, whose unread state still holds
         }
     ]
     assert "needs-decision" not in proc.stdout
