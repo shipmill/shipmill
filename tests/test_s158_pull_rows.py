@@ -16,6 +16,9 @@ import pytest
 
 from shipmill import model, question_family
 from shipmill.agent_marker import marked
+from shipmill.commands import items_show, state_watch
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts
@@ -26,6 +29,7 @@ from shipmill.store.answers import ANSWER_AGE, StoredReads
 from shipmill.store.cache import Cache, Mode
 
 from . import answer_shown, questions, threads, triage_rules, verdicts
+from . import test_2857_ready_unreviewed as unreviewed_case
 from . import watch_out as watch
 from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
 from .test_s158_triage_facts import BOT, author, said
@@ -493,6 +497,43 @@ def test_2857_an_agents_ready_pull_request_the_gate_reads_unreviewed_is_no_perso
     facts = item_facts.pull_facts(node(PULL, reviewed), SPLIT, bot_login=BOT)
     plain = triage_rules.rules(tmp_path, RETRY, GitHub(), no_process, item_rules.Setup(bot_login=BOT), "propose")
     assert plain.pull(facts, {facts.ref: facts}, NOW) == model.PullRow("PRS_PARKED TO_MERGE")
+
+
+def test_2857_items_shows_review_read_is_the_watchs(tmp_path: Path) -> None:
+    """items show reads the merge gate's review as `state watch` does, the gate's reads and its review step
+    (`ops.gate_review.owed`), on the same stand-in gh: an agent's pull request whose record names no writer,
+    covers an older head, or is missing reads UNREVIEWED, one whose record names a writer at its head doesn't,
+    and a person's reads none"""
+    views = {n: unreviewed_case.viewed() for n in (7, 8, 9, 10)} | {4: unreviewed_case.viewed("amy", "By hand")}
+    records = {
+        7: [unreviewed_case.record(writer=None)],
+        8: [unreviewed_case.record(unreviewed_case.OLDER)],
+        9: [],
+        10: [unreviewed_case.record()],
+    }
+    bot, repo = unreviewed_case.BOT, unreviewed_case.REPO
+    for number, owed in ((7, True), (8, True), (9, True), (10, False), (4, False)):
+        here = items_show.review_owed(ItemRef(repo, number), bot, tmp_path, unreviewed_case.Gh(views, records))
+        watched = state_watch.review_owed(number, repo, bot, str(tmp_path), unreviewed_case.Gh(views, records))
+        assert (bool(here), here) == (owed, watched), number
+
+
+def test_2857_items_show_reads_each_pull_requests_review_once_and_refuses_what_the_gate_cant_judge(
+    tmp_path: Path,
+) -> None:
+    asked: list[ItemRef] = []
+
+    def owed(found: ItemRef, bot: str | None, top: Path) -> str:
+        asked.append(found)
+        if found.number == 5:
+            raise GateError("gh pr view failed")
+        return "no review on record" if found.number == 7 else ""
+
+    unreviewed = items_show.gate_unreviewed(tmp_path, BOT, owed)
+    assert (unreviewed(ref(7)), unreviewed(ref(7)), unreviewed(ref(8))) == (True, True, False)
+    assert asked == [ref(7), ref(8)]  # one read each
+    with pytest.raises(ShipmillError, match="review read of acme/widget#5: gh pr view failed"):
+        unreviewed(ref(5))
 
 
 def test_3384_an_unread_answer_leaves_the_maintainers_row_for_a_session() -> None:

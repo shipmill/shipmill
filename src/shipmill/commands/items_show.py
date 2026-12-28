@@ -4,6 +4,8 @@ done and who moves it, as the item graph the item cache's facts give, read throu
 import argparse
 import contextlib
 import datetime as dt
+import functools
+import io
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +16,8 @@ from shipmill.commands import arguments
 from shipmill.commands.item_read import LIVE, Host, ReadSettings, Sources, opened, verdict_inputs
 from shipmill.domain import author as author_rules
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.domain.items import item_text
 from shipmill.domain.items.graph import Detail, Edge, ItemGraph, Node
 from shipmill.domain.items.graph_filter import (
     ItemGraphFilter,
@@ -23,11 +27,18 @@ from shipmill.domain.items.graph_filter import (
     view_waited_by,
     view_waits,
 )
+from shipmill.domain.items.item_rules import TriageRules, Unreviewed
 from shipmill.domain.items.source import AS_IS
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import goal_reads
+from shipmill.forge.gate_files import added_specs
+from shipmill.forge.gate_gh import EXECUTE, Execute
+from shipmill.forge.gate_pulls import author_of, docs_only, fetch, pull_commits, reviews_of
 from shipmill.forge.graphql_pages import Runner
 from shipmill.host import checkout
+from shipmill.host.merge_base import Bases
+from shipmill.host.same_change import pull_base, same_change
+from shipmill.ops import gate_review
 from shipmill.ops.item_answer import (
     ItemStore,
     Listed,
@@ -99,6 +110,55 @@ def goal_horizons(cache: Cache, fresh: bool, run: Runner, bot: str | None) -> tu
     return tagged, reviewed
 
 
+def review_owed(ref: ItemRef, bot_login: str | None, top: Path, execute: Execute | None = None) -> str:
+    """#2857, D-239: why the merge gate would read open pull request ref UNREVIEWED, or "": the gate's own
+    reads (`forge.gate_pulls`) and its own review step (`gate_review.owed`), as `state watch`'s review_owed
+    asks them, never a second copy of the rule. An agent's is the bot login's own or one carrying the agent
+    marker; a record of another head covers this one when, in top, a checkout of ref's repo, its own change
+    is the same. execute runs its gh calls (default: each as a process); a failed read raises GateError"""
+    token = EXECUTE.set(execute) if execute is not None else None
+    try:
+        number, repo = ref.number, ref.repo
+        bases = Bases(None, repo, str(top), io.StringIO())
+        data = fetch(number, repo)
+        head, branch = str(data["headRefOid"]), str(data["baseRefName"])
+
+        @functools.cache
+        def covers(commit: str) -> bool:
+            if not bases.inside:
+                return False
+            base = pull_base(bases.checkout, branch)
+            return same_change(bases.checkout, base, commit, head, added_specs(data, number, repo))
+
+        commits = functools.cache(functools.partial(pull_commits, number, repo))
+        at_head = gate_review.HeadReview(number, head, bot_login, covers, commits)
+        marked = item_text.by_agent(str(data.get("body") or ""))
+        agent = gate_review.by_agent(author_of(data.get("author") or {}), bot_login, marked)
+        docs = functools.partial(docs_only, data, number, repo)
+        return gate_review.owed(agent, docs, at_head, functools.partial(reviews_of, number, repo))
+    finally:
+        if token is not None:
+            EXECUTE.reset(token)
+
+
+def gate_unreviewed(
+    top: Path, bot_login: str | None, owed: Callable[[ItemRef, str | None, Path], str] = review_owed
+) -> Unreviewed:
+    """#2857, D-239: whether the merge gate reads an open pull request UNREVIEWED, by its own check (owed,
+    default review_owed), each pull request read once. The rules ask it only of a shipmill-ready pull request
+    under land = "propose", so other pull requests and levels read nothing. A read that fails, or a pull
+    request the gate can't judge, refuses the answer"""
+
+    @functools.cache
+    def unreviewed(ref: ItemRef) -> bool:
+        try:
+            return bool(owed(ref, bot_login, top))
+        except GateError as exc:
+            raise ShipmillError(f"the merge gate's review read of {ref}: {exc}") from exc
+
+    return unreviewed
+
+
 def read(
     root: Path,
     number: int | str,
@@ -134,6 +194,9 @@ def read(
         source: ItemStore = cache if once is None else once
         listed: Listed = (lambda r: cache.listing(r, max_age)) if once is None else once.listing
         gate = gate_record(found.folder, repo, found.own)
+        rules = found.rules
+        if isinstance(rules, TriageRules):  # #2857, D-239: a ready pull request's row reads the gate's review
+            rules = rules.reviewed_by(gate_unreviewed(top, found.bot))
         if ref.goal is not None:
             goals = reading.goals_of(top)
             tagged, reviewed = goal_horizons(cache, fresh, goals.run, found.bot)
@@ -143,7 +206,7 @@ def read(
                 goals.direction,
                 ref,
                 gate,
-                found.rules,
+                rules,
                 reading.clock(),
                 max_age,
                 listed=listed,
@@ -151,7 +214,7 @@ def read(
                 open_age=max_age,
                 tagged=tagged,
                 reviewed=reviewed,
-                start_of=reading.start_of(found.rules),
+                start_of=reading.start_of(rules),
                 limits=settings.limits,
                 bot_login=found.bot,
             )
@@ -160,10 +223,10 @@ def read(
                 source,
                 ref,
                 gate,
-                found.rules,
+                rules,
                 reading.clock(),
                 max_age,
-                start_of=reading.start_of(found.rules),
+                start_of=reading.start_of(rules),
                 listed=listed,
                 later=max_age,
                 open_age=max_age,
