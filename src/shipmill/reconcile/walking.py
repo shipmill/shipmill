@@ -17,6 +17,7 @@ from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, WaitedI
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import pushed, still_found, unasked
 from shipmill.domain.gate.launch import Launch
+from shipmill.domain.gate.limit_refusal import limit_refusal
 from shipmill.domain.gate.listing import LISTING_ROOM
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import Dead
@@ -330,6 +331,8 @@ def swept_now(
         try:
             rows = tuple(source.sweep(changes))
         except ShipmillError as exc:  # S-112-13: sweep.json stays the last good sweep's
+            if limit_refusal(exc) is not None:  # S-155-12: the limit's refusal is no failed sweep
+                raise
             line = first_line(exc)
             raise SweepError(exc, SweepFailed(now, 1, line) if failed is None else failed.after(now, line)) from exc
         swept = Swept(now, rows, changes.tag, upgrades, permissions)

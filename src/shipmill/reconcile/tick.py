@@ -10,9 +10,11 @@ credential's pause decides, unless its end paused the host"""
 from dataclasses import replace
 from functools import cache
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision import TickDecision, TickFacts, TickWalk, WalkSaid
 from shipmill.reconcile.deciding import NO_WALK, Ready, walk_and_decide
-from shipmill.reconcile.opening import Opened, before_reads, open_tick
+from shipmill.reconcile.opening import Found, Opened, before_reads, open_tick, paused_early
+from shipmill.reconcile.pausing import refused_by_limit
 from shipmill.reconcile.running import (
     Holding,
 )
@@ -42,9 +44,22 @@ def walked_past(found: Ended, first: Holding, opened: Opened) -> Ended:
 
 
 def steps(before: Ports, ports: Ports, given: Given, opened: Opened) -> Ended | Ready:
-    found = before_reads(before, given, opened)
-    if isinstance(found, Ended):
-        return found
+    """A GitHub call the limit refuses ends the tick PAUSED, never ERROR (S-155-12), and leaves precheck.json as the
+    tick found it, so the next one walks again (#2200)"""
+    found: Found | Ended | None = None
+    try:
+        found = before_reads(before, given, opened)
+        return found if isinstance(found, Ended) else settled_on(before, ports, given, opened, found)
+    except ShipmillError as exc:
+        reason = refused_by_limit(before.pauses, exc)
+        if reason is None:
+            raise
+        if isinstance(found, Found) and found.precheck is not None:
+            ports.keep_precheck(found.precheck.kept)
+        return paused_early(before, given, opened, reason)
+
+
+def settled_on(before: Ports, ports: Ports, given: Given, opened: Opened, found: Found) -> Ended | Ready:
     lived = settle_sessions(before, given, opened, found)
     if isinstance(lived, Ended):
         return lived

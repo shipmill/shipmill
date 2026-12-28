@@ -48,7 +48,9 @@ from shipmill.ops.verify_commands import Verifier, verify_due
 from shipmill.policy.agents import sessions_cap
 from shipmill.reconcile.deciding import Ready as TickReady
 from shipmill.reconcile.deciding import unsettled
+from shipmill.reconcile.pausing import refused_by_limit
 from shipmill.reconcile.ready import after_death, still_due
+from shipmill.reconcile.running import naming
 from shipmill.reconcile.tick_ports import Given, Ports
 
 
@@ -371,6 +373,12 @@ def verified[Box](ports: Ports, launch: LaunchPorts[Box], given: Given, ready: T
         return verify_due(launch.verifier, settled.agents.verify, given.now, settled.retry)
 
 
+def refused_launch(ready: TickReady, reason: str, given: Given) -> TickDecision:
+    """S-155-12: GitHub's limit refused a call on the way to a session"""
+    said = naming(reason, ready.settled.lived.running, given.now, paused=True)
+    return replace(ready.decision, action=Action.PAUSED, reason=said, handing=None, writes_as=None, asks_as=None)
+
+
 def launch_all[Box](
     ports: Ports, launch: LaunchPorts[Box], given: Given, ready: TickReady, begun: list[SessionBegun] | None = None
 ) -> TickLaunch:
@@ -381,7 +389,7 @@ def launch_all[Box](
     step = Launcher(ports, launch, given, ready, ready.walked.handed, live_beside(ports, ready), begun=started)
     put_back = launch.files.put_back()
     try:
-        done = launched(ports, launch, given, ready, step)
+        done = launched(ports, launch, given, ready, step, put_back)
     except ShipmillError:
         step.failed(put_back)
         raise
@@ -392,17 +400,32 @@ def launch_all[Box](
 
 
 def launched[Box](
-    ports: Ports, launch: LaunchPorts[Box], given: Given, ready: TickReady, step: Launcher[Box]
+    ports: Ports,
+    launch: LaunchPorts[Box],
+    given: Given,
+    ready: TickReady,
+    step: Launcher[Box],
+    put_back: Callable[[], None],
 ) -> list[OneLaunch]:
+    """Each item's launch, up to one GitHub's limit refuses (S-155-12). That one leaves the walk's files as any failed
+    launch does, so the next tick comes back to its item, and the sessions started before it stand"""
     done: list[OneLaunch] = []
     first = True
     for decision in queue(ready):
-        due = still_due(decision, step.tier_6)
-        if due.action is not Action.LAUNCH:  # S-061-13: nothing is recorded, so the next tick walks
-            done.append(OneLaunch(due))
-            continue
-        said = verified(ports, launch, given, ready) if first else None
-        made = step.one(after_death(due) if first else due)
+        try:
+            due = still_due(decision, step.tier_6)
+            if due.action is not Action.LAUNCH:  # S-061-13: nothing is recorded, so the next tick walks
+                done.append(OneLaunch(due))
+                continue
+            said = verified(ports, launch, given, ready) if first else None
+            made = step.one(after_death(due) if first else due)
+        except ShipmillError as exc:
+            reason = refused_by_limit(ports.pauses, exc)
+            if reason is None:
+                raise
+            step.failed(put_back)
+            done.append(OneLaunch(refused_launch(ready, reason, given)))
+            break
         done.append(replace(made, verify=said))
         first = False
     return done

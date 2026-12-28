@@ -50,7 +50,8 @@ class Side(Protocol):
         ...
 
     def session_dead(self) -> bool:
-        """The last session ended dead and a hand is still held for it"""
+        """The last session ended dead and a hand is still held for it, or an ended one's claims are still to be
+        released (S-157-1)"""
         ...
 
     def sweep_due(self) -> bool:

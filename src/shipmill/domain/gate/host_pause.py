@@ -18,6 +18,7 @@ from shipmill.domain.gate.gate_records import End
 
 HOST_CAUSES = (End.GITHUB_LIMIT, End.DISK)
 DISK_FLOOR = 2 * 1024**3  # bytes free on the checkout's file system a disk pause lifts at (S-095-6)
+SECONDARY_HOLD = dt.timedelta(minutes=10)  # a tick's refusal that names no reset pauses the bucket this long (S-155-12)
 GITHUB_WINDOW = dt.timedelta(hours=1)  # GitHub's rate limit window: a limit with no reset read lifts after it
 
 
@@ -27,14 +28,18 @@ class HostPause:
     github_limit the reset gh api rate_limit read then (None when no budget was spent), and when
     it lifted, None while it holds. A lifted pause stays on disk, so the same session's end, which
     gate.json keeps naming until the next launch, never writes it again. A github_limit pause
-    names its bucket (S-114-8), a disk pause none"""
+    names its bucket (S-114-8), a disk pause none.
+
+    One that GitHub's limit wrote by refusing a tick's own call names no session but gate, the repo whose tick
+    it was, and holds until resets_at whatever the probe says, which doesn't see that limit (S-155-12)"""
 
     cause: End
-    session: str
+    session: str | None
     at: dt.datetime
     resets_at: dt.datetime | None = None
     lifted: dt.datetime | None = None
     bucket: Bucket | None = None
+    gate: str | None = None
 
     def __post_init__(self) -> None:
         if self.cause not in HOST_CAUSES:
@@ -43,15 +48,26 @@ class HostPause:
             raise ValueError("only a github_limit pause has resets_at")
         if (self.bucket is None) is (self.cause is End.GITHUB_LIMIT):
             raise ValueError("a github_limit pause names its bucket, and a disk pause none")
-        if not self.session:
-            raise ValueError("a host pause names the session whose end wrote it")
+        if bool(self.session) is bool(self.gate):
+            raise ValueError("a host pause names the session whose end wrote it, or the gate whose tick did")
+        if self.gate is not None and self.resets_at is None:
+            raise ValueError("a pause a refused tick wrote names when it ends")
+
+    @classmethod
+    def by_tick(cls, repo: str, bucket: Bucket, now: dt.datetime) -> HostPause:
+        """GitHub's limit refused a call of that repo's tick and named no reset"""
+        return cls(End.GITHUB_LIMIT, None, now, now + SECONDARY_HOLD, bucket=bucket, gate=repo)
 
     @property
     def holds(self) -> bool:
         return self.lifted is None
 
     def record(self) -> dict[str, str]:
-        found = {"cause": self.cause.value, "session": self.session, "at": self.at.isoformat()}
+        found = {"cause": self.cause.value, "at": self.at.isoformat()}
+        if self.session is not None:
+            found["session"] = self.session
+        if self.gate is not None:
+            found["gate"] = self.gate
         if self.resets_at is not None:
             found["resets_at"] = self.resets_at.isoformat()
         if self.lifted is not None:
@@ -71,7 +87,11 @@ class HostPause:
     def started(self) -> str:
         """Why it began, as its journal's start line says (S-115-9)"""
         why = "no space left on device" if self.bucket is None else "GitHub's rate limit"
-        return f"{why} stopped session {self.session}"
+        return f"{why} {self.stopped()}"
+
+    def stopped(self) -> str:
+        """What the cause stopped"""
+        return f"stopped session {self.session}" if self.gate is None else f"refused a call of {self.gate}'s tick"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +117,12 @@ class HostHeld:
     fix: str | None = None
 
 
+def refused_until(why: str, until: dt.datetime) -> str:
+    """The PAUSED of a refusal by GitHub's limit that ends at a time"""
+    moment = until.isoformat(timespec="minutes")
+    return f"github_limit: {why}; no session starts and no GitHub read is made until {moment}"
+
+
 def gib(size: int) -> str:
     return f"{size / 1024**3:.1f} GiB"
 
@@ -113,7 +139,12 @@ def still_held(
     """The pause's PAUSED while it holds, else why it lifts, the reason its journal's lift line keeps
     (S-115-9). A github_limit pause lifts once the bucket's rate probe shows room, else, the probe unread,
     at its reset or GitHub's hour after the end; a disk pause once the checkout's file system has
-    DISK_FLOOR free (S-095-5, S-095-6)"""
+    DISK_FLOOR free (S-095-5, S-095-6). One a tick's refusal wrote holds until its time, no probe asked
+    (S-155-12)"""
+    if found.gate is not None:
+        if now >= found.lifts_at():
+            return f"its lift time {found.lifts_at().isoformat(timespec='minutes')} passed"
+        return HostHeld(refused_until(f"{found.started()} on {found.bucket}", found.lifts_at()))
     if found.bucket is not None:
         rate = rate_of(found.bucket)
         if rate is not None and rate.room:

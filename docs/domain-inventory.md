@@ -860,6 +860,7 @@ the issue that splits it.
 | `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
 | `domain/gate/hook_test`, `host/hook_test` | Guardrails | the delivery hooks' self-test (spec 026): what it shows a hook and its verdict, and its run |
 | `domain/gate/host_pause` | Model | the host's pause on a rate limit or a full disk: when an end writes one and when it lifts (spec 095) |
+| `domain/gate/limit_refusal` | Model | which failures are GitHub's rate limit refusing a call, and the reset one names (S-155-12) |
 | `domain/gate/preflight_pause` | Model | the host's pauses a launch preflight or a session's end writes (D-167, D-183) |
 | `store/host_pause`, `store/preflight_pauses` | Adapter | those pauses' files, shared by every gate on the host |
 | `forge/host_rate` | Adapter | a bucket's rate as its pause reads it, and the ledger's record at the tick's reserve (specs 114 and 155) |

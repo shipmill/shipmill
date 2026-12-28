@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
@@ -17,9 +18,10 @@ from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process, Star
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
-from shipmill.store.gate_records import text, write
+from shipmill.store.gate_records import read, text, write
 
 RECORD = "gate.json"
+UNRELEASED = "unreleased.json"  # the launches gate.json let go before their claims were released (S-157-1)
 
 
 def claims_of(data: object) -> Claimed:
@@ -111,6 +113,25 @@ def load_launches(path: Path) -> Launches | None:
         return Launches(newest, live)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise malformed(path, exc) from None
+
+
+def load_unreleased(path: Path) -> tuple[Launch, ...]:
+    """The launches whose end is recorded and whose claims wait for the host's pause to end; none without the file"""
+
+    def launches(data: object) -> tuple[Launch, ...]:
+        if not isinstance(data, list):
+            raise ValueError("expected a list of launches")
+        return tuple(launch_of(entry) for entry in data)
+
+    return read(path, launches) or ()
+
+
+def save_unreleased(path: Path, launches: Sequence[Launch]) -> None:
+    """Without one left the file goes"""
+    if launches:
+        write(path, [launch_record(launch) for launch in launches], ordered=False)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def load_launch(path: Path) -> Launch | None:

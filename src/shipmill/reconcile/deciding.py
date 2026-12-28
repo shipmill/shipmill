@@ -31,7 +31,7 @@ from shipmill.reconcile.running import (
     Holding,
     naming,
 )
-from shipmill.reconcile.settling import Settled, release
+from shipmill.reconcile.settling import Settled, release, release_kept
 from shipmill.reconcile.state_read import Lister, TimedSource
 from shipmill.reconcile.tick_ports import Ended, Given, Ports, TickWrites
 from shipmill.reconcile.walking import (
@@ -81,6 +81,7 @@ def walk_and_decide(ports: Ports, given: Given, opened: Opened, found: Found, se
     source: Source = TimedSource(given_source, ports)
     writes = ports.github.writes(settled.identity, settled.maintainers)
     settled = replace(settled, last=release(ports, settled.last))  # kept until the host's pause let this tick on
+    release_kept(ports)
     running, cap = lived.running, sessions_cap(agents)
     room = cap - (0 if running is None else running.count)
     if running is not None and room < 1:  # the refreshed config lowered max_sessions

@@ -15,6 +15,7 @@ from shipmill.domain.gate.launch_preflight import headless_only
 from shipmill.domain.gate.live_sessions import LiveSessions
 from shipmill.domain.gate.preflight_pause import LiveNoted
 from shipmill.domain.gate.session_state import Dead
+from shipmill.ops.limit_report import report_limit
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Mode
 from shipmill.policy.autonomy import Levels
 from shipmill.reconcile.claims import release_ended
@@ -36,7 +37,8 @@ from shipmill.reconcile.tick_ports import Ended, Given, Identity, Ports
 class Lived:
     """The sessions settled: last, the newest launch, None while it runs or with none; the others still live;
     running, those the tick goes on beside; dead, last's end when it died; ended, the pauses the others' ends
-    wrote; result, the last session that ended with one"""
+    wrote; result, the last session that ended with one; waits, whether an end of this tick pauses the host, which
+    keeps every claim (S-157-1)"""
 
     last: Launch | None
     others: tuple[Launch, ...]
@@ -44,6 +46,7 @@ class Lived:
     dead: Dead | None
     ended: LiveNoted
     result: LastResult | None
+    waits: bool
 
 
 def settle_sessions(ports: Ports, given: Given, opened: Opened, found: Found) -> Lived | Ended:
@@ -53,8 +56,10 @@ def settle_sessions(ports: Ports, given: Given, opened: Opened, found: Found) ->
     launches = step.record.load()
     live = step.machine.check(() if launches is None else launches.others)
     ended = note_live(live.ended, ports.pauses)
+    ends = [end for _, end in live.ended]
     if launches is not None:
-        live = settle_live(step, launches, live, ports.report)
+        newest = newest_dead(ports, opened, launches.newest) if ends else None
+        live = settle_live(step, launches, live, ports.report, host_waits(newest, ended, ends))
     met = beside(step, launches, live, opened.sessions, found.stall)
     if isinstance(met, Holding):
         return opened.holds(met)
@@ -68,10 +73,15 @@ def settle_sessions(ports: Ports, given: Given, opened: Opened, found: Found) ->
         ports.files.keep_result(new)
     if found.host_later and ports.pauses.host is not None and (why := ports.pauses.host.preflight()) is not None:
         return opened.ends(Action.PAUSED, naming(why, met.running, given.now, paused=True), dead=dead)
-    lived = Lived(last, live.live, met.running, dead, ended, result)
+    lived = Lived(last, live.live, met.running, dead, ended, result, host_waits(dead, ended, ends))
     if found.precheck is not None and not found.precheck.runs:
         return quiet(ports, given, opened, found.precheck, lived)
     return lived
+
+
+def newest_dead(ports: Ports, opened: Opened, newest: Launch) -> Dead | None:
+    """How the newest launch died, read before the live ones let their claims go; None while it runs"""
+    return None if ports.machine.still_runs(newest) is not None else ports.sessions.died(newest, opened.sessions)
 
 
 def quiet(ports: Ports, given: Given, opened: Opened, pre: Prechecked, lived: Lived) -> Ended:
@@ -136,7 +146,7 @@ def settle_config(ports: Ports, given: Given, opened: Opened, found: Found, live
         return Ended(refused_login(headless_only(opened.token), replace(facts, headless=False)), opened.waiting)
     last = lived.last
     own = () if last is None or last.claims is None else (last.claims.holder,)
-    if not host_waits(lived.dead, lived.ended):
+    if not lived.waits:
         last = release(ports, last)
     retry = dt.timedelta(hours=agents.retry_hours)
     reason = held_by(ports.pauses, last, lived.dead, lived.ended, retry)
@@ -160,6 +170,21 @@ def release(ports: Ports, last: Launch | None) -> Launch | None:
     if ports.claims is None or last is None:
         return last
     return release_ended(ports.claims, last, partial(ports.machine.end, last), ports.launches.newest, ports.report)
+
+
+def release_kept(ports: Ports) -> None:
+    """S-157-1: the claims a host's pause kept past the tick that recorded their sessions' ends, released on the
+    first tick it lets through"""
+    claims, kept = ports.claims, ports.launches.unreleased()
+    if claims is None or claims.dry_run or not kept:
+        return
+    for launch in kept:
+        if launch.claims is not None:
+            with ports.timed("claims"):
+                released = claims.release(launch.claims.holder)
+            if ports.report is not None:
+                report_limit(ports.report, launch, ports.machine.end(launch), released, claims.now)
+    ports.launches.keep_unreleased(())
 
 
 def signed_app(ports: Ports, agents: AgentsConfig, facts: TickFacts) -> Identity | TickDecision | None:

@@ -1005,7 +1005,7 @@ def test_s056_12_land_due_comes_before_prs_open_and_only_when_land_isnt_observe(
 
 # romamo/demo's phase points with sweep_hours = 6: 03:42:12, 09:42:12, 15:42:12, 21:42:12 UTC
 PHASE = dt.datetime(2026, 10, 27, 15, 42, 12, tzinfo=dt.UTC)
-FAILURE = "watch_state.py --sweep failed (exit 2): API rate limit"
+FAILURE = "watch_state.py --sweep failed (exit 2): HTTP 502: Bad Gateway"
 
 
 @dataclass
@@ -1014,7 +1014,7 @@ class FailingSweep(Source):
 
     def sweep(self, changes: Changes) -> list[Finding]:
         self.reads.append("sweep")
-        raise ReleaseError(f"{FAILURE} already exceeded\nmore")
+        raise ReleaseError(f"{FAILURE}\nmore")
 
 
 def failed(git: Git) -> SweepFailed | None:
@@ -1050,7 +1050,7 @@ def test_s112_13_a_failed_sweep_writes_sweep_failed_json_and_keeps_sweep_json(ch
     for count, at in ((1, PHASE), (2, PHASE + dt.timedelta(minutes=5))):
         with pytest.raises(ReleaseError, match="--sweep failed"):
             tick(checkout, FailingSweep(), at, agents=cfg(sweep_hours=6))
-        assert failed(checkout) == SweepFailed(at, count, f"{FAILURE} already exceeded")  # the first line
+        assert failed(checkout) == SweepFailed(at, count, f"{FAILURE}")  # the first line
         assert load_swept(state_dir(checkout) / SWEEP) == good  # tiers 2, 5, and 7 keep its rows
     assert json.loads((state_dir(checkout) / SWEEP_FAILED).read_text()).keys() == {"at", "count", "error"}
 
