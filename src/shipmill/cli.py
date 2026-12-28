@@ -3,7 +3,6 @@
   prepare         stamp a planned release into the checkout, optionally commit and push it
   land            push, tag, sync main, and publish a release commit that passed CI
   cleanup         delete a release commit's work branch
-  operate         check environment health, promote after the bake, roll back; approve a proposal
   doctor          check that the repository is ready for the bot
   deprecations    read-only: which connected repos still rely on each deprecated key or reading
                   (spec 047, D-63), each with its migrating upgrade's state there, read from each
@@ -144,6 +143,7 @@ from shipmill.domain.gate.app_tokens import product_cache
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.release.caller import ENVIRONMENT as LAND_ENVIRONMENT
+from shipmill.domain.release.health import Http, Unreachable
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
 from shipmill.forge.app_api import Api, UrllibApi
@@ -153,9 +153,9 @@ from shipmill.forge.command import run_command
 from shipmill.forge.downstream_app import app_on_host
 from shipmill.forge.downstream_setup import GhReader, Reader
 from shipmill.forge.gh_call import Execute
+from shipmill.forge.health_http import UrllibHttp
 from shipmill.forge.writer import (
     AppReach,
-    as_app,
 )
 from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.github import (
@@ -213,16 +213,6 @@ from shipmill.launchd import (
 from shipmill.leaks import (
     LeakRefused,
     account_home,
-)
-from shipmill.operate import (
-    Http,
-    RollbackNotStarted,
-    Unreachable,
-    UrllibHttp,
-    approve,
-    approve_rollback,
-    operate,
-    summary,
 )
 from shipmill.ops.checkout import refresh
 from shipmill.ops.required_contexts import RulesReader
@@ -302,23 +292,6 @@ def _parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("cleanup", help="delete a release commit's work branch")
     p.add_argument("--version", required=True, type=Version.parse)
-
-    p = sub.add_parser("operate", help="check environment health, promote after the bake")
-    p.add_argument("--dry-run", action="store_true", help="report what it would do; write and start nothing")
-    approving = p.add_mutually_exclusive_group()
-    approving.add_argument(
-        "--approve", metavar="ENVIRONMENT", help="deploy the tag proposed for this environment, once"
-    )
-    approving.add_argument(
-        "--approve-rollback", metavar="ENVIRONMENT", help="start the rollback an incident proposes for it, once"
-    )
-    p.add_argument("--now", help="ISO time with offset (default: now)")
-    p.add_argument(
-        "--step-summary",
-        type=Path,
-        default=os.environ.get("GITHUB_STEP_SUMMARY") or None,
-        help="also append the report here (default: $GITHUB_STEP_SUMMARY)",
-    )
 
     p = sub.add_parser("doctor", help="check that the repository is ready for the bot")
     p.add_argument(
@@ -716,29 +689,6 @@ def main(
         )
     elif args.command == "cleanup":
         print("deleted the work branch" if cleanup(git, args.version) else "no work branch to delete")
-    elif args.command == "operate":
-        operated = hub()  # before git reads the tags: no gh fails first, with the fix
-        dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN, user_home)
-        not_started: RollbackNotStarted | None = None
-        if args.approve:
-            report = approve(policy, operated, args.approve, args.dry_run, dispatcher) + "\n"
-        elif args.approve_rollback:
-            report = approve_rollback(policy, operated, args.approve_rollback, args.dry_run, dispatcher) + "\n"
-        else:
-            proposer = _app_gh(root, env, policy.changelog, PROPOSAL_TOKEN, user_home)
-            try:
-                reports = operate(
-                    policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
-                )
-            except RollbackNotStarted as exc:  # S-125-9: every environment is reported, then exit 2
-                reports, not_started = list(exc.reports), exc
-            report = summary(reports, args.dry_run)
-        sys.stdout.write(report)
-        if args.step_summary is not None:
-            with args.step_summary.open("a", encoding="utf-8") as out:
-                out.write(report)
-        if not_started is not None:
-            raise not_started
     return 0
 
 
@@ -1076,23 +1026,6 @@ def _land_app(
             " nothing was pushed"
         )
     return mint_land(app_id, repo, key.expanduser(), dt.datetime.now(dt.UTC), signer or Openssl(), api or UrllibApi())
-
-
-PROPOSAL_TOKEN = "SHIPMILL_PROPOSAL_TOKEN"  # opens the deploy proposals (#1371)
-# starts every deploy and rollback (#2276); its own name, so an operate.yml that mints the
-# token without actions: write never hands operate one it can't dispatch with
-DISPATCH_TOKEN = "SHIPMILL_DISPATCH_TOKEN"
-
-
-def _app_gh(root: Path, environ: Mapping[str, str], changelog: str, name: str, home: Path) -> GitHub | None:
-    """operate's writes as the App: gh with operate.yml's App token, from the env var name
-    (PROPOSAL_TOKEN or DISPATCH_TOKEN), in GH_TOKEN; None when it is unset or empty, so the
-    workflow token makes them"""
-    token = environ.get(name, "")
-    if not token:
-        return None
-    through = _write_through(root, _settle_login(environ, home, Openssl(), UrllibApi()))
-    return GhCli(root, changelog=changelog, env=as_app(environ, token), through=through)
 
 
 def _origin_repo(root: Path, git_env: Mapping[str, str] | None = None) -> str | None:

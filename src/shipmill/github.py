@@ -9,7 +9,6 @@ import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
@@ -20,8 +19,10 @@ from shipmill.agent_marker import ROOM as MARKER_ROOM
 from shipmill.agent_marker import marked
 from shipmill.domain.gate.pull_change import FileChange, IssueParent, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.domain.items.credit import Actor
+from shipmill.domain.items.label_registry import created_description
 from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.release.cut_text import fit
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
 from shipmill.errors import ReleaseError
 from shipmill.forge import plan_reads
 from shipmill.forge.credit_reads import actor_of
@@ -31,11 +32,9 @@ from shipmill.forge.release_writes import parse_filed
 from shipmill.forge.worktree_pulls import missing_numbers_only
 from shipmill.label_registry import (
     PROPOSAL,
-    REGISTRY,
     UPGRADE,
     UPGRADE_LATER,
 )
-from shipmill.label_registry import description as label_description
 from shipmill.model import (
     Association,
     Author,
@@ -240,53 +239,6 @@ def authored_of(entries: Sequence[Any]) -> list[AuthoredIssue]:
     return sorted(found, key=lambda a: a.issue.number, reverse=True)
 
 
-class DeploymentState(StrEnum):
-    """A deployment status's state, as GitHub's REST API names it"""
-
-    ERROR = "error"
-    FAILURE = "failure"
-    INACTIVE = "inactive"
-    IN_PROGRESS = "in_progress"
-    QUEUED = "queued"
-    PENDING = "pending"
-    SUCCESS = "success"
-    WAITING = "waiting"  # an Actions job held by the environment's protection rules
-
-
-@dataclass(frozen=True, slots=True)
-class Deployment:
-    """A GitHub deployment: what ran where. `ref` is the branch, tag, or sha it was made from"""
-
-    id: int
-    ref: str
-    sha: str
-    created_at: dt.datetime
-
-
-@dataclass(frozen=True, slots=True)
-class DeploymentStatus:
-    id: int  # increases with each status, so it orders them where created_at ties
-    state: DeploymentState
-    created_at: dt.datetime
-    description: str
-    environment_url: str = ""  # where the release answers, as the deploy job's `environment: url` set it
-
-
-def address(statuses: Sequence[DeploymentStatus]) -> str | None:
-    """Where a deployment answers: the newest non-empty environment_url among its statuses"""
-    found = [s.environment_url for s in sorted(statuses, key=lambda s: s.id) if s.environment_url]
-    return found[-1] if found else None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowRun:
-    """A run of a workflow: `status` is GitHub's (queued, in_progress, waiting, completed, ...)"""
-
-    id: int
-    status: str
-    created_at: dt.datetime
-
-
 @dataclass(frozen=True, slots=True)
 class RunState:
     """Where one workflow run stands: GitHub's `status`, and its `conclusion` once completed
@@ -435,7 +387,7 @@ class GitHub(Protocol):
         """Add a status, leaving the environment's other deployments as they are"""
         ...
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         """The workflow's runs on the branch or tag, newest first (the newest 100)"""
         ...
 
@@ -443,7 +395,7 @@ class GitHub(Protocol):
         """Where the workflow run with the id stands"""
         ...
 
-    def active_runs(self, workflow: str) -> list[WorkflowRun]:
+    def active_runs(self, workflow: str) -> list[StartedRun]:
         """The workflow's runs on any branch that haven't finished (ACTIVE_STATUSES), newest
         first (the newest 100 of each status); Forbidden when the token can't read Actions"""
         ...
@@ -462,15 +414,6 @@ def _environment_url(status: Mapping[str, Any], deployment: int) -> str:
     if url is not None and not isinstance(url, str):
         raise ReleaseError(f"GitHub sent deployment {deployment} a status whose environment_url is {url!r}")
     return url or ""
-
-
-def created_description(label: str) -> str:
-    """The description a label github.py creates gets: its registry record's (spec 128). The one
-    name no record holds is a configured `[operate] incident_label`, which takes the incident
-    record's"""
-    if REGISTRY.covering(label) is None:
-        return REGISTRY.by_key("operate", "incident_label").description.value
-    return label_description(label)
 
 
 _INSTALL_GH = "install GitHub's CLI, https://cli.github.com"
@@ -1020,15 +963,15 @@ class GhCli:
             "auto_inactive=false",
         )
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         found = self._api(
             "-X", "GET", f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs", "-f", f"branch={ref}",
             "-f", "per_page=100",
         )  # fmt: skip
-        runs = [WorkflowRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
+        runs = [StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
         return sorted(runs, key=lambda r: r.id, reverse=True)
 
-    def active_runs(self, workflow: str) -> list[WorkflowRun]:
+    def active_runs(self, workflow: str) -> list[StartedRun]:
         runs = {}
         # in_progress is asked again last: a run approved after the first in_progress query and
         # before the waiting one would otherwise be in neither list
@@ -1038,7 +981,7 @@ class GhCli:
                 "-f", "per_page=100",
             )  # fmt: skip
             for r in found["workflow_runs"]:
-                runs[int(r["id"])] = WorkflowRun(int(r["id"]), str(r["status"]), _time(r["created_at"]))
+                runs[int(r["id"])] = StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"]))
         return sorted(runs.values(), key=lambda r: r.id, reverse=True)
 
     def run_state(self, run: int) -> RunState:

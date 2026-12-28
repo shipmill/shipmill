@@ -706,7 +706,8 @@ example, a guard that admits the maintainer and the App:
 
 The run summary lists
 each environment's tag, health, and what the run did; `shipmill operate --dry-run` shows the
-same and changes nothing.
+same and changes nothing. Only the dry run works outside operate.yml's job: a pass and an
+approval write with the job's own tokens, so start operate.yml for them.
 
 **Rollback and incidents.** An environment that fails `rollback_after` health checks in a
 row (3 by default: 10 to 20 minutes after the deploy when the deploy workflow starts

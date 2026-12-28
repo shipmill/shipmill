@@ -11,3 +11,11 @@ def append(path: Path | None, values: Mapping[str, str]) -> None:
         return
     with path.open("a", encoding="utf-8") as out:
         out.writelines(f"{k}={' '.join(v.splitlines())}\n" for k, v in values.items())
+
+
+def append_summary(path: Path | None, report: str) -> None:
+    """Append a report to a step's summary, `$GITHUB_STEP_SUMMARY`. Nothing without a path"""
+    if path is None:
+        return
+    with path.open("a", encoding="utf-8") as out:
+        out.write(f"{report}\n")

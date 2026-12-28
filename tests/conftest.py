@@ -14,6 +14,7 @@ from shipmill.agent_marker import marked
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
 from shipmill.domain.gate.worktrees import BranchPull, EndedPull
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
 from shipmill.domain.release.hub_items import (
     IssueClose,
     Milestone,
@@ -25,16 +26,12 @@ from shipmill.domain.release.hub_items import (
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     LABELLED_LIMIT,
-    Deployment,
-    DeploymentState,
-    DeploymentStatus,
     Forbidden,
     Issue,
     LabelledItems,
     MergeMethods,
     RepoLabel,
     RunState,
-    WorkflowRun,
 )
 from shipmill.host.git import Git
 from shipmill.host.release_files import ReleaseFiles
@@ -188,10 +185,10 @@ class FakeGitHub:
     envs: dict[str, list[Deployment]] = field(default_factory=dict)  # deployments by environment, newest first
     statuses: dict[int, list[DeploymentStatus]] = field(default_factory=dict)  # by deployment, oldest first
     status_writes: list[tuple[int, DeploymentState, str]] = field(default_factory=list)
-    runs: list[tuple[str, str, WorkflowRun]] = field(default_factory=list)  # (workflow, ref, run), as dispatched
+    runs: list[tuple[str, str, StartedRun]] = field(default_factory=list)  # (workflow, ref, run), as dispatched
     scan_limit: int = 500  # the newest open issues newest_issues reads, as gh lists them
     author: str = "app/github-actions"  # who create_issue writes as, as gh lists it: the workflow's own token
-    active: dict[str, list[WorkflowRun]] = field(default_factory=dict)  # unfinished runs by workflow file
+    active: dict[str, list[StartedRun]] = field(default_factory=dict)  # unfinished runs by workflow file
     actions_error: str = ""  # when set, listing runs fails with it: Forbidden when it holds "(HTTP 403)"
     # what each read of a run gives, by run id, in turn; the last stays. A run without any passed.
     # An error is raised, as a 404 (Missing) for a run GitHub doesn't serve yet
@@ -285,7 +282,7 @@ class FakeGitHub:
 
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
         self.dispatched.append((workflow, ref, tag, dict(inputs or {})))
-        self.runs.append((workflow, ref, WorkflowRun(len(self.runs) + 1, "queued", self.now)))
+        self.runs.append((workflow, ref, StartedRun(len(self.runs) + 1, "queued", self.now)))
         return None if self.no_run_url else f"https://github.com/o/demo/actions/runs/{len(self.runs)}"
 
     def move_branch(self, branch: str, sha: str) -> None:
@@ -299,7 +296,7 @@ class FakeGitHub:
             raise state
         return state
 
-    def workflow_runs(self, workflow: str, ref: str) -> list[WorkflowRun]:
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         return [run for w, r, run in reversed(self.runs) if (w, r) == (workflow, ref)]
 
     def newest_issues(self) -> list[Issue]:
@@ -371,7 +368,7 @@ class FakeGitHub:
         self.status_writes.append((deployment, state, description))
         self._status(deployment, state, description, self.now)
 
-    def active_runs(self, workflow: str) -> list[WorkflowRun]:
+    def active_runs(self, workflow: str) -> list[StartedRun]:
         if "(HTTP 403)" in self.actions_error:
             raise Forbidden(f"gh api -X GET failed: {self.actions_error}")
         if self.actions_error:

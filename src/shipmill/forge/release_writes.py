@@ -1,10 +1,11 @@
-"""The writes of `propose`, `close-proposal` and `close-milestone`, each by the workflow's own token
+"""The writes of `propose`, `close-proposal`, `close-milestone` and `operate`, each by the workflow's own token
 (`forge.workflow_writer`). A body or a comment ends with the agent marker, and one over GitHub's limit is cut
 to fit, linking the changelog (#499)"""
 
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import label_registry
@@ -18,6 +19,14 @@ from shipmill.forge.workflow_writer import WorkflowWriter
 
 NEWEST = 500
 """The open issues read for a proposal opened before its label"""
+
+
+class Calls(Protocol):
+    """gh's reads and writes, a failure of either refused: `WorkflowWriter`, or in a dry run reads alone"""
+
+    def read(self, *args: str) -> str: ...
+
+    def write(self, args: Sequence[str], stdin: str | None = None) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +52,7 @@ def parse_filed(text: str) -> list[FiledIssue]:
 class ProposalGh:
     """The issues of `ops.release_proposal`. changelog is the policy's path of it, which a cut body links"""
 
-    def __init__(self, writer: WorkflowWriter, changelog: str) -> None:
+    def __init__(self, writer: Calls, changelog: str) -> None:
         self._writer = writer
         self._changelog = changelog
         self._reads = ReleaseReads(writer.read)
@@ -77,7 +86,9 @@ class ProposalGh:
         for label in labels:
             if LabelName(label) not in self._labels():
                 try:
-                    self._writer.write(["label", "create", label, "--description", label_registry.description(label)])
+                    self._writer.write(
+                        ["label", "create", label, "--description", label_registry.created_description(label)]
+                    )
                 except ShipmillError:
                     if LabelName(label) not in self._labels():  # else another run made it meanwhile
                         raise

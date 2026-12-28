@@ -72,7 +72,6 @@ def shipmill(root: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProc
     [
         ["prepare", "--lane", "dev", "--version", "1.0.1.dev1", "--base", "main"],
         ["land", "--lane", "dev", "--version", "1.0.1.dev1", "--sha", "0" * 40, "--base", "main"],
-        ["operate", "--dry-run"],
     ],
 )
 def test_a_release_command_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path: Path, args: list[str]) -> None:
@@ -84,6 +83,16 @@ def test_a_release_command_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path:
 def test_a_plan_that_reads_github_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path: Path) -> None:
     repo.merge(1, "Added", "Feature A")
     done = shipmill(repo.root, tmp_path, "plan", "--dry-run", "--lane", "rc")
+    assert (done.returncode, done.stdout) == (2, "")
+    assert done.stderr == "shipmill: gh is not on PATH\n"
+
+
+def test_a_dry_run_of_operate_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path: Path) -> None:
+    repo.write(
+        repo.policy_file,
+        repo.read(repo.policy_file) + '\n[environments.staging]\nlane = "rc"\nworkflow = "deploy.yml"\n',
+    )
+    done = shipmill(repo.root, tmp_path, "operate", "--dry-run")
     assert (done.returncode, done.stdout) == (2, "")
     assert done.stderr == "shipmill: gh is not on PATH\n"
 

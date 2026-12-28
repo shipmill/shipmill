@@ -202,7 +202,7 @@ Workflow labels:
 | `goal-review` | A goal past its horizon, waiting for the maintainer's review. | a session: product-intake | triage_state.py, intake_state.py, watch_state.py, domain/gate/item_status.py | by its writer | no |
 | `held` | A project head the maintainer put on hold (spec 108). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `human` | A person's item, the legacy label read as role:maintainer (spec 036). | nothing | domain/gate/listing.py, chains.py, triage_state.py, intake_state.py | with [agents] | yes |
-| `incident` (`[operate] incident_label`) | An environment's incident shipmill operate opened; it holds the blocker lanes while open. | code, a person: operate.py through github.py | gate.py, pr_gate.py, triage_state.py, watch_state.py, intake_state.py (skip) | by its writer | no |
+| `incident` (`[operate] incident_label`) | An environment's incident shipmill operate opened; it holds the blocker lanes while open. | code, a person: operate.py through operate_gh.py | gate.py, pr_gate.py, triage_state.py, watch_state.py, intake_state.py (skip) | by its writer | no |
 | `[land.window] labels`, a repository's own | A repository's own label whose pull requests the land window holds. | a person | land_window.py, pr_gate.py | never | no |
 | `land-queued` (`[land.window] queued_label`) | A held pull request queued for the land window, which merges once the window allows. | code: pr_gate.py (QUEUED) | land_window.py, watch_state.py | with [land.window] | no |
 | `milestone-proposal` | A proposed milestone, which product intake never reads as feedback. | nothing | intake_state.py (skip) | never | no |

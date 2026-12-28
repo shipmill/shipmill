@@ -17,12 +17,12 @@ from typing import Protocol
 
 from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import SHA
 from shipmill.domain.release.area_record import Area, AreaState, Record
+from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, tag_of
 from shipmill.domain.release.release_marks import incident as incident_pair
 from shipmill.domain.release.tag import Tag
-from shipmill.domain.release.version import PATTERN, TAG_PREFIX, Version
-from shipmill.github import AuthoredIssue, Deployment, DeploymentState, DeploymentStatus
+from shipmill.domain.release.version import Version
+from shipmill.github import AuthoredIssue
 from shipmill.policy.decide import CleanReleases
 
 
@@ -65,15 +65,6 @@ def counted(authored: Sequence[AuthoredIssue]) -> list[Failed]:
     trusted = (a.issue for a in authored if a.bot or author.trusted(a.association, a.login))
     pairs = ((issue.number, incident_pair(issue.body)) for issue in trusted)
     return [Failed(n, pair.env, pair.tag, pair.to) for n, pair in pairs if pair is not None and pair.tag is not None]
-
-
-def tag_of(deployment: Deployment, tags: Sequence[Tag]) -> Version | None:
-    """The release a deployment runs: its ref when that is a release tag, else the newest release tag on
-    its ref when the ref is a SHA. `operate` keeps its own until it moves (4.4)"""
-    ref = deployment.ref.removeprefix("refs/tags/")
-    if ref.startswith(TAG_PREFIX) and PATTERN.fullmatch(ref[len(TAG_PREFIX) :]):
-        return Version.of_tag(ref)
-    return max((t.version for t in tags if t.commit == ref), default=None) if SHA.fullmatch(ref) else None
 
 
 def read(tree: Tree, reads: RecordReads, label: str, clean_releases: CleanReleases) -> Record:

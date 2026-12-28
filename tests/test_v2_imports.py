@@ -354,8 +354,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.ops.area_record",
         "shipmill.github",
-        ("AuthoredIssue", "Deployment", "DeploymentState", "DeploymentStatus"),
-        "the incident and deployment records `GhCli` returns. Removed by 4.4, with operate",
+        ("AuthoredIssue",),
+        "the incident record `GhCli` returns, its author with it. Removed by 4.6, with `GhCli`",
     ),
     (
         "shipmill.ops.spec_approval",
@@ -492,6 +492,12 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.release.version_text", "a version file's one line that holds the version"),
     ("shipmill.domain.release.milestone_goal", "a spec file's title, status and issues, a repo file (spec 022)"),
     ("shipmill.domain.release.plan", "the login `plan --actor` takes, GitHub's or an enterprise's (D-49)"),
+    ("shipmill.domain.release.health", "an environment's answer: what an incident's excerpt hides of it"),
+    (
+        "shipmill.domain.release.answers",
+        "a probe's answer, and a pull request's `Changes answers:` line, a person's own words (spec 084)",
+    ),
+    ("shipmill.forge.operate_gh", "gh's run URL, and GitHub's error for a branch that isn't there"),
     ("shipmill.forge.release_reads", "GitHub's GraphQL error for a milestone's item that is gone"),
     ("shipmill.host.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
