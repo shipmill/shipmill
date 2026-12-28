@@ -7,13 +7,13 @@ import json
 import sqlite3
 from pathlib import Path
 
-from shipmill import item_facts
 from shipmill.domain import reference
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items.source import Known
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import Marker
 from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_facts
 from shipmill.ops import item_answer
 from shipmill.store.codec import TABLES, encode
 from shipmill.store.files import NAME

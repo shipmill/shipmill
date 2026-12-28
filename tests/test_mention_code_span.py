@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import triage_text
-from shipmill.state import triage as triage_state
 
 from . import threads
 
@@ -163,11 +162,6 @@ def test_771_the_decision_by_readers_read_the_relay_marker(path: Path) -> None:
 
 
 # -- triage_state.py's check-waiting login, from its pair (spec 160 part 3d) -----------------
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def waiting_comment(body: str, who: str | None = None) -> dict[str, Any]:

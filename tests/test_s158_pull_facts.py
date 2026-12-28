@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import author as domain_author
 from shipmill.domain import reference
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import command_marks, item, item_rules, kind
+from shipmill.forge import item_facts
 from shipmill.host.origin_head import state_folder
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.codec import encode

@@ -15,7 +15,6 @@ from shipmill.commands.status import Row, report
 from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.items import triage_rows
 from shipmill.ops.host_checks import Verdict
-from shipmill.state import triage as triage_state
 
 from . import chains_out, fleet_out, questions, threads, triage_rules, verdicts, watch_out
 from .test_chains_show import GATED, triage_lines, trusted_only
@@ -45,11 +44,6 @@ def load(name: str, path: Path) -> ModuleType:
     finally:
         sys.path.remove(str(path.parent))
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import gh_call
+from shipmill import forge
 from shipmill.domain.gate.bucket import HOST, Bucket
+from shipmill.forge import gh_call
 from shipmill.forge.budget import (
     GH_SPENT,
     REFUSED_EXIT,
@@ -31,6 +32,7 @@ from shipmill.forge.budget import (
 )
 from shipmill.forge.call_ledger import CALLS_DAYS, CallLedger, CallLine, CostFrom, Result, Why
 from shipmill.forge.gh_kind import Kind, kind
+from shipmill.forge.gh_run import budget_folder
 from shipmill.forge.tick_read import AS_APP, TickReads
 from shipmill.forge.writer import as_app
 
@@ -116,7 +118,7 @@ def lines(found: BudgetRecord) -> list[CallLine]:
     return list(CallLedger(found.folder / "calls").lines(NOW - dt.timedelta(days=1)))
 
 
-# -- S-155-1: gh_call.run is the one path
+# -- S-155-1: forge.call is the one path
 
 
 FAKE_GH = """#!/bin/sh
@@ -148,14 +150,14 @@ def calls_env(tmp_path: Path, gh: Path, **more: str) -> dict[str, str]:
     }
 
 
-def test_s155_1_gh_call_run_on_the_real_gh_goes_through_the_bucket_it_names(tmp_path: Path) -> None:
+def test_s155_1_forge_call_on_the_real_gh_goes_through_the_bucket_it_names(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     env = calls_env(tmp_path, gh, SHIPMILL_GH_BUCKET=APP.name, SHIPMILL_GH_PRIORITY="tick")
     found = BudgetRecord(tmp_path / "ledger")  # passed in: the host's folder is never the test's to write
     now = dt.datetime.now(dt.UTC)
     at_reserve = Budget(LIMIT // 20, LIMIT, now + dt.timedelta(hours=1), now)  # 5%: under the tick's 10%
     found.save(Record(APP, {"core": at_reserve, "graphql": at_reserve}))
-    done = gh_call.run(["gh", "issue", "list"], env=env, ledger=found.folder)
+    done = forge.call(["gh", "issue", "list"], env=env, folder=lambda _: found.folder)
     assert done.returncode == REFUSED_EXIT and "tick reserve" in done.stderr
     assert not (tmp_path / "calls").exists()  # gh never ran
     (line,) = CallLedger(found.folder / "calls").lines(now - dt.timedelta(minutes=1), APP.name)
@@ -174,7 +176,7 @@ def test_2816_an_app_token_naming_no_bucket_is_not_charged_to_host(tmp_path: Pat
     spent = Budget(0, LIMIT, now + dt.timedelta(hours=1), now)
     found.save(Record(HOST, {"core": spent, "graphql": spent}))
     before = found.path(HOST).read_text(encoding="utf-8")
-    done = gh_call.run(["gh", "issue", "list"], env=env, caller="test", ledger=found.folder)
+    done = forge.call(["gh", "issue", "list"], env=env, caller="test", folder=lambda _: found.folder)
     assert done.returncode == 0 and done.stdout.strip() == "[]"
     assert (tmp_path / "calls").read_text(encoding="utf-8") == "issue list\n"  # gh ran once, no probe
     assert found.path(HOST).read_text(encoding="utf-8") == before
@@ -183,7 +185,7 @@ def test_2816_an_app_token_naming_no_bucket_is_not_charged_to_host(tmp_path: Pat
 
 def test_s155_1_a_gh_shipmill_wrote_is_spawned_once_and_calls_no_budget(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin", "# Written by shipmill: the session's gh helper")
-    done = gh_call.run(["gh", "issue", "list"], env=calls_env(tmp_path, gh), caller="test")
+    done = forge.call(["gh", "issue", "list"], env=calls_env(tmp_path, gh), caller="test", folder=budget_folder)
     assert done.returncode == 0
     assert (tmp_path / "calls").read_text(encoding="utf-8") == "issue list\n"  # no probe, one run
     assert not (tmp_path / "state").exists()  # no ledger line, no record: the helper's own call writes them
@@ -191,7 +193,9 @@ def test_s155_1_a_gh_shipmill_wrote_is_spawned_once_and_calls_no_budget(tmp_path
 
 def test_s155_1_a_call_inside_another_runs_gh_as_given_once(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
-    done = gh_call.run(["gh", "issue", "list"], env=calls_env(tmp_path, gh, SHIPMILL_GH_BUDGET=APP.name))
+    done = forge.call(
+        ["gh", "issue", "list"], env=calls_env(tmp_path, gh, SHIPMILL_GH_BUDGET=APP.name), folder=budget_folder
+    )
     assert done.returncode == 0 and (tmp_path / "calls").read_text(encoding="utf-8") == "issue list\n"
     assert not (tmp_path / "state").exists()
 
@@ -202,10 +206,9 @@ def test_s155_1_a_call_inside_another_runs_gh_as_given_once(tmp_path: Path) -> N
 def test_s155_a_skill_scripts_gh_call_goes_through_the_packages_run(tmp_path: Path) -> None:
     """The script's gh_call.run hands a gh call to the package's when it is importable: one
     ledger line on the host bucket naming the script's caller"""
-    script = gh_call.module()
     gh = fake_gh(tmp_path / "bin")
     env = calls_env(tmp_path, gh, SHIPMILL_GH_CALLER="skill:metrics")
-    done = script.run(["gh", "api", "repos/o/r/issues"], env=env)
+    done = gh_call.run(["gh", "api", "repos/o/r/issues"], env=env)
     assert done.returncode == 0 and done.stdout.strip() == "[]"
     found = BudgetRecord(tmp_path / "state" / "shipmill" / "host" / "github")
     (line,) = CallLedger(found.folder / "calls").lines(dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1))
@@ -232,9 +235,8 @@ def test_3136_a_gh_call_inside_working_runs_in_the_placed_folder(
     gh.write_text(printing_pwd, encoding="utf-8")
     placed = tmp_path / "checkout"
     placed.mkdir()
-    script = gh_call.module()
-    with script.working(placed):
-        done = script.run(["gh", "issue", "list"], env=calls_env(tmp_path, gh, **more))
+    with gh_call.working(placed):
+        done = gh_call.run(["gh", "issue", "list"], env=calls_env(tmp_path, gh, **more))
     assert done.returncode == 0
     assert (tmp_path / "calls").read_text(encoding="utf-8") == f"{os.path.realpath(placed)}\n"
 

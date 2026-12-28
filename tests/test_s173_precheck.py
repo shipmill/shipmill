@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import agents
 from shipmill.commands import gate, script_precheck, state_watch
 from shipmill.commands.gate import Prechecker
 from shipmill.commands.script_precheck import Outcome, Prechecked, kept_at
@@ -96,7 +95,7 @@ def test_s173_16_the_ticks_read_token_is_minted_as_0_415_1_minted_it(case: Token
         save_product_token=kept.save_product_token,
     )
     reads = SimpleNamespace(tick_token=tick_token)
-    assert minted(case, tmp_path, reads, app, agents, ShipmillError) == TOKENS[case.name]
+    assert minted(case, tmp_path, reads, app, policy_agents, ShipmillError) == TOKENS[case.name]
 
 
 # -- one read

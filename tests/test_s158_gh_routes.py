@@ -30,8 +30,7 @@ from shipmill.ops.text_write import text_write
 from shipmill.store import cache as store_cache
 from shipmill.store.cache import Cache, Reads
 
-from . import test_s158_settle as settle
-from . import threads
+from . import gh_stand_in, threads
 from .gh_main import main
 from .test_app import REPO, FakeSigner
 from .test_app_gh import Host, checkout
@@ -46,7 +45,7 @@ READ_AT = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 
 
 @dataclass
-class RouteGh(settle.Gh):
+class RouteGh(gh_stand_in.Gh):
     """gh for a hand-run route as the host: the repo's visibility, then the write itself"""
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
@@ -132,7 +131,7 @@ def run(root: Path, host: Host, gh: RouteGh, args: Sequence[str], printed: str =
 def routed(
     tmp_path: Path, host: Host, args: Sequence[str], printed: str = "", waits: Sequence[items_listing.Blocker] = ()
 ) -> tuple[Path, RouteGh]:
-    root = checkout(tmp_path, settle.HOST_CONFIG)
+    root = checkout(tmp_path, gh_stand_in.HOST_CONFIG)
     folder = warm(root, waits=waits)
     gh = RouteGh()
     assert run(root, host, gh, args, printed) == 0
@@ -216,7 +215,7 @@ def test_s158_37_an_issue_create_names_the_issue_its_url_gives_and_drops_the_lis
 def test_s158_37_a_failed_write_drops_its_rows_and_the_listing_it_may_have_moved(
     tmp_path: Path, host: Host, args: list[str]
 ) -> None:
-    root = checkout(tmp_path, settle.HOST_CONFIG)
+    root = checkout(tmp_path, gh_stand_in.HOST_CONFIG)
     folder = warm(root)
 
     def failing(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
@@ -282,7 +281,7 @@ def test_s158_37_a_comment_on_an_issue_with_a_recorded_wait_drops_the_listing(tm
 
 # proves: S-158-37
 def test_s158_37_a_route_in_a_checkout_with_no_item_cache_makes_none(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, settle.HOST_CONFIG)
+    root = checkout(tmp_path, gh_stand_in.HOST_CONFIG)
     gh = RouteGh()
     assert run(root, host, gh, ["issue", "close", "7"]) == 0
     folder = state_folder(root)

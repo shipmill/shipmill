@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import app_id_of
 from shipmill.commands import roles as roles_command
 from shipmill.domain.errors import ShipmillError
+from shipmill.host.checkout import gh_identity
 from shipmill.policy.agents import AgentsConfig, RolesConfig
 from shipmill.policy.roles import GATE_MAINTAINER
 
@@ -178,7 +178,7 @@ def test_s036_2_every_reader_of_agents_refuses_it(repo: Repo, case: str) -> None
     repo.write(repo.policy_file, POLICY + AGENTS + table + "\n")
     readers = (
         lambda: AgentsConfig.load(repo.root),
-        lambda: app_id_of(repo.root),
+        lambda: gh_identity(repo.root),
         lambda: doctor(repo.root),
         lambda: repo.policy,
     )

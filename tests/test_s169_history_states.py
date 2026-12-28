@@ -38,7 +38,7 @@ def test_s169_22_history_and_states_run_from_commands_and_load_nothing_of_the_ga
     done = subprocess.run([sys.executable, "-c", LOADED], capture_output=True, text=True, check=True)
     loaded = set(done.stdout.split())
     assert {"shipmill.commands.history", "shipmill.views.states"} <= loaded
-    assert not loaded & {"shipmill.commands.gate", "shipmill.cli", "shipmill.history", "shipmill.host_pause"}
+    assert not loaded & {"shipmill.commands.gate", "shipmill.cli"}
 
 
 def test_s169_22_a_checkout_path_before_states_is_refused_as_no_repo_name() -> None:

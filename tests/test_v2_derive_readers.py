@@ -20,7 +20,7 @@ The limit: the walk sees names. It can't tell an item read from any other gh cal
 with an item query, a `gh issue view`), so `FORGE_ITEM_READS` holds the forge modules that read
 items, and any name of one counts, a constant or a type too; a reader that builds its own query is
 not found. Nor does it find a module that
-derives a state through the triage read's other rules (`TriageRules`, `state.triage`'s run) without
+derives a state through the triage read's other rules (`TriageRules`, the triage read's run) without
 naming one of `DERIVATIONS`.
 
 The lists only shrink: a module found but not listed fails, and an entry no longer found fails. A
@@ -75,11 +75,6 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
         "the triage read, moved from `state/triage.py` by spec 169 slice 8 with its reads as they were: one"
         " read of the whole backlog that writes the item cache and patches the gate's snapshot; removed by"
         " v2 phase 4.5, with `state triage`'s old module",
-    ),
-    (
-        "shipmill.state.triage",
-        "the names of the triage read's facts and reads that `chains`, `pr_gate` and the old CLI still take from"
-        " here; removed by v2 phase 4.6, with the old tree",
     ),
 )
 """`(module, reason)`: a module outside `forge` and `store` that reads items through the forge with
@@ -289,7 +284,6 @@ def test_a_module_deriving_with_an_old_derivation_is_found(tmp_path: Path, text:
         {
             "domain/items/item_rules.py": "def classify_open(): ...\ndef read_state(): ...\ndef held_by(r, s): ...\n",
             "item_rules.py": "from shipmill.domain.items.item_rules import held_by as held_by\n",
-            "state/triage.py": "",
             "gate/reader.py": text,
         },
     )

@@ -1,6 +1,6 @@
 """Spec 166 section 5, build 5 (#3271): `ops/` holds the base types every operation shares,
 `Code` with `INTERNAL`, `Refusal`, `Refused`, `Done` and `Result`, and the verdict store's
-reader of a stored refusal, lifted from `operations.py`, which imports each back"""
+reader of a stored refusal, lifted from the old `operations.py`"""
 
 import dataclasses
 import datetime as dt
@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
-from shipmill import operations, ops
+from shipmill import ops
 from shipmill.domain import ShipmillError
 from shipmill.domain.items.verdict import StoredRefusal, StoredVerdict
 from shipmill.domain.reference import ItemRef
@@ -32,15 +32,12 @@ def routed(
     return ran.code, json.loads(ran.out), ran.err
 
 
-def test_s166_12_code_has_internal_and_failed_and_the_old_names_are_ops_names() -> None:
+def test_s166_12_code_has_internal_and_failed() -> None:
     """S-166-12 (O-2): `ops.Code` holds `INTERNAL` beside `FAILED`, each code keeps its rule
-    source, and `operations` imports every moved name back as the very object"""
+    source"""
     assert ops.Code.INTERNAL.value == "INTERNAL"
     assert ops.Code.FAILED.value == "FAILED"
     assert [code for code in ops.Code if code.rule is None] == [ops.Code.FAILED]
-    for name in ("Code", "Next", "Refusal", "Refused", "refuse", "collect", "checked"):
-        assert getattr(operations, name) is getattr(ops, name), name
-    assert issubclass(operations.Done, ops.Done)
 
 
 def test_s166_12_no_refused_carries_internal() -> None:
@@ -91,7 +88,7 @@ def test_s166_12_a_failed_read_is_a_refusal_and_exits_2(
     raised: ShipmillError, code: str, rule: str | None, message: str, fix: str | None
 ) -> None:
     """S-166-12: `FAILED`, raised as a `Refused` or read from a plain `ShipmillError` as
-    `operations.failure` reads it, exits 2"""
+    the entry reads it, exits 2"""
 
     def failing(rest: Sequence[str]) -> ops.Result:
         raise raised
@@ -158,8 +155,8 @@ def test_s166_13_a_result_and_a_failure_name_their_command_and_say_which_they_ar
 
 
 def test_s166_14_done_holds_touched_and_wrote_alone() -> None:
-    """S-166-14 (O-3): `ops.Done` holds `touched` and `wrote` and no untyped field list; the old
-    tree's `operations.Done` keeps `lines` and `extra` over it until 4.2"""
+    """S-166-14 (O-3): `ops.Done` holds `touched` and `wrote` and no untyped field list, and an operation
+    names what it touched"""
     assert [f.name for f in dataclasses.fields(ops.Done)] == ["touched", "wrote"]
     ref = ItemRef(REPO, 7)
     assert ops.Done(touched=(ref,)) == ops.Done(touched=(ref,), wrote=())
@@ -167,12 +164,8 @@ def test_s166_14_done_holds_touched_and_wrote_alone() -> None:
         ops.Done(touched=(7,))  # type: ignore[arg-type]
     with pytest.raises(ShipmillError):
         ops.Done(touched=(), wrote=("a comment",))  # type: ignore[arg-type]
-    old = operations.Done("https://x/1", False, False, extra=(("created", True),), touched=(ref,))
-    assert old.as_dict() == {"comment": "https://x/1", "dry_run": False, "label_removed": False, "created": True}
-    with pytest.raises(ShipmillError):
-        operations.Done(None, True, False, touched=(ref,))
-    with pytest.raises(ShipmillError):
-        operations.Done(None, False, False, touched=(7,))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="touched"):
+        ops.Done()  # type: ignore[call-arg]
 
 
 def verdict(*refusals: StoredRefusal) -> StoredVerdict:

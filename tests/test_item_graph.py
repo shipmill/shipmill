@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, present
+from shipmill import present
 from shipmill.domain.gate import start
 from shipmill.domain.gate.start_record import Start, parse_start
 from shipmill.domain.items import graph as items_graph
@@ -29,6 +29,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.source import Unread
 from shipmill.domain.marks import codec
 from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_facts
 from shipmill.ops import item_answer
 
 from . import items, source_tree, threads
@@ -486,7 +487,7 @@ FORBIDDEN = {
     "time",
     "shipmill.forge.issue_gh",
     "shipmill.gh",
-    "shipmill.gh_call",
+    "shipmill.forge.gh_call",
     "shipmill.forge.app_api",
     "shipmill.store.cache",
     "shipmill.forge.item_list",

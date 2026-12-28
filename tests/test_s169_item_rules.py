@@ -11,8 +11,8 @@ import sys
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain.items import item_rules, item_text, triage_states
+from shipmill.forge import item_facts
 from shipmill.forge import item_facts as codec
 
 from . import triage_rules

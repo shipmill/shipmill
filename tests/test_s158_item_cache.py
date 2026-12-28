@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.commands._doctor.checkout_rows import cache_row
 from shipmill.domain import author as domain_author
 from shipmill.domain import reference
@@ -30,7 +29,7 @@ from shipmill.domain.items.source import Known, Unread
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.question_family import relay_pair
 from shipmill.domain.reference import ItemRef
-from shipmill.forge import item_list
+from shipmill.forge import item_facts, item_list
 from shipmill.forge.reads import GitHubReads
 from shipmill.host.origin_head import state_folder
 from shipmill.store import cache as store_cache
@@ -1075,7 +1074,7 @@ class Extracting:
     def item(self, ref: ItemRef) -> ItemFacts:
 
         self.forge.item_reads.append(ref)
-        return item_facts.issue_facts(dict(self.node), ("acme", "widget"), "Triage:", self.login)
+        return item_facts.issue_facts(dict(self.node), ("acme", "widget"), self.login)
 
     def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
         """#3095: the batched read, each ref read as item reads it"""
@@ -1133,12 +1132,12 @@ def test_s158_31_a_write_with_no_body_keeps_no_body_another_login_extracted(
     folder = tmp_path / "shipmill"
     node = outsider_node()
     bare = with_login(folder, forge, clock, None)
-    assert bare.write(item_facts.issue_facts(dict(node), ("acme", "widget"), "Triage:", None), T0)
+    assert bare.write(item_facts.issue_facts(dict(node), ("acme", "widget"), None), T0)
     stored = bare.known(ref(7))
     assert stored is not None and stored.facts.body is not None and stored.facts.body.own
     app = with_login(folder, forge, clock, APP.login)
     headless = {k: v for k, v in node.items() if k != "createdAt"}  # a read that gave no body facts
-    assert app.write(item_facts.issue_facts(headless, ("acme", "widget"), "Triage:", APP.login), T0)
+    assert app.write(item_facts.issue_facts(headless, ("acme", "widget"), APP.login), T0)
     found = app.known(ref(7))
     assert found is not None and found.facts.body is None
     bare.close()

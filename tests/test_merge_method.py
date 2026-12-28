@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import gh_identity_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.credit import Message, Messages
 from shipmill.forge.gh_merge import with_body
 from shipmill.forge.merge_settings import MergeMethods
+from shipmill.host.checkout import gh_identity
 from shipmill.policy.agents import AgentsConfig, MergeMethod
 from shipmill.policy.table import CONFIG_PATH, Table
 
@@ -51,9 +51,9 @@ def test_s072_1_merge_reads_as_squash_without_the_key_and_as_set_with_it(tmp_pat
     assert AgentsConfig.parse(agents("merge")).merge_method is MergeMethod.MERGE
     (tmp_path / CONFIG_PATH).parent.mkdir()
     (tmp_path / CONFIG_PATH).write_text(POLICY + WITH_APP, encoding="utf-8")
-    assert gh_identity_of(tmp_path).merge_method is MergeMethod.SQUASH
+    assert gh_identity(tmp_path).merge_method is MergeMethod.SQUASH
     (tmp_path / CONFIG_PATH).write_text(POLICY + WITH_APP + MERGE, encoding="utf-8")
-    assert gh_identity_of(tmp_path).merge_method is MergeMethod.MERGE
+    assert gh_identity(tmp_path).merge_method is MergeMethod.MERGE
 
 
 @pytest.mark.parametrize("value", ["rebase", "Merge", "", "squash-merge", True, 1, ["merge"]])
@@ -65,7 +65,7 @@ def test_s072_1_any_other_merge_fails_to_load_naming_the_key_and_both_values(tmp
     (tmp_path / CONFIG_PATH).parent.mkdir()
     (tmp_path / CONFIG_PATH).write_text(POLICY + WITH_APP + 'merge = "rebase"\n', encoding="utf-8")
     with pytest.raises(ShipmillError, match=r'\[agents\] merge must be "squash" or "merge"'):
-        gh_identity_of(tmp_path)
+        gh_identity(tmp_path)
 
 
 # -- S-072-6: a method the repo doesn't allow ------------------------------------------------------

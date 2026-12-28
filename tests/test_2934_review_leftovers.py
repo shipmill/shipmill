@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.commands.gate import host_login
 from shipmill.domain import grammar
 from shipmill.domain.errors import ShipmillError
@@ -15,6 +14,7 @@ from shipmill.domain.gate.person_token import UserLogin
 from shipmill.domain.items import command_marks
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.mention import bare_mention
+from shipmill.forge import item_facts
 from shipmill.forge.change_check import assignee_logins
 from shipmill.ops.composed import nobody
 from shipmill.policy import agents as policy_agents

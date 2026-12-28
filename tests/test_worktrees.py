@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import gh_call
+from shipmill import forge
 from shipmill.commands import worktrees
 from shipmill.commands.factory import Worktrees, worktrees_check
 from shipmill.commands.worktrees import Machine
@@ -152,7 +152,7 @@ def listing(
 def gh_at(root: Path, bin_dir: Path) -> WorktreePulls:
     """The pull requests read with the gh in bin_dir"""
     return WorktreePulls(
-        root, lambda cmd: gh_call.run([str(bin_dir / "gh"), *cmd[1:]], root, ledger=root / "host-ledger")
+        root, lambda cmd: forge.call([str(bin_dir / "gh"), *cmd[1:]], root, folder=lambda _: root / "host-ledger")
     )
 
 
@@ -1400,7 +1400,7 @@ def gh_answering(tmp_path: Path, root: Path, pulls: list[dict[str, object]]) -> 
     tool.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{where / "gh.py"}" "{data}" "$@"\n', encoding="utf-8")
     tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
     return WorktreePulls(
-        root, lambda cmd: gh_call.run([str(tool), *cmd[1:]], root, ledger=tmp_path / "host-ledger")
+        root, lambda cmd: forge.call([str(tool), *cmd[1:]], root, folder=lambda _: tmp_path / "host-ledger")
     ), log
 
 

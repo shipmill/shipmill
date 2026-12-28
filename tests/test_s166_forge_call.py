@@ -1,5 +1,5 @@
 """Spec 166 build 9 (#3275): the gh call path is `forge/`'s. `forge.call` owns the one loop of
-attempts and `gh_call.run` is its shim (F-2); gh_call.py's rules are `forge.gh_call` and the
+attempts (F-2); gh_call.py's rules are `forge.gh_call` and the
 scripts are a guard and a call (F-6); forge imports nothing of `store.credential_pauses` (F-4,
 F-5); the budget's types are `BudgetRecord` and `BudgetHold`, and `RelationFailed` is named (F-3,
 O-8, O-9)"""
@@ -8,12 +8,10 @@ import ast
 import datetime as dt
 import inspect
 import sys
-import textwrap
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 from shipmill import forge
-from shipmill import gh_call as bridge
 from shipmill.forge import budget, call_path, gh_run
 from shipmill.forge import gh_call as rules
 from shipmill.forge.call_ledger import CallLedger, Result
@@ -28,31 +26,9 @@ FORGE = SRC / "forge"
 SKILL_SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "gh_call.py"
 
 
-def calls_named(function: Callable[..., object], owner: str, name: str) -> list[ast.Call]:
-    """The calls of `owner.name(...)` in function's source"""
-    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
-    return [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == name
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == owner
-    ]
-
-
-def test_s166_25_gh_call_run_is_a_shim_over_forge_call() -> None:
-    """F-2: `gh_call.run` hands every call to `forge.call` once, and runs no gh of its own"""
-    assert len(calls_named(bridge.run, "forge", "call")) == 1
-    source = inspect.getsource(bridge.run)
-    assert "subprocess.run(" not in source and "spawn(" not in source and "call_ran" not in source
-    assert forge.call is call_path.call
-
-
 def test_s166_25_forge_call_runs_the_budget_once_per_attempt(tmp_path: Path) -> None:
     """F-2, S-155-1: a gh call through `forge.call` runs gh once and writes one call ledger line,
-    on the folder the caller passed in (F-5), as `gh_call.run` writes it"""
+    on the folder the caller passed in (F-5)"""
     gh = fake_gh(tmp_path / "bin")
     env = calls_env(tmp_path, gh)
     folder = tmp_path / "budget"
@@ -70,10 +46,6 @@ def test_s166_25_forge_call_runs_the_budget_once_per_attempt(tmp_path: Path) -> 
     (line,) = CallLedger(folder / "calls").lines(since)
     assert (line.bucket, line.priority, line.caller) == ("host", "session", "test")
     assert (line.result, line.runs) == (Result.OK, 1)
-    again = bridge.run(["gh", "issue", "list"], env=env, caller="test", ledger=tmp_path / "shim")
-    assert again.returncode == 0
-    (shimmed,) = CallLedger(tmp_path / "shim" / "calls").lines(since)
-    assert (shimmed.command, shimmed.runs) == (line.command, 1)
 
 
 def test_s166_25_the_loop_of_attempts_is_forges_alone() -> None:
@@ -99,7 +71,6 @@ def test_s166_25_the_scripts_hold_a_guard_and_a_call_alone() -> None:
     assert not [node for node in ast.walk(source) if isinstance(node, ast.FunctionDef | ast.ClassDef)]
     assert package_script is rules and sys.modules["shipmill.scripts.gh_call"] is rules
     assert Path(inspect.getfile(rules.run)) == FORGE / "gh_call.py"
-    assert bridge.module() is rules
 
 
 def test_s166_26_forge_imports_nothing_of_the_credential_pauses() -> None:

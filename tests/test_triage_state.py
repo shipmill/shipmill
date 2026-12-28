@@ -8,7 +8,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -19,7 +18,6 @@ from shipmill.domain.items import closed_rules, item_rules, item_text, triage_pa
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import graphql_pages, item_facts, repo_reads, triage_facts, triage_queries
-from shipmill.state import triage as triage_state
 from shipmill.store import triage_snapshot
 
 from . import items, questions, threads, triage_rules, verdicts
@@ -34,11 +32,6 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" 
 REPO = ("o", "r")
 MAINTAINER = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
 APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def waits(ref: str) -> str:
@@ -124,7 +117,7 @@ def test_a_time_without_a_timezone_fails() -> None:
 class FakeGitHub:
     """A runner serving canned ``repository`` pages, keyed by (query name, issue, cursor)"""
 
-    def __init__(self, ts: ModuleType, pages: dict[tuple[str, int | None, str | None], dict[str, Any]]) -> None:
+    def __init__(self, pages: dict[tuple[str, int | None, str | None], dict[str, Any]]) -> None:
         names = ("QUERY", "OPEN_PAGE", "COMMENTS_PAGE", "TIMELINE_PAGE", "REFS_PAGE", "TAGS_PAGE")
         self.names = {getattr(triage_queries, n): n for n in names}
         self.pages = pages
@@ -198,15 +191,14 @@ def first_page(
     }
 
 
-def test_under_the_caps_it_is_one_query(ts: ModuleType) -> None:
-    gh = FakeGitHub(ts, {("QUERY", None, None): first_page([open_issue(1, chatter(item_facts.COMMENTS_CAP - 1))])})
+def test_under_the_caps_it_is_one_query() -> None:
+    gh = FakeGitHub({("QUERY", None, None): first_page([open_issue(1, chatter(item_facts.COMMENTS_CAP - 1))])})
     triage_rules.fetch("o/r", 20, run=gh)
     assert gh.calls == [("QUERY", None, None)]
 
 
-def test_open_issues_past_the_first_100_are_classified(ts: ModuleType) -> None:
+def test_open_issues_past_the_first_100_are_classified() -> None:
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page(
                 [open_issue(200, [comment(verdicts.verdict("clarify"))])], open_next="o1"
@@ -219,14 +211,13 @@ def test_open_issues_past_the_first_100_are_classified(ts: ModuleType) -> None:
     assert classify(data["open"]["nodes"][1]) == "NEW"
 
 
-def test_a_verdict_and_hold_older_than_50_comments_are_read(ts: ModuleType) -> None:
+def test_a_verdict_and_hold_older_than_50_comments_are_read() -> None:
     held = {
         **comment(waits("other/lib#5"), "2026-08-01T10:00:00Z"),
         **MAINTAINER,
     }
     newest = chatter(item_facts.COMMENTS_CAP)
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([open_issue(7, newest)]),
             ("COMMENTS_PAGE", 7, None): {"issue": {"comments": backward(newest[-2:], "c1")}},
@@ -320,11 +311,10 @@ def test_a_newer_verdict_settles_a_refused_spec_pr() -> None:
         )
 
 
-def test_a_pr_linked_after_50_cross_references_is_in_progress(ts: ModuleType) -> None:
+def test_a_pr_linked_after_50_cross_references_is_in_progress() -> None:
     timeline = forward([mention(100 + i) for i in range(50)], "t1")
     closing = {"willCloseTarget": True, "isCrossRepository": False, "source": {"number": 99, "state": "OPEN"}}
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page(
                 [open_issue(7, [comment(verdicts.verdict("implement"))], timeline=timeline)]
@@ -336,7 +326,7 @@ def test_a_pr_linked_after_50_cross_references_is_in_progress(ts: ModuleType) ->
     assert classify(item) == "IN_PROGRESS"
 
 
-def test_a_merged_pr_past_50_references_clears_a_hand_close(ts: ModuleType) -> None:
+def test_a_merged_pr_past_50_references_clears_a_hand_close() -> None:
     closed = {
         "number": 8,
         "title": "issue 8",
@@ -347,7 +337,6 @@ def test_a_merged_pr_past_50_references_clears_a_hand_close(ts: ModuleType) -> N
         "timelineItems": {"nodes": [{"closer": None}]},
     }
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[closed]),
             ("REFS_PAGE", 8, "r1"): {"issue": {"refs": forward([mention(99, "MERGED")])}},
@@ -975,18 +964,17 @@ def test_416_a_pr_body_quoting_the_closer_leaves_a_mid_line_commit_close_suspect
     assert closed_rules.classify_closed(commit_closed(refs), "release-blocker") == suspect
 
 
-def test_more_than_100_labels_is_bad_input(ts: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    gh = FakeGitHub(ts, {("QUERY", None, None): first_page([open_issue(7, more_labels=True)])})
+def test_more_than_100_labels_is_bad_input(capsys: pytest.CaptureFixture[str]) -> None:
+    gh = FakeGitHub({("QUERY", None, None): first_page([open_issue(7, more_labels=True)])})
     with pytest.raises(ShipmillError) as exc:
         triage_rules.fetch("o/r", 20, run=gh)
     assert "#7 has more than 100 labels" in str(exc.value)
 
 
-def test_tags_are_paged_back_to_the_newest_stable_tag_and_no_further(ts: ModuleType) -> None:
+def test_tags_are_paged_back_to_the_newest_stable_tag_and_no_further() -> None:
     dev = [tag(f"v1.3.0.dev{i}", f"2026-09-2{i}T10:00:00Z") for i in range(5)]
     postponed = open_issue(7, [{**comment(verdicts.verdict("postponed")), **MAINTAINER}], labels=("postponed",))
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([postponed], tags=backward(dev, "g1")),
             ("TAGS_PAGE", None, "g1"): {"tags": backward([tag("v1.2.0", "2026-09-10T10:00:00Z")], "g2")},
@@ -999,9 +987,8 @@ def test_tags_are_paged_back_to_the_newest_stable_tag_and_no_further(ts: ModuleT
     assert classify(data["open"]["nodes"][0], stable) == "REVISIT"
 
 
-def test_a_cursor_that_does_not_advance_fails(ts: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_cursor_that_does_not_advance_fails(capsys: pytest.CaptureFixture[str]) -> None:
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([open_issue(2)], open_next="o1"),
             ("OPEN_PAGE", None, "o1"): {"open": forward([open_issue(1)], "o1")},
@@ -1035,7 +1022,7 @@ class HeavyGitHub:
     ``limit`` (``first_limit`` for the first query). A cursor is the index of the next
     issue, so it holds across page sizes, as GitHub's do"""
 
-    def __init__(self, ts: ModuleType, count: int, limit: int, first_limit: int | None = None) -> None:
+    def __init__(self, count: int, limit: int, first_limit: int | None = None) -> None:
         self.names = {triage_queries.QUERY: "QUERY", triage_queries.OPEN_PAGE: "OPEN_PAGE"}
         self.issues = [open_issue(n) for n in range(count, 0, -1)]
         self.limits = {"QUERY": limit if first_limit is None else first_limit, "OPEN_PAGE": limit}
@@ -1056,8 +1043,8 @@ class HeavyGitHub:
         return {"data": {"repository": {"open": page}}}
 
 
-def test_a_rejected_first_query_is_asked_again_at_half_the_size(ts: ModuleType) -> None:
-    gh = HeavyGitHub(ts, count=120, limit=15)
+def test_a_rejected_first_query_is_asked_again_at_half_the_size() -> None:
+    gh = HeavyGitHub(count=120, limit=15)
     data = triage_rules.fetch("o/r", 20, run=gh)
     assert [i["number"] for i in data["open"]["nodes"]] == list(range(120, 0, -1))
     assert {classify(i) for i in data["open"]["nodes"]} == {"NEW"}
@@ -1065,15 +1052,15 @@ def test_a_rejected_first_query_is_asked_again_at_half_the_size(ts: ModuleType) 
     assert gh.calls == [("QUERY", 20), ("QUERY", 10)] + [("OPEN_PAGE", 10)] * 11
 
 
-def test_a_rejected_later_page_backs_off_from_its_cursor(ts: ModuleType) -> None:
-    gh = HeavyGitHub(ts, count=50, limit=15, first_limit=100)
+def test_a_rejected_later_page_backs_off_from_its_cursor() -> None:
+    gh = HeavyGitHub(count=50, limit=15, first_limit=100)
     data = triage_rules.fetch("o/r", 20, run=gh)
     assert [i["number"] for i in data["open"]["nodes"]] == list(range(50, 0, -1))
     assert gh.calls == [("QUERY", 20), ("OPEN_PAGE", 20)] + [("OPEN_PAGE", 10)] * 3
 
 
-def test_a_page_rejected_at_the_floor_fails_with_one_line(ts: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    gh = HeavyGitHub(ts, count=120, limit=graphql_pages.MIN_PAGE - 1)
+def test_a_page_rejected_at_the_floor_fails_with_one_line(capsys: pytest.CaptureFixture[str]) -> None:
+    gh = HeavyGitHub(count=120, limit=graphql_pages.MIN_PAGE - 1)
     with pytest.raises(ShipmillError) as exc:
         triage_rules.fetch("o/r", 20, run=gh)
     assert gh.calls == [("QUERY", 20), ("QUERY", 10)]
@@ -1103,7 +1090,7 @@ class BackwardGitHub:
     A page asked with a cursor at more than ``limit`` is rejected, so the size shrinks
     mid-pagination"""
 
-    def __init__(self, ts: ModuleType, comments: int, tags: int, limit: int) -> None:
+    def __init__(self, comments: int, tags: int, limit: int) -> None:
         self.names = {
             triage_queries.QUERY: "QUERY",
             triage_queries.COMMENTS_PAGE: "COMMENTS_PAGE",
@@ -1137,8 +1124,8 @@ class BackwardGitHub:
         return {"data": {"repository": {"tags": page}}}
 
 
-def test_backward_pages_back_off_mid_pagination(ts: ModuleType) -> None:
-    gh = BackwardGitHub(ts, comments=180, tags=160, limit=30)
+def test_backward_pages_back_off_mid_pagination() -> None:
+    gh = BackwardGitHub(comments=180, tags=160, limit=30)
     data = triage_rules.fetch("o/r", 20, run=gh)
     assert data["open"]["nodes"][0]["comments"]["nodes"] == gh.comments
     assert data["tags"]["nodes"] == gh.tags
@@ -1478,7 +1465,7 @@ def test_a_close_confirmed_comment_ends_a_commit_closers_suspect_close() -> None
     assert some(closed_rules.classify_closed(item, "release-blocker"))[0] == "SUSPECT_CLOSE"
 
 
-def test_a_closed_issues_comments_page_back_only_when_all_came_after_the_close(ts: ModuleType) -> None:
+def test_a_closed_issues_comments_page_back_only_when_all_came_after_the_close() -> None:
     def closed(comments: list[dict[str, Any]]) -> dict[str, Any]:
         item = confirmed_close(*comments)
         item["refs"] = forward([])
@@ -1490,7 +1477,6 @@ def test_a_closed_issues_comments_page_back_only_when_all_came_after_the_close(t
     ]
     # five comments, all after the close: the marker may be older, so read back to the close
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[closed(after)]),
             ("COMMENTS_PAGE", 81, None): {"issue": {"comments": backward([marker, *after])}},
@@ -1504,7 +1490,7 @@ def test_a_closed_issues_comments_page_back_only_when_all_came_after_the_close(t
     before = said(
         threads.reading(None, "2026-10-01T10:00:00Z", repo="o/r"), "2026-10-07T10:00:00Z", "shipmill-app", "NONE", True
     )
-    gh = FakeGitHub(ts, {("QUERY", None, None): first_page([], closed_nodes=[closed([before, *after[1:]])])})
+    gh = FakeGitHub({("QUERY", None, None): first_page([], closed_nodes=[closed([before, *after[1:]])])})
     triage_rules.fetch("o/r", 20, run=gh)
     assert gh.calls == [("QUERY", None, None)]
 
@@ -1571,8 +1557,8 @@ def test_1459_the_first_query_costs_2_points_not_8() -> None:
     )
 
 
-def test_1459_open_issues_past_a_page_of_20_are_all_read(ts: ModuleType) -> None:
-    gh = HeavyGitHub(ts, count=45, limit=100)
+def test_1459_open_issues_past_a_page_of_20_are_all_read() -> None:
+    gh = HeavyGitHub(count=45, limit=100)
     data = triage_rules.fetch("o/r", 20, run=gh)
     assert [i["number"] for i in data["open"]["nodes"]] == list(range(45, 0, -1))
     assert gh.calls == [("QUERY", 20), ("OPEN_PAGE", 20), ("OPEN_PAGE", 20)]
@@ -1993,7 +1979,7 @@ def test_s130_11_a_feature_issue_held_by_its_open_spec_pull_request_gets_a_start
 
 
 # proves: S-130-11
-def test_s130_11_a_veto_window_and_a_veto_are_held_on_the_spec_pull_request(ts: ModuleType) -> None:
+def test_s130_11_a_veto_window_and_a_veto_are_held_on_the_spec_pull_request() -> None:
     from .test_triage_veto_window import APP, DECIDED, FakeGitHub, app, at, build_issue, decided, note, pull
 
     def vetoes(now: str, *pulls: dict[str, Any]) -> Any:

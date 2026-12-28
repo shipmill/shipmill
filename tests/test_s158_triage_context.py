@@ -14,14 +14,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import reference
 from shipmill.domain.items import item as items_item
 from shipmill.domain.items import item_marks, item_rules, item_text, kind, triage_context, triage_text
 from shipmill.domain.items import source as items_source
 from shipmill.domain.items.item_text import Ref
 from shipmill.domain.marks.agent_marker import marked
-from shipmill.forge import triage_facts, triage_queries, triage_reads
+from shipmill.forge import item_facts, triage_facts, triage_queries, triage_reads
 
 from . import items, threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said

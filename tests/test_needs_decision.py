@@ -19,7 +19,6 @@ from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_
 from shipmill.domain.marks.agent_marker import marked, unmarked
 from shipmill.forge import item_facts
 from shipmill.policy.autonomy import Autonomy
-from shipmill.state import triage as triage_state
 
 from . import configs, questions, threads, triage_rules, verdicts, watch_out
 from .given import some
@@ -44,11 +43,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

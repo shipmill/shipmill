@@ -5,15 +5,13 @@ do, as shipmill's own body counts by its `item` pair"""
 
 from typing import Any
 
-from shipmill import item_facts
 from shipmill.domain.items import closed_rules, intake_answers, item_marks, item_rules, item_text, upstream_reports
 from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.domain.items.upstream_reports import Child
 from shipmill.domain.reference import GoalRef
-from shipmill.forge import triage_facts
+from shipmill.forge import item_facts, triage_facts
 from shipmill.ops import spec_approval
 from shipmill.ops.gate_thread import body_reading
-from shipmill.state import triage
 
 from . import items, threads, triage_rules
 from . import test_s158_triage_closed as closes
@@ -136,7 +134,7 @@ def fetched_close(full: dict[str, Any], *older: list[dict[str, Any]]) -> tuple[d
     for i, nodes in enumerate(older):
         cursor = f"c{i + 1}" if i + 1 < len(older) else None
         pages[("COMMENTS_PAGE", 7, f"c{i}")] = {"issue": {"comments": backward(nodes, cursor)}}
-    gh = FakeGitHub(triage, pages)
+    gh = FakeGitHub(pages)
     return triage_rules.fetch("o/r", 20, run=gh)["closed"]["nodes"][0], gh.calls
 
 

@@ -150,7 +150,7 @@ def test_s169_29_settings_say_whether_the_branch_is_set() -> None:
 
 def test_s169_29_the_watch_takes_no_old_config_reader() -> None:
     taken = {n.module for n in ast.walk(ast.parse(inspect.getsource(state_watch))) if isinstance(n, ast.ImportFrom)}
-    assert not taken & {"shipmill.config", "shipmill.agents", "shipmill.state.watch"}
+    assert not taken & {"shipmill.config"}
 
 
 def test_s169_29_the_watchs_names_are_the_lifted_ones() -> None:

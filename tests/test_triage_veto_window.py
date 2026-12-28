@@ -2,7 +2,6 @@
 
 import datetime as dt
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -10,7 +9,6 @@ import pytest
 from shipmill.domain.items import item_rules
 from shipmill.domain.marks import question_family
 from shipmill.forge import item_facts, repo_reads
-from shipmill.state import triage as triage_state
 
 from . import items, questions, threads, triage_rules, verdicts
 
@@ -23,11 +21,6 @@ UTC = dt.timezone.utc  # noqa: UP017 (the script's own spelling, Python 3.10)
 UNTIL = dt.datetime(2026, 11, 16, 9, tzinfo=UTC)
 DECIDED = questions.decided("accepted-spec", UNTIL, "approve", to="amy")
 POSTED, MERGED = "2026-11-15T09:00:00Z", "2026-11-15T12:00:00Z"
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def at(text: str) -> dt.datetime:
@@ -111,7 +104,7 @@ def notes(
     return item_rules.window_notes(triage_rules.veto_holds(repo, issues, bot_login, now, run, maintainers))
 
 
-def windows(ts: ModuleType, now: str, *pulls: dict[str, Any], issues: list[dict[str, Any]] | None = None) -> Any:
+def windows(now: str, *pulls: dict[str, Any], issues: list[dict[str, Any]] | None = None) -> Any:
     gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(*pulls)})
     return notes("o/r", issues or [build_issue()], APP, at(now), gh)
 
@@ -123,27 +116,27 @@ def classify(item: dict[str, Any], window: str | None) -> tuple[str, str]:
     return found
 
 
-def test_s067_9_a_build_issue_waits_out_the_window_then_reads_as_without_it(ts: ModuleType) -> None:
+def test_s067_9_a_build_issue_waits_out_the_window_then_reads_as_without_it() -> None:
     item = build_issue()
-    held = windows(ts, "2026-11-16T11:59:00Z", pull())
+    held = windows("2026-11-16T11:59:00Z", pull())
     assert held == {7: "veto window of #50 until 2026-11-16T12:00:00Z"}
     assert classify(item, held.get(7)) == ("BLOCKED", "veto window of #50 until 2026-11-16T12:00:00Z")
-    passed = windows(ts, "2026-11-16T12:00:00Z", pull())
+    passed = windows("2026-11-16T12:00:00Z", pull())
     assert passed == {}
     assert classify(item, passed.get(7)) == classify(item, None) == ("NEEDS_PR", "")
 
 
-def test_s067_9_the_window_runs_from_the_merge_never_ending_before_until(ts: ModuleType) -> None:
+def test_s067_9_the_window_runs_from_the_merge_never_ending_before_until() -> None:
     # Merged at 12:00 after the 09:00 comment: veto_hours (24) from the merge, past until= 09:00
-    assert windows(ts, "2026-11-16T10:00:00Z", pull())[7].endswith("until 2026-11-16T12:00:00Z")
+    assert windows("2026-11-16T10:00:00Z", pull())[7].endswith("until 2026-11-16T12:00:00Z")
     # Merged before the comment was posted: the window still runs to until=, the notice's own end
     early = pull(merged="2026-11-15T08:00:00Z")
-    assert windows(ts, "2026-11-16T08:30:00Z", early) == {7: "veto window of #50 until 2026-11-16T09:00:00Z"}
+    assert windows("2026-11-16T08:30:00Z", early) == {7: "veto window of #50 until 2026-11-16T09:00:00Z"}
 
 
-def test_s067_9_an_untriaged_build_issue_waits_too(ts: ModuleType) -> None:
+def test_s067_9_an_untriaged_build_issue_waits_too() -> None:
     item = build_issue(triaged=False)
-    held = windows(ts, "2026-11-15T13:00:00Z", pull(), issues=[item])
+    held = windows("2026-11-15T13:00:00Z", pull(), issues=[item])
     assert classify(item, held.get(7))[0] == "BLOCKED"
     assert classify(item, None)[0] == "NEW"
 
@@ -179,66 +172,62 @@ def test_s067_9_the_note_keeps_the_other_holds() -> None:
         pytest.param([note(DECIDED, POSTED, "mallory", "CONTRIBUTOR")], id="a contributor's decided comment"),
     ],
 )
-def test_s067_9_only_a_trusted_accepted_spec_decided_comment_holds(
-    ts: ModuleType, comments: list[dict[str, Any]]
-) -> None:
-    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=comments)) == {}
+def test_s067_9_only_a_trusted_accepted_spec_decided_comment_holds(comments: list[dict[str, Any]]) -> None:
+    assert windows("2026-11-15T13:00:00Z", pull(comments=comments)) == {}
 
 
-def test_s067_9_a_maintainers_decided_comment_holds_too(ts: ModuleType) -> None:
-    assert 7 in windows(ts, "2026-11-15T13:00:00Z", pull(comments=[note(DECIDED, POSTED, "amy", "MEMBER")]))
+def test_s067_9_a_maintainers_decided_comment_holds_too() -> None:
+    assert 7 in windows("2026-11-15T13:00:00Z", pull(comments=[note(DECIDED, POSTED, "amy", "MEMBER")]))
 
 
-def test_s067_9_only_the_build_issues_of_that_spec_wait(ts: ModuleType) -> None:
+def test_s067_9_only_the_build_issues_of_that_spec_wait() -> None:
     other = build_issue(8, BUILD.replace("067-accepted-spec-notify", "068-other"))
     mentions = build_issue(9, f"Follows {SPEC}, see its Behaviour.\n")  # names the spec, isn't its build issue
     later = build_issue(10, "Context first.\n\n" + BUILD)  # the build line no longer first
-    held = windows(ts, "2026-11-15T13:00:00Z", pull(), issues=[build_issue(), other, mentions, later])
+    held = windows("2026-11-15T13:00:00Z", pull(), issues=[build_issue(), other, mentions, later])
     assert set(held) == {7}
 
 
-def test_s067_9_no_build_issue_reads_no_pull_requests(ts: ModuleType) -> None:
+def test_s067_9_no_build_issue_reads_no_pull_requests() -> None:
     gh = FakeGitHub({})
     assert notes("o/r", [build_issue(body=f"Follows {SPEC}\n")], APP, at(MERGED), gh) == {}
     assert gh.calls == []
 
 
-def test_s067_9_a_typed_veto_no_reading_covers_holds_past_the_window_as_unread(ts: ModuleType) -> None:
+def test_s067_9_a_typed_veto_no_reading_covers_holds_past_the_window_as_unread() -> None:
     # spec 160 section 1: a trusted person's typed veto no session has read yet may be a veto, so
     # the window doesn't release; a reading of it says whether it is one
     typed = {**note("Veto: keep it in scope", "2026-11-15T15:00:00Z"), "databaseId": 77}
     unread = "veto window of #50 holds @amy's unread comment, until it is read"
-    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed])) == {7: unread}
+    assert windows("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed])) == {7: unread}
     stamp = "2026-11-15T15:00:00Z"
     vetoing = {**app(threads.reading(77, stamp, repo="o/r", veto=True), "2026-11-15T16:00:00Z"), "databaseId": 78}
-    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed, vetoing])) == {
-        7: "#50 vetoed by @amy"
-    }
+    assert windows("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed, vetoing])) == {7: "#50 vetoed by @amy"}
     plain = {**app(threads.reading(77, stamp, repo="o/r", done=True), "2026-11-15T16:00:00Z"), "databaseId": 78}
-    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed, plain])) == {}
+    assert windows("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), typed, plain])) == {}
     # inside the window the unread comment names itself, the window's end kept or later
-    held = windows(ts, "2026-11-15T16:30:00Z", pull(comments=[app(DECIDED), typed]))
+    held = windows("2026-11-15T16:30:00Z", pull(comments=[app(DECIDED), typed]))
     assert held == {7: unread}
 
 
-def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None:
+def test_s067_9_an_unanswered_veto_holds_past_the_window() -> None:
     veto = note("Veto: keep it in scope", "2026-11-15T15:00:00Z")
     vetoed = pull(comments=[app(DECIDED), veto])
-    assert windows(ts, "2026-11-20T00:00:00Z", vetoed) == {7: "#50 vetoed by @amy"}
+    assert windows("2026-11-20T00:00:00Z", vetoed) == {7: "#50 vetoed by @amy"}
     # Taken up: the session closes the build issues; one still open reads its window again
     handled = pull(comments=[app(DECIDED), veto, app(threads.veto_handled("accepted-spec", "Reverted"))])
-    assert windows(ts, "2026-11-20T00:00:00Z", handled) == {}
-    assert 7 in windows(ts, "2026-11-15T16:00:00Z", handled)
+    assert windows("2026-11-20T00:00:00Z", handled) == {}
+    assert 7 in windows("2026-11-15T16:00:00Z", handled)
 
 
-def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -> None:
+def test_1482_a_maintainers_relayed_veto_holds_past_the_window() -> None:
     veto = question_family.relay_pair("o/r", by="amy", own=True, veto=True)
     relayed = app(f"{veto}\n\nRelayed by Claude Code.\nInstead: keep it in scope", "2026-11-15T15:00:00Z")
     gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[app(DECIDED), relayed]))})
     held = notes("o/r", [build_issue()], APP, at("2026-11-20T00:00:00Z"), gh, maintainers=frozenset({"amy"}))
     assert held == {7: "#50 vetoed by @amy"}
     # without the maintainer given (no --role flags), the relay is no veto
-    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), relayed])) == {}
+    assert windows("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), relayed])) == {}
 
 
 @pytest.mark.parametrize(
@@ -248,22 +237,22 @@ def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -
         pytest.param(note("I would not veto this", "2026-11-15T15:00:00Z"), id="veto mid-comment"),
     ],
 )
-def test_s067_9_a_veto_that_never_counts_releases_with_the_window(ts: ModuleType, veto: dict[str, Any]) -> None:
-    assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {}
+def test_s067_9_a_veto_that_never_counts_releases_with_the_window(veto: dict[str, Any]) -> None:
+    assert windows("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {}
 
 
-def test_s171_47_a_veto_quoting_the_agent_marker_holds_the_window_until_it_is_read(ts: ModuleType) -> None:
+def test_s171_47_a_veto_quoting_the_agent_marker_holds_the_window_until_it_is_read() -> None:
     # where the App is set, a person's text is theirs whatever marker it quotes
     quoted = note("veto\n\n<!-- shipmill:agent -->", "2026-11-15T15:00:00Z")
-    held = windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), quoted]))
+    held = windows("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), quoted]))
     assert held == {7: "veto window of #50 holds @amy's unread comment, until it is read"}
 
 
-def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing(ts: ModuleType) -> None:
+def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing() -> None:
     # spec 160: only the pair that opens shipmill's own text says what it is
-    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app("Quoting it:\n" + DECIDED)])) == {}
+    assert windows("2026-11-15T13:00:00Z", pull(comments=[app("Quoting it:\n" + DECIDED)])) == {}
     fenced = app("It reads:\n```\n" + DECIDED + "\n```")
-    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[fenced])) == {}
+    assert windows("2026-11-15T13:00:00Z", pull(comments=[fenced])) == {}
 
 
 @pytest.mark.parametrize(
@@ -273,25 +262,23 @@ def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing(t
         dt.datetime(2026, 11, 23, 9, 0, 1, tzinfo=UTC),  # past 168 hours after it
     ],
 )
-def test_s067_9_an_until_out_of_the_window_exits_2(
-    ts: ModuleType, until: dt.datetime, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s067_9_an_until_out_of_the_window_exits_2(until: dt.datetime, capsys: pytest.CaptureFixture[str]) -> None:
     body = questions.decided("accepted-spec", until, "approve", to="amy")
     with pytest.raises(item_rules.RulesFailed) as exc:
-        windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)]))
+        windows("2026-11-15T13:00:00Z", pull(comments=[app(body)]))
     assert "not within 168 hours" in str(exc.value)
 
 
 @pytest.mark.parametrize("until", ["2026-11-16T09:00:00+02:00", "tomorrow", "2026-11-16T09:00Z"])
-def test_s067_9_an_until_the_grammar_refuses_is_no_decided_comment(ts: ModuleType, until: str) -> None:
+def test_s067_9_an_until_the_grammar_refuses_is_no_decided_comment(until: str) -> None:
     # spec 160: an until that is no YYYY-MM-DDTHH:MM:SSZ time, the minute-only spelling too, makes the
     # marker malformed, so it holds nothing (it was an exit 2, or read as the release read it)
     visible = "Decided in zone accepted-spec, open to a veto until 2026-11-16 09:00."
     body = f"{visible}\n<!-- shipmill:decided zone=accepted-spec until={until} -->\n@amy x"
-    assert windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)])) == {}
+    assert windows("2026-11-15T13:00:00Z", pull(comments=[app(body)])) == {}
 
 
-def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: ModuleType) -> None:
+def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days() -> None:
     # an outsider's chatter, owed no reading (spec 160 section 1): a trusted person's, paged
     # without the readings comment, would hold the window as unread
     chatter = [note(f"+1 ({i})", "2026-11-15T10:00:00Z", "mallory", "NONE") for i in range(item_facts.COMMENTS_CAP)]
@@ -322,7 +309,7 @@ def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: M
     ]
 
 
-def test_s067_9_a_pull_request_without_the_decided_comment_pages_no_files(ts: ModuleType) -> None:
+def test_s067_9_a_pull_request_without_the_decided_comment_pages_no_files() -> None:
     gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[], more_files="f1"))})
     assert notes("o/r", [build_issue()], APP, at(MERGED), gh) == {}
     assert gh.calls == [("DECIDED_PRS_PAGE", None, None)]

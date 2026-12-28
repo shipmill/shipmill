@@ -27,7 +27,7 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 LOADED = """
 import json, sys
 import shipmill.domain.items.item_rules
-print(json.dumps(sorted(m for m in ("subprocess", "argparse", "shipmill.state.triage") if m in sys.modules)))
+print(json.dumps(sorted(m for m in ("subprocess", "argparse", "shipmill.commands.state_triage") if m in sys.modules)))
 """
 
 

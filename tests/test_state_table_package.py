@@ -17,7 +17,6 @@ from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.stage import StageKind
 from shipmill.domain.items.step import Step
 from shipmill.domain.items.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
-from shipmill.state import triage
 from tests.test_status_picture import facts
 
 # the bucket each state read on main at 6c0df490, status.py's ISSUE_LINES then; any other: open
@@ -112,9 +111,7 @@ def test_s127_8_the_stage_is_the_states_step(state: str) -> None:
 
 
 def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() -> None:
-    """Since S-148-5 the one reading is the package module itself, imported, loading no file"""
-    module = triage
-    assert module.__file__ == str(Path(shipmill.__file__).parent / "state" / "triage.py")
+    """Since S-148-5 the one reading is the package's own rules, imported, loading no file"""
     loaded = triage_states.states()
     assert list(loaded) == [r.name for r in item_rules.STATES]
     assert all(isinstance(s.holder, Holder) for s in loaded.values())

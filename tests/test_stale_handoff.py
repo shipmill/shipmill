@@ -17,7 +17,6 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.forge import triage_queries
-from shipmill.state import triage as triage_state
 
 from . import threads, verdicts, watch_out
 from .conftest import guarded_home
@@ -32,11 +31,6 @@ SKILLS = Path(__file__).resolve().parents[1] / "skills"
 STILL_WAITS = threads.still_waits()
 AGENT = "\n\n<!-- shipmill:agent -->"
 CLOSED_AT = "2026-11-17T09:00:00Z"
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

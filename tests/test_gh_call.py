@@ -14,7 +14,6 @@ from types import ModuleType
 import pytest
 
 from shipmill import commands
-from shipmill import gh_call as bridge
 from shipmill.commands import entry, state_watch
 from shipmill.commands import status as commands_status
 from shipmill.domain.release.workflow_run import Missing
@@ -52,7 +51,7 @@ STEADY_ERRORS = [
 
 @pytest.fixture(scope="module")
 def gc() -> ModuleType:
-    return bridge.module()
+    return gh_call
 
 
 class Answers:
@@ -254,7 +253,7 @@ def test_2117_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:
         cli.open_issues("bug")
     calls = logged(log)
     assert len(calls) == 2 and calls[0] == calls[1]
-    assert paused == [bridge.pause_seconds()]  # its one pause, injected: no real sleep
+    assert paused == [gh_call.GH_PAUSE]  # its one pause, injected: no real sleep
 
 
 SHARED = re.compile(r"\bgh_call\.run\(")

@@ -7,7 +7,6 @@ import json
 import subprocess
 from collections.abc import Callable, Container, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -18,7 +17,6 @@ from shipmill.domain.items.step import Step
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import gh_call as forge_gh_call
-from shipmill.state import triage as triage_state
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids
 from tests import test_needs_decision as needs_decision
@@ -52,11 +50,6 @@ WRITERS = ("session", "person", "event", "clock")
 ROWS = ("ISSUES", "VETOED", "AGENT_DRAFT", None)
 TIERS = (3, 4, 6, None)
 REFINED = frozenset({"BLOCKED", "TRIAGED", "WITH_PERSON"})  # the spec's only refined rows
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 # -- S-127-1: the table ---------------------------------------------------------------------

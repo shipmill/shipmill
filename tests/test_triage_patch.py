@@ -10,13 +10,11 @@ import re
 import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.forge import triage_answers, triage_reads
-from shipmill.state import triage as triage_state
 
 from . import items, questions, threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
@@ -513,11 +511,6 @@ def test_s103_17_the_session_snapshot_beside_the_readings_stays(forge: Forge) ->
     forge.run()
     found = forge.stored()
     assert {k: found[k] for k in session} == session
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def test_s103_17_a_number_github_cant_resolve_drops_out() -> None:

@@ -24,8 +24,6 @@ from .test_v2_imports import RE_ALLOWED, SRC, imports, under
 
 T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
-TRIAGE_READS = ("shipmill.state", "shipmill.item_facts")
-"""The triage read (`state.triage`) and its extraction of an item's facts and texts"""
 
 
 def modules(*packages: str) -> list[Path]:
@@ -44,7 +42,7 @@ def test_s166_22_store_imports_no_triage_read_and_no_forge_module() -> None:
         (path.name, imp.target)
         for path in modules("store")
         for imp in imports(SRC, path)
-        if under(imp.target, ("shipmill.forge", *TRIAGE_READS))
+        if under(imp.target, ("shipmill.forge", "shipmill.commands"))
     ]
     assert found == []
     assert "text" in inspect.signature(cache.Cache).parameters

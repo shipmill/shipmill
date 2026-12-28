@@ -13,7 +13,7 @@ HEAVY = (
     "shipmill.forge.issue_gh",
     "shipmill.commands.status",
 )
-LIGHT = ("shipmill.commands.items_show", "shipmill.domain.gate.start", "shipmill.agents")
+LIGHT = ("shipmill.commands.items_show", "shipmill.domain.gate.start", "shipmill.policy.agents")
 
 # Run in a fresh interpreter, since another test may have imported the heavy modules already
 CLOSURE = f"""

@@ -7,13 +7,11 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.forge import triage_answers, triage_queries
-from shipmill.state import triage as triage_state
 
 from . import threads, triage_rules, verdicts
 from .test_triage_state import BOT, MAINTAINER, FakeGitHub, comment, depends_read, first_page, forward, open_issue
@@ -24,11 +22,6 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 TRIAGED = comment(verdicts.verdict("implement"))
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def node(ref: str, state: str = "OPEN", reason: str | None = None) -> dict[str, Any]:
@@ -62,12 +55,11 @@ def test_s017_1_a_native_blocked_by_issue_holds_until_it_closes() -> None:
     assert classify(held([node("o/r#3", "CLOSED", "COMPLETED")])) == ("UNBLOCKED", "o/r#3:closed(native)")
 
 
-def test_s017_1_blocked_by_past_50_is_paged(ts: ModuleType) -> None:
+def test_s017_1_blocked_by_past_50_is_paged() -> None:
     item = open_issue(7, [TRIAGED])
     item["blockedBy"] = forward([node(f"o/r#{100 + i}", "CLOSED") for i in range(50)], "b1")
     item["subIssues"] = forward([])
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([item]),
             ("BLOCKED_BY_PAGE", 7, "b1"): {"issue": {"blockedBy": forward([node("other/lib#5")])}},
@@ -92,12 +84,11 @@ def test_s017_2_a_parent_holds_until_its_last_child_closes() -> None:
     )
 
 
-def test_s017_2_sub_issues_past_50_are_paged(ts: ModuleType) -> None:
+def test_s017_2_sub_issues_past_50_are_paged() -> None:
     item = open_issue(7, [TRIAGED])
     item["blockedBy"] = forward([])
     item["subIssues"] = forward([node(f"o/r#{100 + i}", "CLOSED") for i in range(50)], "s1")
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([item]),
             ("SUB_ISSUES_PAGE", 7, "s1"): {"issue": {"subIssues": forward([node("o/r#200")])}},

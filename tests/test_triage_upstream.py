@@ -18,7 +18,6 @@ from shipmill.domain import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import closed_rules, triage_rows, triage_text
-from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 from .in_process import gh_answering, triage_run
@@ -45,11 +44,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

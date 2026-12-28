@@ -1,20 +1,11 @@
-"""Spec 158, part 3: every `operations.Done` names the items it wrote on (`touched`), and
-`operations.settle` alone drops their rows from the item cache; and `Gh`, the stand-in that the tests
-of `shipmill gh`'s own routes run"""
+"""`Gh`, the stand-in for gh that the tests of `shipmill gh`'s own routes run (`test_s158_gh_routes.py`)"""
 
-import dataclasses
 import datetime as dt
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import pytest
-
-from shipmill import operations
-from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.change import Change
-from shipmill.domain.items.source import Known, Unread
 from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import Cache, NoReads
 
@@ -117,45 +108,3 @@ def run(root: Path, host: Host, gh: Gh, args: Sequence[str]) -> int:
         gh_feed=lambda argv, env, fed: gh(argv, env)[0],
         login=lambda: "amy",
     )
-
-
-# -- S-158-23: Done.touched is required, and settle is the one path that drops a row --------
-
-
-@dataclass
-class Source:
-    """A model.ItemSource that records what it was asked to forget"""
-
-    forgotten: list[tuple[ItemRef, ...]] = field(default_factory=list)
-    applied: list[tuple[Change, ...]] = field(default_factory=list)
-
-    def read(
-        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
-    ) -> Mapping[ItemRef, Known | Unread]:
-        raise AssertionError("settle reads nothing")
-
-    def listed_at(self, repo: str) -> dt.datetime | None:
-        raise AssertionError("settle reads nothing")
-
-    def forget(self, refs: Iterable[ItemRef]) -> None:
-        self.forgotten.append(tuple(refs))
-
-    def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:
-        self.applied.append(tuple(changes))
-        return frozenset()
-
-
-# proves: S-158-23
-def test_s158_23_done_requires_touched_and_settle_forgets_exactly_those() -> None:
-    with pytest.raises(TypeError, match="touched"):
-        operations.Done("u", False, False)  # type: ignore[call-arg]
-    with pytest.raises(ShipmillError, match="ItemRefs alone"):
-        operations.Done("u", False, False, touched=("o/r#7",))  # type: ignore[arg-type]
-    with pytest.raises(ShipmillError, match="a dry run writes nothing"):
-        operations.Done(None, True, False, touched=(ItemRef("o/r", 7),))
-    source = Source()
-    done = operations.Done("u", False, False, touched=(ItemRef("o/r", 7), ItemRef("o/r", 8)))
-    assert operations.settle(done, source) is done
-    assert operations.settle(dataclasses.replace(done, touched=()), source).touched == ()
-    assert source.forgotten == [(ItemRef("o/r", 7), ItemRef("o/r", 8))]
-    assert "touched" not in done.as_dict()

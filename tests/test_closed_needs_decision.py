@@ -6,13 +6,9 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
-import pytest
-
 from shipmill.forge import triage_facts, triage_queries
-from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules
 
@@ -22,11 +18,6 @@ CHECK = "## Problem\n\nIt breaks.\n\n## Check\n\n`tool run` prints ok on product
 OPENED = "2026-12-01T09:00:00Z"
 CLOSED_AT = "2026-12-07T10:00:00Z"
 DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.UTC), "close this", to="amy")
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def author(login: str) -> dict[str, str]:

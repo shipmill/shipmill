@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import reference
 from shipmill.domain.gate import start
 from shipmill.domain.gate.start_record import Hold, Start, parse_start
@@ -26,7 +25,7 @@ from shipmill.domain.items import state as items_state
 from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.items.origin import GATE_ENV
 from shipmill.domain.marks import plan_marks
-from shipmill.forge import triage_queries
+from shipmill.forge import item_facts, triage_queries
 
 from . import pairs, questions, threads, triage_rules, verdicts
 from . import watch_out as watch

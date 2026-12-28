@@ -22,8 +22,8 @@ from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import item_rules, triage_rows, triage_text
 from shipmill.domain.marks import question_family
 from shipmill.forge import triage_queries
+from shipmill.policy import role_table
 from shipmill.policy.autonomy import Autonomy
-from shipmill.state import triage as triage_state
 from tests import questions
 from tests import test_pr_gate as pg
 from tests import test_watch_tiers as tiers
@@ -53,11 +53,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")
@@ -265,8 +260,8 @@ def test_1482_without_a_maintainer_given_no_relay_is_a_veto() -> None:
     assert state(issue(decided(), vetoed()))[0] == "NEEDS_PR"  # gated's default
 
 
-def test_1482_the_maintainers_come_from_the_role_flags(ts: ModuleType) -> None:
-    roles = ts.parse_roles(["maintainer=Amy,@o/core", "ops=bob"])
+def test_1482_the_maintainers_come_from_the_role_flags() -> None:
+    roles = role_table.parsed(["maintainer=Amy,@o/core", "ops=bob"])
     assert item_rules.maintainers_of(roles) == frozenset({"amy"})
     assert item_rules.maintainers_of(None) == frozenset()
 
@@ -402,8 +397,7 @@ def test_s030_15_a_closed_decided_issue_reports_nothing_without_an_unanswered_tr
 class Recorder:
     """A fake GraphQL runner: the first query, with a second page of closed decided issues"""
 
-    def __init__(self, ts: ModuleType) -> None:
-        self.ts = ts
+    def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, str | int]]] = []
 
     def __call__(self, query: str, variables: dict[str, str | int]) -> dict[str, Any]:
@@ -420,8 +414,8 @@ class Recorder:
         return {"data": {"repository": {"open": empty, "tags": tags, "closed": {"nodes": []}, "vetoable": first}}}
 
 
-def test_s030_15_the_closed_decided_issues_of_the_last_14_days_come_with_the_first_query(ts: ModuleType) -> None:
-    gh = Recorder(ts)
+def test_s030_15_the_closed_decided_issues_of_the_last_14_days_come_with_the_first_query() -> None:
+    gh = Recorder()
     data = triage_rules.fetch("o/r", 20, run=gh, now=NOW)
     first, page = gh.calls
     assert first[0] == triage_queries.QUERY and first[1]["since"] == "2026-10-11T12:00:00Z"

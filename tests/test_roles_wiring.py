@@ -14,12 +14,10 @@ from shipmill.commands.status import Issue, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_status import parse_issues
-from shipmill.domain.grammar import TEAM
 from shipmill.host.skills import skills_dir
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.requires import running
 from shipmill.policy.roles import resolve
-from shipmill.state import triage as triage_state
 
 from . import watch_out
 from .prompt_text import headless_prompt, interactive_prompt, role_line
@@ -55,11 +53,6 @@ def load(name: str, path: Path) -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 class Logins:
@@ -196,7 +189,7 @@ def test_s036_13_status_lists_assign_due_to_triage() -> None:
     assert f"  to triage      #7 {URL}/issues/7" in lines(found)
 
 
-def test_s036_13_status_reads_a_team_only_with_person_line(ts: ModuleType, tmp_path: Path, ws: ModuleType) -> None:
+def test_s036_13_status_reads_a_team_only_with_person_line(tmp_path: Path, ws: ModuleType) -> None:
     # triage_state.py's own line for a team-only role's item, read by the watch and by status
     waiting = person([handoff()], people=(), labels=("role:legal",))
     proc = run_script(
@@ -211,4 +204,3 @@ def test_s036_13_status_reads_a_team_only_with_person_line(ts: ModuleType, tmp_p
     assert report(facts(issues=[issue])).reasons == []
     (row,) = ws.intake("o/r", 0, printed, [], no_comments)
     assert row.detail == "WITH_PERSON #7 (@example-org/legal)"
-    assert TEAM.pattern == ts.TEAM.pattern  # status reads teams by triage_state.py's rule

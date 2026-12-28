@@ -26,8 +26,8 @@ def loaded(*modules: str) -> set[str]:
 
 
 def test_start_and_agents_load_no_claims_app_gate_or_walk() -> None:
-    found = loaded("shipmill.domain.gate.start", "shipmill.agents")
-    assert {"shipmill.domain.gate.start", "shipmill.agents", "shipmill.domain.gate.claim"} <= found
+    found = loaded("shipmill.domain.gate.start", "shipmill.policy.agents")
+    assert {"shipmill.domain.gate.start", "shipmill.policy.agents", "shipmill.domain.gate.claim"} <= found
     assert found.isdisjoint(HEAVY), sorted(found & set(HEAVY))
 
 
