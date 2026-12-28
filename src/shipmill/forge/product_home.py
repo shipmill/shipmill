@@ -102,7 +102,7 @@ def home_texts(home: str, component: Component, reach: HomeReach, now: dt.dateti
 
 def product_repos(home: str, component: Component, reach: HomeReach, now: dt.datetime) -> tuple[str, ...]:
     """The repos that the home's `[product] repos` lists on its default branch, read anew, so one the home
-    has just listed counts (D-238). `HomeUnread` where they can't be read or don't name the component"""
+    has just listed counts (D-241). `HomeUnread` where they can't be read or don't name the component"""
     return _listing(home, component.repo, _files(home, component, reach, now)(CONFIG_PATH.as_posix()))
 
 

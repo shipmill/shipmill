@@ -215,7 +215,7 @@ feature issue until its spec pull request merges, stays its comment. Only the ne
 counts, so a hold a later comment took up, such as the one after `shipmill unlink` or a
 cycle's answer, never asks for the link again; in a component only an issue of the repo
 itself counts, since link refuses the item of another repo of the product there (S-038-11), and
-the read doesn't tell one from an issue outside it (D-238). It still holds on
+the read doesn't tell one from an issue outside it (D-241). It still holds on
 that issue. Its note is `unlinked <owner/repo#M>` for each, then the holds as
 BLOCKED's note shows them. It is read right after MALFORMED_DEPENDS and before CYCLE; the
 session that takes it up runs `shipmill link #N --blocked-by <owner/repo#M>` for each.

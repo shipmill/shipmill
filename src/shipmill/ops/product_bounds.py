@@ -1,6 +1,6 @@
 """What a checkout's `[product]` lets its session link, one rule for `link` and `wait`: a wait on an issue
 outside the product, in a repo that is neither the home nor one the home's `[product] repos` lists, is
-recorded where the item is; a link between two of the product's repos is the coordinator's (D-84, D-238)"""
+recorded where the item is; a link between two of the product's repos is the coordinator's (D-84, D-241)"""
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -57,7 +57,7 @@ class Bounds:
     def _across(self, ref: ItemRef, fix: str | None) -> Refusal:
         said = (
             f"{ref} is in another repo than this one ({self.own}), a component of {self.home} ([product] home): an "
-            "item here waits only on items in the same repo and on issues outside the product (D-84, D-238), and a "
+            "item here waits only on items in the same repo and on issues outside the product (D-84, D-241), and a "
             f"link across the product's repos is the coordinator's, from {self.home}; report work for another repo in "
             "this repo, labelled upstream"
         )
@@ -72,7 +72,7 @@ def read_outside(hub: RelationHub, ref: ItemRef) -> Linkable:
     except ItemUnread as unread:
         said = f"the App can't read {ref}, so it would never see it close: {unread}"
         fix = "check the reference, or wait on an issue in this repo that stands in for it, labelled upstream"
-        raise refuse(Code.UNREAD_BLOCKER, said, fix, rule="D-238") from None
+        raise refuse(Code.UNREAD_BLOCKER, said, fix, rule="D-241") from None
     if found.ref != ref:
         said = f"GitHub knows {ref} as {found.ref}, a repo that wasn't looked for in the product"
         raise refuse(Code.CROSS_REPO, said, f"name it as {found.ref}")

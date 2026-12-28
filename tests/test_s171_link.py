@@ -225,7 +225,7 @@ def test_s171_27_a_component_links_its_own_items_as_the_app(tmp_path: Path) -> N
     assert world.gh.of("addBlockedBy") == [SESSION] and set(world.gh.of("read")) <= {HOST, SESSION}
 
 
-# -- an issue outside the product (D-238) ----------------------------------------------------------
+# -- an issue outside the product (D-241) ----------------------------------------------------------
 
 
 def both(on: str, item: str = "#7") -> list[tuple[str, ...]]:

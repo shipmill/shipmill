@@ -135,7 +135,7 @@ writes a dependency on another repo as a stand-in instead of a direct `Depends o
 
 `chains.py link` run from a component's checkout exits 2, before any write, when either
 reference names another repo than its own: an item there waits only on items in the same
-repo. An issue outside the product, which `--blocked-by` names, is taken since D-238.
+repo. An issue outside the product, which `--blocked-by` names, is taken since D-241.
 
 ### Local triage reads a report as waiting outside
 
@@ -209,7 +209,7 @@ The coordinator's session (github-issue-triage's SKILL.md, Reports from other re
   the child is already linked) go through `shipmill gh --product <that repo>`, never the
   session's plain gh. It exits 2 before any read or write when the checkout has no
   `[product] repos` or a reference is in neither a listed repo nor the home repo, save an
-  issue outside the product that `--blocked-by` names (D-238)
+  issue outside the product that `--blocked-by` names (D-241)
 - **Ask:** when it can't tell which repos own the fault, it asks on the report through the
   needs-decision protocol (D-21), with `shipmill gh --product`
 - **Close:** for CLOSE_DUE, it comments a summary of what changed (each child, how it
@@ -262,7 +262,7 @@ spec 017 says, with or without `--home`: BLOCKED while open, an unreadable one c
 open, UNBLOCKED once closed. They keep working where the waiting repo can read the other
 one (a public repo) or where the product has no coordinator; in a component, triage writes a
 stand-in instead for another repo of the product, and records a wait on an issue outside it
-itself (D-238).
+itself (D-241).
 
 ### Labels
 
@@ -310,7 +310,7 @@ token covers only the listed repos (S-038-6). So in a component, a checkout whos
 - S-038-8: the product token's repositories are the config's listed repos of its owner plus the home repo when the home has that owner (once, with the same permissions; a home of another owner adds nothing); it is cached in `app-token-product-<owner>.json` with mode 0600, reused while it has at least 10 minutes left and its repositories match those, so a token cached without the home is minted again, and never read from or written to `app-token.json`; a session's `app-token <repo>` still mints for its one repo with `PERMISSIONS`
 - S-038-9: `shipmill gh --product OWNER/NAME <args>` runs gh with the product token; it exits 2 when OWNER/NAME isn't listed, or gh's `-R` names a repo not listed or of another owner, and, before gh runs, for `pr` other than list, view, diff, checks, and status, `release` other than list and view, `repo` other than view and list, `workflow run`, `run rerun`, and `run cancel`
 - S-038-10: dropped in #1085, see S-065-6 and S-065-7: they keep the refusal of a component's `shipmill gh -R` and `shipmill app-token` for another repo, naming D-84, and replace the refusal of any `--product` in a component with a read token over the product's other repos (D-84)
-- S-038-11: `shipmill link`, `chains.py link` and `shipmill wait` run from a checkout whose config sets `[product] home` exit 2 before any write when the waiting item is in another repo than its own, or the other one is in the home or a repo the home's `[product] repos` lists; `--blocked-by` and `--on` take an issue outside the product (D-238), `--child` never does. A home's list that can't be read, or doesn't name this repo, exits 2 with the reason, and so does an outside issue the App can't read (amended in #2862)
+- S-038-11: `shipmill link`, `chains.py link` and `shipmill wait` run from a checkout whose config sets `[product] home` exit 2 before any write when the waiting item is in another repo than its own, or the other one is in the home or a repo the home's `[product] repos` lists; `--blocked-by` and `--on` take an issue outside the product (D-241), `--child` never does. A home's list that can't be read, or doesn't name this repo, exits 2 with the reason, and so does an outside issue the App can't read (amended in #2862)
 - S-038-12: dropped in #601, see S-038-29: `chains.py link --product P --child C` writes through `shipmill gh --product <P's repo>`, and exits 2 before any write when the checkout has no `[product] repos` or a reference is in neither a listed repo nor the home repo
 - S-038-13: `triage_state.py` reads an open issue labelled `upstream` as UPSTREAM before NEEDS_DECISION, DECIDED, and every other state but UNTRUSTED, triaged or not, whatever its holds; without `--home`, one with no assignee and no `Depends on` line, blocked-by relation, or sub-issue naming another repo's issue reads UPSTREAM_UNOWNED instead (a link in its own repo doesn't count); neither is in `ACTION`, so a repo whose only open issue reads either exits 0 (amended in #1502)
 - S-038-14: UPSTREAM's note is `routed by OWNER/NAME` with `--home OWNER/NAME` and `no coordinator: waits for the maintainer` without it; UPSTREAM_UNOWNED's is `no coordinator: waits for the maintainer to report it where it belongs`; each adds `asks the maintainer` when the report is labelled needs-decision and its question has no reply (amended in #1502)
@@ -328,7 +328,7 @@ token covers only the listed repos (S-038-6). So in a component, a checkout whos
 - S-038-26: over one scripted forge of a home repo and two components, an issue in component A waits on its `upstream` report, the coordinator routes the report to an issue in component B as its child, B's issue closes, the coordinator closes the report as completed with its summary, and A's issue reads UNBLOCKED; along the way no write from A's session names another repo and no write with the product token touches contents or a pull request
 - S-038-27: `shipmill doctor` in a checkout whose config has `[product] repos` reports a FAIL naming the repo and `shipmill app-install <repo>` for a listed repo the App isn't installed on or whose installation lacks a product permission, and a FAIL naming the entry and the key for a malformed or repeated `[product] repos` entry, without exiting before its other checks
 - S-038-28: `shipmill doctor` in that checkout, reading each component's `.github/shipmill.toml` with the product token, reports a WARN naming the fix for a listed repo whose `[product] home` is missing or names another repo than this home
-- S-038-29: `chains.py link --product P --child C` in the home repo writes through `shipmill gh --product <P's repo>` when P is in a listed repo; when P is in the home repo, through `shipmill gh --product <C's repo>` when C is in a listed repo of the home's owner (#1032), else through the session's own `shipmill gh`, with no `--product`; each read of a listed repo (resolving P or C, checking whether C is already linked) goes through `shipmill gh --product <that repo>`, never plain gh; it exits 2 before any read or write when the checkout has no `[product] repos` or a reference is in neither a listed repo nor the home repo, save the issue outside the product that `--blocked-by` names (D-238): it is read with the token that writes the link, and one that token can't read exits 2 with the reason (amended in #2862)
+- S-038-29: `chains.py link --product P --child C` in the home repo writes through `shipmill gh --product <P's repo>` when P is in a listed repo; when P is in the home repo, through `shipmill gh --product <C's repo>` when C is in a listed repo of the home's owner (#1032), else through the session's own `shipmill gh`, with no `--product`; each read of a listed repo (resolving P or C, checking whether C is already linked) goes through `shipmill gh --product <that repo>`, never plain gh; it exits 2 before any read or write when the checkout has no `[product] repos` or a reference is in neither a listed repo nor the home repo, save the issue outside the product that `--blocked-by` names (D-241): it is read with the token that writes the link, and one that token can't read exits 2 with the reason (amended in #2862)
 - S-038-30: `shipmill doctor` in a checkout whose config sets `[product] home` reads the home's `.github/shipmill.toml` and nothing else of the home repo, and reports a WARN naming the fix (add this repo to the home's `[product] repos`) when that list doesn't name this repo, a WARN naming the home when that config can't be read, and no WARN when the list names this repo, case ignored; it writes nothing in the home repo and mints no App token for it
 
 ## Out of scope
@@ -352,7 +352,7 @@ token covers only the listed repos (S-038-6). So in a component, a checkout whos
 - D-54
 - D-50
 - D-84
-- D-238
+- D-241
 - D-46
 - D-53
 - D-83
