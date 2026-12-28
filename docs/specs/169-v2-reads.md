@@ -303,8 +303,8 @@ states above.
   `command` and `refusals`, with exit 2, or 1 for `INTERNAL`
 - S-169-7: `--repo PATH` before a moved command reaches it, and `shipmill --help` and a half-moved
   group's `--help` list moved and unmoved commands
-- S-169-8: `tests/test_v2_imports.py` holds section 2's rule for `commands` and `views/`, and
-  `tests/test_v2_cases.py` fails on a case that names a missing test and on a struck case with
+- S-169-8: `tests/test_v2_imports.py` holds section 2's rule for `commands` and `views/`, and,
+  dropped in #3726, see S-176-1: `tests/test_v2_cases.py` fails on a case that names a missing test and on a struck case with
   no reason
 - S-169-9: `shipmill budget spend` prints what S-155-13 says, and `docs/retry-policy.md` states what
   S-155-15 says

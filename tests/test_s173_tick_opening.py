@@ -81,6 +81,7 @@ def test_a_subscription_token_may_start_interactive_sessions() -> None:
 # -- a session that runs or waits
 
 
+# proves: S-173-21
 def test_a_working_session_ends_the_tick_before_the_pre_check_and_the_hold() -> None:
     world = World()
     prechecked(world)

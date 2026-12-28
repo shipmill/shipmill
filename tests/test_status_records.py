@@ -27,7 +27,7 @@ OTHER = "other/lib"
 
 
 def test_s094_3_waits_on_names_the_open_targets() -> None:
-    # S-094-3, dropped in #3760 (named on in docs/v2-cases/status.md): a BLOCKED note's targets no longer
+    # S-094-3, dropped in #3760: a BLOCKED note's targets no longer
     # count; S-094-18's line relations, marks, sub-issues and an IN_PROGRESS note's open pull requests do
     note = f"waits on {REPO}#11:open, {REPO}#12:closed, {OTHER}#2:open, {OTHER}#3:merged"
     blocked = Issue(3, "BLOCKED", note=note, blocked_by=(ItemRef(REPO, 11),), depends=(ItemRef(OTHER, 2),))

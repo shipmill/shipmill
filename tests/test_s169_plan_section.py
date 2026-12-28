@@ -1,6 +1,6 @@
 """Spec 169 (S-169-12): `domain.items.plan_section`, the one reader of a pull request's `## Plan`, held to
-the readers it replaces. The texts they read differently are the `changed` tests, listed in
-docs/v2-cases/text-readers.md. Each comparison goes with the old reader it names"""
+the readers it replaces. The texts they read differently are the `changed` tests. Each
+comparison goes with the old reader it names"""
 
 import itertools
 

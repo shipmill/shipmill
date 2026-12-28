@@ -102,7 +102,7 @@ def kept_flight(world: World, flight: InFlight) -> None:
     world.precheck = replace(world.precheck, kept=replace(world.precheck.kept, flight=flight))
 
 
-# proves: S-120-7
+# proves: S-120-7, S-173-21
 def test_a_pre_check_that_wants_nothing_reads_nothing_else_and_is_quiet() -> None:
     world = World()
     prechecked(world, runs=False)

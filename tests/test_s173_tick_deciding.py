@@ -362,7 +362,7 @@ def test_s031_32_an_interactive_session_starts_and_so_does_one_whose_list_names_
 # -- a dry run
 
 
-# proves: S-004-11
+# proves: S-004-11, S-173-21
 def test_a_dry_runs_launch_reads_every_check_prepares_nothing_and_ends() -> None:
     world = due(3)
     world.checks.auth = ClaudeAuth(None)
