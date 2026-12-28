@@ -69,7 +69,7 @@ def test_s128_6_decided_is_left_to_the_decisions_block(repo: Repo) -> None:
 
 def test_s128_6_a_label_wanted_only_under_another_config_is_not_warned(repo: Repo) -> None:
     # no [agents]: the labels wanted always, and none of the agents' own
-    repo.github.repo_labels = {"postponed", "blocked", "text-wait", "release-blocker"}
+    repo.github.repo_labels = {"postponed", "blocked", "release-blocker"}
     assert block(repo) == [
         Check(
             "WARN",
@@ -80,13 +80,13 @@ def test_s128_6_a_label_wanted_only_under_another_config_is_not_warned(repo: Rep
         )
     ]
     repo.github.repo_labels.add("shipmill-hold")
-    assert block(repo) == [Check("PASS", "labels", "all 5 wanted labels exist")]
+    assert block(repo) == [Check("PASS", "labels", "all 4 wanted labels exist")]
 
 
 def test_s128_6_a_config_key_label_is_wanted_by_the_name_the_config_gives_it(repo: Repo) -> None:
     window = 'timezone = "UTC"\nopen = ["Mon-Fri 10:00-18:00"]\nlabels = ["rollout:high"]\nqueued_label = "merge-later"'
     configure(repo, f"\n[land.window]\n{window}\n")
-    repo.github.repo_labels = {"postponed", "blocked", "text-wait", "release-blocker", "shipmill-hold"}
+    repo.github.repo_labels = {"postponed", "blocked", "release-blocker", "shipmill-hold"}
     (warned,) = block(repo)
     assert warned.detail.startswith("no merge-later label")
     assert "--color fef2c0" in warned.detail
@@ -142,7 +142,7 @@ def test_s128_8_open_items_carrying_a_deprecated_label_warn_naming_its_spec_and_
     assert block(repo, deprecating_blocked()) == [
         Check("WARN", "labels", "2 open items carry the blocked label, deprecated by spec 126 (#2351, D-63): #4, #9")
     ]
-    assert repo.github.labelled_reads == ["blocked"]  # one search per deprecated label, none for the rest
+    assert repo.github.labelled_reads == ["blocked"] * 2  # the deprecated label's and S-126-16's, none for the rest
 
 
 def test_s128_8_past_ten_items_the_row_counts_the_rest(repo: Repo) -> None:

@@ -64,7 +64,7 @@ class PoolReader:
         return read_record(self._home, self._meters[self._home])
 
     def listings(self, record: PoolRecord) -> Mapping[str, Listing]:
-        return {repo: item_list.read(repo, meter, record.bot) for repo, meter in self._meters.items()}
+        return {repo: item_list.read(repo, meter) for repo, meter in self._meters.items()}
 
     def pool(self, record: PoolRecord) -> Pool:
         home = self._home.lower()

@@ -1653,15 +1653,14 @@ def facts_holds(facts: ItemFacts, bot_login: str | None) -> dict[int, tuple[Item
 
 def recorded_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
     """What records an issue's wait beyond its relations, for HOLD_UNLINKED (S-041-23): all it
-    depends on (depends_facts), since a waits-on comment is itself the record, with or without the
-    `text-wait` label, which no rule reads (spec 169 section 7)"""
+    depends on (depends_facts), since a waits-on comment is itself the record"""
     return depends_facts(facts, bot_login)
 
 
 def depends_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
     """item_depends over an issue's facts (S-160-23, #3388): its body's record, and each item its
-    own waits-on comments by whom issue_waits trusts hold it on (held_items), with or without
-    `text-wait`: the comment alone is the wait. The issue itself none"""
+    own waits-on comments by whom issue_waits trusts hold it on (held_items): the comment alone
+    is the wait. The issue itself none"""
     waits = [
         command_marks.wait_of(r.opening) if r.agent and remark_recorder(r, bot_login) else None for r in facts.comments
     ]

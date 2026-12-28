@@ -72,9 +72,12 @@ class Connection(sqlite3.Connection):
         return self.cursor(_Cursor).executemany(*args)
 
 
-def connected(path: Path, *, timeout: float = 5.0, read_only: bool = False) -> Connection:
-    """The cache's file opened, each statement its own transaction unless one is begun"""
-    target = f"{path.as_uri()}?mode=ro" if read_only else str(path)
+def connected(path: Path, *, timeout: float = 5.0, read_only: bool = False, traceless: bool = False) -> Connection:
+    """The cache's file opened, each statement its own transaction unless one is begun. A read-only open of a WAL
+    file still makes its `-wal` and `-shm` beside it: with traceless, a file no process has open, so with no
+    `-wal`, is opened as immutable and nothing is made"""
+    immutable = traceless and not path.with_name(f"{path.name}-wal").exists()
+    target = f"{path.as_uri()}?mode=ro{'&immutable=1' if immutable else ''}" if read_only else str(path)
     with reported(path):
         db = sqlite3.connect(target, timeout=timeout, isolation_level=None, uri=read_only, factory=Connection)
     db.path = path

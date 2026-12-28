@@ -16,7 +16,7 @@ from shipmill.domain.items.item import (
     Remark,
     opening,
 )
-from shipmill.domain.items.label import HUMAN, ROLE, TEXT_WAIT, LabelName, Labels
+from shipmill.domain.items.label import HUMAN, ROLE, LabelName, Labels
 from shipmill.domain.marks import question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import AGENT_LINE, Malformed, Marker, parse
@@ -259,19 +259,6 @@ def held_items(waits: Sequence[command_marks.WaitMark]) -> list[ItemRef]:
         newest[fold(ref_of(wait.item))] = wait  # a later pair on the item replaces an earlier one
     order = list(dict.fromkeys(fold(ref_of(w.item)) for w in waits))
     return [newest[key].item for key in order if newest[key].holds]
-
-
-def recorded_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
-    """S-160-23: the lines of an issue's facts' `waits_on`, as the item store keeps and moves them
-    until its writers change (spec 169 section 7); the triage rules read item_depends. They are its
-    body's (body_depends), and its own waits-on comments (item_depends) only while it carries
-    `text-wait`, which `chains.py link` adds with the comment it posts where the forge refused the
-    relation (spec 126). A node read without its labels reads by its body alone"""
-    labels = (issue.get("labels") or {}).get("nodes")
-    if isinstance(labels, list) and TEXT_WAIT in loose_labels(labels):
-        return item_depends(issue, repo, bot_login)
-    own = fold((*repo, int(issue["number"])))
-    return [r for r in body_depends(issue, repo, bot_login) if fold(r) != own]
 
 
 def dig(value: Any, *keys: str) -> Any:

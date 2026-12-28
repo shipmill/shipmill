@@ -575,7 +575,7 @@ def words(text: str) -> frozenset[str]:
 CLAIM_READS = words("matching_refs commit_messages ref_tip")
 GITHUB_READS = words(
     "open_issues milestone open_milestones milestone_issues issue_closes app_id merge_commit find_issue"
-    " labelled_issues open_labelled_issues label_names described_labels open_labelled label_waits merge_methods"
+    " labelled_issues open_labelled_issues label_names described_labels open_labelled merge_methods"
     " pull_body deployments deployment_statuses workflow_runs run_state open_pull_requests merged_pull_requests"
     " active_runs shipped_pulls expedite_outcomes"
 )

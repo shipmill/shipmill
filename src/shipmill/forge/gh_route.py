@@ -17,7 +17,7 @@ class RouteWrite:
     comment's `created_at`, a close's `closed_at`) is left out, so the change applies to no row.
     unlisted: the repos whose kept listing the write moved in a way no change says, which are
     dropped (`store.cache.Cache.unlist`); texts: the items a comment went on, whose listing is
-    dropped when the entry is labelled text-wait"""
+    dropped when a blocker of the entry comes from its marks"""
 
     touched: tuple[ItemRef, ...] = ()
     wrote: tuple[Change, ...] = ()

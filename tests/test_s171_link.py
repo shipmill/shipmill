@@ -15,15 +15,16 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli_command
+from shipmill import cli_command, item_list
 from shipmill.app_login import UrllibWeb
 from shipmill.domain.items import item_marks
 from shipmill.domain.marks.agent_marker import carries, marked
 from shipmill.domain.reference import ItemRef
-from shipmill.forge.item_facts import THREAD_WINDOW
+from shipmill.forge.item_facts import THREAD_WINDOW, issue_facts
 from shipmill.forge.writer import AppReach, Gh
 from shipmill.ops.link import hold_text
 
+from . import test_list_read_line_waits as listed
 from .linking import asked
 from .replay import MUTATION, Replay
 from .test_app import APP_ID, GRANTED, FakeSigner, key_file
@@ -175,17 +176,12 @@ def test_s171_27_a_listed_repo_is_read_with_its_own_token_and_the_home_as_the_ho
     assert HOST in world.gh.of("read") and SAME not in world.gh.of("read")
 
 
-# proves: S-126-19, S-126-8
+# proves: S-126-19
 def test_s171_27_a_private_blocker_the_host_cant_see_is_found_with_the_products_token(tmp_path: Path) -> None:
     world = product(tmp_path, hidden={HOST: {API}, SESSION: {API}})
     world.state["blocked_by"].append([f"{REPO}#7", f"{API}#9"])
     done = world.run("link", "#7", "--blocked-by", f"{API}#9", "--product", "--json")
     assert done.json["link"] == "already linked" and world.steps == []
-    body = item_marks.with_depends(OWN, REPO, (ItemRef(API, 9), ItemRef(REPO, 9)))
-    assert body is not None
-    world.state["items"]["7"] = issue(7, body=body, labels=("text-wait",))
-    done = world.run("unlink", "#7", "--blocked-by", "#9", "--json")  # no --product: the App's token is asked still
-    assert done.code == 0 and world.labels == [], done.out
 
 
 # proves: S-126-20, S-171-27
@@ -193,7 +189,7 @@ def test_s171_27_a_blocker_the_writing_token_cant_read_is_named(tmp_path: Path) 
     world = product(tmp_path, hidden={SESSION: {SDK}})
     done = world.run("link", "#7", "--blocked-by", f"{SDK}#9", "--product", "--json")
     assert (done.code, done.json["link"]) == (0, "text only")
-    assert f"can't read {SDK}#9" in done.json["error"] and world.labels == ["text-wait"]
+    assert f"can't read {SDK}#9" in done.json["error"] and world.labels == []
     alone = world.run("link", "#9", "--blocked-by", f"{SDK}#9", "--product", "--no-text", "--json")
     assert (alone.code, alone.codes) == (2, ["UNREAD_BLOCKER"])
 
@@ -413,13 +409,72 @@ def test_2862_the_coordinator_records_a_products_wait_outside_it(
 
 
 # proves: S-038-29
-def test_2862_a_wait_the_forge_cant_relate_labels_a_listed_repos_item_with_its_own_token(tmp_path: Path) -> None:
+def test_2862_a_wait_the_forge_cant_relate_is_said_on_a_listed_repos_item_with_its_own_token(tmp_path: Path) -> None:
     world = product(tmp_path)
     world.gh.api.granted[API] = GRANTED
     refusing(world, "addBlockedBy")
     done = world.run(*both(f"{OUTSIDE}#9")[1], "-R", API, "--json")
     assert (done.code, done.json["link"]) == (0, "text only")
-    assert world.gh.of(f"repos/{API}/issues/7/labels") == ["api"]
+    assert world.gh.of(f"repos/{API}/issues/7/comments") == ["api"]
+
+
+def as_read(item: dict[str, Any]) -> dict[str, Any]:
+    """An issue of the recording with its comments, as the triage read's GraphQL node gives it"""
+
+    def said(text: dict[str, Any]) -> dict[str, Any]:
+        user = text["user"]
+        return {
+            "body": text["body"],
+            "createdAt": text["created_at"],
+            "lastEditedAt": None,
+            "author": {"__typename": user["type"], "login": user["login"].removesuffix("[bot]")},
+            "authorAssociation": text["author_association"],
+        }
+
+    one = item["issue"]
+    return {
+        **said(one),
+        "number": one["number"],
+        "title": one["title"],
+        "updatedAt": listed.UPDATED,
+        "labels": {"nodes": one["labels"]},
+        "comments": {"nodes": [{**said(c), "databaseId": c["id"]} for c in item["comments"]]},
+        "timelineItems": {"nodes": []},
+        "blockedBy": {"nodes": []},
+        "subIssues": {"nodes": []},
+        "parent": None,
+    }
+
+
+# proves: S-173-34, S-038-11
+@pytest.mark.parametrize("config", [COMPONENT, HOME], ids=["component", "home"])
+@pytest.mark.parametrize("author", [BOT, "amy"], ids=["pair", "comment"])
+@pytest.mark.parametrize("command", [0, 1], ids=["link", "wait"])
+def test_s173_34_a_recorded_wait_outside_the_product_wakes_the_issue_with_no_label(
+    tmp_path: Path, config: str, author: str, command: int
+) -> None:
+    """What the command writes where the forge refuses the relation, read as the triage read reads it, kept in
+    the item cache and given to the gate's list read"""
+    world = product(tmp_path, config)
+    world.state["items"]["7"] = issue(7, login=author)
+    refusing(world, "addBlockedBy")
+    done = world.run(*both(f"{OUTSIDE}#9")[command], "--json")
+    assert (done.code, done.json["link"]) == (0, "text only"), done.out
+    assert world.labels == []
+    owner, name = REPO.split("/")
+    facts = issue_facts(as_read(world.item), (owner, name), BOT)
+    cache = world.cache()
+    try:
+        assert cache.write(facts, dt.datetime.now(dt.UTC))
+        recorded = cache.recorded(REPO)
+    finally:
+        cache.close()
+    assert recorded == {7: listed.recorded(f"{OUTSIDE}#9")}
+    for state, freed in ((listed.state("OPEN"), False), (listed.state("CLOSED", listed.CLOSED_AT), True)):
+        github = listed.GitHub([listed.page([listed.node(7)])], items={f"{OUTSIDE}#9": state})
+        seven = item_list.read(REPO, github, recorded).items[7]
+        assert [(b.repo, b.number, b.source) for b in seven.blockers] == [(OUTSIDE, 9, item_list.Source.LINE)]
+        assert seven.freed(listed.T0) is freed
 
 
 # proves: S-038-11
@@ -449,7 +504,7 @@ def test_3117_only_the_apps_own_login_makes_a_text_shipmills(tmp_path: Path, com
     world.state["items"]["7"] = issue(7, login="amy")
     done = world.run(*command, "--blocked-by", f"{REPO}#9", "--json")
     assert done.code == 0 and world.item["issue"]["body"] == OWN
-    assert [step.split("/")[-1] for step in world.steps] == ["comments", "labels"]
+    assert [step.split("/")[-1] for step in world.steps] == ["comments"]
 
 
 # proves: S-160-23
@@ -581,7 +636,7 @@ def long_thread(tmp_path: Path) -> LongThreads:
     """A person's #7 held on #9 by the App's waits-on comment, buried under THREAD_WINDOW+1 of eve's"""
     world = LongThreads.at(tmp_path)
     assert isinstance(world, LongThreads)
-    world.replay.state["items"].update({"7": issue(7, login="amy", labels=("text-wait",)), "9": issue(9)})
+    world.replay.state["items"].update({"7": issue(7, login="amy"), "9": issue(9)})
     said = [comment(5, BOT, marked(hold_text(ItemRef(REPO, 9), REPO, "the parser")))]
     said += [comment(100 + n, "eve", f"+1 ({n})", association="OWNER") for n in range(THREAD_WINDOW + 1)]
     world.replay.state["items"]["7"]["comments"] = said
@@ -702,9 +757,11 @@ def test_s158_33_the_cache_shows_the_link_on_the_next_read(tmp_path: Path, comma
     argv = ("#7", "--blocked-by", "#9") if command == "link" else ("7", "--on", f"{REPO}#9", "--why", "it")
     assert world.run(command, *argv).code == 0
     row = world.row()
-    assert row is not None and row.blocked_by == (ItemRef(REPO, 9),)
-    assert row.waits_on == (ItemRef(REPO, 9),)
-    if command == "link":
+    if command == "wait":
+        assert row is None  # the comment records the wait too, so the next read takes both from GitHub
+    else:
+        assert row is not None and row.blocked_by == (ItemRef(REPO, 9),)
+        assert row.waits_on == (ItemRef(REPO, 9),)
         assert world.run("unlink", *argv).code == 0
         row = world.row()
         assert row is None or row.blocked_by == ()
@@ -719,7 +776,7 @@ def test_s158_34_a_record_in_the_items_text_leaves_no_stale_row(tmp_path: Path) 
     refusing(world, "addBlockedBy")
     assert world.run("link", "#7", "--blocked-by", "#9", "--json").json["link"] == "text only"
     row = world.row()
-    assert row is None or (row.blocked_by == () and "text-wait" in row.labels)
+    assert row is None or row.waits_on == (ItemRef(REPO, 9),)
 
 
 # -- a hold's text -------------------------------------------------------------------------------
@@ -861,9 +918,9 @@ def test_s171_27_as_host_writes_as_the_hosts_login_with_the_agent_marker(
     assert (done.code, done.json["link"]) == (0, "text only" if refused else "not linked" if taking else "linked")
     item = world.replay.state["items"]["7"]
     labels = [label["name"] for label in item["issue"]["labels"]]
-    if refused and not taking:  # the wait's record, and the label that says it is one
+    if refused and not taking:  # the wait's record alone
         [record] = world.bodies
-        assert "item=#9" in record and carries(record) and labels == ["text-wait"]
+        assert "item=#9" in record and carries(record) and labels == []
     elif taking and not refused:
         [note] = world.bodies
         assert carries(note) and world.replay.state["blocked_by"] == [] and labels == []
@@ -917,13 +974,13 @@ def test_s171_28_a_wait_whose_comment_fails_names_its_link_and_a_rerun_posts_it(
 
 
 # proves: S-171-3, S-171-27
-@pytest.mark.parametrize("broken", [1, 2, 3])
+@pytest.mark.parametrize("broken", [1, 2])
 def test_s171_27_an_unlink_that_fails_anywhere_is_finished_by_a_rerun(tmp_path: Path, broken: int) -> None:
     """The item is held until its last record goes, so no failure drops a hold in silence"""
     world = World.at(tmp_path)
     body = item_marks.with_depends(OWN, REPO, (ItemRef(REPO, 9),))
     assert body is not None
-    world.replay.state["items"].update({"7": issue(7, body=body, labels=("text-wait",)), "9": issue(9)})
+    world.replay.state["items"].update({"7": issue(7, body=body), "9": issue(9)})
     world.replay.state["blocked_by"].append([f"{REPO}#7", f"{REPO}#9"])
     world.fail(broken)
     argv = ("unlink", "#7", "--blocked-by", "#9", "--json")
@@ -951,7 +1008,7 @@ def test_s171_27_a_relation_the_forge_wont_remove_still_holds_so_no_note_says_it
     assert world.bodies == [] and len(world.replay.state[relations]) == 1
 
 
-# proves: S-041-19, S-126-8, S-171-27
+# proves: S-041-19, S-171-27
 @pytest.mark.parametrize("own", [True, False], ids=["pair", "comment"])
 def test_s171_27_a_relation_the_forge_wont_remove_loses_its_records_alone(tmp_path: Path, own: bool) -> None:
     world = World.at(tmp_path)
@@ -965,7 +1022,8 @@ def test_s171_27_a_relation_the_forge_wont_remove_loses_its_records_alone(tmp_pa
     refusing(world, "removeBlockedBy")
     done = world.run("unlink", "#7", "--blocked-by", "#9", "--json")
     assert (done.code, done.json["link"], done.json["error"]) == (0, "text only", DECLINED["message"])
-    assert "depends=" not in world.item["issue"]["body"] and world.bodies == [] and world.labels == []
+    assert "depends=" not in world.item["issue"]["body"] and world.bodies == []
+    assert world.labels == ["text-wait"]  # S-173-34: a label an older release left is no one's to read or move
     assert world.replay.state["blocked_by"] == [[f"{REPO}#7", f"{REPO}#9"]]
 
 

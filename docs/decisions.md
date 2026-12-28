@@ -1267,6 +1267,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/item_list.py, src/shipmill/link.py, src/shipmill/doctor.py, src/shipmill/label_reconcile.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait
 - Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
 - Supersedes: D-148
+- Superseded by: D-242
 
 ## D-150: A session that resolved a rebase conflict counts as a writer of the head it pushed
 
@@ -2025,3 +2026,12 @@ entry that supersedes it, never by editing an old one.
 - Why: D-84 kept waits inside one repo so that the coordinator owns delivery across the product's repos. It owns nothing outside them and could link nothing there either, so a report whose fault is in a repo outside the product could be tied to that repo's issue by nobody, stayed ROUTE_DUE and started a gate session on every tick (#2862). The record is written on the waiting item alone. A mode in the config would have been a second way to say what the home's list already says
 - Applies to: src/shipmill/ops/product_bounds.py, src/shipmill/ops/link.py, src/shipmill/ops/wait.py, src/shipmill/forge/product_home.py, docs/specs/038-product-coordinator.md, skills/github-issue-triage/references/upstream.md, skills/github-issue-triage/references/chains.md, skills/github-issue-triage/references/comments.md, shipmill link, shipmill wait, [product] repos
 - Enforced by: tests/test_s171_link.py (test_2862_*)
+
+## D-242: No label marks a recorded wait: the list read takes it from the item cache
+
+- Decided: 2026-12-26, in shipmill/shipmill#3637
+- Rule: Supersedes D-149, and takes the label out of D-203, D-163 and D-166, which stand otherwise. No command writes, removes or reads the text-wait label, setup doesn't want it, and a label left on an issue means nothing and may be removed by hand. An issue waits on what its blocked-by relations and its marks name: the `item depends=` pair of shipmill's own issue, or the App's `waits-on` comment. The item cache keeps the waits of the marks with the issue's row, and the list read gives the issue a `line` blocker for each that no relation holds, only while the row is of the issue's listed updatedAt and was read for the same login. An item so named that isn't open on the list itself is read in one batched query per 100, and with none there is no added query. The page stays labels, updatedAt and blocked-by relations with no body, and the list read reads no body or comment. A missing or older row says nothing: the issue is then due by its own change, or at the latest at the sweep, and nothing starts early, since a build row comes from the triage read, which reads every mark
+- Why: The label told the list read whose bodies to read. The item cache holds what those bodies and comments say, for every issue and not the labelled ones alone, so the label was a second record of the same fact, which a hand edit or a failed write left wrong. Dropping the `line` blockers with it was the smaller change, but an issue whose recorded wait closes in another repository would then be noticed only at the sweep (S-126-12)
+- Applies to: `src/shipmill/forge/item_list.py`, `src/shipmill/store/cache.py`, `src/shipmill/store/codec.py`, `src/shipmill/ops/link.py`, `src/shipmill/ops/wait.py`, `src/shipmill/doctor.py`, `src/shipmill/domain/items/label_registry.py`, `docs/specs/126-native-waits.md`, `docs/specs/173-v2-gate.md`, `docs/state-model.md`, text-wait
+- Enforced by: tests of spec 173 (S-173-34) and spec 126 (S-126-10 to S-126-12)
+- Supersedes: D-149

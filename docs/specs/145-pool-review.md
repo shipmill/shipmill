@@ -300,11 +300,11 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
 - D-61
 - D-62
 - D-84
-- D-149
 - D-154
 - D-174
 - D-181
 - D-184
+- D-242
 
 ## Issues
 

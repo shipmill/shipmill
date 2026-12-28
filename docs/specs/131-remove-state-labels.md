@@ -152,7 +152,7 @@ print no label), after the build issue.
 - D-63: the deprecated key keeps loading, warns, and is refused only by its own decision
 - D-64: that refusal comes no sooner than 14 days after the deprecating release
 - D-87: `listed.json` is a cache of what the gate read and decides no hand
-- D-149: `text-wait` is written with the link change, never by a reconcile
+- D-242: no label marks a recorded wait (at the time of this spec, `text-wait` did, written with the link change and never by a reconcile)
 - D-58: the change check is the tick's one question about change; the list read is asked only by a walk that reaches tier 4
 
 ## Issues

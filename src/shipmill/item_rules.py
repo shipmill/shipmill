@@ -278,7 +278,6 @@ from shipmill.domain.items.item_text import opening_kind as opening_kind
 from shipmill.domain.items.item_text import opens_as as opens_as
 from shipmill.domain.items.item_text import own_body as own_body
 from shipmill.domain.items.item_text import person_facts as person_facts
-from shipmill.domain.items.item_text import recorded_depends as recorded_depends
 from shipmill.domain.items.item_text import ref_of as ref_of
 from shipmill.domain.items.item_text import said as said
 from shipmill.domain.items.item_text import same_login as same_login

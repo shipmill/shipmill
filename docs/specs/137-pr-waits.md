@@ -215,7 +215,7 @@ first walk after its checks finish. `shipmill status --item` names the wait and 
 - D-111: an idle subject wakes on what it waits on or after `idle_days`; unchanged for a hand that ended with neither a wait nor a push
 - D-132: a new session reviews what another pushed, so the push rule hands it to one
 - D-135: the change check reads the items open pull requests' lines name, and records nothing in `handed.json`
-- D-149: `text-wait` marks issues only, and this spec writes it on no pull request
+- D-242: no label marks a recorded wait, on an issue or a pull request
 - D-154: the list read is unchanged; a pull request's body is read by the change check and tier 3, not the list
 - D-156: the hourly floor for an outside item's close keeps waking a pull request that waits on another repo's item
 

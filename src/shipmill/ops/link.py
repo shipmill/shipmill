@@ -11,7 +11,6 @@ from shipmill import cli_command
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.command_marks import WaitMark, wait_pair
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import TEXT_WAIT
 from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.relations import ItemUnread, Linkable, RelationFailed, RelationHub
 from shipmill.domain.reference import ItemRef
@@ -76,7 +75,6 @@ def link(hub: RelationHub, given: Link) -> Effect[Linking]:
             collect(_unrecordable(given, one, other, failed))
             _record(hub, writes, one, other, failed, lines)
             lines.append(f"text only: {failed}")
-            mark_text_wait(hub, writes, one, lines)
     if state is LinkState.ALREADY:
         lines.insert(0, state)
     if failed is None and one.plan and not given.relation_only:
@@ -128,8 +126,6 @@ def unlink(hub: RelationHub, given: Link) -> Effect[Linking]:
         if held and one.kind is Kind.PULL:
             lines.append(f"removed from {one.ref}: the waits-on pair on {other.ref}")
         gone = bool(lines)
-        if given.kind is LinkKind.WAITS_ON:
-            drop_text_wait(hub, writes, one, other.ref, lines)
     if failed is not None:
         lines.append(f"text only: {failed}")
     if not gone and not kept:
@@ -150,8 +146,7 @@ def _linking(
 def tie(
     hub: RelationHub, writes: Writes, one: Linkable, other: Linkable, kind: LinkKind, lines: list[str]
 ) -> tuple[LinkState, RelationFailed | None]:
-    """The relation made where it is missing, and `text-wait` taken off an issue it leaves with no wait
-    that a record alone holds; `TEXT_ONLY`, with why, where the forge refuses the relation"""
+    """The relation made where it is missing; `TEXT_ONLY`, with why, where the forge refuses it"""
     try:
         if hub.related(one, other, kind):
             state = LinkState.ALREADY
@@ -162,24 +157,7 @@ def tie(
             lines.append(f"linked: {f'{other.ref} is a sub-issue of {one.ref}' if kind is LinkKind.CHILD else said}")
     except RelationFailed as failed:
         return LinkState.TEXT_ONLY, failed
-    if kind is LinkKind.WAITS_ON:
-        drop_text_wait(hub, writes, one, other.ref, lines)
     return state, None
-
-
-def drop_text_wait(hub: RelationHub, writes: Writes, one: Linkable, settled: ItemRef, lines: list[str]) -> None:
-    """Take `text-wait` off an issue none of whose records, the settled item's aside, names an item that
-    no blocked-by relation holds"""
-    if TEXT_WAIT not in one.labels or hub.unblocked(one, [ref for ref in one.records if ref != settled]):
-        return
-    writes.made(hub.unmark(one.ref, TEXT_WAIT))
-    lines.append(f"removed label {TEXT_WAIT} from {one.ref}")
-
-
-def mark_text_wait(hub: RelationHub, writes: Writes, one: Linkable, lines: list[str]) -> None:
-    if TEXT_WAIT not in one.labels:
-        writes.made(hub.mark(one.ref, TEXT_WAIT))
-        lines.append(f"added label {TEXT_WAIT} to {one.ref}")
 
 
 def refuse_cycle(hub: RelationHub, one: Linkable, other: Linkable) -> None:

@@ -21,6 +21,7 @@ from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.pool_item import Pool
 from shipmill.domain.items.pool_record import OPEN_CAP, body, events_of
 from shipmill.domain.items.relations import Linkable
+from shipmill.domain.items.thread import Thread
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import pool_reads
@@ -306,8 +307,8 @@ class Loses(Hub):
     def relate(self, one: Linkable, other: Linkable, kind: LinkKind) -> Linked:
         return self.lose(super().relate(one, other, kind))
 
-    def mark(self, ref: ItemRef, label: str) -> Labelled:
-        return self.lose(super().mark(ref, label))
+    def add_label(self, thread: Thread, label: str) -> Labelled:
+        return self.lose(super().add_label(thread, label))
 
 
 def state(forge: Forge) -> dict[str, Any]:

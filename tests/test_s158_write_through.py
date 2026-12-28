@@ -16,6 +16,7 @@ import pytest
 from shipmill import item_facts, item_list, model, operations
 from shipmill.agent_marker import marked
 from shipmill.domain.items import answers, readings
+from shipmill.domain.items.change import Rewritten
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
@@ -60,7 +61,7 @@ class NoReads:
         self.listed: list[str] = []
         self.listings: dict[str, item_list.Listing] = {}
 
-    def listing(self, repo: str) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
         self.listed.append(repo)
         return self.listings.get(repo, item_list.Listing({}))
 
@@ -335,7 +336,9 @@ UNAPPLIED: dict[str, model.Change] = {
     "an edit of a comment the row lacks": model.CommentEdited(SEVEN, 4242, "x", at(95), "https://x/1"),
     "a reopen": model.Reopened(SEVEN),
     "a close with no time": model.ItemClosed(SEVEN, None, None, model.Closed.NOT_PLANNED),
-    "a label edit of text-wait": wt.labelled(REPO, 7, add="text-wait"),
+    "a wait comment": model.Commented(
+        SEVEN, 7002, APP, threads.waits_on("o/r#12", "the schema", repo=REPO), at(110), f"https://github.com/{REPO}/x"
+    ),
 }
 
 
@@ -465,20 +468,27 @@ def test_s158_35_a_change_the_listing_cant_follow_drops_it_and_the_next_list_rea
 
 
 # proves: S-158-35
-@pytest.mark.parametrize("by", ["a wait comment", "text-wait coming off"])
-def test_s158_35_a_text_wait_issues_records_moving_drop_the_listing(tmp_path: Path, by: str) -> None:
-    """#3204 review: a text-wait issue's listed blockers are its records (with_lines), so a wait
-    comment `shipmill wait` posts where the link fell to text only, or the label moving what
-    records the wait, leaves the entry naming what it waited on before; the listing goes instead"""
-    listed(tmp_path, entry(7, ("text-wait",)))
-    body = threads.waits_on("o/r#12", "the schema", repo=REPO)
+@pytest.mark.parametrize("by", ["a wait comment", "a comment", "a body", "an unlink"])
+def test_s158_35_a_move_of_an_issues_recorded_waits_drops_the_listing(tmp_path: Path, by: str) -> None:
+    """#3204 review: a wait comment gives an entry a blocker the listing can't state, and any text or link
+    of an issue that has one may take it away; an entry with none follows a plain comment"""
+    line = item_list.Blocker("x/y", 9, False, None, item_list.Source.LINE)
+    plain, waiting = entry(7), dataclasses.replace(entry(7), blockers=(line,))
+    listed(tmp_path, plain if by == "a wait comment" else waiting)
     url = f"https://github.com/{REPO}/issues/7#issuecomment-7002"
     changes: dict[str, model.Change] = {
-        "a wait comment": model.Commented(SEVEN, 7002, APP, body, at(90), url),
-        "text-wait coming off": wt.labelled(REPO, 7, remove="text-wait"),
+        "a wait comment": model.Commented(
+            SEVEN, 7002, APP, threads.waits_on("o/r#12", "the schema", repo=REPO), at(90), url
+        ),
+        "a comment": model.Commented(SEVEN, 7002, APP, "Rebased", at(90), url),
+        "a body": Rewritten(SEVEN),
+        "an unlink": model.Unlinked(SEVEN, ItemRef("x/y", 9)),
     }
     applied(tmp_path, [changes[by]])
     assert kept(tmp_path) is None
+    listed(tmp_path / "plain", plain)
+    applied(tmp_path / "plain", [changes["a comment"]])
+    assert kept(tmp_path / "plain") is not None
 
 
 # proves: S-158-35

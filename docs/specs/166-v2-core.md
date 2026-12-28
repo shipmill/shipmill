@@ -472,8 +472,8 @@ decisions section 3 retires or rewords there:
   `domain.codec` (M-2, M-3, R-7)
 - S-166-10: `Clause`, the `Hub` base, `ItemSource`, `RepoReads` and `VerdictStore` are declared in
   `domain/`, and `start.py` imports `Clause` from there (M-4, O-4, S-5)
-- S-166-11: `config_marks`' kinds, `readings.app_of`, the `text-wait` label name and the claim
-  message's grammar are in `domain/`, and the codec's private parse signal is not named
+- S-166-11: `config_marks`' kinds, `readings.app_of` and the claim message's grammar are in
+  `domain/` (the `text-wait` label's name too, until #3637 removed the label, S-173-34), and the codec's private parse signal is not named
   `_Refused` (R-8, S-3, C-8, O-13)
 - S-166-12: `ops.Code` has `INTERNAL` and `FAILED`; an unexpected exception renders with code
   `INTERNAL` and exits 1, an `ops.Refused` (`FAILED` included) exits 2, and no `Refused` carries

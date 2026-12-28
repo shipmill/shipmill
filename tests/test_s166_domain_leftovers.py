@@ -46,7 +46,7 @@ def test_s166_1_the_registry_is_the_domains_and_imported_back() -> None:
     assert {"REGISTRY", "Label", "Registry", "look", "POSTPONED"} <= names
     for name in names:
         assert getattr(label_registry, name) is getattr(domain_label_registry, name), name
-    for name in ("HOLD", "BLOCKER", "INCIDENT", "QUEUED", "NEEDS_DECISION", "HUMAN", "ROLE", "TEXT_WAIT", "LabelName"):
+    for name in ("HOLD", "BLOCKER", "INCIDENT", "QUEUED", "NEEDS_DECISION", "HUMAN", "ROLE", "LabelName"):
         assert getattr(label_registry, name) is getattr(label, name), name
 
 

@@ -343,7 +343,7 @@ class Unlisted(Forge):
         super().__init__()
         self.gone = gone
 
-    def listing(self, repo: str) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
         if repo.casefold() == self.gone:
             self.list_reads.append(repo)
             raise ReleaseError("Could not resolve to a Repository with the name 'other/gone'.")

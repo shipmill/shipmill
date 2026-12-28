@@ -176,7 +176,7 @@ def test_s171_45_a_list_read_a_newer_one_overtook_gives_the_newer(tmp_path: Path
     clock = Clock()
 
     class Overtaken(Forge):
-        def listing(self, repo: str):  # type: ignore[no-untyped-def]
+        def listing(self, repo: str, recorded: object = None):  # type: ignore[no-untyped-def]
             found = super().listing(repo)
             if len(self.list_reads) == 1:
                 clock.at += MINUTE

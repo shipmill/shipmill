@@ -143,7 +143,7 @@ The merge gate lets a build change each file this section names by its full path
 - **Shared, for a narrow edit:** `src/shipmill/cli.py`, `src/shipmill/script_commands.py`, `src/shipmill/config.py`,
   `src/shipmill/agents.py`, `src/shipmill/github.py`, `src/shipmill/deprecations.py`,
   `src/shipmill/deprecations_report.py`, `src/shipmill/refused.py`, `src/shipmill/label_registry.py`,
-  `src/shipmill/label_waits.py`, `src/shipmill/item_rules.py`, `src/shipmill/item_facts.py`,
+  `src/shipmill/item_rules.py`, `src/shipmill/item_facts.py`,
   `src/shipmill/state/watch.py`, `src/shipmill/land.py`, `src/shipmill/operate.py`, `src/shipmill/propose.py`,
   `src/shipmill/downstream.py`, `src/shipmill/scripts/release_ready.py`, `src/shipmill/__init__.py`,
   `src/shipmill/__main__.py`,

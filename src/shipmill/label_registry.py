@@ -9,7 +9,6 @@ from shipmill.domain.items.label import INCIDENT as INCIDENT
 from shipmill.domain.items.label import NEEDS_DECISION as NEEDS_DECISION
 from shipmill.domain.items.label import QUEUED as QUEUED
 from shipmill.domain.items.label import ROLE as ROLE
-from shipmill.domain.items.label import TEXT_WAIT as TEXT_WAIT
 from shipmill.domain.items.label import LabelName as LabelName
 from shipmill.domain.items.label_registry import BLOCKED as BLOCKED
 from shipmill.domain.items.label_registry import DECIDED as DECIDED

@@ -71,7 +71,6 @@ from shipmill.domain.items.item_text import own_body as own_body
 from shipmill.domain.items.item_text import own_text as own_text
 from shipmill.domain.items.item_text import own_waits as own_waits
 from shipmill.domain.items.item_text import person_facts as person_facts
-from shipmill.domain.items.item_text import recorded_depends as recorded_depends
 from shipmill.domain.items.item_text import ref_of as ref_of
 from shipmill.domain.items.item_text import refused_id as refused_id
 from shipmill.domain.items.item_text import remark as remark
@@ -384,8 +383,8 @@ def opened(node: Mapping[str, Any]) -> tuple[bool, str | None]:
 
 def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None = None) -> ItemFacts:
     """Spec 158: an issue's facts from the triage read's node: its title, updatedAt, labels,
-    author, `Serves:` goal, the items it waits on (its blocked-by relations and its body's
-    `item depends=` pair or reading, whatever their state), its parent, sub-issues and the pull requests that
+    author, `Serves:` goal, the items it waits on (its blocked-by relations and what its
+    marks record, item_depends, whatever their state), its parent, sub-issues and the pull requests that
     close it whole, the pull requests of its repo its timeline links (#2920), each comment's
     remark, its assignees and its milestone (#2922). No body or comment text, no state and no
     trust. D-62: where the --bot-login names the App, only the App's text is shipmill's own"""
@@ -393,7 +392,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
     ref = ItemRef("/".join(repo), int(issue["number"]))
     whole_thread(issue, repo)
     open_, closed = opened(issue)
-    lines = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in recorded_depends(issue, repo, bot_login))
+    lines = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in item_depends(issue, repo, bot_login))
     blocked = tuple(r for r in relation_refs(issue, "blockedBy") if r != ref)
     waits = tuple(r for r in dict.fromkeys((*blocked, *lines)) if r != ref)
     parent = issue.get("parent")

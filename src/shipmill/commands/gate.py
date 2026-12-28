@@ -192,7 +192,7 @@ from shipmill.reconcile.tick_ports import Given, Ports
 from shipmill.reconcile.tick_ports import Identity as TickIdentity
 from shipmill.reconcile.walking import Proposal, WalkedTick, WalkMet
 from shipmill.store import gate_records, gate_snapshot, proposed, session_waits, walk_records
-from shipmill.store.cache import read_listing
+from shipmill.store.cache import read_listing, recorded_waits
 from shipmill.store.credential_pauses import held_pause, noted_end, pauses_dir
 from shipmill.store.follow import follow
 from shipmill.store.gate_cli import CLI_RECORD, save_cli
@@ -1753,7 +1753,15 @@ def state_read(
         root,
         read,
         now,
-        ChangeReads(repo, graphql, rest, now, read.bot_login, read.trusted_only),
+        ChangeReads(
+            repo,
+            graphql,
+            rest,
+            now,
+            read.bot_login,
+            read.trusted_only,
+            partial(recorded_waits, state, repo, read.bot_login, dry_run=dry_run),
+        ),
         CheckoutConfig(root),
         ReadsFolder(state, dry_run=dry_run, copied=(gate_snapshot.SNAPSHOT,)),
         gate_snapshot.SNAPSHOT,

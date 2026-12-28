@@ -4,7 +4,7 @@ operation on both and give the object its command prints"""
 
 import dataclasses
 import datetime as dt
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -136,7 +136,7 @@ class Forge:
         if "lastEditedAt" in query:
             return self.full("issues", self.issues, query, variables, 3)
         if "resource(url:" in query:
-            raise AssertionError("no listed issue carries text-wait in these tests")
+            raise AssertionError("no recorded wait is passed to the pool's list read")
         listed = [self.listed(n) for n in self.issues.values()]
         pulls = [
             {k: n[k] for k in ("number", "title", "updatedAt", "labels")}
@@ -367,17 +367,11 @@ class Hub:
     # -- the labels --------------------------------------------------------------------------------
 
     def add_label(self, thread: Thread, label: str) -> Labelled:
-        return self.mark(thread.ref, label)
+        self.wrote("label", thread.ref.number, label)
+        self.node(thread.ref.number)["labels"]["nodes"].append({"name": label})
+        return Labelled(thread.ref, added=(LabelName(label),))
 
     def remove_label(self, thread: Thread, label: str) -> Labelled:
-        return self.unmark(thread.ref, label)
-
-    def mark(self, ref: ItemRef, label: str) -> Labelled:
-        self.wrote("label", ref.number, label)
-        self.node(ref.number)["labels"]["nodes"].append({"name": label})
-        return Labelled(ref, added=(LabelName(label),))
-
-    def unmark(self, ref: ItemRef, label: str) -> Labelled:
         raise AssertionError("no pool command takes a label off")
 
     def has_label(self, name: str) -> bool:
@@ -404,9 +398,6 @@ class Hub:
     def related(self, one: Linkable, other: Linkable, kind: LinkKind) -> bool:
         blocked = self.node(one.ref.number)["blockedBy"]["nodes"]
         return other.ref.number in [b["number"] for b in blocked]
-
-    def unblocked(self, one: Linkable, wanted: Collection[ItemRef]) -> frozenset[ItemRef]:
-        return frozenset()
 
     def loop(self, one: Linkable, other: Linkable) -> tuple[ItemRef, ...] | None:
         return None

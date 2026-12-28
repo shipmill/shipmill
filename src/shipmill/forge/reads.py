@@ -13,7 +13,7 @@ from typing import Any
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.goal import DirectionTree
 from shipmill.domain.items.item import ItemFacts
-from shipmill.domain.items.listing import Listing
+from shipmill.domain.items.listing import Listing, RecordedWaits
 from shipmill.domain.items.source import Unread
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts, item_list
@@ -41,8 +41,8 @@ class GitHubReads:
         self._graphql = graphql
         self._bot_login = bot_login
 
-    def listing(self, repo: str) -> Listing:
-        return item_list.read(repo, self._graphql, self._bot_login())
+    def listing(self, repo: str, recorded: Mapping[int, RecordedWaits]) -> Listing:
+        return item_list.read(repo, self._graphql, recorded)
 
     @staticmethod
     def selection(number: int) -> str:

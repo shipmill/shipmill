@@ -113,7 +113,7 @@ def test_s130_1_every_holding_clause_comes_in_its_order_with_reason_clears_and_h
     ]
 
 
-# -- S-130-2: the blocker clause, from the list read's relations and text-wait lines
+# -- S-130-2: the blocker clause, from the list read's relations and recorded waits
 
 
 @pytest.mark.parametrize("source", [Source.RELATION, Source.LINE])

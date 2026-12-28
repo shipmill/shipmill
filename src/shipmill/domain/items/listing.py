@@ -10,8 +10,9 @@ from enum import StrEnum
 
 from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import NEEDS_DECISION, TEXT_WAIT, Labels
+from shipmill.domain.items.label import NEEDS_DECISION, Labels
 from shipmill.domain.items.verdict import BaseHead
+from shipmill.domain.reference import ItemRef
 
 DECISION_LABEL = NEEDS_DECISION  # github-issue-triage's needs-decision.md
 
@@ -20,7 +21,7 @@ class Source(StrEnum):
     """Where a wait of an issue is recorded (spec 126)"""
 
     RELATION = "relation"  # GitHub's blocked-by relation (W4)
-    LINE = "line"  # a record of a wait no relation holds (S-160-23), marked by text-wait
+    LINE = "line"  # a record of a wait no relation holds (S-160-23), as the item cache keeps it
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +38,15 @@ class Blocker:
     @property
     def named(self) -> str:
         return f"{self.repo}#{self.number}"
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedWaits:
+    """D-242: the items an open issue's marks say it waits on and no relation holds (S-160-23), as the
+    item cache keeps them, and the `updatedAt` they were read at: they say nothing of a later one"""
+
+    updated: dt.datetime
+    waits: tuple[ItemRef, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,10 +75,9 @@ class Listed:
         return tuple(b for b in self.blockers if not b.closed)
 
     @property
-    def text_waits(self) -> bool:
-        """Spec 126: an issue labelled text-wait, whose record of a wait names an item no relation
-        records (S-160-23)"""
-        return self.kind is Kind.ISSUE and TEXT_WAIT in self.labels
+    def recorded(self) -> bool:
+        """A blocker of it comes from its own marks, which a comment or its body may move"""
+        return any(b.source is Source.LINE for b in self.blockers)
 
     def freed(self, since: dt.datetime) -> bool:
         """S-123-4, S-126-12: a blocker of it, a relation's or a line's, closed at or after since"""

@@ -14,7 +14,7 @@ with. shipmill compares a label's name two ways (inventory 2.1):
   `credit.Filed.labels`, `item_status.who_merges`, `classify`, `gate.py`'s maintainer check,
   `handoff_close.person_labels`, `sandbox_grant`, `revert.py`'s label check, and
   `pr_gate.py`'s park
-- as GitHub spells it: `status.Pull.ready`, `item_list.Listed.asked` and `text_waits`,
+- as GitHub spells it: `status.Pull.ready`, `item_list.Listed.asked` and `text_waits` (gone in #3637, S-173-34),
   `walk.Pull.asked` and the walk's needs-decision pull requests, `answer.py`, `moves.py`,
   `link.py`, `milestones.py`, `land_window.LandWindow.held`, and in the scripts
   `triage_state.py`'s `needs-decision`, `upstream`, `decided` and `postponed` reads, and
@@ -157,8 +157,8 @@ spec.
 - S-151-5: the inventory's 2.1 case: a pull request labelled `Needs-Decision` in the change
   check's read reads `change_check.Pull.asked` True and the change check's `asked` True, and is listed
   with the pull requests that wait on an answer, the same as one labelled `needs-decision`; an
-  `item_list.Listed` labelled `Needs-Decision` reads `asked` True, and an issue labelled
-  `Text-Wait` reads `text_waits` True
+  `item_list.Listed` labelled `Needs-Decision` reads `asked` True (`text_waits` went
+  with its label in #3637, S-173-34)
 - S-151-6: `item_list.Listed`, `answer.Item`, `link.OpenIssue`, `credit.Filed`, `pool.Item`,
   `item_status.PullDetail`, `item_links.OpenPull`, and `github.Issue`, `github.OpenIssue`,
   `github.Outcome`, `github.SpecIssue` and `github.IssueParent` declare `labels` as
@@ -246,7 +246,7 @@ running the package's own objects in a Python session besides the tests.
 - S-151-4: `test_s151_4_*` reads `Role:Maintainer` and `Shipmill-Ready` as `maintainer` and
   `ready` True through `status.read_pulls`
 - S-151-5: `test_s151_5_*` reads a pull request labelled `Needs-Decision` as asked in the walk and
-  the change check, and the list read's `asked` and `text_waits` in any case
+  the change check, and the list read's `asked` in any case
 - S-151-6: `github.SpecIssue.labels`' type hint printed `Labels | None`; `test_s151_6_*` reads
   the twelve declarations' hints and `credit.Filed`'s spellings
 - S-151-7: `github.PullChange.labels`' type hint printed `tuple[str, ...]`; `test_s151_7_*` runs

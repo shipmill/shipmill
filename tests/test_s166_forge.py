@@ -38,7 +38,7 @@ def test_s166_24_item_list_and_item_facts_are_in_forge() -> None:
     assert (SRC / "forge" / "item_list.py").is_file() and (SRC / "forge" / "item_facts.py").is_file()
     assert declared(SRC / "item_list.py") == set()
     assert declared(SRC / "item_facts.py") == {"issue_facts", "pull_facts"}
-    for name in ("read", "with_lines", "branch_head", "listed", "GraphQL", "PAGE", "DEFAULT_HEAD", "TEXT_WAIT"):
+    for name in ("read", "with_recorded", "branch_head", "listed", "GraphQL", "PAGE", "DEFAULT_HEAD"):
         assert getattr(item_list, name) is getattr(forge_list, name), name
     for name in ("complete_thread", "item_depends", "issue_fields", "text_marks", "own_text", "PULL_FACTS"):
         assert getattr(item_facts, name) is getattr(forge_facts, name), name
@@ -62,7 +62,7 @@ def test_s166_24_the_listing_is_the_domains() -> None:
 def test_s166_24_the_label_names_the_listing_reads_are_the_domains() -> None:
     """The `needs-decision`, `human` and `role:` names are `domain.items.label`'s, and the registry's
     are the same objects"""
-    for name in ("NEEDS_DECISION", "HUMAN", "ROLE", "TEXT_WAIT"):
+    for name in ("NEEDS_DECISION", "HUMAN", "ROLE"):
         assert getattr(label_registry, name) is getattr(label, name), name
     assert (label.NEEDS_DECISION, label.HUMAN, label.ROLE) == ("needs-decision", "human", "role:")
 
