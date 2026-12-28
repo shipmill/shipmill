@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.432.0] - 2026-12-28
+
+### Changed
+
+- Gate: a tick whose GitHub call the rate limit refuses ends `PAUSED`, naming the budget and its reset, and no longer `ERROR`. It starts no session and counts no failed sweep. A refusal by GitHub's secondary limit pauses the bucket for 10 minutes, during which no gate on it reads GitHub (#3635, #2819)
+
+### Fixed
+
+- Gate: above `max_sessions` 1, no session's claims are released while the pause that a session's end put on the host holds; the first tick after it releases them. Until now a session other than the newest let its claims go at once, and read GitHub under its own rate-limit pause to do so (#3635, #3145)
+
 ## [0.431.0] - 2026-12-28
 
 ### Changed
@@ -6322,7 +6332,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.431.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.432.0...HEAD
+[0.432.0]: https://github.com/shipmill/shipmill/compare/v0.431.0...v0.432.0
 [0.431.0]: https://github.com/shipmill/shipmill/compare/v0.430.0...v0.431.0
 [0.430.0]: https://github.com/shipmill/shipmill/compare/v0.429.0...v0.430.0
 [0.429.0]: https://github.com/shipmill/shipmill/compare/v0.428.0...v0.429.0
