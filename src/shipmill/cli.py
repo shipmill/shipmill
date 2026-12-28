@@ -1,8 +1,5 @@
 """shipmill: release lanes driven by a hand-written CHANGELOG.
 
-  prepare         stamp a planned release into the checkout, optionally commit and push it
-  land            push, tag, sync main, and publish a release commit that passed CI
-  cleanup         delete a release commit's work branch
   doctor          check that the repository is ready for the bot
   deprecations    read-only: which connected repos still rely on each deprecated key or reading
                   (spec 047, D-63), each with its migrating upgrade's state there, read from each
@@ -78,13 +75,11 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import time
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TextIO
@@ -94,7 +89,6 @@ from shipmill import (
     cli_command,
     deprecations,
     deprecations_report,
-    model,
     operations,
     refused,
     script_commands,
@@ -102,7 +96,6 @@ from shipmill import (
 )
 from shipmill.agents import (
     AgentsConfig,
-    app_id_of,
 )
 from shipmill.app_create import (
     FLOW_SECONDS,
@@ -122,7 +115,7 @@ from shipmill.app_create import (
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
 from shipmill.commands import entry
-from shipmill.config import CONFIG_PATH, config_path
+from shipmill.config import CONFIG_PATH
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -138,7 +131,7 @@ from shipmill.doctor import (
     session_app_on_host,
     trust_on_host,
 )
-from shipmill.domain.gate.app_identity import default_key, session_key
+from shipmill.domain.gate.app_identity import default_key
 from shipmill.domain.gate.app_tokens import product_cache
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Token, TokenSource
 from shipmill.domain.grammar import RepoName
@@ -147,23 +140,17 @@ from shipmill.domain.release.health import Http, Unreachable
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call
 from shipmill.forge.app_api import Api, UrllibApi
-from shipmill.forge.app_installation import app_login
 from shipmill.forge.branch_rules import GhRules
 from shipmill.forge.command import run_command
 from shipmill.forge.downstream_app import app_on_host
 from shipmill.forge.downstream_setup import GhReader, Reader
 from shipmill.forge.gh_call import Execute
 from shipmill.forge.health_http import UrllibHttp
-from shipmill.forge.writer import (
-    AppReach,
-)
 from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.github import (
     GhCli,
     GitHub,
-    WriteThrough,
 )
-from shipmill.host import github_output
 from shipmill.host.app_key import Openssl, Signer, check_key
 from shipmill.host.claude import (
     absolute,
@@ -174,26 +161,13 @@ from shipmill.host.claude import (
     read_token,
     token_source,
 )
-from shipmill.host.disk import mounts
 from shipmill.host.gate_checkout import GitCheckout, check_origin
 from shipmill.host.git import Git, state_dir
 from shipmill.host.hook_test import HookTest, run_hook, self_test
-from shipmill.host.origin_head import kept_folder, state_folder
+from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
-from shipmill.land import (
-    ActionsRun,
-    AppPush,
-    Prepared,
-    Stop,
-    Waiting,
-    cleanup,
-    land,
-    mint_land,
-    prepare,
-    work_branch,
-)
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import REFRESH as LOCAL_LAND_REFRESH
 from shipmill.launchd import (
@@ -216,30 +190,9 @@ from shipmill.leaks import (
 )
 from shipmill.ops.checkout import refresh
 from shipmill.ops.required_contexts import RulesReader
-from shipmill.policy import Lane, Policy
 from shipmill.roles import LoginReader
-from shipmill.store.answers import StoredReads
-from shipmill.store.cache import Cache, Mode, NoReads
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.gates import NEEDS_SANDBOX, job_credential
-from shipmill.version import Version
-
-
-def _ints(text: str) -> tuple[int, ...]:
-    parts = [p for p in text.replace(",", " ").split() if p]
-    try:
-        return tuple(int(p.lstrip("#")) for p in parts)
-    except ValueError:
-        raise ReleaseError(f"pull request numbers are integers, such as 12,15; got {text!r}") from None
-
-
-def _now(text: str | None) -> dt.datetime:
-    if text is None:
-        return dt.datetime.now(dt.UTC)
-    now = dt.datetime.fromisoformat(text)
-    if now.tzinfo is None:
-        raise ReleaseError(f"--now needs a UTC offset, such as 2026-10-05T07:10:00+00:00; got {text!r}")
-    return now
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -251,47 +204,6 @@ def _parser() -> argparse.ArgumentParser:
         "--version", action="version", version=f"shipmill {importlib.metadata.version('shipmill')}"
     )
     sub = parser.add_subparsers(dest="command", required=True)
-
-    p = sub.add_parser("prepare", help="stamp a planned release into the checkout")
-    _release_args(p)
-    p.add_argument("--base", required=True)
-    p.add_argument("--merges", default="", help="hotfix: merge commits, space-separated")
-    p.add_argument("--prs", default="", help="hotfix: pull request numbers, for the commit message")
-    p.add_argument("--date", type=dt.date.fromisoformat, help="YYYY-MM-DD (default: today, UTC)")
-    p.add_argument("--commit", action="store_true", help="commit the stamp as the release commit")
-    p.add_argument("--push", action="store_true", help="also push the commit to its work branch")
-    p.add_argument("--github-output", type=Path)
-    p.add_argument(
-        "--workflow-ref",
-        default=os.environ.get("GITHUB_WORKFLOW_REF", ""),
-        help="the release workflow, whose other active runs may own a work branch (default: $GITHUB_WORKFLOW_REF)",
-    )
-    p.add_argument(
-        "--run-id",
-        default=os.environ.get("GITHUB_RUN_ID", ""),
-        help="this run, never an owner of a work branch (default: $GITHUB_RUN_ID)",
-    )
-    p.add_argument(
-        "--step-summary",
-        type=Path,
-        default=os.environ.get("GITHUB_STEP_SUMMARY") or None,
-        help="also report a stop or a recovery here (default: $GITHUB_STEP_SUMMARY)",
-    )
-
-    p = sub.add_parser("land", help="push, tag, sync, and publish a release commit that passed CI")
-    _release_args(p)
-    p.add_argument("--sha", required=True)
-    p.add_argument("--base", required=True)
-    p.add_argument("--date", type=dt.date.fromisoformat, help="YYYY-MM-DD (default: today, UTC)")
-    p.add_argument(
-        "--app-key",
-        type=Path,
-        help="the private key of the App in [release] app_id, else [agents] app_id: push the release and"
-        " sync commits to their branches as the App, for a protected default branch (spec 054)",
-    )
-
-    p = sub.add_parser("cleanup", help="delete a release commit's work branch")
-    p.add_argument("--version", required=True, type=Version.parse)
 
     p = sub.add_parser("doctor", help="check that the repository is ready for the bot")
     p.add_argument(
@@ -447,11 +359,6 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--print", action="store_true", help="print the job's plist; install nothing")
     p.add_argument("--remove", action="store_true", help="unload and delete the repo's job")
     return parser
-
-
-def _release_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--lane", required=True, choices=[ln.value for ln in Lane])
-    p.add_argument("--version", required=True, type=Version.parse)
 
 
 def main(
@@ -624,105 +531,7 @@ def main(
         for check in checks:
             print(f"{check.status} {check.name}: {check.detail}")
         return 1 if any(c.status == "FAIL" for c in checks) else 0
-    if args.command == "launchd":
-        return _launchd(root, args)
-    policy = Policy.load(config_path(root))
-
-    def hub() -> GitHub:
-        """gh, built only by the commands that read GitHub, so cleanup runs on a host without it (#1000)"""
-        if github is not None:
-            return github
-        # a body cut to fit links the policy's changelog (#499), the default one without [changelog]
-        through = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
-        if policy.changelog_config is None:
-            return GhCli(root, through=through)
-        return GhCli(root, changelog=policy.changelog, through=through)
-
-    git = Git(root, policy.bot_name, policy.bot_email)
-    today = dt.datetime.now(dt.UTC).date()
-    if args.command == "prepare":
-        prepared = prepare(
-            git,
-            policy,
-            Lane(args.lane),
-            args.version,
-            args.base,
-            args.date or today,
-            tuple(args.merges.split()),
-            _ints(args.prs),
-            commit=args.commit or args.push,
-            push=args.push,
-            github=hub(),
-            run=ActionsRun.parse(args.workflow_ref, args.run_id) if args.push else None,
-        )
-        for changed in prepared.changed:
-            print(f"stamped {changed}")
-        if args.push:
-            _report_work_branch(prepared, work_branch(args.version), args.workflow_ref, args.step_summary)
-        sha = prepared.sha if (prepared.pushed or not args.push) else ""
-        github_output.append(args.github_output, {"sha": sha})
-    elif args.command == "land":
-        # minted before land reads or pushes anything: a failure pushes nothing (S-054-5)
-        pusher = None if args.app_key is None else _land_app(root, policy, args.app_key, env, api, signer)
-        landed = land(
-            git,
-            policy,
-            hub(),
-            Lane(args.lane),
-            args.version,
-            args.sha,
-            args.base,
-            args.date or today,
-            waiting=Waiting(pypi=_pypi_status),
-            app=pusher,
-        )
-        print(
-            json.dumps(
-                {
-                    "tag": landed.tag,
-                    "placed": landed.placed,
-                    "synced": landed.synced,
-                    "published": list(landed.published),
-                },
-                indent=2,
-            )
-        )
-    elif args.command == "cleanup":
-        print("deleted the work branch" if cleanup(git, args.version) else "no work branch to delete")
-    return 0
-
-
-def _annotation(text: str) -> str:
-    """text as a workflow command's message: GitHub reads %, CR, and LF as escapes"""
-    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-
-
-def _report_work_branch(prepared: Prepared, work: str, workflow_ref: str, step_summary: Path | None) -> None:
-    """Make a stop at a work branch on origin, or its recovery, visible: an annotation, a
-    step-summary line, and stderr; the run stays green either way (D-18)"""
-    if not prepared.found:
-        return
-    workflow = workflow_ref.partition("@")[0].rsplit("/", 1)[-1] or "the release workflow"
-    at = f"{work} is on origin at {prepared.found[:12]}"
-    if prepared.stop is None:
-        level, title = "notice", "Orphaned work branch replaced"
-        text = f"{at}, and no other run of {workflow} is queued or in progress: deleted it and pushed this run's own"
-    else:
-        level, title = "warning", "Work branch held"
-        why = {
-            Stop.OWNED: f"another queued or in-progress run of {workflow} may own it",
-            Stop.FORBIDDEN: (
-                f"this run can't list the runs of {workflow} to tell whether one owns it: grant `actions: read`"
-                f" to the prepare job in {CALLER}, so a run deletes a work branch no run owns"
-            ),
-            Stop.OUTSIDE: "outside a GitHub Actions run nothing tells whether a run owns it",
-        }[prepared.stop]
-        text = f"{at}; {why}. This run releases nothing; delete the branch if no run uses it"
-    print(text, file=sys.stderr)
-    print(f"::{level} title={title}::{_annotation(text)}")
-    if step_summary is not None:
-        with step_summary.open("a", encoding="utf-8") as out:
-            out.write(f"{title}: {text}\n\n")
+    return _launchd(root, args)
 
 
 def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[], HookTest]:
@@ -761,124 +570,6 @@ SWITCH_TIMEOUT = 120.0
 def _switch_run(cmd: list[str], cwd: Path) -> str:
     """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
     return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
-
-
-@dataclass(frozen=True, slots=True)
-class _GhPath:
-    """What a command of shipmill's own writes to GitHub with (spec 053): the App's reach, the environment
-    and home its key is found by, and the writer"""
-
-    reach: AppReach
-    environ: Mapping[str, str]
-    home: Path
-    writer: Callable[..., ForgeWriter] = ForgeWriter
-
-    def settle_login(self) -> _SettleLogin:
-        """The App bot login the item cache follows this path's writes with (spec 158 section 11)"""
-        return _settle_login(self.environ, self.home, self.reach.signer, self.reach.api)
-
-
-type _SettleLogin = Callable[[Path, Cache], str | None]
-
-
-def _app_bot_login(
-    root: Path,
-    environ: Mapping[str, str] = os.environ,
-    home: Path | None = None,
-    login: Callable[[int, Path], str] | None = None,
-) -> str | None:
-    """#3110: the checkout's App bot login, `<slug>[bot]`, read with the key the session's `shipmill gh`
-    uses (GET /app, app_login); None without [agents] app_id, and when that key isn't on this host"""
-    app_id = app_id_of(root)
-    if app_id is None:
-        return None
-    key = session_key(app_id, environ, Path.home() if home is None else home)
-    if not key.is_file():
-        return None
-    return (login or app_login(Openssl(), UrllibApi()))(app_id, key)
-
-
-def _settle_login(environ: Mapping[str, str], home: Path, signer: Signer, api: Api) -> _SettleLogin:
-    """Spec 158 section 11 (S-158-34): the --bot-login the cache `_follow` opens is read with: the
-    checkout's App bot login (#3110, _app_bot_login), read with the command's own environment,
-    home, openssl and REST API (D-208), the App's answer served from the cache's answers as items
-    show serves it (`app-login <id>`), so a warm cache asks GitHub nothing; None without the App,
-    or when its login can't be read, and the cache's rows of the App's login are then dropped"""
-
-    def login(root: Path, cache: Cache) -> str | None:
-        stored = StoredReads(cache, model.AS_IS)
-
-        def app(app_id: int, key: Path) -> str:
-            return stored.kept(f"app-login {app_id}", lambda: app_login(signer, api)(app_id, key))
-
-        try:
-            return _app_bot_login(root, environ, home, app)
-        except ReleaseError as error:
-            print(f"shipmill: the App's bot login is unknown, so the writes drop their rows: {error}", file=sys.stderr)
-            return None
-
-    return login
-
-
-def _write_through(root: Path, login: _SettleLogin) -> WriteThrough | None:
-    """Spec 158 section 11: where a `GhCli`'s writes (operate's holds, propose, upgrades, the
-    permission notice) name their changes: the checkout's origin repo, each change followed in
-    its item cache as an operation's `Done` is (`_follow`); None outside a GitHub checkout"""
-    repo = _origin_repo(root) if Git(root).ok("remote", "get-url", "origin") else None
-    if repo is None:
-        return None
-
-    def apply(changes: Sequence[model.Change], unnamed: Sequence[model.ItemRef]) -> None:
-        refs = tuple(dict.fromkeys((*(ref for change in changes for ref in model.changed(change)), *unnamed)))
-        _follow(root, "a GitHub write", operations.Done(None, False, False, touched=refs, wrote=tuple(changes)), login)
-
-    return WriteThrough(repo, apply)
-
-
-def _follow(
-    root: Path,
-    operation: str,
-    done: operations.Done,
-    login: _SettleLogin,
-    *,
-    unlisted: tuple[str, ...] = (),
-    texts: tuple[model.ItemRef, ...] = (),
-) -> operations.Done:
-    """`operations.settle` on the item cache of the clone root is in; then
-    S-158-37's listing drops of a hand-run route, unlisted and texts (`store.cache.Cache.unlist`)"""
-    if not (done.touched or done.wrote or unlisted or texts):
-        return done
-    folder: Path | None = None
-    try:  # #2934: the writes went through, so a cache that fails here is said, never their result
-        folder = kept_folder(root)
-        if folder is None:
-            return done
-        found: list[str | None] = []
-
-        def bot() -> str | None:
-            if not found:
-                found.append(login(root, cache))
-            return found[0]
-
-        cache = Cache(folder, NoReads(), listed_mounts=mounts(), login=bot)
-        try:
-            if cache.mode is not Mode.WRITE:
-                return done
-            settled = operations.settle(done, cache)
-            if unlisted or texts:
-                cache.unlist(unlisted, texts=texts)
-            return settled
-        finally:
-            cache.close()
-    except (ReleaseError, sqlite3.Error, OSError) as error:
-        written = ", ".join(str(ref) for ref in done.touched) or ", ".join(unlisted)
-        where = folder or "its state folder"
-        print(
-            f"shipmill: {operation} wrote on {written}, but the item cache in {where} couldn't follow the writes "
-            f"({error}); their rows age out by a reader's max_age (S-158-12)",
-            file=sys.stderr,
-        )
-        return done
 
 
 # S-160-3 (D2): the kinds no session writes that each operation's own route composes, which
@@ -1005,27 +696,6 @@ def _known_origin(root: Path) -> str | None:
         return _origin_repo(root)
     except ReleaseError:  # no origin remote
         return None
-
-
-def _land_app(
-    root: Path, policy: Policy, key: Path, environ: Mapping[str, str], api: Api | None, signer: Signer | None
-) -> AppPush:
-    """`land --app-key`: the App's token for the protected branches' pushes (spec 054). The App
-    is [release] app_id, else [agents] app_id (spec 172), and the repository the one the Actions
-    job runs for, else origin's"""
-    app_id = policy.land_app_id
-    if app_id is None:  # S-054-4
-        raise ReleaseError(
-            f"--app-key names an App's key, but {CONFIG_PATH} sets no [release] app_id and no [agents] app_id;"
-            f" set one there, or drop --app-key; nothing was pushed"
-        )
-    repo = environ.get("GITHUB_REPOSITORY") or _origin_repo(root)
-    if not repo:
-        raise ReleaseError(
-            f"land --app-key can't tell the repository: no GITHUB_REPOSITORY and {root} has no GitHub origin;"
-            " nothing was pushed"
-        )
-    return mint_land(app_id, repo, key.expanduser(), dt.datetime.now(dt.UTC), signer or Openssl(), api or UrllibApi())
 
 
 def _origin_repo(root: Path, git_env: Mapping[str, str] | None = None) -> str | None:

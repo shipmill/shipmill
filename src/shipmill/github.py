@@ -23,6 +23,8 @@ from shipmill.domain.items.label_registry import created_description
 from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.release.cut_text import fit
 from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
+from shipmill.domain.release.workflow_run import Forbidden as Forbidden
+from shipmill.domain.release.workflow_run import Missing as Missing
 from shipmill.errors import ReleaseError
 from shipmill.forge import plan_reads
 from shipmill.forge.credit_reads import actor_of
@@ -59,20 +61,8 @@ UPGRADE_LABEL = UPGRADE  # on every issue proposing a config upgrade (spec 014)
 # shipmill release changes the upgrade (S-014-14)
 UPGRADE_LATER_LABEL = UPGRADE_LATER
 OPEN_LIMIT = 100  # open issues read per label: proposals are one per lane and per environment
-# GitHub's limits, in characters: an issue's body or a comment, and a release's notes (#499)
+# GitHub's limit, in characters, of an issue's body or a comment (#499)
 BODY_LIMIT = AGENT_BODY_LIMIT
-NOTES_LIMIT = 125_000
-# the statuses of a run not finished yet, each listed with its own query: GitHub filters runs
-# by one status at a time
-ACTIVE_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
-
-
-class Forbidden(ReleaseError):
-    """GitHub refused the call for the token's permissions (HTTP 403, not a rate limit)"""
-
-
-class Missing(ReleaseError):
-    """GitHub has no such record, or no longer has it (HTTP 404 or 410)"""
 
 
 def _count(*parts: object) -> int | None:
@@ -240,19 +230,6 @@ def authored_of(entries: Sequence[Any]) -> list[AuthoredIssue]:
 
 
 @dataclass(frozen=True, slots=True)
-class RunState:
-    """Where one workflow run stands: GitHub's `status`, and its `conclusion` once completed
-    (success, failure, cancelled, ...), else empty"""
-
-    status: str
-    conclusion: str
-
-    @property
-    def done(self) -> bool:
-        return self.status == "completed"
-
-
-@dataclass(frozen=True, slots=True)
 class RepoLabel:
     """A label as the repository holds it: its name and its description, '' for none"""
 
@@ -309,8 +286,6 @@ class GitHub(Protocol):
     def app_id(self, slug: str) -> int:
         """The id of the GitHub App with the slug (a Bot's login without "[bot]")"""
         ...
-
-    def create_release(self, tag: str, title: str, notes: str, prerelease: bool) -> None: ...
 
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
         """Start the workflow on ref with -f tag=<tag> (none for tag None: a push environment's
@@ -389,15 +364,6 @@ class GitHub(Protocol):
 
     def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         """The workflow's runs on the branch or tag, newest first (the newest 100)"""
-        ...
-
-    def run_state(self, run: int) -> RunState:
-        """Where the workflow run with the id stands"""
-        ...
-
-    def active_runs(self, workflow: str) -> list[StartedRun]:
-        """The workflow's runs on any branch that haven't finished (ACTIVE_STATUSES), newest
-        first (the newest 100 of each status); Forbidden when the token can't read Actions"""
         ...
 
 
@@ -584,17 +550,17 @@ class GhCli:
         # gh reads and writes UTF-8, whatever the locale says; a transient read run once more (#2117)
         return gh_call.run([self.gh, *args], self.root, self.env, stdin, pause=self.pause, ledger=self.ledger)
 
-    def _changelog_at(self, ref: str) -> str:
-        """The changelog's URL at the ref; the repository's URL is asked of gh once"""
+    def _changelog_at_head(self) -> str:
+        """The changelog's URL at HEAD; the repository's URL is asked of gh once"""
         if self._url is None:
             url = self._gh("repo", "view", "--json", "url", "--jq", ".url").strip()
             if not url.startswith("https://"):
                 raise ReleaseError(f"gh repo view printed {url!r}, not the repository's URL")
             self._url = url
-        return f"{self._url}/blob/{ref}/{self.changelog}"
+        return f"{self._url}/blob/HEAD/{self.changelog}"
 
-    def _fit(self, text: str, limit: int, ref: str = "HEAD", kept: int = 0) -> str:
-        return text if len(text) <= limit - kept else fit(text, limit, self._changelog_at(ref), kept)
+    def _fit(self, text: str, limit: int, kept: int = 0) -> str:
+        return text if len(text) <= limit - kept else fit(text, limit, self._changelog_at_head(), kept)
 
     def _marked(self, body: str) -> str:
         """An issue's body or a comment as shipmill writes it: cut to leave room for the agent
@@ -654,12 +620,6 @@ class GhCli:
         if not isinstance(found, dict) or not isinstance(found.get("id"), int):
             raise ReleaseError(f"gh api apps/{slug} printed no App id: {str(found)[:300]}")
         return int(found["id"])
-
-    def create_release(self, tag: str, title: str, notes: str, prerelease: bool) -> None:
-        args = ["release", "create", tag, "--verify-tag", "--title", title, "--notes-file", "-"]
-        if prerelease:
-            args.append("--prerelease")
-        self._gh(*args, stdin=self._fit(notes, NOTES_LIMIT, tag))
 
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
         fields = [*([f"tag={tag}"] if tag is not None else []), *(f"{k}={v}" for k, v in (inputs or {}).items())]
@@ -970,23 +930,6 @@ class GhCli:
         )  # fmt: skip
         runs = [StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
         return sorted(runs, key=lambda r: r.id, reverse=True)
-
-    def active_runs(self, workflow: str) -> list[StartedRun]:
-        runs = {}
-        # in_progress is asked again last: a run approved after the first in_progress query and
-        # before the waiting one would otherwise be in neither list
-        for status in (*ACTIVE_STATUSES, "in_progress"):
-            found = self._api(
-                "-X", "GET", f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs", "-f", f"status={status}",
-                "-f", "per_page=100",
-            )  # fmt: skip
-            for r in found["workflow_runs"]:
-                runs[int(r["id"])] = StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"]))
-        return sorted(runs.values(), key=lambda r: r.id, reverse=True)
-
-    def run_state(self, run: int) -> RunState:
-        found = self._api("-X", "GET", f"repos/{{owner}}/{{repo}}/actions/runs/{run}")
-        return RunState(str(found["status"]), str(found["conclusion"] or ""))
 
     def move_branch(self, branch: str, sha: str) -> None:
         # PATCH moves a branch that exists, by force; GitHub answers 422 "Reference does not

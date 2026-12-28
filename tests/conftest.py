@@ -23,6 +23,7 @@ from shipmill.domain.release.hub_items import (
     Outcome,
     ShippedPull,
 )
+from shipmill.domain.release.workflow_run import RunState
 from shipmill.errors import ReleaseError
 from shipmill.github import (
     LABELLED_LIMIT,
@@ -31,7 +32,6 @@ from shipmill.github import (
     LabelledItems,
     MergeMethods,
     RepoLabel,
-    RunState,
 )
 from shipmill.host.git import Git
 from shipmill.host.release_files import ReleaseFiles

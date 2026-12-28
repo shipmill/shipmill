@@ -15,7 +15,6 @@ import pytest
 
 from shipmill import refused
 from shipmill.agents import PLUGIN_UPDATE_REMOVED, AgentsConfig, Author, gh_identity_of
-from shipmill.cli import main
 from shipmill.config import Table, config_path
 from shipmill.domain.release.plan import Event
 from shipmill.errors import ReleaseError
@@ -189,15 +188,18 @@ def test_s052_5_a_command_loading_the_config_twice_says_each_refusal_once(
         AgentsConfig.load(repo.root)
     assert capsys.readouterr().err == f"shipmill: refused: {SOAK_OFF}\nshipmill: refused: {PLUGIN_UPDATE_REMOVED}\n"
     for _ in range(2):  # each command says it again, once
-        assert main(["--repo", str(repo.root), "cleanup", "--version", "9.9.9"], github=repo.github) == 0
+        refused.begin()  # as the gate and the old CLI begin one
+        Policy.load(config_path(repo.root))
+        AgentsConfig.load(repo.root)
         captured = capsys.readouterr()
         assert captured.err == f"shipmill: refused: {SOAK_OFF}\nshipmill: refused: {PLUGIN_UPDATE_REMOVED}\n"
-        assert captured.out == "no work branch to delete\n"
+        assert captured.out == ""
 
 
 def test_s052_5_a_config_without_a_refused_key_says_nothing(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS)
-    assert main(["--repo", str(repo.root), "cleanup", "--version", "9.9.9"], github=repo.github) == 0
+    refused.begin()
+    Policy.load(config_path(repo.root))
     assert capsys.readouterr().err == ""
 
 

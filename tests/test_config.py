@@ -574,13 +574,13 @@ def test_s003_2_a_bad_wait_key_exits_2(tmp_path: Path) -> None:
     path.write_text(POLICY + '\n[agents]\nprompt = "/t"\nremind_hours = 0\n', encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     done = subprocess.run(
-        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "cleanup", "--version", "9.9.9"],
+        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "settle-minutes"],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert done.returncode == 2
-    assert done.stderr == "shipmill: shipmill.toml [agents]: remind_hours must be in 1..168, got 0\n"
+    assert (done.returncode, done.stdout) == (2, "")
+    assert "[agents]: unknown keys ['remind_hours']" in done.stderr
 
 
 def test_d69_a_notices_section_still_loads_and_an_unknown_key_still_exits_2(tmp_path: Path) -> None:
@@ -596,13 +596,14 @@ def test_d69_a_notices_section_still_loads_and_an_unknown_key_still_exits_2(tmp_
     path.write_text(POLICY + "\n[notices]\ninstall = 'uv add demo'\nupgrade = 'uv add -U demo'\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     done = subprocess.run(
-        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "cleanup", "--version", "9.9.9"],
+        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "settle-minutes"],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert done.returncode == 2
-    assert done.stderr == "shipmill: shipmill.toml [notices]: unknown keys ['upgrade']; allowed: ['install', 'pin']\n"
+    assert done.returncode == 2 and done.stderr.startswith("shipmill: ")
+    said = "shipmill.toml [notices]: unknown keys ['upgrade']; allowed: ['install', 'pin']"
+    assert refusal(lambda: Policy.load(path)) == said
 
 
 def hooks(text: str) -> HooksConfig:
