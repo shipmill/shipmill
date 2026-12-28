@@ -69,7 +69,7 @@ When a session ended on a usage limit (End `limit`, spec 089), the same tick:
 
 It pushes nothing: the commits stay in the local worktree and its branch. The prune keeps a
 worktree whose commits didn't land and that has no finished pull request (D-56); one whose pull
-request merged or closed loses its directory and keeps its branch (D-127), so the comment names
+request merged or closed loses its directory and keeps its branch (D-246), so the comment names
 the branch first and the path second. A repository with no writer of claims and no App (D-54)
 writes `sessions.jsonl` and posts nothing.
 
