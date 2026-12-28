@@ -9,27 +9,27 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands import history as command
-from shipmill.domain.gate.gate_records import Action, Running, TickRecord
+from shipmill.domain.gate.gate_records import Action, Running, SessionEnd, TickRecord, utc
 from shipmill.domain.gate.launch import Launch
+from shipmill.domain.gate.tick_journal import Noted, noted
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.host.git import state_dir
 from shipmill.launchd import label
 from shipmill.status import parse_job
-from shipmill.store.gate_records import HANDED
+from shipmill.store.gate_records import HANDED, SESSIONS_JOURNAL, TICKS, append, load_sessions, load_ticks
 from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_log import SESSIONS
 from shipmill.views.gate import stamped
 
 from . import watch_out
 from .host_commands import main
-from .old_tick import Decision, history_step
-from .test_gate import ISSUES, FakeClaude
-from .test_gate_prune import GATE, REPO, repo, tick
+from .test_gate import ISSUES
+from .test_gate_prune import GATE, REPO, repo
 from .test_status_picture import FILES
 from .test_worktrees import Checkout
+from .tick_parts import Decision, history_step
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
 
@@ -38,12 +38,12 @@ LATER = NOW + dt.timedelta(seconds=40)
 
 
 def journal(state: Path) -> list[dict[str, object]]:
-    path = state / history.TICKS
+    path = state / TICKS
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
 
 
 def ends(state: Path) -> list[dict[str, object]]:
-    path = state / history.SESSIONS_JOURNAL
+    path = state / SESSIONS_JOURNAL
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
 
 
@@ -83,63 +83,15 @@ def quiet(at: dt.datetime = NOW) -> tuple[TickRecord, Decision]:
 # -- S-113-1, S-113-2: the tick journal ---------------------------------------------------------
 
 
-def test_s113_1_a_quiet_tick_appends_its_record_with_its_end_and_no_findings(repo: Checkout) -> None:
-    decision, *_ = tick(repo, FakeClaude(), findings=())
-    assert decision.action is Action.QUIET
-    [line] = journal(gate_state(repo))
-    assert line["action"] == "QUIET" and line["reason"] == decision.reason
-    assert dt.datetime.fromisoformat(str(line["ended"])) >= dt.datetime.fromisoformat(str(line["at"]))
-    assert (line["session"], line["item"], line["tier"], line["findings"]) == (None, None, None, [])
-    assert {"fix", "failing", "running", "in_flight", "reads_as"} <= set(line)  # tick.json's record, whole
-
-
-def test_s113_1_every_tick_appends_and_none_rewrites(repo: Checkout) -> None:
-    tick(repo, FakeClaude(), findings=())
-    tick(repo, FakeClaude(), findings=())
-    assert [line["action"] for line in journal(gate_state(repo))] == ["QUIET", "QUIET"]
-
-
-def test_s113_1_an_error_tick_appends_its_error_record(repo: Checkout) -> None:
-    def broken(_: object) -> list[Finding]:
-        raise ReleaseError("watch_state.py failed", "rerun it")
-
-    with pytest.raises(ReleaseError):
-        tick(repo, FakeClaude(), rows=broken)
-    [line] = journal(gate_state(repo))
-    assert (line["action"], line["reason"], line["fix"], line["findings"]) == (
-        "ERROR",
-        "watch_state.py failed",
-        "rerun it",
-        [],
-    )
-
-
-def test_s113_1_a_dry_run_appends_nothing(repo: Checkout) -> None:
-    tick(repo, FakeClaude(), dry_run=True)
-    assert not (gate_state(repo) / history.TICKS).exists()
-
-
 def test_s113_1_findings_keep_kind_and_numbers_never_the_detail() -> None:
     rows = [ISSUES, Finding("INCIDENT_OPEN", "#297", "deploy failed, see #5", True)]
-    assert history.noted(rows) == [
-        {"kind": "ISSUES NEW", "numbers": [12, 14, 9]},
-        {"kind": "INCIDENT_OPEN", "numbers": [297]},
-    ]
+    assert noted(rows) == (Noted("ISSUES NEW", (12, 14, 9)), Noted("INCIDENT_OPEN", (297,)))
 
 
 def test_s113_1_a_prs_open_finding_keeps_its_pull_requests_numbers() -> None:
     """#1972: PRS_OPEN's numbers are its detail, only `#N` tokens; a detail with text adds none"""
     rows = [Finding("PRS_OPEN", "romamo/demo", "#8 #9", True), Finding("CI_RED", "romamo/demo", "#7 failed", True)]
-    assert history.noted(rows) == [{"kind": "PRS_OPEN", "numbers": [8, 9]}, {"kind": "CI_RED", "numbers": []}]
-
-
-def test_s113_2_a_launch_names_its_session_and_item(repo: Checkout) -> None:
-    decision, launched, *_ = tick(repo, FakeClaude())
-    assert (decision.action, launched) == (Action.LAUNCH, "s1")
-    [line] = journal(gate_state(repo))
-    assert (line["action"], line["session"], line["item"]) == ("LAUNCH", "s1", ISSUES.brief())
-    assert line["tier"] == decision.tier
-    assert line["findings"] == history.noted(decision.work)
+    assert noted(rows) == (Noted("PRS_OPEN", (8, 9)), Noted("CI_RED", ()))
 
 
 # -- S-113-3, S-113-4: the session's end --------------------------------------------------------
@@ -147,7 +99,7 @@ def test_s113_2_a_launch_names_its_session_and_item(repo: Checkout) -> None:
 
 def test_s113_3_a_settled_tick_records_a_launched_sessions_end_once(tmp_path: Path) -> None:
     launched = NOW - dt.timedelta(minutes=30)
-    history.append(tmp_path / history.TICKS, launch_line("abc", launched))
+    append(tmp_path / TICKS, launch_line("abc", launched))
     written = NOW - dt.timedelta(minutes=2)
     result = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 1.23, "duration_ms": 1680500}
     write_log(tmp_path, "abc", {"type": "system", "subtype": "init"}, result, written=written)
@@ -177,7 +129,7 @@ def test_s113_3_each_session_a_launch_tick_started_gets_its_end_once(tmp_path: P
     its session the first of them; each gets its own end line, once"""
     launched = NOW - dt.timedelta(minutes=30)
     started = [{"session": "abc", "item": "ISSUES NEW #5"}, {"session": "def", "item": "ISSUES NEW #6"}]
-    history.append(tmp_path / history.TICKS, launch_line("abc", launched, "ISSUES NEW #5") | {"launches": started})
+    append(tmp_path / TICKS, launch_line("abc", launched, "ISSUES NEW #5") | {"launches": started})
     done = {"type": "result", "subtype": "success", "is_error": False}
     write_log(tmp_path, "abc", done | {"total_cost_usd": 1.0}, written=NOW)
     write_log(tmp_path, "def", done | {"total_cost_usd": 2.0}, written=NOW)
@@ -203,14 +155,14 @@ def test_s113_3_each_session_a_launch_tick_started_gets_its_end_once(tmp_path: P
     ],
 )
 def test_s116_18_a_malformed_launches_entry_fails_naming_the_line(tmp_path: Path, launches: object) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW) | {"launches": launches})
+    append(tmp_path / TICKS, launch_line("abc", NOW) | {"launches": launches})
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
-        history.load_ticks(tmp_path / history.TICKS)
+        load_ticks(tmp_path / TICKS)
 
 
 def test_s113_3_without_duration_ms_the_seconds_run_from_launch_to_the_last_write(tmp_path: Path) -> None:
     launched = NOW - dt.timedelta(minutes=30)
-    history.append(tmp_path / history.TICKS, launch_line("abc", launched))
+    append(tmp_path / TICKS, launch_line("abc", launched))
     write_log(
         tmp_path, "abc", {"type": "assistant", "message": {"content": []}}, written=launched + dt.timedelta(minutes=5)
     )
@@ -224,7 +176,7 @@ def test_s113_3_a_multi_turn_sessions_seconds_are_its_wall_clock_span(tmp_path: 
     """#2116: one `result` per turn, the last counting its turn alone; seconds run from launch to
     the log's last write, never from a result's duration_ms"""
     launched = NOW - dt.timedelta(hours=2)
-    history.append(tmp_path / history.TICKS, launch_line("abc", launched))
+    append(tmp_path / TICKS, launch_line("abc", launched))
     first = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 3.0, "duration_ms": 5400000}
     last = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 4.5, "duration_ms": 20000}
     write_log(tmp_path, "abc", first, {"type": "user"}, last, written=launched + dt.timedelta(minutes=110))
@@ -232,12 +184,12 @@ def test_s113_3_a_multi_turn_sessions_seconds_are_its_wall_clock_span(tmp_path: 
     assert history_step(tmp_path, record, LATER, decision, None) is None
     [end] = ends(tmp_path)
     assert (end["seconds"], end["subtype"], end["cost_usd"]) == (6600, "success", 4.5)
-    assert history.load_sessions(tmp_path / history.SESSIONS_JOURNAL)["abc"].line().endswith("after 110 min, ok, $4.50")
+    assert load_sessions(tmp_path / SESSIONS_JOURNAL)["abc"].line().endswith("after 110 min, ok, $4.50")
 
 
 def test_s113_3_a_single_results_seconds_are_its_wall_clock_span_too(tmp_path: Path) -> None:
     launched = NOW - dt.timedelta(minutes=38)
-    history.append(tmp_path / history.TICKS, launch_line("abc", launched))
+    append(tmp_path / TICKS, launch_line("abc", launched))
     result = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 1.0, "duration_ms": 300000}
     write_log(tmp_path, "abc", result, written=launched + dt.timedelta(minutes=38))
     record, decision = quiet()
@@ -247,7 +199,7 @@ def test_s113_3_a_single_results_seconds_are_its_wall_clock_span_too(tmp_path: P
 
 
 def test_s113_3_a_running_tick_records_no_end(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(minutes=5)))
+    append(tmp_path / TICKS, launch_line("abc", NOW - dt.timedelta(minutes=5)))
     write_log(tmp_path, "abc", {"type": "system", "subtype": "init"})
     record = TickRecord(NOW, "RUNNING", "session abc", None, None, Running("abc", None, 5, 0))
     decision = Decision(Action.RUNNING, "session abc", (), running=Running("abc", None, 5, 0))
@@ -263,18 +215,16 @@ def test_s113_3_the_session_a_launch_just_started_is_not_ended(tmp_path: Path) -
 
 
 def test_s113_4_a_session_with_no_log_ends_unknown(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("gone", NOW - dt.timedelta(hours=1)))
+    append(tmp_path / TICKS, launch_line("gone", NOW - dt.timedelta(hours=1)))
     record, decision = quiet()
     assert history_step(tmp_path, record, LATER, decision, None) is None
     [end] = ends(tmp_path)
     assert (end["ended"], end["seconds"], end["subtype"], end["cost_usd"]) == (None, None, None, None)
-    assert history.load_sessions(tmp_path / history.SESSIONS_JOURNAL)["gone"].line() == (
-        "its end is unknown: it left no log"
-    )
+    assert load_sessions(tmp_path / SESSIONS_JOURNAL)["gone"].line() == ("its end is unknown: it left no log")
 
 
 def test_s113_4_a_result_of_the_wrong_type_is_the_ticks_history_error(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(hours=1)))
+    append(tmp_path / TICKS, launch_line("abc", NOW - dt.timedelta(hours=1)))
     write_log(tmp_path, "abc", {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": "1.2"})
     record, decision = quiet()
     error = history_step(tmp_path, record, LATER, decision, None)
@@ -288,11 +238,11 @@ def test_s113_4_a_result_of_the_wrong_type_is_the_ticks_history_error(tmp_path: 
 
 def test_s113_5_the_journals_drop_lines_older_than_30_days(tmp_path: Path) -> None:
     old, recent = NOW - dt.timedelta(days=31), NOW - dt.timedelta(days=29)
-    history.append(tmp_path / history.TICKS, launch_line("old", old))
-    history.append(tmp_path / history.TICKS, launch_line("recent", recent))
+    append(tmp_path / TICKS, launch_line("old", old))
+    append(tmp_path / TICKS, launch_line("recent", recent))
     for session, at in (("old", old), ("recent", recent)):
-        end = history.SessionEnd(session, None, at, at, 1, "success", 0.5)
-        history.append(tmp_path / history.SESSIONS_JOURNAL, end.record())
+        end = SessionEnd(session, None, at, at, 1, "success", 0.5)
+        append(tmp_path / SESSIONS_JOURNAL, end.record())
     record, decision = quiet()
     assert history_step(tmp_path, record, LATER, decision, None) is None
     assert [line["session"] for line in journal(tmp_path)] == ["recent", None]
@@ -320,13 +270,13 @@ def test_s113_5_old_session_logs_go_save_those_gate_json_and_handed_json_name(tm
 
 def seed(state: Path) -> None:
     """A morning: a quiet tick, a launch whose session ended, and a tick since"""
-    history.append(state / history.TICKS, quiet(NOW)[0].record() | {"ended": LATER.isoformat(), "session": None})
+    append(state / TICKS, quiet(NOW)[0].record() | {"ended": LATER.isoformat(), "session": None})
     launched = NOW + dt.timedelta(minutes=5)
-    history.append(state / history.TICKS, launch_line("abc", launched))
-    end = history.SessionEnd(
+    append(state / TICKS, launch_line("abc", launched))
+    end = SessionEnd(
         "abc", "ISSUES NEW romamo/demo", launched, launched + dt.timedelta(minutes=28), 1680, "success", 1.23
     )
-    history.append(state / history.SESSIONS_JOURNAL, end.record())
+    append(state / SESSIONS_JOURNAL, end.record())
 
 
 def test_s113_6_history_prints_a_line_per_tick_with_the_sessions_end(
@@ -340,7 +290,7 @@ def test_s113_6_history_prints_a_line_per_tick_with_the_sessions_end(
     assert lines[0].endswith("QUIET no change")
     assert lines[1].endswith(
         "LAUNCH ISSUES NEW romamo/demo: session abc, ended "
-        f"{history.utc(NOW + dt.timedelta(minutes=33))} after 28 min, success, $1.23"
+        f"{utc(NOW + dt.timedelta(minutes=33))} after 28 min, success, $1.23"
     )
 
 
@@ -376,7 +326,7 @@ def test_s113_6_a_launch_on_a_numbered_subject_names_its_number_once(
 
 def test_s113_6_a_journal_line_with_malformed_findings_fails_naming_it(tmp_path: Path) -> None:
     bad = launch_line("abc", NOW) | {"findings": [{"kind": "PRS_OPEN", "numbers": ["8"]}]}
-    history.append(tmp_path / history.TICKS, bad)
+    append(tmp_path / TICKS, bad)
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
         command.entries(tmp_path, NOW)
 
@@ -424,7 +374,7 @@ def test_s113_6_an_unknown_since_is_refused() -> None:
 
 
 def test_s113_6_a_malformed_journal_line_fails_naming_it(tmp_path: Path) -> None:
-    (tmp_path / history.TICKS).write_text('{"at": "2026-12-01T09:00:00+00:00"}\n', encoding="utf-8")
+    (tmp_path / TICKS).write_text('{"at": "2026-12-01T09:00:00+00:00"}\n', encoding="utf-8")
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
         command.entries(tmp_path, NOW)
 

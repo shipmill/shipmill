@@ -19,11 +19,11 @@ from shipmill.domain.items.thread import Thread
 from shipmill.forge.gh_route import RouteWrite, route_write
 from shipmill.forge.gh_text import text_call
 from shipmill.forge.item_hub import read_thread
+from shipmill.host.origin_head import state_folder
 from shipmill.model import ItemFacts, ItemRef, Kind, Labelled, LabelName
 from shipmill.ops.text_write import text_write
 from shipmill.store import cache as store_cache
 from shipmill.store.cache import Cache, Reads
-from shipmill.store.files import state_folder
 
 from . import test_s158_settle as settle
 from . import threads
@@ -32,6 +32,7 @@ from .test_app import REPO, FakeSigner
 from .test_app_gh import Host, checkout
 from .test_app_gh import host as host  # noqa: F401  (the fixture)
 from .test_app_token import MintApi
+from .test_s166_store import LOCAL
 from .text_rules import edit, unread
 
 SEVEN = ItemRef(REPO, 7)
@@ -60,7 +61,7 @@ def warm(root: Path, login: str | None = None, waits: Sequence[item_list.Blocker
     folder = state_folder(root)
     assert folder is not None
     reads = settle_reads(waits)
-    cache = Cache(folder, reads, lambda: READ_AT, login=lambda: login)
+    cache = Cache(folder, reads, lambda: READ_AT, login=lambda: login, listed_mounts=LOCAL)
     try:
         cache.refresh(REPO)
         for ref, labels in ((SEVEN, ("focus",)), (EIGHT, ())):
@@ -92,7 +93,7 @@ def settle_reads(waits: Sequence[item_list.Blocker] = ()) -> Reads:
 
 
 def rows(folder: Path, login: str | None = None) -> dict[ItemRef, ItemFacts]:
-    cache = Cache(folder, store_cache.NoReads(), login=lambda: login)
+    cache = Cache(folder, store_cache.NoReads(), login=lambda: login, listed_mounts=LOCAL)
     try:
         return {ref: known.facts for ref in (SEVEN, EIGHT) if (known := cache.known(ref)) is not None}
     finally:
@@ -100,7 +101,7 @@ def rows(folder: Path, login: str | None = None) -> dict[ItemRef, ItemFacts]:
 
 
 def kept(folder: Path, login: str | None = None) -> item_list.Listing | None:
-    cache = Cache(folder, store_cache.NoReads(), login=lambda: login)
+    cache = Cache(folder, store_cache.NoReads(), login=lambda: login, listed_mounts=LOCAL)
     try:
         found = cache.kept_listing(REPO)
     finally:
@@ -382,7 +383,7 @@ def test_s158_37_a_list_read_begun_before_an_unlist_keeps_no_listing(tmp_path: P
     folder = tmp_path / "cache"
     folder.mkdir()
     later = READ_AT + dt.timedelta(minutes=5)
-    cache = Cache(folder, store_cache.NoReads(), lambda: later)
+    cache = Cache(folder, store_cache.NoReads(), lambda: later, listed_mounts=LOCAL)
     try:
         cache.unlist([REPO])
         listing = item_list.Listing({8: item_list.Listed(8, Kind.ISSUE, "issue 8", READ_AT, model.Labels.of([]))})

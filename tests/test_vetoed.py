@@ -30,7 +30,7 @@ from tests import test_watch_tiers as tiers
 
 from . import threads, triage_rules, verdicts, watch_out
 from .given import some
-from .old_tick import decide
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

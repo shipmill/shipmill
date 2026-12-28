@@ -19,8 +19,8 @@ from shipmill.forge import intake_reads, plan_reads
 from shipmill.state import triage as triage_state
 
 from . import plans, triage_rules, verdicts, watch_out
-from .old_tick import decide
 from .test_intake_plans import Fake, issue, plan
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

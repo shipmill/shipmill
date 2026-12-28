@@ -181,10 +181,10 @@ def test_s161_34_a_kept_listing_reads_back_as_it_was_listed(tmp_path: Path, cloc
     blocker = item_list.Blocker(REPO, 3, True, NOW, item_list.Source.LINE)
     forge.put(issue(ISSUE, labels=HOLD), blockers=(blocker,))
     forge.put(pull(PULL))
-    first = Cache(tmp_path / "s", forge, clock)
+    first = Cache(tmp_path / "s", forge, clock, listed_mounts=LOCAL)
     listed = first.listing(REPO, AS_IS)
     first.close()
-    again = Cache(tmp_path / "s", forge, clock)
+    again = Cache(tmp_path / "s", forge, clock, listed_mounts=LOCAL)
     assert again.listing(REPO, AS_IS) == listed and forge.list_reads == [REPO]
     assert again.listed_head(REPO) == listed.default
     again.close()
@@ -222,7 +222,7 @@ def test_s161_34_with_no_kept_listing_a_failed_list_read_fails_closed(tmp_path: 
 
     gone = Unlisted(REPO.casefold())
     gone.put(issue(ISSUE))
-    broken = Cache(tmp_path / "s", gone, clock)
+    broken = Cache(tmp_path / "s", gone, clock, listed_mounts=LOCAL)
     broken.read([ref(ISSUE)], max_age=AS_IS)  # N's row kept, its repo never listed
     try:
         with pytest.raises(ReleaseError, match="the list read of acme/widget failed"):

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
-from shipmill.commands import items_show
+from shipmill.commands import item_read
 from shipmill.errors import ReleaseError
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.state import triage
@@ -42,7 +42,7 @@ def names_in(tree: ast.AST) -> set[str]:
 
 def test_no_argparse_runs_on_the_typed_path() -> None:
     """The CLI's rules build a Setup and write no --flag string, nor the roles' --role arguments"""
-    built = tree_of(items_show.triage_rules)
+    built = tree_of(item_read.triage_rules)
     flags = [n.value for n in ast.walk(built) if isinstance(n, ast.Constant) and str(n.value).startswith("--")]
     assert flags == []
     assert "arguments" not in names_in(built)

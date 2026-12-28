@@ -5,140 +5,18 @@ log gate.json names. The process table is injected, so no test reads a real proc
 
 import dataclasses
 import datetime as dt
-import json
-import os
-from pathlib import Path
-from typing import Any
 
-import pytest
-
-from shipmill import history as journal
-from shipmill.agents import AgentsConfig, Mode
-from shipmill.domain.gate.gate_records import LIVE, MAX_SESSIONS, Action, LiveRecord, LiveRunning, Running, TickRecord
-from shipmill.domain.gate.launch import Launches
-from shipmill.errors import ReleaseError
-from shipmill.host.git import Git
-from shipmill.host.git import state_dir as state_of
+from shipmill.domain.gate.gate_records import Action, LiveRecord, LiveRunning, Running, TickRecord
 from shipmill.status import Gate, Row, sessions_check
-from shipmill.store.gate_records import TICK
-from shipmill.store.launches import RECORD, save_launches
-from shipmill.store.session_log import SESSIONS, SessionLog
 
-from .old_tick import load_tick, tick_record
 from .test_factory import fake_host, run_checks
-from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
-from .test_gate_max_sessions import FIRST, NEW_ONE, NEW_SIX, NEW_TWO, SECOND, ids, tick
-from .test_gate_walk import NEEDS_PR, NOW, Source, cfg
-from .test_sandbox_launch import checkout
+from .test_gate_live_launches import MINUTE, NEWEST, OTHER
+from .test_gate_walk import NOW
 from .test_status_picture import GATE, JOB
 from .test_status_picture import NOW as FACTORY_NOW
 
 # the fixture, imported for the tests below: a clone with a commit, since each launch above
 # max_sessions 1 adds a worktree at it (S-116-10)
-__all__ = ["checkout"]
-
-DAY = dt.timedelta(days=1)
-
-
-def headless(max_sessions: int) -> AgentsConfig:
-    """[agents] in headless mode; stall_minutes 0, so an old log never stops a session here"""
-    return cfg(Mode.HEADLESS, max_sessions=max_sessions, stall_minutes=0)
-
-
-def tick_json(git: Git) -> dict[str, Any]:
-    found = json.loads((state_of(git) / TICK).read_text(encoding="utf-8"))
-    assert isinstance(found, dict)
-    return found
-
-
-def two_live(git: Git, tree: Path | None) -> None:
-    """gate.json above max_sessions 1: NEWEST on NEW #842, launched after OTHER on NEW #900,
-    whose worktree is tree"""
-    newest = dataclasses.replace(launch(NEWEST, "NEW #842", worktree=git.root.absolute()), at=NOW - 5 * MINUTE)
-    save_launches(state_of(git) / RECORD, Launches(newest, (launch(OTHER, "NEW #900", worktree=tree),)))
-
-
-# -- S-116-16: tick.json and `shipmill gate --json` carry live; running names the newest
-
-
-def test_s116_16_tick_json_and_gate_json_carry_live_with_each_sessions_item_minutes_log_and_worktree(
-    checkout: Git,
-) -> None:
-    tree = checkout.root.absolute()
-    two_live(checkout, tree)
-    logged(checkout, NEWEST, at=NOW - 2 * MINUTE)  # OTHER has no log: its log grew at its launch
-
-    decision, launched = tick(checkout, Source({6: [NEEDS_PR]}), headless(2), started=running(NEWEST, OTHER))
-
-    assert (decision.action, launched) == (Action.RUNNING, None)  # 2 of 2: at the cap
-    expected = [
-        {"session": str(NEWEST), "item": "NEW #842", "minutes": 5, "log_grew": 2, "worktree": str(tree)},
-        {"session": str(OTHER), "item": "NEW #900", "minutes": 20, "log_grew": 20, "worktree": str(tree)},
-    ]
-    written = tick_json(checkout)
-    assert written[LIVE] == expected and written[MAX_SESSIONS] == 2
-    assert written["running"] == {k: v for k, v in expected[0].items() if k != "worktree"}  # the newest
-    printed = tick_record(decision, launched, (), (), False)
-    assert printed[LIVE] == expected and printed[MAX_SESSIONS] == 2 and printed["running"] == written["running"]
-    found = load_tick(state_of(checkout) / TICK)
-    assert found is not None and found.live == decision.live  # reads back as written
-
-
-def test_s116_16_a_launch_beside_a_live_session_lists_both_the_new_one_first(checkout: Git) -> None:
-    root = checkout.root.absolute()
-    save_launches(state_of(checkout) / RECORD, Launches(launch(NEWEST, "NEW #842", worktree=root), ()))
-
-    decision, launched = tick(checkout, Source({6: [NEEDS_PR]}), headless(2), started=running(NEWEST))
-
-    assert (decision.action, launched) == (Action.LAUNCH, str(FIRST))
-    tree = root / ".claude" / "worktrees" / f"gate-{FIRST}"
-    live = tick_json(checkout)[LIVE]
-    assert [(s["session"], s["minutes"], s["worktree"]) for s in live] == [
-        (str(FIRST), 0, str(tree)),
-        (str(NEWEST), 20, str(root)),
-    ]
-    assert tick_json(checkout)["running"] is None  # a LAUNCH waits on no session, as spec 048 says
-
-
-def test_s116_16_a_live_session_without_a_worktree_serializes_with_null(checkout: Git) -> None:
-    two_live(checkout, None)  # OTHER started in the gate's checkout, as at max_sessions 1
-
-    tick(checkout, Source({6: [NEEDS_PR]}), headless(2), started=running(NEWEST, OTHER))
-
-    assert [s["worktree"] for s in tick_json(checkout)[LIVE]] == [str(checkout.root.absolute()), None]
-    found = load_tick(state_of(checkout) / TICK)
-    assert found is not None and found.live is not None and found.live.sessions[1].worktree is None
-
-
-def test_s116_16_a_gate_at_max_sessions_1_writes_no_live_nor_max_sessions(checkout: Git) -> None:
-    decision, launched = tick(
-        checkout, Source({6: [NEEDS_PR]}), headless(1), started=lambda pid: "x", clock=lambda: NOW
-    )
-
-    assert decision.action is Action.LAUNCH and decision.live is None
-    assert not {LIVE, MAX_SESSIONS} & set(tick_json(checkout))
-    assert not {LIVE, MAX_SESSIONS} & set(tick_record(decision, launched, (), (), False))
-    [line] = journal.load_ticks(state_of(checkout) / journal.TICKS)
-    assert not {LIVE, MAX_SESSIONS, "launches"} & set(line.record)
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {LIVE: []},  # without max_sessions
-        {MAX_SESSIONS: 2},  # without live
-        {LIVE: [{"session": "s"}], MAX_SESSIONS: 2},
-        {LIVE: [], MAX_SESSIONS: 0},
-        {LIVE: "s", MAX_SESSIONS: 2},
-    ],
-)
-def test_s116_16_tick_json_refuses_a_malformed_live(checkout: Git, change: dict[str, object]) -> None:
-    tick(checkout, Source({}), headless(1), started=lambda pid: None)
-    path = state_of(checkout) / TICK
-    path.write_text(json.dumps(tick_json(checkout) | change), encoding="utf-8")
-
-    with pytest.raises(ReleaseError, match="malformed"):
-        load_tick(path)
 
 
 # -- S-116-17: factory names each live session (`status --summary`'s gate line is dropped in #3048,
@@ -185,42 +63,3 @@ def test_s116_17_the_sessions_check_lists_claude_agents_gate_sessions_beside_the
     check = sessions_check((row,), live_gate(NOW), NOW)
 
     assert check.value.startswith("3: gate busy (s1); gate session 11111111 on NEW #842, running 5 min, ")
-
-
-# -- S-116-18: ticks.jsonl names each session a LAUNCH started; D-122 keeps every log gate.json names
-
-
-def test_s116_18_a_launch_ticks_line_names_each_session_it_started_with_its_item(checkout: Git) -> None:
-    tick(
-        checkout,
-        Source({6: [NEW_TWO]}),
-        headless(3),
-        started=lambda pid: "x",
-        new_session=ids(FIRST, SECOND),
-        clock=lambda: NOW,
-    )
-
-    [line] = journal.load_ticks(state_of(checkout) / journal.TICKS)
-    assert line.action == Action.LAUNCH.value and line.session == str(FIRST)  # the first, as before
-    assert line.record["launches"] == [
-        {"session": str(FIRST), "item": NEW_ONE.brief()},
-        {"session": str(SECOND), "item": NEW_SIX.brief()},
-    ]
-
-
-def test_s116_18_d122_keeps_the_log_of_every_session_gate_json_names_live_included(checkout: Git) -> None:
-    two_live(checkout, checkout.root.absolute())
-    old = NOW - 40 * DAY  # past D-122's 30 days
-    stray = SessionLog.of(state_of(checkout), "44444444-4444-4444-8444-444444444444").path
-    for session in (NEWEST, OTHER):
-        logged(checkout, session, at=old)
-    stray.write_text("", encoding="utf-8")
-    os.utime(stray, (old.timestamp(), old.timestamp()))
-
-    decision, _ = tick(
-        checkout, Source({6: [NEEDS_PR]}), headless(2), started=running(NEWEST, OTHER), clock=lambda: NOW
-    )
-
-    assert decision.action is Action.RUNNING and decision.history_error is None
-    kept = {p.name for p in (state_of(checkout) / SESSIONS).iterdir()}
-    assert kept == {f"{NEWEST}.log", f"{OTHER}.log"}  # OTHER, in live, too; the stray one goes

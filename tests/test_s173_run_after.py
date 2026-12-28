@@ -17,7 +17,6 @@ from shipmill.host.git import Git
 from shipmill.ops.checkout import catch_up
 from shipmill.policy.autonomy import Hold
 
-from .old_cases import holds
 from .run_world import ONE, TWO, Branch, RunWorld, judged, session_path
 from .tick_world import HOUR, MINUTE, NOW, config, issue, launched, runs
 
@@ -48,11 +47,7 @@ def busy() -> RunWorld:
 # -- the prune
 
 
-@holds(
-    "test_gate_prune::test_s002_15",
-    "test_gate_prune::test_s045_1",
-    "test_gate_catch_up::test_886_a_held",
-)
+# proves: S-002-15, S-045-1
 @pytest.mark.parametrize(
     ("world", "action"),
     [(held(), Action.HELD), (busy(), Action.RUNNING), (launching(), Action.LAUNCH), (RunWorld(), Action.QUIET)],
@@ -71,7 +66,7 @@ def test_whatever_the_tick_decides_it_prunes_and_then_catches_up(world: RunWorld
     assert after is not None and (after.prune, after.catch_up) == (report.prune, report.catch_up)
 
 
-@holds("test_gate_prune::test_s045_4")
+# proves: S-045-4
 def test_a_prune_is_due_prune_hours_after_the_last_one() -> None:
     world = RunWorld(judged=(DONE,))
     world.files.pruned = replace(OK, at=NOW - 6 * HOUR + MINUTE)
@@ -86,12 +81,7 @@ def test_a_prune_is_due_prune_hours_after_the_last_one() -> None:
     assert world.run(later=MINUTE).prune == PruneRun(True)
 
 
-@holds(
-    "test_gate_prune::test_s045_2",
-    "test_gate_prune::test_s045_6_a_",
-    "test_gate_tick::test_s048_7_the_prunes",
-    "test_gate_journal_gaps::test_s173_24_a_prune",
-)
+# proves: S-045-2, S-045-6, S-173-24
 @pytest.mark.parametrize("world", [held(), launching()], ids=["held", "launch"])
 def test_a_prune_that_fails_is_its_first_line_and_changes_nothing_else(world: RunWorld) -> None:
     world.judged = ShipmillError("prune stopped at tmp/wt-done: HTTP 502\nmore")
@@ -112,7 +102,6 @@ def test_a_prune_that_fails_is_its_first_line_and_changes_nothing_else(world: Ru
     assert world.files.pruned == PruneRecord(NOW + 3 * HOUR, False, "again", NOW + 3 * HOUR, 0)
 
 
-@holds("test_gate_journal_gaps::test_s173_24_a_malformed_prune")
 @pytest.mark.parametrize("which", ["prune.json", "the config"])
 def test_a_prune_that_cant_tell_if_it_is_due_runs_none_and_leaves_its_record(which: str) -> None:
     world = RunWorld()
@@ -124,7 +113,7 @@ def test_a_prune_that_cant_tell_if_it_is_due_runs_none_and_leaves_its_record(whi
     assert world.files.pruned == kept and "prune" not in world.seen
 
 
-@holds("test_gate_prune::test_s045_6_any")
+# proves: S-045-6
 def test_any_other_exception_of_the_prune_ends_the_run() -> None:
     class Buggy(RunWorld):
         def prune_hours(self) -> int:
@@ -136,7 +125,7 @@ def test_any_other_exception_of_the_prune_ends_the_run() -> None:
         world.run()
 
 
-@holds("test_gate_prune::test_s002_16", "test_gate_prune::test_s045_9", "test_gate_launch_gaps::test_s173_24_a_dry_run")
+# proves: S-002-16
 def test_a_dry_run_says_when_the_prune_is_due_and_what_it_would_remove_and_writes_nothing() -> None:
     would = judged("tmp/wt-done", TreeVerdict.WOULD_REMOVE)
     world = RunWorld(judged=(KEPT, would))
@@ -169,7 +158,6 @@ def two_ended() -> RunWorld:
     return world
 
 
-@holds("test_gate_session_worktrees::test_s116_12_the_tick")
 def test_the_worktree_of_each_session_that_ended_goes_and_one_that_runs_stays() -> None:
     world = two_ended()
     world.files.going = (ONE,)
@@ -181,7 +169,6 @@ def test_the_worktree_of_each_session_that_ended_goes_and_one_that_runs_stays() 
     assert not world.trees.held
 
 
-@holds("test_gate_session_worktrees::test_s116_12_an_untracked", "test_gate_session_worktrees::test_s116_12_each")
 def test_a_worktree_with_changes_stays_with_its_reason_until_a_prune_tries_it_again() -> None:
     world = two_ended()
     world.trees.held = {TWO: ("?? notes.txt",)}
@@ -223,7 +210,6 @@ def test_the_sessions_asked_about_are_those_before_the_tick_and_not_the_one_it_s
 # -- the catch-up
 
 
-@holds("test_gate_catch_up::test_886_catch_up", "test_gate_journal_why::test_s113_1_a_catch")
 def test_a_catch_up_turned_off_or_not_given_is_no_phase_that_ran() -> None:
     world = RunWorld()
     for asked in (None, lambda: False):
@@ -235,7 +221,7 @@ def test_a_catch_up_turned_off_or_not_given_is_no_phase_that_ran() -> None:
     assert world.seconds()["catch_up"] == 1.0
 
 
-@holds("test_gate_catch_up::test_886_a_failed", "test_gate_catch_up::test_886_a_config")
+# proves: S-173-24
 @pytest.mark.parametrize("which", ["git", "the config"])
 def test_a_catch_up_that_fails_is_its_first_line_and_changes_nothing_else(which: str) -> None:
     def unreadable() -> bool:
@@ -255,15 +241,6 @@ ON_MAIN = Worktree(Path("/work/app"), "a" * 40, "main")
 LINKED = Worktree(Path("/work/app/tmp/other"), "a" * 40, "main")
 
 
-@holds(
-    "test_gate_catch_up::test_886_a_default",
-    "test_gate_catch_up::test_886_a_clean",
-    "test_gate_catch_up::test_886_a_dirty",
-    "test_gate_catch_up::test_886_a_branch_ahead",
-    "test_gate_catch_up::test_886_a_diverged",
-    "test_gate_catch_up::test_886_an_up",
-    "test_gate_catch_up::test_886_a_dry",
-)
 @pytest.mark.parametrize(
     ("branch", "how", "moved"),
     [
@@ -323,11 +300,6 @@ def cloned(folder: Path, branch: str = "main") -> Path:
     return work
 
 
-@holds(
-    "test_gate_fetch_once::test_2502_a_clean",
-    "test_gate_fetch_once::test_2502_a_refreshed",
-    "test_gate_fetch_once::test_2502_with_no",
-)
 def test_one_fetch_serves_the_tick_and_its_catch_up(tmp_path: Path) -> None:
     git = Counting(cloned(tmp_path))
     checkout = GitCheckout(git)
@@ -337,7 +309,6 @@ def test_one_fetch_serves_the_tick_and_its_catch_up(tmp_path: Path) -> None:
     assert git.sha() == git.sha("refs/remotes/origin/main") and git.run("status", "--porcelain") == ""
 
 
-@holds("test_gate_catch_up::test_886_a_branch_name")
 def test_a_branch_name_is_never_read_as_a_git_option(tmp_path: Path) -> None:
     ran = tmp_path / "ran"
     work = cloned(tmp_path / "repo", f"--upload-pack=touch {ran};git-upload-pack")

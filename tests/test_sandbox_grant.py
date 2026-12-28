@@ -15,12 +15,9 @@ import pytest
 
 from shipmill import refused
 from shipmill.agents import AgentsConfig
-from shipmill.autonomy import Hold
 from shipmill.config import Table
-from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import state_dir
 from shipmill.host.sandbox import DEFAULT_DOMAINS, Where, launch
 from shipmill.policy.sandbox import (
     CREDENTIALS,
@@ -35,13 +32,8 @@ from shipmill.policy.sandbox import (
     SshDestination,
     Tunnel,
 )
-from shipmill.store.gate_records import TICK
-from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, host
 from tests.test_gate_headless import LOGIN, NAME, SESSION, Spawned
-from tests.test_gate_refused import REPO, checkout, tick_json
-
-from .old_tick import load_tick, tick_lines
-from .tick_cases import gate
+from tests.test_gate_refused import REPO, checkout
 
 AGENTS = '[agents]\nprompt = "/t"\n'
 GRANTED = """\
@@ -310,28 +302,6 @@ def test_s087_26_on_linux_stderr_names_the_drop(tmp_path: Path, capsys: pytest.C
     assert err == f"shipmill: refused: [agents.sandbox] local_ports is dropped on linux: {LINUX_PROBE} (spec 087);" + (
         " a macOS gate opens it; on this host, leave it for the probe or delete it; local ports is off\n"
     )
-
-
-def test_s087_26_on_linux_the_tick_launches_without_it_and_names_it(tmp_path: Path) -> None:
-    git = checkout(tmp_path / "gate", AGENTS + "[agents.sandbox]\nlocal_ports = true\n")
-    decision, launched, _, _ = gate(
-        git,
-        REPO,
-        lambda: AgentsConfig.load(git.root, REPO, platform="linux"),
-        FakeClaude(),
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=host,
-    )
-    assert decision.action is Action.LAUNCH
-    first = tick_lines(decision, launched, (), (), dry_run=False)[0]
-    assert first.endswith("; refused: [agents.sandbox] local_ports (spec 087)")
-    records = tick_json(git)["refused"]
-    assert isinstance(records, list) and len(records) == 1 and LINUX_PROBE in records[0]["why"]
-    loaded = load_tick(state_dir(git) / TICK)
-    assert loaded is not None and [r.key for r in loaded.refused] == ["local_ports"]
 
 
 # S-087-27

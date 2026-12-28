@@ -7,32 +7,23 @@ claims_hub.py's FakeHub, the status comments FakeProgress, both in memory; the w
 read from a throwaway repository with their creation times given, never the filesystem's"""
 
 import datetime as dt
-from collections.abc import Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands import history as command
-from shipmill.domain.gate.claim import Until
-from shipmill.domain.gate.credential import Credential
-from shipmill.domain.gate.gate_records import Action, End, Unpushed
+from shipmill.domain.gate.gate_records import UNPUSHED, SessionEnd, Unpushed
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git, state_dir
+from shipmill.host.git import Git
 from shipmill.host.worktrees import unpushed
 from shipmill.ops.limit_report import limit_status
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append, load_sessions
 
-from .claims_hub import FakeHub
-from .test_gate import checkout
-from .test_gate_claims import EARLIER, OTHER, claimed, tip, until
-from .test_gate_ended_hands import ENDS
-from .test_gate_limit_end_claims import MINE, ended, folder, found, tick
 from .test_gate_walk import NOW
-from .test_history import ends, launch_line
+from .test_history import launch_line
 from .test_worktrees import Checkout, repo, template
 
-__all__ = ["checkout", "folder", "found", "repo", "template"]  # the fixtures, imported for the tests below
+__all__ = ["repo", "template"]  # the fixtures, imported for the tests below
 
 LAUNCHED = NOW - dt.timedelta(minutes=10)  # the ended session's launch, as ended() records it
 LOG_END = NOW - dt.timedelta(minutes=1)  # its log's last write, as ended() leaves it
@@ -43,99 +34,7 @@ TREES = (
 )
 
 
-@dataclass
-class FakeProgress:
-    """The gate's status writer: each status comment written, by number; failing's writes raise"""
-
-    failing: frozenset[int] = frozenset()
-    written: dict[int, str] = field(default_factory=dict)
-
-    def __call__(self, number: int, text: str) -> None:
-        if number in self.failing:
-            raise ReleaseError(f"gh issue comment {number} --status exited 1")
-        self.written[number] = text
-
-
-@dataclass
-class Trees:
-    """The gate's unpushed seam: each window it was asked about, and TREES"""
-
-    asked: list[tuple[dt.datetime, dt.datetime]] = field(default_factory=list)
-
-    def __call__(self, git: Git, launched: dt.datetime, ended: dt.datetime) -> Sequence[Unpushed]:
-        self.asked.append((launched, ended))
-        return TREES
-
-
-def limit_ended(git: Git, found: Credential, end: End = End.LIMIT) -> FakeHub:
-    """The gate's last session, holding 842 by gate.json and 900 it took itself, ended with end;
-    the journal's LAUNCH line names it, so the tick that records its end writes its line"""
-    hub = FakeHub()
-    claimed(hub, 842, MINE, minutes=40)
-    claimed(hub, 900, MINE, minutes=40)
-    claimed(hub, 950, OTHER, minutes=40)  # another holder's: no comment
-    ended(git, found.token, (842,), *ENDS[end])
-    history.append(state_dir(git) / history.TICKS, launch_line(str(EARLIER), LAUNCHED, "ISSUES NEW #842"))
-    return hub
-
-
-def held_until(hub: FakeHub, number: int) -> Until:
-    found = tip(hub, number)[0]
-    assert found is not None
-    return found.until
-
-
-def session_line(git: Git) -> dict[str, object]:
-    [line] = [e for e in ends(state_dir(git)) if e["session"] == str(EARLIER)]
-    return line
-
-
-# -- S-157-3: a dry run ---------------------------------------------------------------------------
-
-
-def test_s157_3_a_dry_run_tick_recording_a_limit_end_releases_nothing_writes_no_unpushed_and_posts_nothing(
-    checkout: Git, folder: Path, found: Credential
-) -> None:
-    hub = limit_ended(checkout, found)
-    progress, trees = FakeProgress(), Trees()
-
-    decision, _ = tick(
-        checkout, hub, folder, found, dry_run=True, progress=lambda: progress, unpushed=trees, clock=lambda: NOW
-    )
-
-    assert decision.action is Action.PAUSED
-    assert not {"commit", "create", "update"} & set(hub.calls)
-    assert held_until(hub, 900) == until(40)
-    assert progress.written == {} and trees.asked == []
-    assert all(history.UNPUSHED not in e for e in ends(state_dir(checkout)))
-
-
 # -- S-157-4: sessions.jsonl's unpushed ----------------------------------------------------------
-
-
-def test_s157_4_a_limit_ends_line_carries_its_unpushed_worktrees(
-    checkout: Git, folder: Path, found: Credential
-) -> None:
-    hub = limit_ended(checkout, found)
-    trees = Trees()
-
-    decision, _ = tick(checkout, hub, folder, found, progress=FakeProgress, unpushed=trees, clock=lambda: NOW)
-
-    assert decision.action is Action.PAUSED and decision.history_error is None
-    line = session_line(checkout)
-    assert line["end"] == "limit"
-    assert line[history.UNPUSHED] == [t.record() for t in TREES]
-    assert (LAUNCHED, LOG_END) in trees.asked  # between its launch and its end
-
-
-def test_s157_4_a_limit_end_with_no_unpushed_worktree_keeps_an_empty_list(
-    checkout: Git, folder: Path, found: Credential
-) -> None:
-    hub = limit_ended(checkout, found)
-
-    tick(checkout, hub, folder, found, unpushed=lambda git, since, until: [], clock=lambda: NOW)
-
-    assert session_line(checkout)[history.UNPUSHED] == []
 
 
 def test_s157_4_unpushed_reads_the_worktrees_made_in_the_window_with_commits_not_on_origin(repo: Checkout) -> None:
@@ -182,9 +81,9 @@ def test_s157_4_unpushed_reads_the_worktrees_made_in_the_window_with_commits_not
 
 
 def test_s157_5_history_prints_a_limit_ends_unpushed_worktrees_on_its_end_line(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", LAUNCHED, "ISSUES NEW #842"))
-    end = history.SessionEnd("abc", "ISSUES NEW #842", LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
-    history.append(tmp_path / history.SESSIONS_JOURNAL, end.record() | {history.UNPUSHED: [t.record() for t in TREES]})
+    append(tmp_path / TICKS, launch_line("abc", LAUNCHED, "ISSUES NEW #842"))
+    end = SessionEnd("abc", "ISSUES NEW #842", LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
+    append(tmp_path / SESSIONS_JOURNAL, end.record() | {UNPUSHED: [t.record() for t in TREES]})
 
     [entry] = command.entries(tmp_path, LAUNCHED)
 
@@ -196,12 +95,12 @@ def test_s157_5_history_prints_a_limit_ends_unpushed_worktrees_on_its_end_line(t
 
 
 def test_s157_5_a_limit_end_with_none_and_a_line_written_before_print_as_before(tmp_path: Path) -> None:
-    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
-    old = history.SessionEnd("old", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, end.record() | {history.UNPUSHED: []})
-    history.append(path, old.record())
-    read = history.load_sessions(path)
+    end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
+    old = SessionEnd("old", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, end.record() | {UNPUSHED: []})
+    append(path, old.record())
+    read = load_sessions(path)
     assert (read["abc"].unpushed, read["old"].unpushed) == ((), None)
     assert read["abc"].line() == read["old"].line() == "ended 11:59 after 9 min, limit"
 
@@ -209,65 +108,22 @@ def test_s157_5_a_limit_end_with_none_and_a_line_written_before_print_as_before(
 @pytest.mark.parametrize(
     "more",
     [
-        {"end": "ok", history.UNPUSHED: []},  # another end keeps none (S-157-7)
-        {history.UNPUSHED: None},
-        {history.UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40}]},
-        {history.UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "short", "ahead": 1}]},
-        {history.UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40, "ahead": 0}]},
+        {"end": "ok", UNPUSHED: []},  # another end keeps none (S-157-7)
+        {UNPUSHED: None},
+        {UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40}]},
+        {UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "short", "ahead": 1}]},
+        {UNPUSHED: [{"path": "tmp/wt-a", "branch": "b", "head": "a" * 40, "ahead": 0}]},
     ],
 )
 def test_s157_5_a_malformed_unpushed_fails_naming_its_line(tmp_path: Path, more: dict[str, object]) -> None:
-    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, end.record() | more)
+    end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, None, "limit", None, None, None)
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, end.record() | more)
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
-        history.load_sessions(path)
+        load_sessions(path)
 
 
 # -- S-157-6: the status comments -----------------------------------------------------------------
-
-
-def test_s157_6_each_released_item_gets_its_status_comment_naming_the_limit_and_its_worktrees(
-    checkout: Git, folder: Path, found: Credential
-) -> None:
-    hub = limit_ended(checkout, found)
-    progress = FakeProgress()
-
-    decision, _ = tick(checkout, hub, folder, found, progress=lambda: progress, unpushed=Trees(), clock=lambda: NOW)
-
-    assert decision.action is Action.PAUSED
-    assert sorted(progress.written) == [842, 900]  # the released claims, not another holder's 950
-    first = progress.written[842]
-    assert "usage limit at 2026-10-27 11:59 UTC" in first
-    assert "Its claim on #842 was released" in first
-    assert "- branch `feat/842-limit-report` @ `aaaaaaa` (3 commits), worktree `.claude/worktrees/agent-a`" in first
-    assert "fix/84-other" not in first  # names 84, never 842
-    assert "Its claim on #900 was released" in progress.written[900]
-    assert "It left no unpushed worktree naming this item." in progress.written[900]
-    assert all("worktree-agent-b" not in text for text in progress.written.values())
-
-
-def test_s157_6_a_failed_status_write_stops_neither_the_tick_nor_the_other_items(
-    checkout: Git, folder: Path, found: Credential, capsys: pytest.CaptureFixture[str]
-) -> None:
-    hub = limit_ended(checkout, found)
-    progress = FakeProgress(failing=frozenset({842}))
-
-    decision, _ = tick(checkout, hub, folder, found, progress=lambda: progress, unpushed=Trees(), clock=lambda: NOW)
-
-    assert decision.action is Action.PAUSED and decision.history_error is None
-    assert sorted(progress.written) == [900]
-    assert "#842's status comment after session" in capsys.readouterr().err
-    assert held_until(hub, 842) == until(0)  # released all the same
-
-
-def test_s157_6_a_repo_with_no_writer_posts_nothing(checkout: Git, folder: Path, found: Credential) -> None:
-    hub = limit_ended(checkout, found)
-
-    decision, _ = tick(checkout, hub, folder, found, progress=lambda: None, unpushed=Trees(), clock=lambda: NOW)
-
-    assert decision.action is Action.PAUSED
-    assert session_line(checkout)[history.UNPUSHED] == [t.record() for t in TREES]  # sessions.jsonl still
 
 
 @pytest.mark.parametrize(
@@ -295,25 +151,10 @@ def test_s157_6_worktrees_that_could_not_be_read_are_said_so() -> None:
 # -- S-157-7: any other end ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("end", [End.OK, End.AUTH, End.ERROR])
-def test_s157_7_another_end_writes_no_unpushed_and_posts_nothing(
-    checkout: Git, folder: Path, found: Credential, end: End
-) -> None:
-    hub = limit_ended(checkout, found, end)
-    progress, trees = FakeProgress(), Trees()
-
-    tick(checkout, hub, folder, found, progress=lambda: progress, unpushed=trees, clock=lambda: NOW)
-
-    assert held_until(hub, 900) == until(0)  # its claims released all the same (S-157-2)
-    assert progress.written == {} and trees.asked == []
-    line = session_line(checkout)
-    assert line["end"] == end.value and history.UNPUSHED not in line
-
-
 @pytest.mark.parametrize("cost", [float("nan"), float("inf")])
 def test_3492_a_cost_that_is_no_finite_number_fails_naming_its_line(tmp_path: Path, cost: float) -> None:
-    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, cost, "limit", None, None, None)
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, end.record())
+    end = SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, cost, "limit", None, None, None)
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, end.record())
     with pytest.raises(ReleaseError, match="line 1 is malformed.*cost_usd"):
-        history.load_sessions(path)
+        load_sessions(path)

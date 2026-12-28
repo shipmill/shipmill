@@ -1,7 +1,6 @@
 """A gate tick reads .github/shipmill.toml once, at the landing branch it has current, and the
 scripts its walk runs read that copy (--config) instead of reading the config again (#2502)"""
 
-import datetime as dt
 import subprocess
 import sys
 from pathlib import Path
@@ -9,101 +8,21 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.autonomy import Hold
-from shipmill.commands.gate import CONFIG_COPY, Prechecker
 from shipmill.commands.state_intake import Intake
-from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.host.git import state_dir
 from shipmill.reconcile.state_read import StateRead, watch_words
 
 from . import watch_out
 from .intake_out import intake_with
 from .moved_commands import refused_by
-from .test_gate import ISSUES, FakeClaude, cfg, host
-from .test_gate_catch_up import GATE, REPO, Repo, no_prune
+from .test_gate_catch_up import REPO
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below
-from .test_gate_fetch_once import CONFIG, Counting, first
 from .test_goal_report_sweep import WATCH_STATE
 from .test_goal_report_sweep import ws as ws  # the fixture, used by the tests below
 from .test_product_kinds import direction
-from .tick_cases import gate
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
-NOW = dt.datetime(2026, 12, 9, 10, 0, tzinfo=dt.UTC)
 TEXT = '[agents]\nprompt = "/t"\nretry_hours = 5\n'
-
-
-def test_2502_a_walk_tick_reads_the_config_once_and_hands_that_read_to_watch_state(repo: Repo) -> None:
-    forge = first(repo)
-    (repo.pusher / ".github").mkdir()
-    forge.head = repo.commit(repo.pusher, CONFIG, TEXT)
-    repo.git(repo.pusher).run("push", "-q", "origin", "main")
-    reads: list[StateRead] = []
-
-    def findings(read: StateRead) -> list[Finding]:
-        reads.append(read)
-        return [ISSUES]
-
-    git = Counting(repo.root / GATE)
-    decision, _, _, _ = gate(
-        git,
-        REPO,
-        lambda: cfg(),
-        FakeClaude(),
-        findings,
-        NOW + dt.timedelta(minutes=20),
-        Hold,
-        no_prune,
-        refresh_checkout=True,
-        login=host,
-        started=lambda pid: None,
-        catch_up=lambda: True,
-        precheck=Prechecker(forge, lambda: (), lambda: "main"),
-    )
-    assert decision.action is Action.LAUNCH
-    assert git.config_reads() == 1 and git.count("fetch") == 1
-    (read,) = reads
-    assert read.config == state_dir(git).absolute() / CONFIG_COPY
-    assert read.config.read_text(encoding="utf-8") == TEXT
-    cmd = watch_words(REPO, git.root, read, tier=6)
-    assert cmd[cmd.index("--config") + 1] == str(read.config)
-
-
-def test_2502_a_dry_run_walk_writes_no_config_copy(repo: Repo) -> None:
-    """`shipmill gate --dry-run --walk` writes nothing (docs/gate-walk.md): its walk reads the
-    checkout's config, as before #2502, though the pre-check found the head current"""
-    (repo.pusher / ".github").mkdir()
-    repo.commit(repo.pusher, CONFIG, TEXT)
-    repo.git(repo.pusher).run("push", "-q", "origin", "main")
-    forge = first(repo)
-    reads: list[StateRead] = []
-
-    def findings(read: StateRead) -> list[Finding]:
-        reads.append(read)
-        return [ISSUES]
-
-    git = Counting(repo.root / GATE)
-    gate(
-        git,
-        REPO,
-        lambda: cfg(),
-        FakeClaude(),
-        findings,
-        NOW + dt.timedelta(minutes=20),
-        Hold,
-        no_prune,
-        dry_run=True,
-        walk_now=True,
-        login=host,
-        started=lambda pid: None,
-        catch_up=lambda: True,
-        precheck=Prechecker(forge, lambda: (), lambda: "main"),
-    )
-    (read,) = reads
-    assert read.fetched == "main" and read.config is None
-    assert not (state_dir(git) / CONFIG_COPY).exists()
 
 
 def test_2502_the_config_copy_stays_out_of_the_flags_a_session_reads_by_hand() -> None:

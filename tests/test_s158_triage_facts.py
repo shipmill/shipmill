@@ -18,11 +18,11 @@ from shipmill.agent_marker import carries, marked
 from shipmill.domain.items import item_text, readings, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
+from shipmill.host.origin_head import state_folder
 from shipmill.ops.label_move import WITHDRAWN
 from shipmill.ops.relay import relay_body
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.codec import encode
-from shipmill.store.files import state_folder
 
 from . import configs, questions, threads
 from .conftest import inited_checkout

@@ -21,6 +21,7 @@ from .gh_main import main
 from .test_app import REPO, FakeSigner
 from .test_app_gh import Host, host
 from .test_app_token import MintApi
+from .test_s166_store import LOCAL
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
@@ -95,7 +96,7 @@ class Gh:
 
 def cached(folder: Path, refs: Iterable[ItemRef]) -> set[ItemRef]:
     """Which of refs the cache in folder holds a row of"""
-    cache = Cache(folder, NoReads())
+    cache = Cache(folder, NoReads(), listed_mounts=LOCAL)
     try:
         return {ref for ref in refs if cache.known(ref) is not None}
     finally:

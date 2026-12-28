@@ -10,26 +10,21 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import _parser, main
-from shipmill.commands.gate import STATE_FILES, Machine
+from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git, state_dir
 from shipmill.host.plugin import SWITCHED
 from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
-from shipmill.host.session_sandbox import sandbox_for
-from shipmill.policy.sandbox import LINUX_PROBE, SandboxConfig
-from shipmill.store.gate_records import TICK
-from shipmill.store.launches import RECORD
+from shipmill.policy.sandbox import LINUX_PROBE
 
 from .conftest import POLICY, Repo
 from .gate_wiring import asked
 from .test_app import REPO
-from .test_gate import FakeClaude, bg, write_config
-from .test_gate_headless import headless
-from .test_sandbox_launch import checkout, home, sandboxer, tick
+from .test_gate import write_config
+from .test_sandbox_launch import home
 
-__all__ = ["checkout", "home"]  # the fixtures, shared with test_sandbox_launch
+__all__ = ["home"]  # the fixtures, shared with test_sandbox_launch
 
 WIDENS = "which would widen a headless session's sandbox"
 EXPERIMENTAL = "--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)"
@@ -113,15 +108,6 @@ def test_s087_13_the_users_default_mode_counts_and_an_earlier_key_is_named_first
     assert found is not None and (found.file, found.key) == (local, "permissions.additionalDirectories")
 
 
-def test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session(checkout: Git, home: Path) -> None:
-    path = settings(checkout.root / ".claude" / "settings.json", {"permissions": {"defaultMode": "bypassPermissions"}})
-    claude = FakeClaude()
-    with pytest.raises(ReleaseError) as caught:
-        tick(checkout, headless(), claude, sandboxer(checkout, home))
-    assert str(caught.value) == f"{path} sets {DEFAULT_MODE}, {WIDENS}" and caught.value.fix == WIDENING_FIX
-    assert (claude.started, claude.launched) == ([], [])
-
-
 def test_s087_13_the_users_settings_count_too(tmp_path: Path) -> None:
     root, home = tmp_path / "demo", tmp_path / "home"
     path = settings(home / ".claude" / "settings.json", {"permissions": {"allow": ["Write"]}})
@@ -166,34 +152,6 @@ def test_s087_13_a_settings_file_that_isnt_utf8_fails_as_unreadable(tmp_path: Pa
     (root / ".claude" / "settings.json").write_bytes(b'{"sandbox": "\xff"}')
     with pytest.raises(ReleaseError, match="can't be read"):
         widening(root, tmp_path / "home", scope_of(root))
-
-
-def test_s087_13_a_widening_settings_file_fails_the_tick_and_starts_no_session(checkout: Git, home: Path) -> None:
-    path = settings(home / ".claude" / "settings.json", {"permissions": {"allow": ["Write"]}})
-    claude = FakeClaude([bg("old", "idle", "done")])
-    with pytest.raises(ReleaseError) as caught:
-        tick(checkout, headless(), claude, sandboxer(checkout, home))
-    assert str(caught.value) == f'{path} sets permissions.allow "Write", {WIDENS}'
-    assert "[agents.sandbox]" in (caught.value.fix or "")
-    assert (claude.started, claude.launched, claude.stopped) == ([], [], [])
-    assert not (state_dir(checkout) / RECORD).exists()
-    record = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
-    assert record["action"] == "ERROR" and record["reason"] == str(caught.value) and record["fix"] == WIDENING_FIX
-
-
-def test_s087_13_the_checkouts_sandbox_key_fails_the_tick(checkout: Git, home: Path) -> None:
-    settings(checkout.root / ".claude" / "settings.local.json", {"sandbox": {"enabled": False}})
-    claude = FakeClaude()
-    with pytest.raises(ReleaseError, match=rf"settings.local.json sets sandbox, {WIDENS}$"):
-        tick(checkout, headless(), claude, sandboxer(checkout, home))
-    assert claude.started == []
-
-
-def test_s087_13_without_the_sandbox_the_settings_files_arent_read(checkout: Git, home: Path) -> None:
-    settings(checkout.root / ".claude" / "settings.json", {"sandbox": {"enabled": False}})
-    claude = FakeClaude()
-    tick(checkout, headless(), claude, None)
-    assert len(claude.started) == 1
 
 
 # S-087-17
@@ -252,18 +210,6 @@ def test_s087_17_a_missing_package_names_the_install(host: Host, failed: str) ->
     found = probe(host)
     assert found is not None and found.message == f"the sandbox can't start on this host: {failed}"
     assert found.fix == PACKAGES
-
-
-def test_s087_17_a_host_that_cant_confine_fails_the_tick_and_starts_no_session(checkout: Git, home: Path) -> None:
-    unconfined = probe(Host(missing=("socat",)))
-    assert unconfined is not None
-    claude = FakeClaude([bg("old", "idle", "done")])
-    sandbox = sandbox_for(checkout, REPO, home, STATE_FILES, lambda git: SandboxConfig(), lambda: unconfined)
-    with pytest.raises(ReleaseError) as caught:
-        tick(checkout, headless(), claude, sandbox)
-    assert str(caught.value) == "the sandbox can't start on this host: socat is not on PATH"
-    assert caught.value.fix == PACKAGES
-    assert (claude.started, claude.stopped) == ([], [])
 
 
 # S-087-18

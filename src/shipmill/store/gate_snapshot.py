@@ -22,14 +22,14 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.gate_records import NotTaken, Waits
+from shipmill.domain.gate.gate_records import NotTaken
 from shipmill.domain.gate.item_status import parse_issues
+from shipmill.domain.gate.untaken import holder_of, untaken
 from shipmill.domain.gate.walk_records import Snapshot
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.gate.watch_snapshot import snapshot_rows
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items import item_rules
-from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_patch import FLAGS_KEY, PATCH_KEYS, READ_KEY, TRIAGE_KEY
 from shipmill.domain.items.triage_states import states
 from shipmill.policy import role_table
@@ -150,28 +150,12 @@ def not_taken(path: Path) -> NotTaken | None:
     flags, readings = data.get(FLAGS_KEY), data.get(TRIAGE_KEY)
     if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
         return None
-    found = []
     try:
         at = moment(data.get(READ_KEY), READ_KEY)
-        values = role_values(flags)
-        roles = roles_of(values)
-        for key, row in readings.items():
-            if not isinstance(row, dict) or not isinstance(row.get("state"), str) or str(row.get("number")) != key:
-                return None
-            number = row["number"]  # a whole number, as tick.json's Waits.of reads it back
-            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-                return None
-            if any(not isinstance(row.get(k, []), list) for k in ("assignees", "teams")):
-                return None
-            state = states().get(row["state"])
-            if state is None:
-                return None
-            if state.tier is None:
-                holder = Holder(item_rules.held_by(row, roles))  # #2485's one rule
-                found.append(Waits(row["number"], state.name, holder, state.step))
+        found = untaken(readings, roles_of(role_values(flags)))
     except ValueError:
         return None
-    return NotTaken(at, tuple(sorted(found, key=lambda w: w.number)))
+    return None if found is None else NotTaken(at, found)
 
 
 def snapshot_of(path: Path) -> Snapshot | None:
@@ -198,7 +182,7 @@ def snapshot_of(path: Path) -> Snapshot | None:
         values = role_values(list(flags))
         roles = roles_of(values)
         for row in found.values():
-            Holder(item_rules.held_by(dict(row), roles))
+            holder_of(row, roles)
     except ShipmillError, KeyError, TypeError, ValueError:
         return None
     try:

@@ -66,7 +66,9 @@ from shipmill.forge.gate_pulls import (
 from shipmill.forge.gate_shipmill import GateShipmill
 from shipmill.forge.gate_threads import ISSUE_BODY, threads_of
 from shipmill.forge.maintainers import Maintainers, gate_permission
+from shipmill.host.disk import mounts
 from shipmill.host.merge_base import Base, Bases, git, quiet
+from shipmill.host.origin_head import kept_folder
 from shipmill.host.pull_ci import runs_pr_ci
 from shipmill.host.same_change import (
     HeadChange,
@@ -102,7 +104,6 @@ from shipmill.ops.verdict_key import BaseTip, Rules, key_tool, stored_verdict, v
 from shipmill.policy.autonomy import HOLD_LABEL, Autonomy
 from shipmill.policy.direction import edits as direction_edits
 from shipmill.store import cache
-from shipmill.store.files import state_folder
 from shipmill.store.plugin_pin import running_cli, shipmill_cli, verdict_rules
 
 NAME = "script pr-gate"
@@ -748,7 +749,7 @@ def record_pull(
     neither does a cut-off one, since facts are read from a whole thread (#2960)"""
     if not all(key in thread for key in PULL_FACT_KEYS):
         return
-    folder = state_folder(Path(checkout))
+    folder = kept_folder(Path(checkout))
     if folder is None:
         return
     owner, name = str(thread["repository"]["nameWithOwner"]).split("/")
@@ -757,7 +758,9 @@ def record_pull(
         return
     whole = {**thread, "comments": {"nodes": thread["comments"]["nodes"]}}
     facts = item_facts.pull_facts(whole, (owner, name), bot_login)
-    why = cache.record(folder, [facts], read_at, login=bot_login)  # S-158-31: the login it extracted with
+    why = cache.record(
+        folder, [facts], read_at, login=bot_login, mounts=mounts()
+    )  # S-158-31: the login it extracted with
     if why is not None:
         notes.write(f"item cache: read-only: {why}\n")
 
@@ -777,10 +780,10 @@ def stored(checkout: str, kept: Iterable[Kept]) -> None:
     none, since its version doesn't name its rules (S-159-3)"""
     from shipmill.host.installed import source_checkout
 
-    folder = None if source_checkout() else state_folder(Path(checkout))
+    folder = None if source_checkout() else kept_folder(Path(checkout))
     if folder is None:
         return
-    with cache.verdict_store(folder) as store:
+    with cache.verdict_store(folder, mounts()) as store:
         if store is not None:
             put_all(store, kept)
 

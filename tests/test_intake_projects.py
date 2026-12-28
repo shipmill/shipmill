@@ -119,7 +119,7 @@ def test_s106_12_a_head_with_no_check_issue_or_labelled_held_reads_held() -> Non
         "no check issue",
     )
     row = some(project_rows.project_row(head(), BOT))
-    assert (row.holder, row.check, project_rows.project_json(row)["parts"]) == ("start", None, {"open": 0, "closed": 0})
+    assert (row.word, row.check, project_rows.project_json(row)["parts"]) == ("start", None, {"open": 0, "closed": 0})
 
 
 def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus() -> None:
@@ -139,7 +139,7 @@ def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus() ->
         "check": 50,
         "parts": {"open": 1, "closed": 0},
     }
-    assert some(project_rows.project_row(head(subs=(check(), sub(8))), BOT)).holder == "agents"
+    assert some(project_rows.project_row(head(subs=(check(), sub(8))), BOT)).word == "agents"
 
 
 def test_s106_12_every_part_closed_reads_closing_with_its_cleanup() -> None:
@@ -147,7 +147,7 @@ def test_s106_12_every_part_closed_reads_closing_with_its_cleanup() -> None:
     assert read(head(subs=(check(), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
     closing = some(project_rows.project_row(head(subs=(check(body=CLEANUP, parts=("CLOSED",)), *done)), BOT))
     assert (closing.state, closing.note) == ("PROJECT_CLOSING", "cleanup: delete the old table; remove the cron")
-    assert (closing.holder, closing.parts_closed) == ("checker", 3)
+    assert (closing.word, closing.parts_closed) == ("checker", 3)
     # every check box ticked lists no cleanup
     ticked = CHECK + "\n## Cleanup\n\n- [x] drop the flag\n"
     assert read(head(subs=(check(body=ticked), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
@@ -166,7 +166,7 @@ def test_s106_31_a_closing_head_whose_check_closed_is_an_agents() -> None:
     )
     assert project_rows.project_json(checked)["holder"] == "agent"
     # with the check issue open, the check is still someone else's to run
-    assert some(project_rows.project_row(head(subs=(check(), *done)), BOT)).holder == "checker"
+    assert some(project_rows.project_row(head(subs=(check(), *done)), BOT)).word == "checker"
 
 
 def test_s106_12_a_closed_head_reads_closed_or_stopped_by_the_bots_record() -> None:
@@ -177,7 +177,7 @@ def test_s106_12_a_closed_head_reads_closed_or_stopped_by_the_bots_record() -> N
     )
     stopped = head(state="CLOSED", reason="NOT_PLANNED", closed_at=at, comments=((BOT, RECORD),))
     assert read(stopped) == ("PROJECT_STOPPED", "stopped: The outcome moved to #9")
-    assert some(project_rows.project_row(stopped, BOT)).holder is None
+    assert some(project_rows.project_row(stopped, BOT)).word is None
     # without the record, or with it by anyone else, a head closed as not planned reads nothing
     assert read(head(state="CLOSED", reason="NOT_PLANNED", closed_at=at)) is None
     assert read(head(state="CLOSED", reason="NOT_PLANNED", closed_at=at, comments=(("someone", RECORD),))) is None

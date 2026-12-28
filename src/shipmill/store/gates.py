@@ -21,7 +21,6 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.grammar import GITHUB_ORIGIN, RepoName
 from shipmill.launchd import SANDBOX_FLAG, gate_repos, loaded, read_job
 from shipmill.policy.agents import Mode
-from shipmill.store.files import state_folder
 
 type ReadCredential = Callable[[TokenSource | KeySource], Credential]
 """A credential's file read or refused, `host.claude.inspect`: `store` imports no `host`"""
@@ -46,11 +45,6 @@ class GateJob:
 
     repo: RepoName
     checkout: Path
-
-    @property
-    def state(self) -> Path | None:
-        """The gate's state folder; None when its checkout is gone or is no git checkout"""
-        return state_folder(self.checkout) if self.checkout.is_dir() else None
 
 
 def gate_job(repo: RepoName, home: Path) -> GateJob | None:

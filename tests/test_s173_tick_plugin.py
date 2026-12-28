@@ -16,8 +16,6 @@ from shipmill.policy.plugin import Loaded
 from shipmill.requires import Requires, running
 from shipmill.version import Version
 
-from .old_cases import holds
-
 LATEST = "0.32.2"
 MAIN = Path("/w/demo")  # the project whose installs apply
 GATE = MAIN / "tmp" / "shipmill-gate"  # its linked worktree, a gate's checkout
@@ -60,7 +58,6 @@ def found(
     return read
 
 
-@holds("test_gate_plugin::test_2497", "test_user_scope_plugin::test_s039_1")
 def test_a_current_user_install_says_nothing_after_the_two_reads() -> None:
     """`found` holds the reads: a list and the marketplace, for every test here"""
     read = found(user(LATEST))
@@ -81,9 +78,7 @@ def test_a_current_user_install_says_nothing_after_the_two_reads() -> None:
     }
 
 
-@holds(
-    "test_gate_plugin::test_s031_13_a", "test_gate_plugin::test_2487", "test_user_scope_plugin::test_s039_2_a_lagging"
-)
+# proves: S-031-13
 def test_a_lagging_user_install_gets_one_line_with_its_one_command() -> None:
     read = found(user("0.31.0"))
     assert read.lines() == [
@@ -93,7 +88,7 @@ def test_a_lagging_user_install_gets_one_line_with_its_one_command() -> None:
     assert read.record()["lags"] == [{"scope": "user", "folder": None, "version": "0.31.0", "fix": USER_FIX}]
 
 
-@holds("test_user_scope_plugin::test_s039_7")
+# proves: S-039-7
 @pytest.mark.parametrize("scope", ["project", "local"])
 @pytest.mark.parametrize("version", ["0.31.0", LATEST])
 def test_a_keyed_install_shadows_the_users_at_any_version(scope: str, version: str) -> None:
@@ -106,7 +101,7 @@ def test_a_keyed_install_shadows_the_users_at_any_version(scope: str, version: s
     assert read.record()["shadowing"] == [{"scope": scope, "folder": str(MAIN), "version": version, "fix": CLEAN}]
 
 
-@holds("test_gate_plugin::test_s031_13_every")
+# proves: S-031-13
 def test_every_install_that_applies_gets_its_line_the_most_specific_first() -> None:
     read = found(user("0.29.0"), keyed("project", "0.30.0"), keyed("local", "0.31.1"), keyed("local", "0.1.0", GATE))
     assert [line.split(" is a ")[0].split(" lags ")[0] for line in read.lines()] == [
@@ -116,7 +111,6 @@ def test_every_install_that_applies_gets_its_line_the_most_specific_first() -> N
     ]
 
 
-@holds("test_gate_plugin::test_s031_16_an")
 def test_an_install_keyed_on_the_gates_linked_worktree_is_one_no_session_loads() -> None:
     """#485: Claude Code loads the main checkout's there, and no `claude plugin` command reaches the worktree's"""
     read = found(keyed("local", LATEST), keyed("local", "0.25.0", GATE), user(LATEST), checkout=GATE)
@@ -130,13 +124,11 @@ def test_an_install_keyed_on_the_gates_linked_worktree_is_one_no_session_loads()
     assert read.lags == ()
 
 
-@holds("test_gate_plugin::test_s031_16_a_main")
 def test_a_main_checkouts_own_install_is_loaded() -> None:
     read = found(keyed("local", LATEST))
     assert read.unloaded == () and not any("linked worktree" in line for line in read.lines())
 
 
-@holds("test_gate_plugin::test_597")
 def test_a_current_gate_on_the_floating_tag_is_told_to_move() -> None:
     fix = "uvx shipmill@latest --repo /g launchd o/r"
     floating = GateCli(Version.parse(LATEST), fix, "git+https://github.com/shipmill/shipmill@v0")
@@ -147,7 +139,6 @@ def test_a_current_gate_on_the_floating_tag_is_told_to_move() -> None:
     assert found(user(LATEST), cli=GateCli(Version.parse(LATEST), fix)).lines() == []
 
 
-@holds("test_gate_plugin::test_s031_19_an")
 @pytest.mark.parametrize(
     ("version", "bound", "fix"),
     [
@@ -164,13 +155,11 @@ def test_an_install_under_the_configs_bound_is_named_with_the_way_out(version: s
     assert read.record()["requires"] == {"bound": bound, "fix": fix}
 
 
-@holds("test_gate_plugin::test_s031_19_a_met")
 def test_a_met_bound_says_nothing() -> None:
     read = found(user(LATEST), bound=">=0.32")
     assert read.lines() == [] and read.record()["requires"] is None
 
 
-@holds("test_gate_plugin::test_a_failed")
 def test_a_failed_read_is_the_only_line() -> None:
     read = loaded(MAIN, MAIN, Host((user("0.1.0"),), ref="latest"), None, None)  # not a version's tag
     assert read.error is not None and "marketplace.json" in read.error
@@ -178,7 +167,6 @@ def test_a_failed_read_is_the_only_line() -> None:
     assert read.record()["error"] == read.error
 
 
-@holds("test_gate_plugin::test_with")
 def test_no_install_that_applies_is_said() -> None:
     read = found(keyed("local", LATEST, Path("/elsewhere")))
     assert read.lines() == [

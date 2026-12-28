@@ -12,10 +12,10 @@ from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
 
 from . import watch_out
-from .old_tick import decide
 from .test_intake_plan_hold import Held
 from .test_intake_plans import GOALS, open_plan, owner
 from .test_watch_plans import BOT, NOW, intake_lines, plan_row
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 

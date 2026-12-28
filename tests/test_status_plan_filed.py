@@ -15,9 +15,9 @@ from shipmill.domain.items import plan_rows
 from shipmill.status import Row
 
 from . import watch_out
-from .old_tick import decide
 from .test_status_picture import REPO
 from .test_status_plan_waits import BOT, intake_lines
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 NOW = dt.datetime(2026, 10, 20, 12, tzinfo=dt.UTC)

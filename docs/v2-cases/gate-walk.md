@@ -9,7 +9,7 @@ moved after it, in slice 15 ([gate-listing.md](gate-listing.md)). It moves no co
 
 | Case | Held by |
 |---|---|
-| Each whole-tick, `tick_walk` and `walk` case hands the same item of the same tier, with the same hands, claims and held candidates: `tests/tick_cases.py` compares every call with `tests/golden/gate/`, no record of which changed | `tests/test_gate_walk.py::test_s046_14_a_handed_item_gives_way_and_every_item_handed_is_unchanged`, `tests/test_s173_golden.py::test_s173_1_a_run_that_differs_fails_naming_the_case_and_the_field` |
+| A walk hands the same item of the same tier, with the same hands, claims and held candidates: each old case and what holds it are in [gate.md](gate.md) | `tests/test_s173_tick_walking.py::test_a_tick_with_no_change_reads_the_change_check_alone_and_leaves_its_cursor`, `tests/test_s173_tick_walking.py::test_a_walk_that_read_every_tier_drops_the_hand_of_an_item_it_no_longer_finds` |
 | The walk takes one typed input and a typed trace | `tests/test_s173_walk.py::test_s173_19_the_walks_inputs_and_trace_are_typed` |
 | Tiers 5 and 7 come from the sweep, the others from their own read | `tests/test_s173_walk.py::test_s173_19_the_walk_reads_only_the_five_tiers_and_takes_the_rest_from_the_sweep` |
 | One module declares the tiers and one the swept rows | `tests/test_s173_walk.py::test_s173_19_one_module_holds_the_tiers_and_the_swept_rows` |

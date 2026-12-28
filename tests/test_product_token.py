@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.agents import AgentsConfig, ProductConfig
 from shipmill.app import (
     CACHE,
     HELPERS,
@@ -31,8 +30,6 @@ from shipmill.app import (
     with_home,
     write_helpers,
 )
-from shipmill.autonomy import Hold
-from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.gh_run import run_gh
@@ -45,8 +42,7 @@ from .test_agent_marker import AGENTS, Current, sent
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, FAKE_PYTHON, MintApi, executable
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
-from .tick_cases import gate
+from .test_gate import NOW
 
 HOUR = dt.timedelta(hours=1)
 LISTED = ("romamo/api", "romamo/web", "other-org/sdk")
@@ -163,28 +159,6 @@ def test_s038_3_gh_and_app_token_product_exit_2_when_the_config_names_the_checko
             token(root, tmp_path, "romamo/api", api, host)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
     assert capsys.readouterr().out == ""
-
-
-@pytest.mark.parametrize("table", [*SELF, SELF_HOME])
-def test_s038_3_the_gate_exits_2_when_the_config_names_its_repo(tmp_path: Path, table: str) -> None:
-    root = checkout(tmp_path, WITH_APP + table)
-    assert AgentsConfig.load(root).app_id == APP_ID  # no repo to compare: the parse alone passes
-    api = ProductApi()
-    claude = FakeClaude([bg("old", "idle", "done")])
-    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api)
-    with pytest.raises(ReleaseError, match="a repo never names itself"):
-        gate(
-            Git(root),
-            REPO,
-            lambda: AgentsConfig.load(root, REPO),
-            claude,
-            lambda _: [ISSUES],
-            NOW,
-            Hold,
-            NO_PRUNE,
-            app=check,
-        )
-    assert (api.calls, claude.launched, claude.stopped) == ([], [], [])
 
 
 # -- S-038-5 ---------------------------------------------------------------------------------
@@ -324,32 +298,6 @@ def test_s038_7_app_token_product_names_the_repo_the_app_misses(
         token(root, tmp_path, "romamo/api", github, host)
     assert (github.posts, capsys.readouterr().out) == ([], "")
     assert not product_cache_of(root).exists()
-
-
-@pytest.mark.parametrize(("api", "message"), [(_not_installed, NOT_INSTALLED), (_lacking, LACKS)])
-def test_s038_7_the_home_repos_gate_starts_no_session_without_the_coordinators_access(
-    tmp_path: Path, api: type[ProductApi], message: str
-) -> None:
-    root = checkout(tmp_path, HOME)
-    github = api()
-    claude = FakeClaude([bg("old", "idle", "done")])
-    product = ProductConfig.load(root)
-    assert product is not None
-    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), github, lambda: product.repos)
-    decision, *_ = gate(
-        Git(root),
-        REPO,
-        lambda: AgentsConfig.load(root, REPO),
-        claude,
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        app=check,
-    )
-    # spec 048: the failed App check reads GITHUB_AUTH, naming the listed repo
-    assert decision.action is Action.GITHUB_AUTH and decision.reason.startswith(f"{message}: no session starts")
-    assert (claude.launched, claude.stopped, github.posts) == ([], [], [])
 
 
 def test_s038_7_the_gate_checks_every_listed_repo_with_one_jwt(tmp_path: Path) -> None:

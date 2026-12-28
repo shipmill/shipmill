@@ -14,21 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history as journal
-from shipmill.autonomy import Hold
 from shipmill.commands.gate import ANSWER_TIMEOUT, Machine, answered
 from shipmill.commands.gate import run as gate_command
 from shipmill.domain.gate.gate_records import (
-    PATCH_DRIFTED,
-    PHASES_KEY,
-    PRECHECKED,
-    READS_AS,
-    REFUSED,
-    SANDBOX_GRANT,
-    SANDBOX_REFUSALS,
-    SWEPT_KEY,
     SWITCH_FLOOR,
-    SWITCHED_KEY,
     Action,
     Switch,
 )
@@ -45,14 +34,12 @@ from shipmill.host.verify import plugin_root
 from shipmill.planner import Planner
 from shipmill.policy import Policy
 from shipmill.requires import running
-from shipmill.store.gate_records import AFTER_KEYS, LIVE_KEYS, TICK, TICK_KEYS, save_tick
+from shipmill.store.gate_records import TICK
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
 from .gate_wiring import wiring
-from .old_tick import load_tick, tick_lines, tick_record
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
-from .tick_cases import gate
+from .test_gate import NOW, checkout
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -198,115 +185,6 @@ def test_2497_the_cli_re_executes_before_the_tick_reads_github(checkout: Git) ->
     assert done.value.env[SWITCHED] == str(RUNNING)
     assert [c[:3] for c in host.calls] == [["claude", "plugin", "list"], ["uvx", f"shipmill=={OTHER}", "--version"]]
     assert not (state_dir(checkout) / TICK).exists()  # the old process wrote nothing
-
-
-@pytest.mark.parametrize("switched", [Switch(OTHER, RUNNING), Switch(RUNNING, OTHER, "uvx failed")])
-def test_2497_the_tick_records_the_switch_in_tick_json_and_its_journal(checkout: Git, switched: Switch) -> None:
-    decision, launched, waiting, pruned = gate(
-        checkout,
-        REPO,
-        lambda: cfg(),
-        FakeClaude(),
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=host,
-        clock=lambda: NOW,  # the journal keeps 30 days back from its clock
-        switched=switched,
-    )
-    assert decision.switched == switched
-    written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
-    assert written["switched"] == {"from": str(switched.source), "to": str(switched.target), "error": switched.error}
-    loaded = load_tick(state_dir(checkout) / TICK)
-    assert loaded is not None and loaded.switched == switched  # it reads back
-    [line] = journal.load_ticks(state_dir(checkout) / journal.TICKS)
-    assert line.record["switched"] == written["switched"]  # the tick's journal line carries it
-    assert f"  {switched.line()}" in tick_lines(decision, launched, waiting, pruned, dry_run=False)
-    assert tick_record(decision, launched, waiting, pruned, dry_run=False)["switched"] == written["switched"]
-
-
-def test_2497_a_tick_with_no_switch_writes_no_key_and_an_old_pypi_wait_tick_still_reads(checkout: Git) -> None:
-    gate(checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, NO_PRUNE, login=host)
-    path = state_dir(checkout) / TICK
-    written = json.loads(path.read_text(encoding="utf-8"))
-    assert "switched" not in written  # a release before D-164 reads it as before
-    written["action"] = "PYPI_WAIT"  # the last tick of a release before D-164
-    path.write_text(json.dumps(written), encoding="utf-8")
-    old = load_tick(path)
-    assert old is not None and old.action == "PYPI_WAIT"
-    save_tick(path, old)
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        {"from": "0.1.0", "to": "0.2.0"},
-        {"from": "0.1.0", "to": "x", "error": None},
-        {"from": "0.1.0", "to": "0.2.0", "error": ""},
-        ["0.1.0", "0.2.0"],
-    ],
-)
-def test_2497_a_malformed_switched_fails_the_tick_json(checkout: Git, value: object) -> None:
-    gate(checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, NO_PRUNE, login=host)
-    path = state_dir(checkout) / TICK
-    written = json.loads(path.read_text(encoding="utf-8"))
-    written["switched"] = value
-    path.write_text(json.dumps(written), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="malformed"):
-        load_tick(path)
-
-
-def test_2497_a_switch_refused_for_the_floor_leaves_switched_out_of_tick_json(checkout: Git) -> None:
-    """A plugin below the floor reads tick.json with its strict load_tick (status, or a later
-    tick on that version): the tick keeps switched out of tick.json, so the key set main's
-    load_tick accepts still holds, while its journal line and --json carry the refusal"""
-
-    def no_probe(cmd: list[str]) -> str:
-        raise AssertionError("a plugin below the floor gets no probe")
-
-    refused = switch(ARGV, {}, RUNNING, lambda: Version.parse("0.284.0"), no_probe, execute)
-    assert refused is not None and refused.error is not None
-    decision, launched, waiting, pruned = gate(
-        checkout,
-        REPO,
-        lambda: cfg(),
-        FakeClaude(),
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=host,
-        clock=lambda: NOW,
-        switched=refused,
-    )
-    written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
-    assert SWITCHED_KEY not in written
-    # load_tick's key check on main before D-164, which refuses any key it doesn't know
-    known = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
-    known |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}
-    assert set(written) - known == TICK_KEYS
-    [line] = journal.load_ticks(state_dir(checkout) / journal.TICKS)
-    assert line.record[SWITCHED_KEY] == refused.record()  # the journal line keeps the refusal
-    assert tick_record(decision, launched, waiting, pruned, dry_run=False)[SWITCHED_KEY] == refused.record()
-
-
-def test_2497_tick_json_with_a_key_this_release_doesnt_know_still_reads(checkout: Git) -> None:
-    """The gate may run on an older release than the one that wrote tick.json (D-164): from the
-    floor on, a key load_tick doesn't know is ignored, while a known key's malformed value and a
-    missing required key still fail"""
-    gate(checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, NO_PRUNE, login=host)
-    path = state_dir(checkout) / TICK
-    written = json.loads(path.read_text(encoding="utf-8"))
-    known = load_tick(path)
-    path.write_text(json.dumps({**written, "from_a_newer_release": {"any": [1, "shape"]}}), encoding="utf-8")
-    assert load_tick(path) == known
-    path.write_text(json.dumps({**written, "from_a_newer_release": 1, "action": 7}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="malformed"):
-        load_tick(path)
-    path.write_text(json.dumps({k: v for k, v in written.items() if k != "reason"} | {"x": 1}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="malformed"):
-        load_tick(path)
 
 
 def test_2497_the_launch_action_set_has_no_pypi_wait() -> None:

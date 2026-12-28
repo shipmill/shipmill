@@ -22,7 +22,7 @@ from shipmill.state import triage as triage_state
 
 from . import configs, questions, threads, triage_rules, verdicts, watch_out
 from .given import some
-from .old_tick import decide
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

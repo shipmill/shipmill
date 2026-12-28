@@ -9,18 +9,13 @@ import datetime as dt
 import pytest
 
 from shipmill.domain.gate.change_check import Pull
-from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head
+from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.host.git import Git, state_dir
-from shipmill.store.gate_records import HANDED, save_handed
 
-from .test_gate import checkout
-from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick
-from .tick_cases import walk
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+from .test_gate_walk import NOW, REPO, Source, changed, graphql_answer, pull
+from .tick_parts import walk
 
 HEAD = "a" * 40
 RETRY = dt.timedelta(hours=24)
@@ -65,20 +60,6 @@ def test_2590_a_mergeable_pull_request_in_the_same_place_still_reads_idle() -> N
 def test_2590_a_conflicting_pull_request_within_retry_hours_keeps_its_hand() -> None:
     item, hand = walked(True, ok(NOW - dt.timedelta(hours=2)))
     assert item is None and hand.session == "s0" and not hand.idle
-
-
-@pytest.mark.parametrize(("conflicting", "action"), [(True, Action.LAUNCH), (False, Action.UNCHANGED)])
-def test_2590_the_gate_hands_a_conflicting_pull_request_again_and_never_marks_it_idle(
-    checkout: Git, conflicting: bool, action: Action
-) -> None:
-    save_handed(state_dir(checkout) / HANDED, Handed({KEY: ok(PAST)}))
-    decision = tick(checkout, Source({3: [OPENED]}, pulls=read(conflicting)), NOW, cfg(sweep_hours=48))
-    assert decision.action is action
-    found = handed(checkout)[KEY]
-    if conflicting:
-        assert found["session"] != "s0" and "idle" not in found
-    else:
-        assert found["session"] == "s0" and found["idle"] is True
 
 
 @pytest.mark.parametrize(("state", "conflicting"), [("CONFLICTING", True), ("MERGEABLE", False), ("UNKNOWN", False)])

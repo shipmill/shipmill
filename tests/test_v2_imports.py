@@ -249,21 +249,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
     ),
     (
-        "shipmill.commands.claim",
-        "shipmill.commands.items_show",
-        ("live",),
-        "the issue's graph read live, which `--build` starts by (S-161-37). Removed by 4.3, when the read leaves"
-        " `items_show` for a shared place",
-    ),
-    (
-        "shipmill.commands.progress",
-        "shipmill.commands.items_show",
-        ("live",),
-        "the item's graph read live, which `--holds` lists from (S-161-39). Removed by 4.3, when the read leaves"
-        " `items_show` for a shared place",
-    ),
-    (
-        "shipmill.commands.items_show",
+        "shipmill.commands.item_read",
         "shipmill.state.triage",
         ("LiveWork", "roles_table"),
         "the reads that tell accepted work (spec 165) and the roles as the triage rules take them, imported inside the"
@@ -283,7 +269,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " commands",
     ),
     (
-        "shipmill.commands.items_show",
+        "shipmill.commands.item_read",
         "shipmill.app",
         ("Openssl", "UrllibApi", "app_login"),
         "the App's own login, `GET /app` signed with its key, imported inside the function that needs it. Removed by"
@@ -763,6 +749,10 @@ RUNNER = "shipmill.commands.entry"
 FRAME = "shipmill.commands.frame"
 """The frame of a write (spec 171 section 2), no command: every command that writes imports it"""
 
+ITEM_READ = "shipmill.commands.item_read"
+"""An item's graph read through the item cache, no command: `items show`, `claim` and `progress` share it (spec
+173, S-173-35)"""
+
 NEVER_IN_COMMANDS = ("shipmill.cli",)
 """The old module no command imports, not even through an `ALLOWED` entry (S-169-1)"""
 
@@ -850,11 +840,8 @@ STARTS_ALLOWED: tuple[tuple[str, str, str], ...] = (
         "a child script whose gh calls go through `forge.gh_call`. Removed by 4.6, with the last of them",
     ),
     ("shipmill.forge.gate_gh", "tool_run", "`uvx shipmill` at a pinned version. Removed by 4.6, with the old tree"),
-    ("shipmill.store.files", "mounts", "`mount`, which tells a network disk. Removed by 4.3, the gate's state folder"),
-    ("shipmill.store.files", "state_folder", "git's common folder, where the state sits. Removed by 4.3, the same"),
     ("shipmill.store.gate_job", "host_run", "launchctl and sysctl. Removed by 4.5, with setup's `launchd`"),
     ("shipmill.store.gates", "origin_repo", "a gate checkout's origin. Removed by 4.5, with setup's `launchd`"),
-    ("shipmill.store.launches", "start_time", "`ps`, a session's start. Removed by 4.3, with the live sessions"),
     ("shipmill.store.watch_host", "answer_version", "`<program> --version`. Removed by 4.5, setup"),
     ("shipmill.store.watch_host", "launchctl_print", "launchctl. Removed by 4.5, with setup's `launchd`"),
 )
@@ -1072,7 +1059,7 @@ def beyond_results(root: Path, imp: Import) -> str | None:
             return "more than a result type of its command's module"
         whole = [name for name in imp.names if (root / "commands" / f"{name}.py").is_file()]
         return f"the module {whole[0]} whole" if whole else None
-    if imp.target == FRAME and layer_of(imp.module) == "commands":
+    if imp.target in (FRAME, ITEM_READ) and layer_of(imp.module) == "commands":
         return None
     if imp.target == RUNNER:
         return "the runner"
@@ -1979,6 +1966,39 @@ def test_s171_44_no_entry_waits_on_the_operations_and_the_page_names_the_one_tha
     assert "`commands.state_watch` imported `scripts.specs` until spec 175" in section
     size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
     assert "| 4.2 operations, spec 171 | 28 | 67,627 | 50,049 | 31,670 and 32,285 |" in size
+
+
+# proves: S-173-35
+def test_s173_35_no_entry_waits_on_the_gate() -> None:
+    marked = re.compile(r"\b4\.3\b|\bspec 173\b")
+    assert [entry[:2] for entry in ALLOWED if marked.search(entry[3])] == []
+    assert [entry[:2] for entry in STARTS_ALLOWED if marked.search(entry[2])] == []
+
+
+DELETED_IN_4_3 = (
+    *("gate", "walk", "start", "snapshot", "findings", "item_records", "item_cache", "tick_read", "gate_files"),
+    *("worktrees", "catch_up", "sandbox", "sandbox_grant", "host_pause", "claude_auth", "claude_token"),
+    *("claude_pause", "permission_notice", "label_waits", "scripts/precheck", "gitrepo"),
+)
+"""Spec 173 section 4's first list: the modules the phase deletes"""
+
+
+# proves: S-173-36
+def test_s173_36_the_modules_the_phase_deletes_are_gone() -> None:
+    spec = (Path(__file__).resolve().parent.parent / "docs" / "specs" / "173-v2-gate.md").read_text(encoding="utf-8")
+    listed = spec.split("- **Deleted in this phase:**", 1)[1].split("- **Shared, for a narrow edit:**", 1)[0]
+    assert set(re.findall(r"`src/shipmill/([a-z_/]+)\.py`", listed)) == set(DELETED_IN_4_3)
+    assert [name for name in DELETED_IN_4_3 if (SRC / f"{name}.py").exists()] == []
+
+
+# proves: S-173-37
+def test_s173_37_the_golden_files_and_the_old_ticks_cases_are_gone_and_the_page_has_the_measures() -> None:
+    """`tests/test_v2_cases.py` holds that each case of `docs/v2-cases/gate.md` names a test that exists"""
+    root = Path(__file__).resolve().parent.parent
+    assert [name for name in ("tick_cases.py", "golden/gate") if (root / "tests" / name).exists()] == []
+    page = (root / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
+    size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
+    assert "| 4.3 gate and tick, spec 173 | 31 | 89,763 | 25,331 | 20,944 and 17,933 |" in size
 
 
 # -- S-173-4: `host`, D-237's rules -------------------------------------------------------------

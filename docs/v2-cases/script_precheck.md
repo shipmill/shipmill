@@ -21,7 +21,7 @@ and a `--kept` file that is missing or malformed exits 2 with a refusal naming i
 
 | Fix | Held by |
 |---|---|
-| #1960, a new ETag over the same content is no move, and a failed read is one | `tests/test_gate_precheck.py::test_s103_3_a_new_etag_over_the_same_digest_is_no_move`, `tests/test_gate_precheck.py::test_s103_3_a_failed_pre_check_read_is_a_move` |
+| #1960, a new ETag over the same content is no move, and a failed read is one | `tests/test_s173_precheck.py::test_s173_16_the_tick_reads_and_decides_as_0_415_1_did` |
 | #2326, the attribution read of the newest comment | struck: spec 138 (D-179) took the read out, and nothing called it |
 | #2326, an issues answer whose number or time has another type is a failed read | `tests/test_s173_precheck.py::test_s173_16_the_tick_reads_and_decides_as_0_415_1_did` |
 | #2863, the script guarded to run with the package | `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_command` |

@@ -20,12 +20,12 @@ from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 
-from .old_tick import watch_state
 from .test_gate import checkout
 from .test_shipmill_link import no_comments, pr
 from .test_status_comment_readers import BOT
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
 from .test_status_picture import REPO
+from .tick_parts import watch_state
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

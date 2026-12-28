@@ -17,7 +17,6 @@ from shipmill.app import (
     PERMISSIONS,
     Access,
     Answer,
-    Identity,
     Installation,
     Openssl,
     app_check,
@@ -27,27 +26,13 @@ from shipmill.app import (
     installation,
     jwt,
 )
-from shipmill.autonomy import Hold
 from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
-from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.session_launch import Session
-from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git, state_dir
 from shipmill.host.plugin import SWITCHED
-from shipmill.store.launches import RECORD
 
 from .conftest import inited_checkout
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, write_config
-from .tick_cases import gate
-
-
-@pytest.fixture
-def checkout(tmp_path: Path) -> Git:
-    """A new checkout of romamo/demo: a copy of the session's one (#3137)"""
-    return inited_checkout(tmp_path / "demo")
-
+from .test_gate import NOW, write_config
 
 REPO = "romamo/demo"
 APP_ID = 123456
@@ -55,7 +40,6 @@ GRANTED = {p.key: str(p.access) for p in PERMISSIONS}
 BOT = "demo-agent[bot]"
 BOT_ID = 987654
 BOT_PATH = "/users/demo-agent%5Bbot%5D"
-CHECKS = ["/app", f"/repos/{REPO}/installation", BOT_PATH]  # spec 004, At launch steps 3 and 4
 
 
 @dataclass
@@ -99,10 +83,6 @@ def key_file(tmp_path: Path, mode: int = 0o600) -> Path:
     return path
 
 
-def app_cfg(app_id: int | None = APP_ID) -> AgentsConfig:
-    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, app_id=app_id)
-
-
 # S-004-1
 
 
@@ -132,27 +112,6 @@ def test_s004_1_a_bad_app_id_is_refused_naming_the_key(tmp_path: Path, value: st
 # S-004-2
 
 
-NO_APP_KEY = "--app-key names an App's key, but .* sets no app_id"
-
-
-@pytest.mark.parametrize("findings", [[], [ISSUES]])
-def test_s004_2_app_key_without_app_id_exits_2_and_starts_nothing(checkout: Git, findings: list[Finding]) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")])
-    with pytest.raises(ReleaseError, match=NO_APP_KEY):
-        gate(
-            checkout,
-            REPO,
-            lambda: app_cfg(None),
-            claude,
-            lambda _: findings,
-            NOW,
-            Hold,
-            NO_PRUNE,
-            app_key_named=True,
-        )
-    assert (claude.launched, claude.stopped) == ([], [])
-
-
 def test_s004_2_the_cli_passes_app_key_to_the_gate(tmp_path: Path) -> None:
     """A checkout whose origin is another repo: the CLI no longer refuses before the gate's own checks"""
     write_config(tmp_path, '[agents]\nprompt = "/t"\n')
@@ -163,57 +122,6 @@ def test_s004_2_the_cli_passes_app_key_to_the_gate(tmp_path: Path) -> None:
             ["--repo", str(tmp_path), REPO, "--app-key", str(tmp_path / "k.pem")],
             Machine(environ=switched, home=tmp_path / "home"),
         )
-
-
-def _git(*args: str, cwd: Path) -> None:
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
-
-
-def test_s004_2_app_key_is_checked_against_the_refreshed_config(tmp_path: Path) -> None:
-    """Regression: a gate started with --app-key before the app_id change reached its checkout
-    must refresh and then check the App, not exit on the stale config every tick"""
-    origin = tmp_path / "romamo" / "demo.git"
-    origin.parent.mkdir()
-    _git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
-    pusher = tmp_path / "pusher"
-    _git("clone", "-q", str(origin), str(pusher), cwd=tmp_path)
-    for k, v in (("user.name", "t"), ("user.email", "t@t")):
-        _git("config", k, v, cwd=pusher)
-    write_config(pusher, '[agents]\nprompt = "/t"\n')
-    _git("add", ".", cwd=pusher)
-    _git("commit", "-q", "-m", "agents", cwd=pusher)
-    _git("push", "-q", "origin", "main", cwd=pusher)
-    root = tmp_path / "gate"
-    _git("clone", "-q", str(origin), str(root), cwd=tmp_path)
-    _git("checkout", "-q", "--detach", cwd=root)
-    write_config(pusher, f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n')
-    _git("commit", "-q", "-am", "app_id", cwd=pusher)
-    _git("push", "-q", "origin", "main", cwd=pusher)
-
-    git = Git(root)
-    assert AgentsConfig.load(root).app_id is None  # stale
-    api = FakeApi()
-    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api)
-    claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = gate(
-        git,
-        REPO,
-        lambda: AgentsConfig.load(root),
-        claude,
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        refresh_checkout=True,
-        app=check,
-        app_key_named=True,
-        app_env=lambda identity: {"GIT_AUTHOR_NAME": identity.login},
-        login=host,
-    )
-    assert AgentsConfig.load(root).app_id == APP_ID  # the checkout moved
-    assert [path for path, _ in api.calls] == CHECKS
-    assert (decision.identity, launched, claude.stopped) == (BOT, "s1", ["old"])
-    assert claude.envs == [{"GIT_AUTHOR_NAME": BOT}]
 
 
 def test_s004_2_without_app_key_the_gate_reads_the_default_path(tmp_path: Path) -> None:
@@ -254,21 +162,6 @@ def test_s004_3_an_owner_only_key_passes(tmp_path: Path) -> None:
     assert check_key(key) == key
 
 
-@pytest.mark.parametrize("problem", ["missing", "open"])
-def test_s004_3_a_bad_key_launches_and_stops_nothing(checkout: Git, tmp_path: Path, problem: str) -> None:
-    key = tmp_path / "missing.pem" if problem == "missing" else key_file(tmp_path, 0o644)
-    claude = FakeClaude([bg("old", "idle", "done")])
-    check = app_check(REPO, key, tmp_path, FakeSigner(), FakeApi())
-    with pytest.raises(ReleaseError, match=str(key)):
-        check(APP_ID)
-    # spec 048: the gate names it as GITHUB_AUTH, naming the key's path and never its bytes
-    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
-    assert decision.action is Action.GITHUB_AUTH and str(key) in decision.reason
-    assert "not a real key" not in decision.reason
-    assert (claude.launched, claude.stopped) == ([], [])
-    assert not (state_dir(checkout) / RECORD).exists()
-
-
 # S-004-4
 
 
@@ -291,37 +184,6 @@ def test_s004_4_the_jwt_claims_and_header(tmp_path: Path) -> None:
 def _claims(token: str) -> dict[str, int]:
     claims: dict[str, int] = json.loads(_unb64(token.split(".")[1]))
     return claims
-
-
-def test_s004_4_694_a_check_10_minutes_into_the_tick_signs_with_the_calls_time(checkout: Git, tmp_path: Path) -> None:
-    """#694: the session listing and the waiting step ran 10 minutes, past VALID_FOR from the
-    tick's start (the prune ran first before spec 045); the JWT GitHub gets carries the call's
-    iat and exp, so it isn't refused as expired"""
-    clock = [NOW]
-
-    class SlowClaude(FakeClaude):
-        def sessions(self, workspace: Path, repo: str) -> list[Session]:
-            clock[0] = NOW + dt.timedelta(minutes=10)
-            return super().sessions(workspace, repo)
-
-    api = FakeApi()
-    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, clock=lambda: clock[0])
-    gate(
-        checkout,
-        REPO,
-        app_cfg,
-        SlowClaude(),
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        dry_run=True,
-        app=check,
-        login=host,
-    )
-    called = int((NOW + dt.timedelta(minutes=10)).timestamp())
-    tokens = {token for path, token in api.calls if token is not None}
-    assert [_claims(t) for t in tokens] == [{"iat": called - 60, "exp": called + 9 * 60, "iss": APP_ID}]
 
 
 def test_s004_4_694_the_bot_login_signs_at_each_call(tmp_path: Path) -> None:
@@ -352,50 +214,7 @@ def test_s004_4_openssl_signs_a_jwt_its_public_key_verifies(tmp_path: Path) -> N
     assert key.read_text(encoding="utf-8").splitlines()[1] not in token
 
 
-def test_s004_4_a_missing_openssl_is_named(checkout: Git, tmp_path: Path) -> None:
-    missing = str(tmp_path / "bin" / "openssl")
-    with pytest.raises(ReleaseError, match=f"{missing} not found"):
-        Openssl(missing).sign(key_file(tmp_path), b"data")
-    claude = FakeClaude([bg("old", "idle", "done")])
-    check = app_check(REPO, key_file(tmp_path), tmp_path, Openssl(missing), FakeApi())
-    # spec 048: the gate names it as GITHUB_AUTH
-    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
-    assert decision.action is Action.GITHUB_AUTH and f"{missing} not found" in decision.reason
-    assert (claude.launched, claude.stopped) == ([], [])
-
-
 # S-004-5
-
-
-def test_s004_5_an_app_not_installed_on_the_repo_is_named(checkout: Git, tmp_path: Path) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")])
-    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), FakeApi(installed=False))
-    with pytest.raises(ReleaseError, match=f"^app demo-agent is not installed on {REPO}$"):
-        check(APP_ID)
-    # spec 048: the gate names it as GITHUB_AUTH, with its fix
-    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
-    assert decision.action is Action.GITHUB_AUTH
-    assert decision.reason.startswith(f"app demo-agent is not installed on {REPO}: no session starts; fix: ")
-    assert (claude.launched, claude.stopped) == ([], [])
-
-
-def test_s004_5_each_missing_permission_is_named_with_its_access(checkout: Git, tmp_path: Path) -> None:
-    granted = dict(GRANTED, contents="read", checks="write")  # write covers read
-    del granted["workflows"], granted["statuses"]
-    claude = FakeClaude([bg("old", "idle", "done")])
-    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), FakeApi(permissions=granted))
-    with pytest.raises(ReleaseError) as raised:
-        check(APP_ID)
-    lacking = (
-        f"app demo-agent on {REPO} lacks these permissions: Contents: write, Workflows: write, Commit statuses: read"
-    )
-    assert str(raised.value).startswith(f"{lacking};")
-    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
-    assert (decision.action, decision.reason.startswith(f"{lacking}: no session starts; fix: ")) == (
-        Action.GITHUB_AUTH,
-        True,
-    )
-    assert (claude.launched, claude.stopped) == ([], [])
 
 
 def test_s004_5_the_installation_is_read_with_the_jwt() -> None:
@@ -433,32 +252,3 @@ def test_an_unknown_access_is_refused() -> None:
 
 
 # Only a tick that reads the state checks the App, and only with app_id set (D-21, #206)
-
-
-def test_with_app_id_set_a_tick_that_reads_no_state_checks_nothing(checkout: Git) -> None:
-    def unchecked(app_id: int) -> Identity:
-        raise AssertionError("only a tick that reads the state checks the App")
-
-    busy = FakeClaude([bg("a", "busy", "working")])
-    decision, _, _, _ = gate(checkout, REPO, app_cfg, busy, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=unchecked)
-    assert decision.action is Action.RUNNING
-
-
-def test_with_app_id_unset_the_app_is_never_checked(checkout: Git) -> None:
-    def unchecked(app_id: int) -> Identity:
-        raise AssertionError("no app_id, no App check")
-
-    claude = FakeClaude()
-    decision, launched, _, _ = gate(
-        checkout,
-        REPO,
-        lambda: app_cfg(None),
-        claude,
-        lambda _: [ISSUES],
-        NOW,
-        Hold,
-        NO_PRUNE,
-        app=unchecked,
-        login=host,
-    )
-    assert (decision.action, launched) == (Action.LAUNCH, "s1")

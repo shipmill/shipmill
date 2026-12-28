@@ -15,23 +15,17 @@ from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
 from shipmill.errors import ReleaseError
-from shipmill.github import UPGRADE_LABEL
-from shipmill.host.git import Git
 from shipmill.host.tree import WorkingTree
 from shipmill.ops.upgrade_apply import apply
 from shipmill.policy import Policy, Settings, raw
 from shipmill.policy.agents import Author
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import STRICT_READS, find, pending
-from shipmill.policy.upgrade_issue import body, marked, marker
+from shipmill.policy.upgrade_issue import body, marker
 
 from .conftest import FakeGitHub
-from .test_gate import checkout
-from .test_gate_upgrades import setup, swept_tick
 from .test_retire_key_upgrades import BASE
 from .upgrading import refusal, upgraded
-
-__all__ = ["checkout"]  # the fixture, imported for the sweep's test
 
 # A client's config as it stands in a repo: comments on, above and between the keys, the old keys'
 # names in a prompt, a comment, and another table, and each line of an old key marked by KEYS
@@ -345,11 +339,3 @@ def test_s169_10_the_listing_names_each_edit(tmp_path: Path, capsys: pytest.Capt
         "drop-agents-remind-hours": (["remind_hours = 8"], []),
         "drop-agents-state-labels": (["state_labels = true"], []),
     }
-
-
-def test_s169_10_a_sweep_opens_an_issue_for_each(checkout: Git) -> None:
-    old = "".join(EDITS[u][0] for u in EDITS if u != "drop-notices")
-    source, seams = setup(f'{BASE}\n[agents]\nprompt = "/t"\napp_id = 7\n{old}\n{NOTICES}')
-    swept_tick(checkout, source, seams)
-    opened = seams.github.open_labelled_issues(UPGRADE_LABEL)
-    assert sorted(str(marked(i)) for i in opened) == sorted(EDITS)

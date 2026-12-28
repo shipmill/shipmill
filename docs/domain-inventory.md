@@ -33,8 +33,7 @@ How to read the tables:
   named by the JSON it is
 - The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
   `domain/gate/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
-  `gate`, `history` and `forge/tick_read` keep
-  the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types
+  `gate.InFlight` and `history.SessionEnd` below are those types, by the names they had
 - The gate's walk is `reconcile/walk.py` since spec 173's slice 14 (#3629), its inputs one `WalkInput`. What
   it goes by is in `domain/gate/`: the tiers' kinds and the order in `walk_order.py`, over the watch's table in
   `watch_tiers.py`; what a hand says of an item in `hands.py`; the list read's choice of tiers, the live
@@ -79,7 +78,7 @@ The item as read:
 | `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, whether it is shipmill's own, its markers and malformed lines as `marker_text.parse` reads them, and a hash of each ask a question names, spec 160 S-160-18), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `store/cache` | `model.derive`, `store/cache`, `walk`, `ops/item_answer` |
 | `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `store/cache` | the readers of `model.ItemSource` |
 | `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `script pr-gate`, `store/cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
-| `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk` through `item_list` |
+| `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `domain/gate/launched`, `domain/gate/listing` |
 | `domain.items.thread.Thread` | an item and its comments as a write reads them: `ref`, `kind: Kind`, `open`, `labels`, `title`, `body`, `turns` | `forge.item_hub` | the relays' operations (`ops/`) |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues` | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
@@ -190,7 +189,7 @@ Writes to an item:
 | `model.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `model` | `walk` (the gate's listing, through `model.Item`) |
 | `model.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `model` | `walk` (the gate's listing, through `model.Item`) |
 | holder word of a goal | `maintainer`, `agent`, `projects`, `none`, mapped to a `Holder` by `model.GOAL_HOLDER` (spec 152) | `goal_state_rows.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `model.GoalState` (`holder: Holder \| None`) |
-| holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `model.HEAD_HOLDER` (spec 152) | `project_rows.ProjectRow` (None for none), `watch_state.py` (PROJECT_STATE text, `none`) | `domain/items/intake_shown.HeadShown` (`holder` as text) |
+| holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `model.HEAD_HOLDER` (spec 152) | `project_rows.ProjectRow` (`word`, None for none; `holder` is the `Holder`), `watch_state.py` (PROJECT_STATE text, `none`) | `domain/items/intake_shown.HeadShown` (`holder` as text) |
 | `item_rules.StateRow.holder` | a `model.Holder` value, as text (moved from `triage_state.StateRow` by #3114) | `item_rules` | `triage_states` (checked at load, S-127-11) |
 | `model.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `model` | `ops/item_answer`, `walk` |
 | `model.PullRow` | what decides a waiting pull request's holder: its watch `row`, `draft`, `maintainers`, `elsewhere` (S-141-4) | `item_rules`, `walk` | `item_rules`, `walk` |
@@ -264,11 +263,11 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/gate_records.Hand` | `session: GateSession`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
 | `domain/gate/gate_records.Handed` | `handed.json`: hands by key; `domain/gate/hands` judges the walk's items by it | `gate`, `walk` | `gate` |
 | `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk` | `domain/gate/credential_pause`, `gate`, `history`, `domain/gate/host_pause`, `store/host_pause`, `store/preflight_pauses` |
-| `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
+| `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `domain/gate/launched` | `domain/gate/tick_journal`, `reconcile/launching` |
 | `domain/gate/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
 | `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `ops/item_answer` | `ops/item_answer` |
-| `domain/gate/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
-| `domain/gate/gate_records.WaitFrom` | which read gave the ready time | `history` | `history` |
+| `domain/gate/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `domain/gate/launched` | `domain/gate/tick_journal`, `reconcile/launching` |
+| `domain/gate/gate_records.WaitFrom` | which read gave the ready time | `domain/gate/launched` | `domain/gate/tick_journal`, `reconcile/launching` |
 | `domain/gate/gate_history.TimedWait`, `domain/gate/gate_history.WaitReport` | the waits of a window | `commands/history` | `views/history` |
 | `domain/gate/walk_records.ListedMark` | `listed.json`: the last walk that handed nothing from tiers 4 and 6 | `gate`, `walk` | `gate` |
 
@@ -305,8 +304,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain.gate.launch_preflight.LaunchRefusal`, `.PausedBy` | a refused launch and the gate it was refused for, which decide whether the host pauses | `gate` | `domain.gate.launch_preflight` |
 | `domain.gate.session_state.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `domain.gate.session_state` | `gate`, `store.session_log` |
 | `domain/gate/session_waits.Wait`, `.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
-| `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
-| `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
+| `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `domain/gate/tick_journal` | `commands/history`, `commands/_history/chart`, `gate` |
+| `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `domain/gate/tick_journal` | `commands/_history/chart` |
 | `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `ops.merge`, `ops.pr_open`, `ops.spec_open`, `ops.revert_open`, `ops.pull_rules` |
 | `str` session id | `gate_records.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
@@ -857,7 +856,7 @@ the issue that splits it.
 | `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114); `forge.budget` since spec 166, this module its entry point and the state folder's reader |
 | `host/git` | Adapter | the git operations on a checkout |
 | `ops.text_write` | Guardrails | what a plain text write of `shipmill gh` may say, and what a close may leave behind (S-171-38, S-171-39) |
-| `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
+| `domain/gate/tick_journal`, `reconcile/journal` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
 | `domain/gate/hook_test`, `host/hook_test` | Guardrails | the delivery hooks' self-test (spec 026): what it shows a hook and its verdict, and its run |
 | `domain/gate/host_pause` | Model | the host's pause on a rate limit or a full disk: when an end writes one and when it lifts (spec 095) |
 | `domain/gate/limit_refusal` | Model | which failures are GitHub's rate limit refusing a call, and the reset one names (S-155-12) |

@@ -30,7 +30,6 @@ from shipmill.reconcile.tick import tick
 
 from .claims_hub import FakeHub
 from .launch_world import FIRST, STARTED, LaunchWorld, handing, issues, launch, only, raced, verifying
-from .old_cases import holds
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -68,7 +67,7 @@ def claimed_by(made: LaunchWorld, others: tuple[tuple[int, int], ...] = ()) -> F
     return claims(made.world, others=others)
 
 
-@holds("test_gate_waiting::test_s003_10_a_session_past")
+# proves: S-003-10
 def test_s173_23_a_headless_session_starts_after_its_sandbox_claims_and_snapshot() -> None:
     made = handing(issue(3))
     made.world.sessions.found = (listed("old", "done"),)
@@ -100,12 +99,7 @@ def test_s173_23_an_interactive_session_starts_with_no_sandbox_and_leaves_the_dr
     assert "sandbox" not in made.world.seen and "clear the drafts" not in made.world.seen
 
 
-@holds(
-    "test_gate_running::test_s048_14",
-    "test_gate_hands::test_s061_1_a_launch_of_tier_3",
-    "test_gate_max_sessions::test_s116_9_at",
-    "test_gate_headless::test_s005_3_each",
-)
+# proves: S-116-9
 def test_s173_23_a_headless_launch_records_its_process_its_item_and_a_hand_for_each_subject() -> None:
     made = handing(issues(5, 6))
     found = only(made)
@@ -117,7 +111,6 @@ def test_s173_23_a_headless_launch_records_its_process_its_item_and_a_hand_for_e
     assert str(made.starts.begun[0].session) == FIRST and made.starts.begun[0].tree is None
 
 
-@holds("test_gate_running::test_s048_14")
 def test_s173_23_an_interactive_launch_records_claudes_own_id_and_no_process() -> None:
     made = interactive(issue(3))
     only(made)
@@ -125,14 +118,12 @@ def test_s173_23_an_interactive_launch_records_claudes_own_id_and_no_process() -
     assert made.hands() == {"ISSUES NEW #3": "s9"}
 
 
-@holds("test_gate_hands::test_s061_1_a_launch_of_tier_1")
 def test_s173_23_an_item_of_tier_1_is_one_hand_under_its_own_key() -> None:
     made = handing(INCIDENT, tier=1)
     only(made)
     assert made.hands() == {item_key(INCIDENT): FIRST}
 
 
-@holds("test_gate_hands::test_s061_1_a_launch_of_tier_3", "test_pr_waits_wake::test_s137_14")
 def test_s173_23_a_pull_requests_hand_keeps_the_head_it_was_handed_at() -> None:
     row = WatchRow("PRS_OPEN", REPO, "#8", False, ((8, SHA),), "land")
     head = Head(SHA, "SUCCESS")
@@ -143,7 +134,7 @@ def test_s173_23_a_pull_requests_hand_keeps_the_head_it_was_handed_at() -> None:
     assert walk is not None and walk.handed == Handed({"PRS_OPEN #8": Hand(GateSession(FIRST), NOW, head)})
 
 
-@holds("test_gate_hands::test_s061_2")
+# proves: S-061-2
 @pytest.mark.parametrize("taken", [False, True])
 def test_s173_23_the_prompt_and_the_hands_are_of_the_item_as_it_was_cut(taken: bool) -> None:
     made = handing(issues(5, 6))
@@ -160,13 +151,6 @@ def test_s173_23_the_prompt_and_the_hands_are_of_the_item_as_it_was_cut(taken: b
     assert made.hands() == {"ISSUES NEW #5": "s0" if taken else FIRST, "ISSUES NEW #6": FIRST}
 
 
-@holds(
-    "test_gate_headless::test_329",
-    "test_gate_headless::test_d21",
-    "test_gate_snapshot::test_s103_13",
-    "test_gate::test_s040",
-    "test_gate::test_3490",
-)
 @pytest.mark.parametrize("mode", list(SessionMode))
 def test_s173_23_the_prompt_names_the_login_the_snapshot_the_levels_and_the_modes_last_word(mode: SessionMode) -> None:
     levels = AutonomyPolicy(triage=Autonomy.PROPOSE, fix=Autonomy.OBSERVE, land=Autonomy.ACT)
@@ -181,7 +165,6 @@ def test_s173_23_the_prompt_names_the_login_the_snapshot_the_levels_and_the_mode
     assert "--bot-login" not in text
 
 
-@holds("test_gate_headless::test_329_with_an")
 @pytest.mark.parametrize("mode", list(SessionMode))
 def test_s173_23_with_an_app_the_prompt_names_its_bot(mode: SessionMode) -> None:
     made = handing(issue(3), agents={"mode": mode, "app_id": 7})
@@ -190,14 +173,13 @@ def test_s173_23_with_an_app_the_prompt_names_its_bot(mode: SessionMode) -> None
     assert "--bot-login 'app-bot[bot]'" in text
 
 
-@holds("test_app::test_with", "test_gate_app::test_s004_7")
+# proves: S-004-7
 def test_s173_23_without_an_app_id_the_app_is_never_asked() -> None:
     made = interactive(issue(3))
     only(made)
     assert "app" not in made.world.seen
 
 
-@holds("test_roles_wiring::test_s036_5_the")
 def test_s173_23_the_prompt_names_each_role_the_read_passed() -> None:
     made = interactive(issue(3))
     made.world.github.resolved = (ResolvedRole(RoleName("maintainer"), (Login("bob"),), (), False),)
@@ -206,7 +188,6 @@ def test_s173_23_the_prompt_names_each_role_the_read_passed() -> None:
     assert "bob" in text
 
 
-@holds("test_questions_limit::test_s120_8")
 @pytest.mark.parametrize("mode", list(SessionMode))
 def test_s173_23_at_the_questions_limit_the_prompt_says_to_start_no_build_work(mode: SessionMode) -> None:
     made = handing(issue(3), agents={"mode": mode, "questions": 1})
@@ -216,7 +197,7 @@ def test_s173_23_at_the_questions_limit_the_prompt_says_to_start_no_build_work(m
     assert "Questions limit" in text
 
 
-@holds("test_questions_limit::test_s120_5_without", "test_questions_limit::test_s120_2_below")
+# proves: S-120-2
 @pytest.mark.parametrize("limit", [None, 2])
 def test_s173_23_below_the_questions_limit_build_work_starts_and_the_prompt_says_nothing(limit: int | None) -> None:
     made = handing(issue(3, "NEEDS_PR"), agents={"questions": limit})
@@ -226,11 +207,6 @@ def test_s173_23_below_the_questions_limit_build_work_starts_and_the_prompt_says
     assert "Questions limit" not in made.starts.begun[0].text
 
 
-@holds(
-    "test_gate_snapshot::test_s103_12_a_later",
-    "test_gate_snapshot::test_s103_12_a_launch",
-    "test_gate_snapshot::test_s103_12_the",
-)
 def test_s173_23_the_snapshot_is_what_this_walk_read() -> None:
     made = handing(issue(3))
     prechecked(made.world)
@@ -240,7 +216,6 @@ def test_s173_23_the_snapshot_is_what_this_walk_read() -> None:
     assert [read.digest for read in kept.reads] == ["new"] and kept.tiers == (1, 2, 3, 4, 5, 6)
 
 
-@holds("test_gate_snapshot::test_s103_12_a_tick")
 def test_s173_23_a_tick_that_starts_nothing_leaves_no_snapshot() -> None:
     made = handing(issue(3))
     raced(made, 3)
@@ -251,7 +226,6 @@ def test_s173_23_a_tick_that_starts_nothing_leaves_no_snapshot() -> None:
 # the sandbox
 
 
-@holds("test_sandbox_grant_labels::test_s087_22_a", "test_sandbox_grant_labels::test_s087_25_a_launch")
 def test_s173_23_a_session_starts_in_the_box_built_for_its_one_subject_and_says_what_was_granted() -> None:
     made = handing(issue(3))
     grant = ("sandbox grant #3: domains by @amy", "sandbox grant refused: sandbox:write by @bob")
@@ -261,32 +235,23 @@ def test_s173_23_a_session_starts_in_the_box_built_for_its_one_subject_and_says_
     assert made.starts.begun[0].box == "the box" and made.kept().sandboxed
 
 
-@holds("test_sandbox_grant_labels::test_an_item")
 def test_s173_23_an_item_of_several_subjects_asks_for_no_grant() -> None:
     made = handing(issues(3, 4))
     only(made)
     assert made.starts.asked == [(None, None, None)]
 
 
-@holds("test_sandbox_grant_labels::test_an_interactive")
 def test_s173_23_an_interactive_launch_asks_for_no_sandbox() -> None:
     made = interactive(issue(3))
     assert only(made).grant == () and made.starts.asked == []
 
 
-@holds("test_sandbox_preflight::test_s087_13_without")
 def test_s173_23_without_a_sandbox_the_session_starts_unboxed() -> None:
     made = handing(issue(3))
     only(made)
     assert made.starts.begun[0].box is None and not made.kept().sandboxed
 
 
-@holds(
-    "test_sandbox_preflight::test_s087_13_a_",
-    "test_sandbox_preflight::test_s087_13_the",
-    "test_sandbox_preflight::test_s087_17",
-    "test_sandbox_grant_labels::test_a_labels",
-)
 def test_s173_23_a_sandbox_that_cant_be_built_ends_the_tick_before_any_session_is_stopped_or_started() -> None:
     made = handing(issue(3))
     made.world.sessions.found = (listed("old", "done"),)
@@ -302,7 +267,6 @@ def test_s173_23_a_sandbox_that_cant_be_built_ends_the_tick_before_any_session_i
 # the claims
 
 
-@holds("test_gate_claims::test_s102_8_a_launch", "test_gate_claims::test_s102_8_an_interactive")
 @pytest.mark.parametrize("mode", list(SessionMode))
 def test_s173_23_each_subject_is_claimed_as_the_session_and_the_session_is_told_its_holder(mode: SessionMode) -> None:
     made = handing(issues(5, 6), agents={"mode": mode, "claim_minutes": 90})
@@ -314,7 +278,6 @@ def test_s173_23_each_subject_is_claimed_as_the_session_and_the_session_is_told_
     assert given == holder and made.kept().claims == Claimed(holder, (5, 6), NOW + 90 * MINUTE)
 
 
-@holds("test_gate_claims::test_s102_8_a_land")
 @pytest.mark.parametrize("lost", [False, True])
 def test_s173_23_a_due_landing_claims_its_pull_request(lost: bool) -> None:
     made = handing(LAND_DUE, tier=3)
@@ -325,7 +288,6 @@ def test_s173_23_a_due_landing_claims_its_pull_request(lost: bool) -> None:
         assert found.decision.reason == "#8 claimed by another holder meanwhile; the next tick walks again"
 
 
-@holds("test_gate_claims::test_s102_8_an_item", "test_gate_claims::test_s102_8_a_factory")
 @pytest.mark.parametrize("why", ["it names no subject", "the gate has no writer of claims"])
 def test_s173_23_a_launch_without_a_claim_starts_and_names_no_holder(why: str) -> None:
     made = handing(INCIDENT, tier=1)
@@ -340,7 +302,7 @@ def test_s173_23_a_launch_without_a_claim_starts_and_names_no_holder(why: str) -
     assert made.starts.begun[0].holder is None and made.kept().claims is None and hub.calls == []
 
 
-@holds("test_gate_claims::test_s102_3_a_subject")
+# proves: S-102-3
 def test_s173_23_a_subject_claimed_meanwhile_is_cut_and_the_rest_start() -> None:
     made = handing(issues(5, 6))
     hub = raced(made, 5)
@@ -352,7 +314,7 @@ def test_s173_23_a_subject_claimed_meanwhile_is_cut_and_the_rest_start() -> None
     assert "#5" not in start.text and CUT_LINE in start.text
 
 
-@holds("test_gate_claims::test_s102_3_of")
+# proves: S-102-3
 def test_s173_23_a_launch_that_loses_every_claim_starts_nothing_and_records_nothing() -> None:
     made = handing(issue(3))
     made.world.sessions.found = (listed("old", "done"),)
@@ -367,7 +329,6 @@ def test_s173_23_a_launch_that_loses_every_claim_starts_nothing_and_records_noth
     assert made.world.launches.kept is None and made.world.files.kept_walk is None
 
 
-@holds("test_gate_journal_gaps::test_s173_23_a_launch_lost")
 def test_s173_23_a_launch_that_loses_its_claims_leaves_the_pre_check_wanting_a_walk() -> None:
     made = handing(issue(3))
     prechecked(made.world)
@@ -377,7 +338,7 @@ def test_s173_23_a_launch_that_loses_its_claims_leaves_the_pre_check_wanting_a_w
     assert pre is not None and made.world.prechecks[-1] == pre.kept
 
 
-@holds("test_gate_claims::test_s102_6")
+# proves: S-102-6
 def test_s173_23_a_lapsed_claim_is_taken_over() -> None:
     made = handing(issue(3))
     hub = claimed_by(made, ((3, -1),))
@@ -390,7 +351,6 @@ class Offline(FakeHub):
         raise ShipmillError("error connecting to api.github.com")
 
 
-@holds("test_gate_real_ticks::test_a_claim_that")
 def test_s173_23_a_claim_that_cant_be_written_ends_the_tick_before_the_session() -> None:
     made = handing(issue(3))
     claims(made.world)
@@ -414,7 +374,7 @@ def test_s173_23_a_start_that_fails_leaves_no_hand_no_launch_and_no_walk(mode: S
     assert made.world.launches.kept is None and made.world.files.kept_walk is None
 
 
-@holds("test_gate_hands::test_s061_13")
+# proves: S-061-13
 def test_s173_23_a_hand_off_no_longer_due_starts_nothing_and_records_nothing() -> None:
     made = handing(HANDOFF)
     made.world.github.source = Rereading(made.world.state, [[], [HANDOFF]])
@@ -424,7 +384,6 @@ def test_s173_23_a_hand_off_no_longer_due_starts_nothing_and_records_nothing() -
     assert made.starts.begun == [] and made.world.files.kept_walk is None and made.world.launches.kept is None
 
 
-@holds("test_gate_launch_gaps::test_s173_23_a_hand_off")
 def test_s173_23_a_hand_off_all_still_due_starts_whole() -> None:
     made = handing(HANDOFF)
     found = only(made).decision
@@ -446,7 +405,6 @@ def died(made: LaunchWorld, end: End, before: Deaths | None = None, item: WatchR
     return dead
 
 
-@holds("test_gate_auth::")
 @pytest.mark.parametrize("before", [None, Deaths(1, NOW - HOUR)])
 def test_s173_23_a_launch_after_a_death_names_it_and_counts_the_run(before: Deaths | None) -> None:
     made = handing(issue(3))
@@ -457,7 +415,7 @@ def test_s173_23_a_launch_after_a_death_names_it_and_counts_the_run(before: Deat
     assert made.kept().deaths == dead.deaths
 
 
-@holds("test_gate_pause::test_s089_6", "test_gate_auth::test_a_session")
+# proves: S-089-6
 @pytest.mark.parametrize("end", [End.LIMIT, End.AUTH])
 def test_s173_23_an_end_the_account_caused_counts_no_death(end: End) -> None:
     made = handing(issue(3))
@@ -485,7 +443,6 @@ def test_s173_23_the_deaths_of_another_item_are_not_this_ones() -> None:
 COMMANDS = ("pnpm install", "pnpm test")
 
 
-@holds("test_gate_verify::test_s064_6_a_headless", "test_gate_verify::test_s064_6_a_passing")
 def test_s173_23_the_check_runs_before_the_session_which_starts_whatever_it_says() -> None:
     made = handing(issue(3), agents={"verify": COMMANDS})
     check = verifying(made)
@@ -495,7 +452,6 @@ def test_s173_23_the_check_runs_before_the_session_which_starts_whatever_it_says
     assert check.planned == [COMMANDS] and check.kept == "f1"
 
 
-@holds("test_gate_verify::test_s064_6_a_check")
 def test_s173_23_a_check_that_couldnt_run_is_said_and_leaves_no_result() -> None:
     made = handing(issue(3), agents={"verify": COMMANDS})
     check = verifying(made, error=ShipmillError("git worktree add failed: no origin/main\nmore"))
@@ -504,9 +460,6 @@ def test_s173_23_a_check_that_couldnt_run_is_said_and_leaves_no_result() -> None
     assert check.kept is None
 
 
-@holds(
-    "test_gate_verify::test_s064_7_a_passing", "test_gate_verify::test_s064_7_a_failing", "test_gate_verify::test_2487"
-)
 @pytest.mark.parametrize(("kept", "due", "ran"), [("f1", False, False), ("f1", True, True), ("f0", False, True)])
 def test_s173_23_a_check_runs_again_once_its_result_is_due(kept: str, due: bool, ran: bool) -> None:
     made = handing(issue(3), agents={"verify": COMMANDS})
@@ -515,7 +468,6 @@ def test_s173_23_a_check_runs_again_once_its_result_is_due(kept: str, due: bool,
     assert found.session == FIRST and (found.verify is not None, "run the check" in made.world.seen) == (ran, ran)
 
 
-@holds("test_gate_verify::test_s064_7_an_interactive")
 @pytest.mark.parametrize("agents", [{"mode": INTERACTIVE, "verify": COMMANDS}, {"verify": ()}])
 def test_s173_23_an_interactive_gate_or_an_empty_list_checks_nothing(agents: dict[str, object]) -> None:
     made = handing(issue(3), agents=agents)
@@ -530,7 +482,7 @@ def waited(made: LaunchWorld) -> list[tuple[int | None, dt.datetime, str]]:
     return [(one.subject, one.at, one.source.value) for one in launch(made).ready]
 
 
-@holds("test_gate_waits::test_s136_2")
+# proves: S-136-2
 @pytest.mark.parametrize(
     ("updated", "log_end", "expected"),
     [(1, None, (1, "updated")), (3, 2, (2, "session_end")), (1, 2, (1, "updated"))],
@@ -548,7 +500,7 @@ def test_s173_23_a_pull_request_is_ready_once_it_changed_and_its_last_session_en
     assert waited(made) == [(8, NOW - hours * HOUR, source)]
 
 
-@holds("test_gate_waits::test_s136_5")
+# proves: S-136-5
 def test_s173_23_an_item_no_read_dates_is_ready_when_the_tick_saw_it() -> None:
     assert waited(handing(INCIDENT, tier=1)) == [(None, NOW, "seen")]
 
@@ -560,7 +512,7 @@ def test_s173_23_a_session_began_when_the_clock_said_so_after_its_start() -> Non
     assert (session, at) == (FIRST, NOW + MINUTE)
 
 
-@holds("test_gate_waits::test_s136_3_a_listed_issue_is")
+# proves: S-136-3
 @pytest.mark.parametrize(("closed", "expected"), [(1, (1, "blocker")), (3, (2, "updated"))])
 def test_s173_23_a_listed_issue_is_ready_once_it_changed_and_its_last_blocker_closed(
     closed: float, expected: tuple[float, str]
@@ -572,7 +524,7 @@ def test_s173_23_a_listed_issue_is_ready_once_it_changed_and_its_last_blocker_cl
     assert waited(made) == [(3, NOW - hours * HOUR, source)]
 
 
-@holds("test_gate_waits::test_s136_3_a_listed_issue_whose", "test_gate_waits::test_s136_4")
+# proves: S-136-3, S-136-4
 @pytest.mark.parametrize(
     ("before", "due"),
     [
@@ -597,7 +549,7 @@ LAND_ACTS = AutonomyPolicy(land=Autonomy.ACT)
 READY_PULL = WatchRow("PRS_OPEN", REPO, "#8", False, ((8, SHA),), "land")
 
 
-@holds("test_questions_limit::test_s120_3")
+# proves: S-120-3
 @pytest.mark.parametrize(
     ("tier", "row"),
     [
@@ -615,7 +567,6 @@ def test_s173_23_at_the_questions_limit_landing_answers_and_triage_start(tier: i
     assert found.session == FIRST and found.decision.handing is not None and found.decision.handing.item == row
 
 
-@holds("test_gate_uncovered::test_an_interactive")
 def test_s173_23_an_interactive_sessions_death_leaves_its_subject_handed_again_and_never_idle() -> None:
     """Its death is on no hand, so only the dead session's name keeps the hand from reading idle"""
     made = interactive(issue(3))
@@ -641,7 +592,6 @@ OTHER_ROWS = (
 )
 
 
-@holds("test_gate_real_ticks::test_each")
 @pytest.mark.parametrize("row", [*(issue(21, state) for state in ISSUE_STATES), *OTHER_ROWS], ids=WatchRow.brief)
 def test_s173_23_each_kind_real_gates_started_on_starts_a_session(row: WatchRow) -> None:
     made = handing(row, tier=tier_of(row))
@@ -682,6 +632,16 @@ def test_s173_23_the_hand_of_a_subject_handed_after_idle_days_says_so() -> None:
     only(made)
     walk = made.world.files.kept_walk
     assert walk is not None and walk.handed.hands["ISSUES NEW #3"] == Hand(GateSession(FIRST), NOW, wake=True)
+
+
+# proves: S-092-9
+def test_s173_37_a_session_started_for_a_due_subject_is_told_how_long_it_waited() -> None:
+    made = handing(issue(3), agents={"idle_days": 7})
+    made.world.hands.kept = Handed({"ISSUES NEW #3": hand("s0", 24 * 8, idle=True, ended=End.OK)})
+    made.world.state.updated[3] = NOW - 24 * 9 * HOUR
+    only(made)
+    text = made.starts.begun[0].text
+    assert "#3, idle 8 d" in text and "#3 waited 8 d with nothing changed" in text
 
 
 @pytest.mark.parametrize("mode", list(SessionMode))

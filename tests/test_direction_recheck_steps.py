@@ -24,7 +24,7 @@ from shipmill.reconcile import walk as v2_walk
 from . import intake_out, watch_out
 from .test_intake_direction_recheck import GONE, REASON, declined, recheck, serving
 from .test_intake_state import issue, said
-from .tick_cases import walk
+from .tick_parts import walk
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

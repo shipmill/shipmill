@@ -18,8 +18,6 @@ from shipmill.forge.tick_read import TickReads
 from shipmill.host.claude import inspect, named_source
 from shipmill.store.gates import NEEDS_SANDBOX, gate_credential
 
-from .old_cases import holds
-
 REPO = "acme/widgets"
 OWN = Version(0, 310, 0)
 
@@ -27,7 +25,6 @@ OWN = Version(0, 310, 0)
 # -- the releases a prompt pins
 
 
-@holds("test_gate_prompt_paths::test_2219_the_prompt_names", "test_gate_prompt_paths::test_2219_without_an")
 @pytest.mark.parametrize(
     ("plugin", "pin", "product"),
     [
@@ -73,7 +70,7 @@ def kept(path: Path, text: str) -> Path:
     return path
 
 
-@holds("test_gate_api_key::test_s100_2")
+# proves: S-100-2, S-100-21
 @pytest.mark.parametrize("sandboxed", [True, False])
 def test_a_key_file_is_read_alone_and_only_in_the_sandbox(tmp_path: Path, sandboxed: bool) -> None:
     key = kept(tmp_path / "keys" / "console", KEY_PREFIX + "03-made-up")  # built, so no line holds its shape (D-94)
@@ -102,7 +99,6 @@ def test_a_token_file_needs_no_sandbox_and_the_named_one_goes_first(tmp_path: Pa
 # -- whose budget the tick reads on
 
 
-@holds("test_gate_real_ticks::test_with")
 def test_with_the_app_out_of_reach_a_tick_reads_as_the_host_and_the_next_as_the_app() -> None:
     why = ReadsAs(Reader.HOST, "GET /app: no network")
     environ = {"PATH": "/bin"}

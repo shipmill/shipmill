@@ -38,14 +38,14 @@ The fixes in `git log -L` over the lines that moved, each with what holds it aft
 | #2539, a refused cached token is minted anew and the read answered | `tests/test_gate_reads_as.py::test_2482_a_refused_cached_token_mints_anew_and_the_read_is_answered` |
 | #2539, the pre-check's reads run at once | `tests/test_gate_reads_as.py::test_2482_the_prechecks_reads_run_concurrently` |
 | #2461, a launch a preflight stopped leaves the change unread | `tests/test_s173_tick_deciding.py::test_a_check_that_fails_stops_the_launch_pauses_the_host_and_leaves_the_change_unread` |
-| #2520, a quiet gate checks on no elapsed time but a wait on another repo's item | `tests/test_gate_precheck.py::test_s103_5_a_quiet_gate_runs_no_change_check_on_elapsed_time_alone`, `tests/test_gate_precheck.py::test_s103_5_a_wait_on_another_repos_item_keeps_the_60_minute_floor` |
-| #2522, a head that didn't move is fetched by nothing | `tests/test_gate_fetch_once.py::test_2502_a_quiet_tick_whose_head_did_not_move_runs_no_fetch`, `tests/test_gate_fetch_once.py::test_2502_a_release_that_moved_fetches_the_tags_though_the_head_did_not` |
-| #2525, a running session is decided before the pre-check | `tests/test_gate_running_reads.py::test_s103_31_a_running_tick_at_max_sessions_1_makes_no_github_request_and_mints_no_token`, `tests/test_gate_running_reads.py::test_s103_33_the_tick_after_the_session_ended_runs_the_change_check` |
-| #2544, a tick says why it checked | `tests/test_gate_journal_why.py::test_s113_1_the_first_tick_and_a_forced_one_name_their_reasons` |
-| #2630, a new version is due on the gate's side | `tests/test_proposed_on_change.py::test_s047_21_the_pre_check_runs_the_change_check_at_a_new_version` |
-| #2640, a quiet line names the hands | `tests/test_gate_quiet_handed.py::test_s138_10_a_pre_checks_quiet_names_the_hands_and_reads_nothing_more` |
-| #2671, a move runs the change check on its own tick, and stays until one went through | `tests/test_gate_precheck_move.py::test_s138_12_a_move_runs_the_change_check_on_that_tick_whatever_checked_says`, `tests/test_gate_precheck_move.py::test_s138_13_a_change_check_whose_reads_failed_leaves_the_move_for_the_next_tick` |
-| #1956, a failed sweep's back-off wants no change check | `tests/test_gate_precheck.py::test_s112_14_a_sweep_backing_off_is_wanted_only_once_the_back_off_passed` |
-| #2223, an unchanged tick repeats the questions limit | `tests/test_questions_limit.py::test_s120_7_an_unchanged_pre_check_repeats_it_too` |
+| #2520, a quiet gate checks on no elapsed time but a wait on another repo's item | `tests/test_s173_precheck.py::test_s173_16_the_tick_reads_and_decides_as_0_415_1_did`, `tests/test_s173_tick_deciding.py::test_a_change_check_that_went_through_settles_the_pre_check` |
+| #2522, a head that didn't move is fetched by nothing | `tests/test_s173_tick_settling.py::test_a_pre_check_that_wants_nothing_reads_nothing_else_and_is_quiet`, `tests/test_s173_run_files.py::test_the_head_read_is_trusted_only_beside_a_release_read_that_answered_and_stood` |
+| #2525, a running session is decided before the pre-check | `tests/test_s173_tick_opening.py::test_a_working_session_ends_the_tick_before_the_pre_check_and_the_hold`, `tests/test_s173_tick_changes.py::test_each_reason_alone_makes_the_tick_walk` |
+| #2544, a tick says why it checked | `tests/test_s173_run_recording.py::test_what_the_reads_told_is_on_the_record_and_in_the_journal` |
+| #2630, a new version is due on the gate's side | `tests/test_s173_tick_due_writes.py::test_a_record_is_behind_at_a_new_version_for_what_the_gate_proposes` |
+| #2640, a quiet line names the hands | `tests/test_s173_tick_settling.py::test_that_quiet_names_what_was_in_flight_with_its_hands_and_the_last_result` |
+| #2671, a move runs the change check on its own tick, and stays until one went through | `tests/test_s173_tick_deciding.py::test_a_change_check_that_went_through_settles_the_pre_check`, `tests/test_s173_precheck.py::test_s173_16_the_tick_reads_and_decides_as_0_415_1_did` |
+| #1956, a failed sweep's back-off wants no change check | `tests/test_s173_tick_walking.py::test_a_sweep_that_backs_off_is_said_and_the_walk_reads_the_last_rows` |
+| #2223, an unchanged tick repeats the questions limit | `tests/test_s173_tick_settling.py::test_a_pre_check_that_wants_nothing_reads_nothing_else_and_is_quiet` |
 | #3009, a run from a source checkout keeps no verdict | `tests/test_s159_verdict_store.py::test_s159_3_a_source_checkout_is_an_editable_install_or_a_dev_or_local_version` |
 | #2970, the logins are kept answers | `tests/test_s158_items_show.py::test_s158_11_the_host_and_app_logins_are_kept_answers` |

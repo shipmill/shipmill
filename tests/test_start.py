@@ -35,12 +35,11 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import head_branch
 from shipmill.item_list import Blocker, Listing, Source
 
-from .old_tick import walked_decision
 from .prompt_text import prompt
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers
 from .test_state_from_labels import item
-from .tick_cases import walk
+from .tick_parts import walk, walked_decision
 from .watch_lines import parse_findings
 
 DAY = dt.timedelta(hours=24)

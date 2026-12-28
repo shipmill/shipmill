@@ -63,7 +63,7 @@ keeps only those `#N`, and its fingerprint is the cut item's. An item whose ever
 taken is no item, and the walk goes on as it does past a handed item today. A LAUNCH records a
 hand for each subject of the cut item.
 
-The prompt (`src/shipmill/gate.py`, `prompt`) names a cut item's subjects after its brief, as
+The prompt (`src/shipmill/domain/gate/prompt.py`, `prompt`) names a cut item's subjects after its brief, as
 `- ISSUES VERIFY_DUE shipmill/shipmill: #900 (tier 6)`. The numbers are digits the gate parsed,
 never the detail's other text (#114), and one line under the list says: `Work on the numbers
 named; the others were handed to an earlier session and nothing changed on them since.`

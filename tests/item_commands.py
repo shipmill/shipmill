@@ -9,7 +9,7 @@ from pathlib import Path
 
 from shipmill.app import Api, Openssl, Signer, UrllibApi, app_login
 from shipmill.commands import entry, find
-from shipmill.commands.items_show import (
+from shipmill.commands.item_read import (
     GoalReads,
     Host,
     LoginOf,
@@ -20,9 +20,9 @@ from shipmill.commands.items_show import (
     app_login_of,
     checkout_direction,
     no_permission,
-    run,
     triage_rules,
 )
+from shipmill.commands.items_show import run
 from shipmill.domain.author import Permission
 from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.state import Rules

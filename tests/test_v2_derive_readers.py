@@ -66,13 +66,7 @@ FORGE_ITEM_READS = (
 )
 """The forge modules that read items from GitHub, any name of them"""
 
-DERIVES_ALONE: tuple[tuple[str, str], ...] = (
-    (
-        "shipmill.store.gate_snapshot",
-        "`not_taken` reads the holder of each issue the gate's snapshot keeps with `held_by`, lifted from"
-        " `walk.py` as it was; removed by v2 phase 4.3, spec 173's slice 22",
-    ),
-)
+DERIVES_ALONE: tuple[tuple[str, str], ...] = ()
 """`(module, reason)`: a module that derives an item's state or holder without `derive`"""
 
 READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
@@ -80,7 +74,7 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
         "shipmill.commands.state_triage",
         "the triage read, moved from `state/triage.py` by spec 169 slice 8 with its reads as they were: one"
         " read of the whole backlog that writes the item cache and patches the gate's snapshot; removed by"
-        " v2 phase 4.3, the gate and its tick",
+        " v2 phase 4.5, with `state triage`'s old module",
     ),
     (
         "shipmill.state.triage",

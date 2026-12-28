@@ -34,7 +34,6 @@ from shipmill.version import Version
 
 from . import configs, source_tree
 from .conftest import POLICY, FakeGitHub
-from .old_cases import holds
 from .test_app import FakeSigner, key_file
 from .test_factory import fake_host, run_checks
 from .test_gate_walk import NOW, REPO
@@ -103,7 +102,7 @@ def test_a_proposal_opens_the_pending_upgrades_issue_as_the_app() -> None:
     assert found == SweptUpgrades("upgrades: 1 opened", done)
 
 
-@holds("test_gate_upgrades::test_s047_6")
+# proves: S-047-6
 def test_a_proposal_updates_the_release_jobs_issue_and_opens_no_second() -> None:
     seams = Upgrading()
     old = f"{marker(FRAGMENTS)}\nwritten by the upgrade job\n"
@@ -113,7 +112,7 @@ def test_a_proposal_updates_the_release_jobs_issue_and_opens_no_second() -> None
     assert "written by the upgrade job" not in seams.github.issues[number].body
 
 
-@holds("test_gate_upgrades::test_s047_3")
+# proves: S-047-3
 def test_under_observe_a_proposal_closes_what_is_settled_and_opens_none() -> None:
     seams = Upgrading(OBSERVED)
     decided = seams.github.create_issue(title(FRAGMENTS), f"{marker(FRAGMENTS)}\n", (UPGRADE_LABEL,))
@@ -129,7 +128,6 @@ def test_under_observe_a_proposal_closes_what_is_settled_and_opens_none() -> Non
     assert found.line == "upgrades: 1 closed, 1 withdrawn, [autonomy] upgrade = observe"
 
 
-@holds("test_gate_upgrades::test_s047_4")
 def test_without_an_app_a_proposal_reads_nothing_and_says_so() -> None:
     seams = Upgrading()
     assert seams.swept(None) == SweptUpgrades("upgrades: none proposed, [agents] sets no app_id", None)
@@ -137,14 +135,13 @@ def test_without_an_app_a_proposal_reads_nothing_and_says_so() -> None:
     assert seams.opened == [] and seams.github.issues == {}
 
 
-@holds("test_gate_upgrades::test_s047_10_a_dry")
+# proves: S-047-10
 def test_a_dry_run_names_what_it_would_propose_and_writes_as_nobody() -> None:
     seams = Upgrading()
     assert seams.swept(dry_run=True) == SweptUpgrades("upgrades: would propose changelog-fragments", None)
     assert seams.opened == ["config", "reader"] and seams.github.issues == {}
 
 
-@holds("test_gate_upgrades::test_s047_9")
 def test_a_refused_proposal_is_its_own_error_which_the_gates_check_shows_with_the_fix(tmp_path: Path) -> None:
     found = Upgrading(github=Refused()).swept()
     assert found.stored is not None and found.stored.error is not None
@@ -161,7 +158,6 @@ def test_a_refused_proposal_is_its_own_error_which_the_gates_check_shows_with_th
     assert any(line.startswith("  upgrades") and error in line for line in check.lines())
 
 
-@holds("test_retire_key_upgrades::", "test_s169_upgrades::")
 @pytest.mark.parametrize(
     ("config", "ids"),
     [
@@ -214,7 +210,6 @@ def noticing(writer: Callable[[FakeReads, str], FakeWriter] = FakeWriter) -> Not
     return Noticing(writer(FakeReads({REPO: NEEDING}), REPO))
 
 
-@holds("test_permission_notice::test_s060_2", "test_permission_notice::test_s060_4")
 def test_a_notice_files_one_issue_for_the_maintainers_and_a_later_one_none() -> None:
     seams = noticing()
     assert seams.swept() == SweptPermissions(FILED, Notice(("filed #100 Deployments: read",)))
@@ -226,14 +221,14 @@ def test_a_notice_files_one_issue_for_the_maintainers_and_a_later_one_none() -> 
     assert len(seams.writer.created) == 1
 
 
-@holds("test_permission_notice::test_s060_16_a_gate")
+# proves: S-060-16
 def test_without_an_app_a_notice_reads_nothing_and_says_so() -> None:
     seams = noticing()
     assert seams.swept(None) == SweptPermissions("permissions: none read, [agents] sets no app_id", None)
     assert seams.opened == []
 
 
-@holds("test_permission_notice::test_s060_16_a_dry")
+# proves: S-060-16
 def test_a_dry_run_names_what_it_would_file_and_opens_no_writer() -> None:
     seams = noticing()
     assert seams.swept(dry_run=True) == SweptPermissions("permissions: would file Deployments: read", None)
@@ -244,7 +239,6 @@ def test_a_dry_run_names_what_it_would_file_and_opens_no_writer() -> None:
     assert seams.opened == granted.opened == ["reads"]
 
 
-@holds("test_permission_notice::test_s060_15")
 def test_a_refused_installation_token_files_nothing_and_is_the_notices_error(tmp_path: Path) -> None:
     api, writer = InstallationApi(mint_status=403), noticing().writer
     who = Identity(APP.app_id, APP.slug, APP.bot_id, key_file(tmp_path))
@@ -255,7 +249,6 @@ def test_a_refused_installation_token_files_nothing_and_is_the_notices_error(tmp
     assert found.stored == Notice(error=found.line.removeprefix("permissions failed: "))
 
 
-@holds("test_permission_notice::test_s060_14")
 def test_the_installation_wide_token_is_in_nothing_a_notice_gives_back_and_writes_nothing(tmp_path: Path) -> None:
     api, written = InstallationApi(), list[Identity]()
     held: list[ApiReads] = []
@@ -313,7 +306,7 @@ def due(tmp_path: Path) -> Gate:
     return Gate(tmp_path / proposed.PROPOSED)
 
 
-@holds("test_proposed_on_change::test_s047_21_s060_16_a_gates")
+# proves: S-047-21
 def test_a_gates_first_tick_runs_both_and_keeps_what_they_ran_at(due: Gate) -> None:
     assert due.tick() == ("upgrades: 1 opened", FILED)
     assert due.record() == {
@@ -322,11 +315,7 @@ def test_a_gates_first_tick_runs_both_and_keeps_what_they_ran_at(due: Gate) -> N
     }
 
 
-@holds(
-    "test_proposed_on_change::test_s047_21_s060_16_ticks",
-    "test_gate_upgrades::test_s047_21",
-    "test_permission_notice::test_s060_16_a_tick",
-)
+# proves: S-047-21, S-060-16
 def test_at_the_same_version_and_config_neither_runs_a_sweep_or_not(due: Gate) -> None:
     due.tick()
     due.upgrading.opened.clear()
@@ -345,7 +334,7 @@ def test_at_a_new_version_both_run_once(due: Gate) -> None:
     assert due.tick(sweeping=True) == (None, None)
 
 
-@holds("test_proposed_on_change::test_s047_21_s060_16_a_config")
+# proves: S-047-21
 def test_a_config_edit_runs_the_proposal_once_and_not_the_notice(due: Gate) -> None:
     due.tick()
     due.upgrading.config = OBSERVED
@@ -354,7 +343,7 @@ def test_a_config_edit_runs_the_proposal_once_and_not_the_notice(due: Gate) -> N
     assert due.tick(sweeping=True) == (None, None)
 
 
-@holds("test_proposed_on_change::test_s047_21_s060_16_a_failed")
+# proves: S-047-21
 def test_a_failed_run_waits_for_the_next_sweep(tmp_path: Path) -> None:
     due = Gate(tmp_path / proposed.PROPOSED, Upgrading(github=Refused()), noticing(Refusing))
 
@@ -373,7 +362,7 @@ def test_a_failed_run_waits_for_the_next_sweep(tmp_path: Path) -> None:
     assert [run["failed"] for run in due.record().values()] == [False, False]
 
 
-@holds("test_proposed_on_change::test_s047_21_s060_16_an")
+# proves: S-047-21
 def test_an_unreadable_record_reads_as_neither_ran_and_is_written_again(due: Gate) -> None:
     due.tick()
     kept = due.record()
@@ -383,7 +372,7 @@ def test_an_unreadable_record_reads_as_neither_ran_and_is_written_again(due: Gat
     assert due.record() == kept
 
 
-@holds("test_proposed_on_change::test_s047_21_the")
+# proves: S-047-21
 def test_a_record_is_behind_at_a_new_version_for_what_the_gate_proposes() -> None:
     """What the pre-check's gate side asks before it wants a change check"""
     ran = WriteRuns(WriteRun(V1, None, False), WriteRun(V1, None, False))
@@ -396,7 +385,6 @@ def test_a_record_is_behind_at_a_new_version_for_what_the_gate_proposes() -> Non
 # -- S-131-4: what a sweep no longer keeps
 
 
-@holds("test_remove_state_labels::")
 def test_no_module_at_any_depth_names_labels_json() -> None:
     """An earlier release's file is neither read nor written; the docstrings may speak of it"""
     named = [

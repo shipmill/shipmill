@@ -150,7 +150,7 @@ and records the new hand with `"wake": "idle"`. A hand with `wake` is never due,
 handed on time at most once per idle stretch; a change on the subject (or on what it waits on)
 replaces the hand with one without `wake`, which starts a new stretch.
 
-The prompt (`src/shipmill/gate.py`, `prompt`) names a due subject as spec 061 names a cut one,
+The prompt (`src/shipmill/domain/gate/prompt.py`, `prompt`) names a due subject as spec 061 names a cut one,
 followed by `, idle <n> d`, and adds one line under the list: `#<N> waited <n> d with nothing
 changed since a session wrote nothing on it: act on it if you can; else post its hold with the
 waits-on marker naming the open item it waits on, or ask the maintainer one needs-decision

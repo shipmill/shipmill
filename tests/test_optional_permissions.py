@@ -8,24 +8,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill.agents import Mode
 from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Answer, OptionalPermission, mint
 from shipmill.doctor import APP, doctor, optional_permission_checks, session_app_on_host
-from shipmill.domain.gate.gate_records import Action
 from shipmill.forge.downstream_app import DISPATCH_PERMISSIONS
-from shipmill.github_auth import github_auth
-from shipmill.host.git import Git
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
-from .gate_wiring import exit_of
-from .old_tick import tick_lines
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP
-from .test_gate import NOW, FakeClaude
-from .test_gate_github_auth import ACCESS, ReachApi, auth_of, checkout, config, no_host, tick
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+from .test_gate import NOW
+from .test_gate_github_auth import ReachApi
 
 WITH_DEPLOYMENTS = {**GRANTED, "deployments": "read"}
 PAGE = "https://github.com/organizations/romamo/settings/installations/77"
@@ -77,34 +69,6 @@ def test_d77_another_table_asks_for_no_optional_permission(tmp_path: Path) -> No
     [body] = api.posts
     assert "deployments" not in body["permissions"]  # type: ignore[operator]
     assert token.notices == ()
-
-
-def test_d77_a_gate_whose_installation_lacks_deployments_still_launches_and_warns(
-    checkout: Git, tmp_path: Path
-) -> None:
-    events: list[str] = []
-    api = Granting(events=events)
-    preflight = github_auth(REPO, checkout.root, FakeSigner(), api, run=no_host, clock=lambda: NOW)
-    claude = FakeClaude()
-    decision = tick(checkout, tmp_path, config(Mode.HEADLESS, APP_ID), claude, preflight, auth_of(events), api)
-    assert decision.action is Action.LAUNCH and len(claude.started) == 1
-    assert exit_of(decision) == 0
-    assert events[-2] == f"POST {ACCESS}"
-    assert api.posts[-1] == {"repositories": ["demo"], "permissions": SESSION}
-    shown = tick_lines(decision, "s1", (), (), False)
-    [warning] = [line for line in shown if line.startswith("  warning: ")]
-    assert "lacks the optional permission Deployments: read" in warning and PAGE in warning
-
-
-def test_d77_a_gate_whose_installation_grants_deployments_asks_for_it_and_warns_nothing(
-    checkout: Git, tmp_path: Path
-) -> None:
-    api = Granting(granted=dict(WITH_DEPLOYMENTS))
-    preflight = github_auth(REPO, checkout.root, FakeSigner(), api, run=no_host, clock=lambda: NOW)
-    decision = tick(checkout, tmp_path, config(Mode.HEADLESS, APP_ID), FakeClaude(), preflight, auth_of([]), api)
-    assert decision.action is Action.LAUNCH
-    assert api.posts[-1] == {"repositories": ["demo"], "permissions": {**SESSION, "deployments": "read"}}
-    assert not [line for line in tick_lines(decision, "s1", (), (), False) if "warning:" in line]
 
 
 def test_d77_doctor_warns_naming_the_permission_and_the_installation_page(tmp_path: Path) -> None:
@@ -175,17 +139,3 @@ def test_s060_9_doctor_warns_for_a_missing_optional_permission_no_config_needs(r
     probe = session_app_on_host(key_file(tmp_path), tmp_path, FakeSigner(), Granting(), lambda: NOW)
     [row] = [c for c in doctor(repo.root, repo.github, repo=REPO, session_app=probe) if c.name == APP]
     assert row.status == "WARN" and "lacks the optional permission Deployments: read" in row.detail
-
-
-# proves: S-060-9
-def test_s060_9_the_gate_preflight_warns_for_a_missing_optional_permission_no_config_needs(
-    checkout: Git, tmp_path: Path
-) -> None:
-    """The preflight reads no config's [environments]: its warning names the permission whether
-    or not a config needs it (the checkout here declares none)"""
-    assert not (checkout.root / ".github" / "shipmill.toml").exists()
-    api = Granting()
-    preflight = github_auth(REPO, checkout.root, FakeSigner(), api, run=no_host, clock=lambda: NOW)
-    decision = tick(checkout, tmp_path, config(Mode.HEADLESS, APP_ID), FakeClaude(), preflight, auth_of([]), api)
-    [warning] = [line for line in tick_lines(decision, "s1", (), (), False) if line.startswith("  warning: ")]
-    assert "lacks the optional permission Deployments: read" in warning

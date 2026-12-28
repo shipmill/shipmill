@@ -30,7 +30,7 @@ from shipmill import ops
 type Words = tuple[str, ...]
 """A command's words, such as `("state", "triage")`"""
 
-NOT_COMMANDS = frozenset({"__init__", "entry", "frame"})
+NOT_COMMANDS = frozenset({"__init__", "entry", "frame", "item_read"})
 
 
 type Answer = ops.Result | ops.Effect[Any] | Iterable[ops.Result]

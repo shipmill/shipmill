@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill import marker_text, model, plan_marks
-from shipmill.commands.items_show import GoalReads
+from shipmill.commands.item_read import GoalReads
 from shipmill.forge.reads import GitHubDirection
 from shipmill.model import EdgeType, Holder, ItemFacts, ItemGraph, ItemRef, Node, Triaged
 from shipmill.ops import item_answer

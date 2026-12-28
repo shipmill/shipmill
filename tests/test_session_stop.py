@@ -36,6 +36,7 @@ def test_a_session_at_the_limit_is_stopped_and_its_wait_dropped(record: WaitingF
     assert record.load() == {"new": Wait(NOW, None)}
 
 
+# proves: S-003-13
 def test_a_failed_stop_keeps_every_wait_for_the_next_tick(record: WaitingFile) -> None:
     def stop(session: str) -> None:
         raise ShipmillError(f"no stop of {session}")
@@ -45,6 +46,7 @@ def test_a_failed_stop_keeps_every_wait_for_the_next_tick(record: WaitingFile) -
     assert record.load() == {"a": OLD, "b": OLD}
 
 
+# proves: S-003-14
 @pytest.mark.parametrize("sessions", [[], [blocked("a")]], ids=["none blocked", "one at the limit"])
 def test_a_dry_run_stops_nothing_and_writes_nothing(record: WaitingFile, sessions: list[Session]) -> None:
     stopped: list[str] = []
@@ -53,6 +55,7 @@ def test_a_dry_run_stops_nothing_and_writes_nothing(record: WaitingFile, session
     assert record.load() == {"a": OLD, "b": OLD, "gone": OLD}
 
 
+# proves: S-003-3
 def test_with_none_blocked_the_record_goes_and_the_config_is_not_read(record: WaitingFile) -> None:
     def config() -> AgentsConfig:
         raise AssertionError("the config was read")

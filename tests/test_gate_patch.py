@@ -14,22 +14,16 @@ import pytest
 
 from shipmill.commands import state_watch
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import Action, TickRecord
+from shipmill.domain.gate.gate_records import TickRecord
 from shipmill.domain.gate.watch_row import GateRead
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead, drifted, watch_words
 from shipmill.store.gate_records import save_tick
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 
 from . import watch_out
-from .old_tick import load_tick, watch_state
-from .test_gate import checkout
-from .test_gate_precheck import Forge, tick
-from .test_gate_snapshot import OBSERVING, source
-from .test_gate_walk import NOW, REPO, Source
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+from .test_gate_walk import NOW, REPO
+from .tick_parts import load_tick, watch_state
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -77,32 +71,6 @@ def test_s103_17_the_tier_6_command_carries_the_patch() -> None:
     cmd = watch_words(REPO, Path("/w"), StateRead(), tier=6, patch=Path("/s/snapshot.json"))
     assert cmd[cmd.index("--patch") + 1] == "/s/snapshot.json"
     assert "--patch" not in watch_words(REPO, Path("/w"), StateRead(), tier=6)
-
-
-@dataclass
-class Drifting(Source):
-    """A state read whose tier 6 read found the patching wrong for some issues"""
-
-    drift: list[int] = field(default_factory=list)
-
-
-def test_s103_21_tick_json_records_the_patch_drift(checkout: Git) -> None:
-    found = source()
-    drifting = Drifting(tiers=found.tiers, swept=found.swept, drift=[13, 7])
-    decision = tick(checkout, drifting, Forge(), NOW, agents=OBSERVING)
-    assert decision.action is Action.LAUNCH
-    path = state_dir(checkout) / "tick.json"
-    assert json.loads(path.read_text(encoding="utf-8"))["patch_drift"] == [13, 7]
-    record = load_tick(path)
-    assert record is not None and record.patch_drift == (13, 7)
-
-
-def test_s103_21_a_tick_without_drift_writes_no_key(checkout: Git) -> None:
-    tick(checkout, source(), Forge(), NOW, agents=OBSERVING)
-    path = state_dir(checkout) / "tick.json"
-    assert "patch_drift" not in json.loads(path.read_text(encoding="utf-8"))
-    record = load_tick(path)
-    assert record is not None and record.patch_drift == ()
 
 
 @pytest.mark.parametrize("drift", [[], ["13"], [0], "13"])

@@ -72,6 +72,23 @@ def test_s152_5_a_heads_holder_is_read_through_the_table() -> None:
     assert HEAD_HOLDER[words[53]] is Holder.POSTPONED
 
 
+@pytest.mark.parametrize(
+    ("state", "holder"),
+    [
+        ("PROJECT_HELD", Holder.POSTPONED),
+        ("PROJECT_ACTIVE", Holder.AGENT),
+        ("PROJECT_FOCUS", Holder.MAINTAINER),
+        ("PROJECT_CLOSING", Holder.PEOPLE),
+        ("PROJECT_CLOSED", Holder.NOBODY),
+    ],
+)
+def test_a_heads_row_names_its_holder_as_a_holder(state: str, holder: Holder) -> None:
+    """Spec 173: the row's holder is the type every reader of an item uses, and its --json keeps spec 106's word"""
+    row = project_rows.ProjectRow(7, state, "a head", "", None, 1, 0)
+    assert row.holder is holder
+    assert project_rows.project_json(row)["holder"] == project_rows.PROJECT_HOLDERS[state]
+
+
 def compares_holder_with_text(node: ast.Compare) -> bool:
     """A comparison with a name or attribute called holder on one side and a string literal, or
     a tuple, list, or set of string literals, on the other"""

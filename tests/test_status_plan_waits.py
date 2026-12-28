@@ -21,9 +21,9 @@ from shipmill.status import Row, Verdict, report
 
 from . import fleet_out, watch_out
 from .given import some
-from .old_tick import decide
 from .test_intake_plans import PLANS_NOW, Fake, full_plan, open_plan
 from .test_status_picture import REPO, facts, lines
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

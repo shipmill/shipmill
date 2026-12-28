@@ -20,7 +20,7 @@ import pytest
 
 from shipmill import item_list, model, verdict_row
 from shipmill.commands import window as window_command
-from shipmill.commands.items_show import verdict_inputs
+from shipmill.commands.item_read import verdict_inputs
 from shipmill.commands.script_pr__gate import Asked, Place, PrGate, listing_verdicts, stored
 from shipmill.commands.script_pr__gate import read as pr_gate_read
 from shipmill.config import Table, loads
@@ -35,6 +35,7 @@ from shipmill.forge.gate_incidents import Incidents, open_holds
 from shipmill.forge.gate_shipmill import parse_window
 from shipmill.forge.maintainers import Maintainers
 from shipmill.host.installed import source_checkout
+from shipmill.host.origin_head import state_folder
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.ops import item_answer
 from shipmill.ops.refusal import HOLD_CODES
@@ -45,7 +46,7 @@ from shipmill.present import json_of
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache, NoReads, verdict_store
 from shipmill.store.codec import SCHEMA, TABLES
-from shipmill.store.files import NAME, state_folder
+from shipmill.store.files import NAME
 
 from . import gate_command as gate
 from . import item_commands, source_tree
@@ -497,7 +498,7 @@ def test_s159_5_a_store_that_cant_be_written_prints_and_exits_as_before(tmp_path
     folder.mkdir(parents=True)
     folder.chmod(0o500)
     try:
-        with verdict_store(folder) as opened:
+        with verdict_store(folder, LOCAL) as opened:
             assert opened is None
     finally:
         folder.chmod(0o700)

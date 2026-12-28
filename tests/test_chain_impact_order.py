@@ -25,11 +25,10 @@ from shipmill.errors import ReleaseError
 from shipmill.reconcile.walk import Rows
 
 from . import chains_out, watch_out
-from .old_tick import walked_decision
 from .prompt_text import prompt
 from .test_chains_show import GATED, failing, trusted_only
 from .test_chains_show import Forge as ShowForge
-from .tick_cases import walk
+from .tick_parts import walk, walked_decision
 from .watch_lines import parse_findings
 
 ROOT = Path(__file__).resolve().parents[1]

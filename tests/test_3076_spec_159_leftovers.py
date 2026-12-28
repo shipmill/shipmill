@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill import model, verdict_row
-from shipmill.commands.items_show import verdict_inputs
+from shipmill.commands.item_read import verdict_inputs
 from shipmill.errors import ReleaseError
 from shipmill.model import BaseHead, GateRecord, Rollup
 from shipmill.ops import item_answer

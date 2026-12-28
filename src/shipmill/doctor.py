@@ -101,7 +101,7 @@ from shipmill.forge.plugin_release import Fetch
 from shipmill.forge.plugin_release import pypi as ask_pypi
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
-from shipmill.host import fragments, workflow_files
+from shipmill.host import disk, fragments, workflow_files
 from shipmill.host.checkout import working_tree
 from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git, state_dir
@@ -609,7 +609,7 @@ def cache_check(common: Path, mounts: str | None = None) -> Check | None:
     """S-158-13: a warning when the clone's git common dir, where the item cache sits, is on a
     network or synced file system, whose locks WAL can't trust; None on a local disk. mounts
     stands in for the host's mount table"""
-    why = synced(common, mounts)
+    why = synced(common, disk.mounts() if mounts is None else mounts)
     if why is None:
         return None
     return Check(

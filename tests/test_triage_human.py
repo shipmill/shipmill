@@ -20,8 +20,8 @@ from shipmill.state import triage as triage_state
 from . import threads, triage_rules, watch_out
 from .given import some
 from .in_process import GhFailed, gh_answering, triage_run
-from .old_tick import decide
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)

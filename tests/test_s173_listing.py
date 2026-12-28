@@ -75,6 +75,7 @@ V2 = fixture.Types(
 )
 
 
+# proves: S-149-6
 @pytest.mark.parametrize("case", [*fixture.cases(), "still"])
 def test_s173_20_the_listing_and_a_ticks_items_equal_the_last_releases(case: str) -> None:
     assert EXPECTED.keys() == {*fixture.cases(), "still"}

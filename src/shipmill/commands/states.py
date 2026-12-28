@@ -21,6 +21,7 @@ from shipmill.domain.gate.watch_row import ISSUES
 from shipmill.domain.grammar import KIND_NAME, TRIAGE_STATE, RepoName
 from shipmill.domain.items.triage_patch import READ_KEY
 from shipmill.domain.items.triage_states import states
+from shipmill.host.origin_head import kept_folder
 from shipmill.policy.fleet import fleet_repos, unique
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, journal_moment, load_sessions, load_ticks
 from shipmill.store.gates import gate_job, job_repos
@@ -148,7 +149,7 @@ def state_of(repo: RepoName, home: Path) -> Path | None:
     """S-129-7: the state folder of repo's gate on this host; None when this host has no gate job
     for it, its checkout is gone or is no git checkout, or its state folder is gone"""
     job = gate_job(repo, home)
-    state = None if job is None else job.state
+    state = None if job is None else kept_folder(job.checkout)
     return state if state is not None and state.is_dir() else None
 
 

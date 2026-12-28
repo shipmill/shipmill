@@ -41,7 +41,7 @@ from shipmill.store.preflight_pauses import (
     start_preflight,
 )
 
-from .old_tick import bucket_held
+from .tick_parts import bucket_held
 
 FIXTURES = Path(__file__).parent / "fixtures" / "host_pauses"
 FILES = FIXTURES / "files"
@@ -153,6 +153,7 @@ def test_s026_16_a_hooks_pause_an_older_release_left_holds_no_gate_and_its_histo
 # -- the pauses' rules
 
 
+# proves: S-095-5
 def test_s173_8_a_pause_lifts_with_the_reason_its_journal_keeps() -> None:
     limit = HostPause(End.GITHUB_LIMIT, "s1", NOW, bucket=HOST)
     disk = HostPause(End.DISK, "s1", NOW)
@@ -242,6 +243,7 @@ def test_s173_8_only_a_network_end_and_claudes_403_pause_the_host_and_a_dry_run_
     assert held is not None and held.reason.startswith("network: ")
 
 
+# proves: S-095-5
 def test_s173_8_a_lifted_pause_is_kept_and_holds_no_gate(tmp_path: Path) -> None:
     pause = noted_host(seams(tmp_path), End.DISK, "s1", NOW, False, HOST)
     assert pause is not None

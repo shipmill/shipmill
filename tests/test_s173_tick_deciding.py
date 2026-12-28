@@ -24,7 +24,6 @@ from shipmill.policy.agents import AgentsConfig, Login, Mode, RoleName
 from shipmill.policy.roles import ResolvedRole
 from shipmill.reconcile.tick import tick
 
-from .old_cases import holds
 from .tick_world import (
     HOUR,
     NOW,
@@ -60,7 +59,6 @@ def due(*numbers: int) -> World:
 # -- the room a refreshed config leaves, and the claims
 
 
-@holds("test_gate_uncovered::test_a_refresh_that_lowers")
 def test_a_refresh_that_lowers_max_sessions_starts_nothing_beside_a_running_session() -> None:
     world, last = due(3), launched()
     world.launches.kept = Launches(last, ())
@@ -71,13 +69,7 @@ def test_a_refresh_that_lowers_max_sessions_starts_nothing_beside_a_running_sess
     assert "change check" not in world.seen
 
 
-@holds(
-    "test_gate_claims::test_s102_4_with_every",
-    "test_gate_claims::test_s102_5",
-    "test_gate_claims::test_s102_7",
-    "test_gate_claims::test_s102_4_a_subject",
-    "test_gate_claims::test_s102_4_the_land",
-)
+# proves: S-102-4, S-102-5
 def test_another_sessions_claim_takes_an_item_until_it_lapses() -> None:
     world = due(3)
     world.hands.kept = Handed({ISSUE: Hand(GateSession("s0"), NOW - 30 * HOUR, ended=End.OK)})
@@ -91,7 +83,6 @@ def test_another_sessions_claim_takes_an_item_until_it_lapses() -> None:
     assert ready(tick(world.ports(), world.given())).decision.action is Action.LAUNCH
 
 
-@holds("test_gate_claims::test_s102_10")
 @pytest.mark.parametrize(("numbers", "reads"), [((3, 4, 5), 1), ((), 0)])
 def test_the_claims_are_read_once_and_only_for_an_item_with_subjects(numbers: tuple[int, ...], reads: int) -> None:
     world = due(*numbers)
@@ -100,11 +91,7 @@ def test_the_claims_are_read_once_and_only_for_an_item_with_subjects(numbers: tu
     assert hub.calls.count("matching-refs") == reads
 
 
-@holds(
-    "test_gate_claims::test_s102_4_the_gates_own",
-    "test_gate_max_sessions::test_s116_7_a_claim",
-    "test_gate_uncovered::test_an_item_a_live",
-)
+# proves: S-102-4, S-116-7
 def test_a_claim_of_the_gates_own_sessions_takes_nothing_as_another_holders() -> None:
     last, live = claimed(launched("s1"), 3), claimed(launched("s2", pid=8), 4)
     world = due(3, 4)
@@ -117,7 +104,6 @@ def test_a_claim_of_the_gates_own_sessions_takes_nothing_as_another_holders() ->
     assert found.handing is not None and found.handing.item == issue(3)
 
 
-@holds("test_gate_claims::test_s102_18", "test_gate_uncovered::test_a_sweep_that_finds")
 @pytest.mark.parametrize(("sweep", "dry_run"), [(True, False), (False, False), (True, True)])
 def test_a_sweep_deletes_the_lapsed_claims_of_closed_items(sweep: bool, dry_run: bool) -> None:
     world = due(3)
@@ -134,11 +120,6 @@ def test_a_sweep_deletes_the_lapsed_claims_of_closed_items(sweep: bool, dry_run:
 # -- what stands whatever the tick decides
 
 
-@holds(
-    "test_gate_precheck::test_s103_8_a_change_check",
-    "test_gate_precheck_move::test_s138_12_a_move",
-    "test_gate_precheck::test_s103_5_a_wait",
-)
 @pytest.mark.parametrize(("waits", "outside"), [("acme/lib", True), ("Acme/App", False), (None, False)])
 def test_a_change_check_that_went_through_settles_the_pre_check(waits: str | None, outside: bool) -> None:
     """S-103-8, #2483: a wait on another repo's item, which no pre-check read sees, keeps the 60-minute floor"""
@@ -166,12 +147,7 @@ def test_a_hand_that_waits_on_another_repos_item_keeps_that_floor_too(repo: str,
 ASKS = WatchRow("NEEDS_DECISION", REPO, "#5 #6", False)
 
 
-@holds(
-    "test_gate_decisions::test_s005_12_a_launching",
-    "test_gate_decisions::test_s005_12_a_newly",
-    "test_gate_decisions::test_s005_15_json",
-    "test_gate_decisions::test_s005_13_an_item",
-)
+# proves: S-005-12, S-005-13, S-005-15
 def test_the_items_that_wait_on_a_decision_are_recorded_as_tier_4_read_them() -> None:
     world = due()
     world.state.tiers[4] = [ASKS]
@@ -180,7 +156,7 @@ def test_the_items_that_wait_on_a_decision_are_recorded_as_tier_4_read_them() ->
     assert found.walk is not None and found.walk.asked == (Asked(5, NOW, 0), Asked(6, NOW, 0))
 
 
-@holds("test_gate_decisions::test_s005_12_interactive")
+# proves: S-005-12
 def test_an_interactive_gate_records_no_waiting_item() -> None:
     world = due()
     world.agents = config(Mode.INTERACTIVE)
@@ -189,7 +165,7 @@ def test_an_interactive_gate_records_no_waiting_item() -> None:
     assert world.files.recorded == []
 
 
-@holds("test_gate_walk::test_s046_11_a_failed_tier_4", "test_gate_decisions::test_s005_12_a_later")
+# proves: S-005-12, S-046-11
 @pytest.mark.parametrize(
     ("found", "asked", "reads", "kept"),
     [
@@ -222,11 +198,6 @@ def failing(*numbers: int) -> Flight:
     return Flight(failing=numbers)
 
 
-@holds(
-    "test_gate_in_flight::test_s048_22",
-    "test_gate_in_flight::test_s048_25",
-    "test_gate_quiet_handed::test_s138_10_a_quiet",
-)
 def test_a_quiet_tick_names_what_is_in_flight_and_any_other_names_none() -> None:
     world = due()
     world.state.found = Changes("sig", flight=failing(8))
@@ -241,11 +212,6 @@ def dead(count: int = 3) -> Dead:
     return Dead("s1", Path("/log"), 40, False, "boom", Deaths(count, NOW - HOUR), end=End.ERROR)
 
 
-@holds(
-    "test_gate_backoff::test_s089_11_the_hold",
-    "test_gate_auth::test_a_third_dead_session",
-    "test_gate_claims::test_s102_9_the_tick",
-)
 def test_a_walk_with_every_item_handed_after_a_death_says_the_session_died() -> None:
     world = due(3)
     world.launches.kept = Launches(launched("s1"))
@@ -258,7 +224,6 @@ def test_a_walk_with_every_item_handed_after_a_death_says_the_session_died() -> 
     assert world.files.kept_walk is not None and not world.checks.refusals
 
 
-@holds("test_gate_waits_on_maintainer::", "test_gate_uncovered::test_a_walk_that_met")
 @pytest.mark.parametrize("claim", [False, True])
 def test_a_walk_whose_every_hand_waits_on_the_maintainer_says_so(claim: bool) -> None:
     """#2602; never when a claim of another session took an item too"""
@@ -306,10 +271,7 @@ class Probe:
         return {"ok": self.ok, "problem": self.problem}
 
 
-@holds(
-    "test_gate_github_auth::test_s048_1_a_launch",
-    "test_gate_github_auth::test_s048_2",
-)
+# proves: S-048-1, S-048-2
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_launch_every_check_lets_through_is_ready_and_leaves_its_walk_unwritten(mode: Mode) -> None:
     world = due(3)
@@ -328,7 +290,7 @@ def test_a_launch_every_check_lets_through_is_ready_and_leaves_its_walk_unwritte
     assert "write the walk" not in world.seen and not world.checks.refusals
 
 
-@holds("test_gate_headless::test_s005_11_headless_with_an_app", "test_gate_headless::test_s005_2")
+# proves: S-005-22
 def test_an_apps_sessions_write_as_its_bot_and_ask_as_nobody_else() -> None:
     world = due(3)
     world.agents = replace(config(), app_id=7)
@@ -336,15 +298,7 @@ def test_an_apps_sessions_write_as_its_bot_and_ask_as_nobody_else() -> None:
     assert (decision.writes_as, decision.asks_as) == ("app-bot[bot]", None)
 
 
-@holds(
-    "test_gate_auth::test_a_lost_login",
-    "test_gate_auth::test_claude_missing",
-    "test_gate_auth::test_the_tick_record",
-    "test_gate_github_auth::test_s048_1_a_failing",
-    "test_gate_github_auth::test_s048_3",
-    "test_gate_token::test_s035_12",
-    "test_gate_api_key::test_s100_11",
-)
+# proves: S-048-1, S-100-11
 @pytest.mark.parametrize("which", ["login", "github"])
 def test_a_check_that_fails_stops_the_launch_pauses_the_host_and_leaves_the_change_unread(which: str) -> None:
     world = due(3)
@@ -408,13 +362,7 @@ def test_s031_32_an_interactive_session_starts_and_so_does_one_whose_list_names_
 # -- a dry run
 
 
-@holds(
-    "test_gate::test_a_dry_run_launches",
-    "test_gate_headless::test_s005_19",
-    "test_gate_auth::test_a_dry_run_asks",
-    "test_gate_claims::test_s102_8_a_dry_run",
-    "test_gate_app::test_s004_11",
-)
+# proves: S-004-11
 def test_a_dry_runs_launch_reads_every_check_prepares_nothing_and_ends() -> None:
     world = due(3)
     world.checks.auth = ClaudeAuth(None)
@@ -423,7 +371,6 @@ def test_a_dry_runs_launch_reads_every_check_prepares_nothing_and_ends() -> None
     assert {"login check", "github check", "plugin read"} <= set(world.seen) and "prepare" not in world.seen
 
 
-@holds("test_gate_auth::test_a_dead_session_while")
 def test_a_dry_runs_launch_after_a_death_says_the_session_died() -> None:
     world = due(4)
     world.launches.kept = Launches(launched("s1"))
@@ -433,7 +380,7 @@ def test_a_dry_runs_launch_after_a_death_says_the_session_died() -> None:
     assert found.reason.startswith("session s1 ended 40 s after its launch") and "starting another" in found.reason
 
 
-@holds("test_gate_hands::test_s061_12")
+# proves: S-061-12
 @pytest.mark.parametrize(
     ("again", "detail", "cut"),
     [((3, 4), "HANDOFF_DUE #3 #4", ()), ((4,), "HANDOFF_DUE #4", (4,)), ((), None, ())],
@@ -478,11 +425,6 @@ def test_why_the_item_cache_kept_no_list_is_said() -> None:
 # -- how the state is read, and what a launch needs to know
 
 
-@holds(
-    "test_gate_headless::test_s005_11_headless_reads",
-    "test_gate_headless::test_d21_interactive_passes",
-    "test_roles_wiring::test_s036_5_a_gate_that_never",
-)
 @pytest.mark.parametrize("app", [False, True])
 @pytest.mark.parametrize("mode", list(Mode))
 def test_the_state_is_read_with_the_modes_trust_the_apps_login_and_the_roles(mode: Mode, app: bool) -> None:
@@ -496,7 +438,6 @@ def test_the_state_is_read_with_the_modes_trust_the_apps_login_and_the_roles(mod
     assert read.roles == (role,)
 
 
-@holds("test_gate_headless::test_d21_an_interactive_launch", "test_gate_headless::test_s005_6")
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_launch_that_cant_read_whose_login_it_is_starts_nothing(mode: Mode, dry_run: bool) -> None:
@@ -508,8 +449,6 @@ def test_a_launch_that_cant_read_whose_login_it_is_starts_nothing(mode: Mode, dr
     assert "prepare" not in world.seen
 
 
-@holds("test_gate_real_ticks::test_a_tick_after_a_failed")
-@holds("test_gate_real_ticks::test_a_read_that_fails")
 def test_a_state_read_that_fails_ends_the_tick_with_its_walk_unwritten() -> None:
     world = due()
     world.state.broken = ShipmillError("gh api graphql failed: error connecting")
@@ -518,12 +457,6 @@ def test_a_state_read_that_fails_ends_the_tick_with_its_walk_unwritten() -> None
     assert world.files.kept_walk is None and "write held.json" not in world.seen
 
 
-@holds(
-    "test_gate_held::test_s130_14_a_walk_that_read",
-    "test_gate_held::test_s130_14_a_walk_that_skipped",
-    "test_gate_held::test_s130_14_a_tick_with_no_change",
-    "test_gate_held::test_s130_14_the_line",
-)
 def test_the_candidates_a_walk_held_are_kept_with_the_tiers_it_read() -> None:
     world = due()
     world.agents = replace(config(), questions=2)
@@ -539,7 +472,7 @@ def test_the_candidates_a_walk_held_are_kept_with_the_tiers_it_read() -> None:
     assert quiet.files.holding == [((), None)]
 
 
-@holds("test_gate_decisions::test_s005_13_a_watch_row")
+# proves: S-005-13
 def test_a_waiting_row_that_names_anything_but_items_fails_the_tick() -> None:
     world = due()
     world.state.tiers[4] = [WatchRow("NEEDS_DECISION", REPO, "#7 title", False)]

@@ -1,6 +1,6 @@
 """The cases the pre-check and the tick's read token are held to when they leave the old gate (spec 173, slice
 12; S-173-16): state files, GitHub's answers, and what the published 0.415.1 read and decided on them, kept in
-`fixtures/precheck/0.415.1.json`. The golden files count no read, so the count stands here
+`fixtures/precheck/0.415.1.json`. The count of its reads stands here alone
 
 Record again with the published wheel alone, never this checkout:
 

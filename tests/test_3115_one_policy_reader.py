@@ -17,7 +17,7 @@ RULES_OF = """
 import datetime as dt, json, subprocess, sys
 from pathlib import Path
 
-from shipmill.commands.items_show import Host, ReadSettings, triage_rules
+from shipmill.commands.item_read import Host, ReadSettings, triage_rules
 from shipmill.store.cache import Cache
 
 top, folder, repo, mounts = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]

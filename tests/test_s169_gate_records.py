@@ -7,12 +7,10 @@ tick.json's `waits` on each handed pull request (S-138-11), which `fixture.rewri
 import json
 import subprocess
 import sys
-from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
@@ -107,19 +105,12 @@ def test_s169_21_a_tick_with_a_key_of_a_later_release_reads_without_it(tmp_path:
         codec.load_tick(path, CATALOGUE)
 
 
-def names(module: object, wanted: Iterable[str]) -> dict[str, object]:
-    return {name: getattr(module, name) for name in wanted}
-
-
 def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
-    """Each record's type is `domain.gate.gate_records`' and its reader `store.gate_records`', and the old
-    `history` holds the same objects under the names old code imports"""
-    types = ["TickLine", "SessionEnd", "Launched", "Phases", "Ready", "Wait", "WaitFrom"]
-    found = names(history, types)
-    assert found == names(records, types)
-    assert {getattr(t, "__module__", None) for t in found.values()} == {records.__name__}
-    moved = "load_ticks load_sessions append"
-    assert names(history, moved.split()) == names(codec, moved.split())
+    """Each record's type is `domain.gate.gate_records`' own and its reader `store.gate_records`' own"""
+    types = ("TickLine", "SessionEnd", "Launched", "Phases", "Ready", "Wait", "WaitFrom")
+    assert {getattr(records, name).__module__ for name in types} == {records.__name__}
+    readers = ("load_ticks", "load_sessions", "append")
+    assert {getattr(codec, name).__module__ for name in readers} == {codec.__name__}
 
 
 def test_s169_21_reading_a_record_loads_no_gate_walk_or_github_client() -> None:

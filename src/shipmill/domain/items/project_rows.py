@@ -10,6 +10,7 @@ from typing import Any
 
 from shipmill.domain.grammar import CHECKED_NOTE, CLEANUP_SECTION, SECTION_START, UNCHECKED
 from shipmill.domain.items import item_text, label_registry
+from shipmill.domain.items.holder import HEAD_HOLDER, Holder
 from shipmill.domain.items.intake_answers import stop_reason
 from shipmill.domain.items.intake_text import by_login, fail, filed_item, is_question, labels, timestamp, trusted_author
 from shipmill.domain.items.item_rules import PROJECT_LABEL, Work, is_check, linked_prs, reverts, work_rule
@@ -86,9 +87,14 @@ class ProjectRow:
     labelled: str | None = None  # when it was labelled project, ISO 8601 (the order of heads with no plan)
 
     @property
-    def holder(self) -> str | None:
-        """S-106-31: a closing head whose check issue closed is an agent's: the check ran, and
-        triage reads the head UNBLOCKED, so a gate session closes it"""
+    def holder(self) -> Holder:
+        """Who holds the head, as every reader of an item names one (S-152-1)"""
+        return HEAD_HOLDER[self.word or "none"]
+
+    @property
+    def word(self) -> str | None:
+        """Spec 106's word for the holder, which `--json` prints. S-106-31: a closing head whose check issue
+        closed is an agent's: the check ran, and triage reads the head UNBLOCKED, so a gate session closes it"""
         if self.state == "PROJECT_CLOSING" and CHECKED_NOTE.fullmatch(self.note):
             return "agent"
         return PROJECT_HOLDERS[self.state]
@@ -384,7 +390,7 @@ def project_json(row: ProjectRow) -> dict[str, Any]:
         "state": row.state,
         "title": row.title,
         "note": row.note,
-        "holder": row.holder,
+        "holder": row.word,
         "check": row.check,
         "parts": {"open": row.parts_open, "closed": row.parts_closed},
     }

@@ -13,45 +13,40 @@ from pathlib import Path
 import pytest
 
 import shipmill
-from shipmill.agents import AgentsConfig
-from shipmill.autonomy import Hold
 from shipmill.cli import _parser
 from shipmill.commands.gate import STATE_FILES
-from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.prompt import gate_paragraph, headless_paragraph
-from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS, SANDBOX_REFUSED
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.session_launch import SANDBOX_REFUSED
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV
-from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
-from shipmill.host.sandbox import DEFAULT_DOMAINS, DENIED, GH_CONFIG, TOKEN_CACHES, Where, launch, project_folder
+from shipmill.host.sandbox import (
+    DENIED,
+    GH_CONFIG,
+    TOKEN_CACHES,
+    WIDENING_FIX,
+    WIDENS,
+    Unconfined,
+    Where,
+    launch,
+    project_folder,
+)
 from shipmill.host.session_sandbox import Sandboxer, sandbox_for, trusted_sandbox
 from shipmill.launchd import build, cli_fix, read_job
 from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
-from shipmill.policy.sandbox import Domain, SandboxConfig, SandboxPath
-from shipmill.store.launches import RECORD
+from shipmill.policy.sandbox import Domain, GrantKind, SandboxConfig
 
 from . import source_tree
 from .gate_wiring import asked
-from .prompt_text import prompt
 from .test_app import APP_ID, REPO
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (
     LOGIN,
     NAME,
     SESSION,
-    STARTED,
-    Reads,
     Spawned,
-    headless,
-    interactive,
-    login,
-    same,
-    snapshot,
 )
 from .test_launchd import nothing, tools
-from .tick_cases import gate
 
 KEY = f"app-{APP_ID}.pem"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"]
@@ -93,29 +88,6 @@ def sandboxer(git: Git, home: Path, config: SandboxConfig = NONE_DECLARED) -> Sa
     return sandbox_for(git, REPO, home, STATE_FILES, declared(config), lambda: None)
 
 
-def tick(
-    git: Git,
-    agents: AgentsConfig,
-    claude: FakeClaude | ClaudeCli,
-    sandbox: Sandboxer | None,
-) -> tuple[Action, str | None]:
-    decision, launched, _, _ = gate(
-        git,
-        REPO,
-        lambda: agents,
-        claude,
-        Reads(),
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=login,
-        started=same(STARTED),
-        new_session=lambda: SESSION,
-        sandbox=sandbox,
-    )
-    return decision.action, launched
-
-
 def started_settings(spawned: Spawned) -> tuple[list[str], dict[str, object]]:
     """The one headless command spawned, and its one --settings JSON"""
     [(cmd, _, _)] = spawned.commands
@@ -131,41 +103,7 @@ def filesystem(settings: dict[str, object]) -> dict[str, list[str]]:
     return found
 
 
-def deny_rules(settings: dict[str, object]) -> list[str]:
-    permissions = settings["permissions"]
-    assert isinstance(permissions, dict)
-    rules: list[str] = permissions["deny"]
-    return rules
-
-
-def sandboxed_launch(
-    git: Git, home: Path, config: SandboxConfig = NONE_DECLARED
-) -> tuple[list[str], dict[str, object]]:
-    spawned = Spawned()
-    claude = ClaudeCli([], run=spawned.runner, spawn=spawned)
-    assert tick(git, headless(), claude, sandboxer(git, home, config)) == (Action.LAUNCH, str(SESSION))
-    return started_settings(spawned)
-
-
 # S-087-2
-
-
-def test_s087_2_a_sandboxed_launch_passes_one_settings_json_with_the_env_and_the_sandbox(
-    checkout: Git, home: Path
-) -> None:
-    cmd, settings = sandboxed_launch(checkout, home)
-    sandbox = settings["sandbox"]
-    assert isinstance(sandbox, dict)
-    assert sandbox["enabled"] is True
-    assert sandbox["allowUnsandboxedCommands"] is False
-    assert sandbox["failIfUnavailable"] is True
-    assert "excludedCommands" not in sandbox
-    env = settings["env"]
-    assert isinstance(env, dict)
-    assert env[GATE_SESSION] == "1" and env[MAINTAINER] == LOGIN
-    assert set(settings) == {"autoMemoryEnabled", "env", "sandbox", "permissions"}  # #2702
-    told = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout), flags=["--trusted-only"])  # S-103-13
-    assert cmd[-1] == told + "\n\n" + headless_paragraph(LOGIN)
 
 
 def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_two_folders(
@@ -191,43 +129,7 @@ def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_t
     }
 
 
-def test_s087_2_an_interactive_launch_is_unchanged_and_never_builds_a_sandbox(checkout: Git) -> None:
-    spawned = Spawned()
-    claude = ClaudeCli(["--permission-mode=auto"], run=spawned.runner, spawn=spawned)
-
-    def unbuilt(env: object) -> object:
-        raise AssertionError("an interactive launch builds no sandbox")
-
-    assert tick(checkout, interactive(), claude, unbuilt) == (Action.LAUNCH, "s9")  # type: ignore[arg-type]
-    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + gate_paragraph(LOGIN)
-    assert spawned.run[1] == ["claude", "--bg", "-n", NAME, "--permission-mode=auto", text]
-    assert spawned.commands == []
-
-
-def test_s087_2_no_launch_writes_a_settings_file(checkout: Git, home: Path) -> None:
-    sandboxed_launch(checkout, home)
-    for folder in (checkout.root, home):
-        written = [p for p in folder.rglob("*") if p.name in ("settings.json", "settings.local.json", ".mcp.json")]
-        assert written == []
-
-
 # S-087-3
-
-
-def test_s087_3_every_path_a_session_cant_read_is_denied_existing_or_not(checkout: Git, home: Path) -> None:
-    (home / ".ssh").mkdir()
-    _, settings = sandboxed_launch(checkout, home)
-    denied = filesystem(settings)["denyRead"]
-    expected = [str(home / p) for p in DENIED]
-    assert expected == denied[: len(DENIED)]
-    for path in expected:
-        assert not path.startswith("~") and Path(path).is_absolute()
-        assert {f"Read(/{path})", f"Read(/{path}/**)", f"Edit(/{path})", f"Edit(/{path}/**)"} <= set(
-            deny_rules(settings)
-        )
-    assert {
-        str(home / p) for p in (".ssh", ".aws", "Library/Keychains", ".config/gh/hosts.yml", ".claude.json")
-    } <= set(denied)
 
 
 def test_s087_3_the_list_is_the_specs() -> None:
@@ -250,20 +152,6 @@ def test_s087_3_the_list_is_the_specs() -> None:
         ".claude/.credentials.json",
         ".claude/history.jsonl",
     )
-
-
-def test_s087_3_a_declared_read_entry_is_taken_out_of_the_list(checkout: Git, home: Path, tmp_path: Path) -> None:
-    (home / ".config" / "shipmill").mkdir(parents=True)
-    (home / ".config" / "shipmill" / "some-tool").write_text("x", encoding="utf-8")
-    config = SandboxConfig(
-        read=(SandboxPath("~/.aws"), SandboxPath(str(home / ".kube")), SandboxPath("~/.config/shipmill"))
-    )
-    _, settings = sandboxed_launch(checkout, home, config)
-    denied = filesystem(settings)["denyRead"]
-    for kept in (home / ".aws", home / ".kube", home / ".config" / "shipmill" / "some-tool"):
-        assert str(kept) not in denied
-        assert f"Read(/{kept})" not in deny_rules(settings)
-    assert str(home / ".ssh") in denied
 
 
 # S-087-4
@@ -315,30 +203,6 @@ def test_s087_4_an_entry_created_after_one_launch_is_denied_at_the_next(checkout
 # S-087-5
 
 
-def test_s087_5_the_write_scope_is_exactly_the_specs_and_the_env_names_the_two_folders(
-    checkout: Git, home: Path
-) -> None:
-    config = SandboxConfig(write=(SandboxPath("~/.cache/pnpm"), SandboxPath("/opt/cache")))
-    _, settings = sandboxed_launch(checkout, home, config)
-    root = checkout.root.resolve()
-    common = root / ".git"
-    uv = home / ".cache" / "shipmill" / "romamo-demo" / "uv"
-    assert filesystem(settings)["allowWrite"] == [
-        str(root),
-        str(root / ".claude" / "worktrees"),
-        str(common),
-        str(uv),
-        str(home / ".cache" / "pnpm"),
-        "/opt/cache",
-    ]
-    env = settings["env"]
-    assert isinstance(env, dict)
-    assert env["UV_CACHE_DIR"] == str(uv) and uv.is_dir()
-    gh = common / "shipmill" / "gh-config"
-    assert env["GH_CONFIG_DIR"] == str(gh) and gh.is_dir() and list(gh.iterdir()) == []
-    assert str(home / ".config" / "gh" / "hosts.yml") in filesystem(settings)["denyRead"]
-
-
 def test_s087_5_gh_config_is_created_empty_before_each_launch(checkout: Git, home: Path) -> None:
     gh = state_dir(checkout) / "gh-config"
     gh.mkdir(parents=True)
@@ -382,21 +246,6 @@ def test_s087_6_deny_write_names_the_git_config_hooks_state_and_settings_files(h
         str(root / ".claude" / "settings.local.json"),
         str(root / ".mcp.json"),
     ]
-
-
-def test_s087_6_the_gate_denies_its_own_state_files_and_keeps_the_token_caches_writable(
-    checkout: Git, home: Path
-) -> None:
-    state = state_dir(checkout).resolve()
-    state.mkdir(parents=True)
-    for name in ("app-token.json", "app-token-product-romamo.json"):
-        (state / name).write_text("{}", encoding="utf-8")
-    _, settings = sandboxed_launch(checkout, home)
-    deny = filesystem(settings)["denyWrite"]
-    assert {str(state / n) for n in STATE_FILES} <= set(deny)
-    assert {"gate.json", "tick.json", "handed.json", "cursor.json", "bin", "sessions"} <= set(STATE_FILES)
-    for writable in ("app-token.json", "app-token-product-romamo.json", "gh-config"):
-        assert str(state / writable) not in deny
 
 
 PATH_METHODS = frozenset({"absolute", "resolve"})
@@ -504,56 +353,7 @@ def test_s087_6_a_linked_worktree_denies_the_main_trees_settings_files_too(home:
             assert str(tree / name) in deny
 
 
-# S-087-7
-
-
-def test_s087_7_edit_and_write_are_narrowed_to_the_write_scope_and_the_memory_folder(checkout: Git, home: Path) -> None:
-    cmd, settings = sandboxed_launch(checkout, home)
-    allowed = cmd[cmd.index("--allowedTools") + 1]
-    scope = filesystem(settings)["allowWrite"]
-    memory = home / ".claude" / "projects" / project_folder(checkout.root.resolve()) / "memory"
-    paths = [*scope, str(memory)]
-    edits = " ".join(f"Edit(/{p}/**)" for p in paths)
-    writes = " ".join(f"Write(/{p}/**)" for p in paths)
-    assert allowed == (
-        f"Read {edits} {writes} Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
-        " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
-    )
-    entries = allowed.split(" ")
-    assert "Edit" not in entries and "Write" not in entries
-    assert HEADLESS_TOOLS.endswith(" Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)")
-    assert allowed.endswith(" Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)")
-
-
-def test_2496_a_sandboxed_launch_carries_the_same_deny_list(checkout: Git, home: Path) -> None:
-    cmd, _ = sandboxed_launch(checkout, home)
-    assert cmd.count("--disallowedTools") == 1
-    assert cmd[cmd.index("--disallowedTools") + 1] == HEADLESS_DENIED
-    assert cmd.index("--disallowedTools") < cmd.index("--session-id")
-
-
 # S-087-8
-
-
-def test_s087_8_allowed_domains_are_exactly_the_defaults_and_the_declared(checkout: Git, home: Path) -> None:
-    config = SandboxConfig(domains=(Domain("registry.npmjs.org"), Domain("*.example.com")))
-    _, settings = sandboxed_launch(checkout, home, config)
-    sandbox = settings["sandbox"]
-    assert isinstance(sandbox, dict)
-    assert sandbox["network"] == {
-        "allowedDomains": [
-            "github.com",
-            "*.github.com",
-            "*.githubusercontent.com",
-            "pypi.org",
-            "files.pythonhosted.org",
-            "astral.sh",
-            "*.astral.sh",
-            "registry.npmjs.org",
-            "*.example.com",
-        ]
-    }
-    assert len(DEFAULT_DOMAINS) == 7
 
 
 def commit_config(git: Git, text: str) -> None:
@@ -602,92 +402,7 @@ def test_s087_12_the_refused_flags_are_the_specs() -> None:
     assert SANDBOX_REFUSED == ("--settings", "--add-dir")
 
 
-@pytest.mark.parametrize("arg", ["--settings", "--settings={}", "--add-dir", "--add-dir=/tmp"])
-def test_s087_12_with_the_sandbox_on_settings_or_add_dir_exits_2_and_stops_and_starts_nothing(
-    checkout: Git, home: Path, arg: str
-) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")], args=("--allowedTools", "Bash(npm *)", arg))
-    with pytest.raises(ReleaseError) as caught:
-        tick(checkout, headless(), claude, sandboxer(checkout, home))
-    flag = arg.split("=", 1)[0]
-    assert str(caught.value).startswith(f"--claude-arg {flag} is refused with --sandbox")
-    assert "[agents.sandbox]" in (caught.value.fix or "")
-    assert (claude.started, claude.launched, claude.stopped) == ([], [], [])
-    assert not (state_dir(checkout) / RECORD).exists()
-
-
-@pytest.mark.parametrize("args", [("--allowedTools", "Bash(npm *)"), ("--disallowedTools", "WebFetch")])
-def test_s087_12_allowed_and_disallowed_tools_pass(checkout: Git, home: Path, args: tuple[str, ...]) -> None:
-    claude = FakeClaude([bg("old", "idle", "done")], args=args)
-    assert tick(checkout, headless(), claude, sandboxer(checkout, home)) == (Action.LAUNCH, str(SESSION))
-    assert claude.stopped == ["old"] and claude.sandboxes[0] is not None
-
-
-@pytest.mark.parametrize("arg", ["--settings", "--add-dir=/tmp"])
-def test_s087_12_without_the_sandbox_the_flags_pass_as_before(checkout: Git, arg: str) -> None:
-    claude = FakeClaude(args=(arg,))
-    assert tick(checkout, headless(), claude, None) == (Action.LAUNCH, str(SESSION))
-    assert claude.sandboxes == [None]
-
-
 # S-087-19
-
-
-def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(checkout: Git) -> None:
-    spawned = Spawned()
-    claude = ClaudeCli(["--allowedTools", "Bash(npm *)"], run=spawned.runner, spawn=spawned)
-    assert tick(checkout, headless(), claude, None) == (Action.LAUNCH, str(SESSION))
-    [(cmd, _, _)] = spawned.commands
-    told = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout), flags=["--trusted-only"])  # S-103-13
-    text = told + "\n\n" + headless_paragraph(LOGIN)
-    assert cmd == [
-        "claude",
-        "-p",
-        "--permission-prompts",
-        "none",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--allowedTools",
-        "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
-        " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)",
-        "--disallowedTools",  # #2496: the deny list
-        "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow",
-        "--session-id",
-        str(SESSION),
-        "--setting-sources",  # spec 139
-        "project,local",
-        "--settings",
-        json.dumps(
-            {"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}}
-        ),  # #2702, S-119-3
-        "-n",
-        NAME,
-        "--allowedTools",
-        "Bash(npm *)",
-        "--",
-        text,
-    ]
-
-
-def test_s087_19_gate_sandbox_turns_the_sandbox_on(checkout: Git, home: Path) -> None:
-    assert asked(["gate", REPO, "--sandbox"]).sandbox is True
-    assert asked(["gate", REPO]).sandbox is False
-    claude = FakeClaude()
-    tick(checkout, headless(), claude, sandboxer(checkout, home))
-    [sandbox] = claude.sandboxes
-    assert sandbox is not None and sandbox.settings["sandbox"]["enabled"] is True  # type: ignore[index]
-
-
-def test_s087_14_a_sandboxed_launch_is_recorded_sandboxed(checkout: Git, home: Path) -> None:
-    # the first tick after it ended reads its log for the sandbox's refusals; an unsandboxed one's never
-    tick(checkout, headless(), FakeClaude(), sandboxer(checkout, home))
-    assert json.loads((state_dir(checkout) / RECORD).read_text(encoding="utf-8"))["sandboxed"] is True
-
-
-def test_s087_14_a_launch_without_the_sandbox_records_no_sandboxed(checkout: Git) -> None:
-    tick(checkout, headless(), FakeClaude(), None)
-    assert "sandboxed" not in json.loads((state_dir(checkout) / RECORD).read_text(encoding="utf-8"))
 
 
 def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) -> None:
@@ -704,3 +419,39 @@ def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) ->
     pinned.plist.write_bytes(pinned.document)
     fix = cli_fix(read_job(REPO, tmp_path), REPO)  # a rewrite keeps the sandbox
     assert fix.endswith(f"launchd {REPO} --sandbox")
+
+
+# S-087-13, S-087-17
+
+
+@pytest.mark.parametrize(
+    ("settings", "key"),
+    [
+        ({"sandbox": {"enabled": False}}, "sandbox"),
+        ({"permissions": {"defaultMode": "bypassPermissions"}}, "permissions.defaultMode"),
+        ({"permissions": {"additionalDirectories": ["/"]}}, "permissions.additionalDirectories"),
+    ],
+)
+def test_s087_13_no_sandbox_is_built_over_a_settings_file_that_widens_it(
+    checkout: Git, home: Path, settings: dict[str, object], key: str
+) -> None:
+    path = checkout.root / ".claude" / "settings.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    with pytest.raises(ShipmillError) as refused:
+        sandboxer(checkout, home)(None)
+    assert str(refused.value) == f"{path} sets {key}, {WIDENS}" and refused.value.fix == WIDENING_FIX
+
+
+def test_s087_17_no_sandbox_is_built_on_a_host_that_cant_confine(checkout: Git, home: Path) -> None:
+    host = Unconfined("no bwrap", "install it")
+    build = sandbox_for(checkout, REPO, home, STATE_FILES, declared(NONE_DECLARED), lambda: host)
+    asked: list[object] = []
+
+    def granting(table: SandboxConfig | None) -> tuple[GrantKind, ...]:
+        asked.append(table)
+        return ()
+
+    with pytest.raises(ShipmillError) as refused:
+        build(None, granting)
+    assert (str(refused.value), refused.value.fix, asked) == (host.message, "install it", [])

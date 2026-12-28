@@ -9,113 +9,50 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands._history import chart
 from shipmill.domain.gate import host_pauses
-from shipmill.domain.gate.gate_records import End
-from shipmill.domain.gate.host_pause import DISK_FLOOR, HostPause, Rate
+from shipmill.domain.gate.gate_records import End, utc
+from shipmill.domain.gate.host_pause import HostPause
+from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.errors import ReleaseError
 from shipmill.github_budget import HOST, Bucket
-from shipmill.host.git import Git
 from shipmill.store import host_pauses as pause_store
+from shipmill.store.gate_records import TICKS, append
 from shipmill.store.host_pause import journal_pause
+from shipmill.store.host_pauses import PAUSES
 
 from .host_commands import main, refused
-from .test_gate import checkout
-from .test_gate_ends import INIT, OK
-from .test_gate_outside_ends import DISK_FULL, GH_LIMIT, HostGate, folder
-from .test_gate_pause import SESSION as LAUNCHED
+from .test_gate_outside_ends import folder
 from .test_gate_prune import GATE, REPO, repo
 from .test_gate_walk import NOW
 from .test_history import gate_state
 from .test_history_chart import SVG, at, root, tick, titled
 from .test_worktrees import Checkout
 
-__all__ = ["checkout", "folder", "repo"]  # the fixtures, imported for the tests below
+__all__ = ["folder", "repo"]  # the fixtures, imported for the tests below
 
 APP_HERE = Bucket.app(7, "romamo")  # an App bucket on the gate repo's owner (REPO is romamo/demo)
 APP_ELSEWHERE = Bucket.app(7, "someone-else")
 
 
-def line(minutes: float, event: str, cause: str = "github_limit", bucket: Bucket | None = HOST) -> history.PauseLine:
-    return history.PauseLine(at(minutes), event, cause, bucket, f"{event} of {cause}")
+def line(minutes: float, event: str, cause: str = "github_limit", bucket: Bucket | None = HOST) -> PauseLine:
+    return PauseLine(at(minutes), event, cause, bucket, f"{event} of {cause}")
 
 
-def journalled(folder: Path) -> list[dict[str, object]]:
-    return [json.loads(text) for text in (folder / history.PAUSES).read_text(encoding="utf-8").splitlines()]
-
-
-def write(folder: Path, *lines: history.PauseLine) -> None:
+def write(folder: Path, *lines: PauseLine) -> None:
     for found in lines:
-        history.append(folder / history.PAUSES, found.record())
+        append(folder / PAUSES, found.record())
 
 
 # -- S-115-9: the journal ------------------------------------------------------------------------
 
 
-def test_s115_9_a_github_limit_pause_journals_its_start_and_its_lift(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder)
-    gate.tick(NOW)
-    gate.ended(INIT, GH_LIMIT, OK)
-    gate.tick(NOW + dt.timedelta(minutes=10))  # writes the pause, which holds
-    gate.tick(NOW + dt.timedelta(minutes=20))  # still held: no second start
-    gate.rate = Rate(True, None)
-    gate.tick(NOW + dt.timedelta(minutes=30))  # lifts it
-    gate.tick(NOW + dt.timedelta(minutes=40))  # lifted: nothing more
-    assert journalled(folder) == [
-        {
-            "at": (NOW + dt.timedelta(minutes=1)).isoformat(),
-            "event": "start",
-            "cause": "github_limit",
-            "bucket": "host",
-            "reason": f"GitHub's rate limit stopped session {LAUNCHED}",
-        },
-        {
-            "at": (NOW + dt.timedelta(minutes=30)).isoformat(),
-            "event": "lift",
-            "cause": "github_limit",
-            "bucket": "host",
-            "reason": "gh api rate_limit shows room on host",
-        },
-    ]
-
-
-def test_s115_9_a_pause_that_starts_and_lifts_between_ticks_is_journalled(checkout: Git, folder: Path) -> None:
-    """#2050: the pause starts at the session's end and lifts on the next tick, which journals no PAUSED"""
-    gate = HostGate(checkout, folder)
-    gate.tick(NOW)
-    gate.ended(INIT, GH_LIMIT, OK)
-    gate.rate = Rate(True, None)  # room again by the tick that reads the session's end
-    decision = gate.tick(NOW + dt.timedelta(minutes=10))
-    assert decision.action.value != "PAUSED"
-    assert [(r["event"], r["at"]) for r in journalled(folder)] == [
-        ("start", (NOW + dt.timedelta(minutes=1)).isoformat()),
-        ("lift", (NOW + dt.timedelta(minutes=10)).isoformat()),
-    ]
-
-
-def test_s115_9_a_disk_pause_journals_its_start_and_its_lift_with_no_bucket(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder)
-    gate.tick(NOW)
-    gate.ended(INIT, DISK_FULL, OK)
-    gate.free = 100
-    gate.tick(NOW + dt.timedelta(minutes=10))
-    gate.free = DISK_FLOOR
-    gate.tick(NOW + dt.timedelta(minutes=20))
-    found = pause_store.load_pauses(folder / history.PAUSES)
-    assert [(p.event, p.cause, p.bucket) for p in found] == [("start", "disk", None), ("lift", "disk", None)]
-    assert found[0].reason == f"no space left on device stopped session {LAUNCHED}"
-    assert found[1].reason == "the checkout's file system has 2.0 GiB free"
-    for record in journalled(folder):  # the keys the spec names and nothing else: no token, no path
-        assert set(record) == set(pause_store.PAUSE_KEYS)
-
-
 def test_s115_9_lines_older_than_30_days_are_dropped(folder: Path) -> None:
-    old = history.PauseLine(NOW - dt.timedelta(days=31), "start", "disk", None, "an old one")
-    kept = history.PauseLine(NOW - dt.timedelta(days=29), "lift", "disk", None, "a recent one")
+    old = PauseLine(NOW - dt.timedelta(days=31), "start", "disk", None, "an old one")
+    kept = PauseLine(NOW - dt.timedelta(days=29), "lift", "disk", None, "a recent one")
     write(folder, old, kept)
     journal_pause(folder, HostPause(End.DISK, "s1", NOW), "start", NOW, "no space left on device stopped session s1")
-    assert [p.reason for p in pause_store.load_pauses(folder / history.PAUSES)] == [
+    assert [p.reason for p in pause_store.load_pauses(folder / PAUSES)] == [
         "a recent one",
         "no space left on device stopped session s1",
     ]
@@ -124,7 +61,7 @@ def test_s115_9_lines_older_than_30_days_are_dropped(folder: Path) -> None:
 def test_s115_9_gates_writing_at_once_lose_no_line(folder: Path) -> None:
     """Several gates on one host: each write appends one whole line under the journal's lock,
     and a prune that rewrites the file never drops another gate's line"""
-    write(folder, history.PauseLine(NOW - dt.timedelta(days=40), "start", "disk", None, "old"))
+    write(folder, PauseLine(NOW - dt.timedelta(days=40), "start", "disk", None, "old"))
     pause = HostPause(End.GITHUB_LIMIT, "s1", NOW, bucket=HOST)
 
     def gate(n: int) -> None:
@@ -137,7 +74,7 @@ def test_s115_9_gates_writing_at_once_lose_no_line(folder: Path) -> None:
         t.start()
     for t in threads:
         t.join()
-    found = pause_store.load_pauses(folder / history.PAUSES)
+    found = pause_store.load_pauses(folder / PAUSES)
     assert sorted(p.reason for p in found) == sorted(f"gate {n} write {k}" for n in range(8) for k in range(25))
 
 
@@ -154,10 +91,10 @@ def test_s115_9_gates_writing_at_once_lose_no_line(folder: Path) -> None:
 )
 def test_s115_9_a_malformed_line_fails_naming_it(folder: Path, bad: str) -> None:
     write(folder, line(0, "start"))
-    with (folder / history.PAUSES).open("a", encoding="utf-8") as handle:
+    with (folder / PAUSES).open("a", encoding="utf-8") as handle:
         handle.write(bad + "\n")
     with pytest.raises(ReleaseError, match=r"pauses\.jsonl line 2 is malformed"):
-        pause_store.load_pauses(folder / history.PAUSES)
+        pause_store.load_pauses(folder / PAUSES)
 
 
 # -- S-115-10: the chart reads it ----------------------------------------------------------------
@@ -218,8 +155,8 @@ def test_s115_10_history_chart_draws_the_pauses_that_hold_the_gate_and_not_anoth
 ) -> None:
     gate_root = repo.root / GATE
     repo.git(gate_root).run("remote", "set-url", "origin", f"https://github.com/{REPO}.git")
-    history.append(
-        gate_state(repo) / history.TICKS,
+    append(
+        gate_state(repo) / TICKS,
         {"at": at(0).isoformat(), "ended": at(1).isoformat(), "action": "QUIET", "reason": "no change"}
         | {"session": None, "item": None, "tier": None, "findings": []},
     )
@@ -250,8 +187,8 @@ def test_s115_10_history_chart_draws_the_pauses_that_hold_the_gate_and_not_anoth
 
 def _with_a_pause(repo: Checkout, tmp_path: Path) -> dict[str, str]:
     for minutes in (0, 30):
-        history.append(
-            gate_state(repo) / history.TICKS,
+        append(
+            gate_state(repo) / TICKS,
             {"at": at(minutes).isoformat(), "ended": at(minutes + 1).isoformat(), "action": "QUIET"}
             | {"reason": "no change", "session": None, "item": None, "tier": None, "findings": []},
         )
@@ -267,7 +204,7 @@ def test_s115_11_the_text_view_prints_each_pause_line_in_time_order(
     args = ["--repo", str(repo.root / GATE), "history", "--since", at(0).isoformat()]
     assert main(args, now=at(60), environ=environ) == 0
     lines = capsys.readouterr().out.splitlines()
-    t = history.utc
+    t = utc
     assert lines == [
         f"{t(at(0))}-{t(at(1))} QUIET no change",
         f"{t(at(10))} PAUSE start disk: start of disk",
@@ -291,7 +228,7 @@ def test_s115_11_json_carries_the_pauses(repo: Checkout, tmp_path: Path, capsys:
 def test_s115_11_a_malformed_journal_fails_the_history(repo: Checkout, tmp_path: Path) -> None:
     host, environ = _journal_for(tmp_path)
     host.mkdir(parents=True)
-    (host / history.PAUSES).write_text("{}\n", encoding="utf-8")
+    (host / PAUSES).write_text("{}\n", encoding="utf-8")
     assert re.search(
         "line 1 is malformed", refused(["--repo", str(repo.root / GATE), "history"], now=at(60), environ=environ)
     )

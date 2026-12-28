@@ -21,7 +21,7 @@ an item by moves whole, `item_status.py` to `src/shipmill/domain/gate/` and `ite
 |---|---|
 | The dry run starts no child for its verdicts | `tests/test_s173_listing.py::test_s173_20_the_verdicts_are_pr_gates_own_read_and_no_module_starts_it_in_a_child` |
 | A fault in the merge gate's own code, which the child's exit 1 turned into unread verdicts, now fails the dry run with its traceback: no rule of the repo lets a caller catch every exception | `tests/test_s141_listing.py::test_s173_20_a_fault_of_the_gates_own_code_is_not_hidden` |
-| The listing takes the roles its readings were read with, not the flags that name them, so `domain` reads no flag | `tests/test_s141_listing.py::test_s141_1_the_listing_prints_schema_first_and_one_record_per_open_item` |
+| The listing takes the roles its readings were read with, not the flags that name them, so `domain` reads no flag | `tests/test_s173_tick_walking.py::test_a_dry_runs_listing_walks_twice_over_one_read_of_each_tier` |
 
 ## Lost fixes
 

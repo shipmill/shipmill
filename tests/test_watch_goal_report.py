@@ -13,18 +13,14 @@ import pytest
 
 from shipmill.domain.gate import walk_order
 from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import goal_state_rows, plan_rows
 from shipmill.domain.items.intake_shown import GoalReportShown
-from shipmill.host.git import Git
 
 from . import watch_out
-from .old_tick import decide
-from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
+from .test_gate_walk import NOW
 from .test_status_plan_waits import BOT, intake_lines
+from .tick_parts import decide
 from .watch_lines import parse_findings
-
-__all__ = ["checkout"]  # the fixture, imported for the gate's test below
 
 REPO = "o/r"
 WATCH_FIX = "/shipmill:github-ship-watch o/r"
@@ -267,15 +263,3 @@ def test_s110_8_the_full_report_still_prints_direction_due_and_a_stalled_goals_p
     assert [r.detail for r in due] == ["G-1 met for 4 weeks; G-6 stalled for 3 weeks"] and due[0].action
     (plans,) = ws.plans_rows(text, REPO, BOT).rows
     assert plans.detail == "PLAN_DUE G-6" and plans.action and plans.fix == "/shipmill:product-intake o/r"
-
-
-def test_s110_8_the_gate_hands_the_swept_plans_row_and_no_direction_due_row(checkout: Git) -> None:
-    due = Finding("DIRECTION_DUE", "romamo/demo", "G-1 met for 4 weeks", True, (), WATCH_FIX)
-    source = Source(swept=[due, PLANS])
-    first = tick(checkout, source, agents=cfg(sweep_hours=6))
-    assert first.walk is not None and first.walk.sweep and first.work == (PLANS,)
-    # the next tick reads the stored sweep: PLANS being handed, DIRECTION_DUE is no item
-    source.reads.clear()
-    source.signature = "changed"
-    later = tick(checkout, source, NOW + dt.timedelta(hours=1), agents=cfg(sweep_hours=6))
-    assert "sweep" not in source.reads and later.action is not Action.LAUNCH

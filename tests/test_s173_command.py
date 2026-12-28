@@ -29,15 +29,15 @@ from shipmill.domain.items.item_rules import RulesFailed
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
+from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import DEFAULT_DOMAINS, DENIED
 from shipmill.policy.requires import running
 from shipmill.store.cache import Cache, NoReads
-from shipmill.store.files import state_folder
 from shipmill.store.proposed import PROPOSED, load
 
 from .gate_wiring import wiring
 from .gate_world import CONFIG, HERE, NEW, REPO, World, answers, git
-from .old_cases import holds
+from .test_s166_store import LOCAL
 
 PAUSES = Path(__file__).parent / "fixtures" / "host_pauses" / "files"
 INTERACTIVE = CONFIG.replace('mode = "headless"', 'mode = "interactive"')
@@ -97,22 +97,31 @@ def record_of(world: World) -> dict[str, object]:
     return kept
 
 
+# proves: S-173-17, S-005-22
 def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Path) -> None:
     world = World.made(tmp_path)
+    # as a session leaves it: each launch clears it, a tick beside a session doesn't
+    draft = world.checkout / "tmp" / "comment.md"
+    draft.parent.mkdir(exist_ok=True)
+    draft.write_text("draft", encoding="utf-8")
     first = launched(world)
-    assert first["claims"]["numbers"] == [NEW] and not freed(world)
+    assert first["claims"]["numbers"] == [NEW] and not freed(world) and not draft.exists()
+    draft.write_text("draft", encoding="utf-8")
 
+    asked = world.calls("gh")
+    assert asked  # the launch's own reads, so an unchanged list below says something
     running = world.gate()
     assert (running.returncode, running.stderr) == (0, "")
+    assert world.calls("gh") == asked  # S-173-17: no claim is due for renewal, so GitHub isn't asked
     assert f"RUNNING: session {first['session']} on ISSUES UNREAD acme/web" in running.stdout
-    assert record(world)["session"] == first["session"] and not freed(world)
+    assert record(world)["session"] == first["session"] and not freed(world) and draft.exists()
 
     [log] = (world.state / "sessions").glob("*.log")
     world.end()
     world.until(lambda: '"result"' in log.read_text(encoding="utf-8"))
     over = world.gate()
     assert (over.returncode, over.stderr) == (0, "") and "checked: session ended" in over.stdout
-    assert freed(world) and record(world)["session"] != first["session"]
+    assert freed(world) and record(world)["session"] != first["session"] and not draft.exists()
     assert [json.loads(line)["action"] for line in world.journal()] == ["LAUNCH", "RUNNING", "LAUNCH"]
     assert world.calls("unknown") == []  # every read had its recorded answer
 
@@ -157,12 +166,6 @@ def test_s031_32_a_gate_without_the_plugin_starts_no_session_until_it_is_install
 # -- a dry run
 
 
-@holds(
-    "test_gate_config_once::test_2502_a_dry_run",
-    "test_gate_plugin::test_s031_17_a_dry_run",
-    "test_gate_precheck::test_s103_8_a_dry_run",
-    "test_gate_snapshot::test_s103_12_a_dry_run",
-)
 @pytest.mark.parametrize(
     ("flags", "first"),
     [
@@ -194,7 +197,7 @@ def test_s173_25_a_dry_run_a_preflight_stopped_writes_nothing(tmp_path: Path) ->
     assert written(world) == before
 
 
-@holds("test_gate_in_flight::test_s048_24_a_dry_run")
+# proves: S-048-24
 def test_s173_25_a_dry_run_after_a_session_ended_says_so_and_writes_nothing(tmp_path: Path) -> None:
     world = World.made(tmp_path)
     launched(world)
@@ -207,7 +210,6 @@ def test_s173_25_a_dry_run_after_a_session_ended_says_so_and_writes_nothing(tmp_
     assert written(world) == before and not (world.state / "last-result.json").exists()
 
 
-@holds("test_gate_prune::test_a_dry")
 def test_s173_25_a_dry_run_leaves_the_gates_worktree_on_its_branch(tmp_path: Path) -> None:
     """Which a real tick with --refresh moves to the default branch"""
     world = World.made(tmp_path)
@@ -237,7 +239,6 @@ def alive(pid: int) -> bool:
     return ran.returncode == 0 and not ran.stdout.startswith("Z")
 
 
-@holds("test_gate_stalled::test_s048_20_a_dry_run", "test_gate_stalled::test_s048_20_a_real")
 def test_s173_25_a_dry_run_leaves_a_silent_session_which_a_real_tick_stops(tmp_path: Path) -> None:
     """The command gives a real tick its way to stop one, so no tick says it lacks it"""
     world = World.made(tmp_path)
@@ -265,7 +266,6 @@ def test_s173_25_a_dry_run_leaves_a_silent_session_which_a_real_tick_stops(tmp_p
 LISTED = {"id": "old", "name": f"shipmill {REPO} x", "kind": "background"}
 
 
-@holds("test_gate_headless::test_s005_5", "test_sandbox_launch::test_s087_12")
 @pytest.mark.parametrize(
     ("flags", "says"),
     [
@@ -338,7 +338,7 @@ def test_s173_25_rules_that_cant_be_read_print_as_before(capsys: pytest.CaptureF
 # -- what a session is given
 
 
-@holds("test_gate_token::test_s035_11", "test_gate_api_key::test_s100_10", "test_gate_app::test_s093")
+# proves: S-035-1, S-035-2, S-035-3, S-035-11, S-035-18, S-093-3, S-100-1, S-100-10
 def test_s173_25_only_the_session_is_given_the_credential(tmp_path: Path) -> None:
     """`claude agents` and `plugin` and every `gh` run in the gate's own environment, which never holds it; `claude auth
     status`, which asks whether a session could sign in with it, is given it as the session is (spec 048).
@@ -356,7 +356,7 @@ def test_s173_25_only_the_session_is_given_the_credential(tmp_path: Path) -> Non
     assert {words[0].split()[0] for words in world.calls("given")} >= {"gh", "agents", "plugin", "-p"}
 
 
-@holds("test_gate_token::test_s035_14", "test_gate_api_key_pause::test_s100_15")
+# proves: S-035-14, S-089-5, S-100-3, S-100-15
 @pytest.mark.parametrize(
     ("prefix", "flags"), [(TOKEN_PREFIX, ("--claude-token",)), (KEY_PREFIX, ("--sandbox", "--anthropic-api-key"))]
 )
@@ -391,7 +391,7 @@ print(tick(Wiring(args, Machine(), TickReads(lambda: (AS_APP, "the-reads-token")
 """
 
 
-@holds("test_gate_reads_as::test_s093_3")
+# proves: S-093-3
 def test_s173_25_the_token_a_tick_reads_with_is_given_to_its_reads_alone(tmp_path: Path) -> None:
     world = World.made(tmp_path)
     ran = world.gate(by=(sys.executable, "-c", AS_THE_APP))
@@ -410,7 +410,6 @@ def test_s173_25_the_token_a_tick_reads_with_is_given_to_its_reads_alone(tmp_pat
 VERIFY = CONFIG + 'verify = ["uv --version"]\n'
 
 
-@holds("test_gate_verify::test_s064_6_a_malformed")
 def test_s173_25_a_malformed_verify_json_ends_the_tick_before_any_session(tmp_path: Path) -> None:
     world = World.made(tmp_path, VERIFY)
     world.state.mkdir(parents=True)
@@ -419,7 +418,6 @@ def test_s173_25_a_malformed_verify_json_ends_the_tick_before_any_session(tmp_pa
     assert ran.returncode == 2 and "verify.json is malformed" in ran.stderr and acted(world) == []
 
 
-@holds("test_gate_verify::test_s064_7_a_dry")
 def test_s173_25_a_dry_run_checks_no_verify_command(tmp_path: Path) -> None:
     world = World.made(tmp_path, VERIFY)
     before = written(world)
@@ -433,11 +431,6 @@ def prompt(world: World) -> str:
     return started[-1]
 
 
-@holds(
-    "test_gate_snapshot::test_s103_23",
-    "test_gate_snapshot::test_s103_24",
-    "test_gate_prompt_paths::test_2219_an_install",
-)
 def test_s173_25_the_line_of_the_prompt_run_as_written_reads_the_snapshot(tmp_path: Path) -> None:
     world = World.made(tmp_path)
     launched(world)
@@ -450,7 +443,6 @@ def test_s173_25_the_line_of_the_prompt_run_as_written_reads_the_snapshot(tmp_pa
     assert "snapshot not used" not in ran.stderr
 
 
-@holds("test_gate_prompt_paths::test_2219_the_interactive", "test_gate_prompt_paths::test_2219_an_interactive")
 def test_s173_25_an_interactive_session_gets_no_headless_advice(tmp_path: Path) -> None:
     world = World.made(tmp_path, INTERACTIVE + '\n[product]\nhome = "acme/home"\n')
     ran = world.gate()
@@ -462,12 +454,6 @@ APP = '[agents]\nprompt = "/t"\napp_id = 1\n'
 PRODUCT = '\n[product]\nhome = "acme/home"\n'
 
 
-@holds(
-    "test_gate_prompt_paths::test_2219_in_a",
-    "test_gate_prompt_paths::test_2219_with_no",
-    "test_gate_prompt_paths::test_2219_outside",
-    "test_gate_prompt_paths::test_2219_a_component",
-)
 @pytest.mark.parametrize(
     ("config", "named"),
     [
@@ -499,18 +485,6 @@ def started(world: World) -> tuple[list[str], dict[str, Any]]:
     return cmd, json.loads(cmd[cmd.index("--settings") + 1])
 
 
-@holds(
-    "test_sandbox_launch::test_s087_2_a_",
-    "test_sandbox_launch::test_s087_2_no_",
-    "test_sandbox_launch::test_s087_3",
-    "test_sandbox_launch::test_s087_5",
-    "test_sandbox_launch::test_s087_6",
-    "test_sandbox_launch::test_s087_7",
-    "test_sandbox_launch::test_s087_8",
-    "test_sandbox_launch::test_s087_14_a_sandboxed",
-    "test_sandbox_launch::test_s087_19_gate",
-    "test_sandbox_launch::test_2496",
-)
 def test_s173_25_a_sandboxed_session_gets_the_hosts_paths_and_origins_domains(tmp_path: Path) -> None:
     """What each key holds is `test_s173_sandbox.py`'s; here, that a launch is given it, for this host and checkout"""
     world = World.made(tmp_path, CONFIG + DOMAINS)
@@ -544,7 +518,6 @@ def test_s173_25_a_sandboxed_session_gets_the_hosts_paths_and_origins_domains(tm
     assert not named & {"settings.json", "settings.local.json", ".mcp.json"}
 
 
-@holds("test_sandbox_launch::test_s087_14_a_launch", "test_sandbox_launch::test_s087_19_without")
 def test_s173_25_without_the_flag_a_session_gets_no_sandbox(tmp_path: Path) -> None:
     world = World.made(tmp_path, CONFIG + DOMAINS)
     assert "sandboxed" not in launched(world)
@@ -554,7 +527,6 @@ def test_s173_25_without_the_flag_a_session_gets_no_sandbox(tmp_path: Path) -> N
     assert cmd[cmd.index("--allowedTools") + 1] == HEADLESS_TOOLS
 
 
-@holds("test_sandbox_launch::test_s087_2_an")
 def test_s173_25_an_interactive_session_gets_no_sandbox_whatever_the_flag(tmp_path: Path) -> None:
     world = World.made(tmp_path, INTERACTIVE + DOMAINS)
     ran = world.gate("--sandbox")
@@ -566,7 +538,6 @@ def test_s173_25_an_interactive_session_gets_no_sandbox_whatever_the_flag(tmp_pa
 # -- a port that is missing, and one a dry run leaves alone
 
 
-@holds("test_gate_app::test_s004_6_with")
 def test_s173_25_with_an_app_and_no_way_to_its_env_no_session_is_prepared(tmp_path: Path) -> None:
     """Which the command always gives, so no tick of it ends so"""
     world = World.made(tmp_path, APP)
@@ -578,7 +549,7 @@ def test_s173_25_with_an_app_and_no_way_to_its_env_no_session_is_prepared(tmp_pa
         Preflights(without, Pauses(without)).prepare(app)
 
 
-@holds("test_proposed_on_change::test_s047_21_s060_16_a_dry_run_records")
+# proves: S-047-21
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_s173_25_a_dry_run_keeps_no_record_of_what_was_proposed(tmp_path: Path, dry_run: bool) -> None:
     ran = WriteRuns(WriteRun(Version(1, 0, 0), None, False), None)
@@ -597,7 +568,7 @@ def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) ->
     written, other = ItemRef(REPO, NEW), ItemRef(REPO, 99)
 
     def cache() -> Cache:
-        return Cache(folder, NoReads(), login=lambda: None)
+        return Cache(folder, NoReads(), login=lambda: None, listed_mounts=LOCAL)
 
     before = cache()
     for ref in (written, other):
@@ -615,7 +586,6 @@ def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) ->
 REFUSED = CONFIG + "plugin_update = true\n"
 
 
-@holds("test_gate_refused::test_s052_10_a_")
 def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(tmp_path: Path) -> None:
     """In the checkout alone: from origin's default branch the walk's own scripts refuse to read it"""
     plain, refused = World.made(tmp_path / "a"), World.made(tmp_path / "b")

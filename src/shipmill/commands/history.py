@@ -21,7 +21,7 @@ from shipmill.domain.gate.gate_history import AtOnce, Entry, TimedWait, entry_of
 from shipmill.domain.gate.gate_records import SessionEnd, TickLine
 from shipmill.domain.gate.host_pauses import PauseLine, held_pauses, pause_spans
 from shipmill.domain.grammar import DATE, SPAN
-from shipmill.store.files import state_folder
+from shipmill.host.origin_head import kept_folder
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, load_sessions, load_ticks
 from shipmill.store.gates import Loaded, gate_job, job_loaded, job_repos, origin_repo
 from shipmill.store.host_pauses import PAUSES, host_folder, load_pauses
@@ -157,7 +157,7 @@ class Place:
 
 def place_of(checkout: Path) -> Place:
     """The gate of the checkout, whose own state folder holds its journals"""
-    state = state_folder(checkout) if checkout.is_dir() else None
+    state = kept_folder(checkout)
     if state is None:
         raise ShipmillError(
             f"{checkout} is not a git checkout; run history in the gate's checkout, or pass --repo PATH"
@@ -173,7 +173,7 @@ def fleet_places(home: Path) -> list[Place]:
         job = gate_job(repo, home)
         if job is None:  # its plist went since the folder was listed
             raise ShipmillError(f"the launchd job for {repo} is gone; run history again")
-        state = job.state
+        state = kept_folder(job.checkout)
         if state is None:
             raise ShipmillError(f"the launchd job for {repo} runs in {job.checkout}, which is no git checkout")
         found.append(Place(str(repo), str(repo), str(repo).partition("/")[0], state))

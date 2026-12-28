@@ -19,13 +19,14 @@ from shipmill import doctor, item_facts, item_list, item_marks, model
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.forge.reads import GitHubReads
+from shipmill.host.origin_head import state_folder
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Labels, Unread
 from shipmill.question_family import relay_pair
 from shipmill.store import cache as store_cache
 from shipmill.store import files
 from shipmill.store.cache import BUSY_MS, CURSOR_OVERLAP, Cache, Mode, Reads
 from shipmill.store.codec import EXTRACTION, SCHEMA, Encoded, decode, encode, stamp
-from shipmill.store.files import NAME, mount_type, state_folder
+from shipmill.store.files import NAME, mount_type
 
 from . import items, questions, threads, verdicts
 from . import test_s158_triage_facts as nodes
@@ -511,7 +512,10 @@ def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_wa
 def test_s158_13_the_host_mounts_are_read_without_sbin_on_path(tmp_path: Path) -> None:
     """proves: S-158-13. A launchd PATH of /usr/bin:/bin lacks macOS's /sbin/mount: the mount
     check still reads the host's mounts there, rather than failing the reader's cache write"""
-    code = "from pathlib import Path; from shipmill.store import files; print(files.synced(Path('.')))"
+    code = (
+        "from pathlib import Path; from shipmill.host.disk import mounts; from shipmill.store import files;"
+        " print(files.synced(Path('.'), mounts()))"
+    )
     proc = subprocess.run(
         [sys.executable, "-c", code],
         cwd=tmp_path,
@@ -1098,7 +1102,7 @@ def test_s158_31_the_writers_record_the_login_they_extracted_with(tmp_path: Path
     assert folder is not None
     forge.put(issue(1))
     forge.put(issue(7))
-    assert store_cache.record(folder, [issue(1)], T0, login=APP.login) is None
+    assert store_cache.record(folder, [issue(1)], T0, login=APP.login, mounts=LOCAL) is None
     keep_facts([outsider_node()], ("acme", "widget"), T0, clone, APP.login)
     app = with_login(folder, forge, clock, APP.login)
     found = app.read([ref(1), ref(7)], max_age=DAY)[ref(7)]

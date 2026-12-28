@@ -9,17 +9,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history
 from shipmill.commands import history as command
+from shipmill.domain.gate.gate_records import SessionEnd, utc
 from shipmill.domain.gate.prompt import headless_paragraph
+from shipmill.domain.gate.tick_journal import summary_of
 from shipmill.errors import ReleaseError
+from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append, load_sessions
 
 from .host_commands import main
-from .old_tick import history_step
-from .test_gate import FakeClaude
-from .test_gate_prune import GATE, REPO, repo, tick
+from .test_gate_prune import GATE, REPO, repo
 from .test_history import LATER, NOW, ends, gate_state, launch_line, own_state, quiet, show, write_log
 from .test_worktrees import Checkout
+from .tick_parts import history_step
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
 
@@ -78,11 +79,11 @@ def test_s138_1_the_headless_paragraph_asks_for_a_first_line_naming_each_item_an
     ],
 )
 def test_s138_2_summary_is_the_first_line_cleaned_and_cut(text: str, summary: str | None) -> None:
-    assert history.summary_of(text) == summary
+    assert summary_of(text) == summary
 
 
 def test_s138_2_a_sessions_line_carries_its_last_results_first_line(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
+    append(tmp_path / TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
     first = OK | {"result": "an earlier turn"}
     write_log(tmp_path, "abc", first, {"type": "user"}, OK | {"result": "# Landed #12\nthen more"}, written=NOW)
     record, decision = quiet()
@@ -93,7 +94,7 @@ def test_s138_2_a_sessions_line_carries_its_last_results_first_line(tmp_path: Pa
 
 @pytest.mark.parametrize("events", [[{"type": "system", "subtype": "init"}], [OK], [OK | {"result": " \n"}]])
 def test_s138_2_no_result_or_an_empty_text_is_a_null_summary(tmp_path: Path, events: list[dict[str, object]]) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
+    append(tmp_path / TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
     write_log(tmp_path, "abc", *events, written=NOW)
     record, decision = quiet()
     assert history_step(tmp_path, record, LATER, decision, None, repo=REPO) is None
@@ -103,7 +104,7 @@ def test_s138_2_no_result_or_an_empty_text_is_a_null_summary(tmp_path: Path, eve
 
 @pytest.mark.parametrize("said", [["Landed #12"], 7, None])
 def test_s138_2_a_result_that_is_not_a_string_is_the_ticks_history_error(tmp_path: Path, said: object) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(hours=1)))
+    append(tmp_path / TICKS, launch_line("abc", NOW - dt.timedelta(hours=1)))
     write_log(tmp_path, "abc", OK | {"result": said})
     record, decision = quiet()
     error = history_step(tmp_path, record, LATER, decision, None, repo=REPO)
@@ -115,48 +116,29 @@ def test_s138_2_a_result_that_is_not_a_string_is_the_ticks_history_error(tmp_pat
 
 
 def test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
-    history.append(tmp_path / history.TICKS, launch_line("gone", NOW - dt.timedelta(minutes=20)))
+    append(tmp_path / TICKS, launch_line("abc", NOW - dt.timedelta(minutes=30)))
+    append(tmp_path / TICKS, launch_line("gone", NOW - dt.timedelta(minutes=20)))
     write_log(tmp_path, "abc", use("a", "git status"), answer("a", "clean"), OK, written=NOW)
     record, decision = quiet()
     assert history_step(tmp_path, record, LATER, decision, None, repo=REPO) is None
     assert {e["session"]: e["touched"] for e in ends(tmp_path)} == {"abc": [], "gone": None}
 
 
-def test_s138_3_a_gate_tick_records_its_repos_touched_numbers(repo: Checkout) -> None:
-    """The gate passes its own repo to the end step"""
-    state = gate_state(repo)
-    now = dt.datetime.now(dt.UTC)
-    history.append(state / history.TICKS, launch_line("abc", now - dt.timedelta(minutes=30)))
-    write_log(
-        state,
-        "abc",
-        use("a", "uvx shipmill==0.293.1 gh issue comment 12 --body-file tmp/c.md"),
-        answer("a"),
-        OK | {"result": "Commented on #12"},
-        written=now - dt.timedelta(minutes=1),
-    )
-    decision, *_ = tick(repo, FakeClaude(), findings=())
-    assert decision.history_error is None
-    [end] = ends(state)
-    assert (end["summary"], end["touched"]) == ("Commented on #12", [12])
-
-
 # -- S-138-4: lines written before ------------------------------------------------------------------
 
 
 def session_line(**more: object) -> dict[str, object]:
-    end = history.SessionEnd("abc", "ISSUES NEW #5", NOW, LATER, 40, "success", 1.0, "ok", False)
+    end = SessionEnd("abc", "ISSUES NEW #5", NOW, LATER, 40, "success", 1.0, "ok", False)
     return {k: v for k, v in end.record().items() if k in TEXT_KEYS or k in ("end", "is_error")} | more
 
 
 def test_s138_4_a_line_without_summary_and_touched_reads_as_both_null(tmp_path: Path) -> None:
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, session_line())
-    found = history.load_sessions(path)["abc"]
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, session_line())
+    found = load_sessions(path)["abc"]
     assert (found.summary, found.touched) == (None, None)
-    history.append(path, session_line(session="new", summary="Landed #5", touched=[5, 9]))
-    new = history.load_sessions(path)["new"]
+    append(path, session_line(session="new", summary="Landed #5", touched=[5, 9]))
+    new = load_sessions(path)["new"]
     assert (new.summary, new.touched) == ("Landed #5", (5, 9))
 
 
@@ -175,11 +157,11 @@ def test_s138_4_a_line_without_summary_and_touched_reads_as_both_null(tmp_path: 
 def test_s138_4_a_line_with_only_one_of_them_or_a_wrong_type_fails_naming_it(
     tmp_path: Path, more: dict[str, object]
 ) -> None:
-    path = tmp_path / history.SESSIONS_JOURNAL
-    history.append(path, session_line())
-    history.append(path, session_line(session="new", **more))
+    path = tmp_path / SESSIONS_JOURNAL
+    append(path, session_line())
+    append(path, session_line(session="new", **more))
     with pytest.raises(ReleaseError, match="line 2 is malformed"):
-        history.load_sessions(path)
+        load_sessions(path)
 
 
 # -- S-138-5, S-138-6: shipmill history -------------------------------------------------------------
@@ -187,8 +169,8 @@ def test_s138_4_a_line_with_only_one_of_them_or_a_wrong_type_fails_naming_it(
 
 def end_line(state: Path, session: str, item: str, summary: str | None, numbers: tuple[int, ...] | None) -> None:
     after = NOW + dt.timedelta(minutes=22)
-    end = history.SessionEnd(session, item, NOW, after, 1320, "success", 15.7, "ok", False, summary, numbers)
-    history.append(state / history.SESSIONS_JOURNAL, end.record())
+    end = SessionEnd(session, item, NOW, after, 1320, "success", 15.7, "ok", False, summary, numbers)
+    append(state / SESSIONS_JOURNAL, end.record())
 
 
 def test_s138_5_history_ends_a_session_with_its_summary_and_the_numbers_it_wasnt_handed(
@@ -196,12 +178,12 @@ def test_s138_5_history_ends_a_session_with_its_summary_and_the_numbers_it_wasnt
 ) -> None:
     state = gate_state(repo)
     findings = [{"kind": "PRS_OPEN", "numbers": [2507, 2517, 2522]}]
-    history.append(state / history.TICKS, launch_line("abc", NOW, f"PRS_OPEN {REPO}") | {"findings": findings})
+    append(state / TICKS, launch_line("abc", NOW, f"PRS_OPEN {REPO}") | {"findings": findings})
     end_line(state, "abc", f"PRS_OPEN {REPO}", "Landed #2522; fixed #2540", (2522, 2526, 2540))
     assert show(repo, "--since", NOW.isoformat()) == 0
     [printed] = capsys.readouterr().out.splitlines()
     assert printed.endswith(
-        f"LAUNCH PRS_OPEN {REPO} #2507 #2517 #2522: session abc, ended {history.utc(NOW + dt.timedelta(minutes=22))}"
+        f"LAUNCH PRS_OPEN {REPO} #2507 #2517 #2522: session abc, ended {utc(NOW + dt.timedelta(minutes=22))}"
         " after 22 min, ok, $15.70: Landed #2522; fixed #2540; also #2526 #2540"
     )
 
@@ -210,7 +192,7 @@ def test_s138_5_a_session_with_no_summary_and_nothing_more_touched_reads_as_befo
     repo: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
     state = gate_state(repo)
-    history.append(state / history.TICKS, launch_line("abc", NOW, "LAND_DUE #12"))
+    append(state / TICKS, launch_line("abc", NOW, "LAND_DUE #12"))
     end_line(state, "abc", "LAND_DUE #12", None, (12,))
     assert show(repo, "--since", NOW.isoformat()) == 0
     [printed] = capsys.readouterr().out.splitlines()
@@ -228,14 +210,14 @@ def test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_s
     ]
     findings = [{"kind": "ISSUES NEW", "numbers": [5, 8]}]
     line = launch_line("abc", NOW, "ISSUES NEW #5") | {"launches": started, "findings": findings}
-    history.append(state / history.TICKS, line)
+    append(state / TICKS, line)
     end_line(state, "abc", "ISSUES NEW #5", "Triaged #5 and #8", (5, 8))
     end_line(state, "def", "PRS_OPEN #6", "Landed #6", (6, 11))
     gate = ["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]
     assert main(gate, environ=own_state(repo.root)) == 0
     first, second, third = capsys.readouterr().out.splitlines()
-    span = f"{history.utc(NOW)}-{history.utc(NOW)}"
-    said = f"ended {history.utc(NOW + dt.timedelta(minutes=22))} after 22 min, ok, $15.70"
+    span = f"{utc(NOW)}-{utc(NOW)}"
+    said = f"ended {utc(NOW + dt.timedelta(minutes=22))} after 22 min, ok, $15.70"
     assert first == f"{span} LAUNCH ISSUES NEW #5 #8: session abc, {said}: Triaged #5 and #8"
     indent = " " * len(f"{span} LAUNCH ")
     assert second == f"{indent}PRS_OPEN #6: session def, {said}: Landed #6; also #11"
@@ -248,6 +230,6 @@ def test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_s
 
 
 def test_s138_6_a_tick_that_launched_nothing_has_no_session_ends(tmp_path: Path) -> None:
-    history.append(tmp_path / history.TICKS, quiet(NOW)[0].record() | {"ended": LATER.isoformat(), "session": None})
+    append(tmp_path / TICKS, quiet(NOW)[0].record() | {"ended": LATER.isoformat(), "session": None})
     [entry] = command.entries(tmp_path, NOW)
     assert entry.record()["session_ends"] == () and len(entry.lines()) == 1

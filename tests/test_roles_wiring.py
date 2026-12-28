@@ -10,23 +10,18 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.agents import AgentsConfig, RolesConfig
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.agents import RolesConfig
 from shipmill.bundle import skills_dir
 from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.host.git import Git
-from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.state import triage as triage_state
 from shipmill.status import TEAM, Issue, parse_issues, report
 
 from . import watch_out
-from .old_tick import decide
 from .prompt_text import headless_prompt, interactive_prompt, role_line
-from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, bg
+from .test_gate import DAY, ISSUES, NOW
 from .test_gate import checkout as checkout  # the fixture
 from .test_s169_status import NEEDED, shipmill
 from .test_s169_status import Reads as StatusReads
@@ -35,7 +30,7 @@ from .test_s169_status import host as status_host
 from .test_status_picture import URL, facts, lines
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import first_page
-from .tick_cases import gate
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
@@ -44,16 +39,6 @@ WATCH = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
 HOST = "amy"
 TABLE = {"infra": ["ann", "bo"], "legal": ["@acme/legal"], "accounting": []}
-FLAGS = [
-    "--role",
-    f"maintainer={HOST}",
-    "--role",
-    "infra=ann,bo",
-    "--role",
-    "legal=@acme/legal",
-    "--role",
-    f"accounting={HOST}",
-]
 
 
 def load(name: str, path: Path) -> ModuleType:
@@ -89,78 +74,7 @@ class Logins:
         return HOST
 
 
-def agents(table: dict[str, list[str]] | None = None) -> AgentsConfig:
-    roles = RolesConfig() if table is None else RolesConfig.parse(table)
-    # land observe: QUIET_ROWS' open pull request is no work (S-040-9)
-    observe = AutonomyPolicy(land=Autonomy.OBSERVE)
-    return AgentsConfig(prompt="/triage {repo}", prs=None, retry_hours=24, roles=roles, autonomy=observe)
-
-
-def tick(
-    git: Git,
-    config: AgentsConfig,
-    login: Logins,
-    rows: list[Finding],
-    claude: FakeClaude | None = None,
-) -> tuple[Action, list[StateRead], FakeClaude]:
-    reads: list[StateRead] = []
-
-    def findings(read: StateRead) -> list[Finding]:
-        reads.append(read)
-        return rows
-
-    session = claude if claude is not None else FakeClaude()
-    decision, _, _, _ = gate(
-        git,
-        "romamo/demo",
-        lambda: config,
-        session,
-        findings,
-        NOW,
-        Hold,
-        NO_PRUNE,
-        login=login,
-        roles=resolve,
-    )
-    return decision.action, reads, session
-
-
 # -- S-036-5: the gate ---------------------------------------------------------------------
-
-
-def test_s036_5_the_gate_passes_one_role_flag_per_resolved_role_to_watch_state(checkout: Git) -> None:
-    login = Logins()
-    action, reads, claude = tick(checkout, agents(TABLE), login, [ISSUES], FakeClaude([bg("old", "idle", "done")]))
-    assert action is Action.LAUNCH
-    (read,) = reads
-    assert read.flags() == FLAGS
-    command = watch_words("romamo/demo", checkout.root, read)
-    assert command[-len(FLAGS) :] == FLAGS  # each flag and value its own argv item, never a shell string
-    assert login.reads == 1  # once a tick: for the roles and the prompt both
-    _, text = claude.launched[0]
-    assert role_line(read.roles) in text
-
-
-def test_s036_5_a_gate_that_never_set_roles_passes_the_maintainer_only_and_ticks_as_before(checkout: Git) -> None:
-    login = Logins()
-    action, reads, claude = tick(checkout, agents(), login, QUIET_ROWS)
-    assert action is Action.QUIET and claude.launched == []
-    assert reads[0].flags() == ["--role", f"maintainer={HOST}"]
-    assert login.reads == 1
-
-
-def test_s036_5_an_unreadable_login_for_the_maintainer_reads_no_state_and_exits_2(checkout: Git) -> None:
-    # S-036-4's rule for the gate: the maintainer lists nobody and the login can't be read
-    with pytest.raises(ReleaseError, match=r"\[agents\.roles\] maintainer lists nobody.*HTTP 401"):
-        tick(checkout, agents(TABLE), Logins(unreadable=True), [ISSUES])
-
-
-def test_s036_5_a_listed_maintainer_reads_no_login_on_a_quiet_tick(checkout: Git) -> None:
-    login = Logins(unreadable=True)
-    action, reads, _ = tick(checkout, agents({"maintainer": ["maria", "@acme/ops"]}), login, QUIET_ROWS)
-    assert action is Action.QUIET
-    assert reads[0].flags() == ["--role", "maintainer=maria,@acme/ops"]
-    assert login.reads == 0
 
 
 def test_s036_5_the_session_prompt_carries_the_role_line_in_both_modes() -> None:

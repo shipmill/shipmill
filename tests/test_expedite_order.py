@@ -30,7 +30,7 @@ from shipmill.state import triage as triage_state
 
 from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr
-from .tick_cases import walk
+from .tick_parts import walk
 from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)

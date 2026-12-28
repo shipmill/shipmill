@@ -16,7 +16,7 @@ VERDICT_INPUTS = """
 import datetime as dt, json, sys
 from pathlib import Path
 
-from shipmill.commands.items_show import verdict_inputs
+from shipmill.commands.item_read import verdict_inputs
 from shipmill.store.cache import Cache
 
 top, folder, repo, mounts = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]

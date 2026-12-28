@@ -4,10 +4,13 @@ pauses the host lets no claim go while the pause holds (S-173-30, S-157-1)"""
 import datetime as dt
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from shipmill.commands import gate
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import HOST, Bucket
 from shipmill.domain.gate.change_check import Changes
@@ -31,18 +34,18 @@ from shipmill.store.launches import RECORD, UNRELEASED, load_launches, load_unre
 from shipmill.store.precheck_side import GateSide
 from shipmill.store.watch_host import host_pauses
 
-from . import tick_v2
 from .claims_hub import FakeHub, take
 from .launch_world import FIRST, only, two
+from .live_world import LIMIT_ENDS, agents, two_live
 from .run_world import RunWorld
 from .test_gate import NO_PRUNE, FakeClaude
 from .test_gate_live_launches import NEWEST, OTHER, holder, running, until
 from .test_gate_live_launches import launch as live_launch
 from .test_gate_live_launches import logged as live_logged
-from .test_gate_live_pauses import LIMIT_ENDS, agents, checkout, two_live
 from .test_gate_walk import NOW as WHOLE_NOW
 from .test_gate_walk import REPO as WHOLE_REPO
 from .test_gate_walk import Source
+from .test_sandbox_launch import checkout
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -314,24 +317,10 @@ class Refused(Source):
         raise ShipmillError(SECONDARY)
 
 
-def gated(
-    git: Git, source: Source, host: HostSeams, now: dt.datetime, sessions: int = 1, **given: object
-) -> TickDecision:
+def gated(git: Git, source: Source, host: HostSeams, now: dt.datetime, sessions: int = 1, **given: Any) -> TickDecision:
     """A whole tick, by the command's own ports"""
-    report = tick_v2.gate(
-        git,
-        WHOLE_REPO,
-        lambda: agents(sessions),
-        FakeClaude(),
-        lambda _: source,
-        now,
-        Hold,
-        NO_PRUNE,
-        login=lambda: "amy",
-        host_seams=host,
-        **given,
-    )
-    return report.decision
+    call = gate.Tick(git, WHOLE_REPO, lambda: agents(sessions), FakeClaude(), lambda _: source, now, Hold, NO_PRUNE)
+    return gate.tick(replace(call, login=lambda: "amy", host_seams=host, **given)).decision
 
 
 def test_s173_29_the_ticks_inside_the_hold_read_nothing_and_the_one_after_it_does(

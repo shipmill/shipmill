@@ -20,8 +20,6 @@ from shipmill.app import APP_KEY, Answer, Helpers, Identity, app_check, session_
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import app_writes, doctor
 from shipmill.errors import ReleaseError
-from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
 from shipmill.init import init
 
 from .conftest import Repo, guarded_home
@@ -30,8 +28,6 @@ from .setup_out import CONFIG, Setups
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_gate_app import Prepared, gh_path, launch_as_app
-from .test_gate_headless import Reads, Spawned, app_check_for, headless, tick
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "skills" / "shipmill-setup" / "scripts" / "setup_state.py"
@@ -91,39 +87,6 @@ def test_s033_9_session_env_names_the_keys_absolute_path(tmp_path: Path) -> None
     assert env[APP_KEY] == str((tmp_path / "app.pem").resolve())
     assert Path(env[APP_KEY]).is_absolute()
     assert {"GIT_AUTHOR_NAME", "GIT_CONFIG_COUNT", "PATH"} <= set(env)  # beside the env D-14 sets
-
-
-def test_s033_9_an_interactive_session_gets_it_in_its_settings(tmp_path: Path) -> None:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
-
-    commands: list[list[str]] = []
-
-    def run(cmd: list[str], cwd: Path) -> str:
-        commands.append(cmd)
-        return "[]" if cmd[:2] == ["claude", "agents"] else "started; claude attach s9\n"
-
-    launch_as_app(git, tmp_path, ClaudeCli([], run=run))
-    started = commands[-1]
-    env = json.loads(started[started.index("--settings") + 1])["env"]
-    assert env[APP_KEY] == str((tmp_path / "app.pem").resolve())  # the gate's --app-key
-
-
-def test_s033_9_a_headless_session_gets_it_in_its_settings(tmp_path: Path) -> None:
-    root = tmp_path / "demo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
-    spawned = Spawned()
-    claude = ClaudeCli([], run=spawned.runner, spawn=spawned)
-    tick(git, headless(APP_ID), claude, Reads(), app=app_check_for(tmp_path), app_env=Prepared(git, gh_path(tmp_path)))
-    [(cmd, _, _)] = spawned.commands
-    env = json.loads(cmd[cmd.index("--settings") + 1])["env"]
-    assert env[APP_KEY] == str((tmp_path / "app.pem").resolve())
 
 
 def test_s033_9_the_default_key_is_named_when_the_gate_has_no_app_key(tmp_path: Path) -> None:

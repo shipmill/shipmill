@@ -107,7 +107,7 @@ def test_s158_30_no_module_outside_the_cache_imports_a_class_of_it() -> None:
     cache = source_tree.SRC / "store" / "cache.py"
     declared = classes(cache)
     assert "Cache" in declared
-    opens = {"cli.py", "commands/items_show.py"}  # each command that opens the cache itself
+    opens = {"cli.py", "commands/items_show.py", "commands/item_read.py"}  # each command that opens the cache itself
     for path in source_tree.files():
         name = path.relative_to(source_tree.SRC).as_posix()
         if path == cache or name in opens or name.startswith("store/"):

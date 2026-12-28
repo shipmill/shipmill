@@ -22,9 +22,8 @@ from shipmill.store.launches import save_launch
 from shipmill.store.session_waits import SANDBOX_READ, save_sandbox_read, unread_sandboxed
 from shipmill.version import Version
 
-from .old_cases import holds
-from .old_tick import watch_state
 from .run_world import ONE, THREE, TWO, RunWorld, refused_in
+from .tick_parts import watch_state
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -60,7 +59,7 @@ def proposing(error: str | None) -> RunWorld:
     return world
 
 
-@holds("test_gate_upgrades::test_s047_1_a_sweep")
+# proves: S-047-1
 def test_the_upgrade_is_proposed_before_the_sweep_reads_so_its_rows_see_the_issue() -> None:
     world = proposing(None)
     pending = WatchRow("UPGRADE_PENDING", "#4", "ask", True, (), "watch")
@@ -72,7 +71,7 @@ def test_the_upgrade_is_proposed_before_the_sweep_reads_so_its_rows_see_the_issu
     assert world.tick.files.swept_kept == Swept(NOW, (pending,), None, Proposals((), None))
 
 
-@holds("test_proposed_on_change::test_s047_21_a_proposal_whose")
+# proves: S-047-21
 def test_a_proposal_whose_sweep_failed_is_not_recorded_as_made_and_is_made_again() -> None:
     world = proposing(None)
     good, before = world.tick.state, world.tick.files.swept_kept
@@ -92,7 +91,7 @@ def line(session: str) -> TickLine:
     return TickLine(NOW - 20 * MINUTE, NOW - 19 * MINUTE, "LAUNCH", "work", session, "NEW #3", {})
 
 
-@holds("test_gate_live_pauses::test_s116_14_a_paused")
+# proves: S-116-14
 def test_a_paused_tick_records_no_end_of_the_sessions_it_leaves_running() -> None:
     world, first, second = RunWorld(), launched(ONE), launched(TWO, pid=8)
     world.tick.agents = config(max_sessions=3)
@@ -105,7 +104,6 @@ def test_a_paused_tick_records_no_end_of_the_sessions_it_leaves_running() -> Non
     assert set(world.journal.ended) == {THREE}
 
 
-@holds("test_gate_max_sessions::test_s116_8_a_tick_that")
 def test_both_sessions_a_tick_launched_have_their_end_once_neither_runs() -> None:
     world = RunWorld()
     world.tick.agents = config(max_sessions=2)
@@ -122,7 +120,6 @@ def test_both_sessions_a_tick_launched_have_their_end_once_neither_runs() -> Non
     assert len(items) == 2 and None not in items.values()
 
 
-@holds("test_gate_stalled::test_s048_20_a_stalled")
 def test_a_stalled_tick_stops_its_session_starts_none_and_still_prunes() -> None:
     world, last = RunWorld(), launched(ONE)
     world.tick.state.found = Changes("sig", updated=(3,))
@@ -134,7 +131,6 @@ def test_a_stalled_tick_stops_its_session_starts_none_and_still_prunes() -> None
     assert not {"login check", "change check", "write the walk"} & set(world.seen)
 
 
-@holds("test_gate_real_ticks::test_a_switch_that")
 def test_a_switch_that_failed_is_on_record_and_the_tick_launches_all_the_same() -> None:
     world = RunWorld()
     world.tick.state.found = Changes("sig", updated=(3,))
@@ -156,7 +152,6 @@ class Reads(State):
         return self.reader.tier(number, changes)
 
 
-@holds("test_s148_gate_reads_in_process::test_s148_11")
 def test_a_tier_read_that_raises_is_on_record_as_an_error_that_names_the_tier(tmp_path: Path) -> None:
     def fails(words: Sequence[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
         raise GateReadFailed(2, "Traceback\ngh: HTTP 502: bad gateway\n")
@@ -174,11 +169,6 @@ def test_a_tier_read_that_raises_is_on_record_as_an_error_that_names_the_tier(tm
 # -- what a session's sandbox refused
 
 
-@holds(
-    "test_sandbox_refusals::test_s087_14_a_refusal",
-    "test_sandbox_refusals::test_s087_14_a_log",
-    "test_sandbox_refusals::test_s087_14_only",
-)
 def test_a_refusal_is_on_the_first_ticks_record_and_changes_no_decision() -> None:
     def ran(unread: UnreadSandbox | None) -> RunWorld:
         world = RunWorld()
@@ -195,7 +185,6 @@ def test_a_refusal_is_on_the_first_ticks_record_and_changes_no_decision() -> Non
     assert (plain.recorded().action, refused.recorded().failing) == ("LAUNCH", None)
 
 
-@holds("test_sandbox_refusals::test_s087_14_an_unsandboxed", "test_sandbox_refusals::test_s087_14_only")
 def test_the_unread_session_is_the_last_one_if_it_was_sandboxed_and_ended_and_no_tick_read_it(tmp_path: Path) -> None:
     def unread(last: Launch, runs_since: str | None = None) -> Launch | None:
         save_launch(tmp_path / "gate.json", last)

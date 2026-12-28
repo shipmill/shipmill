@@ -10,7 +10,7 @@ from shipmill.domain.gate.tick_report import FAILING
 from shipmill.forge.tick_read import TickReads
 from shipmill.host.claude import HOST, TokenFs, inspect, named_source
 
-from .old_tick import Decision
+from .tick_parts import Decision
 
 
 def asked(words: list[str]) -> argparse.Namespace:

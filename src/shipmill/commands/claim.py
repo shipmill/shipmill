@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, Desk, desk, item_number
-from shipmill.commands.items_show import Host, ReadSettings, Sources, live
+from shipmill.commands.item_read import Host, ReadSettings, Sources, live
 from shipmill.domain.gate.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN, Claim, Holder, Until
 from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.reference import ItemRef

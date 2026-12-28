@@ -12,11 +12,12 @@ from shipmill.domain.items.source import AS_IS
 from shipmill.domain.reference import ItemRef
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache, Mode, NoReads
-from shipmill.store.files import NAME, state_folder
+from shipmill.store.files import NAME
 
 
 def follow(
-    top: Path,
+    state: Callable[[], Path | None],
+    mounts: Callable[[], str],
     command: str,
     touched: tuple[ItemRef, ...],
     wrote: tuple[Change, ...],
@@ -26,18 +27,19 @@ def follow(
     texts: tuple[ItemRef, ...] = (),
     kept: int | None = None,
 ) -> None:
-    """The cache of top's clone brought up to an operation's writes. login gives the App's bot login the
-    rows were read by. A cache that can't follow is one line on stderr: the writes went through, so it
-    never changes the operation's result. unlisted and texts are `Cache.unlist`'s, for a write no change
-    tells. kept is the App whose login is served from the cache's own answers, so a warm one asks GitHub
-    nothing"""
+    """The item cache in the clone's state folder brought up to an operation's writes; outside a clone there is
+    none. login gives the App's bot login the rows were read by. A cache that can't follow is one line on stderr:
+    the writes went through, so it never changes the operation's result. unlisted and texts are `Cache.unlist`'s,
+    for a write no change tells. kept is the App whose login is served from the cache's own answers, so a warm one
+    asks GitHub nothing. mounts are the host's, asked for only once there is something to follow"""
     if not (touched or wrote or unlisted or texts):
         return
-    folder = state_folder(top)
-    if folder is None:
-        return
+    folder: Path | None = None
     try:
-        cache = Cache(folder, NoReads(), login=lambda: _login(cache, kept, login))
+        folder = state()
+        if folder is None:
+            return
+        cache = Cache(folder, NoReads(), listed_mounts=mounts(), login=lambda: _login(cache, kept, login))
         try:
             if cache.mode is Mode.WRITE:
                 updated = cache.apply(wrote)
@@ -47,8 +49,9 @@ def follow(
         finally:
             cache.close()
     except (ShipmillError, OSError) as error:
+        where = folder or "its state folder"
         print(
-            f"shipmill: {command} wrote on {', '.join(map(str, touched or unlisted))}, but the item cache in {folder} "
+            f"shipmill: {command} wrote on {', '.join(map(str, touched or unlisted))}, but the item cache in {where} "
             f"couldn't follow the writes ({error}); their rows age out by a reader's max_age",
             file=sys.stderr,
         )
@@ -69,7 +72,6 @@ def _login(cache: Cache, app_id: int | None, login: Callable[[], str | None]) ->
     return StoredReads(cache, AS_IS).answer(asked, login, lambda said: None if said is None else json.dumps(said), back)
 
 
-def kept_here(top: Path) -> bool:
-    """Whether the clone has an item cache to follow a write with"""
-    folder = state_folder(top)
+def kept_here(folder: Path | None) -> bool:
+    """Whether the clone whose state folder it is has an item cache to follow a write with"""
     return folder is not None and (folder / NAME).exists()

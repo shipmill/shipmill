@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import policy
-from shipmill.commands.items_show import ReadSettings
+from shipmill.commands.item_read import ReadSettings
 from shipmill.domain.items.item_rules import Setup
 
 from . import watch_out as watch

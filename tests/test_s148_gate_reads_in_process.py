@@ -12,26 +12,18 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import ERROR
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
-from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead, WatchState
-from shipmill.store.gate_records import TICK
 
 from . import watch_out as watch
-from .old_tick import watch_state
-from .test_gate import checkout
-from .test_gate_tick import tick
 from .test_sweep_reads import printed, upgrade_host
 from .test_watch_tiers import FAKE_GH, HEAD, NOW, known, pr
 from .test_watch_tiers import checkout as tier_checkout
 from .test_watch_tiers import tier as child_tier
+from .tick_parts import watch_state
 from .watch_lines import parse_findings
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
-
-__all__ = ["checkout"]  # the fixture, imported for the tests below
 
 
 class Started:
@@ -131,25 +123,6 @@ def test_s148_12_an_in_process_read_runs_gh_in_the_gates_env_and_leaves_the_proc
     assert set(tokens.read_text(encoding="utf-8").split()) == {"read-token"}  # every gh call got the read token
     assert (dict(os.environ), list(sys.argv), Path.cwd()) == before
     assert "FAKE_LOG" not in os.environ
-
-
-FAILING_GH = """#!/bin/sh
-echo "gh: HTTP 502: bad gateway" >&2
-exit 1
-"""
-
-
-def test_s148_11_a_tier_read_that_raises_fails_the_tick_naming_the_tier_and_is_recorded(
-    checkout: Git, tmp_path: Path
-) -> None:
-    work, env, _ = tier_env(tmp_path, FAILING_GH)
-    data = known(prs=[pr(5, "needs-decision")])
-    source = watch_state("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
-    with pytest.raises(ReleaseError, match=r"^watch_state\.py --tier 3 failed \(exit 2\): .*bad gateway"):
-        tick(checkout, findings=lambda _: source.tier(3, Changes("sig", known=data)))
-    record = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
-    assert record["action"] == ERROR
-    assert str(record["reason"]).startswith("watch_state.py --tier 3 failed (exit 2): ")
 
 
 def test_s148_11_a_refused_read_is_a_failed_read_with_its_exit_code_not_the_gates_exit(tmp_path: Path) -> None:

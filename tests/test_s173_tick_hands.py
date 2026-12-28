@@ -24,7 +24,6 @@ from shipmill.policy.agents import Mode
 from shipmill.policy.autonomy import Autonomy
 from shipmill.reconcile.tick import tick
 
-from .old_cases import holds
 from .tick_world import (
     HOUR,
     MINUTE,
@@ -81,12 +80,7 @@ def one_pull(found: Hand, head: Head = OLD, wrote: dt.datetime | None = None, co
 # -- nothing changed since the hand
 
 
-@holds(
-    "test_gate_hands::test_s061_4",
-    "test_gate_hands::test_s061_10",
-    "test_gate_hands::test_s061_8",
-    "test_idle_wake::test_s092_8_with_idle_days_0_a_walk",
-)
+# proves: S-061-4, S-061-8, S-061-10, S-092-8
 def test_an_issue_nobody_wrote_on_since_its_hand_turns_idle_once_retry_hours_passed() -> None:
     world = one_issue(hand("s0", hours=30, ended=End.OK), NOW - 40 * HOUR)
     found = decided(world)
@@ -95,7 +89,7 @@ def test_an_issue_nobody_wrote_on_since_its_hand_turns_idle_once_retry_hours_pas
     assert walk_of(world).handed.hands[ISSUE].idle
 
 
-@holds("test_gate_hands::test_s061_6")
+# proves: S-061-6
 @pytest.mark.parametrize("wrote", [NOW - HOUR, None], ids=["written on", "GitHub gives no date"])
 def test_an_issue_somebody_wrote_on_since_its_hand_is_handed_again(wrote: dt.datetime | None) -> None:
     world = one_issue(hand("s0", hours=30, ended=End.OK), NOW - HOUR)
@@ -104,7 +98,6 @@ def test_an_issue_somebody_wrote_on_since_its_hand_is_handed_again(wrote: dt.dat
     assert decided(world).action is Action.LAUNCH
 
 
-@holds("test_gate_hands::test_s061_7")
 @pytest.mark.parametrize(("hours", "asked"), [(30, [(3, 4)]), (1, [])], ids=["past retry hours", "within them"])
 def test_when_issues_were_written_on_is_one_read_and_none_within_retry_hours(
     hours: int, asked: list[tuple[int, ...]]
@@ -116,7 +109,7 @@ def test_when_issues_were_written_on_is_one_read_and_none_within_retry_hours(
     assert world.state.dated == asked
 
 
-@holds("test_gate_hands::test_s061_3")
+# proves: S-061-3
 def test_an_item_whose_every_subject_is_held_names_when_the_first_is_handed_again() -> None:
     world = moved(calm())
     world.state.tiers[6] = [WatchRow("ISSUES", REPO, "NEW #3 #4", True)]
@@ -127,7 +120,7 @@ def test_an_item_whose_every_subject_is_held_names_when_the_first_is_handed_agai
     assert f"(tier 6), went to session s0; retried after {again};" in found.reason
 
 
-@holds("test_gate_hands::test_s061_9")
+# proves: S-061-9
 def test_an_idle_hand_goes_once_a_walk_of_every_tier_finds_its_subject_nowhere() -> None:
     world = one_issue(hand("s0", hours=30, idle=True, ended=End.OK), NOW - 40 * HOUR)
     world.hands.kept = Handed({**world.hands.kept.hands, "ISSUES NEW #4": hand("s0", hours=30, idle=True)})
@@ -135,11 +128,7 @@ def test_an_idle_hand_goes_once_a_walk_of_every_tier_finds_its_subject_nowhere()
     assert set(walk_of(world).handed.hands) == {ISSUE}
 
 
-@holds(
-    "test_gate_hands::test_s061_5",
-    "test_gate_ended_hands::test_s089_3",
-    "test_gate_ended_hands::test_s089_14_an_ok_end_leaves",
-)
+# proves: S-061-5, S-089-14
 def test_a_pull_request_at_the_head_its_hand_had_turns_idle_and_a_new_head_is_handed() -> None:
     world = one_pull(hand("s0", hours=30, head=OLD, ended=End.OK))
     assert decided(world).action is Action.UNCHANGED
@@ -147,13 +136,12 @@ def test_a_pull_request_at_the_head_its_hand_had_turns_idle_and_a_new_head_is_ha
     assert decided(one_pull(hand("s0", hours=30, head=OLD, ended=End.OK), NEW)).action is Action.LAUNCH
 
 
-@holds("test_conflict_never_idle::")
 def test_a_pull_request_that_conflicts_is_handed_again_with_nothing_changed() -> None:
     """D-168"""
     assert decided(one_pull(hand("s0", hours=30, head=OLD, ended=End.OK), conflicting=True)).action is Action.LAUNCH
 
 
-@holds("test_gate_ended_hands::test_s089_14_an_ok_end_holds")
+# proves: S-089-14
 @pytest.mark.parametrize(("hours", "action"), [(1, Action.UNCHANGED), (24, Action.LAUNCH)])
 def test_an_item_with_no_subject_is_held_for_retry_hours_alone(hours: int, action: Action) -> None:
     world = moved(calm())
@@ -162,7 +150,6 @@ def test_an_item_with_no_subject_is_held_for_retry_hours_alone(hours: int, actio
     assert decided(world).action is action
 
 
-@holds("test_gate_ended_hands::test_s089_4")
 def test_a_hold_after_deaths_outlives_a_later_session_on_another_item() -> None:
     """Dropped then, two items that take turns to die would never reach their streak"""
     world, key = moved(calm()), item_key(INCIDENT)
@@ -182,13 +169,7 @@ def test_a_hold_after_deaths_outlives_a_later_session_on_another_item() -> None:
 # -- an idle hand, idle_days old
 
 
-@holds(
-    "test_idle_wake::test_s092_10",
-    "test_idle_wake::test_s092_5",
-    "test_idle_wake::test_s092_7",
-    "test_idle_wake::test_s092_8_with_idle_days_0_no",
-    "test_idle_wake::test_s092_9",
-)
+# proves: S-092-7, S-092-8, S-092-10
 @pytest.mark.parametrize(
     ("days", "idle_days", "wake", "wakes"),
     [(3, 3, False, True), (2.9, 3, False, False), (2, 2, False, True), (400, 0, False, False), (30, 3, True, False)],
@@ -208,10 +189,32 @@ def test_an_idle_subject_is_handed_once_more_after_idle_days(
         assert found.handing is not None and found.handing.idle == ((3, int(days)),)
 
 
+# proves: S-092-5
+def test_s173_37_a_hand_first_found_idle_past_idle_days_is_handed_on_that_walk() -> None:
+    world = one_issue(hand("s0", hours=4 * 24, ended=End.OK), NOW - 500 * 24 * HOUR)
+    world.agents = replace(config(), idle_days=3)
+    found = decided(world)
+    assert found.action is Action.LAUNCH
+    assert found.handing is not None and found.handing.idle == ((3, 4),)
+
+
+# proves: S-092-5
+@pytest.mark.parametrize("closed", [True, False])
+def test_s173_37_an_idle_hand_past_idle_days_is_due_once_the_item_it_waits_on_reads_closed(closed: bool) -> None:
+    """Closed before the hand, so the close itself is no change that wakes it"""
+    world = one_issue(hand("s0", hours=4 * 24, idle=True, ended=End.OK, waits=LIB), NOW - 500 * 24 * HOUR)
+    world.state.found = Changes("sig")
+    before = NOW - 5 * 24 * HOUR
+    world.state.items[LIB] = WaitedItem(before, closed=closed, closed_at=before if closed else None)
+    world.agents = replace(config(), idle_days=3)
+    found = decided(world)
+    assert found.action is (Action.LAUNCH if closed else Action.QUIET)
+    assert (found.handing is not None and found.handing.idle == ((3, 4),)) is closed
+
+
 # -- what a subject waited on closed
 
 
-@holds("test_pr_waits_wake::test_s137_7", "test_pr_waits_wake::test_s137_8", "test_pr_waits_wake::test_s137_9")
 @pytest.mark.parametrize("past", [False, True], ids=["within retry hours", "past them"])
 @pytest.mark.parametrize(
     ("first", "last", "freed"),
@@ -236,17 +239,12 @@ def test_a_pull_request_is_free_once_all_it_depends_on_closed_after_its_hand(
         assert walk_of(world).handed.hands[PULL].idle is past
 
 
-@holds(
-    "test_pr_waits_wake::test_s137_10",
-    "test_pr_waits_wake::test_s137_11",
-    "test_pr_waits_wake::test_s137_12",
-    "test_pr_waits_wake::test_s137_13",
-)
 @pytest.mark.parametrize(
     ("rollup", "end", "action", "names"),
     [
         ("SUCCESS", End.OK, Action.LAUNCH, False),
         ("FAILURE", End.OK, Action.LAUNCH, False),
+        ("ERROR", End.OK, Action.LAUNCH, False),
         ("PENDING", End.OK, Action.UNCHANGED, True),
         (None, End.OK, Action.UNCHANGED, True),
         ("SUCCESS", None, Action.UNCHANGED, False),
@@ -265,7 +263,6 @@ def test_a_push_is_reviewed_once_its_checks_finished_after_an_ok_end(
     assert (f"(or once the checks on {NEW.sha[:7]} finish)" in found.reason) is names
 
 
-@holds("test_s168_ordering_hold::")
 @pytest.mark.parametrize(("closed", "action"), [(True, Action.LAUNCH), (False, Action.UNCHANGED)])
 def test_an_issue_is_free_once_what_it_depends_on_closed_after_its_hand(closed: bool, action: Action) -> None:
     world = one_issue(hand("s0", ended=End.OK), NOW - 40 * HOUR)
@@ -277,7 +274,7 @@ def test_an_issue_is_free_once_what_it_depends_on_closed_after_its_hand(closed: 
 # -- a live session's work, and rows no session is started for
 
 
-@holds("test_gate_max_sessions::test_s116_7_the_queues_head", "test_gate_max_sessions::test_s116_7_the_pull_request")
+# proves: S-116-7
 @pytest.mark.parametrize("by", ["claim", "hand"])
 @pytest.mark.parametrize("row", [LAND_DUE, pull_row()], ids=["the queue's head", "an open one"])
 def test_a_pull_request_a_live_session_works_on_is_handed_to_no_other(by: str, row: WatchRow) -> None:
@@ -295,7 +292,6 @@ def test_a_pull_request_a_live_session_works_on_is_handed_to_no_other(by: str, r
     assert found.action is Action.UNCHANGED and "went to session s1" in found.reason
 
 
-@holds("test_gate::test_s040_9", "test_gate_real_ticks::test_an_agents_draft")
 @pytest.mark.parametrize("state", ["PRS_OPEN", "AGENT_DRAFT"])
 @pytest.mark.parametrize(("land", "action"), [(Autonomy.OBSERVE, Action.QUIET), (Autonomy.PROPOSE, Action.LAUNCH)])
 def test_pull_requests_start_a_session_only_when_the_gate_may_land(state: str, land: Autonomy, action: Action) -> None:
@@ -305,7 +301,6 @@ def test_pull_requests_start_a_session_only_when_the_gate_may_land(state: str, l
     assert decided(world).action is action
 
 
-@holds("test_gate_walk::test_d69", "test_watch_goal_report::", "test_class_of_service::")
 def test_a_swept_row_nobody_hands_is_no_item_and_a_plan_is() -> None:
     world = moved(calm())
     old = WatchRow("UNANNOUNCED", "v1.0.0", "#5 (since v0.9.0)", True)
@@ -332,12 +327,7 @@ def limited(world: World, limit: int = 2) -> World:
     return world
 
 
-@holds(
-    "test_questions_limit::test_s120_2_at_the_limit",
-    "test_questions_limit::test_s120_2_an_expedite",
-    "test_questions_limit::test_s120_2_a_held_build",
-    "test_questions_limit::test_s120_4",
-)
+# proves: S-120-2
 def test_at_the_questions_limit_no_build_row_is_handed_an_expedite_one_neither() -> None:
     world = limited(moved(calm()))
     world.state.tiers[6].append(replace(issue(11, "NEEDS_PR"), expedite=True))
@@ -348,7 +338,7 @@ def test_at_the_questions_limit_no_build_row_is_handed_an_expedite_one_neither()
     assert walk_of(world).handed.hands == {}
 
 
-@holds("test_questions_limit::test_s120_7_a_walk_that_finds", "test_questions_limit::test_s120_7_a_walk_that_stops")
+# proves: S-120-7
 @pytest.mark.parametrize("above", [False, True], ids=["an answer came", "the walk stopped before tier 4"])
 def test_a_walk_that_doesnt_find_the_limit_reached_drops_the_kept_one(above: bool) -> None:
     world = limited(moved(calm()), 2 if above else 3)
@@ -359,7 +349,7 @@ def test_a_walk_that_doesnt_find_the_limit_reached_drops_the_kept_one(above: boo
     assert world.files.questions_kept is None
 
 
-@holds("test_questions_limit::test_s120_2_a_held_subjects")
+# proves: S-120-2
 @pytest.mark.parametrize(("days", "kept"), [(4, False), (2, True)], ids=["due", "not yet due"])
 def test_an_idle_hand_the_limit_holds_drops_once_it_is_due(days: int, kept: bool) -> None:
     """Kept, a due hand would be a change on every tick at the limit"""
@@ -374,12 +364,6 @@ def test_an_idle_hand_the_limit_holds_drops_once_it_is_due(days: int, kept: bool
 # -- the last session ended and didn't die
 
 
-@holds(
-    "test_gate_auth::test_an_interactive_session_done",
-    "test_gate_auth::test_an_interactive_launch_claude",
-    "test_gate_auth::test_a_healthy",
-    "test_gate_outside_ends::test_s095_2",
-)
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_session_that_ended_and_didnt_die_holds_its_item(mode: Mode) -> None:
     world = one_issue(hand("s1", hours=0.1), NOW - HOUR)

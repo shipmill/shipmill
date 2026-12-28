@@ -9,10 +9,10 @@ import pytest
 from shipmill.domain.gate.gate_records import Action
 
 from . import watch_out
-from .old_tick import decide
 from .test_gate import DAY, NOW, OBSERVE
 from .test_status_plan_waits import BOT
 from .test_watch_goal_states import spec106_lines
+from .tick_parts import decide
 from .watch_lines import parse_findings
 
 ACTIONS = (

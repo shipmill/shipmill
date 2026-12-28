@@ -25,5 +25,5 @@ every module
 | Fix | Held by |
 |---|---|
 | #2029, a session could write a state file the gate had not written yet | `tests/test_sandbox_launch.py::test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir` |
-| #2028, a `permissions.defaultMode` that widens passed the check | `tests/test_sandbox_preflight.py::test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session` |
-| #2108, a session could read its gate's API key file | `tests/test_gate_api_key_sandbox.py::test_s100_20_a_sandboxed_key_gates_session_has_the_key_file_denied_whatever_read_names` |
+| #2028, a `permissions.defaultMode` that widens passed the check | `tests/test_s173_tick_launching.py::test_s173_23_a_sandbox_that_cant_be_built_ends_the_tick_before_any_session_is_stopped_or_started` |
+| #2108, a session could read its gate's API key file | `tests/test_s173_gate_given.py::test_a_key_file_is_read_alone_and_only_in_the_sandbox`, `tests/test_s173_sandbox.py::test_s173_6_each_case_answers_as_the_last_release` |

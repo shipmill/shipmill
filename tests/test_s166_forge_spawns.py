@@ -173,7 +173,7 @@ SITES = {
     ("host/release_files.py", "ReleaseFiles.run_after_stamp"): "the repo's own after_stamp command",
     ("host/verify.py", "run_shell"): "the repo's own check command",
     ("host/sandbox.py", "_probe"): "the sandbox's bwrap and socat probes",
-    ("store/files.py", "mounts"): "mount",
+    ("host/disk.py", "mounts"): "mount",
     ("store/watch_host.py", "answer_version"): "`<program> --version`, gh's too, which asks GitHub nothing",
     ("host/setup_tree.py", "installs"): "claude plugin list",
     ("forge/gate_gh.py", "tool_run"): "uvx shipmill",

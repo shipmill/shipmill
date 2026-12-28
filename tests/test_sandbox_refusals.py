@@ -2,7 +2,6 @@
 refusal text the probe recorded (S-087-14), and the check of [agents] verify runs each command
 through srt with the session's rules (S-087-16)"""
 
-import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -13,11 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import Mode
 from shipmill.commands.gate import STATE_FILES
 from shipmill.doctor import verify_checks
 from shipmill.domain.gate.command_rules import Allowlist, HookRefusal, Part
-from shipmill.domain.gate.gate_records import Action, Hand, Handed, SandboxRefused
+from shipmill.domain.gate.gate_records import Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.launch import Launch, Process
@@ -27,16 +25,14 @@ from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
 from shipmill.host.verify import NO_SRT, Confined, Headless, Ran, fingerprint, judge, plan, srt_settings
 from shipmill.policy.sandbox import SandboxConfig
-from shipmill.store.gate_records import HANDED, TICK, save_handed
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.session_log import SessionLog
 from shipmill.store.session_waits import SANDBOX_READ, unread_sandboxed
 from shipmill.store.verified import save_verified
 
-from .old_tick import Decision, load_tick, tick_lines
-from .test_gate import FakeClaude
 from .test_gate_headless import PID, STARTED
-from .test_gate_walk import BOT_FAILED, INCIDENT, LATER, NOW, Source, cfg, tick
+from .test_gate_walk import BOT_FAILED, INCIDENT, NOW
 
 SESSION = "33333333-3333-4333-8333-333333333333"
 CURL = "curl -sS --max-time 10 https://example.com/data.json"
@@ -63,7 +59,6 @@ def result(call: str, text: object, is_error: bool = True) -> dict[str, object]:
 
 OK = {"type": "result", "subtype": "success", "is_error": False, "result": "Done"}
 REFUSED_LOG = (bash("t1", CURL), result("t1", REFUSAL_TEXT), OK)
-PLAIN_LOG = (bash("t1", CURL), result("t1", "ok"), OK)
 
 
 def logged(state: Path, *events: object, session: str = SESSION) -> Path:
@@ -95,64 +90,7 @@ def repo_at(folder: Path) -> Git:
     return git
 
 
-def ticked(git: Git, dry_run: bool = False) -> Decision:
-    source = Source({1: [INCIDENT], 2: [BOT_FAILED]})
-    return tick(git, source, LATER, cfg(Mode.HEADLESS), FakeClaude(), dry_run=dry_run)
-
-
-def line(decision: Decision) -> str:
-    return tick_lines(decision, None, (), (), False)[0]
-
-
 # S-087-14: the refusal on the tick
-
-
-def test_s087_14_a_refusal_adds_its_line_and_tick_json_and_changes_no_decision(tmp_path: Path) -> None:
-    refused, plain = repo_at(tmp_path / "a"), repo_at(tmp_path / "b")
-    ended(refused, *REFUSED_LOG)
-    ended(plain, *PLAIN_LOG)
-    with_refusal, without = ticked(refused), ticked(plain)
-    expected = SandboxRefused(SESSION, 1, "curl -sS --max-time 10 …", "example.com", FIX)
-    assert with_refusal.sandbox_refused == expected
-    # the same decision; only the log the launch follows lives in each checkout
-    assert dataclasses.replace(with_refusal, sandbox_refused=None, follow=None) == dataclasses.replace(
-        without, follow=None
-    )
-    assert with_refusal.action is Action.LAUNCH
-    shown = f"; sandbox refused 1: curl -sS --max-time 10 … (example.com); fix: {FIX}"
-    assert shown in line(with_refusal)
-    assert line(with_refusal).replace(shown, "") == line(without)
-    record = load_tick(state_dir(refused) / TICK)
-    assert record is not None and record.sandbox_refused == expected
-    assert record.action == Action.LAUNCH.value and record.failing is None
-    on_disk = json.loads((state_dir(refused) / TICK).read_text(encoding="utf-8"))
-    assert on_disk["sandbox_refused"] == expected.record()
-
-
-def test_s087_14_a_log_with_no_refusal_adds_nothing(tmp_path: Path) -> None:
-    git = repo_at(tmp_path / "a")
-    ended(git, *PLAIN_LOG)
-    decision = ticked(git)
-    assert decision.sandbox_refused is None and "sandbox refused" not in line(decision)
-    assert "sandbox_refused" not in json.loads((state_dir(git) / TICK).read_text(encoding="utf-8"))
-
-
-def test_s087_14_only_the_first_tick_after_the_session_ended_names_it(tmp_path: Path) -> None:
-    git = repo_at(tmp_path / "a")
-    ended(git, *REFUSED_LOG)
-    assert ticked(git, dry_run=True).sandbox_refused is not None  # a dry run says it and records nothing
-    assert not (state_dir(git) / SANDBOX_READ).exists()
-    assert ticked(git).sandbox_refused is not None
-    assert json.loads((state_dir(git) / SANDBOX_READ).read_text(encoding="utf-8")) == {"session": SESSION}
-    ended(git, *REFUSED_LOG)  # the same session as the last launch again: its log was read
-    assert ticked(git).sandbox_refused is None
-
-
-def test_s087_14_an_unsandboxed_sessions_log_is_never_read(tmp_path: Path) -> None:
-    git = repo_at(tmp_path / "a")
-    ended(git, *REFUSED_LOG, sandboxed=False)
-    assert ticked(git).sandbox_refused is None
-    assert not (state_dir(git) / SANDBOX_READ).exists()
 
 
 def test_s087_14_a_session_still_running_is_not_read(tmp_path: Path) -> None:

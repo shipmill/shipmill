@@ -42,7 +42,6 @@ from shipmill.policy.refused_key import RefusedKey
 from shipmill.reconcile.recording import DRY_RUN_FIX, PhaseClock, UnreadSandbox
 from shipmill.version import Version
 
-from .old_cases import holds
 from .run_world import ONE, RunWorld, Seconds, refused_in
 from .tick_world import HOUR, MINUTE, NOW, State, an_issue, config, issue, launched, moved, prechecked, runs, walk_of
 
@@ -73,11 +72,6 @@ class Buggy(State):
 # -- tick.json, written twice
 
 
-@holds(
-    "test_gate_tick::test_s048_7_a_real_tick",
-    "test_gate_journal_why::test_s113_1_a_quiet_tick",
-    "test_gate_precheck_move::test_s138_14_tick",
-)
 def test_tick_json_is_written_once_decided_and_again_with_what_ran_after() -> None:
     world = RunWorld()
     report = world.run()
@@ -93,7 +87,6 @@ def test_tick_json_is_written_once_decided_and_again_with_what_ran_after() -> No
     assert writes == ["write tick.json", "prune", "write tick.json", "journal the tick"]
 
 
-@holds("test_gate_tick::test_s048_7_a_real_tick", "test_history::test_s113_1_a_dry_run")
 def test_a_dry_run_reads_and_writes_no_tick_json_and_journals_nothing() -> None:
     world = RunWorld()
     world.files.broken = ShipmillError("tick.json is malformed")
@@ -104,7 +97,6 @@ def test_a_dry_run_reads_and_writes_no_tick_json_and_journals_nothing() -> None:
     assert "sandbox of s1 read" not in world.seen
 
 
-@holds("test_gate_tick::test_s048_8_a_malformed")
 def test_a_malformed_tick_json_ends_the_run_before_it_acts_and_stays() -> None:
     world = due(RunWorld(), 3)
     world.files.broken = ShipmillError("tick.json is malformed; delete it to start over", "rm tick.json")
@@ -117,11 +109,7 @@ def test_a_malformed_tick_json_ends_the_run_before_it_acts_and_stays() -> None:
 # -- an error
 
 
-@holds(
-    "test_gate_tick::test_s048_9_a_release_error",
-    "test_history::test_s113_1_an_error",
-    "test_gate_prune::test_s045_3",
-)
+# proves: S-045-3, S-048-9, S-173-24
 def test_an_error_is_recorded_by_its_first_line_with_the_dry_run_as_its_fix_and_goes_on() -> None:
     world = unread(RunWorld(), ShipmillError("the state read failed: boom\nmore"))
     world.catch_up = lambda: True
@@ -136,7 +124,7 @@ def test_an_error_is_recorded_by_its_first_line_with_the_dry_run_as_its_fix_and_
     assert "prune" not in world.seen and "track main" not in world.seen
 
 
-@holds("test_gate_tick::test_s048_9_an_error_with_a_fix", "test_gate_tick::test_s048_9_the_tick_paths")
+# proves: S-048-9
 def test_an_errors_own_fix_is_recorded() -> None:
     world = unread(RunWorld(), ShipmillError("boom", "do this"))
     with pytest.raises(ShipmillError):
@@ -144,7 +132,7 @@ def test_an_errors_own_fix_is_recorded() -> None:
     assert world.recorded().fix == "do this"
 
 
-@holds("test_gate_tick::test_s048_9_a_dry_run")
+# proves: S-048-9
 def test_a_dry_run_that_errors_records_nothing() -> None:
     world = unread(RunWorld(), ShipmillError("boom"))
     with pytest.raises(ShipmillError):
@@ -152,7 +140,7 @@ def test_a_dry_run_that_errors_records_nothing() -> None:
     assert (world.files.ticks, world.journal.entries) == ([], [])
 
 
-@holds("test_gate_tick::test_s048_10")
+# proves: S-048-10
 def test_any_other_exception_goes_on_and_records_nothing() -> None:
     world = RunWorld()
     world.tick.github.source = Buggy(world.seen)
@@ -161,12 +149,7 @@ def test_any_other_exception_goes_on_and_records_nothing() -> None:
     assert (world.files.ticks, world.journal.entries) == ([], [])
 
 
-@holds(
-    "test_gate_journal_gaps::test_s173_24_a_tick_that",
-    "test_gate_refused::test_s052_10_an_error",
-    "test_gate_reads_as::test_s093_11",
-    "test_gate_reads_as::test_s093_9_a_malformed",
-)
+# proves: S-093-11
 def test_an_errors_record_keeps_what_the_tick_read_before_it() -> None:
     world = unread(RunWorld(), ShipmillError("boom"))
     refused = (RefusedKey("[agents]", "plugin_update", "031", "nothing", "remove it"),)
@@ -205,12 +188,6 @@ class Probe:
         return {"problem": self.problem, "fix": self.fix}
 
 
-@holds(
-    "test_gate_tick::test_s048_6_a_login",
-    "test_gate_tick::test_s048_7_a_failing",
-    "test_gate_tick::test_s048_8_a_failing",
-    "test_gate_tick::test_s048_8_a_tick_that",
-)
 @pytest.mark.parametrize("which", ["login", "github"])
 def test_failing_ticks_in_a_row_are_counted_from_the_first_with_each_ones_fix(which: str) -> None:
     world = due(RunWorld(), 3)
@@ -242,17 +219,7 @@ def test_failing_ticks_in_a_row_are_counted_from_the_first_with_each_ones_fix(wh
 # -- what a decision's record carries
 
 
-@holds(
-    "test_gate_precheck::test_s103_11_tick",
-    "test_gate_switch::test_2497_the_tick_records",
-    "test_gate_switch::test_2497_a_tick_with",
-    "test_gate_switch::test_2497_a_switch_refused",
-    "test_gate_patch::",
-    "test_gate_reads_as::test_s093_8",
-    "test_gate_reads_as::test_s093_9_a_failed",
-    "test_gate_reads_as::test_s093_10",
-    "test_gate_journal_why::test_s113_1_the_first",
-)
+# proves: S-093-8, S-093-10
 def test_what_the_reads_told_is_on_the_record_and_in_the_journal() -> None:
     world = RunWorld()
     world.run()
@@ -271,7 +238,6 @@ def test_what_the_reads_told_is_on_the_record_and_in_the_journal() -> None:
     assert world.journal.entries[-1].record == found
 
 
-@holds("test_gate_journal_why::test_s113_1_a_pre_check", "test_gate_journal_why::test_s113_1_a_sweep")
 def test_the_walks_record_has_its_sweep_or_back_off_and_the_pre_check_with_or_without_a_walk() -> None:
     swept = RunWorld()
     swept.tick.files.swept_kept = None
@@ -307,11 +273,7 @@ def test_a_launchs_record_says_what_its_item_was_granted() -> None:
 # -- what the state folder says beside the decision
 
 
-@holds(
-    "test_gate_live_record::test_s116_16_a_live",
-    "test_gate_live_record::test_s116_16_a_launch",
-    "test_gate_live_record::test_s116_16_a_gate",
-)
+# proves: S-116-16
 def test_the_live_sessions_are_recorded_and_the_tick_waits_on_the_first_of_them() -> None:
     world = RunWorld()
     world.run()
@@ -337,7 +299,6 @@ def test_a_tick_that_waits_on_no_session_names_none_however_many_are_live() -> N
     assert (world.recorded().live, world.recorded().running) == (world.files.alive, None)
 
 
-@holds("test_gate_journal_gaps::test_s173_24_an_unchanged", "test_gate_not_taken::test_the_journal")
 def test_a_tick_that_starts_nothing_ends_its_line_with_what_waits() -> None:
     world = RunWorld()
     plain = world.run().decision.reason

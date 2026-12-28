@@ -19,10 +19,10 @@ from shipmill.domain.items import answers, readings
 from shipmill.domain.items.change import Rewritten
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
+from shipmill.host.origin_head import state_folder
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 from shipmill.store.cache import Cache, Reads
 from shipmill.store.codec import EXTRACTION
-from shipmill.store.files import state_folder
 
 from . import items, questions, threads
 from . import test_s158_triage_facts as nodes
@@ -31,6 +31,7 @@ from . import writes as wt
 from .test_app import REPO as APP_REPO
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
+from .test_s166_store import LOCAL
 from .test_triage_state import forward, open_issue
 
 REPO = "o/r"
@@ -547,7 +548,7 @@ def shown(root: Path, ref: ItemRef) -> ItemFacts:
     """The row `items show` serves with no --fresh, from a cache that fails on any read"""
     folder = state_folder(root)
     assert folder is not None
-    cache = Cache(folder, NoReads(), lambda: LATER, login=lambda: BOT_LOGIN)
+    cache = Cache(folder, NoReads(), lambda: LATER, login=lambda: BOT_LOGIN, listed_mounts=LOCAL)
     try:
         found = cache.read([ref], max_age=DAY, list_age=dt.timedelta(days=365))[ref]
     finally:
@@ -568,7 +569,7 @@ def warm_cli(root: Path, *numbers: int) -> Path:
     reads.listings[APP_REPO] = item_list.Listing(
         {n: item_list.Listed(n, Kind.ISSUE, f"issue {n}", READ_AT, model.Labels.of([])) for n in numbers}
     )
-    cache = Cache(folder, reads, lambda: READ_AT, login=lambda: BOT_LOGIN)
+    cache = Cache(folder, reads, lambda: READ_AT, login=lambda: BOT_LOGIN, listed_mounts=LOCAL)
     try:
         cache.refresh(APP_REPO)
         for n in numbers:

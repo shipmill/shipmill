@@ -14,13 +14,13 @@ from shipmill import (
     claim_lease,
     config_marks,
     deprecations_report,
-    history,
     marker_text,
     model,
 )
 from shipmill.domain import grammar
 from shipmill.domain.gate import claim
 from shipmill.domain.gate.item_identity import subjects
+from shipmill.domain.gate.tick_journal import noted
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.marks import codec
 from shipmill.domain.marks import config_marks as domain_config_marks
@@ -275,6 +275,6 @@ def test_3354_the_gates_own_rows_name_no_number_over_the_bound() -> None:
     long = grammar.LARGEST + 1
     row = Finding("PRS_OPEN", "pulls", f"#7 #{grammar.LARGEST}", True, ())
     over = dataclasses.replace(row, detail=f"#7 #{long}")
-    assert history.numbers(row) == [7, grammar.LARGEST] == list(subjects(row) or ())
-    assert history.numbers(over) == [] and subjects(over) is None
-    assert history.numbers(dataclasses.replace(row, state="ISSUES", detail=f"NEW #{long} #8")) == [8]
+    assert noted([row])[0].numbers == (7, grammar.LARGEST) == subjects(row)
+    assert noted([over])[0].numbers == () and subjects(over) is None
+    assert noted([dataclasses.replace(row, state="ISSUES", detail=f"NEW #{long} #8")])[0].numbers == (8,)

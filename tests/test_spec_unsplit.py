@@ -32,7 +32,7 @@ from .in_process import GhFailed, gh_answering, triage_run
 from .prompt_text import prompt
 from .test_status_picture import REPO, facts
 from .test_triage_state import first_page, forward, open_issue
-from .tick_cases import walk
+from .tick_parts import walk
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

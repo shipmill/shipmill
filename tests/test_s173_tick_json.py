@@ -16,7 +16,6 @@ from shipmill.refused import CATALOGUE
 from shipmill.store.gate_records import load_tick, save_tick
 
 from .fixtures.gate_records.write import rewritten
-from .old_cases import holds
 from .tick_world import HOUR, MINUTE, NOW
 
 TICK = Path(__file__).parent / "fixtures" / "gate_records" / "tick.json"
@@ -28,7 +27,6 @@ def report(told: TickTold, launch: OneLaunch | None = None) -> TickReport:
     return TickReport(TickLaunch(chosen), (), told, TickBeside())
 
 
-@holds("test_sandbox_config::test_s087_9", "test_sandbox_grant::test_s087_26")
 def test_s173_23_a_tick_records_the_refusals_its_settings_name_whatever_it_did(tmp_path: Path) -> None:
     """R-16: the settings name the keys they ran without, so the catalogue is where they come from"""
     told, path = TickTold(refused=(CATALOGUE[0], MALFORMED)), tmp_path / "tick.json"
@@ -51,7 +49,6 @@ def test_s173_24_the_last_ticks_refusals_read_as_written_and_are_matched_to_noth
     assert (tmp_path / "tick.json").read_text(encoding="utf-8") == rewritten(TICK.read_text(encoding="utf-8"))
 
 
-@holds("test_sandbox_grant_labels::test_tick_json")
 def test_s173_23_a_launchs_grant_is_recorded_and_no_grant_writes_no_key() -> None:
     lines = ("sandbox grant #7: domains by @amy",)
     decision = TickDecision(Action.LAUNCH, "ISSUES NEW acme/app needs an agent")
@@ -60,7 +57,6 @@ def test_s173_23_a_launchs_grant_is_recorded_and_no_grant_writes_no_key() -> Non
         assert found.sandbox_grant == grant and ("sandbox_grant" in found.record()) is bool(grant)
 
 
-@holds("test_gate_switch::test_2497_a_malformed")
 @pytest.mark.parametrize(
     ("key", "value"),
     [
@@ -83,7 +79,6 @@ def test_s173_24_a_malformed_part_of_the_last_tick_fails_the_next_with_its_name(
     assert refused.value.fix == f"rm {path}"
 
 
-@holds("test_gate_journal_gaps::test_s173_23_a_session_whose")
 def test_s173_23_a_wait_ends_with_its_sessions_start_or_with_the_tick_when_that_is_unread() -> None:
     ready = (Ready("s1", 5, NOW - HOUR, WaitFrom.UPDATED), Ready("s2", 6, NOW - HOUR, WaitFrom.UPDATED))
     begun = (SessionBegun("s1", NOW + MINUTE), SessionBegun("s2", NOW + MINUTE))

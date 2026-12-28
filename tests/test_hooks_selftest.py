@@ -317,8 +317,6 @@ def test_run_hook_reports_a_timeout(tmp_path: Path) -> None:
     assert done == HookRun(None, "timed out after 0.2 s")
 
 
-# --- S-026-16: the gate's self-test ---------------------------------------------------------
-
 # --- S-062-12: the Stop cases of doctor's and the gate's self-test --------------------------
 
 REFUSES = "cat >/dev/null; echo 'shipmill hook request-on-github: your final message asks' >&2; exit 2"

@@ -33,7 +33,7 @@ def same(found: dict[str, dict[str, object]], released: dict[str, dict[str, Any]
     assert [name for name, answer in released[group].items() if found[group][name] != answer] == []
 
 
-# proves: S-173-10
+# proves: S-035-1, S-035-2, S-035-3, S-035-18, S-048-17, S-062-10, S-100-1, S-173-10
 @pytest.mark.parametrize("group", STARTS)
 def test_s173_10_a_session_starts_as_the_last_release_starts_it(
     group: str, found: dict[str, dict[str, object]], released: dict[str, dict[str, Any]]
@@ -41,7 +41,7 @@ def test_s173_10_a_session_starts_as_the_last_release_starts_it(
     same(found, released, group)
 
 
-# proves: S-173-10
+# proves: S-100-3, S-173-10
 def test_s173_10_the_record_holds_no_credential(released: dict[str, dict[str, Any]]) -> None:
     starts = [
         ran
