@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.433.0] - 2026-12-28
+
+### Changed
+
+- `shipmill state upstream` reads a report whose child is outside the product and can't be read any more, deleted or made private, as the new state `CHILD_UNREADABLE`, its note naming the child and GitHub's reason, and the watch lists it in the new row `UPSTREAM_CHILD_UNREADABLE`, a person's action that starts no session. Before, one such child made the command exit 2 and no report of the product was routed or closed (D-243, #3758)
+
+### Fixed
+
+- `shipmill unlink --blocked-by` takes shipmill's own records of a wait off (the `item depends=` pair, the waits-on comments) when the issue waited on is outside the product and no login reads it any more, deleted or made private. It answers `text only`, its `error` naming GitHub's own relation as what it can't see or remove; with no record to take off it exits 2 with `UNREAD_BLOCKER`. Before, it exited 2 and the item waited forever (#3758)
+
 ## [0.432.0] - 2026-12-28
 
 ### Changed
@@ -6332,7 +6342,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.432.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.433.0...HEAD
+[0.433.0]: https://github.com/shipmill/shipmill/compare/v0.432.0...v0.433.0
 [0.432.0]: https://github.com/shipmill/shipmill/compare/v0.431.0...v0.432.0
 [0.431.0]: https://github.com/shipmill/shipmill/compare/v0.430.0...v0.431.0
 [0.430.0]: https://github.com/shipmill/shipmill/compare/v0.429.0...v0.430.0
