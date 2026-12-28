@@ -12,15 +12,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import agent_as_person, cli_command
-from shipmill.agent_as_person import Flagged, Record, read
+from shipmill import cli_command
 from shipmill.agent_marker import MARKER
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
 from shipmill.domain.gate.app_identity import default_key
+from shipmill.domain.items import agent_as_person
+from shipmill.domain.items.agent_as_person import Flagged, Record
 from shipmill.errors import ReleaseError
+from shipmill.forge.agent_as_person import read
 from tests import questions, test_app, verdicts
 from tests.conftest import Repo
+from tests.doctoring import a_row, doctor
 from tests.test_s169_status import VERSION, Ran, Reads, shipmill
 from tests.test_s169_status import checkout as status_checkout
 from tests.test_s169_status import host as status_host
@@ -166,7 +168,7 @@ def test_s012_7_one_search_counts_marked_items_by_a_user_in_the_last_7_days() ->
     ]
     # sorted, or search's best-match order returns 100 that aren't the most recently updated
     assert cmd[-1] == "q=repo:acme/web updated:>=2026-09-30T12:00:00Z sort:updated-desc"
-    detail = found.detail()
+    detail = found.detail(cli_command())
     assert detail.startswith(f"4 item(s) of the last 7 days carry an agent's marker but a person wrote them: {URL}/")
     assert ", ".join(f"{url} (by @{HOST})" for url in FLAGGED[:3]) + " and 1 more;" in detail
     assert FLAGGED[3] not in detail
@@ -422,7 +424,7 @@ def test_s012_7_doctor_warns_with_the_count_three_urls_and_the_fix(repo: Repo) -
     gh = Gh()
     checks = doctor(repo.root, people=lambda app_id: read("acme/web", gh, NOW, app_id))
     (found,) = [c for c in checks if c.name == "AGENT_AS_PERSON"]
-    assert found == Check("WARN", "AGENT_AS_PERSON", Flagged(FLAGGED_BY).detail())
+    assert found == a_row("WARN", "AGENT_AS_PERSON", Flagged(FLAGGED_BY).detail(cli_command()))
     assert gh.graphql() == 1
     printed = f"{found.status} {found.name}: {found.detail}"  # as `shipmill doctor` prints it
     assert printed.startswith("WARN AGENT_AS_PERSON: 4 item(s)")

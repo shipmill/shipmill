@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import auth_check, doctor, token_check
+from shipmill.commands._doctor.session_rows import auth_row
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
     OAUTH,
@@ -41,6 +41,7 @@ from tests.test_status_picture import checked, facts, gate_at, lines
 from tests.test_status_picture import gate as status_gate
 
 from .connecting import printed_job
+from .doctoring import doctor, token_check
 from .test_app import REPO
 from .test_gate import NOW
 from .test_gate_auth import FakeAuth
@@ -214,7 +215,7 @@ def test_s035_12_the_preflight_passes_on_the_environment_token(tmp_path: Path) -
             return subprocess.CompletedProcess(cmd, 0, out, "")
 
         found = token_auth(token, run_in, "/bin/claude", GATE_ENV)
-        assert found.ok and auth_check(found).status == "PASS" and leaks(found.line()) == set()
+        assert found.ok and auth_row(found).status == "PASS" and leaks(found.line()) == set()
 
 
 # S-035-15

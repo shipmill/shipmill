@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands._doctor.row import Row
+from shipmill.commands.doctor import REFUSED
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
 
 from .conftest import Repo
+from .doctoring import a_row, doctor
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -18,32 +20,21 @@ def configure(repo: Repo, text: str) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + text)
 
 
-def credit_rows(repo: Repo) -> list[Check]:
+def credit_rows(repo: Repo) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github) if c.name == "credit"]
 
 
-DEPRECATED = (
-    '; [agents] credit is deprecated (spec 051): set [agents] author = "app" instead, the same as credit = '
-    '"decider", or, for a repo that wants no trailer, leave both unset'
-)
-
-
-def test_s049_11_doctor_says_decider_with_spec_049_when_credit_is_on(repo: Repo) -> None:
-    # spec 051 deprecates credit: the row keeps spec 049's reading and WARNs (S-051-4)
-    configure(repo, AGENTS + 'credit = "decider"\n')
-    assert credit_rows(repo) == [
-        Check("WARN", "credit", "decider, a merge names who decided it in Co-authored-by (spec 049)" + DEPRECATED)
-    ]
-
-
-def test_s049_11_doctor_says_off_when_credit_is_off(repo: Repo) -> None:
-    configure(repo, AGENTS + 'credit = "off"\n')
-    assert credit_rows(repo) == [Check("WARN", "credit", "off" + DEPRECATED)]  # S-051-4: set, so deprecated
+@pytest.mark.parametrize("credit", ["decider", "off"])
+def test_s175_24_doctor_refuses_credit_and_says_off(repo: Repo, credit: str) -> None:
+    configure(repo, AGENTS + f'credit = "{credit}"\n')
+    assert credit_rows(repo) == [a_row("PASS", "credit", "off")]  # read by nothing, as a config without it
+    [refused] = [c for c in doctor(repo.root, repo.github) if c.name == REFUSED]
+    assert refused.status == "FAIL" and refused.detail.startswith("[agents] credit was removed")
 
 
 def test_s049_11_doctor_says_off_when_credit_is_unset(repo: Repo) -> None:
     configure(repo, AGENTS)
-    assert credit_rows(repo) == [Check("PASS", "credit", "off")]
+    assert credit_rows(repo) == [a_row("PASS", "credit", "off")]
 
 
 def test_s049_11_no_credit_row_without_agents(repo: Repo) -> None:

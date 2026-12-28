@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.cli import main
+from shipmill.commands._doctor.agent_rows import DIRECTION_GUIDE, GOALS_ROW
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH, config_path
-from shipmill.doctor import DIRECTION_GUIDE, GOALS_ROW, Check, direction_check, doctor
 from shipmill.policy import Policy
 
 from .conftest import Repo
+from .doctoring import a_row, direction_check, doctor, main
 from .test_product import GOALS, MOVED, WELL_FORMED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ def add_agents(repo: Repo) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + '\n[agents]\nprompt = "/t"\n')
 
 
-def direction(repo: Repo) -> list[Check]:
+def direction(repo: Repo) -> list[Row]:
     return [c for c in doctor(repo.root) if c.name == "direction"]
 
 
@@ -56,7 +57,7 @@ def test_s024_5_agents_with_a_direction_product_check_refuses_fail_with_its_firs
 def test_s024_5_agents_with_a_well_formed_direction_pass(repo: Repo) -> None:
     add_agents(repo)
     repo.write("docs/product.md", WELL_FORMED)
-    assert direction(repo) == [Check("PASS", "direction", "docs/product.md is well formed")]
+    assert direction(repo) == [a_row("PASS", "direction", "docs/product.md is well formed")]
 
 
 def test_2488_a_direction_with_goals_says_where_their_proposals_and_plans_moved(repo: Repo) -> None:
@@ -92,7 +93,7 @@ def test_s024_5_a_moved_section_is_followed(repo: Repo) -> None:
     assert found.status == "FAIL"
     assert "docs/product/goals.md, which doesn't exist" in found.detail
     repo.write("docs/product/goals.md", GOALS)
-    assert direction(repo) == [Check("PASS", "direction", "docs/product.md is well formed")]
+    assert direction(repo) == [a_row("PASS", "direction", "docs/product.md is well formed")]
 
 
 def test_s024_5_a_direction_that_isnt_utf8_fails_naming_the_fix(repo: Repo) -> None:

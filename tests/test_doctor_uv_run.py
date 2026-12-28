@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-import shipmill.doctor as doctor_module
-from shipmill.cli import main
-from shipmill.doctor import Check, doctor
+from shipmill.commands._doctor import ci_rows
+from shipmill.commands._doctor.row import Row
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor, main
 from .test_delivery_hooks import DELIVERY
 
 HEADLESS = '\n[agents]\nprompt = "/t"\nmode = "headless"\n'
@@ -29,7 +29,7 @@ def configure(repo: Repo, config: str, run: str, event: str = "pull_request") ->
     repo.write(repo.policy_file, config)
 
 
-def warnings(repo: Repo, home: Path) -> list[Check]:
+def warnings(repo: Repo, home: Path) -> list[Row]:
     """The hooks block's WARN rows about the test command"""
     found = doctor(repo.root, repo.github, home=home)
     return [c for c in found if c.name == "hooks" and c.status == "WARN" and "test_proof.py" in c.detail]
@@ -113,4 +113,4 @@ def test_the_warning_leaves_the_exit_code(repo: Repo, capsys: pytest.CaptureFixt
 
 def test_doctors_copy_of_the_hooks_programs_matches_the_hook() -> None:
     """The package can't import the hook, so this keeps the two lists equal"""
-    assert doctor_module.UV_RUN_PROGRAMS == DELIVERY.UV_RUN_PROGRAMS
+    assert ci_rows.UV_RUN_PROGRAMS == DELIVERY.UV_RUN_PROGRAMS

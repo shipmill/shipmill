@@ -10,12 +10,11 @@ from pathlib import Path
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.app_identity import session_key
+from shipmill.domain.gate.app_identity import NotInstalled, session_key
 from shipmill.domain.gate.app_tokens import HELPERS, read_cache, with_home
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.grammar import is_plain_repo
 from shipmill.forge.app_api import contents
-from shipmill.forge.app_installation import NotInstalled
 from shipmill.forge.app_tokens import cached_read_token, mint_read
 from shipmill.forge.gh_kind import API_LONG, API_SHORT, METHOD_FLAGS, scan
 from shipmill.forge.gh_merge import named_repo

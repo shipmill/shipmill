@@ -8,12 +8,14 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands._doctor.leak_rows import LeakProbe
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, LeakProbe, doctor
 from shipmill.errors import ReleaseError
 from shipmill.leaks import PRIVATE_FILE, TERM_MIN, Visibility
 
 from .conftest import Repo
+from .doctoring import a_row, doctor
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -32,7 +34,7 @@ def private(home: Path, text: str) -> Path:
     return path
 
 
-def block(repo: Repo, leaks: LeakProbe | None) -> list[Check]:
+def block(repo: Repo, leaks: LeakProbe | None) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github, leaks=leaks) if c.name == "leaks"]
 
 
@@ -50,7 +52,7 @@ def test_s081_15_terms_on_print_their_count_and_never_a_term(agents_repo: Repo, 
     listed = ", ".join(f'"{term}"' for term in TERMS)
     private(home, f"terms = [{listed}]\n")
     found = block(agents_repo, probe(home))
-    assert found[0] == Check("PASS", "leaks", "terms on: 3 terms from ~/.config/shipmill/private.toml")
+    assert found[0] == a_row("PASS", "leaks", "terms on: 3 terms from ~/.config/shipmill/private.toml")
     text = " ".join(c.detail for c in found).lower()
     assert all(term.lower() not in text for term in TERMS)
 
@@ -120,7 +122,7 @@ def test_s081_20_listed_repos_print_their_count_and_never_a_name(agents_repo: Re
     private(home, 'repos = ["acme/secret", "acme-labs/*"]\n')
     found = block(agents_repo, probe(home))
     (repos_row,) = [c for c in found if c.detail.startswith("repos")]
-    assert repos_row == Check("PASS", "leaks", "repos on: 2 repos from ~/.config/shipmill/private.toml")
+    assert repos_row == a_row("PASS", "leaks", "repos on: 2 repos from ~/.config/shipmill/private.toml")
     text = " ".join(c.detail for c in found).lower()
     assert "acme/secret" not in text and "acme-labs" not in text
 
@@ -140,7 +142,7 @@ def test_s081_15_secrets_name_each_file_and_its_count_never_a_name_or_value(agen
     agents_repo.write(".env.example", "API_TOKEN=placeholder-value\n")
     agents_repo.git.run("add", "-f", ".env.example")
     (secrets_row,) = [c for c in block(agents_repo, probe(home)) if c.detail.startswith("secrets:")]
-    assert secrets_row == Check("PASS", "leaks", f"secrets: values by file: .env 1, {exported} 2")
+    assert secrets_row == a_row("PASS", "leaks", f"secrets: values by file: .env 1, {exported} 2")
     assert SECRET not in secrets_row.detail and "API_TOKEN" not in secrets_row.detail
 
 
@@ -167,7 +169,7 @@ def test_s081_15_no_secret_file_says_so(agents_repo: Repo, tmp_path: Path) -> No
 def test_s081_15_scanner_names_gitleaks_version_or_its_absence(
     agents_repo: Repo, tmp_path: Path, version: str | None, status: str, detail: str
 ) -> None:
-    assert block(agents_repo, probe(tmp_path / "home", gitleaks=version))[-1] == Check(status, "leaks", detail)
+    assert block(agents_repo, probe(tmp_path / "home", gitleaks=version))[-1] == a_row(status, "leaks", detail)
 
 
 def test_s081_15_a_gitleaks_that_cant_tell_its_version_warns(agents_repo: Repo, tmp_path: Path) -> None:
@@ -175,7 +177,7 @@ def test_s081_15_a_gitleaks_that_cant_tell_its_version_warns(agents_repo: Repo, 
         raise ReleaseError("gitleaks version exited 1: boom")
 
     last = block(agents_repo, LeakProbe(tmp_path / "home", broken, lambda: None))[-1]
-    assert last == Check(
+    assert last == a_row(
         "WARN", "leaks", "scanner: built-in formats; can't tell gitleaks' version: gitleaks version exited 1: boom"
     )
 

@@ -2,12 +2,13 @@
 when [decisions] is set, as nothing reads it then"""
 
 from shipmill import cli_command
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.policy.decide import Zone
 
 from .conftest import FakeGitHub, Repo
+from .doctoring import a_row, doctor
 
 AGENTS = '\n[agents]\nprompt = "/t"\n'
 APP = '\n[agents]\nprompt = "/t"\napp_id = 7\n'
@@ -17,7 +18,7 @@ def configure(repo: Repo, text: str) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + text)
 
 
-def block(repo: Repo, github: FakeGitHub | None = None) -> list[Check]:
+def block(repo: Repo, github: FakeGitHub | None = None) -> list[Row]:
     return [c for c in doctor(repo.root, github or repo.github) if c.name == "decisions"]
 
 
@@ -25,7 +26,7 @@ def test_s030_19_one_pass_line_per_zone_with_its_level_and_source(repo: Repo) ->
     configure(repo, APP + '\n[decisions]\ntriage-verdict = "ask"\n')
     repo.github.repo_labels = {"decided"}
     found = block(repo)
-    assert found[0] == Check(
+    assert found[0] == a_row(
         "PASS", "decisions", "veto_hours 24 (default): the maintainer may veto a notify decision for 24 hours"
     )
     zones = [c for c in found if c.detail.split(" ")[0] in set(Zone)]
@@ -36,7 +37,7 @@ def test_s030_19_one_pass_line_per_zone_with_its_level_and_source(repo: Repo) ->
     assert "implementation act (default)" in details
     assert "direction never (default)" in details
     assert "decision-policy never (fixed)" in details
-    assert found[-1] == Check("PASS", "decisions", "the decided label exists")
+    assert found[-1] == a_row("PASS", "decisions", "the decided label exists")
     assert [c for c in found if c.status != "PASS"] == []  # raised above its default, an App, the label
     assert repo.github.label_reads == 1
 
@@ -53,7 +54,7 @@ def test_s030_19_a_zone_below_its_default_warns_naming_both_levels(repo: Repo) -
         '[decisions] protected = "notify" is below its default ask, so agents involve you less there'
         " than shipmill ships; delete the key to restore the default",
     ]
-    assert Check("PASS", "decisions", "contract-addition act (config)") in found  # the zone's PASS line stays
+    assert a_row("PASS", "decisions", "contract-addition act (config)") in found  # the zone's PASS line stays
 
 
 def test_s030_19_an_unset_app_id_warns_pointing_at_the_hooks_line(repo: Repo) -> None:
@@ -61,7 +62,7 @@ def test_s030_19_an_unset_app_id_warns_pointing_at_the_hooks_line(repo: Repo) ->
     repo.github.repo_labels = {"decided"}
     checks = doctor(repo.root, repo.github)
     off = "app-writes: off (no [agents] app_id), so gh writes go as your own login"
-    assert Check("PASS", "hooks", off) in checks  # the existing line, which the WARN refers to
+    assert a_row("PASS", "hooks", off) in checks  # the existing line, which the WARN refers to
     (warned,) = [c for c in checks if c.name == "decisions" and c.status == "WARN"]
     assert warned.detail == (
         "no [agents] app_id (hooks: app-writes off), so a never zone holds by the skills and pr_gate.py only:"
@@ -74,7 +75,7 @@ def test_s030_19_a_missing_decided_label_warns_with_the_fix(repo: Repo) -> None:
     configure(repo, APP)
     repo.github.repo_labels = {"needs-decision"}
     found = block(repo)
-    assert found[-1] == Check(
+    assert found[-1] == a_row(
         "WARN",
         "decisions",
         "no decided label, which a notify decision adds with its decided comment: create it with"
@@ -88,7 +89,7 @@ def test_spec151_a_decided_label_made_in_another_case_passes(repo: Repo) -> None
     # spec 151: doctor's label rows compare a label's name case-blind, as GitHub does
     configure(repo, APP)
     repo.github.repo_labels = {"Decided"}
-    assert block(repo)[-1] == Check("PASS", "decisions", "the decided label exists")
+    assert block(repo)[-1] == a_row("PASS", "decisions", "the decided label exists")
 
 
 class Unreadable(FakeGitHub):
@@ -98,10 +99,10 @@ class Unreadable(FakeGitHub):
 
 def test_s030_19_a_failed_label_read_warns(repo: Repo) -> None:
     configure(repo, APP)
-    assert block(repo, Unreadable())[-1] == Check(
+    assert block(repo, Unreadable())[-1] == a_row(
         "WARN", "decisions", "can't read the labels for decided: gh label list failed: HTTP 401: Bad credentials"
     )
-    assert [c for c in doctor(repo.root, None) if c.name == "decisions"][-1] == Check(
+    assert [c for c in doctor(repo.root, None) if c.name == "decisions"][-1] == a_row(
         "WARN", "decisions", "can't read the labels for decided: gh isn't installed"
     )
 
@@ -109,7 +110,7 @@ def test_s030_19_a_failed_label_read_warns(repo: Repo) -> None:
 def test_s030_19_decisions_without_agents_warns_that_nothing_reads_it(repo: Repo) -> None:
     configure(repo, '\n[decisions]\ntriage-verdict = "ask"\n')
     assert block(repo) == [
-        Check(
+        a_row(
             "WARN",
             "decisions",
             "[decisions] is set, but nothing reads it without [agents]: the levels apply to agent sessions only;"
@@ -131,11 +132,11 @@ def test_s057_11_one_pass_line_per_part_naming_its_zone_glob_and_level(repo: Rep
     found = block(repo)
     parts = [c for c in found if c.detail.startswith("part ")]
     assert parts == [
-        Check("PASS", "decisions", 'part [decisions.paths.security] ".github/workflows/**" notify'),
-        Check("PASS", "decisions", 'part [decisions.paths.security] ".github/CODEOWNERS" never'),
-        Check("PASS", "decisions", 'part [decisions.paths.protected] "deploy/migrations/**" act'),
+        a_row("PASS", "decisions", 'part [decisions.paths.security] ".github/workflows/**" notify'),
+        a_row("PASS", "decisions", 'part [decisions.paths.security] ".github/CODEOWNERS" never'),
+        a_row("PASS", "decisions", 'part [decisions.paths.protected] "deploy/migrations/**" act'),
     ]
-    assert Check("PASS", "decisions", "security ask (default)") in found  # the zone's line stays
+    assert a_row("PASS", "decisions", "security ask (default)") in found  # the zone's line stays
 
 
 def test_s057_11_a_part_below_its_zone_default_warns_naming_both_levels(repo: Repo) -> None:

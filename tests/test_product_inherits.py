@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import Check, direction_check
 from shipmill.forge.app_api import Answer
 from shipmill.forge.product_home import HomeReach
 from shipmill.policy.direction import DIRECTION
 from shipmill.store.token_files import TokenFiles
 
+from .doctoring import a_row, direction_check
 from .line_files import read
 from .moved_commands import Ran, asked, refused_by
 from .moved_commands import product as product_command
@@ -483,7 +483,7 @@ def test_s071_8_this_repo_reads_only_its_own_direction(capsys: pytest.CaptureFix
 def test_s071_13_doctors_direction_line_checks_as_local_and_reads_nothing_of_the_home(tmp_path: Path) -> None:
     # G-9 isn't a goal of the home; doctor never reads the home (it takes no GitHub here), so it passes
     root = component(tmp_path, SERVED.replace("  serves: G-1\n", "  serves: G-9\n"))
-    assert direction_check(root) == Check("PASS", "direction", "docs/product.md is well formed")
+    assert direction_check(root) == a_row("PASS", "direction", "docs/product.md is well formed")
     (tmp_path / "broken").mkdir()
     broken = component(tmp_path / "broken", SERVED.replace("  serves: G-1\n", "  serves: G-9, G-9\n"))
     found = direction_check(broken)

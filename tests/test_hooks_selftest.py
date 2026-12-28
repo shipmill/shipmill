@@ -11,9 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, doctor
 from shipmill.domain.gate.hook_test import REFUSED
 from shipmill.domain.gate.plugin_install import CACHE, Installed, Scope
 from shipmill.errors import ReleaseError
@@ -22,6 +21,7 @@ from shipmill.host.plugin import listed_installs
 from shipmill.version import Version
 
 from .conftest import Repo
+from .doctoring import a_row, doctor, main
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -93,7 +93,7 @@ def agents_repo(repo: Repo) -> Repo:
     return repo
 
 
-def hooks_block(checks: list[Check]) -> list[Check]:
+def hooks_block(checks: list[Row]) -> list[Row]:
     return [c for c in checks if c.name == "hooks"]
 
 
@@ -146,7 +146,7 @@ def test_s026_15_the_self_test_passes_on_the_installs_own_refusal(agents_repo: R
         " maintainer with no request on GitHub (exit 2), and let it end on stop_hook_active"
     )
     checks = hooks_block(doctor(agents_repo.root, hooks=lambda: found))
-    assert checks[-1] == Check("PASS", "hooks", found.line())
+    assert checks[-1] == a_row("PASS", "hooks", found.line())
 
 
 @pytest.mark.parametrize(
@@ -300,9 +300,9 @@ def test_s026_15_doctor_prints_the_block_and_warns_without_claude(
 
 def test_s026_15_origin_head_unset_warns(agents_repo: Repo) -> None:
     warned = "origin/HEAD is unset, so a hook can't tell the default branch: git remote set-head origin --auto"
-    assert Check("WARN", "hooks", warned) not in hooks_block(doctor(agents_repo.root))
+    assert a_row("WARN", "hooks", warned) not in hooks_block(doctor(agents_repo.root))
     agents_repo.git.run("remote", "set-head", "origin", "--delete")
-    assert Check("WARN", "hooks", warned) in hooks_block(doctor(agents_repo.root))
+    assert a_row("WARN", "hooks", warned) in hooks_block(doctor(agents_repo.root))
 
 
 def test_s026_15_the_listing_reads_install_path() -> None:

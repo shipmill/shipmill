@@ -12,10 +12,10 @@ import pytest
 
 from shipmill import UVX, config_marks
 from shipmill.agent_marker import marked
-from shipmill.cli import main
+from shipmill.commands._doctor.row import Row
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import CALLER, Check, doctor
+from shipmill.domain.release.caller import CALLER
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, Forbidden, Issue, parse_labelled
 from shipmill.model import Labels
@@ -29,6 +29,7 @@ from shipmill.version import Version
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, Repo
+from .doctoring import a_row, doctor, main
 from .test_status_picture import REPO, facts, lines
 from .upgrading import refusal, upgraded
 
@@ -392,7 +393,7 @@ jobs:
 """
 
 
-def upgrade_checks(repo: Repo) -> list[Check]:
+def upgrade_checks(repo: Repo) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github, repo=REPO) if c.name in ("upgrade", "upgrades", "permissions")]
 
 
@@ -447,7 +448,7 @@ def test_s014_9_pending_upgrades_alone_never_make_doctor_exit_1(repo: Repo, caps
 
 def test_doctor_says_when_it_cant_read_the_upgrade_issues(repo: Repo) -> None:
     (check,) = [c for c in doctor(repo.root, None) if c.name == "upgrades"]
-    assert check == Check("WARN", "upgrades", f"can't read the {UPGRADE_LABEL} issues: gh isn't installed")
+    assert check == a_row("WARN", "upgrades", f"can't read the {UPGRADE_LABEL} issues: gh isn't installed")
 
 
 # -- status (S-014-15) -----------------------------------------------------------------------

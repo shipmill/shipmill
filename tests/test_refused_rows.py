@@ -9,16 +9,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import refused
+from shipmill import cli_command, refused
 from shipmill.cli import _refused_or_none
+from shipmill.commands.doctor import REFUSED
 from shipmill.commands.factory import config_of, refused_keys
-from shipmill.doctor import REFUSED, Check, doctor
 from shipmill.domain.errors import ShipmillError
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.status import Verdict, report
 
 from . import test_app_install
 from .conftest import POLICY, Repo
+from .doctoring import a_row, doctor
 from .moved_commands import answer
 from .test_decide_cli import classified, commit
 from .test_refused import AGENTS, soaked
@@ -47,6 +48,13 @@ def fail_rows(refusals: tuple[Refusal, ...]) -> list[str]:
     return [line for r in refusals for line in (f"  {'FAIL':<14} refused: {r.what}", f"  {'':<14} fix: {r.fix}")]
 
 
+def row_of(refusal: Refusal) -> str:
+    """doctor's detail: the catalogue's message, then the upgrade, which min_soak_days' own message names"""
+    if refusal is MIN_SOAK_DAYS:
+        return refusal.message
+    return f"{refusal.message}; `{cli_command()} upgrade --apply drop-agents-plugin-update` takes it out"
+
+
 # -- S-052-8: doctor -----------------------------------------------------------------------------
 
 
@@ -58,10 +66,10 @@ def test_s052_8_doctor_prints_a_refused_fail_row_a_pass_policy_row_and_every_oth
     before = doctor(repo.root, repo.github)
     repo.write(repo.policy_file, config)
     after = doctor(repo.root, repo.github)
-    assert [c for c in after if c.name == REFUSED] == [Check("FAIL", REFUSED, r.message) for r in refusals]
+    assert [c for c in after if c.name == REFUSED] == [a_row("FAIL", REFUSED, row_of(r)) for r in refusals]
     assert [c.status for c in after if c.name == "policy"] == ["PASS"]
     assert after[1 : 1 + len(refusals)] == [c for c in after if c.name == REFUSED]  # right after the policy row
-    # every other check still runs, as without the key, save the upgrade that takes it out
+    # every other check still runs, as without the key, with the upgrade that takes it out offered beside them
     offered = [c for c in after if c.name != REFUSED and c not in before]
     takes_out = {MIN_SOAK_DAYS: "stable-every-batch", PLUGIN_UPDATE: "drop-agents-plugin-update"}
     assert len(offered) == len(refusals), offered
@@ -72,7 +80,7 @@ def test_s052_8_doctor_prints_a_refused_fail_row_a_pass_policy_row_and_every_oth
 def test_s052_8_the_rows_messages_are_the_catalogues(repo: Repo) -> None:
     repo.write(repo.policy_file, soaked() + AGENTS + PLUGIN)
     rows = [f"{c.status} {c.name}: {c.detail}" for c in doctor(repo.root, repo.github) if c.name == REFUSED]
-    assert rows == [f"FAIL refused: {MIN_SOAK_DAYS.message}", f"FAIL refused: {PLUGIN_UPDATE.message}"]
+    assert rows == [f"FAIL refused: {row_of(r)}" for r in BOTH]
 
 
 def test_s052_8_a_config_without_a_refused_key_has_no_refused_row(repo: Repo) -> None:

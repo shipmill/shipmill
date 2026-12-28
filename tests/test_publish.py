@@ -7,8 +7,9 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from shipmill.doctor import doctor
 from shipmill.policy import Lane, Policy
+
+from .doctoring import doctor
 
 ROOT = Path(__file__).parent.parent
 PUBLISH = ROOT / ".github" / "workflows" / "publish.yml"

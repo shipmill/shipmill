@@ -8,11 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import OPERATE_CALLER, doctor
+from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.policy.callers import operate_caller_text
 
 from .conftest import POLICY, Repo
 from .connecting import init_operate
+from .doctoring import doctor
 from .test_compare_docs import folded, section
 from .test_operate_app import PEM, _bash, _checkout
 

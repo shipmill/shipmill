@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import doctor, pr_ci_check
+from shipmill.commands._doctor.ci_rows import pr_ci_row
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 
 AGENTS = '\n[agents]\nprompt = "/t"\n'
 
@@ -66,6 +67,6 @@ def test_a_repo_without_agents_gets_no_row(repo: Repo, tmp_path: Path) -> None:
 
 
 def test_shipmills_own_checkout_passes() -> None:
-    check = pr_ci_check(Path(__file__).resolve().parents[1])
+    check = pr_ci_row(Path(__file__).resolve().parents[1])
     assert check.status == "PASS"
     assert "ci.yml (" in check.detail

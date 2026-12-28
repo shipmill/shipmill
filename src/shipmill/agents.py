@@ -6,11 +6,9 @@ section 1; every name is imported back, so its importers keep working. This modu
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill import cli_command
 from shipmill import refused as catalogue
 from shipmill.claim_lease import CLAIM_MINUTES
 from shipmill.config import CONFIG_PATH, Table, config_path, read
-from shipmill.model import is_plain_repo
 from shipmill.policy.agents import _IDLE_DAYS as _IDLE_DAYS
 from shipmill.policy.agents import _MAX_DAYS as _MAX_DAYS
 from shipmill.policy.agents import _MAX_HOURS as _MAX_HOURS
@@ -47,6 +45,7 @@ from shipmill.policy.agents import _repo as _repo
 from shipmill.policy.agents import author_of as author_of
 from shipmill.policy.agents import credit_of as credit_of
 from shipmill.policy.agents import filler as filler
+from shipmill.policy.agents import identity_choices as identity_choices
 from shipmill.policy.agents import identity_of as identity_of
 from shipmill.policy.agents import merge_method_of as merge_method_of
 from shipmill.policy.agents import plugin_of as plugin_of
@@ -57,18 +56,6 @@ from shipmill.policy.agents import verify_of as verify_of
 # deprecated and ignored in 0.60.0 (S-031-21), refused since: dropped on load, it turns nothing
 # off (spec 052, D-64)
 PLUGIN_UPDATE_REMOVED = catalogue.PLUGIN_UPDATE.removed
-
-
-def identity_choices(repo: str) -> list[str]:
-    """S-082-4, S-082-10: the three choices of whom agents write as, and the setup that records
-    one; the setup line names owner/name, a placeholder where the repo has none"""
-    command = cli_command()  # #236: the form the person can run, as every hint names it
-    slug = repo if is_plain_repo(repo) else "<owner/name>"
-    return [
-        f"choose whom agents write as here, in [agents] of {CONFIG_PATH}: the App (app_id = <id>, from "
-        f'`{command} app-create`), your own login (identity = "host"), or nobody (identity = "none")',
-        f"or let setup ask once and record it: /shipmill:shipmill-setup {slug}",
-    ]
 
 
 def app_id_of(root: Path) -> int | None:

@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.doctor import CALLER, Check, doctor
+from shipmill.commands._doctor.row import Row
+from shipmill.domain.release.caller import CALLER
 
 from .conftest import Repo
 from .connecting import main
+from .doctoring import doctor
 from .test_doctor_landing import CALLER_TEXT, OPTED_IN, WITH_APP, FakeRules, rule, ruleset
 from .test_land_environment import APP_POLICY, KEY_STEP, _bash
 
@@ -20,7 +22,7 @@ OTHER = "someone/app"
 LOCAL_COPY = OPTED_IN.replace("shipmill/shipmill/.github/workflows/land.yml@v0", "./.github/workflows/land.yml")
 
 
-def _rows(repo: Repo, slug: str, caller: str, config: str = WITH_APP) -> tuple[list[Check], FakeRules]:
+def _rows(repo: Repo, slug: str, caller: str, config: str = WITH_APP) -> tuple[list[Row], FakeRules]:
     reader = FakeRules(rules={"main": [rule("pull_request", 7)]}, sets={7: ruleset("protect main", (42, "always"))})
     repo.write(str(CALLER), caller)
     repo.write(repo.policy_file, config)

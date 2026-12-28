@@ -9,7 +9,7 @@ from pathlib import Path
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.app_identity import AppRecord, AuthFailure, Identity, Installation, default_key
+from shipmill.domain.gate.app_identity import AppRecord, Identity, Installation, Lacks, NotInstalled, default_key
 from shipmill.domain.gate.app_permissions import (
     ACCESS_WORDS,
     PERMISSIONS,
@@ -22,15 +22,6 @@ from shipmill.domain.gate.kept_tokens import KeptBotIds
 from shipmill.domain.grammar import plain_part
 from shipmill.forge.app_api import Api, Clock, jwt, ok_json, utc_now
 from shipmill.host.app_key import Signer, check_key
-
-
-class NotInstalled(AuthFailure):
-    """The App has no installation on the repo, or its installation is suspended; the message
-    is spec 004's, S-004-5"""
-
-
-class Lacks(AuthFailure):
-    """The App's installation on the repo lacks a permission the table asks for"""
 
 
 def install_fix(repo: str) -> str:

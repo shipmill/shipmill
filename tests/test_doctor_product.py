@@ -11,16 +11,17 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.cli import main
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import Check, ProductReads, doctor, product_on_host
 from shipmill.domain.gate.app_tokens import product_cache
 from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
+from shipmill.forge.doctor_probes import ProductReads
 from shipmill.forge.downstream_setup import GhReader
 from shipmill.host.git import Git, state_dir
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor, main, product_on_host
 from .gh_fakes import SH_DROP
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import WITH_APP
@@ -63,19 +64,16 @@ class DoctorApi(ProductApi):
         return super().get(path, token)
 
 
-def product_block(repo: Repo, api: DoctorApi | None, key: Path | None, home: str | None = HOME) -> list[Check]:
+def product_block(repo: Repo, api: DoctorApi | None, key: Path | None, home: str | None = HOME) -> list[Row]:
     """doctor's product lines in the home repo, with the App's key on the host when key is given"""
     probe = None
     if api is not None:
-        cache = state_dir(Git(repo.root))
-        probe = product_on_host(
-            key, repo.root / "home", lambda owner: cache / product_cache(owner), FakeSigner(), api, lambda: NOW
-        )
+        probe = product_on_host(key, repo.root / "home", FakeSigner(), api, lambda: NOW)
     checks = doctor(repo.root, repo.github, repo=home, product=probe)
     return [c for c in checks if c.name == "product"]
 
 
-def lines(checks: list[Check]) -> list[tuple[str, str]]:
+def lines(checks: list[Row]) -> list[tuple[str, str]]:
     return [(c.status, c.detail) for c in checks]
 
 
@@ -127,10 +125,7 @@ def test_s038_27_a_malformed_or_repeated_repos_entry_is_a_fail_row_and_doctor_ru
 ) -> None:
     repo.write(str(CONFIG_PATH), home_config(entries))
     api = DoctorApi()
-    cache = state_dir(Git(repo.root))
-    probe = product_on_host(
-        key_file(tmp_path), tmp_path, lambda owner: cache / product_cache(owner), FakeSigner(), api, lambda: NOW
-    )
+    probe = product_on_host(key_file(tmp_path), tmp_path, FakeSigner(), api, lambda: NOW)
     checks = doctor(repo.root, repo.github, repo=HOME, product=probe)
     [row] = [c for c in checks if c.name == "product"]
     assert row.status == "FAIL"
@@ -213,7 +208,7 @@ def test_s038_28_a_component_with_no_or_another_home_warns_naming_the_fix_read_w
     for _, body in api.posts:
         assert body["permissions"] == ASKED
     assert not any("token-" in c.detail for c in checks)  # a token never reaches a line
-    assert (state_dir(Git(repo.root)) / product_cache("romamo")).is_file()  # the app-token --product cache
+    assert not (state_dir(Git(repo.root)) / product_cache("romamo")).exists()  # S-175-25: kept in this run alone
 
 
 @pytest.mark.parametrize(

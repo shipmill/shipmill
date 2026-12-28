@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands.gate import STATE_FILES
-from shipmill.doctor import verify_checks
 from shipmill.domain.gate.command_rules import Allowlist, HookRefusal, Part
 from shipmill.domain.gate.gate_records import Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
@@ -31,6 +30,7 @@ from shipmill.store.session_log import SessionLog
 from shipmill.store.session_waits import SANDBOX_READ, unread_sandboxed
 from shipmill.store.verified import save_verified
 
+from .doctoring import verify_checks
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import BOT_FAILED, INCIDENT, NOW
 

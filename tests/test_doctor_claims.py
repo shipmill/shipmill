@@ -2,10 +2,13 @@
 
 import pytest
 
+from shipmill.commands._doctor.agent_rows import CLAIMS
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import CLAIMS, Check, doctor, job_every
+from shipmill.store.launchd_jobs import job_every
 
 from .conftest import Repo
+from .doctoring import doctor
 
 
 def configure(repo: Repo, minutes: int | None) -> None:
@@ -13,7 +16,7 @@ def configure(repo: Repo, minutes: int | None) -> None:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + f'\n[agents]\nprompt = "/t"\n{line}')
 
 
-def rows(repo: Repo, every: int | None) -> list[Check]:
+def rows(repo: Repo, every: int | None) -> list[Row]:
     return [c for c in doctor(repo.root, repo.github, launchd_every=every) if c.name == CLAIMS]
 
 

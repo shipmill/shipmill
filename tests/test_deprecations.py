@@ -1,14 +1,14 @@
 """Spec 047, Deprecations, catalogued: every deprecated key and reading D-63 keeps alive is an
-entry of src/shipmill/deprecations.py, and doctor's deprecation warnings come from it"""
+entry of src/shipmill/deprecations.py; doctor names each removed key by the upgrade that takes it out"""
 
 import tomllib
 from collections import Counter
 
 import pytest
 
-from shipmill import refused
+from shipmill import cli_command, refused
+from shipmill.commands._doctor.row import Row
 from shipmill.deprecations import CATALOGUE, DeprecationId, find, relied_on
-from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 from shipmill.policy.upgrade import UpgradeId
@@ -16,6 +16,7 @@ from shipmill.policy.upgrade_catalogue import find as find_upgrade
 from shipmill.version import Version
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 
 # what a config writes to rely on each entry, beside an [agents] table whose prompt is "/t"
 RELIES = {
@@ -42,9 +43,20 @@ def parsed(text: str) -> Policy:
     return Policy.parse(tomllib.loads(text), "shipmill.toml")
 
 
-def warns(repo: Repo, text: str) -> Counter[Check]:
+UPGRADES = {
+    "agents-prs": "drop-agents-prs",
+    "roadmap": "drop-roadmap",
+    "notices": "drop-notices",
+    "agents-credit": "drop-agents-credit",
+    "agents-notify": "drop-agents-notify",
+    "agents-remind-hours": "drop-agents-remind-hours",
+    "agents-state-labels": "drop-agents-state-labels",
+}
+
+
+def rows(repo: Repo, text: str) -> Counter[Row]:
     repo.write(repo.policy_file, text)
-    return Counter(c for c in doctor(repo.root, repo.github) if c.status == "WARN")
+    return Counter(doctor(repo.root, repo.github))
 
 
 def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_upgrade() -> None:
@@ -99,15 +111,23 @@ def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_u
 
 
 @pytest.mark.parametrize("ids", [(), *((i,) for i in RELIES), tuple(RELIES)])
-def test_s047_11_doctors_deprecation_warnings_are_exactly_the_entries_the_config_relies_on(
-    repo: Repo, ids: tuple[str, ...]
-) -> None:
+def test_s175_24_doctor_names_each_removed_key_once_and_keeps_every_other_row(repo: Repo, ids: tuple[str, ...]) -> None:
+    """S-175-24: a FAIL row per removed key, with the upgrade that takes it out, and no other row gone or new; the
+    prompt's words are no key, and keep their warning (D-232)"""
     text = config(*ids)
-    policy = parsed(text)
-    assert [str(d.id) for d in relied_on(policy)] == [str(d.id) for d in CATALOGUE if str(d.id) in ids]
-    expected = Counter(Check("WARN", d.row, d.warn(policy) or "") for d in relied_on(policy))
-    assert warns(repo, text) - warns(repo, config()) == expected
-    assert warns(repo, config()) - warns(repo, text) == Counter()  # relying on one takes no other warning away
+    assert [str(d.id) for d in relied_on(parsed(text))] == [str(d.id) for d in CATALOGUE if str(d.id) in ids]
+    plain, found = rows(repo, config()), rows(repo, text)
+    words = [c.status for c in found - plain if c.name == "autonomy"]
+    assert words == ["WARN"] * ("agents-prompt-land" in ids)
+    # beside the pending upgrades, which are offered as ever
+    named = {c.detail: c.status for c in found - plain if c.name not in ("upgrade", "autonomy")}
+    keys = [d for d in CATALOGUE if str(d.id) in ids and str(d.id) != "agents-prompt-land"]
+    assert set(named.values()) <= {"FAIL"} and len(named) == len(keys)
+    for d in keys:
+        key = d.subject if d.subject.startswith("[agents]") else f"top level {d.subject.strip('[]')}"
+        [detail] = [line for line in named if line.startswith(f"{key} was removed")]
+        assert detail.endswith(f"`{cli_command()} upgrade --apply {UPGRADES[str(d.id)]}` takes it out")
+    assert plain - found == Counter()
 
 
 def test_s047_11_the_check_reads_a_parsed_config_with_no_checkout() -> None:
@@ -116,25 +136,6 @@ def test_s047_11_the_check_reads_a_parsed_config_with_no_checkout() -> None:
     assert [str(d.id) for d in relied_on(policy)] == ["agents-prs", "roadmap"]
     assert find(DeprecationId("roadmap")).relies(policy)
     assert not find(DeprecationId("agents-credit")).relies(policy)
-
-
-@pytest.mark.parametrize("key", ["notify = true", "notify = false", "remind_hours = 4"])
-def test_2487_a_config_setting_notify_or_remind_hours_loads_and_doctor_warns_it_does_nothing(
-    repo: Repo, key: str
-) -> None:
-    text = POLICY + f'\n[agents]\nprompt = "/t"\n{key}\n'
-    parsed(text)  # loads: deprecated, not refused (D-63)
-    name = key.split(" = ")[0]
-    assert [c for c in warns(repo, text) if c.name == "waiting"] == [
-        Check(
-            "WARN",
-            "waiting",
-            f"[agents] {name} is deprecated (D-161) and read by nothing: the gate sends no desktop notification"
-            + (" to repeat" if name == "remind_hours" else "")
-            + f"; delete {name}",
-        )
-    ]
-    assert not [c for c in warns(repo, config()) if c.name == "waiting"]  # unset: no row
 
 
 def test_a_deprecation_id_is_checked_and_an_unknown_one_named() -> None:

@@ -5,10 +5,10 @@ from typing import Any
 
 import shipmill.cli
 from shipmill.commands import autonomy
-from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 from .moved_commands import Ran, answer, command, refused_by, text
 from .test_decide_cli import CONFIG, commit
 

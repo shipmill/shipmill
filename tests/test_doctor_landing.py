@@ -9,13 +9,15 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command
-from shipmill.doctor import CALLER, Check, doctor
+from shipmill.commands._doctor.row import Row
 from shipmill.domain.release.branch_rules import Classic, Unreadable, ref_matches
+from shipmill.domain.release.caller import CALLER
 from shipmill.errors import ReleaseError
 from shipmill.forge.branch_rules import GhRules
 from shipmill.ops.landing import ACTIONS_BOT, ACTIONS_ID
 
 from .conftest import POLICY, Repo
+from .doctoring import a_row, doctor
 
 REPO = "shipmill/demo"
 APP = 42
@@ -87,7 +89,7 @@ def ruleset(
     }
 
 
-def landing(repo: Repo, reader: FakeRules | None, caller: str = CALLER_TEXT, config: str = POLICY) -> list[Check]:
+def landing(repo: Repo, reader: FakeRules | None, caller: str = CALLER_TEXT, config: str = POLICY) -> list[Row]:
     repo.write(str(CALLER), caller)
     repo.write(repo.policy_file, config)
     return [c for c in doctor(repo.root, repo.github, repo=REPO, rules=lambda: reader) if c.name == "landing"]
@@ -167,7 +169,7 @@ def test_s054_12_with_the_opt_in_the_app_must_bypass_each_ruleset_always(repo: R
     reader.sets[8] = ruleset("checks", (APP, "always"))
     reader.sets[9] = ruleset("frozen", (APP, "always"), (ACTIONS_ID, "always"))
     rows = landing(repo, reader, OPTED_IN, WITH_APP)
-    assert rows[0] == Check(
+    assert rows[0] == a_row(
         "PASS",
         "landing",
         f"main: the App {APP} bypasses every rule that refuses landing's push, in ruleset 'org rules' (7),"
@@ -219,7 +221,7 @@ def test_s054_13_classic_protection_reports_its_refusing_parts(repo: Repo) -> No
     body["required_status_checks"] = None
     body["required_signatures"] = {"enabled": False}
     [main, _] = landing(repo, reader, OPTED_IN, WITH_APP)
-    assert main == Check(
+    assert main == a_row(
         "PASS",
         "landing",
         f"main: the App {APP} bypasses every rule that refuses landing's push, in classic branch protection",
@@ -229,7 +231,7 @@ def test_s054_13_classic_protection_reports_its_refusing_parts(repo: Repo) -> No
 def test_s054_10_classic_protection_with_no_refusing_part_passes_as_no_rule(repo: Repo) -> None:
     body = {"allow_deletions": {"enabled": False}, "allow_force_pushes": {"enabled": False}}
     [main, _] = landing(repo, FakeRules(classic={"main": Classic(True, body)}))
-    assert main == Check("PASS", "landing", "main has no rule that refuses landing's push")
+    assert main == a_row("PASS", "landing", "main has no rule that refuses landing's push")
 
 
 def test_s054_14_no_gh_warns_and_every_other_row_prints(repo: Repo) -> None:
@@ -238,7 +240,7 @@ def test_s054_14_no_gh_warns_and_every_other_row_prints(repo: Repo) -> None:
     found = doctor(repo.root, repo.github, repo=REPO, rules=lambda: None)
     assert [c for c in found if c.name != "landing"] == without
     assert [c for c in found if c.name == "landing"] == [
-        Check(
+        a_row(
             "WARN",
             "landing",
             "can't read the branch rules and their bypass lists: gh isn't installed; landing may be refused",

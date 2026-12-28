@@ -9,10 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser
+from shipmill.commands._doctor.row import Row
+from shipmill.commands._doctor.session_rows import SANDBOX_OFF, SANDBOX_ROW
+from shipmill.commands.doctor import REFUSED, Reads, run
 from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
-from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.host.plugin import SWITCHED
 from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
@@ -20,6 +21,7 @@ from shipmill.policy.sandbox import LINUX_PROBE
 
 from .conftest import POLICY, Repo
 from .connecting import main
+from .doctoring import a_row, doctor
 from .moved_commands import help_of
 from .test_app import REPO
 from .test_gate import write_config
@@ -248,7 +250,7 @@ def row(
     sandboxed: bool = True,
     platform: str = "darwin",
     confines: Unconfined | None = None,
-) -> list[Check]:
+) -> list[Row]:
     repo.write(repo.policy_file, POLICY + config)
     checks = doctor(
         repo.root,
@@ -268,13 +270,13 @@ def test_s087_18_no_row_without_headless_mode(repo: Repo, tmp_path: Path) -> Non
 
 
 def test_s087_18_off_warns(repo: Repo, tmp_path: Path) -> None:
-    assert row(repo, tmp_path, HEADLESS + DECLARED, sandboxed=False) == [Check("WARN", SANDBOX_ROW, SANDBOX_OFF)]
+    assert row(repo, tmp_path, HEADLESS + DECLARED, sandboxed=False) == [a_row("WARN", SANDBOX_ROW, SANDBOX_OFF)]
     assert SANDBOX_OFF == "off: headless sessions run unconfined; pass --sandbox"
 
 
 def test_s087_18_on_passes_listing_what_it_opens_and_grants_none_without_the_table(repo: Repo, tmp_path: Path) -> None:
     assert row(repo, tmp_path, HEADLESS + DECLARED) == [
-        Check(
+        a_row(
             "PASS",
             SANDBOX_ROW,
             "on: 7 default domains, registry.npmjs.org, *.example.com, 1 read and 2 write exceptions, 1 tunnels,"
@@ -282,7 +284,7 @@ def test_s087_18_on_passes_listing_what_it_opens_and_grants_none_without_the_tab
         )
     ]
     assert row(repo, tmp_path, HEADLESS) == [
-        Check(
+        a_row(
             "PASS",
             SANDBOX_ROW,
             "on: 7 default domains, 0 read and 0 write exceptions, 0 tunnels, local ports off; grants: none;"
@@ -332,13 +334,13 @@ def test_s087_18_a_linux_host_that_cant_confine_fails_with_the_ticks_text(repo: 
     assert unconfined is not None
     [check] = row(repo, tmp_path, HEADLESS, platform="linux", confines=unconfined)
     failed = "the sandbox can't start on this host: bwrap is not on PATH"
-    assert check == Check("FAIL", SANDBOX_ROW, f"{failed}; fix: {PACKAGES}")
+    assert check == a_row("FAIL", SANDBOX_ROW, f"{failed}; fix: {PACKAGES}")
 
 
 def test_s087_18_a_widening_settings_file_fails_with_the_ticks_text(repo: Repo, tmp_path: Path) -> None:
     path = settings(tmp_path / "home" / ".claude" / "settings.json", {"permissions": {"additionalDirectories": ["/"]}})
     [check] = row(repo, tmp_path, HEADLESS)
-    assert check == Check(
+    assert check == a_row(
         "FAIL", SANDBOX_ROW, f"{path} sets permissions.additionalDirectories, {WIDENS}; fix: {WIDENING_FIX}"
     )
 
@@ -346,7 +348,7 @@ def test_s087_18_a_widening_settings_file_fails_with_the_ticks_text(repo: Repo, 
 def test_s087_13_doctor_fails_a_bypassing_default_mode_with_the_ticks_text(repo: Repo, tmp_path: Path) -> None:
     path = settings(tmp_path / "home" / ".claude" / "settings.json", {"permissions": {"defaultMode": "acceptEdits"}})
     [check] = row(repo, tmp_path, HEADLESS)
-    assert check == Check("FAIL", SANDBOX_ROW, f"{path} sets {DEFAULT_MODE}, {WIDENS}; fix: {WIDENING_FIX}")
+    assert check == a_row("FAIL", SANDBOX_ROW, f"{path} sets {DEFAULT_MODE}, {WIDENS}; fix: {WIDENING_FIX}")
 
 
 def test_s087_18_off_never_reads_the_settings_or_probes(repo: Repo, tmp_path: Path) -> None:
@@ -355,9 +357,16 @@ def test_s087_18_off_never_reads_the_settings_or_probes(repo: Repo, tmp_path: Pa
     assert row(repo, tmp_path, HEADLESS, sandboxed=False, confines=unconfined)[0].status == "WARN"
 
 
-def test_s087_18_doctor_takes_sandbox_for_a_gate_that_isnt_a_launchd_job() -> None:
-    assert _parser().parse_args(["doctor", "--sandbox"]).sandbox is True
-    assert _parser().parse_args(["doctor"]).sandbox is False
+def test_s087_18_doctor_takes_sandbox_for_a_gate_that_isnt_a_launchd_job(repo: Repo) -> None:
+    asked: list[bool] = []
+
+    def reads(root: Path, key: Path | None, sandboxed: bool) -> Reads:
+        asked.append(sandboxed)
+        return Reads()
+
+    for words in (["--sandbox"], []):
+        run(["--repo", str(repo.root), *words], reads)
+    assert asked == [True, False]
 
 
 def test_s087_26_on_linux_doctor_names_the_dropped_local_ports(repo: Repo, tmp_path: Path) -> None:

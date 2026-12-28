@@ -11,8 +11,8 @@ import pytest
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind
+from shipmill.commands.doctor import REFUSED
 from shipmill.config import CONFIG_PATH, land_autonomy_toml
-from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
 from shipmill.ops.config_zones import stage_policy
@@ -23,6 +23,7 @@ from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, title
 
 from .conftest import POLICY, FakeGitHub, Repo
+from .doctoring import doctor
 from .test_autonomy_cli import levels
 from .test_decide_cli import commit, zone_levels
 from .upgrading import upgraded
@@ -111,19 +112,14 @@ def test_s169_8_autonomy_and_decide_levels_read_no_level_from_the_prompt(
 
 
 @pytest.mark.parametrize(("value", "land"), [("true", "propose"), ("false", "propose"), ("true", "observe")])
-def test_s040_9_prs_in_the_config_makes_doctor_warn_naming_autonomy_land(repo: Repo, value: str, land: str) -> None:
+def test_s040_9_prs_in_the_config_is_a_refused_row_and_changes_no_level(repo: Repo, value: str, land: str) -> None:
     text = POLICY + agents("triage {repo}") + f"prs = {value}\n" + f'\n[autonomy]\nland = "{land}"\n'
     repo.write(repo.policy_file, text)
-    found = [(c.status, c.detail) for c in doctor(repo.root, repo.github) if c.name == "autonomy"]
-    assert found[1:] == [
-        (
-            "WARN",
-            f"[agents] prs is deprecated and ignored: [autonomy] land ({land}) decides whether the gate works on"
-            " open pull requests, under propose or act, not under observe; delete prs",
-        )
-    ]
+    found = doctor(repo.root, repo.github)
+    assert [c.detail.split(" was ")[0] for c in found if c.name == REFUSED] == ["[agents] prs"]
     repo.write(repo.policy_file, POLICY + agents("triage {repo}") + f'\n[autonomy]\nland = "{land}"\n')
-    assert [c.status for c in doctor(repo.root, repo.github) if c.name == "autonomy"] == ["PASS"]
+    others = [c for c in found if c.name not in (REFUSED, "upgrade")]  # drop-agents-prs is offered beside them
+    assert [c for c in doctor(repo.root, repo.github) if c.name != "upgrade"] == others
 
 
 def test_s040_9_prs_is_accepted_and_ignored() -> None:
@@ -143,7 +139,7 @@ def test_d63_a_config_from_before_spec_040_keeps_loading(tmp_path: Path, value: 
 ROOT = Path(__file__).parent.parent
 _TELLS_THE_PROMPT_READING = (
     ROOT / "src" / "shipmill" / "autonomy.py",
-    ROOT / "src" / "shipmill" / "doctor.py",
+    ROOT / "src" / "shipmill" / "commands" / "doctor.py",
     ROOT / "src" / "shipmill" / "policy" / "upgrade_catalogue.py",
     ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py",
     ROOT / "src" / "shipmill" / "commands" / "state_setup.py",

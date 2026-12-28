@@ -15,8 +15,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import doctor, item_facts, item_list, item_marks, model
+from shipmill import item_facts, item_list, item_marks, model
 from shipmill.agent_marker import marked
+from shipmill.commands._doctor.checkout_rows import cache_row
 from shipmill.errors import ReleaseError
 from shipmill.forge.reads import GitHubReads
 from shipmill.host.origin_head import state_folder
@@ -504,9 +505,9 @@ def test_s158_13_a_network_or_synced_folder_opens_rollback_journal_and_doctor_wa
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
     db.close()
     found.close()
-    check = doctor.cache_check(synced, LOCAL)
+    check = cache_row(files.synced(synced, LOCAL))
     assert check is not None and check.status == "WARN" and "journal_mode=DELETE" in check.detail
-    assert doctor.cache_check(tmp_path, LOCAL) is None
+    assert cache_row(files.synced(tmp_path, LOCAL)) is None
 
 
 def test_s158_13_the_host_mounts_are_read_without_sbin_on_path(tmp_path: Path) -> None:

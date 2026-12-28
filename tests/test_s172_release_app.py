@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import CALLER, Check
 from shipmill.domain.release.branch_rules import Classic
-from shipmill.domain.release.caller import land_environment
+from shipmill.domain.release.caller import CALLER, land_environment
 from shipmill.domain.release.plan import Decision
 from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
@@ -242,7 +242,7 @@ def test_s172_8_a_workflow_that_names_none_gets_the_default(repo: Repo) -> None:
 PROTECTED = {"main": [rule("pull_request", 7), rule("required_status_checks", 7)]}
 
 
-def _rows(repo: Repo, tables: str, *actors: tuple[int, str]) -> list[Check]:
+def _rows(repo: Repo, tables: str, *actors: tuple[int, str]) -> list[Row]:
     reader = FakeRules(rules=dict(PROTECTED), sets={7: ruleset("protect", *actors)})
     return [c for c in rows_of(repo, reader, OPTED_IN, POLICY + tables) if c.detail.startswith("main")]
 

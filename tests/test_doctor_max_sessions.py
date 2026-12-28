@@ -5,11 +5,13 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, Mode
+from shipmill.commands._doctor.agent_rows import SESSIONS, sessions_row
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import SESSIONS, Check, doctor, sessions_check
 from shipmill.policy.agents import sessions_cap
 
 from .conftest import Repo
+from .doctoring import doctor
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = ROOT / "skills" / "shipmill-setup" / "SKILL.md"
@@ -20,7 +22,7 @@ def agents(mode: Mode, max_sessions: int) -> AgentsConfig:
     return AgentsConfig(prompt="/t", prs=None, retry_hours=24, mode=mode, max_sessions=max_sessions)
 
 
-def rows(repo: Repo, line: str) -> list[Check]:
+def rows(repo: Repo, line: str) -> list[Row]:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + f'\n[agents]\nprompt = "/t"\n{line}')
     return [c for c in doctor(repo.root, repo.github) if c.name == SESSIONS]
 
@@ -46,7 +48,7 @@ def test_s116_19_no_row_at_1_or_without_the_key(repo: Repo, line: str) -> None:
 
 @pytest.mark.parametrize("max_sessions", [1, 3, 8])
 def test_s116_19_no_row_in_headless_mode(max_sessions: int) -> None:
-    assert sessions_check(agents(Mode.HEADLESS, max_sessions)) is None
+    assert sessions_row(agents(Mode.HEADLESS, max_sessions)) is None
 
 
 def folded(path: Path) -> str:

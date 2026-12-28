@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.app_identity import default_key
+from shipmill.domain.gate.app_identity import Lacks, NotInstalled, default_key
 from shipmill.domain.gate.app_permissions import Access, Permission
 from shipmill.domain.gate.app_tokens import AppToken
 from shipmill.domain.grammar import run_named
-from shipmill.domain.release.downstream import SERVER, DispatchRefused, Run, RunConclusion, one_line
+from shipmill.domain.release.downstream import SERVER, DispatchRefused, Run, RunConclusion, not_installed, one_line
 from shipmill.forge.app_api import Answer, Api, jwt
-from shipmill.forge.app_installation import Lacks, NotInstalled, app_slug, installation
+from shipmill.forge.app_installation import app_slug, installation
 from shipmill.forge.app_tokens import mint
 from shipmill.host.app_key import Signer, check_key
 from shipmill.policy.downstream import Downstream
@@ -32,10 +32,6 @@ READ_PERMISSIONS = (
     Permission("actions", "Actions", Access.READ),
     Permission("metadata", "Metadata", Access.READ),
 )
-
-
-def not_installed(app_id: int, repo: str) -> str:
-    return f"the App {app_id} is not installed on {repo}, or lacks Actions: read and write"
 
 
 def no_workflow(d: Downstream, ref: str) -> str:

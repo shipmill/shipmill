@@ -117,9 +117,9 @@ The item as read:
 | `domain/release/hub_items.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `domain/release/` | `reconcile/release_goal` |
 | `domain/release/hub_items.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `domain/release/` | `github` |
 | `github.Closing` | `number`, `here`, `closed_at`, `merge` of an expedite outcome's issue | `github` | `github` |
-| `domain/release/hub_items.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `domain/release/` | `agent_as_person`, `reconcile/release_goal`, `domain/release/veto` |
+| `domain/release/hub_items.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `domain/release/` | `forge/agent_as_person`, `reconcile/release_goal`, `domain/release/veto` |
 | `domain.items.area_history.IncidentIssue` | `number`, `title`, `body`, `created`, `closed`, `author` of an issue labelled as an incident | `forge.area_reads` | `domain.items.area_history` |
-| `github.LabelledItems` | the `numbers` and `total` carrying a label | `github` | `github` |
+| `domain/items/repo_labels.LabelledItems` | the `numbers` and `total` carrying a label | `forge/doctor_hub` | `commands/_doctor/label_rows` |
 | `domain.items.credit.FiledIssue` | `number`, author, `labels`, `parent` of an issue a merge closes | `forge.credit_reads` | `domain.items.credit`, `cli` |
 | `domain.items.permission_item.PermissionItem` | `repo`, `number`, `mark`, `open` of a permission notice | `forge.installation_reads` | `ops.permission_issue` |
 | `gate.OpenIssues`, `autonomy._Issues` | Protocols: what their module reads of open issues | none | `gate`, `autonomy` |
@@ -217,7 +217,7 @@ A watch row, the state of one finding of `watch_state.py`:
 | `status.Row` | `domain/gate/watch_row.WatchRow` under status's name since spec 169 slice 20, read in status's process | `state watch` | `factory`, in its process too since slice 22 |
 | `commands/_script_fleet/rows.Row` | `state`, `subject`, `detail`, `action` (`WatchRow.action`) | `script fleet report` | `script fleet report` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
-| `doctor.PluginRow` | a `SHIPMILL_VERSION` or `SHIPMILL_OUTDATED` row | `doctor` | `doctor` |
+| `commands/_doctor/plugin_rows.PluginRow` | a `SHIPMILL_VERSION` or `SHIPMILL_OUTDATED` row | `commands/doctor` | `commands/_doctor/plugin_rows` |
 
 The state of a goal, a project head and a plan (product intake):
 
@@ -810,7 +810,7 @@ the issue that splits it.
 |---|---|---|
 | `__init__` | Adapter | the package's entry |
 | `__main__` | Adapter | `python -m shipmill` |
-| `agent_as_person` | Adapter | a report: writes under a person's login that carry the agent marker (spec 012) |
+| `domain/items/agent_as_person`, `forge/agent_as_person` | Adapter | a report: writes under a person's login that carry the agent marker (spec 012) |
 | `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050); declared in `domain/marks/agent_marker.py` since spec 169, which the flat module imports back |
 | `agents` | Policy | `[agents]`: what the gate starts a session for, and the scope its prompt grants |
 | `ops/relay`, `ops/decision_answer`, `ops/decision_note`, `ops/decision_veto`, `ops/goal_plan_answer`, `ops/moves`, `ops/project_moves`, `ops/opportunity_moves` | Operations | the relay family (specs 107, 108, 143 and 144): `ops/relay` writes one, each other module holds its command's rules (spec 171) |
@@ -843,7 +843,7 @@ the issue that splits it.
 | `domain/release/deploy_runner` | Model | a doctor row on self-hosted deploy runners (spec 063), from the workflows' text |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
 | `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
-| `doctor` | Adapter | a report: whether a repo is ready |
+| `commands/doctor`, `commands/_doctor/` | Adapter | a report: whether a repo is ready, a list of rows (spec 175); its reads are `forge/doctor_hub` and `forge/doctor_probes` |
 | `ops/downstream_start`, `ops/downstream_collect`, `ops/downstream_checks` | Operations | `downstream start` and `downstream collect`: a check per downstream on a pull request, its run started and read back (spec 032) |
 | `domain/release/downstream` | Model | a downstream's check, its shipmill-id, the pull request and the run as read, and `DispatchRefused` |
 | `forge/downstream_library`, `forge/downstream_app`, `forge/downstream_setup` | Adapter | the library's checks through the workflow's own token, the App on each downstream, and what `doctor` reads of the setup |
@@ -873,6 +873,7 @@ the issue that splits it.
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/items/label_registry.py` since spec 166, which the flat module imports back |
+| `domain/items/repo_labels` | Model | the repository's labels and the open items that carry one, as doctor reads them (specs 126 and 128) |
 | `ops/release_prepare`, `ops/release_land`, `ops/publish_wait` | Operations | stamps a release on its work branch; tags a release commit, puts it on its lane, publishes it, and waits for the publish before the references move |
 | `forge/land_gh`, `forge/land_app`, `forge/pypi` | Adapter | the runs, the GitHub release and the workflow starts of a release; the App its protected pushes go as (spec 054); PyPI's answer for it |
 | `domain/release/land_job`, `host/land_job` | Model | setup: the generated local land workflow (spec 121), its text and the packaged `land.yml` it copies |

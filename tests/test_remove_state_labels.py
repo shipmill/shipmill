@@ -12,14 +12,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import _parser, main
+from shipmill.commands.doctor import REFUSED
 from shipmill.commands.gate import STATE_FILES, Tick
-from shipmill.deprecations import STATE_LABELS_ROW
-from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 
 from . import source_tree
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 from .test_deprecations_report import PLAIN, Fake, run
 from .test_gate_walk import checkout as checkout
 
@@ -27,12 +27,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"
 STATE_PREFIXES = ("holder:", "step:", "zone:")
 LABELS_JSON = "labels.json"
-WARNING = Check(
-    "WARN",
-    STATE_LABELS_ROW,
-    "[agents] state_labels is deprecated (D-154) and read by nothing: shipmill writes and reads no state labels"
-    " (holder:, step:, zone:); delete state_labels",
-)
 
 
 def literals(path: Path) -> list[str]:
@@ -93,16 +87,18 @@ def agents_config(lines: str) -> str:
 
 
 @pytest.mark.parametrize("value", ["true", "false"])
-def test_s131_10_a_config_setting_the_key_loads_and_doctor_warns_naming_it(repo: Repo, value: str) -> None:
+def test_s131_10_a_config_setting_the_key_loads_and_doctor_names_it(repo: Repo, value: str) -> None:
     text = agents_config(f"state_labels = {value}\n")
     Policy.parse(tomllib.loads(text), "shipmill.toml")  # loads: deprecated, not refused (D-63)
     repo.write(repo.policy_file, text)
-    assert [c for c in doctor(repo.root, repo.github) if c.name == STATE_LABELS_ROW] == [WARNING]
+    [found] = [c for c in doctor(repo.root, repo.github) if c.name == REFUSED]
+    assert found.status == "FAIL" and found.detail.startswith("[agents] state_labels was removed")
+    assert found.detail.endswith("upgrade --apply drop-agents-state-labels` takes it out")
 
 
 def test_s131_10_a_config_without_the_key_gets_no_warning(repo: Repo) -> None:
     repo.write(repo.policy_file, agents_config(""))
-    assert [c for c in doctor(repo.root, repo.github) if c.name == STATE_LABELS_ROW] == []
+    assert [c for c in doctor(repo.root, repo.github) if c.name == REFUSED] == []
 
 
 @pytest.mark.parametrize("bad", ['"true"', "1", '["true"]'])

@@ -782,8 +782,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      names each trusted person a record shows decided the change; the trailer means the
      person decided the change, not that they wrote it. The default is `"off"`, which writes
      every merge as GitHub does: a config with neither key merges as before, and a repo that
-     wants no trailer leaves both unset. With `author` set, `credit` is ignored and `$CR
-     doctor` WARNs; with `credit` alone, it WARNs that the key is deprecated.
+     wants no trailer leaves both unset. With `author` set, `credit` is ignored. `$CR
+     doctor` FAILs while `credit` is set, naming the upgrade:
      `$CR upgrade --apply drop-agents-credit` makes the move
 
    Write `author` only when the user asks for it; `$CR doctor` shows the mode in its

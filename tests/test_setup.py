@@ -5,7 +5,6 @@ import pytest
 
 from shipmill import UVX, cli_command
 from shipmill.config import config_path
-from shipmill.doctor import doctor
 from shipmill.domain.release.changelog import fragment_entries
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
@@ -15,6 +14,7 @@ from shipmill.roadmap import RoadmapConfig
 
 from .conftest import Repo
 from .connecting import init, main
+from .doctoring import doctor
 from .moved_commands import ran, text
 from .release_commands import release as released
 
@@ -489,21 +489,14 @@ def test_doctor_694_warns_when_githubs_default_branch_is_not_the_policys(repo: R
     assert check() is None  # no branch in the config: nothing to compare
 
 
-def test_doctor_warns_the_roadmap_is_deprecated_and_names_agents_wip(repo: Repo) -> None:
-    """D-32 (#377): a config with [roadmap] still loads, with a WARN naming [agents] wip"""
-    assert "roadmap" not in {c.name for c in doctor(repo.root)}
+def test_s175_24_doctor_refuses_the_roadmap_in_one_row_and_a_key_the_config_never_had_fails_the_policy(
+    repo: Repo,
+) -> None:
     repo.write(repo.policy_file, repo.read(repo.policy_file) + "\n[roadmap]\nwip = 3\n")
     checks = {c.name: c for c in doctor(repo.root)}
     assert checks["policy"].status == "PASS"
-    assert checks["roadmap"].status == "WARN"
-    assert checks["roadmap"].detail == (
-        "[roadmap] is deprecated (D-32) and read by nothing: the work-in-progress limit is [agents] wip;"
-        " move wip there and delete [roadmap]"
-    )
+    assert checks["refused"].status == "FAIL" and "upgrade --apply drop-roadmap" in checks["refused"].detail
     assert Policy.load(config_path(repo.root)).roadmap == RoadmapConfig(wip=3, cadence=2)
-    repo.write(repo.policy_file, repo.read(repo.policy_file).replace("wip = 3", "wip = 3\ncadence = 1\nteam = 2"))
-    checks = {c.name: c for c in doctor(repo.root)}
-    assert checks["policy"].status == "FAIL" and "[roadmap]: unknown keys ['team']" in checks["policy"].detail
 
 
 def test_init_hints_name_the_installed_form_and_the_file_the_uvx_one(

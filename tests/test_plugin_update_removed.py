@@ -9,11 +9,11 @@ import pytest
 
 from shipmill.agents import PLUGIN_UPDATE_REMOVED, AgentsConfig, app_id_of
 from shipmill.config import config_path
-from shipmill.doctor import doctor
 from shipmill.policy import Policy
 from shipmill.refused import PLUGIN_UPDATE
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/shipmill:github-issue-triage {repo} triage the new issues"\n'

@@ -122,7 +122,7 @@ def test_s043_10_the_step_relays_doctors_product_lines_and_checks_nothing_itself
     assert "Run no check of the links back of your own" in step
     assert "relay each of its lines with its fix" in step
     # S-038-27: the App on each listed repo; the line's text and fix are doctor's
-    doctor = (ROOT / "src" / "shipmill" / "doctor.py").read_text(encoding="utf-8")
+    doctor = (ROOT / "src" / "shipmill" / "commands" / "_doctor" / "product_rows.py").read_text(encoding="utf-8")
     assert "the coordinator can't reach it: run {fix}" in doctor and "app-install {listed}" in doctor
     assert "(S-038-27)" in step and "the coordinator can't reach it: run $CR app-install <repo>" in step
     # S-038-28: each listed repo's [product] home, with doctor's fix

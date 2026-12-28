@@ -12,11 +12,11 @@ import pytest
 
 from shipmill.agents import AgentsConfig, RolesConfig, app_id_of
 from shipmill.commands import roles as roles_command
-from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.roles import GATE_MAINTAINER
 
 from .conftest import POLICY, Repo, at_origin_head
+from .doctoring import doctor
 from .moved_commands import Ran, answer, command, refused_by, text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -167,7 +167,7 @@ def test_s036_2_doctor_and_roles_exit_2_naming_agents_roles_and_the_key(repo: Re
     repo.write(repo.policy_file, POLICY + AGENTS + table + "\n")
     done = cli(repo, "doctor")
     assert done.returncode == 2, (done.stdout, done.stderr)
-    assert done.stderr.startswith(f"shipmill: {message}"), done.stderr
+    assert json.loads(done.stdout)["refusals"][0]["message"].startswith(message), done.stdout
     assert refused_by(ran(repo)).startswith(message)
 
 

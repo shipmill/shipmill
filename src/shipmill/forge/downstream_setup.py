@@ -3,18 +3,17 @@ the names of its secrets, and each downstream's workflow file"""
 
 import json
 import urllib.parse
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.downstream import Found, Unreadable
 from shipmill.forge.call_path import call
 from shipmill.forge.downstream_app import default_branch
 from shipmill.forge.gh_output import status_named
 from shipmill.forge.gh_run import budget_folder
 from shipmill.policy.downstream import Downstream
 
-SECRET = "SHIPMILL_DOWNSTREAM_KEY"  # the library's repository secret holding the App's private key
 RAW = ("api", "-H", "Accept: application/vnd.github.raw")
 
 
@@ -24,19 +23,6 @@ class GhFailed(ShipmillError):
     def __init__(self, message: str, status: int | None) -> None:
         super().__init__(message)
         self.status = status
-
-
-class Unreadable(ShipmillError):
-    """The maintainer's login can't read a downstream repository"""
-
-
-@dataclass(frozen=True, slots=True)
-class Found:
-    """A downstream's workflow file as doctor read it: the ref read, and its text, None when
-    the file isn't on that ref"""
-
-    ref: str
-    text: str | None
 
 
 class Reader(Protocol):

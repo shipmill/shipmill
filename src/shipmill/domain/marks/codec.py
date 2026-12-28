@@ -46,6 +46,7 @@ _MARKER_LINE = re.compile(rf"^\s*{OPEN}:[^>]*-->\s*$")
 # A line that looks like any shipmill marker, in the grammar or not, a legacy `shipmill-` spelling
 # or loose spaces included: what a writer refuses in text handed to it (S-150-11)
 _MARKER_LIKE = re.compile(r"\s*<!--\s*shipmill[:-].*-->\s*")
+_CLAIM = re.compile(rf" *{OPEN}:(?P<kind>{_KIND.pattern})(?=[ :]|-->)")  # a line that begins as a marker of the kind
 _KEY = re.compile(r"[a-z][a-z0-9_]*")
 # A value's characters: none of space, > and %, but as a %XX escape of one of them or of the comma
 # that separates a list's values; no control character
@@ -1207,6 +1208,13 @@ def opening_lines(text: str) -> frozenset[int]:
     them, signed or not: the write check tells a pair an edit moves among them from one it quotes
     further down"""
     return frozenset(index + 2 for index in _opening_pairs(text.splitlines()))
+
+
+def claimed(line: str) -> str | None:
+    """The kind a line that begins as a marker names, whether its keys read or not and whatever signs it; None
+    for any other line. It tells a reader which mark a text claims, never that the mark holds"""
+    found = _CLAIM.match(line)
+    return None if found is None else found["kind"]
 
 
 def past_opening(text: str) -> str:

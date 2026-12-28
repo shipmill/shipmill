@@ -11,6 +11,7 @@ from pathlib import Path
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_coverage import Guided, Installed, steps
+from shipmill.domain.gate.app_identity import Lacks, NotInstalled
 from shipmill.forge.app_api import (
     Api,
     Clock,
@@ -23,7 +24,6 @@ from shipmill.forge.app_api import (
     unavailable,
     utc_now,
 )
-from shipmill.forge.app_installation import Lacks, NotInstalled
 from shipmill.forge.app_tokens import MintRefused
 from shipmill.forge.auth_preflight import app_read
 from shipmill.host.app_key import Signer, check_key

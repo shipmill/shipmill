@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
-from shipmill.doctor import doctor
 from shipmill.domain.release import release_marks
 from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
 from shipmill.errors import ReleaseError
@@ -20,6 +19,7 @@ from shipmill.policy import Lane, Policy
 from shipmill.version import Version
 
 from .conftest import POLICY, Repo, at_day
+from .doctoring import doctor
 from .moved_commands import answer, refused_by, text
 from .release_commands import release as released
 from .test_autonomy_cli import ran
@@ -436,7 +436,7 @@ def test_closing_finds_the_proposal_by_its_label_past_the_scan(repo: Repo) -> No
 
 
 def checks(repo: Repo, github: object) -> dict[str, tuple[str, str]]:
-    return {c.name: (c.status, c.detail) for c in doctor(repo.root, github)}  # type: ignore[arg-type]
+    return {c.name: (c.status, c.detail) for c in doctor(repo.root, github)}
 
 
 def test_doctor_reports_autonomy_and_the_hold(repo: Repo) -> None:

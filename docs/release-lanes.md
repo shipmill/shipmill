@@ -297,8 +297,8 @@ person's own decided marker can then hold a release.
 ### Retired keys
 
 A config that loaded keeps loading (D-63). A key shipmill retires is first deprecated: it
-still loads, shipmill ignores it or reads it as its replacement, and `doctor` warns, naming
-the replacement. A key no release of shipmill ever knew is still an error, so a typo fails
+still loads, shipmill ignores it or reads it as its replacement, and `doctor` has a `FAIL` row
+for it that names the upgrade that takes it out. A key no release of shipmill ever knew is still an error, so a typo fails
 with exit 2, naming the key.
 
 Refusing a deprecated key is the maintainer's decision under D-63, made on evidence that no
@@ -322,8 +322,8 @@ repository whose config still holds such a key releases nothing until the key is
 | `[lanes.stable] min_soak_days` | 029 | the stable lane | delete it, or run `shipmill upgrade --apply stable-every-batch` |
 | `[agents] plugin_update` | 031 | nothing: gate sessions load the installed plugin | delete it |
 
-Each deprecated key or reading is an entry in `src/shipmill/deprecations.py`, which `doctor`'s
-warnings come from, and `shipmill deprecations` reads it across the connected repos (spec 047):
+Each deprecated key or reading is an entry in `src/shipmill/deprecations.py`, which
+`shipmill deprecations` reads across the connected repos (spec 047):
 for each entry, the repos whose `.github/shipmill.toml` on the default branch still relies on
 it, each with its migrating upgrade's state there (`issue #N open`, `asked, waiting`, `not now`,
 `declined`, `pull request #N open`, or `not proposed`), or `none of N repos`. It reads the repos

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import CALLER, doctor
+from shipmill.domain.release.caller import CALLER
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 from shipmill.policy.ticks import HOURLY, Tick, Ticks, crons, missing, needed
@@ -21,6 +21,7 @@ from shipmill.schedule import Window
 
 from .conftest import POLICY, Repo
 from .connecting import init_caller, main
+from .doctoring import doctor
 from .moved_commands import text
 from .release_commands import release as released
 

@@ -165,7 +165,7 @@ SITES = {
     ("host/claude.py", "run_auth"): "claude",
     ("host/claude.py", "run_auth_in"): "claude",
     ("host/worktrees.py", "ClaudeSessions.live"): "claude",
-    ("doctor.py", "gitleaks_version"): "gitleaks",
+    ("host/gitleaks.py", "version_on_path"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks.find"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks._report"): "gitleaks",
     ("host/hook_test.py", "run_hook"): "the repo's own hook command",

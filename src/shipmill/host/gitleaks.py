@@ -20,6 +20,23 @@ _GITLEAKS_ENV = ("PATH", "TMPDIR", "SYSTEMROOT")  # all gitleaks gets of the env
 _JOINED = "\n\n"  # between two texts in gitleaks' one run
 
 
+def version_on_path(environ: Mapping[str, str]) -> str | None:
+    """What `gitleaks version` prints, None when gitleaks isn't on environ's PATH; a run that fails raises"""
+    found = shutil.which("gitleaks", path=environ.get("PATH", ""))
+    if found is None:
+        return None
+    env = {name: environ[name] for name in _GITLEAKS_ENV if name in environ}
+    try:
+        done = subprocess.run(
+            [found, "version"], capture_output=True, text=True, encoding="utf-8", env=env, timeout=10, check=False
+        )
+    except subprocess.TimeoutExpired:
+        raise ShipmillError(f"{found} version didn't finish in 10 seconds") from None
+    if done.returncode != 0:
+        raise ShipmillError(f"{found} version exited {done.returncode}: {done.stderr.strip()[:200]}")
+    return done.stdout.strip()
+
+
 @dataclass(frozen=True, slots=True)
 class Gitleaks:
     """A `gitleaks` 8.19 or newer on PATH (S-081-7): it reads each outgoing text through

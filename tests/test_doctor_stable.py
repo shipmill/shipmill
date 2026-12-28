@@ -2,12 +2,13 @@
 (S-029-7), and min_soak_days, deprecated in 0.53.0 (S-029-8) and refused since, the stable lane
 off while it is set (spec 052)"""
 
-from shipmill.doctor import CALLER, doctor
+from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.plan import Event
 from shipmill.policy import Lane
 from shipmill.refused import MIN_SOAK_DAYS
 
 from .conftest import POLICY, Repo, at_day
+from .doctoring import doctor
 from .test_lanes import plan, release
 from .upgrading import upgraded
 

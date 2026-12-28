@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill.doctor import APP, doctor, optional_permission_checks, session_app_on_host
+from shipmill.commands._doctor.agent_rows import APP, optional_permission_rows
 from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIONS, OptionalPermission
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_tokens import mint
@@ -16,6 +16,7 @@ from shipmill.forge.downstream_app import DISPATCH_PERMISSIONS
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
+from .doctoring import doctor, session_app_on_host
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP
 from .test_gate import NOW
@@ -75,7 +76,7 @@ def test_d77_another_table_asks_for_no_optional_permission(tmp_path: Path) -> No
 
 def test_d77_doctor_warns_naming_the_permission_and_the_installation_page(tmp_path: Path) -> None:
     probe = session_app_on_host(key_file(tmp_path), tmp_path, FakeSigner(), Granting(), lambda: NOW)
-    [row] = optional_permission_checks(probe, APP_ID, REPO)
+    [row] = optional_permission_rows(probe, APP_ID, REPO)
     assert (row.status, row.name) == ("WARN", APP)
     assert "lacks the optional permission Deployments: read" in row.detail
     assert f"the owner accepts it on the App's installation page {PAGE}" in row.detail
@@ -84,7 +85,7 @@ def test_d77_doctor_warns_naming_the_permission_and_the_installation_page(tmp_pa
 def test_d77_doctor_passes_an_installation_that_grants_it(tmp_path: Path) -> None:
     api = Granting(granted=dict(WITH_DEPLOYMENTS))
     probe = session_app_on_host(key_file(tmp_path), tmp_path, FakeSigner(), api, lambda: NOW)
-    assert [(c.status, c.detail) for c in optional_permission_checks(probe, APP_ID, REPO)] == [
+    assert [(c.status, c.detail) for c in optional_permission_rows(probe, APP_ID, REPO)] == [
         ("PASS", f"app demo-agent on {REPO} is granted the optional Deployments: read")
     ]
     assert api.posts == []  # doctor reads the installation and mints nothing
@@ -93,13 +94,13 @@ def test_d77_doctor_passes_an_installation_that_grants_it(tmp_path: Path) -> Non
 def test_d77_doctor_without_the_key_on_the_host_has_no_row(tmp_path: Path) -> None:
     api = Granting()
     probe = session_app_on_host(None, tmp_path, FakeSigner(), api, lambda: NOW)
-    assert optional_permission_checks(probe, APP_ID, REPO) == []
+    assert optional_permission_rows(probe, APP_ID, REPO) == []
     assert api.calls == []
 
 
 def test_d77_a_failed_read_is_a_warn_never_a_fail(tmp_path: Path) -> None:
     probe = session_app_on_host(key_file(tmp_path), tmp_path, FakeSigner(), Granting(installed=False), lambda: NOW)
-    [row] = optional_permission_checks(probe, APP_ID, REPO)
+    [row] = optional_permission_rows(probe, APP_ID, REPO)
     assert row.status == "WARN" and row.detail.startswith(f"can't check the App {APP_ID}'s optional permissions")
 
 

@@ -3,13 +3,14 @@ and the key keeps working, with no row, for an interactive session (D-15)"""
 
 import pytest
 
+from shipmill.commands._doctor.row import Row
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import WAITING_ROW
-from shipmill.doctor import Check, doctor
 
 from .conftest import Repo
+from .doctoring import a_row, doctor
 
-HEADLESS_WAIT = Check(
+HEADLESS_WAIT = a_row(
     "WARN",
     WAITING_ROW,
     '[agents] max_wait_minutes does nothing under mode = "headless": it stops only an interactive session'
@@ -17,7 +18,7 @@ HEADLESS_WAIT = Check(
 )
 
 
-def rows(repo: Repo, lines: str) -> list[Check]:
+def rows(repo: Repo, lines: str) -> list[Row]:
     repo.write(str(CONFIG_PATH), repo.read(str(CONFIG_PATH)) + f'\n[agents]\nprompt = "/t"\n{lines}')
     return [c for c in doctor(repo.root, repo.github) if c.name == WAITING_ROW]
 
@@ -39,7 +40,6 @@ def test_2487_doctor_says_nothing_of_max_wait_minutes_otherwise(repo: Repo, line
     assert rows(repo, lines) == []
 
 
-def test_2487_a_headless_config_with_all_three_keys_gets_three_warnings(repo: Repo) -> None:
-    found = rows(repo, 'mode = "headless"\nnotify = true\nremind_hours = 4\nmax_wait_minutes = 15\n')
-    assert [c.status for c in found] == ["WARN", "WARN", "WARN"]
-    assert [c.detail.split(" ", 2)[1] for c in found] == ["notify", "remind_hours", "max_wait_minutes"]
+def test_2487_beside_the_removed_keys_of_a_wait_the_warning_stays_one_row(repo: Repo) -> None:
+    lines = 'mode = "headless"\nnotify = true\nremind_hours = 4\nmax_wait_minutes = 15\n'
+    assert rows(repo, lines) == [HEADLESS_WAIT]  # the two removed keys are `refused` rows (S-175-24)

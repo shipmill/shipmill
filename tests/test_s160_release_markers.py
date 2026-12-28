@@ -9,7 +9,7 @@ import pytest
 
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
-from shipmill.doctor import incident_checks
+from shipmill.commands._doctor.label_rows import incident_rows
 from shipmill.domain.marks import intake_marks
 from shipmill.domain.marks.hand import held
 from shipmill.domain.release import release_marks
@@ -141,17 +141,17 @@ def test_s160_d3_an_open_legacy_incident_is_unread_so_a_second_one_opens(failing
     legacy = "<!-- shipmill:incident env=production tag=v1.1.0rc1 to=v1.0.0 state=failing -->\n**production** failed."
     old = repo.github.create_issue("Incident: production fails its health checks on v1.1.0rc1", legacy, ("incident",))
     assert read_incident(repo.github.issues[old]) is None
-    [check] = incident_checks(repo.policy, repo.github)
+    [check] = incident_rows(repo.policy, repo.github)
     assert (check.status, check.name) == ("WARN", "incidents") and f"#{old} is open" in check.detail
     found = fail_three_times(repo, http)
     assert len(repo.github.issues) == 2 and "opened incident" in found["production"].action
-    assert [c.detail for c in incident_checks(repo.policy, repo.github)] == [check.detail]  # the new one is read
+    assert [c.detail for c in incident_rows(repo.policy, repo.github)] == [check.detail]  # the new one is read
 
 
 def test_s160_d3_doctor_checks_no_incident_without_environments(repo: Repo) -> None:
     repo.github.create_issue("Incident: by hand", "down", ("incident",))
-    assert incident_checks(repo.policy, repo.github) == []
-    assert incident_checks(repo.policy, None) == []
+    assert incident_rows(repo.policy, repo.github) == []
+    assert incident_rows(repo.policy, None) == []
 
 
 # -- the guard: a hand pair of a release kind is refused; the session's kinds pass ---------------

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.doctor import CALLER
+from shipmill.domain.release.caller import CALLER
 from shipmill.github import UPGRADE_LABEL
 from shipmill.policy import Lane, Policy
 from shipmill.policy.ticks import crons

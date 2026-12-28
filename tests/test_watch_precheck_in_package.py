@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import doctor, thread_output
-from shipmill.commands import MOVED, gate, script_precheck, state_triage
+from shipmill import thread_output
+from shipmill.commands import MOVED, doctor, gate, script_precheck, state_triage, state_watch
 from shipmill.domain import ShipmillError
 
 from . import watch_out as watch
@@ -97,8 +97,7 @@ def test_s148_7_capture_puts_the_streams_back_and_nests_as_a_child_pipe() -> Non
 
 
 def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
-    assert "state_watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
-    assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
+    assert vars(doctor)["read_watch"] is state_watch.read
     assert vars(gate)["read_precheck"] is script_precheck.read  # S-173-16
 
 
