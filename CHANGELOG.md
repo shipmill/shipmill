@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.426.1] - 2026-12-28
+
+### Fixed
+
+- `shipmill state upstream` reads the issues GitHub records an upstream report blocked by, as it reads its sub-issues: a report blocked by an open issue, in any repo, reads `ROUTED` instead of `ROUTE_DUE` with `no children`, and one with more than a page of them is refused rather than read in part (#3718)
+- A re-run of a release run whose work branch was deleted no longer fails `land` when another run released the same version meanwhile: it lands nothing, exits 0, and names the commit the other run's tag points at; a tag at the run's own release commit still refuses (#3721)
+
 ## [0.426.0] - 2026-12-28
 
 ### Changed
@@ -6265,7 +6272,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.426.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.426.1...HEAD
+[0.426.1]: https://github.com/shipmill/shipmill/compare/v0.426.0...v0.426.1
 [0.426.0]: https://github.com/shipmill/shipmill/compare/v0.425.5...v0.426.0
 [0.425.5]: https://github.com/shipmill/shipmill/compare/v0.425.4...v0.425.5
 [0.425.4]: https://github.com/shipmill/shipmill/compare/v0.425.3...v0.425.4
