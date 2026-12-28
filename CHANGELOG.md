@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.430.0] - 2026-12-28
+
+### Changed
+
+- v2: `notes` and `sync` run from v2's commands, and `prepare` and `land` take the changelog, its fragments and stamping from v2's modules (spec 174). Stamping works out every edit first, so a changelog it refuses, or a version line it doesn't find exactly once, leaves the CHANGELOG, the fragments and the version files as they were. `notes` and `sync` take `--json`, work from a subfolder of the checkout, and read the config strictly: a key shipmill no longer reads stops them with exit 2 (#3696)
+
 ## [0.429.0] - 2026-12-28
 
 ### Changed
@@ -6307,7 +6313,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.429.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.430.0...HEAD
+[0.430.0]: https://github.com/shipmill/shipmill/compare/v0.429.0...v0.430.0
 [0.429.0]: https://github.com/shipmill/shipmill/compare/v0.428.0...v0.429.0
 [0.428.0]: https://github.com/shipmill/shipmill/compare/v0.427.0...v0.428.0
 [0.427.0]: https://github.com/shipmill/shipmill/compare/v0.426.2...v0.427.0
