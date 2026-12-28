@@ -19,6 +19,7 @@ from .old_tick import watch_state
 
 EXPECTED = json.loads((Path(fixture.__file__).parent / "expected.json").read_text(encoding="utf-8"))
 NOW = fixture.NOW
+SINCE = {"UPSTREAM_CHILD_UNREADABLE"}  # the states added after that release (#3758)
 # the broken hands whose refusal is now worded as the gate's own reader words it; still a refusal
 REWORDED = {
     "at not a time": "PRS_OPEN #1: Invalid isoformat string: 'yesterday'",
@@ -31,7 +32,9 @@ REWORDED = {
 
 
 def test_s169_28_every_row_prints_and_reads_in_the_gate_as_the_previous_release_had_it() -> None:
-    found = json.loads(json.dumps(fixture.rows()))
+    printed = json.loads(json.dumps(fixture.rows()))
+    found = {k: v for k, v in printed.items() if k.partition(" ")[0] not in SINCE}
+    assert len(found) < len(printed)
     assert found.keys() == EXPECTED["rows"].keys()
     assert {k: v for k, v in found.items() if v != EXPECTED["rows"][k]} == {}
 

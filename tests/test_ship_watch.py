@@ -954,6 +954,7 @@ REPORT_ROWS = [
     "MILESTONE_RELEASED",  # spec 068
     "MILESTONE_MISSING",
     "UPSTREAM_ASKED",
+    "UPSTREAM_CHILD_UNREADABLE",  # #3758
     "UPSTREAM_UNTRUSTED",
     "UPSTREAM_UNREADABLE",
     "DEPLOYMENTS_FORBIDDEN",  # #973
@@ -1912,6 +1913,7 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
                 ReportRow("o/r#3", ReportState.ROUTE_DUE, TITLE),
                 ReportRow("x/b#2", ReportState.ASKED, TITLE),
                 ReportRow("x/b#4", ReportState.UNTRUSTED, TITLE),
+                ReportRow("x/b#5", ReportState.CHILD_UNREADABLE, TITLE),
             ],
         ),
         ws.upstream_unreadable_row(REPO, CHECKOUT, f"error: {TITLE}", ws.UPSTREAM_STATE),
@@ -2005,6 +2007,9 @@ FIXES = {
     "MILESTONE_MISSING": [CREATE],
     "UPSTREAM_DUE": ["/shipmill:github-issue-triage o/r"],
     "UPSTREAM_ASKED": ["answer the needs-decision question on x/b#2"],
+    "UPSTREAM_CHILD_UNREADABLE": [  # #3758
+        "see each one's child with `shipmill state upstream o/r`, then `shipmill unlink` it in the report's repo"
+    ],
     "UPSTREAM_UNTRUSTED": ["review them in an interactive session: /shipmill:github-issue-triage o/r"],
     "UPSTREAM_UNREADABLE": ["see why: uv run --directory /work/r --no-project python {upstream} o/r"],
     "VETOED": ["take up each veto (needs-decision.md): /shipmill:github-issue-triage o/r"],
