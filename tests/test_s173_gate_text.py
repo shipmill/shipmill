@@ -241,6 +241,22 @@ def test_a_listing_leads_the_answer_with_its_schema_and_ends_the_lines() -> None
     assert by_holder[: len(by_tier)] == by_tier and len(by_holder) > len(by_tier)  # a line per holder
 
 
+def test_s002_26_a_pruned_inner_checkout_names_its_outer_worktree_not_a_branch() -> None:
+    """S-002-26: a detached baseline checkout the prune removed inside another has no branch, so its line
+    names the worktree it was inside instead of printing None (#3768)"""
+    inner = Judged(
+        Worktree(Path("tmp/a/tmp/wt-main"), "abc", None),
+        "tmp/a/tmp/wt-main",
+        NOW,
+        30,
+        TreeVerdict.REMOVED,
+        "inside worktree tmp/a",
+    )
+    lines = tick_lines(report(TickDecision(Action.QUIET, QUIET), pruned=(tree("tmp/a", "fix/a"), inner)), False)
+    assert "  pruned tmp/a (fix/a)" in lines
+    assert "  pruned tmp/a/tmp/wt-main (inside worktree tmp/a)" in lines
+
+
 # -- the first line
 
 
