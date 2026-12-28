@@ -10,7 +10,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -593,3 +593,41 @@ def test_s175_27_a_removed_key_stops_the_gate_naming_it_and_the_upgrade(tmp_path
     ran = world.gate()
     assert ran.returncode == 2 and acted(world) == []
     assert "plugin_update" in ran.stderr and " upgrade` lists the edit" in ran.stderr
+
+
+def nearly_lapsed(world: World) -> str:
+    """The running session's claim with 10 minutes left, as its commit and gate.json say, so a renewal is due"""
+    kept, refs = record(world), world.root / "refs.json"
+    was = world.claim(NEW).split("until: ")[1].split()[0]
+    soon = f"{datetime.now(UTC) + timedelta(minutes=10):%Y-%m-%dT%H:%MZ}"
+    refs.write_text(refs.read_text(encoding="utf-8").replace(was, soon), encoding="utf-8")
+    kept["claims"]["until"] = soon
+    (world.state / "gate.json").write_text(json.dumps(kept), encoding="utf-8")
+    return world.claim(NEW)
+
+
+@pytest.mark.parametrize(
+    ("config", "says"),
+    [(REFUSED, "plugin_update"), (f"{CONFIG}this is not toml\n", "at line ")],
+    ids=["a removed key", "not TOML"],
+)
+def test_s052_10_a_config_that_cant_be_read_stops_the_tick_and_leaves_the_running_session(
+    tmp_path: Path, config: str, says: str
+) -> None:
+    """S-052-10, S-175-27: the session goes on, its claim not renewed until the config is mended"""
+    world = World.made(tmp_path)
+    pid = int(launched(world)["pid"])
+    claim, kept, before = nearly_lapsed(world), record(world), acted(world)
+    path = world.checkout / ".github" / "shipmill.toml"
+    path.write_text(config, encoding="utf-8")
+
+    ran = world.gate()
+    assert ran.returncode == 2 and says in ran.stderr and "shipmill: fix: " in ran.stderr
+    assert json.loads((world.state / "tick.json").read_text(encoding="utf-8"))["action"] == "ERROR"
+    assert alive(pid) and acted(world) == before
+    assert record(world) == kept and world.claim(NEW) == claim
+
+    path.write_text(CONFIG, encoding="utf-8")
+    mended = world.gate()
+    assert mended.returncode == 0 and f"RUNNING: session {kept['session']}" in mended.stdout
+    assert alive(pid) and world.claim(NEW) != claim  # renewed

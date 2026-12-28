@@ -1,8 +1,7 @@
-"""S-052-10: a gate tick on a config that sets a refused key runs as it would without the key,
-its decision line ends with the refusal, and tick.json records it; the tick is never an ERROR
-tick, and `shipmill status` and `shipmill factory` read its tick.json as they do any other.
-The refusals come from the config the tick reads: a tick that reads no config (RUNNING, HELD)
-names none and still reads none"""
+"""The tick's own part of a refused key, below the command: its line names a recorded refusal, tick.json keeps
+it well formed, and `shipmill status` and `shipmill factory` read that tick.json as they do any other.
+`shipmill gate` gives a tick no such read since S-175-27: what the command does on such a config, S-052-10,
+is in test_s173_command.py"""
 
 import json
 import subprocess
