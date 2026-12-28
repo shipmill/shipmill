@@ -135,9 +135,9 @@ def test_s158_25_link_kind_has_exactly_the_four_relations() -> None:
 def test_s158_25_the_inventory_places_the_cache_and_lists_the_facts_and_links() -> None:
     inventory = (ROOT / "docs" / "domain-inventory.md").read_text(encoding="utf-8")
     part1 = inventory.split("## Part 1", 1)[1].split("## Part 2", 1)[0]
-    assert "| `model.ItemFacts` |" in part1 and "| `model.LinkKind` |" in part1
+    assert "| `domain/items/item.ItemFacts` |" in part1 and "| `domain/items/link.LinkKind` |" in part1
     assert "| `store/cache` | Adapter |" in inventory.split("### Where each module sits", 1)[1]
-    assert "`model.GoalRef`" in part1 and "`item_status.GoalRef`" not in inventory
+    assert "`domain/reference.GoalRef`" in part1 and "`item_status.GoalRef`" not in inventory
 
 
 def test_s158_25_goal_ref_is_the_models_and_refuses_what_is_no_goal() -> None:
