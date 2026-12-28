@@ -379,5 +379,5 @@ rollbacks and approvals, and `land`'s sync of a `main` that moved.
   PyPI serves the version, and a failed wait names what is left, holds
 - S-174-18: shipmill/shipmill#3750: `tests/test_s174_slice_6.py` and `ops/release_land.py`: the App's settings
   go with the branch pushes alone, the tag's push never has them, holds
-- S-174-19: shipmill/shipmill#3700: `tests/test_v2_imports.py`: no entry of 4.4, the 15 modules gone, and the
+- S-174-19: shipmill/shipmill#3779: `tests/test_v2_imports.py`: no entry of 4.4, the 15 modules gone, and the
   page's row. The two entries for `agents.app_id_of` are marked for 4.5, holds
