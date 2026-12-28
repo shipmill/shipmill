@@ -132,6 +132,8 @@ git stash -q && <run tests excluding the new test file>; git stash pop -q
 
 Report pre-existing failures as such; never claim a green suite you didn't see. If the new test fails or the change introduces new failures or type errors, fix before continuing.
 
+A checkout of the base commit made to compare against (such as `git worktree add --detach tmp/wt-main origin/<default>` inside your worktree) is removed with `git worktree remove <path>` once the comparison is done, before the session ends: left behind with a change or at a commit that didn't land, it keeps the worktree around it from the gate's prune for good (D-246).
+
 ## Phase 6: Commit, push, PR, comment
 
 1. Commit only the relevant paths, with `--trailer "Shipmill-Session: <session id>"`, the id the delivery hook's refusal names (spec 118): `pr_gate.py` counts a review record only when its writer is a session none of the commits name, so the session that pushed a commit to a pull request leaves its review record to another session. Message: imperative summary, a why-focused body, `Fixes #<n>` (no closing keyword for an issue with a `## Check`, or one this PR only partly covers: `pr_gate.py` refuses one there, D-76, and the pull request names the issue by its `item part_of=` pair, step 3), plus any attribution lines the environment requires. Write `#N` only for the repo's own issue or pull request N: GitHub reads every `#N` as one, so name a Dependabot alert as `alert N` or by its URL, `https://github.com/<owner>/<repo>/security/dependabot/N`, never `#N`, in the title, a commit, and the PR body alike; a closing keyword before an alert's `#N` closes the unrelated issue or pull request of that number on merge, and `pr_gate.py` refuses a title or commit that writes one (#1321)

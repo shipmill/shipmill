@@ -1077,6 +1077,7 @@ entry that supersedes it, never by editing an old one.
 - Why: A branch rewritten after a subagent committed (a rebase with a resolved conflict, a squash in another worktree) never matches the merged pull request by SHA or patch id, so D-91 kept its worktree for good: 13 such worktrees, about 8 GB, in one gated repo. The disk is the checkout, not the commits: the kept branch loses nothing committed, and git worktree add brings it back
 - Applies to: src/shipmill/worktrees.py, src/shipmill/gate.py, worktrees, docs/specs/002-*
 - Enforced by: the worktrees tests (with the implementing PR)
+- Superseded by: D-246
 
 ## D-128: The leak check lets a URL password that is a well-known placeholder word pass
 
@@ -2059,3 +2060,12 @@ entry that supersedes it, never by editing an old one.
 - Why: The listing took an issue's waits from its triage note alone, and a held project's note (project #N held) names no blocker, so #2279, blocked by the postponed #2232, read holder nobody with no chain in the gate's listing and postponed in items show (#3760). Naming the blockers in the held project's note would have kept two rules that drift again for any other state whose note omits them. Open sub-issues count since the BLOCKED note names a parent's open sub-issues while the facts' waits held only relations and marks (#2553 has open sub-issues and no blocked-by relation). The maintainer chose this, with the sub-issues addition, on 2026-12-28
 - Applies to: src/shipmill/domain/items/*, src/shipmill/domain/gate/listing.py, src/shipmill/domain/gate/tick_items.py, src/shipmill/domain/gate/triage_line.py, src/shipmill/forge/item_facts.py, docs/specs/094-status-records.md, shipmill items show, shipmill gate --dry-run --walk
 - Enforced by: review, until S-094-18's test (test_s094_18_*)
+
+## D-246: The prune lifts the 24-hour floor for a finished subagent worktree and removes its clean baseline checkouts
+
+- Decided: 2026-12-28, in shipmill/shipmill#3768
+- Rule: worktrees --prune keeps every rule of D-127 and adds two. A worktree created under 24 hours ago is no longer kept by the floor alone when its pull request (found as D-91 and D-212 find it) merged or closed unmerged into the default branch and the Claude Code session that started the subagent working in it has exited, found from Claude Code's files (the subagent's transcript under ~/.claude/projects/<folder>/<parent id>/subagents/agent-<id>.jsonl, and no ~/.claude/sessions/<pid>.json naming that parent); when the parent can't be found, still runs, or those files can't be read, the floor stays, and every other check applies as before. A worktree that passes every other check also goes with each worktree inside it that is detached, unlocked, has no uncommitted or untracked change, and whose HEAD is on origin/<default> or among the merged pull request's commits: the prune removes those inner ones with git worktree remove first, deepest first, and names them in the outer row's reason and on their own rows; one inner worktree on a branch, locked, with a change, or at a commit found nowhere else keeps the outer one as holds worktree <path>. This supersedes D-127
+- Why: Finished agent worktrees piled up on gate hosts though the prune ran on every schedule: of 223 agent worktrees in three gated repos, 160 were kept only by the floor, though their pull request had ended and their parent session had exited, and 13 for good because a subagent left a baseline checkout of the base commit inside its worktree (#3768). The floor exists for a session that hasn't committed yet, which a finished pull request and an exited parent rule out; a detached clean checkout at a landed commit holds nothing that isn't on the default branch or in the merged pull request
+- Applies to: src/shipmill/domain/gate/worktrees.py, src/shipmill/host/worktrees.py, src/shipmill/ops/worktrees.py, worktrees, gate, docs/specs/002-*
+- Enforced by: tests/test_worktrees_3768.py
+- Supersedes: D-127
