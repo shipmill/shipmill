@@ -539,6 +539,57 @@ def test_3600_a_rerun_after_a_land_that_pushed_its_tag_still_refuses(repo: Repo)
         land(repo.git, repo.policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
 
 
+def _rerun_after_another_release(repo: Repo, tagged: str) -> tuple[Decision, str]:
+    """#3721: run A prepared its release commit, its CI failed, and cleanup deleted the work
+    branch; meanwhile a release tag of the version, annotated as land writes it, reached origin
+    at tagged ('ours' for A's own commit, else the base). Returns the decision and A's commit"""
+    repo.merge(1, "Added", "Feature A")
+    decision = plan(repo, at_day(1))
+    assert decision.version is not None and decision.lane is not None
+    day = at_day(1).date()
+    prepared = prepare(
+        repo.git, repo.policy, decision.lane, decision.version, decision.base, day, commit=True, push=True
+    )
+    assert cleanup(repo.git, decision.version)
+    target = prepared.sha if tagged == "ours" else decision.base
+    repo.git.run("tag", "-a", decision.version.tag, "-m", "another run", target)
+    repo.git.run("push", "-q", "origin", f"refs/tags/{decision.version.tag}")
+    repo.git.run("tag", "-d", decision.version.tag)
+    return decision, prepared.sha
+
+
+def test_3721_a_rerun_after_another_run_released_the_version_lands_nothing(repo: Repo) -> None:
+    decision, sha = _rerun_after_another_release(repo, "theirs")
+    assert decision.version is not None and decision.lane is not None
+    landed = land(
+        repo.git, repo.policy, repo.github, decision.lane, decision.version, sha, decision.base, at_day(1).date()
+    )
+    work = work_branch(decision.version)
+    assert (landed.tag, landed.synced, landed.published) == ("", False, ())
+    assert landed.placed == (
+        f"nothing to land: {decision.version.tag} is on origin at {decision.base[:12]}, released by another run;"
+        f" {work} is gone from origin, and this run's {sha[:12]} stays unreleased"
+    )
+    assert repo.github.releases == []
+
+
+def test_3721_a_rerun_whose_own_commit_carries_the_annotated_tag_still_refuses(repo: Repo) -> None:
+    decision, sha = _rerun_after_another_release(repo, "ours")
+    assert decision.version is not None and decision.lane is not None
+    with pytest.raises(ReleaseError, match="exists on origin already, and .* is gone from it"):
+        land(repo.git, repo.policy, repo.github, decision.lane, decision.version, sha, decision.base, at_day(1).date())
+
+
+def test_3721_remote_tag_commit_peels_an_annotated_tag(repo: Repo) -> None:
+    head = repo.git.sha()
+    assert repo.git.remote_tag_commit("v9.9.9") is None
+    repo.git.run("tag", "-a", "v9.9.9", "-m", "annotated", head)
+    repo.git.run("tag", "v9.9.8", head)
+    repo.git.run("push", "-q", "origin", "refs/tags/v9.9.9", "refs/tags/v9.9.8")
+    assert repo.git.remote_tag_commit("v9.9.9") == head
+    assert repo.git.remote_tag_commit("v9.9.8") == head
+
+
 def test_3600_land_refuses_a_work_branch_another_run_replaced(repo: Repo) -> None:
     repo.merge(1, "Added", "Feature A")
     decision = plan(repo, at_day(1))
