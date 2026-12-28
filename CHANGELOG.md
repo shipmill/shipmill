@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.440.2] - 2026-12-28
+
+### Fixed
+
+- `shipmill gate` names the worktree a pruned inner baseline checkout was inside (`pruned <path> (inside worktree <outer>)`) instead of printing `(None)` for its missing branch (#3775)
+
 ## [0.440.1] - 2026-12-28
 
 ### Fixed
@@ -6424,7 +6430,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.440.2...HEAD
+[0.440.2]: https://github.com/shipmill/shipmill/compare/v0.440.1...v0.440.2
 [0.440.1]: https://github.com/shipmill/shipmill/compare/v0.440.0...v0.440.1
 [0.440.0]: https://github.com/shipmill/shipmill/compare/v0.439.0...v0.440.0
 [0.439.0]: https://github.com/shipmill/shipmill/compare/v0.438.1...v0.439.0
