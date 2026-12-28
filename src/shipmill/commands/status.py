@@ -235,6 +235,7 @@ OTHER_ROWS = frozenset(
         "LAND_DUE",  # an action: the land window is open for a queued pull request
         "UPSTREAM_DUE",  # an action: the coordinator routes, closes, or checks upstream reports
         "UPSTREAM_ASKED",  # an action: an upstream report's question waits on the maintainer
+        "UPSTREAM_CHILD_UNREADABLE",  # an action: a report waits on an outside issue no login reads any more
         "UPSTREAM_UNREADABLE",  # an action: the upstream reports weren't read
         "VETOED",  # an action: a veto to take up, a pull request's on no other line
         "PYPI_WAIT",  # report-only: names the reads this report lacks, with the publish fix
