@@ -6,19 +6,22 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.domain.release.changelog import Changelog
 from shipmill.domain.release.deployment import StartedRun
 from shipmill.domain.release.plan import Decision, Event, Hotfix
+from shipmill.domain.release.work_branch import work_branch
+from shipmill.domain.release.workflow_run import ActionsRun
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
-from shipmill.land import ActionsRun, Stop, cleanup, land, prepare, work_branch
+from shipmill.ops.release_prepare import Stop
 from shipmill.policy import Lane, Mode, Policy, Style
 from shipmill.reconcile.release_plan import Planner
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
 from .moved_commands import ran, text
+from .release_commands import release as released
+from .release_steps import cleanup, land, prepare
 
 
 def plan(
@@ -805,41 +808,37 @@ def test_actions_run_is_read_from_githubs_variables() -> None:
             ActionsRun.parse(ref, run_id)
 
 
-def _cli_prepare(repo: Repo, tmp_path: Path, run_id: str) -> tuple[str, str]:
+def _cli_prepare(repo: Repo, tmp_path: Path, run_id: str) -> tuple[str, str, str]:
     """`shipmill prepare --push` as the workflow runs it: its GITHUB_OUTPUT, stdout, and step summary"""
     decision = plan(repo, at_day(1))
     assert decision.version is not None and decision.lane is not None
     output, summary = tmp_path / "output", tmp_path / "summary"
     argv = [
-        "--repo", str(repo.root), "prepare", "--lane", decision.lane.value, "--version", str(decision.version),
+        "--lane", decision.lane.value, "--version", str(decision.version),
         "--base", decision.base, "--date", "2026-10-06", "--push", "--github-output", str(output),
-        "--workflow-ref", WORKFLOW_REF, "--run-id", run_id, "--step-summary", str(summary),
     ]  # fmt: skip
-    assert main(argv, repo.github) == 0
-    return output.read_text("utf-8"), summary.read_text("utf-8") if summary.exists() else ""
+    environ = {"GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_RUN_ID": run_id, "GITHUB_STEP_SUMMARY": str(summary)}
+    said = text(released(repo, "prepare", *argv, environ=environ))
+    return output.read_text("utf-8"), said, summary.read_text("utf-8") if summary.exists() else ""
 
 
-def test_cli_warns_about_a_held_work_branch_and_stays_green(
-    tmp_path: Path, repos: Repos, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_warns_about_a_held_work_branch_and_stays_green(tmp_path: Path, repos: Repos) -> None:
     repo, _, work, left = _orphan(tmp_path, repos)
     repo.github.actions_error = "Resource not accessible by integration (HTTP 403)"
-    output, summary = _cli_prepare(repo, tmp_path, "20")
-    out = capsys.readouterr()
+    output, said, summary = _cli_prepare(repo, tmp_path, "20")
     assert "sha=\n" in output
-    assert f"::warning title=Work branch held::{work} is on origin at {left[:12]};" in out.out
-    assert "grant `actions: read` to the prepare job in .github/workflows/release.yml" in out.out
+    assert f"::warning title=Work branch held::{work} is on origin at {left[:12]};" in said
+    assert "grant `actions: read` to the prepare job in .github/workflows/release.yml" in said
     assert summary.startswith(f"Work branch held: {work} is on origin at {left[:12]};")
-    assert "grant `actions: read`" in out.err
 
 
-def test_cli_reports_a_replaced_work_branch(tmp_path: Path, repos: Repos, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_reports_a_replaced_work_branch(tmp_path: Path, repos: Repos) -> None:
     repo, _, work, left = _orphan(tmp_path, repos)
     repo.github.active["release.yml"] = [_run(20)]
-    output, summary = _cli_prepare(repo, tmp_path, "20")
+    output, said, summary = _cli_prepare(repo, tmp_path, "20")
     sha = repo.git.remote_branch(work)
     assert sha is not None and sha != left and f"sha={sha}\n" in output
-    assert "::notice title=Orphaned work branch replaced::" in capsys.readouterr().out
+    assert "::notice title=Orphaned work branch replaced::" in said
     assert "no other run of release.yml is queued or in progress" in summary
 
 

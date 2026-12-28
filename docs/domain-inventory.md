@@ -585,13 +585,13 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
 | `State` | `domain.gate.prompt.StateScripts`, `reconcile/state_read.StateRead`, `reconcile/state_read.WatchState` | how the gate runs and reads the state scripts |
 | `GateState` | `ops/host_checks.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
-| `State` | `domain/release/deployment.DeploymentState`, `domain/release/deployment.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
+| `State` | `domain/release/deployment.DeploymentState`, `domain/release/deployment.DeploymentStatus`, `domain/release/workflow_run.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
 | `State` | `domain/release/release_marks.IncidentState`, `domain/release/release_marks.IncidentMark` (the state moved from `operate` with spec 160), `domain/release/incident_issue.Incident`, `domain/release/incident_issue.CommitIncident`, `ops/rollback.Rollback`, `ops/rollback.CommitRollback`, `ops/compare_incident.Compared` | an environment's incident and rollback |
 | `State` | `policy.land_window.WindowState` | whether a landing window is open |
 | `State` | `forge/tick_read.TickSettle` | the tick's read token |
 | `Wait` | `domain/release/milestone_goal.SpecWait`, `domain/release/plan.MilestoneWaiting` | what holds a milestone's spec, not an item's blocker |
-| `Waiting` | `land.Waiting` | how land waits for PyPI |
+| `Waiting` | `publish_wait.Waiting` | how land waits for PyPI |
 | `Decision` | `gate.Decision` | what one tick decided to do |
 | `Decision` | `domain/release/plan.Decision` | a release plan's decision |
 | `Decision` | `domain.measures.measured.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
@@ -609,7 +609,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `domain/release/deployment.DeploymentStatus` |
 | `State` | `domain/gate/red_base.BaseState`, `domain/gate/red_base.Ran` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
 | `State` | `commands/_state_setup/row.Row` | a setup check's row: `state`, `detail`, `warning` |
-| `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
+| `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `publish_wait.Waiting` |
 | `Step` | `commands/_script_fleet/steps.RepoError` | a fleet repo whose read failed, and the `step` that failed |
 | Number-shaped | `domain/gate/spec_format.Spec`, `domain/gate/spec_format.Criterion` | a spec file and one of its criteria (`S-NNN-n`) |
 | Item-shaped | `domain/items/pool_record.PoolRecord` | the pool review's record issue as read, shipmill's own store, not an item's facts |
@@ -873,7 +873,8 @@ the issue that splits it.
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/items/label_registry.py` since spec 166, which the flat module imports back |
-| `land` | Operations | tags a release commit, puts it on its lane, publishes it |
+| `ops/release_prepare`, `ops/release_land`, `ops/publish_wait` | Operations | stamps a release on its work branch; tags a release commit, puts it on its lane, publishes it, and waits for the publish before the references move |
+| `forge/land_gh`, `forge/land_app`, `forge/pypi` | Adapter | the runs, the GitHub release and the workflow starts of a release; the App its protected pushes go as (spec 054); PyPI's answer for it |
 | `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
 | `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056); `policy/land_window.py` since spec 171, its last held merge read by `forge/held_merges.py` |
 | `ops/landing`, `domain/release/caller` | Operations | a doctor row: whether the rules refuse land's pushes (spec 054), and what the calling workflow opts in to |

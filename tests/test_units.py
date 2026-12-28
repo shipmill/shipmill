@@ -12,7 +12,8 @@ from shipmill.commands import settle__minutes
 from shipmill.domain.release.changelog import Changelog, Entry
 from shipmill.domain.release.cut_text import CUT_MARK, fit
 from shipmill.errors import ReleaseError
-from shipmill.github import BODY_LIMIT, NOTES_LIMIT, PROPOSAL_LABEL, Forbidden, GhCli
+from shipmill.forge.land_gh import NOTES_LIMIT
+from shipmill.github import BODY_LIMIT, PROPOSAL_LABEL, GhCli
 from shipmill.ops.release_proposal import Outcome, marker, upsert
 from shipmill.policy import Lane, Policy, Style
 from shipmill.schedule import Freeze, Window
@@ -484,7 +485,7 @@ class TestLongBodies:
             f"  'issue list') cat \"{issues}\" ;;\n"
             f"  'label list') echo '[{{\"name\": \"{PROPOSAL_LABEL}\"}}]' ;;\n"
             f"  'api repos/{{owner}}/{{repo}}/issues') cat > \"{tmp_path / 'stdin'}\"; echo '{{\"number\": 7}}' ;;\n"
-            f"  'issue edit'|'release create'|'api repos/{{owner}}/{{repo}}/issues/7/comments') "
+            f"  'issue edit'|'api repos/{{owner}}/{{repo}}/issues/7/comments') "
             f'cat > "{tmp_path / "stdin"}" ;;\n'
             "  'api -X') ;;\n"
             "  *) exit 2 ;;\n"
@@ -576,69 +577,3 @@ class TestLongBodies:
             "api repos/{owner}/{repo}/issues/7/comments -F body=@- --include",
             "api -X PATCH repos/{owner}/{repo}/issues/7 -f state=closed --include",
         ]
-
-    def test_release_notes_are_cut_linking_the_changelog_at_the_tag(self, tmp_path: Path) -> None:
-        gh = self.gh(tmp_path)
-        gh.changelog = "docs/CHANGES.md"
-        gh.create_release("v1.0.0", "demo 1.0.0", self.big(NOTES_LIMIT + 1), prerelease=False)
-        sent = self.sent(tmp_path)
-        assert BODY_LIMIT < len(sent) <= NOTES_LIMIT
-        assert sent.endswith(f"the full text is at {self.URL}/blob/v1.0.0/docs/CHANGES.md_\n")
-        args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
-        assert args[-1] == "release create v1.0.0 --verify-tag --title demo 1.0.0 --notes-file -"
-
-    def test_short_notes_are_sent_whole_without_asking_for_the_url(self, tmp_path: Path) -> None:
-        self.gh(tmp_path).create_release("v1.0.0-rc.1", "demo", "- a\n", prerelease=True)
-        assert self.sent(tmp_path) == "- a\n"
-        args = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
-        assert args == ["release create v1.0.0-rc.1 --verify-tag --title demo --notes-file - --prerelease"]
-
-
-class TestActiveRuns:
-    """prepare asks for a release workflow's unfinished runs; a 403 means no `actions: read` (#175)"""
-
-    @staticmethod
-    def gh(tmp_path: Path, body: str) -> GhCli:
-        script = tmp_path / "gh"
-        script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
-        script.chmod(0o755)
-        return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
-
-    def test_each_unfinished_status_is_asked_for(self, tmp_path: Path) -> None:
-        body = (
-            'n=; for a in "$@"; do case "$a" in status=queued) n=7 ;; status=in_progress) n=9 ;; esac; done\n'
-            'if [ -n "$n" ]; then\n'
-            '  echo "{\\"workflow_runs\\": [{\\"id\\": $n, \\"status\\": \\"s$n\\",'
-            ' \\"created_at\\": \\"2026-10-06T08:00:00Z\\"}]}"\n'
-            "else echo '{\"workflow_runs\": []}'; fi\n"
-        )
-        runs = self.gh(tmp_path, body).active_runs("release.yml")
-        assert [(r.id, r.status) for r in runs] == [(9, "s9"), (7, "s7")]
-
-    def test_a_refusal_is_forbidden(self, tmp_path: Path) -> None:
-        refused = self.gh(tmp_path, "echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1\n")
-        with pytest.raises(Forbidden, match=r"gh api -X GET failed: .*\(HTTP 403\)"):
-            refused.active_runs("release.yml")
-
-    @pytest.mark.parametrize(
-        "error", ["gh: API rate limit exceeded for installation (HTTP 403)", "gh: Not Found (HTTP 404)"]
-    )
-    def test_another_failure_is_not_forbidden(self, tmp_path: Path, error: str) -> None:
-        with pytest.raises(ReleaseError) as caught:
-            self.gh(tmp_path, f"echo '{error}' >&2; exit 1\n").active_runs("release.yml")
-        assert not isinstance(caught.value, Forbidden)
-
-    def test_a_run_approved_between_two_queries_is_still_seen(self, tmp_path: Path) -> None:
-        # run 7 waits on an environment when in_progress is asked for, and is approved before
-        # waiting is asked for: one query per status in turn would see it in neither (#175)
-        seen = tmp_path / "seen"
-        body = (
-            'for a in "$@"; do case "$a" in status=*) s="${a#status=}" ;; esac; done\n'
-            f'if [ "$s" = in_progress ] && [ -e "{seen}" ]; then\n'
-            '  echo \'{"workflow_runs": [{"id": 7, "status": "in_progress", "created_at": "2026-10-06T08:00:00Z"}]}\'\n'
-            "else echo '{\"workflow_runs\": []}'; fi\n"
-            f'[ "$s" = in_progress ] && touch "{seen}"\n'
-            "exit 0\n"
-        )
-        runs = self.gh(tmp_path, body).active_runs("release.yml")
-        assert [r.id for r in runs] == [7]

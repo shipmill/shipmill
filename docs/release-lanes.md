@@ -314,8 +314,8 @@ and on a deprecated key, as on a key shipmill never knew: the refusal names the 
 take it out, and points to `shipmill upgrade`, which still runs there and lists the edit.
 They are `autonomy`, `decide levels`, `window`, `roles`, `usage`, `product show` for goals and
 non-goals without `--local`, and the release's own `settle-minutes`, `plan`, `milestones`,
-`propose`, `close-proposal`, `close-milestone`, `notes` and `sync` (spec 174): a repository whose
-config still holds such a key releases nothing until the key is taken out. The keys refused today:
+`propose`, `prepare`, `land`, `close-proposal`, `close-milestone`, `notes` and `sync` (spec 174): a
+repository whose config still holds such a key releases nothing until the key is taken out. The keys refused today:
 
 | Key | Spec | Turns off | Fix |
 |---|---|---|---|
@@ -1496,7 +1496,7 @@ The workflows call these; you can run them locally too.
 | `plan` | Decide whether a lane releases now; JSON on stdout |
 | `propose` | Open or update the issue for each release a plan proposed |
 | `prepare` | Stamp a planned release; `--commit`, `--push` |
-| `land` | Push, tag, sync main, and publish a release commit that passed CI |
+| `land` | Push, tag, sync main, and publish a release commit that passed CI; only in a GitHub Actions job, with its token |
 | `close-proposal` | Close the lane's proposal issue once its release landed, under `release = "propose"` or on a stable lane that can hold a breaking change |
 | `close-milestone` | Close the milestone titled a stable release once it landed, first moving its open issues to the next stable milestone, on a lane with `close_milestone`; exit 1 naming the command of a write left undone |
 | `cleanup` | Delete a release commit's work branch |

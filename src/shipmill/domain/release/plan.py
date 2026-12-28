@@ -34,6 +34,14 @@ def moment(text: str) -> dt.datetime:
     return now
 
 
+def pull_numbers(text: str) -> tuple[int, ...]:
+    """The numbers of --hotfix-prs and --prs"""
+    try:
+        return tuple(int(p.lstrip("#")) for p in text.replace(",", " ").split())
+    except ValueError:
+        raise ShipmillError(f"pull request numbers are integers, such as 12,15; got {text!r}") from None
+
+
 @dataclass(frozen=True, slots=True)
 class Actor:
     """Who started the run ($GITHUB_TRIGGERING_ACTOR): a person, or a bot such as the App

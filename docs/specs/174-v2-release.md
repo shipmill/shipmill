@@ -274,7 +274,7 @@ The maintainer decided the first on 2026-12-26. The next four are theirs. The re
 - S-174-16: `land` pushes the release commit to `main` and then the tag or, when `main` has moved, the tag and
   then a sync commit, and only after those makes the GitHub release and starts the publish. It tries a refused
   tag push again, and the sync push when `main` moves meanwhile. With the work branch gone it lands nothing and
-  says so, or refuses when the tag exists (#3600)
+  says so, or refuses when the tag is at this run's own release commit (#3600, #3721)
 - S-174-17: `land` starts the `after_publish` workflows only once the publish run passed and PyPI serves the
   version, and when that wait fails the error names the workflows still to start
 - S-174-18: with `--app-key`, the release commit and the sync commit are pushed as the App and the tag with

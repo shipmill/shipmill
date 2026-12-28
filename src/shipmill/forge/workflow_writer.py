@@ -10,6 +10,7 @@ session even inside one, it is refused before any call. It marks no text and che
 so what a command sends by it is shipmill's own wording or text the repository has published"""
 
 import os
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -19,6 +20,7 @@ from shipmill.domain.grammar import RepoName
 from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.items.origin import GATE_ENV, SESSION_ENV
 from shipmill.forge.gh_kind import is_read, unsure
+from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.writer import Gh, said, through_forge
 
 TOKEN = "GH_TOKEN"
@@ -68,7 +70,13 @@ class WorkflowWriter:
         self._command = command
         self._environ = environ
         self._home = home or Path.home()
+        self._stands_in = gh
         self._call = gh or self._through_forge
+
+    def ready(self) -> None:
+        """Refused when gh isn't on PATH, for a command that pushes before its first call of it"""
+        if self._stands_in is None and shutil.which("gh", path=self._environ.get("PATH", "")) is None:
+            raise ShipmillError("gh is not on PATH", INSTALL)
 
     def read(self, *args: str) -> str:
         """gh's output for a read"""

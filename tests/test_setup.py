@@ -388,30 +388,15 @@ def test_doctor_fails_a_local_uv_source(repo: Repo) -> None:
     assert check.status == "FAIL" and check.detail.endswith(": lib, pkg")
 
 
-def test_cli_plan_and_prepare(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_plan_and_prepare(repo: Repo, tmp_path: Path) -> None:
     repo.merge(1, "Added", "Feature A")
     out = tmp_path / "out"
     argv = ("--event", "workflow_dispatch", "--lane", "rc", "--now", "2026-10-06T08:00:00+00:00")
     decision = json.loads(text(released(repo, "plan", *argv, "--github-output", str(out))))
     assert (decision["action"], decision["version"]) == ("release", "1.1.0rc1")
     assert "version=1.1.0rc1\n" in out.read_text(encoding="utf-8")
-    code = main(
-        [
-            "--repo",
-            str(repo.root),
-            "prepare",
-            "--lane",
-            "rc",
-            "--version",
-            "1.1.0rc1",
-            "--base",
-            decision["base"],
-            "--date",
-            "2026-10-06",
-        ]
-    )
-    assert code == 0
-    assert "stamped pyproject.toml" in capsys.readouterr().out
+    stamp = ("--lane", "rc", "--version", "1.1.0rc1", "--base", decision["base"], "--date", "2026-10-06")
+    assert "stamped pyproject.toml\n" in text(released(repo, "prepare", *stamp))
     assert 'version = "1.1.0rc1"' in repo.read("pyproject.toml")
 
 

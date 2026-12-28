@@ -15,13 +15,13 @@ from shipmill.domain.release.fragments import entries
 from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
 from shipmill.errors import ReleaseError
 from shipmill.host import fragments
-from shipmill.land import prepare
 from shipmill.ops.release_proposal import propose
 from shipmill.policy import Lane, Policy, Style
 from shipmill.version import Version
 
 from .conftest import Repo, Repos, at_day
 from .moved_commands import ran, text
+from .release_steps import prepare
 from .test_lanes import _tag_on_main, plan, release
 
 FOLDER = "changelog.d"

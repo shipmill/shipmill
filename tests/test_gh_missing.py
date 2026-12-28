@@ -67,19 +67,6 @@ def shipmill(root: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProc
     return subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", check=False)
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["prepare", "--lane", "dev", "--version", "1.0.1.dev1", "--base", "main"],
-        ["land", "--lane", "dev", "--version", "1.0.1.dev1", "--sha", "0" * 40, "--base", "main"],
-    ],
-)
-def test_a_release_command_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path: Path, args: list[str]) -> None:
-    done = shipmill(repo.root, tmp_path, *args)
-    assert done.returncode == 2, done.stderr
-    assert done.stderr == f"shipmill: {GH_MISSING}\n"
-
-
 def test_a_plan_that_reads_github_without_gh_exits_2_with_the_fix(repo: Repo, tmp_path: Path) -> None:
     repo.merge(1, "Added", "Feature A")
     done = shipmill(repo.root, tmp_path, "plan", "--dry-run", "--lane", "rc")

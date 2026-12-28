@@ -10,7 +10,7 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.lane import Lane
-from shipmill.domain.release.plan import Actor, Event, Hotfix, moment
+from shipmill.domain.release.plan import Actor, Event, Hotfix, moment, pull_numbers
 from shipmill.forge.release_reads import ReleaseReads
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout, github_output
@@ -28,14 +28,6 @@ class Planned(ops.Result):
     """`outputs`: the decision as `prepare.yml` reads it, each value a string"""
 
     outputs: dict[str, str]
-
-
-def pull_numbers(text: str) -> tuple[int, ...]:
-    """--hotfix-prs' numbers"""
-    try:
-        return tuple(int(p.lstrip("#")) for p in text.replace(",", " ").split())
-    except ValueError:
-        raise ShipmillError(f"pull request numbers are integers, such as 12,15; got {text!r}") from None
 
 
 def run(

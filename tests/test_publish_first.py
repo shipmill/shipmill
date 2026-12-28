@@ -15,12 +15,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.config import config_path
+from shipmill.domain.release.workflow_run import Forbidden, Missing, RunState
 from shipmill.errors import ReleaseError
-from shipmill.github import Forbidden, Missing, RunState
-from shipmill.land import Landed, Waiting, land, prepare
+from shipmill.ops.publish_wait import Waiting
+from shipmill.ops.release_land import Landed
 from shipmill.policy import Lane, Policy
 
 from .conftest import Repo, at_day
+from .release_steps import land, no_wait, prepare
 from .test_lanes import plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +67,7 @@ def configure(repo: Repo, rule: str) -> None:
     repo.git.run("push", "-q", "origin", "main")
 
 
-def land_rc(repo: Repo, waiting: Waiting | None) -> Landed:
+def land_rc(repo: Repo, waiting: Waiting) -> Landed:
     repo.merge(1, "Added", "Feature A")
     decision = plan(repo, at_day(1))
     assert decision.lane is Lane.RC and str(decision.version) == "1.1.0rc1"
@@ -114,7 +116,7 @@ def test_a_malformed_after_publish_is_refused(repo: Repo, rule: str, error: str)
 
 def test_a_lane_without_after_publish_waits_on_nothing(repo: Repo) -> None:
     configure(repo, RC_RULE + 'dispatch = ["publish.yml", "move-major-tag.yml"]\n')
-    landed = land_rc(repo, None)  # as today: every workflow at once, no run read, no PyPI asked
+    landed = land_rc(repo, no_wait())  # as before after_publish: every workflow at once, no run read, no PyPI asked
     assert workflows(repo) == ["publish.yml", "move-major-tag.yml"]
     assert landed.published == ("github-release", "publish.yml", "move-major-tag.yml")
     assert repo.github.run_reads == []
@@ -212,8 +214,12 @@ def test_a_run_read_github_refuses_is_not_retried(repo: Repo) -> None:
     configure(repo, PUBLISH_FIRST)
     time = Clock()
     repo.github.run_states[1] = [Forbidden("gh api failed: Resource not accessible by integration (HTTP 403)")]
-    with pytest.raises(Forbidden):
+    with pytest.raises(ReleaseError) as refused:
         land_rc(repo, time.waiting())
+    message = str(refused.value)
+    assert "publish.yml run https://github.com/o/demo/actions/runs/1 can't be read: gh api failed: " in message
+    assert "move-major-tag.yml not started, so the references stay on the previous release" in message
+    assert "gh workflow run move-major-tag.yml --ref main -f tag=v1.1.0rc1" in message
     assert repo.github.run_reads == [1] and time.slept == []
     assert workflows(repo) == ["publish.yml"]
 
@@ -236,13 +242,6 @@ def test_without_pyproject_versions_land_waits_on_the_runs_alone(repo: Repo) -> 
     time = Clock(answers=[404])
     land_rc(repo, time.waiting())
     assert workflows(repo) == ["publish.yml", "move-major-tag.yml"] and time.asked == []
-
-
-def test_a_lane_with_after_publish_needs_a_way_to_wait(repo: Repo) -> None:
-    configure(repo, PUBLISH_FIRST)
-    with pytest.raises(ReleaseError, match="no way to wait"):
-        land_rc(repo, None)
-    assert workflows(repo) == ["publish.yml"]
 
 
 # -- move-major-tag.yml ----------------------------------------------------------------------------

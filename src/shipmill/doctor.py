@@ -76,6 +76,7 @@ from shipmill.domain.release.caller import land_environment, opts_in_to_bot_land
 from shipmill.domain.release.changelog import Changelog
 from shipmill.domain.release.downstream import INPUTS, RUN_NAME_RULE, declares_sha
 from shipmill.domain.release.fragments import entries
+from shipmill.domain.release.work_branch import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.domain.release.workflow_file import SUFFIXES, WORKFLOWS_DIR, events
 from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Api, Clock, contents, jwt
@@ -105,7 +106,6 @@ from shipmill.host.sandbox import (
 )
 from shipmill.host.session_sandbox import sandbox_where
 from shipmill.label_registry import BLOCKED, DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
-from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
 from shipmill.model import LabelName, Labels

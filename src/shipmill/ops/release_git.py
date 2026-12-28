@@ -1,0 +1,36 @@
+"""The git a release's steps run, on a checkout whose remote is origin; `host.git.Git` is one"""
+
+from collections.abc import Sequence
+from typing import Protocol
+
+from shipmill.domain.release.tag import Tag
+
+
+class ReleaseGit(Protocol):
+    def run(self, *args: str) -> str: ...
+
+    def dirty(self) -> bool: ...
+
+    def sha(self, rev: str = "HEAD") -> str: ...
+
+    def first_parent(self, rev: str) -> str: ...
+
+    def is_ancestor(self, ancestor: str, rev: str) -> bool: ...
+
+    def tags(self) -> Sequence[Tag]: ...
+
+    def fetch(self, *refspecs: str) -> None: ...
+
+    def remote_branch(self, branch: str) -> str | None:
+        """The branch's commit on origin, None without it"""
+        ...
+
+    def remote_tag(self, tag: str) -> bool: ...
+
+    def remote_tag_commit(self, tag: str) -> str | None:
+        """The commit origin's tag points at, an annotated tag's too; None without it"""
+        ...
+
+    def push(self, *refspecs: str, config: tuple[tuple[str, str], ...] = ()) -> str:
+        """git's error when origin rejected the push, else ''; config holds git settings for this push alone"""
+        ...

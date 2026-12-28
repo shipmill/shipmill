@@ -9,10 +9,10 @@ import pytest
 
 from shipmill import refused
 from shipmill.agents import AgentsConfig
-from shipmill.cli import main
 from shipmill.config import Table
 from shipmill.doctor import REFUSED, Check, doctor
 from shipmill.errors import ReleaseError
+from shipmill.policy import Policy
 from shipmill.policy.sandbox import Domain, LocalPort, RemoteAddress, SandboxConfig, SandboxPath, SshDestination, Tunnel
 from shipmill.refused import Refusal
 
@@ -187,7 +187,8 @@ def test_s087_9_every_command_that_loads_the_config_says_it_once_on_stderr(
 ) -> None:
     repo.write(repo.policy_file, POLICY + "\n" + AGENTS + BAD_DOMAIN)
     refused.begin()
-    assert main(["--repo", str(repo.root), "cleanup", "--version", "9.9.9"], github=repo.github) == 0
+    for _ in range(2):
+        Policy.load(repo.root / repo.policy_file)
     captured = capsys.readouterr()
     assert captured.err == f"shipmill: refused: {_refusal().message}\n"
-    assert captured.out == "no work branch to delete\n"
+    assert captured.out == ""

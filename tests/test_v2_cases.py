@@ -104,6 +104,7 @@ NO_LIST = {
     *("notes", "sync"),
     *("settle__minutes", "plan", "milestones", "propose", "close__proposal", "close__milestone"),
     "operate",
+    *("prepare", "land", "cleanup"),
     *("state_setup", "plugin__clean"),
     *(f"script_decisions_{form}" for form in ("add", "check", "find")),
     *(f"script_specs_{form}" for form in ("check", "contradictions", "coverage", "criteria", "find", "new")),

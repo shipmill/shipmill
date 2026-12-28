@@ -56,7 +56,8 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     (a spec's lines and the tests that prove it, repo files), since spec 174
     `domain.release.workflow_file`, `.changelog_guard`, `.ready`, `.changelog` and `.version_text`
     (a workflow's, a changelog's, a manifest's and a version file's lines, repo files too), `.milestone_goal`
-    (a spec file's) and `.plan` (a login typed at the command line), and since spec 175 `domain.gate`'s
+    (a spec file's), `.plan` (a login typed at the command line) and `.workflow_run` (the runner's
+    GITHUB_WORKFLOW_REF), and since spec 175 `domain.gate`'s
     `spec_format`, `spec_names`, `spec_proofs`, `spec_split` (specs, code and tests of the repo), `proof` (a plan's
     `Tests changed:` entries), `run_failures` (a run's log) and `command_rules` (a session's tool rules and a
     shell command's parts, never GitHub text), and `domain.release`'s `caller`, `command_kind`, `deploy_runner`
@@ -91,6 +92,7 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
         "shipmill.domain.release.plan",
         "shipmill.domain.release.health",
         "shipmill.domain.release.answers",
+        "shipmill.domain.release.workflow_run",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",
         "shipmill.domain.items.pool_record",

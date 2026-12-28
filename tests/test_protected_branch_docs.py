@@ -24,7 +24,7 @@ def section(text: str, heading: str) -> str:
 
 
 def test_s054_19_land_points_at_the_section_by_its_heading() -> None:
-    land = (ROOT / "src" / "shipmill" / "land.py").read_text(encoding="utf-8")
+    land = (ROOT / "src" / "shipmill" / "ops" / "release_land.py").read_text(encoding="utf-8")
     assert f"see {HEADING}" in land
     assert re.search(rf"^## {HEADING}$", LANES.read_text(encoding="utf-8"), re.MULTILINE)
 

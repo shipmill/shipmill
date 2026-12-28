@@ -164,7 +164,7 @@ PULL_BRANCH = re.compile(
     rf"review-(?P<review>{_PULL})(?:-.+)?|push-(?P<push>{_PULL})|land-(?P<land>{_PULL})(?:-[0-9a-f]{{8}})?"
 )
 # The watch's tiers 1 to 3 (spec 169, `domain.gate.watch_tiers`): the run a workflow run's URL names, a version
-# tag (never a moving major one such as v0), a release's work branch, land.WORK_PREFIX and a version tag, a
+# tag (never a moving major one such as v0), a release's work branch, work_branch.WORK_PREFIX and a version tag, a
 # commit as base_red.py prints it, and a pull request or an issue as a row lists it
 RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")
 VERSION_TAG = re.compile(r"^v\d+\.\d+")

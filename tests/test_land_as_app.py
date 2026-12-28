@@ -4,22 +4,29 @@ it every push is the one land made before; a push the branch's rules refuse name
 import base64
 import datetime as dt
 import os
+import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.app_permissions import LAND_PERMISSIONS
+from shipmill.domain.release.app_push import AppPush
 from shipmill.domain.release.plan import Decision, Event, Hotfix
 from shipmill.errors import ReleaseError
+from shipmill.forge.land_app import mint_land
+from shipmill.forge.person_login import UrllibWeb
+from shipmill.forge.writer import AppReach
 from shipmill.host.git import Git
-from shipmill.land import AppPush, cleanup, land, mint_land, prepare
 from shipmill.policy import Lane
+from shipmill.store.token_files import TokenFiles
 
 from .conftest import Repo, Repos, at_day
+from .moved_commands import Ran
+from .release_commands import release as released
+from .release_steps import JOB, cleanup, land, no_gh, prepare
 from .test_app import APP_ID, REPO, FakeSigner, key_file
 from .test_app_token import MintApi
 from .test_lanes import plan, release
@@ -215,7 +222,7 @@ def _prepared(repo: Repo, decision: Decision) -> list[str]:
         commit=True, push=True,
     )  # fmt: skip
     return [
-        "--repo", str(repo.root), "land", "--lane", decision.lane.value, "--version", str(decision.version),
+        "--lane", decision.lane.value, "--version", str(decision.version),
         "--sha", prepared.sha, "--base", decision.base, "--date", str(day),
     ]  # fmt: skip
 
@@ -224,7 +231,13 @@ def _origin(repo: Repo) -> str:
     return repo.git.run("ls-remote", "origin")
 
 
-ENV = {"GITHUB_REPOSITORY": REPO}
+AS_JOB = JOB | {"GITHUB_REPOSITORY": REPO}
+
+
+def _land_cli(repo: Repo, argv: Sequence[str], key: Path, api: MintApi) -> Ran:
+    """`land --app-key` as land.yml's job runs it"""
+    reach = AppReach(api, FakeSigner(), UrllibWeb(), TokenFiles())
+    return released(repo, "land", *argv, "--app-key", str(key), environ=AS_JOB, gh=no_gh, reach=reach)
 
 
 def test_s054_4_an_app_key_without_app_id_exits_2_naming_the_key(tmp_path: Path, repos: Repos) -> None:
@@ -232,26 +245,27 @@ def test_s054_4_an_app_key_without_app_id_exits_2_naming_the_key(tmp_path: Path,
     argv = _prepared(repo, decision)
     before = _origin(repo)
     api = MintApi()
-    with pytest.raises(
-        ReleaseError, match=r"--app-key names an App's key, but .* sets no \[release\] app_id and no \[agents\] app_id"
-    ):
-        main([*argv, "--app-key", str(key_file(tmp_path))], repo.github, api=api, signer=FakeSigner(), environ=ENV)
+    done = _land_cli(repo, argv, key_file(tmp_path), api)
+    assert (done.code, done.out) == (2, "")
+    assert re.match(
+        r"shipmill: --app-key names an App's key, but .* sets no \[release\] app_id and no \[agents\] app_id", done.err
+    )
     assert _origin(repo) == before
     assert api.calls == [] and api.posts == []
 
 
 def test_s054_5_land_mints_one_token_for_the_repo_with_contents_and_workflows_write(
-    tmp_path: Path, repos: Repos, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, repos: Repos
 ) -> None:
     repo, decision = repos.after(tmp_path, _app_stable_unmoved)
     argv = _prepared(repo, decision)
     api = MintApi()
     key = key_file(tmp_path)
-    assert main([*argv, "--app-key", str(key)], repo.github, api=api, signer=FakeSigner(), environ=ENV) == 0
+    out = _land_cli(repo, argv, key, api)
+    assert out.code == 0, out.err
     [(_, _, body)] = api.posts
     assert body == {"repositories": ["demo"], "permissions": {"contents": "write", "workflows": "write"}}
     assert {p.key: str(p.access) for p in LAND_PERMISSIONS} == {"contents": "write", "workflows": "write"}
-    out = capsys.readouterr()
     assert '"placed": "main"' in out.out
     # S-054-7: no line of land's output holds the token or the key
     for said in (out.out, out.err):
@@ -275,10 +289,10 @@ def test_s054_5_an_app_that_cant_push_exits_2_naming_the_fix_with_no_push(
     repo, decision = repos.after(tmp_path, _app_stable_unmoved)
     argv = _prepared(repo, decision)
     before = _origin(repo)
-    with pytest.raises(ReleaseError) as caught:
-        main([*argv, "--app-key", str(key_file(tmp_path))], repo.github, api=api, signer=FakeSigner(), environ=ENV)
-    said = str(caught.value)
-    assert said.startswith(f"land can't push as the App {APP_ID}, so it pushed nothing: {problem}")
+    done = _land_cli(repo, argv, key_file(tmp_path), api)
+    said = done.err
+    assert (done.code, done.out) == (2, "")
+    assert said.startswith(f"shipmill: land can't push as the App {APP_ID}, so it pushed nothing: {problem}")
     assert "; fix: " in said and fix in said
     assert _origin(repo) == before
     assert api.posts == []
@@ -289,8 +303,9 @@ def test_s054_5_a_missing_key_exits_2_naming_it_with_no_push(tmp_path: Path, rep
     argv = _prepared(repo, decision)
     before = _origin(repo)
     missing = tmp_path / "absent.pem"
-    with pytest.raises(ReleaseError, match=f"no App private key at {missing}; fix: download the App's private key"):
-        main([*argv, "--app-key", str(missing)], repo.github, api=MintApi(), signer=FakeSigner(), environ=ENV)
+    done = _land_cli(repo, argv, missing, MintApi())
+    assert (done.code, done.out) == (2, "")
+    assert f"no App private key at {missing}; fix: download the App's private key" in done.err
     assert _origin(repo) == before
 
 

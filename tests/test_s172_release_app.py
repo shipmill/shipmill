@@ -23,11 +23,11 @@ from shipmill.policy.settings import judged, load
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, ran
-from .test_app import FakeSigner, key_file
+from .test_app import key_file
 from .test_app_token import MintApi
 from .test_doctor_landing import APP, OPTED_IN, FakeRules, rule, ruleset
 from .test_doctor_landing import landing as rows_of
-from .test_land_as_app import ENV, _origin, _prepared, _stable_unmoved
+from .test_land_as_app import _land_cli, _origin, _prepared, _stable_unmoved
 from .test_move_major_tag_app import KEY_STEP, PEM, _bash, _outputs
 from .test_protected_branch_docs import section
 from .test_ruleset import CALLER as RULESET_CALLER
@@ -115,8 +115,8 @@ def test_s172_3_s172_4_land_mints_one_token_as_the_landing_app(
 ) -> None:
     argv = _prepared(repo, _configured(repo, tables))
     api = MintApi()
-    key = str(key_file(tmp_path))
-    assert main([*argv, "--app-key", key], repo.github, api=api, signer=FakeSigner(), environ=ENV) == 0
+    done = _land_cli(repo, argv, key_file(tmp_path), api)
+    assert done.code == 0, done.err
     [(_, bearer, body)] = api.posts
     assert _issuer(bearer) == str(app)
     assert body == {"repositories": ["demo"], "permissions": {"contents": "write", "workflows": "write"}}
@@ -128,10 +128,10 @@ def test_s172_3_a_key_of_another_app_exits_2_with_nothing_pushed_and_no_other_ap
     argv = _prepared(repo, _configured(repo, AGENTS + RELEASE_TABLE))
     before = _origin(repo)
     api = RefusingApi()
-    with pytest.raises(ReleaseError) as caught:
-        main([*argv, "--app-key", str(key_file(tmp_path))], repo.github, api=api, signer=FakeSigner(), environ=ENV)
-    said = str(caught.value)
-    assert said.startswith(f"land can't push as the App {RELEASE}, so it pushed nothing: ")
+    done = _land_cli(repo, argv, key_file(tmp_path), api)
+    said = done.err
+    assert (done.code, done.out) == (2, "")
+    assert said.startswith(f"shipmill: land can't push as the App {RELEASE}, so it pushed nothing: ")
     assert f"use App {RELEASE}'s own private key" in said
     assert {_issuer(token or "") for _, token in api.calls} == {str(RELEASE)} and api.posts == []
     assert _origin(repo) == before
@@ -141,8 +141,8 @@ def test_s172_4_with_neither_key_land_exits_2_naming_both_and_pushes_nothing(tmp
     argv = _prepared(repo, _stable_unmoved(repo))
     before = _origin(repo)
     api = MintApi()
-    with pytest.raises(ReleaseError, match=BOTH_KEYS):
-        main([*argv, "--app-key", str(key_file(tmp_path))], repo.github, api=api, signer=FakeSigner(), environ=ENV)
+    done = _land_cli(repo, argv, key_file(tmp_path), api)
+    assert (done.code, done.out) == (2, "") and re.search(BOTH_KEYS, done.err)
     assert _origin(repo) == before and api.calls == []
 
 

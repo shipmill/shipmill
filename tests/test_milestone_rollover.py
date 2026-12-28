@@ -14,18 +14,18 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.cli import main
 from shipmill.domain.release.hub_items import MilestoneIssues, OpenIssue, OpenMilestone
 from shipmill.errors import ReleaseError
-from shipmill.land import Landed, land, prepare
 from shipmill.model import Labels
 from shipmill.ops.milestone_close import Rollover, close_milestone
+from shipmill.ops.release_land import Landed
 from shipmill.policy import Lane
 from shipmill.version import Version
 
 from .conftest import FakeGitHub, Repo, Repos, at_day
 from .moved_commands import text
 from .release_commands import release as released
+from .release_steps import JOB, land, no_gh, prepare
 from .test_milestone_status import read
 
 STABLE_TRIGGER = 'schedule = ["Mon 07:00 UTC"]\n'
@@ -258,19 +258,16 @@ class Ordered(FakeGitHub):
         return super().open_milestones()
 
 
-def test_land_reads_and_writes_no_milestone_and_prints_none(
-    repos: Repos, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_land_reads_and_writes_no_milestone_and_prints_none(repos: Repos, tmp_path: Path) -> None:
     """The land job's own permissions grant no `issues`, so land leaves the milestone to the
     milestone job, even on a lane with close_milestone"""
     repo = setup(repos, tmp_path)
     github = Ordered(open=[OpenMilestone(3, "1.1.0", 0)])
     repo.github = github
     v, sha, base = prepared(repo, Lane.STABLE, "1.1.0")
-    capsys.readouterr()
-    argv = ["--repo", str(repo.root), "land", "--lane", "stable", "--version", str(v), "--sha", sha, "--base", base]
-    assert main([*argv, "--date", str(DAY)], github=github) == 0
-    assert json.loads(capsys.readouterr().out).keys() == {"tag", "placed", "synced", "published"}
+    argv = ["--lane", "stable", "--version", str(v), "--sha", sha, "--base", base, "--date", str(DAY)]
+    printed = text(released(repo, "land", *argv, environ=JOB, gh=no_gh))
+    assert json.loads(printed).keys() == {"tag", "placed", "synced", "published"}
     assert (github.seen, github.milestone_reads, github.milestone_writes) == ([], [], [])
 
 
