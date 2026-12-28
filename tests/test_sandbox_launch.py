@@ -15,16 +15,27 @@ import pytest
 import shipmill
 from shipmill.cli import _parser
 from shipmill.commands.gate import STATE_FILES
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.session_launch import SANDBOX_REFUSED
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git, state_dir
-from shipmill.host.sandbox import DENIED, GH_CONFIG, TOKEN_CACHES, Where, launch, project_folder
+from shipmill.host.sandbox import (
+    DENIED,
+    GH_CONFIG,
+    TOKEN_CACHES,
+    WIDENING_FIX,
+    WIDENS,
+    Unconfined,
+    Where,
+    launch,
+    project_folder,
+)
 from shipmill.host.session_sandbox import Sandboxer, sandbox_for, trusted_sandbox
 from shipmill.launchd import build, cli_fix, read_job
 from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
-from shipmill.policy.sandbox import Domain, SandboxConfig
+from shipmill.policy.sandbox import Domain, GrantKind, SandboxConfig
 
 from . import source_tree
 from .gate_wiring import asked
@@ -408,3 +419,39 @@ def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) ->
     pinned.plist.write_bytes(pinned.document)
     fix = cli_fix(read_job(REPO, tmp_path), REPO)  # a rewrite keeps the sandbox
     assert fix.endswith(f"launchd {REPO} --sandbox")
+
+
+# S-087-13, S-087-17
+
+
+@pytest.mark.parametrize(
+    ("settings", "key"),
+    [
+        ({"sandbox": {"enabled": False}}, "sandbox"),
+        ({"permissions": {"defaultMode": "bypassPermissions"}}, "permissions.defaultMode"),
+        ({"permissions": {"additionalDirectories": ["/"]}}, "permissions.additionalDirectories"),
+    ],
+)
+def test_s087_13_no_sandbox_is_built_over_a_settings_file_that_widens_it(
+    checkout: Git, home: Path, settings: dict[str, object], key: str
+) -> None:
+    path = checkout.root / ".claude" / "settings.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    with pytest.raises(ShipmillError) as refused:
+        sandboxer(checkout, home)(None)
+    assert str(refused.value) == f"{path} sets {key}, {WIDENS}" and refused.value.fix == WIDENING_FIX
+
+
+def test_s087_17_no_sandbox_is_built_on_a_host_that_cant_confine(checkout: Git, home: Path) -> None:
+    host = Unconfined("no bwrap", "install it")
+    build = sandbox_for(checkout, REPO, home, STATE_FILES, declared(NONE_DECLARED), lambda: host)
+    asked: list[object] = []
+
+    def granting(table: SandboxConfig | None) -> tuple[GrantKind, ...]:
+        asked.append(table)
+        return ()
+
+    with pytest.raises(ShipmillError) as refused:
+        build(None, granting)
+    assert (str(refused.value), refused.value.fix, asked) == (host.message, "install it", [])

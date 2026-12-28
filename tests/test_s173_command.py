@@ -97,11 +97,16 @@ def record_of(world: World) -> dict[str, object]:
     return kept
 
 
-# proves: S-173-17
+# proves: S-173-17, S-005-22
 def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Path) -> None:
     world = World.made(tmp_path)
+    # as a session leaves it: each launch clears it, a tick beside a session doesn't
+    draft = world.checkout / "tmp" / "comment.md"
+    draft.parent.mkdir(exist_ok=True)
+    draft.write_text("draft", encoding="utf-8")
     first = launched(world)
-    assert first["claims"]["numbers"] == [NEW] and not freed(world)
+    assert first["claims"]["numbers"] == [NEW] and not freed(world) and not draft.exists()
+    draft.write_text("draft", encoding="utf-8")
 
     asked = world.calls("gh")
     assert asked  # the launch's own reads, so an unchanged list below says something
@@ -109,14 +114,14 @@ def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Pa
     assert (running.returncode, running.stderr) == (0, "")
     assert world.calls("gh") == asked  # S-173-17: no claim is due for renewal, so GitHub isn't asked
     assert f"RUNNING: session {first['session']} on ISSUES UNREAD acme/web" in running.stdout
-    assert record(world)["session"] == first["session"] and not freed(world)
+    assert record(world)["session"] == first["session"] and not freed(world) and draft.exists()
 
     [log] = (world.state / "sessions").glob("*.log")
     world.end()
     world.until(lambda: '"result"' in log.read_text(encoding="utf-8"))
     over = world.gate()
     assert (over.returncode, over.stderr) == (0, "") and "checked: session ended" in over.stdout
-    assert freed(world) and record(world)["session"] != first["session"]
+    assert freed(world) and record(world)["session"] != first["session"] and not draft.exists()
     assert [json.loads(line)["action"] for line in world.journal()] == ["LAUNCH", "RUNNING", "LAUNCH"]
     assert world.calls("unknown") == []  # every read had its recorded answer
 

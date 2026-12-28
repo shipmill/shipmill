@@ -242,6 +242,15 @@ def test_an_end_a_usage_limit_made_names_the_work_it_left_unpushed() -> None:
     assert [asked for asked in world.journal.asked if asked[0] == "unpushed"] == [("unpushed", BEGAN, WROTE)]
 
 
+# proves: S-157-4
+def test_an_end_a_usage_limit_made_with_nothing_unpushed_keeps_an_empty_list() -> None:
+    world = ran(ONE, TWO)
+    world.journal.logs[ONE] = log(End.LIMIT)
+    world.run()
+    assert world.journal.ended[ONE].record()["unpushed"] == []
+    assert "unpushed" not in world.journal.ended[TWO].record()
+
+
 def test_a_session_still_live_or_this_ticks_own_has_no_end_yet() -> None:
     world = due(3, cap=3)
     world.tick.state.tiers[3] = [WatchRow("PRS_OPEN", REPO, "#8", True)]

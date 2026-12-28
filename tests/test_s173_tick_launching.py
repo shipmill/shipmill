@@ -634,6 +634,16 @@ def test_s173_23_the_hand_of_a_subject_handed_after_idle_days_says_so() -> None:
     assert walk is not None and walk.handed.hands["ISSUES NEW #3"] == Hand(GateSession(FIRST), NOW, wake=True)
 
 
+# proves: S-092-9
+def test_s173_37_a_session_started_for_a_due_subject_is_told_how_long_it_waited() -> None:
+    made = handing(issue(3), agents={"idle_days": 7})
+    made.world.hands.kept = Handed({"ISSUES NEW #3": hand("s0", 24 * 8, idle=True, ended=End.OK)})
+    made.world.state.updated[3] = NOW - 24 * 9 * HOUR
+    only(made)
+    text = made.starts.begun[0].text
+    assert "#3, idle 8 d" in text and "#3 waited 8 d with nothing changed" in text
+
+
 @pytest.mark.parametrize("mode", list(SessionMode))
 def test_s173_23_when_the_wip_limit_holds_every_build_item_the_prompt_says_so(mode: SessionMode) -> None:
     in_progress = WatchRow("ISSUES_IN_PROGRESS", REPO, "#1", False)

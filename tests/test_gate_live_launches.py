@@ -181,6 +181,7 @@ def test_a_save_never_writes_over_the_gate_json_a_reader_holds(checkout: Git) ->
         ({"fingerprint": None}, "fingerprint must be a string"),
         ({"session": 5}, "session must be a string"),
         ({"session": None}, "session must be a string"),
+        ({"credential": "../../escaped"}, "credential"),  # it names a file of the host's pauses (S-089-5)
     ],
 )
 def test_gate_json_refuses_a_launch_whose_time_or_names_are_malformed(

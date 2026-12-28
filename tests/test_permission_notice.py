@@ -23,6 +23,7 @@ from shipmill.app import (
     Installation,
 )
 from shipmill.domain.gate.sweep_writes import Notice
+from shipmill.domain.items import item_marks
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.errors import ReleaseError
 from shipmill.forge.installation_reads import open_reads
@@ -141,6 +142,7 @@ def test_s060_3_the_body_names_the_permission_its_use_the_repos_the_links_and_th
         reads = FakeReads({other: NEEDING, REPO: NEEDING}, app=app)
         _, writer = run(reads, other)  # romamo/api comes first by name: the carrier
         [(_, body, _, _)] = writer.created
+        assert body.startswith(f"{item_marks.pair(other, check=True)}\n{PAIR}\nThe App")
         assert "**Deployments: read**" in body and DEPLOYMENTS.serves in body
         assert f"- `{other}`: its `[environments]`" in body and f"- `{REPO}`: its `[environments]`" in body
         assert "One accept covers every repo of the installation." in body

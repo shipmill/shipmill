@@ -141,6 +141,59 @@ def test_s173_12_a_missing_file_is_none_and_a_malformed_one_fails_with_its_fix(
         assert path.read_text(encoding="utf-8") == text  # it stays for a person to read
 
 
+AT = "2026-12-28T09:00:00+00:00"
+UNZONED = "2026-12-28T09:00:00"
+EMPTY: tuple[object, ...] = ([], {}, None)
+
+
+# proves: S-003-9, S-005-13, S-112-14, S-130-14
+@pytest.mark.parametrize(
+    ("load", "malformed"),
+    [
+        (
+            session_waits.load_waiting,
+            [
+                {"s1": {"since": AT}},
+                {"s1": {"since": AT, "notified": None, "later": 1}},
+                {"s1": {"since": "yesterday", "notified": None}},
+                {"s1": {"since": UNZONED, "notified": None}},
+                {"s1": {"since": AT, "notified": 5}},
+            ],
+        ),
+        (
+            session_waits.load_decisions,
+            [{key: {"since": AT, "notified": None}} for key in ("x7", "07", "0", "-7", "")]
+            + [{"7": {"since": 5, "notified": None}}],
+        ),
+        (
+            walk_records.load_sweep_failed,
+            [{"at": AT, "count": count, "error": "e"} for count in (0, -1, True, 1.5, "2")]
+            + [{"at": "soon", "count": 1, "error": "e"}, {"at": AT, "count": 1, "error": None}],
+        ),
+        (
+            walk_records.load_held,
+            [{"at": AT, "held": held} for held in EMPTY]
+            + [{"at": AT, "held": {key: ["blocker"]}} for key in ("#9", "09", "0", "x")]
+            + [
+                {"at": AT, "held": {"9": clauses}}
+                for clauses in ([], "blocker", ["unknown"], ["blocker", "blocker"], ["wip", "blocker"])
+            ]
+            + [{"at": UNZONED, "held": {"9": ["blocker"]}}],
+        ),
+    ],
+    ids=["waiting", "decisions", "sweep-failed", "held"],
+)
+def test_s173_12_a_file_whose_values_are_malformed_fails_with_its_path(
+    load: Load, malformed: list[dict[str, object]], tmp_path: Path
+) -> None:
+    path = tmp_path / "kept.json"
+    for data in malformed:
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(ReleaseError, match="is malformed") as refused:
+            load(path)
+        assert str(path) in str(refused.value), data
+
+
 def test_s173_13_no_file_gains_loses_or_renames_a_key(tmp_path: Path) -> None:
     """Every key a file can hold, as this tree writes it: no more, none fewer than 0.415.1's"""
     for name, load, save in CODECS:

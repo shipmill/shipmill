@@ -6,6 +6,8 @@ grant is read anew at each launch and kept nowhere (S-087-25)"""
 
 from dataclasses import dataclass, field
 
+import pytest
+
 from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.host.sandbox_grant import Deferred, Grant, LabelEvent, granted
@@ -73,6 +75,15 @@ def test_s087_22_the_newest_labeled_event_decides() -> None:
     assert granted(7, DECLARED.grant, reads).kinds == (GrantKind.DOMAINS,)
     reads.events[7] = (("sandbox:domains", AMY, True), ("sandbox:domains", DEPENDABOT, True))
     assert granted(7, DECLARED.grant, reads).kinds == ()
+
+
+def test_s087_22_a_labels_read_that_fails_fails_the_tick() -> None:
+    class Failing(FakeGrantReads):
+        def item_labels(self, number: int) -> tuple[str, ...]:
+            raise ReleaseError("gh api failed: HTTP 502")
+
+    with pytest.raises(ReleaseError, match="HTTP 502"):
+        granted(7, DECLARED.grant, Failing())
 
 
 # S-087-23

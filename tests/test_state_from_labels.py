@@ -15,10 +15,11 @@ from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import End, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import ListedMark, Swept
-from shipmill.domain.gate.walked import Pick, due_items
+from shipmill.domain.gate.walked import Live, Pick, due_items
 from shipmill.errors import ReleaseError
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import ItemRef, Kind, Labels
+from shipmill.reconcile.walking import hands_after
 from shipmill.store.walk_records import LISTED, load_listed
 
 from .test_gate_walk import INCIDENT, NEEDS_PR, NOW, PLANS, Source
@@ -315,6 +316,14 @@ def test_s123_5_a_skip_keeps_the_hands_of_open_items_and_their_idle_marks() -> N
     assert set(found.handed.hands) == {"ISSUES NEEDS_PR #7"}  # #8's idle hand went with its item
     assert found.handed.hands["ISSUES NEEDS_PR #7"].idle
     assert found.listed == frozenset({7})
+
+
+def test_s123_5_a_skip_keeps_a_hand_by_fingerprint() -> None:
+    """Dropped, its item would go to a second session at the next walk that reads the tiers"""
+    printed = {"f" * 16: Hand(GateSession("s"), NOW - dt.timedelta(hours=1))}
+    source = Listed4({}, listed=listing(item(7)))
+    found = walked(source, pick_of(source), Handed(printed))
+    assert "tier 6" not in source.reads and hands_after(found, Live(), NOW, RETRY).hands == printed
 
 
 def test_s123_5_at_the_questions_limit_a_skip_counts_the_labelled_items_and_holds_no_build_row() -> None:

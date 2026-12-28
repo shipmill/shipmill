@@ -189,6 +189,29 @@ def test_an_idle_subject_is_handed_once_more_after_idle_days(
         assert found.handing is not None and found.handing.idle == ((3, int(days)),)
 
 
+# proves: S-092-5
+def test_s173_37_a_hand_first_found_idle_past_idle_days_is_handed_on_that_walk() -> None:
+    world = one_issue(hand("s0", hours=4 * 24, ended=End.OK), NOW - 500 * 24 * HOUR)
+    world.agents = replace(config(), idle_days=3)
+    found = decided(world)
+    assert found.action is Action.LAUNCH
+    assert found.handing is not None and found.handing.idle == ((3, 4),)
+
+
+# proves: S-092-5
+@pytest.mark.parametrize("closed", [True, False])
+def test_s173_37_an_idle_hand_past_idle_days_is_due_once_the_item_it_waits_on_reads_closed(closed: bool) -> None:
+    """Closed before the hand, so the close itself is no change that wakes it"""
+    world = one_issue(hand("s0", hours=4 * 24, idle=True, ended=End.OK, waits=LIB), NOW - 500 * 24 * HOUR)
+    world.state.found = Changes("sig")
+    before = NOW - 5 * 24 * HOUR
+    world.state.items[LIB] = WaitedItem(before, closed=closed, closed_at=before if closed else None)
+    world.agents = replace(config(), idle_days=3)
+    found = decided(world)
+    assert found.action is (Action.LAUNCH if closed else Action.QUIET)
+    assert (found.handing is not None and found.handing.idle == ((3, 4),)) is closed
+
+
 # -- what a subject waited on closed
 
 
@@ -221,6 +244,7 @@ def test_a_pull_request_is_free_once_all_it_depends_on_closed_after_its_hand(
     [
         ("SUCCESS", End.OK, Action.LAUNCH, False),
         ("FAILURE", End.OK, Action.LAUNCH, False),
+        ("ERROR", End.OK, Action.LAUNCH, False),
         ("PENDING", End.OK, Action.UNCHANGED, True),
         (None, End.OK, Action.UNCHANGED, True),
         ("SUCCESS", None, Action.UNCHANGED, False),

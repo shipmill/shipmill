@@ -209,6 +209,18 @@ def test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it(tmp_path:
     assert reads.reads_as == ReadsAs(Reader.HOST, "the product lists other/web of another owner")
 
 
+def test_s093_5_a_malformed_kept_token_fails_the_tick_naming_its_file(tmp_path: Path) -> None:
+    git, api = app_checkout(tmp_path / "home"), TickApi()
+    path = state_dir(git) / TICK_CACHE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{", encoding="utf-8")
+    key = key_file(tmp_path)
+    reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+    with pytest.raises(ReleaseError) as refused:
+        reads.env()
+    assert str(path) in str(refused.value) and api.calls == [] and path.read_text(encoding="utf-8") == "{"
+
+
 # -- S-093-10 --------------------------------------------------------------------------------
 
 

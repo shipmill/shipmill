@@ -501,8 +501,8 @@ request, which deletes them.
 - S-173-19: shipmill/shipmill#3659: `tests/test_s173_walk.py`, holds
 - S-173-20: shipmill/shipmill#3664: `tests/test_s173_listing.py` and `tests/test_s141_listing.py`: the JSON and both views as
   0.417.0 printed them, holds
-- S-173-21: shipmill/shipmill#3674 and shipmill/shipmill#3680 against the golden files; each case now has the lasting test
-  `docs/v2-cases/gate.md` names, holds
+- S-173-21: shipmill/shipmill#3674 and shipmill/shipmill#3680 against the golden files; now each case is held by
+  the tests `docs/v2-cases/gate.md` names, or struck there with a reason, holds
 - S-173-22: shipmill/shipmill#3674 and shipmill/shipmill#3680: `tests/test_s173_tick_rules.py`, holds
 - S-173-23: shipmill/shipmill#3680 against the golden files; now `tests/test_s173_tick_launching.py` and
   `tests/test_s173_tick_launch_many.py`, holds
@@ -522,5 +522,6 @@ request, which deletes them.
 - S-173-35: the pull request that adds this section: `tests/test_v2_imports.py`, for imports and for starts of a
   process, holds
 - S-173-36: the same: `tests/test_v2_imports.py`, for each module of section 4's first list, holds
-- S-173-37: the same: `tests/test_v2_imports.py` for the files and the measures, `tests/test_v2_cases.py` for the
-  test of each case, holds
+- S-173-37: the same: `tests/test_v2_imports.py` for the files and the measures; `docs/v2-cases/gate.md`: each
+  case was read against the tests its row names, and is held by them or struck with a reason;
+  `tests/test_v2_cases.py`: a named test exists, holds

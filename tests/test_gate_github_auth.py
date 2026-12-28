@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app import Answer, Identity, install_fix
-from shipmill.github_auth import HOST_FIX, GitHubAuth, app_reach, host_reach
+from shipmill.app import Answer, AuthFailure, Identity, app_check, install_fix
+from shipmill.github_auth import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, host_reach
 
-from .test_app import APP_ID, BOT, BOT_ID, REPO, FakeApi, FakeSigner, key_file
+from .test_app import APP_ID, BOT, BOT_ID, GRANTED, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import NOW
 
 ACCESS = "/app/installations/77/access_tokens"
@@ -69,6 +69,22 @@ def test_s048_3_gh_that_doesnt_answer_is_github_auth_with_the_login_fix(tmp_path
     )
 
 
+def test_s048_3_a_host_login_that_cant_read_the_repo_fails_naming_its_exit(tmp_path: Path) -> None:
+    def refuses(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, "", "gh: Not Found (HTTP 404)\nmore")
+
+    said = f"the host's gh login can't read {REPO} (gh api repos/{REPO} exited 1: gh: Not Found (HTTP 404))"
+    assert host_reach(REPO, tmp_path, refuses) == GitHubAuth(said, HOST_FIX)
+
+
+def test_s048_3_a_host_without_gh_fails_naming_its_install(tmp_path: Path) -> None:
+    def missing(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(cmd[0])
+
+    said = f"gh isn't on PATH, so the host's gh login can't read {REPO}"
+    assert host_reach(REPO, tmp_path, missing) == GitHubAuth(said, GH_MISSING_FIX)
+
+
 UNAVAILABLE_FIX = "wait for GitHub (https://www.githubstatus.com): nothing here needs repair, the next tick tries again"
 
 
@@ -121,3 +137,57 @@ def test_s048_3_github_answering_5xx_to_the_mints_installation_lookup_is_unavail
     api = ReachApi(found=Answer(502, "<html>Bad Gateway</html>"))
     found = app_reach(identity, REPO, FakeSigner(), api, clock=lambda: NOW)
     assert found == GitHubAuth(f"GitHub is unavailable (GET {REPO_PATH}/installation answered 502)", UNAVAILABLE_FIX)
+
+
+@pytest.mark.parametrize(
+    ("api", "call"),
+    [
+        (ReachApi(mint=Answer(503, '{"message": "Service Unavailable"}')), f"POST {ACCESS} answered 503"),
+        (ReachApi(repo=Answer(504, "<html>Gateway Timeout</html>")), f"GET {REPO_PATH} answered 504"),
+        (ReachApi(repo=Answer(500, '{"message": "Server Error"}')), f"GET {REPO_PATH} answered 500"),
+    ],
+)
+def test_s048_3_github_answering_5xx_to_the_mint_or_the_repo_read_is_an_outage(
+    tmp_path: Path, api: ReachApi, call: str
+) -> None:
+    """#981: an outage on GitHub's side needs no repair here: the next tick tries again"""
+    identity = Identity(APP_ID, "demo-agent", BOT_ID, key_file(tmp_path))
+    found = app_reach(identity, REPO, FakeSigner(), api, clock=lambda: NOW)
+    assert found == GitHubAuth(f"GitHub is unavailable ({call})", UNAVAILABLE_FIX) and found.outage
+
+
+# S-048-4: what the gate's App check refuses, each with its problem and its fix
+
+
+def refused(api: FakeApi, tmp_path: Path) -> AuthFailure:
+    check = app_check(REPO, key_file(tmp_path), tmp_path, FakeSigner(), api, clock=lambda: NOW)
+    with pytest.raises(AuthFailure) as raised:
+        check(APP_ID)
+    return raised.value
+
+
+def test_s048_4_a_refused_jwt_names_the_clock_and_the_apps_key(tmp_path: Path) -> None:
+    found = refused(ReachApi(app=Answer(401, '{"message": "Bad credentials"}')), tmp_path)
+    assert found.problem == (
+        f'GitHub refused the JWT for app_id {APP_ID} (GET /app: 401 {{"message": "Bad credentials"}})'
+    )
+    assert found.fix == f"set the host's clock (`sntp -sS time.apple.com`), or use App {APP_ID}'s own private key"
+
+
+def test_s048_4_a_missing_or_suspended_installation_names_the_apps_install(tmp_path: Path) -> None:
+    missing = refused(ReachApi(installed=False), tmp_path)
+    assert (missing.problem, missing.fix) == (f"app demo-agent is not installed on {REPO}", install_fix(REPO))
+    held = Answer(200, json.dumps({"id": 77, "permissions": GRANTED, "suspended_at": "2026-10-01T00:00:00Z"}))
+    suspended = refused(ReachApi(found=held), tmp_path)
+    assert suspended.problem == f"app demo-agent's installation on {REPO} is suspended"
+    assert suspended.fix == install_fix(REPO)
+
+
+# proves: S-004-5
+def test_s048_4_each_missing_permission_is_named_with_its_access(tmp_path: Path) -> None:
+    granted = dict(GRANTED, contents="read", checks="write")  # write covers read
+    del granted["workflows"], granted["statuses"]
+    found = refused(FakeApi(permissions=granted), tmp_path)
+    assert found.problem == (
+        f"app demo-agent on {REPO} lacks these permissions: Contents: write, Workflows: write, Commit statuses: read"
+    )

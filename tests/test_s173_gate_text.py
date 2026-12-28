@@ -19,6 +19,7 @@ from shipmill.domain.gate.gate_records import (
     Action,
     Backoff,
     CatchUp,
+    Hand,
     How,
     InFlight,
     Landed,
@@ -313,6 +314,17 @@ def test_the_held_come_after_the_questions_limit_and_before_what_waits(tmp_path:
         " the limit is 2 ([agents] questions), 1 answer frees it; start held: #7 (questions), #9 (spec, questions);"
         " waiting: 2 on you (#12, #15), 1 blocked, 1 with person"
     )
+
+
+# proves: S-120-4
+def test_s173_37_a_launch_and_an_unchanged_tick_name_the_questions_limit_too() -> None:
+    tiers, day = tuple(range(1, 8)), dt.timedelta(hours=24)
+    found = Walked(issue(3), 6, None, None, tiers, (), Swept(NOW, (), None), questions=Questions(2, (8, 12), ()))
+    had = Hand(GateSession("s0"), NOW - 60 * MINUTE)
+    taken = replace(found, item=None, tier=None, taken=issue(3), hand=had)
+    for walked, action in ((found, Action.LAUNCH), (taken, Action.UNCHANGED)):
+        said = walk_decided(walked, WALKED, (), day, lands=True)
+        assert said.action is action and Questions(2, (8, 12), ()).line() in said.reason
 
 
 # -- the lines under it
