@@ -133,7 +133,7 @@ The self-test of `shipmill doctor`'s hooks block (S-026-15) adds two Stop cases 
 install a session would load: a refusing fixture (an address, no write, `stop_hook_active`
 false, `SHIPMILL_GATE=1` and `SHIPMILL_MAINTAINER` set, `TMPDIR` a new empty directory) must
 exit 2, and the same with `stop_hook_active` true must exit 0. Either failing is a FAIL naming
-the fix, as the PreToolUse case is. The gate runs no self-test (D-239), so a Stop hook
+the fix, as the PreToolUse case is. The gate runs no self-test (D-244), so a Stop hook
 that doesn't work on one host is seen by doctor alone.
 
 ### How the tests drive it

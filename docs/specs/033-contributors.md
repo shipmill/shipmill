@@ -338,7 +338,7 @@ host is in, each a PASS line:
 - D-16: unattended sessions work only on trusted authors' items; `docs/install.md` tells the maintainer, the client repo's docs don't
 - D-37: the skills' new rule changes the agents' instructions, so it lands with S-033-18's eval case and only when the evals don't regress
 - D-50 (superseding D-44, which superseded D-43, which superseded D-35): a gate session loads the install of `shipmill@shipmill` that applies to its checkout, at any scope, so a user-scope install is enough for the gate
-- D-54 (superseding D-40): shipmill writes to GitHub only as the App; where the App isn't available, read from the host alone, a skill drafts and the person posts, and the `app-writes` rule refuses nothing; the other rules, the switches, and the fail-open start are D-40's, unchanged (its headless self-test pause is gone since D-239); spec 037 (shipmill/shipmill#577) covers `shipmill gh` in a repo without `[agents] app_id`, whose exit 2 there is this spec's step 4 stop
+- D-54 (superseding D-40): shipmill writes to GitHub only as the App; where the App isn't available, read from the host alone, a skill drafts and the person posts, and the `app-writes` rule refuses nothing; the other rules, the switches, and the fail-open start are D-40's, unchanged (its headless self-test pause is gone since D-244); spec 037 (shipmill/shipmill#577) covers `shipmill gh` in a repo without `[agents] app_id`, whose exit 2 there is this spec's step 4 stop
 - D-59: shipmill is each person's choice, not the repo's; with `plugin = "host"` setup's `--fix` removes a committed `shipmill@shipmill` (and its marketplace when unused)
 
 ## Issues

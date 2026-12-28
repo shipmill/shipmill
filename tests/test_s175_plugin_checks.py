@@ -1,5 +1,5 @@
 """Spec 175 slice 6 (S-175-17): the checks of the plugin and `[agents] verify` are v2's modules for the gate's tick
-and for `doctor`, the delivery hook's for `doctor` alone (D-239), and the old ones are gone"""
+and for `doctor`, the delivery hook's for `doctor` alone (D-244), and the old ones are gone"""
 
 import ast
 from pathlib import Path

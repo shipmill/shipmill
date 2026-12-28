@@ -279,7 +279,7 @@ A `LAUNCH` then passes, in this order, Claude Code's authentication (`CLAUDE_AUT
 writer's access to the repo (`GITHUB_AUTH`) and the plugin read, which reports, and stops a
 headless launch when no install applies to the checkout (`PLUGIN_MISSING`, S-031-32): it pauses no
 host, and the next tick reads the list again.
-No launch tests the delivery hooks: `shipmill doctor` does (D-239). No launch reads PyPI: the tick already runs
+No launch tests the delivery hooks: `shipmill doctor` does (D-244). No launch reads PyPI: the tick already runs
 on the version sessions load (D-164), having re-executed as `uvx shipmill==<plugin version>`
 before its first GitHub read when it started on another, never into a release below 0.286.0,
 the first that ignores a `tick.json` key it doesn't know. After them come `[agents] verify`, the sandbox
@@ -305,7 +305,7 @@ lifts it, so one gate pays one walk and the others none:
 A refusal of the gate's own stays its own and pauses nothing: a `GITHUB_AUTH` 401, 403 or 404.
 Each start and lift goes to `host/pauses.jsonl` (spec 115); a record shipmill doesn't
 write fails the tick, naming it. No gate reads the `hooks_failed.json` an older release left
-there (D-239). `claude_auth` leaves GitHub answering, so at
+there (D-244). `claude_auth` leaves GitHub answering, so at
 `max_sessions` 1 a gate whose session still runs decides `RUNNING` before it reads it and
 renews its claims when due (S-102-9), and one whose session stalled, or ended with a result
 `last-result.json` doesn't hold yet, reads it once step 6 stopped it or its end is recorded

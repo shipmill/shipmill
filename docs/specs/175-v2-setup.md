@@ -269,7 +269,7 @@ The first three are the maintainer's. The rest are technical.
   `shipmill.github_budget`, and a test that starts the helper as a process sees the stand-in `gh` called; `app-login` and `app-logout` run from `commands/`, and a login
   stored before the move is still read
 - S-175-17: the checks of the plugin and `[agents] verify` run from v2's modules for the gate's tick and for
-  `doctor`, and the delivery hook's for `doctor` alone, since the gate runs none (D-239)
+  `doctor`, and the delivery hook's for `doctor` alone, since the gate runs none (D-244)
 - S-175-18: `plugin-clean` runs from `commands/`, and changes nothing without `--apply`, off a terminal, or with no
   user-scope install
 - S-175-19: `init`, with `--caller`, `--operate` and `--downstream`, runs from `commands/`, overwrites no file without
