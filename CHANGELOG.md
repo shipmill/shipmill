@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.429.0] - 2026-12-28
+
+### Changed
+
+- `shipmill plugin-clean` runs from v2's commands (spec 175, slice 6): off a terminal it prints one JSON object with
+  each install, what becomes of it and the step left to a person, and a refusal as an object; `--text` prints the
+  lines a terminal shows. A removal that fails now names the folders cleaned before it. Its flags and exit codes
+  stay. The gate's checks of the plugin, the delivery hook and `[agents] verify` run from v2's modules too, with no
+  change in what they report (#3709)
+
 ## [0.428.0] - 2026-12-28
 
 ### Added
@@ -6297,7 +6307,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.428.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.429.0...HEAD
+[0.429.0]: https://github.com/shipmill/shipmill/compare/v0.428.0...v0.429.0
 [0.428.0]: https://github.com/shipmill/shipmill/compare/v0.427.0...v0.428.0
 [0.427.0]: https://github.com/shipmill/shipmill/compare/v0.426.2...v0.427.0
 [0.426.2]: https://github.com/shipmill/shipmill/compare/v0.426.1...v0.426.2
