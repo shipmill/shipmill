@@ -10,7 +10,7 @@ until (null without one), and at. The state is as it reads without it: whether t
 holds is the session's reading, and it doesn't propose the choice's declined or deferred work
 again before then.
 
-A triage comment is one the `verdict` pair opens (spec 160, `shipmill.verdicts`): its word,
+A triage comment is one the `verdict` pair opens (spec 160, `domain.marks.verdicts`): its word,
 serves, hits, grouped, revisit and kept keys are what this read takes from it, never the
 `Triage:` prose under the pair; a comment without the agent marker holds no pair, so a verdict a
 person types counts for nothing. --marker is read by nothing since spec 160 part 3c.

@@ -26,7 +26,7 @@ from . import watch_out as watch
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, issue, said
 from .text_rules import label_kept
 
-MODEL = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "model.py"
+ITEM = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "domain" / "items" / "item.py"
 GONE = (
     "CommentMark",
     "TriageVerdict",
@@ -56,14 +56,12 @@ def test_s160_18_item_facts_has_its_body_and_no_payload_of_a_kind() -> None:
     assert "body" in names and not names & set(PAYLOADS)
 
 
-def test_s160_18_the_payload_types_are_gone_from_the_model() -> None:
-    for name in GONE:
-        assert not hasattr(model, name), name
-    tree = ast.parse(MODEL.read_text(encoding="utf-8"))
-    defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
+def test_s160_18_the_items_module_declares_no_payload_type() -> None:
+    nodes = list(ast.walk(ast.parse(ITEM.read_text(encoding="utf-8"))))
+    defined = {node.name for node in nodes if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
     assigned = {
         target.id
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, (ast.Assign, ast.AnnAssign))
         for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if isinstance(target, ast.Name)

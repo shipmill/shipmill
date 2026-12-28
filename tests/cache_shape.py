@@ -10,6 +10,12 @@ from shipmill.model import ItemFacts, StoredVerdict, VerdictKey
 from shipmill.store.codec import TABLES
 
 
+def own_types(hint: object) -> list[type]:
+    """The classes of shipmill's own a resolved hint names, at any depth"""
+    found = [hint] if isinstance(hint, type) and hint.__module__.startswith("shipmill.") else []
+    return found + [one for arg in typing.get_args(hint) for one in own_types(arg)]
+
+
 def fingerprint() -> list[str]:
     """S-158-4: the shape a row's facts take, each record's fields and their types, nested, and
     every table's columns: a test pins it to SCHEMA, so a change fails until SCHEMA is raised"""
@@ -29,10 +35,9 @@ def fingerprint() -> list[str]:
             # move changes no shape
             shown = re.sub(r"shipmill\.(?:model|domain(?:\.[a-z_]\w*)+)\.", "", str(hints[f.name]))
             found.append(f"{record.__name__}.{f.name}: {shown}")
-            for name in re.findall(r"[A-Z]\w+", str(hints[f.name])):
-                nested = getattr(model, name, None)
-                if isinstance(nested, type) and hasattr(nested, "__dataclass_fields__"):
+            for nested in own_types(hints[f.name]):
+                if hasattr(nested, "__dataclass_fields__"):
                     todo.append(nested)
-                elif isinstance(nested, type) and issubclass(nested, StrEnum):
-                    found.append(f"{name}: {sorted(v.value for v in nested)}")
+                elif issubclass(nested, StrEnum):
+                    found.append(f"{nested.__name__}: {sorted(v.value for v in nested)}")
     return sorted(set(found))

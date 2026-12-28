@@ -546,7 +546,7 @@ class TestLongBodies:
         gh = tmp_path / "gh"
         gh.write_text(f'#!/bin/sh\ncat > "{tmp_path / "stdin"}"\n', encoding="utf-8")
         gh.chmod(0o755)
-        code = "import sys; from pathlib import Path; from shipmill.github import GhCli; "
+        code = "import sys; from pathlib import Path; from shipmill.forge.issue_gh import GhCli; "
         code += "GhCli(Path(sys.argv[1]), gh=sys.argv[2]).comment_issue(1, 'caf\\u00e9 \\u2713')"
         env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
         env |= {"LC_ALL": "en_US.ISO8859-1", "LANG": "en_US.ISO8859-1", "XDG_STATE_HOME": str(tmp_path / "host-state")}

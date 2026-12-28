@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+import shipmill
 from shipmill import model
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
@@ -18,7 +19,7 @@ from .test_gate_walk import REPO, Source
 from .test_gate_walk import checkout as checkout
 from .test_s141_listing import listed, pull, reading, walked
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 ISSUE, BLOCKER, PULL = 4, 11, 9
 # S-149-3's fixture: #4 blocked by #11, whose pull request #9 waits on the maintainer's answer
 ASKED = Finding("NEEDS_DECISION", REPO, f"#{PULL}", False, (), "answer")

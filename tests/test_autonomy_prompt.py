@@ -137,7 +137,7 @@ def test_d63_a_config_from_before_spec_040_keeps_loading(tmp_path: Path, value: 
 
 ROOT = Path(__file__).parent.parent
 _TELLS_THE_PROMPT_READING = (
-    ROOT / "src" / "shipmill" / "autonomy.py",
+    ROOT / "src" / "shipmill" / "policy" / "autonomy.py",
     ROOT / "src" / "shipmill" / "commands" / "doctor.py",
     ROOT / "src" / "shipmill" / "policy" / "upgrade_catalogue.py",
     ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py",

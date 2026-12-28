@@ -2,13 +2,10 @@
 `tests/test_v2_imports.py` holds the area rules themselves (S-170-1, S-170-2)"""
 
 import importlib
-import inspect
-from pathlib import Path
 
 import pytest
 
-from shipmill import domain, marker_text
-from shipmill.domain.marks import codec
+from shipmill import domain
 from tests.test_v2_imports import AREAS, BASE, SRC, imports
 
 DOCS = SRC.parent.parent / "docs"
@@ -137,17 +134,6 @@ def test_s170_3_a_moved_module_at_its_old_path_is_not_found(name: str) -> None:
         return
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module(f"shipmill.domain.{name}")
-
-
-def test_s170_3_marker_text_re_exports_the_codec_at_its_new_path() -> None:
-    """S-170-3: `marker_text.py` re-exports `domain.marks.codec`: each name it imports comes from
-    that module and is the codec's own object"""
-    path = Path(inspect.getfile(marker_text))
-    taken = [imp for imp in imports(SRC, path) if imp.target.startswith("shipmill.domain")]
-    assert taken and {imp.target for imp in taken} == {"shipmill.domain.marks.codec"}
-    for imp in taken:
-        for name in imp.names:
-            assert getattr(marker_text, name) is getattr(codec, name), name
 
 
 def test_s170_3_domain_exports_the_six_names_it_exported() -> None:

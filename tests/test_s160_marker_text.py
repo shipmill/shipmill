@@ -1,6 +1,5 @@
 """Spec 160 part 1: the marker registry `model.MARKS` and its text codec `marker_text`"""
 
-import ast
 import datetime as dt
 import itertools
 import re
@@ -728,16 +727,6 @@ def test_s160_9_every_kind_declares_keys_writers_meaning_and_template() -> None:
     for kind in MARKS.values():
         assert kind.writers and kind.meaning and kind.template
         assert all(isinstance(key, MarkKey) for key in kind.keys)
-
-
-def test_s160_9_the_codec_holds_no_kind_key_or_template() -> None:
-    source = (ROOT / "src/shipmill/marker_text.py").read_text(encoding="utf-8")
-    names = set(MARKS) | {key.name for kind in MARKS.values() for key in kind.keys}
-    words = {word for kind in MARKS.values() for key in kind.keys for word in key.words}
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            assert node.value not in names | words, f"marker_text.py names {node.value!r}, a registry entry"
-            assert not any(len(t) > 8 and t in node.value for t in (k.template for k in MARKS.values()))
 
 
 def markers_list() -> str:

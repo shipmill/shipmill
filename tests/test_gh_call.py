@@ -13,7 +13,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import commands, status
+from shipmill import commands
 from shipmill import gh_call as bridge
 from shipmill.commands import entry, state_watch
 from shipmill.commands import status as commands_status
@@ -276,4 +276,4 @@ def test_2117_watch_status_and_every_script_share_one_module(gc: ModuleType) -> 
     for old in ("GH_TRANSIENT", "GH_CLIENT_ERROR", "GH_PAUSE", "GH_RERUN", "transient", "retried"):
         assert not hasattr(watch, old), old
     # status reads in its process through the watch's own module since spec 169 slice 20
-    assert not hasattr(status, "GH_TRANSIENT") and vars(commands_status)["gh_call"] is gc
+    assert vars(commands_status)["gh_call"] is gc

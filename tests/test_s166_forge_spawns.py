@@ -23,10 +23,10 @@ from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.command import run_command
-from shipmill.forge.gh_run import Runs, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
+from shipmill.forge.gh_run import Runs, budget_folder, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.forge.writer import as_app, as_person
-from shipmill.github_budget import Bucket, ledger_dir
+from shipmill.github_budget import Bucket
 
 from . import watch_out as watch
 from .gh_main import main
@@ -51,7 +51,7 @@ def no_terminal() -> bool:
 
 def ledger_lines(env: Mapping[str, str]) -> list[CallLine]:
     """The call ledger's lines under env's state folder, as gh_call.run writes them"""
-    folder = ledger_dir(env, Path(env["HOME"])) / "calls"
+    folder = budget_folder(env, Path(env["HOME"])) / "calls"
     return list(CallLedger(folder).lines(dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)))
 
 

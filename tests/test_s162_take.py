@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import shipmill
 from shipmill import model
 from shipmill.domain.gate import start
 from shipmill.domain.gate.gate_session import GateSession
@@ -32,7 +33,7 @@ from .test_s161_items_show import WIP, answer, candidate
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
 SRC = Path(start.__file__).parent
-MODEL = Path(model.__file__)
+MODEL = Path(shipmill.__file__).parent / "domain" / "items" / "graph.py"
 REPO = "shipmill/shipmill"
 NOW = dt.datetime(2026, 12, 19, 13, 40, tzinfo=dt.UTC)
 HOUR = dt.timedelta(hours=1)
@@ -73,7 +74,7 @@ def row(take: model.Take) -> tuple[str, str]:
 def test_s162_9_no_module_but_start_builds_a_take_or_a_because() -> None:
     builders = []
     for path in source_tree.files():
-        if path in (SRC / "start.py", MODEL):  # model.py declares them, start.py builds them
+        if path in (SRC / "start.py", MODEL):  # graph.py declares them, start.py builds them
             continue
         for node in source_tree.nodes(path):
             if not isinstance(node, ast.Call):

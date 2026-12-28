@@ -152,7 +152,8 @@ def _relay(**keys: Any) -> str:
 def test_s160_32_the_retros_counts_take_a_relays_option() -> None:
     def asked(answer_: str | None = None) -> str:
         extra = {} if answer_ is None else {"answer": answer_}
-        return marked(f"{qf.pair(qf.QUESTION_KIND, zone='scope', to='amy', **extra)}\n@amy Decision needed: x")
+        question = qf.pair(qf.QUESTION_KIND, zone="scope", to="amy", **extra)
+        return marked(f"{question}\n@amy Decision needed: x")
 
     threads = [
         Talk("issue", 1, [_bot(asked(), 0, 1), _bot(_relay(question="1", option=1), 1, 2)]),

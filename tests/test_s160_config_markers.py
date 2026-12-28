@@ -75,7 +75,7 @@ def edit_of(body: str, path: str = "issues/12") -> list[str]:
 
 
 def test_s160_7_the_config_kinds_are_out_of_the_legacy_kinds() -> None:
-    assert config_marks.KINDS == KINDS and all(kind in model.MARKS for kind in KINDS)
+    assert all(kind in model.MARKS for kind in KINDS)
 
 
 def test_s160_18_item_facts_hold_no_upgrade() -> None:

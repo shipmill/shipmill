@@ -63,7 +63,7 @@ def test_s153_1_only_item_ref_declares_a_repo_and_a_number() -> None:
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
-    gone = [(milestone_goal, "IssueRef"), (listing, "Waited"), (status, "PARENT_REF")]
+    gone = [(milestone_goal, "IssueRef"), (listing, "Waited")]
     assert [name for module, name in gone if hasattr(module, name)] == []
 
 
@@ -156,7 +156,6 @@ def test_s153_4_the_records_references_are_item_refs() -> None:
     hints = typing.get_type_hints(ItemFacts)  # S-158-30: the record holds them as its facts
     assert hints["waits_on"] == tuple[ItemRef, ...] and hints["parent"] == ItemRef | None
     assert typing.get_type_hints(status.Issue)["parent"] == ItemRef | None
-    assert not hasattr(status, "PARENT_REF")
 
 
 def blocked(note: str, *on: str) -> status.Issue:
@@ -271,4 +270,3 @@ def test_s153_1_the_milestone_reads_a_specs_home_issue_in_its_repo() -> None:
     spec = milestone_goal.parse_spec("021-goal.md", text, "o/demo")
     assert spec.issues == (ItemRef("o/demo", 12), ItemRef("o/demo", 11), ItemRef("other/lib", 3))
     assert spec.numbers("O/DEMO") == [12, 11] and spec.numbers("other/lib") == [3]
-    assert model.ItemRef is ItemRef

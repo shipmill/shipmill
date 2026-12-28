@@ -513,6 +513,7 @@ DEMO_ORIGIN = "https://github.com/romamo/demo.git"
 
 def _inited(tree: Path, origin: str) -> None:
     subprocess.run(["git", "init", "-q", "-b", "main", str(tree)], check=True)
+    no_auto_maintenance(tree)  # a commit could pack the object a test then unlinks
     Git(tree).run("remote", "add", "origin", origin)
     at_origin_head(tree)
 

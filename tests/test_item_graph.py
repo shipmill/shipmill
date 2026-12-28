@@ -341,7 +341,6 @@ def test_s162_4_no_module_but_graph_build_builds_an_edge() -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "from shipmill.model import Edge\nEdge(a, b, c)",
         "from shipmill.domain.items.graph import Edge\nEdge(a, b, c)",
         "from shipmill.domain.items.graph import Edge as Link\nLink(a, b, c)",
         "from shipmill.domain import graph\ngraph.Edge(a, b, c)",
@@ -491,12 +490,12 @@ FORBIDDEN = {
     "urllib",
     "http",
     "time",
-    "shipmill.github",
+    "shipmill.forge.issue_gh",
     "shipmill.gh",
     "shipmill.gh_call",
     "shipmill.forge.app_api",
     "shipmill.store.cache",
-    "shipmill.item_list",
+    "shipmill.forge.item_list",
     "shipmill.items_show",
     "shipmill.domain.gate.start",
     "shipmill.ops.claim",

@@ -20,6 +20,7 @@ from shipmill.forge import gh_call as _module
 from shipmill.forge.call_path import BUCKET_ENV as BUCKET_ENV
 from shipmill.forge.call_path import Runner as Runner
 from shipmill.forge.call_path import wrapped as wrapped
+from shipmill.forge.gh_run import budget_folder
 
 _NAME = "shipmill_gh_call"  # the name each skill script registers it under, so all share one copy
 sys.modules.setdefault(_NAME, _module)  # a skill script run in this process finds it, loading no file
@@ -52,12 +53,10 @@ def run(
     """Spec 155: the one function shipmill's code runs gh with, `forge.call` (S-166-25), its
     ledger line naming caller when given, else the running script or command. `ledger`
     is the host's budget folder, None the real one: under the call's XDG_STATE_HOME, else this
-    process's, else the home folder's (`github_budget.ledger_dir`)"""
+    process's, else the home folder's (`gh_run.budget_folder`)"""
     module()
 
     def folder(environ: Mapping[str, str]) -> Path:
-        from shipmill.github_budget import ledger_dir  # here: its claude_pause reaches modules importing this one
-
-        return ledger_dir(environ, Path.home()) if ledger is None else ledger
+        return budget_folder(environ) if ledger is None else ledger
 
     return forge.call(cmd, cwd, env, stdin, timeout, execute, pause, caller=caller, folder=folder)

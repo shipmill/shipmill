@@ -6,7 +6,6 @@ import subprocess
 import sys
 
 from shipmill import agents, claim_lease, model
-from shipmill.domain import grammar
 from shipmill.domain.gate import claim
 
 HEAVY = (
@@ -31,12 +30,9 @@ def test_start_and_agents_load_no_claims_app_gate_or_walk() -> None:
     assert found.isdisjoint(HEAVY), sorted(found & set(HEAVY))
 
 
-def test_the_moved_names_are_the_same_objects_from_their_old_modules() -> None:
-    for name in ("Claim", "ClaimNumber", "Holder", "Until", "PREFIX", "CLAIM_MINUTES", "MINUTES_MIN", "MINUTES_MAX"):
-        assert getattr(claim, name) is getattr(claim_lease, name), name
+def test_a_config_without_claim_minutes_takes_the_claims_default() -> None:
     assert (claim.CLAIM_MINUTES, claim.MINUTES_MIN, claim.MINUTES_MAX) == (60, 15, 24 * 60)
     assert agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claim.CLAIM_MINUTES
-    assert grammar.is_plain_repo is model.is_plain_repo
 
 
 def test_a_claim_reads_as_before_the_move() -> None:

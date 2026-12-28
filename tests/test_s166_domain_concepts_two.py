@@ -14,12 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import lanes, model, ops, present, version, views
+from shipmill import model, ops, present, version, views
 from shipmill.commands import items_show
 from shipmill.commands.items_show import ItemsShown, shown
 from shipmill.domain.items import goal, goal_state, graph, graph_filter
-from shipmill.domain.release import lane
-from shipmill.domain.release import version as domain_version
 from shipmill.errors import ReleaseError
 from shipmill.policy import direction
 from shipmill.store import codec
@@ -96,7 +94,6 @@ def test_s166_8_goal_facts_hold_the_end_as_typed_fields() -> None:
     assert [f.name for f in dataclasses.fields(goal.GoalEnd)] == ["on", "reason"]
     assert typing.get_type_hints(goal.GoalFacts)["end"] == goal.GoalEnd | None
     assert typing.get_type_hints(goal.GoalEnd) == {"on": dt.date, "reason": str | None}
-    assert goal.GoalEnd is model.GoalEnd
     assert direction.parse_end(". Met: 2026-10-01") == MET
     assert direction.parse_end(". Dropped: 2026-10-01: no demand") == DROPPED
     assert (MET.state, DROPPED.state) == ("met", "dropped")
@@ -179,10 +176,10 @@ def test_s166_8_domain_holds_no_met_or_dropped_pattern_or_prefix_test() -> None:
 
 
 @pytest.mark.parametrize("module", list(MOVED))
-def test_model_imports_each_moved_name_back(module: object) -> None:
-    """Spec 166 section 2: `model` imports each name build 4 moved back, as the same object"""
+def test_domain_holds_each_moved_name(module: object) -> None:
+    """Spec 166 section 2: each name build 4 moved is in its `domain` module"""
     for name in MOVED[module]:  # type: ignore[index]
-        assert getattr(model, name) is getattr(module, name), name
+        assert hasattr(module, name), name
 
 
 def test_present_imports_the_filters_back_and_views_declares_none() -> None:
@@ -205,11 +202,7 @@ def test_items_show_refuses_an_unknown_view() -> None:
 
 
 def test_lane_and_version_are_the_domains() -> None:
-    """The lane and the version are `domain`'s, imported back by `lanes` and `version`, and a
-    version's refusal is still a `ReleaseError`"""
-    assert lanes.Lane is lane.Lane
-    for name in ("PATTERN", "TAG_PREFIX", "ZERO", "Part", "Version", "_PRE_RANK", "_SEMVER_PRE"):
-        assert getattr(version, name) is getattr(domain_version, name), name
+    """The version is `domain`'s, and its refusal is the one error base"""
     assert str(version.Version.parse("1.4.0rc2.dev7")) == "1.4.0rc2.dev7"
     with pytest.raises(ReleaseError, match="not an X.Y.Z"):
         version.Version.parse("1.4")

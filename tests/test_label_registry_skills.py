@@ -1,5 +1,5 @@
 """Spec 128, "Skill scripts are checked against it": the skill scripts' label constants agree
-with `shipmill.label_registry`. The scripts run on Python
+with `shipmill.domain.items.label_registry`. The scripts run on Python
 3.10 with no dependencies and can't import the registry, so this test holds them to it"""
 
 import ast

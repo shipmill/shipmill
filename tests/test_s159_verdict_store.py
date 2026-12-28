@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+import shipmill
 from shipmill import item_list, model, verdict_row
 from shipmill.commands import window as window_command
 from shipmill.commands.gate import listing_verdicts
@@ -59,7 +60,7 @@ from .test_land_window import pr as merged_pull
 from .test_s158_item_cache import GIT_ENV, LOCAL, T0, Clock, Forge, pull
 from .test_s158_items_show import NOW, S149_3, Store
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 ROOT = SRC.parent.parent
 REPO = "demo/app"
 BASE40 = "ba5e" + "0" * 36
@@ -851,7 +852,7 @@ def test_s159_12_the_merge_runs_pr_gate_fresh_with_a_stored_ready_present(repo: 
     assert refused is not None and "BLOCKED" in refused and len(blocked.calls) == 1
     for name in ("ops/merge.py", "forge/gh_merge.py", "commands/gh.py"):
         imported = imports(SRC / name)
-        assert not imported & {"shipmill.verdict_row", "verdict_row"}, name
+        assert not imported & {"shipmill.store.verdict_row", "verdict_row"}, name
 
 
 def test_s159_12_pr_gate_reads_no_verdict_from_its_store(tmp_path: Path) -> None:
@@ -901,7 +902,11 @@ def imports(path: Path) -> set[str]:
 def test_s159_15_the_store_is_a_protocol_and_the_logic_imports_no_cache() -> None:
     assert getattr(model.VerdictStore, "_is_protocol", False)
     banned = {"sqlite3", "shipmill.store.cache"}
-    for path in (SRC / "model.py", SRC / "verdict_row.py", SRC / "ops" / "item_answer.py"):
+    for path in (
+        SRC / "domain" / "items" / "verdict.py",
+        SRC / "store" / "verdict_row.py",
+        SRC / "ops" / "item_answer.py",
+    ):
         assert not imports(path) & banned, path.name
     # the gate's judgment: everything but its adapter for the store, `stored`, and spec 158's writer
     pr_gate = SRC / "commands" / "script_pr__gate.py"

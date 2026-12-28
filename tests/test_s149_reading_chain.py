@@ -9,13 +9,14 @@ from pathlib import Path
 
 import pytest
 
+import shipmill
 from shipmill import model
 from shipmill.domain.items.clause import Clause
 from shipmill.model import ClauseHold, Holder, Item, ItemFacts, ItemRef, Kind, Placement, Reading, Walk, chain
 
 from . import source_tree
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 REPO = "acme/widget"
 ISSUE, BLOCKER, PULL = 10, 11, 12
 QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
@@ -67,13 +68,9 @@ def test_s149_1_reading_holds_the_item_and_declares_none_of_its_fields() -> None
 
 
 def test_s149_1_no_module_but_model_declares_an_item_record_or_a_walk_status_enum() -> None:
-    # spec 166: Item is lifted into domain.items.item, Reading and Walk into domain.items.walk; model imports each back
+    # spec 166: Item is lifted into domain.items.item, Reading and Walk into domain.items.walk
     domain = source_tree.SRC / "domain" / "items"
-    declared = {source_tree.SRC / "model.py", domain / "item.py", domain / "walk.py"}
-    assert (model.Item.__module__, model.Reading.__module__) == (
-        "shipmill.domain.items.item",
-        "shipmill.domain.items.walk",
-    )
+    declared = {domain / "item.py", domain / "walk.py"}
     for path in source_tree.files():
         if path in declared:
             continue

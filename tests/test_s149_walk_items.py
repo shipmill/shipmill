@@ -9,6 +9,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import shipmill
 from shipmill import model
 from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
@@ -34,7 +35,7 @@ from .test_status_plan_waits import BOT
 from .test_watch_goal_states import plan, spec106_lines
 from .test_watch_goal_states import ws as ws
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 LISTING = ("domain/gate/listing.py", "domain/gate/tick_items.py")
 PLAN = 60  # a goal plan waiting on the maintainer's accept
 ANSWER_BY = "2026-12-01"
@@ -231,7 +232,7 @@ def test_s149_4_no_module_places_a_holder_through_links_but_model_chain() -> Non
                 func = node.func
                 called = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
                 assert called not in {"placed", "carrier"}, (name, node.lineno)
-            if isinstance(node, ast.ImportFrom) and node.module in ("shipmill.model", "shipmill.domain.items.holder"):
+            if isinstance(node, ast.ImportFrom) and node.module == "shipmill.domain.items.holder":
                 assert not {a.name for a in node.names} & {"placed", "carrier"}, (name, node.lineno)
     walk_calls = {
         node.func.id

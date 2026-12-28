@@ -6,7 +6,6 @@ the domain's (S-3). Each old module imports each moved name back, as the same ob
 
 import ast
 import datetime as dt
-import importlib
 import typing
 from pathlib import Path
 
@@ -81,8 +80,6 @@ def test_s166_10_start_imports_clause_from_domain() -> None:
         "hold",
         "found",  # spec 165 (S-165-6): last
     ]
-    model_imports = {imp.target for imp in imports(SRC, SRC / "model.py")}
-    assert "shipmill.domain.gate.start" not in model_imports
     assert typing.get_type_hints(model.ClauseHold)["clause"] is domain.Clause
 
 
@@ -124,15 +121,18 @@ def test_s166_10_repo_reads_has_no_other_read() -> None:
 
 
 @pytest.mark.parametrize(("module", "name"), [(m, n) for m, names in LIFTED.items() for n in names])
-def test_s166_10_each_part_one_concept_is_lifted_and_imported_back(module: str, name: str) -> None:
-    """S-166-10, spec 166 section 2: each concept of part one is declared in its `domain` module,
-    and `model` imports it back as the same object, so no importer changes"""
-    lifted = importlib.import_module(f"shipmill.domain.items.{module}")
-    assert getattr(model, name) is getattr(lifted, name)
-    tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
+def test_s166_10_each_part_one_concept_is_declared_in_domain(module: str, name: str) -> None:
+    """S-166-10, spec 166 section 2: each concept of part one is declared in its `domain` module"""
+    tree = ast.parse((SRC / "domain" / "items" / f"{module}.py").read_text(encoding="utf-8"))
     declared = {n.name for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
     assigned = {t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
-    assert name not in declared | assigned
+    typed = [
+        n.target if isinstance(n, ast.AnnAssign) else n.name
+        for n in tree.body
+        if isinstance(n, (ast.AnnAssign, ast.TypeAlias))
+    ]
+    assigned |= {n.id for n in typed if isinstance(n, ast.Name)}
+    assert name in declared | assigned
 
 
 @pytest.mark.parametrize(
@@ -147,8 +147,7 @@ def test_s166_10_triage_states_is_the_domains(name: str) -> None:
 
 
 def test_s166_10_triage_states_reads_the_table_as_before() -> None:
-    """S-166-10: the lifted table reads every row as before, its stages `autonomy`'s `StageKind`"""
-    assert autonomy.StageKind is stage.StageKind
+    """S-166-10: the lifted table reads every row as before, its stages the domain's `StageKind`"""
     assert triage_states.STEP_STAGE[model.Step.BUILD] is stage.StageKind.FIX
     loaded = triage_states.states()
     assert loaded and all(isinstance(s.holder, model.Holder) for s in loaded.values())

@@ -17,7 +17,7 @@ Spec 166 lifted it from `github_budget.py` (F-1 to F-5): the per-bucket record f
 `BudgetRecord` (F-3, `github_budget.Ledger` before, so it isn't confused with the call ledger), a
 call it holds back is a `BudgetHold` (O-9, `github_budget.Refusal` before), its patterns are
 `forge.gh_output`'s (F-9). The host's budget folder is `host_budget`'s unless a caller passes its own
-(F-5). `python -m shipmill.github_budget` still runs it for a helper an earlier release wrote"""
+(F-5)."""
 
 import argparse
 import datetime as dt

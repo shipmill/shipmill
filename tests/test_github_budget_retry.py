@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.github_budget import BUDGET_ENV, Priority, Ran, call_ran, main, run_by_policy
+from shipmill.forge.budget import BUDGET_ENV, Priority, Ran, call_ran, main, run_by_policy
 
 from .test_github_budget import APP, NOW, FakeClock, ledger, rate_text
 

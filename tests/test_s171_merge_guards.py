@@ -18,7 +18,7 @@ import pytest
 from shipmill.domain.gate.app_identity import APP_KEY
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import REFUSED_EXIT, Bucket, Budget, BudgetRecord, Record
-from shipmill.github_budget import ledger_dir
+from shipmill.forge.gh_run import budget_folder
 from shipmill.operations import Code
 
 from . import test_pr_gate as pg
@@ -258,5 +258,5 @@ def spend_the_apps_budget(tmp_path: Path) -> None:
     """The host's ledger, where `assisted` keeps it, saying the App has no call left for an hour"""
     now = dt.datetime.now(dt.UTC)
     none = Budget(0, 5000, now + dt.timedelta(hours=1), now)
-    ledger = BudgetRecord(ledger_dir({"XDG_STATE_HOME": str(tmp_path / "host-state")}, tmp_path / "home"))
+    ledger = BudgetRecord(budget_folder({"XDG_STATE_HOME": str(tmp_path / "host-state")}, tmp_path / "home"))
     ledger.save(Record(Bucket.app(APP_ID, REPO.partition("/")[0]), {"core": none, "graphql": none}))

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+import shipmill
 from shipmill import model, verdict_row
 from shipmill.commands.item_read import verdict_inputs
 from shipmill.errors import ReleaseError
@@ -43,7 +44,7 @@ from .test_s159_verdict_store import (
     stored_ready,
 )
 
-ROOT = Path(model.__file__).parent.parent.parent
+ROOT = Path(shipmill.__file__).parent.parent.parent
 SRC = ROOT / "src" / "shipmill"
 SHA7 = "a" * 7  # pull(9)'s head, as NOT_JUDGED names it
 

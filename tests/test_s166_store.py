@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import verdict_row
 from shipmill.domain.items.item_text import extracted
 from shipmill.forge.reads import GitHubReads
 from shipmill.model import ItemRef, StoredVerdict, VerdictKey, VerdictStore
@@ -103,12 +102,8 @@ def test_s166_22_the_old_reads_keep_their_answers_under_the_same_keys(tmp_path: 
 
 def test_s166_23_verdict_row_is_in_store() -> None:
     """S-166-23 (S-3): the verdicts table's codec is `store.verdict_row`, its table among the
-    cache's; `verdict_row.py` declares nothing and imports each name back as the same object"""
+    cache's"""
     assert store_verdict_row.TABLE in codec.TABLES
-    old = ast.parse((SRC / "verdict_row.py").read_text(encoding="utf-8"))
-    assert not [n for n in old.body if isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.Assign))]
-    for name in ("TABLE", "encode", "decode", "matching", "threads", "pull_key", "key_json"):
-        assert getattr(verdict_row, name) is getattr(store_verdict_row, name), name
 
 
 def test_s166_23_store_files_holds_the_file_and_mount_checks(tmp_path: Path) -> None:

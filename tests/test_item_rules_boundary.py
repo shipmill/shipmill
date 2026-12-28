@@ -1,4 +1,4 @@
-"""#3114: the item rules are a model module. shipmill.item_rules runs no process and parses no
+"""#3114: the item rules are a model module. shipmill.domain.items.item_rules runs no process and parses no
 command line: it loads neither subprocess nor argparse, nor the triage read's script module. The
 readers that run gh live in shipmill.forge and fit the protocols the rules take."""
 
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 
 LOADED = """
 import json, sys
-import shipmill.item_rules
+import shipmill.domain.items.item_rules
 print(json.dumps(sorted(m for m in ("subprocess", "argparse", "shipmill.state.triage") if m in sys.modules)))
 """
 

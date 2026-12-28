@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+import shipmill
 from shipmill import model, verdicts
 from shipmill.domain.items.clause import Clause
 from shipmill.errors import ReleaseError
@@ -35,7 +36,7 @@ from shipmill.model import (
 
 from . import source_tree
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 ROOT = SRC.parent.parent
 REPO = "acme/widget"
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.UTC)
@@ -83,8 +84,7 @@ def classes(path: Path) -> set[str]:
 
 def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() -> None:
     # spec 166: GoalRef is lifted into domain.reference with the marker codec (build 2), and the facts,
-    # their relations and the read path's answer into domain.items.item, link and source (build 3); model
-    # imports each back
+    # their relations and the read path's answer into domain.items.item, link and source (build 3)
     domain = source_tree.SRC / "domain"
     lifted = {
         "GoalRef": domain / "reference.py",
@@ -92,12 +92,9 @@ def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() 
         "Known": domain / "items" / "source.py",
     }
     lifted |= {name: domain / "items" / "item.py" for name in ("ItemFacts", "Remark", "TextFacts", "PullFacts")}
-    assert classes(source_tree.SRC / "model.py") >= FACT_TYPES - set(lifted)
-    assert all(
-        name in classes(path) and getattr(model, name).__module__ != "shipmill.model" for name, path in lifted.items()
-    )
+    assert all(name in classes(path) for name, path in lifted.items())
     for path in source_tree.files():
-        if path == source_tree.SRC / "model.py" or path in lifted.values():
+        if path in lifted.values():
             continue
         found = {c for c in classes(path) & FACT_TYPES if (path.stem, c) not in OTHER_CONCEPT}
         assert not found, (path.relative_to(source_tree.SRC), found)
@@ -133,7 +130,7 @@ def test_s158_24_item_source_is_a_protocol_and_the_model_walk_and_gate_import_no
     assert model.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(model.ItemSource, "_is_protocol", False)
     decides = [f"reconcile/{path.stem}" for path in sorted((SRC / "reconcile").glob("*.py"))]
     assert "reconcile/tick" in decides
-    for name in ("model", "domain/gate/listing", "domain/gate/tick_items", *decides):
+    for name in ("domain/gate/listing", "domain/gate/tick_items", *decides):
         found = imports(SRC / f"{name}.py")
         assert not found & {"sqlite3", "shipmill.store.cache"}, (name, found & {"sqlite3", "shipmill.store.cache"})
 

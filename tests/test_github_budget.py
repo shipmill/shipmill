@@ -20,7 +20,7 @@ import pytest
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.host_pause import HostPause, Rate
 from shipmill.errors import ReleaseError
-from shipmill.forge.gh_run import admitted
+from shipmill.forge.gh_run import admitted, budget_folder
 from shipmill.forge.host_rate import rate_of, rate_probe
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.github_budget import (
@@ -39,7 +39,6 @@ from shipmill.github_budget import (
     Ran,
     Record,
     call_ran,
-    ledger_dir,
     priority_of,
     reading_of,
     shim_text,
@@ -154,7 +153,9 @@ def test_s114_1_a_bucket_is_the_hosts_or_an_apps_installation_on_an_owner() -> N
 
 
 def test_s114_2_the_ledger_keeps_one_record_per_bucket_read_from_rate_limit(tmp_path: Path) -> None:
-    assert ledger_dir({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host" / "github"
+    assert (
+        budget_folder({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host" / "github"
+    )
     found = ledger(tmp_path)
     assert found.load(APP) is None
     reset = NOW + dt.timedelta(minutes=30)

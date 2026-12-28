@@ -272,7 +272,6 @@ def test_s161_36_json_and_text_name_no_cache_age(
         assert show(checkout, forge, str(ISSUE), *words, "--text") == 0
         text = capsys.readouterr().out
         assert text.startswith(f"{REPO}#{ISSUE} ") and "cache" not in text, words
-    assert not hasattr(model, "CacheAge") and not hasattr(model, "RowAge")
 
 
 def test_3172_an_empty_cache_with_agents_set_answers_n(

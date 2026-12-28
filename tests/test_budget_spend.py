@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import github_budget, ops
+from shipmill import ops
 from shipmill.commands import budget_spend, entry
 from shipmill.commands.budget_spend import By, Spent, age, read
 from shipmill.domain import ShipmillError
 from shipmill.forge import budget, call_ledger, gh_call, gh_kind, marked
 from shipmill.forge.budget import Bucket
 from shipmill.forge.call_ledger import CallLedger, CallLine, CostFrom, Result, Wait, Why, host_ledger
+from shipmill.forge.gh_run import budget_folder
 from shipmill.views import View
 
 from .moved_commands import Terminal
@@ -104,9 +105,9 @@ def test_s169_9_a_bucket_and_what_the_rows_are_of(ledger: CallLedger) -> None:
 
 
 def test_s169_9_the_command_reads_the_hosts_ledger(tmp_path: Path) -> None:
-    """The old tree's budget writes the ledger where the command reads it"""
+    """The budget writes the ledger where the command reads it"""
     for environ in ({"XDG_STATE_HOME": str(tmp_path / "state")}, {"XDG_STATE_HOME": ""}, {}):
-        assert host_ledger(environ, tmp_path).folder == github_budget.ledger_dir(environ, tmp_path) / "calls"
+        assert host_ledger(environ, tmp_path).folder == budget_folder(environ, tmp_path) / "calls"
     with pytest.raises(ShipmillError, match="must be an absolute path") as raised:
         host_ledger({"XDG_STATE_HOME": "state"}, tmp_path)
     assert raised.value.fix

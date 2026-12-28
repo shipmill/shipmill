@@ -1,5 +1,5 @@
 """The shared triage verdict fixtures (tests/verdicts.py) are what their readers read: each
-builder's text reads back through the verdict reader (`shipmill.verdicts`) as the verdict it says"""
+builder's text reads back through the verdict reader (`shipmill.domain.marks.verdicts`) as the verdict it says"""
 
 from shipmill import model, question_family
 from shipmill import verdicts as verdict_marks
