@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.425.2] - 2026-12-28
+
+### Fixed
+
+- Gate: a session that ends because Claude's API can't be reached (`api_error: "connection_failed"`, or a text with `ENOTFOUND`) reads `network`, not `error`: the host pauses until GitHub answers, and the end counts no attempt (#3719)
+
 ## [0.425.1] - 2026-12-28
 
 ### Fixed
@@ -6235,7 +6241,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.2...HEAD
+[0.425.2]: https://github.com/shipmill/shipmill/compare/v0.425.1...v0.425.2
 [0.425.1]: https://github.com/shipmill/shipmill/compare/v0.425.0...v0.425.1
 [0.425.0]: https://github.com/shipmill/shipmill/compare/v0.424.0...v0.425.0
 [0.424.0]: https://github.com/shipmill/shipmill/compare/v0.423.0...v0.424.0
