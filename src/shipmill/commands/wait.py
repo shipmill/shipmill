@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.commands.frame import At, desk, item_number
+from shipmill.commands.frame import At, bounds_of, desk, item_number
 from shipmill.commands.link import Hub
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.relation import Reach, Relations
@@ -25,8 +25,7 @@ def run(argv: Sequence[str], at: At[ItemHub] = desk, hub: Hub = Relations) -> op
     parser.add_argument("--dry-run", action="store_true", help="print the link and the comment; write nothing")
     args = parser.parse_args(argv)
     here = at(args.repo, NAME, write=not args.dry_run, repo=args.item_repo)
-    found = here.settings()
-    home = None if found is None or found.product is None else found.product.home
+    bounds = bounds_of(here)
     given = Wait(number=args.number, on=args.on, why=args.why, turn=args.turn, dry_run=args.dry_run)
     relations = hub(Reach(here.writer), None)
-    return here.carry(lambda: wait(relations, given, home))
+    return here.carry(lambda: wait(relations, given, bounds))

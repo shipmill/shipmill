@@ -68,7 +68,8 @@ comment (S-090-3), builds the body (S-090-2), and creates or edits it as the ide
    - `WAITED_CLOSED` (D-111): #M is merged or closed, so nothing would wake #n
    - `ITEM_CLOSED` (S-108-3): #n is closed
    - `CYCLE` (S-041-11, S-137-3): the link would close a cycle; the message names the loop
-   - `CROSS_REPO` (S-038-11): in a component, #M is another repo's item; `fix` names the
+   - `CROSS_REPO` (S-038-11): in a component, #M is in another repo of the product (one
+     outside it is taken, D-241); `fix` names the
      upstream report's stand-in (`comments.md`, Upstream report)
    - `MENTION` (D-61): `--why` mentions a login bare
    - `BAD_ARGUMENTS` (S-107-8): `--on` is no `owner/repo#M` reference, or `--why` is empty

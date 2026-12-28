@@ -390,7 +390,7 @@ class Hub:
 
     # -- the relations -----------------------------------------------------------------------------
 
-    def item(self, ref: ItemRef) -> Linkable:
+    def item(self, ref: ItemRef, *, as_writer: bool = False) -> Linkable:
         node = self.node(ref.number)
         return Linkable(
             ref=ref,

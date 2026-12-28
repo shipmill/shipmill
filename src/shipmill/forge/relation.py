@@ -17,7 +17,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName
 from shipmill.domain.items.label_registry import GOAL_PLAN
 from shipmill.domain.items.link import LinkKind
-from shipmill.domain.items.relations import Linkable, OwnWait
+from shipmill.domain.items.relations import ItemUnread, Linkable, OwnWait
 from shipmill.domain.items.relations import RelationFailed as RelationFailed
 from shipmill.domain.marks import plan_marks
 from shipmill.domain.reference import ItemRef
@@ -33,6 +33,8 @@ PAGE = 100
 REFUSED = frozenset({"UNPROCESSABLE", "FORBIDDEN"})
 """The errors by which the forge declines one relation; any other but NOT_FOUND fails the call"""
 NOT_FOUND = "NOT_FOUND"
+UNREADABLE = frozenset({NOT_FOUND, "FORBIDDEN"})
+"""The errors by which the forge keeps an item from a token"""
 
 ITEM = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
@@ -132,6 +134,7 @@ class Relations(ItemHub):
     def __init__(self, reach: Reach, bot_login: str | None = None) -> None:
         super().__init__(reach.writer)
         self._reach = reach
+        self._as_writer: set[str] = set()
         self._given = bot_login
         self.app = functools.cache(self._app)
 
@@ -142,20 +145,30 @@ class Relations(ItemHub):
 
     # -- reads ---------------------------------------------------------------------------------------
 
-    def item(self, ref: ItemRef) -> Linkable:
-        run = self._reach.reads(ref)
+    def item(self, ref: ItemRef, *, as_writer: bool = False) -> Linkable:
+        if as_writer:
+            self._as_writer.add(ref.repo.casefold())
+        run = self._reads(ref)
         owner, _, name = ref.repo.partition("/")
         answer = run(ITEM, {"owner": owner, "name": name, "number": ref.number})
         errors = answer.get("errors") or []
         if errors:
-            missing = all(isinstance(e, dict) and e.get("type") == NOT_FOUND for e in errors)
-            raise ShipmillError(f"{'no issue' if missing else 'reading'} {ref}: {first_line(errors)}")
+            types = {e.get("type") if isinstance(e, dict) else None for e in errors}
+            said = f"{'no issue' if types == {NOT_FOUND} else 'reading'} {ref}: {first_line(errors)}"
+            raise ItemUnread(said) if types <= UNREADABLE else ShipmillError(said)
         repository = (answer.get("data") or {}).get("repository") or {}
         node = repository.get("issueOrPullRequest")
         if node is None:
-            raise ShipmillError(f"no issue {ref}")
+            raise ItemUnread(f"no issue {ref}")
         complete_thread(node, (owner, name), lambda query, names: run(query, dict(names)))
         return self._linkable(ItemRef(str(repository.get("nameWithOwner") or ref.repo), ref.number), node, repository)
+
+    def _reads(self, ref: ItemRef) -> Runner:
+        """What reads ref: the token that writes for a repo an item was once read with it in, else its reach's"""
+        return self._reach.writer.graphql if self._written(ref) else self._reach.reads(ref)
+
+    def _written(self, ref: ItemRef) -> bool:
+        return ref.repo.casefold() in self._as_writer
 
     def _linkable(self, ref: ItemRef, node: dict[str, Any], repository: Mapping[str, Any]) -> Linkable:
         owner, _, name = ref.repo.partition("/")
@@ -200,7 +213,8 @@ class Relations(ItemHub):
 
     def _blocking_reads(self, one: ItemRef, other: ItemRef) -> Runner:
         """The other's token sees a private blocker the host's login may not, where it covers one's repo"""
-        return self._reach.reads(other) if self._reach.covers(other) else self._reach.reads(one)
+        seen = self._written(other) or self._reach.covers(other)
+        return self._reads(other) if seen else self._reads(one)
 
     def _blockers(self, run: Runner, one: Linkable) -> frozenset[ItemRef]:
         found: set[ItemRef] = set()
@@ -245,8 +259,8 @@ class Relations(ItemHub):
         def read(refs: Sequence[ItemRef]) -> None:
             asked: dict[int, list[ItemRef]] = {}
             for ref in dict.fromkeys(ref for ref in refs if ref not in items):
-                token = self._reach.token(ref)
-                readers.setdefault(id(token), ChainReader(self._reach.reads(ref)))
+                token = self._reach.writer if self._written(ref) else self._reach.token(ref)
+                readers.setdefault(id(token), ChainReader(self._reads(ref)))
                 asked.setdefault(id(token), []).append(ref)
             for token_id, group in asked.items():
                 for ref, item in readers[token_id].read(group).items():
