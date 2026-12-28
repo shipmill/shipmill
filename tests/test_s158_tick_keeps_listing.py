@@ -98,4 +98,4 @@ def test_s158_38_the_command_hands_every_real_tick_the_cache() -> None:
         for k in n.keywords
         if k.arg == "cache"
     ]
-    assert [ast.unparse(v) for v in handed] == ["read_listing"]
+    assert [ast.unparse(v) for v in handed] == ["partial(read_listing, mounts=mounts)"]
