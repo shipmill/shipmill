@@ -22,7 +22,7 @@ from shipmill.config import Table
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.items.upstream_reports import ReportRow, ReportState
 from shipmill.domain.measures.drift import Drift, Series, Tier, reported
-from shipmill.script_commands import child
+from shipmill.host.child import child
 
 from . import chains_out, configs, questions, releases, triage_rules, watch_out
 from . import threads as thread_texts

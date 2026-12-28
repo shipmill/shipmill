@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import thread_output
 from shipmill.forge import gh_call
+from shipmill.host import thread_output
 
 from . import watch_out as watch
 from .conftest import at_origin_head

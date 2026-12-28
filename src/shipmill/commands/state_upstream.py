@@ -27,9 +27,9 @@ from shipmill.forge import gh_call, pinned_cli
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.upstream_reads import Product, Readers, product_readers, report, reports
 from shipmill.host import checkout
+from shipmill.host.plugin_pin import plugin_version
 from shipmill.policy.agents import MAINTAINER
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store.plugin_pin import plugin_version
 
 NAME = "state upstream"
 HELP = "a product's open upstream reports, each with what its coordinator owes it (spec 038)"

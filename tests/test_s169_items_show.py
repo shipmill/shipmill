@@ -14,7 +14,6 @@ from shipmill.commands import MOVED, items_show
 from shipmill.commands.item_read import ReadSettings
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.launchd_job import label
-from shipmill.domain.reference import ItemRef
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout as checkout_store
 from shipmill.ops.item_answer import Limits
@@ -159,15 +158,6 @@ def test_a_checkout_that_cant_be_read_is_refused(tmp_path_factory: pytest.TempPa
         checkout_store.top(bare / "none")
     with pytest.raises(ShipmillError, match="is not a git checkout"):
         checkout_store.top(bare)
-
-
-def test_an_old_reads_own_exit_is_a_refusal() -> None:
-    """The triage read and intake say a failed read on stderr and exit; the command still answers"""
-    with (
-        pytest.raises(ShipmillError, match=r"acme/widget#4 can't be read"),
-        items_show.old_failures(ItemRef(REPO, ISSUE)),
-    ):
-        raise SystemExit(2)
 
 
 @pytest.mark.parametrize(

@@ -14,9 +14,9 @@ from typing import Protocol
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import gh_call
 from shipmill.forge.pinned_cli import pinned
-from shipmill.plugin_pin import shipmill_cli
+from shipmill.host.child import SCRIPT, STATE, child, child_failure
+from shipmill.host.plugin_pin import shipmill_cli
 from shipmill.policy.fleet import FleetRepo
-from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 
 type Ran = subprocess.CompletedProcess[str]
 

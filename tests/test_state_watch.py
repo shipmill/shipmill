@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import script_commands
 from shipmill.commands import state_watch
 from shipmill.commands.state_watch import gate_read
 from shipmill.domain.errors import ShipmillError
@@ -20,6 +19,7 @@ from shipmill.forge import product_gh
 
 from .conftest import at_origin_head
 from .test_app_token import executable
+from .watch_out import watched
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -41,7 +41,7 @@ def result(**changed: object) -> str:
 
 @pytest.mark.parametrize("code", [0, 1])
 def test_s169_30_a_result_reads_as_its_rows_and_its_notes(code: int) -> None:
-    found = script_commands.watched(ended(code, result(), "warned\n"))
+    found = watched(ended(code, result(), "warned\n"))
     assert (found.returncode, found.stdout, found.stderr) == (code, f"{json.dumps(ROW)}\n", "a note\nwarned\n")
 
 
@@ -66,13 +66,13 @@ REFUSAL = json.dumps({"ok": False, "code": "REFUSED", "refusals": [{"message": "
     ],
 )
 def test_s169_30_no_other_output_is_read_as_nothing_found(code: int, out: str) -> None:
-    found = script_commands.watched(ended(code, out))
+    found = watched(ended(code, out))
     assert found.returncode >= 2 and found.stdout == ""
     assert found.stderr.startswith("error: ")
 
 
 def test_s169_30_a_refusal_says_its_message_to_the_caller() -> None:
-    assert "no config" in script_commands.watched(ended(2, REFUSAL)).stderr
+    assert "no config" in watched(ended(2, REFUSAL)).stderr
 
 
 # -- the host's sections ----------------------------------------------------------------------------

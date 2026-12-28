@@ -11,7 +11,7 @@ from shipmill.domain.release.land_job import LOCAL_LAND, generated, judged
 
 def packaged() -> Path:
     """The `land.yml` the wheel ships as shipmill/workflows/land.yml, or the checkout's
-    .github/workflows/land.yml in development, as bundle.skills_dir finds the skills"""
+    .github/workflows/land.yml in development, as skills.skills_dir finds the skills"""
     here = Path(__file__).resolve().parents[1]
     for candidate in (here / "workflows" / "land.yml", here.parents[1] / ".github" / "workflows" / "land.yml"):
         if candidate.is_file():

@@ -10,11 +10,12 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import plugin_pin, requires
+from shipmill import requires
 from shipmill.agents import AgentsConfig
 from shipmill.config import CONFIG_PATH, loads
 from shipmill.domain import ShipmillError
 from shipmill.errors import ReleaseError
+from shipmill.host import plugin_pin
 from shipmill.policy import Policy
 from shipmill.requires import Requires
 from shipmill.version import Version

@@ -3,7 +3,7 @@ checks over the files that say so"""
 
 import re
 
-from shipmill.bundle import skills_dir
+from shipmill.host.skills import skills_dir
 
 TRIAGE = skills_dir() / "github-issue-triage" / "references"
 RESOLVE = skills_dir() / "github-issue-resolve" / "SKILL.md"

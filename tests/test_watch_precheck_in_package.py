@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import thread_output
 from shipmill.commands import MOVED, doctor, gate, script_precheck, state_triage, state_watch
 from shipmill.domain import ShipmillError
+from shipmill.host import thread_output
 
 from . import watch_out as watch
 

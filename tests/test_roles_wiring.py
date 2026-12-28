@@ -11,9 +11,9 @@ from types import ModuleType
 import pytest
 
 from shipmill.agents import RolesConfig
-from shipmill.bundle import skills_dir
 from shipmill.domain.gate.gate_records import Action
 from shipmill.errors import ReleaseError
+from shipmill.host.skills import skills_dir
 from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.state import triage as triage_state

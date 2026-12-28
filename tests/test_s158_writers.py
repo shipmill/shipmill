@@ -13,13 +13,13 @@ from typing import Any
 import pytest
 
 from shipmill import item_marks, model
+from shipmill.commands.gate import listing_verdicts
 from shipmill.commands.script_pr__gate import (
     PULL_FACT_KEYS,
     Asked,
     Exit,
     Place,
     PrGate,
-    listing_verdicts,
     record_pull,
 )
 from shipmill.forge import item_facts

@@ -5,7 +5,7 @@ import ast
 import subprocess
 from pathlib import Path
 
-from shipmill import script_commands
+from shipmill.host import child
 
 from . import source_tree
 
@@ -53,7 +53,7 @@ def test_s148_9_no_src_module_loads_or_runs_a_pr_triage_script() -> None:
 def test_s148_9_a_child_of_the_package_runs_the_package_module(tmp_path: Path) -> None:
     """A command run as a child of this interpreter, as the gate still runs the state read, can't be shadowed by
     a folder named shipmill in the checkout it runs in"""
-    cmd = script_commands.child(script_commands.SCRIPT, "pr-gate")
+    cmd = child.child(child.SCRIPT, "pr-gate")
     (tmp_path / "shipmill").mkdir()
     (tmp_path / "shipmill" / "__init__.py").write_text("raise SystemExit('shadowed')\n", encoding="utf-8")
     ran = subprocess.run([*cmd, "--help"], capture_output=True, text=True, cwd=tmp_path)

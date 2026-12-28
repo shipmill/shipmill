@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 
 from shipmill import UVX, verdict_row
-from shipmill.commands.script_pr__gate import NAME, Exit, PrGate, PullVerdict, listing_verdicts
+from shipmill.commands.gate import listing_verdicts
+from shipmill.commands.script_pr__gate import NAME, Exit, PrGate, PullVerdict
 from shipmill.domain.gate.listing import GateVerdict
 from shipmill.model import VerdictKey
 

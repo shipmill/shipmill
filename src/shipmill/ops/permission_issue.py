@@ -34,10 +34,11 @@ from shipmill.domain.items.label import ROLE
 from shipmill.domain.items.label_registry import PERMISSION
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.domain.marks import config_marks, thread_marks
-from shipmill.policy import Policy
+from shipmill.policy import Settings
 from shipmill.policy.agents import MAINTAINER
 from shipmill.policy.gate_job import first_line
-from shipmill.policy.table import CONFIG_PATH, loads
+from shipmill.policy.settings import KEYS, judged
+from shipmill.policy.table import CONFIG_PATH
 
 LABEL = PERMISSION  # the label the gate finds the item by
 ROLE_LABEL = ROLE + MAINTAINER  # a person's item, the maintainer role's (spec 036)
@@ -112,13 +113,13 @@ def carrier(candidates: Sequence[Candidate]) -> Candidate:
     return min(candidates, key=lambda c: (c.repo.lower(), c.repo))
 
 
-def configured(text: str | None, repo: str, app_id: int) -> Policy | None:
+def configured(text: str | None, repo: str, app_id: int) -> Settings | None:
     """The repo's config when it parses and sets this App's [agents] app_id; else None, since
     such a repo runs no gate of this App (S-060-13)"""
     if text is None:
         return None
     try:
-        policy = Policy.parse(loads(text, f"{repo}:{CONFIG_PATH}"), str(CONFIG_PATH))
+        policy = judged(text, f"{repo}:{CONFIG_PATH}", tables=KEYS)
     except ShipmillError:  # a config that doesn't parse runs no gate: no candidate
         return None
     return policy if policy.agents is not None and policy.agents.app_id == app_id else None
@@ -186,9 +187,9 @@ def notice(
     listed = reads.repos()
     names = [r.name for r in listed]
     filed = [*own, *(f for r in names if not _same(r, repo) for f in reads.issues(r))]
-    policies: dict[str, Policy | None] = {}
+    policies: dict[str, Settings | None] = {}
 
-    def policy(name: str) -> Policy | None:
+    def policy(name: str) -> Settings | None:
         if name not in policies:
             policies[name] = configured(reads.config(name), name, app_id)
         return policies[name]

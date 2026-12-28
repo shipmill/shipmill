@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command, refused
-from shipmill.cli import _refused_or_none
 from shipmill.commands.doctor import REFUSED
 from shipmill.commands.factory import config_of, refused_keys
+from shipmill.commands.gate import refusals as gate_refusals
 from shipmill.domain.errors import ShipmillError
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.status import Verdict, report
@@ -196,13 +196,13 @@ def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:
 
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
-def test_s052_11_gate_json_lists_the_checkouts_refused_keys(
+def test_s052_11_gate_json_lists_no_removed_key_which_stops_the_tick_itself(
     repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
 ) -> None:
     repo.write(repo.policy_file, without)
-    assert _refused_or_none(repo.root) == ()
+    assert gate_refusals(repo.root) == ()
     repo.write(repo.policy_file, config)
-    assert _refused_or_none(repo.root) == refusals
+    assert gate_refusals(repo.root) == ()  # a removed key stops the tick, whose own record names it (S-175-27)
 
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
@@ -222,9 +222,9 @@ def test_s052_11_factory_names_a_removed_key_in_the_error_of_the_checks_that_nee
 def test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read(repo: Repo) -> None:
     # their own record names the config they can't read: the list is empty, never an exit 2 before it
     repo.write(repo.policy_file, "[lanes.stable\n")
-    assert _refused_or_none(repo.root) == ()
+    assert gate_refusals(repo.root) == ()
     assert refused_keys(lambda: config_of(repo.root)) == ()
-    assert _refused_or_none(repo.root / "no-such-checkout") == ()
+    assert gate_refusals(repo.root / "no-such-checkout") == ()
 
 
 def test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses(

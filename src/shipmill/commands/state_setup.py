@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from shipmill import ops
-from shipmill.bundle import skills_dir
 from shipmill.commands import arguments
 from shipmill.commands._state_setup.config_rows import (
     Config,
@@ -47,6 +46,7 @@ from shipmill.forge.setup_hub import PersonGh, SetupHub
 from shipmill.forge.writer import OneCall, Writer
 from shipmill.host import repo_checkout, watch_checkout
 from shipmill.host.setup_tree import SetupTree, app_keys, installs
+from shipmill.host.skills import skills_dir
 from shipmill.ops.setup import Lacking, fix, settings_fix
 from shipmill.policy.agents import Plugin
 from shipmill.policy.plugin_settings import PluginSettings
