@@ -7,15 +7,17 @@ rows.
 
 import datetime as dt
 import shlex
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.gate.gate_records import age
 from shipmill.domain.gate.red_base import BaseState
-from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
+from shipmill.domain.gate.watch_facts import Issue, Job, Run, Tag, WatchRefused, parse_time
 from shipmill.domain.gate.watch_row import BASE_RED, WatchRow, made
 from shipmill.domain.grammar import RUN_ID
 from shipmill.domain.items.label import HOLD
+from shipmill.domain.release.lane import Lane
+from shipmill.domain.release.version import Version
 
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
 LEAD = ("INCIDENT_OPEN", "HOLD")  # the report starts with these, in this order
@@ -44,12 +46,17 @@ TIERS: dict[int, tuple[str, ...]] = {
 }
 
 
-def rerun_fix(repo: str, url: str) -> str:
-    """The rerun of a failed run's failed jobs, the id read from the run's URL"""
+def run_id(url: str) -> str:
+    """The id a run's URL names; a URL that names no run is refused, never guessed"""
     found = RUN_ID.search(url)
     if found is None:
         raise WatchRefused(f"{url!r} is not a workflow run's URL")
-    return f"gh run rerun {found.group(1)} --failed -R {repo}"
+    return found.group(1)
+
+
+def rerun_fix(repo: str, url: str) -> str:
+    """The rerun of a failed run's failed jobs, the id read from the run's URL"""
+    return f"gh run rerun {run_id(url)} --failed -R {repo}"
 
 
 def skill_fix(skill: str, repo: str) -> str:
@@ -71,14 +78,149 @@ def failed_run(runs: list[Run]) -> Run | None:
     return finished[0] if finished and finished[0].conclusion not in {"success", "skipped"} else None
 
 
+# -- a failed release run whose land pushed its tag (#2393) ----------------------------------------
+
+# land.yml's jobs that need land: a rerun of a run's failed jobs reruns them alone, never land
+AFTER_LAND = frozenset({"close-proposal", "cleanup", "upgrade", "milestone"})
+PUBLISHED = "PUBLISHED"
+PUBLISHING = "PUBLISHING"
+
+
+@dataclass(frozen=True)
+class LandSteps:
+    """What land publishes for a tag, from its lane's rule in the policy: the branch it starts workflows on,
+    the GitHub release's title and whether it is a pre-release (None on a lane that makes no GitHub
+    release), and the lane's dispatch and after_publish workflows"""
+
+    branch: str
+    release: tuple[str, bool] | None
+    dispatch: tuple[str, ...]
+    after_publish: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LandedReads:
+    """What a failed release run's BOT_FAILED fix reads once its version tag is on origin, each asked only
+    then: tags, the version tags the report fetched; publish, its publish rows by tag; jobs, a run's jobs by
+    its id (None when GitHub hides them); released, whether a tag has a GitHub release; runs_on, the runs on
+    a tag, as publish_row reads them; steps, what land publishes for a tag (None when no lane the policy
+    enables cuts it)"""
+
+    tags: Sequence[Tag]
+    publish: Mapping[str, WatchRow]
+    jobs: Callable[[int], list[Job] | None]
+    released: Callable[[str], bool]
+    runs_on: Callable[[str], list[Run]]
+    steps: Callable[[str], LandSteps | None]
+
+
+def tag_lanes(tag: str) -> tuple[Lane, ...]:
+    """The lanes that cut a version tag: a .devN the dev lane, a pre-release the rc lane, and a stable
+    version the stable lane or a hotfix"""
+    version = Version.of_tag(tag)
+    if version.dev is not None:
+        return (Lane.DEV,)
+    if version.pre is not None:
+        return (Lane.RC,)
+    return (Lane.STABLE, Lane.HOTFIX)
+
+
+def landed_tag(failed: Run, runs: list[Run], tags: Sequence[Tag]) -> Tag | None:
+    """The version tag the failed run's land pushed: the oldest tag created at or after the run started and
+    before any newer run of the workflow started; None when its release never reached origin"""
+    newer = [r.created for r in runs if r.created > failed.created]
+    end = min(newer) if newer else None
+    found = [t for t in tags if t.created >= failed.created and (end is None or t.created < end)]
+    return min(found, key=lambda t: t.created) if found else None
+
+
+def only_after_land(jobs: list[Job] | None) -> bool:
+    """Whether a failed release run's failed jobs are all land.yml's jobs after land, named `<caller job> /
+    <job>`; jobs unread (None), or none failed, is never a guess that they are"""
+    if jobs is None:
+        return False
+    failed = [j for j in jobs if j.conclusion not in {"success", "skipped", "neutral"}]
+    return bool(failed) and all(j.name.rpartition(" / ")[2] in AFTER_LAND for j in failed)
+
+
+def started(workflows: Sequence[str], branch: str, tag: str, repo: str) -> list[str]:
+    """The commands that start workflows on branch with -f tag=<tag>, as land starts them"""
+    return [f"gh workflow run {name} --ref {branch} -f tag={tag} -R {repo}" for name in workflows]
+
+
+def publish_steps(repo: str, tag: str, row: WatchRow | None, steps: LandSteps, reads: LandedReads) -> list[str]:
+    """What is left of the tag's publish: nothing once PyPI lists it, a wait while its publish may still run
+    (the publish grace period), else the rerun of the failed run on the tag publish_row finds, else the
+    lane's dispatch workflows started again"""
+    if not steps.dispatch or (row is not None and row.state == PUBLISHED):
+        return []
+    if row is not None and row.state == PUBLISHING:
+        return [f"wait for its {' and '.join(steps.dispatch)} run to finish ({row.detail})"]
+    failed = failed_run(reads.runs_on(tag))
+    if failed is not None:
+        return [rerun_fix(repo, failed.url)]
+    return started(steps.dispatch, steps.branch, tag, repo)
+
+
+def landed_fix(repo: str, url: str, tag: str, reads: LandedReads) -> str:
+    """BOT_FAILED's fix for a release run whose land pushed tag and then failed: land refuses a rerun once
+    the tag is on origin, so the fix names what is left in land's order: the GitHub release when the tag has
+    none, the tag's publish, and then the lane's after_publish workflows"""
+    number = run_id(url)
+    row = reads.publish.get(tag)
+    steps = reads.steps(tag)
+    left: list[str] = []
+    if steps is None:
+        left.append(
+            f"rerun its failed publish run or start the lane's dispatch workflows with -f tag={tag}, then its"
+            " after_publish workflows"
+        )
+    else:
+        if steps.release is not None and not reads.released(tag):
+            title, pre = steps.release
+            notes = f"{tag}-notes.md"
+            create = f"gh release create {tag} -R {repo} --verify-tag --title {shlex.quote(title)} --notes-file {notes}"
+            left.append(f"shipmill notes --version {tag[1:]} > {notes}, then {create}{' --prerelease' if pre else ''}")
+            if row is None or row.state != PUBLISHED:
+                left += started(steps.dispatch, steps.branch, tag, repo)  # land stopped before it started them
+        else:
+            left += publish_steps(repo, tag, row, steps, reads)
+        after = started(steps.after_publish, steps.branch, tag, repo)
+        left += [f"once {tag} is published, {after[0]}", *after[1:]] if after else []
+    log = f"gh run view {number} --log-failed -R {repo}"
+    return (
+        f"{tag} is on origin already, so land refuses a rerun of run {number}; finish the release instead: "
+        + "; ".join([*left, f"land's error in {log} names any other step left"])
+    )
+
+
+def bot_failed_fix(failed: Run, runs: list[Run], repo: str, landed: LandedReads | None) -> str:
+    """The rerun of the failed run, unless its version tag landed and land or a job before it failed: then
+    what is left of the release (landed_fix). Its jobs are read for a run whose tag landed alone; when only
+    jobs after land failed, the rerun reruns them alone and stays the fix. Without landed (the sweep, which
+    reads no tag) the rerun"""
+    tag = None if landed is None else landed_tag(failed, runs, landed.tags)
+    if landed is None or tag is None or only_after_land(landed.jobs(int(run_id(failed.url)))):
+        return rerun_fix(repo, failed.url)
+    return landed_fix(repo, failed.url, tag.name, landed)
+
+
 def bot_rows(
-    runs: list[Run], due: Due | None, now: dt.datetime, grace: dt.timedelta, name: str, repo: str
+    runs: list[Run],
+    due: Due | None,
+    now: dt.datetime,
+    grace: dt.timedelta,
+    name: str,
+    repo: str,
+    landed: LandedReads | None = None,
 ) -> list[WatchRow]:
-    """Classify the bot from its recent runs, newest first, and a planned due release"""
+    """Classify the bot from its recent runs, newest first, and a planned due release; landed, what a failed
+    run whose tag landed takes its fix from (#2393)"""
     rows = []
     failed = failed_run(runs)
     if failed is not None:
-        rows.append(made("BOT_FAILED", name, f"{failed.conclusion}: {failed.url}", rerun_fix(repo, failed.url)))
+        fix = bot_failed_fix(failed, runs, repo, landed)
+        rows.append(made("BOT_FAILED", name, f"{failed.conclusion}: {failed.url}", fix))
     if due is not None:
         active = any(r.status in ACTIVE for r in runs)
         recent = bool(runs) and now - runs[0].created < grace

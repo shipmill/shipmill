@@ -32,6 +32,17 @@ class Tag:
 
 
 @dataclass(frozen=True)
+class Job:
+    """A job of a run: an active run's, as its RUNS_ACTIVE row names it (#1014), or a failed release
+    run's, whose conclusions say whether land itself failed (#2393)"""
+
+    name: str
+    status: str
+    started: dt.datetime | None
+    conclusion: str = ""
+
+
+@dataclass(frozen=True)
 class Issue:
     number: int
     title: str

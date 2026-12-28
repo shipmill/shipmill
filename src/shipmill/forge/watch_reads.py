@@ -15,9 +15,19 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_expedite import SUB_ISSUES_FIRST, ByPerson, Opportunity, opportunity
-from shipmill.domain.gate.watch_facts import PR_FIELDS, Issue, Run, Tag, WatchRefused, by_bot, parse_time, trusted_row
+from shipmill.domain.gate.watch_facts import (
+    PR_FIELDS,
+    Issue,
+    Job,
+    Run,
+    Tag,
+    WatchRefused,
+    by_bot,
+    parse_time,
+    trusted_row,
+)
 from shipmill.domain.gate.watch_landing import Queued
-from shipmill.domain.gate.watch_operate import POSTMORTEMS, ActiveRun, Deployment, Job, Status
+from shipmill.domain.gate.watch_operate import POSTMORTEMS, ActiveRun, Deployment, Status
 from shipmill.domain.gate.watch_plans import title_key
 from shipmill.domain.gate.watch_questions import DIRECTION_BRANCH, UPGRADE_BRANCH, declined
 from shipmill.domain.gate.watch_release import MARKETPLACE_FILE, marketplace_release
@@ -370,8 +380,29 @@ def fetch_jobs(answer: Answer, checked: Checked, repo: str, run_id: int) -> list
         if not isinstance(j, dict) or not isinstance(j.get("name"), str) or not isinstance(j.get("status"), str):
             raise WatchRefused(f"{shown_command(cmd)} listed a job without a name and a status: {line}")
         started = j.get("started_at")
-        found.append(Job(j["name"], j["status"], parse_time(started) if isinstance(started, str) else None))
+        conclusion = j.get("conclusion")
+        found.append(
+            Job(
+                j["name"],
+                j["status"],
+                parse_time(started) if isinstance(started, str) else None,
+                conclusion if isinstance(conclusion, str) else "",
+            )
+        )
     return found
+
+
+NO_RELEASE = "(HTTP 404)"  # gh api's error line ends so for a tag with no GitHub release
+
+
+def release_exists(answer: Answer, checked: Checked, repo: str, tag: str) -> bool:
+    """Whether the tag has a published GitHub release, asked of GitHub by the tag (#2393); GitHub's 404 is
+    none, and any other failure stops the watch as a failed read does"""
+    cmd = ["gh", "api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".tag_name"]
+    proc = answer(cmd)
+    if proc.returncode != 0 and NO_RELEASE in proc.stderr:
+        return False
+    return checked(cmd, proc).strip() == tag
 
 
 def fetch_active(read: Read, repo: str) -> list[ActiveRun]:
