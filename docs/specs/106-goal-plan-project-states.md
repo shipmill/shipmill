@@ -201,11 +201,11 @@ pass closes it.
   `triage_state.py` does, from the pull requests linked to each open head (a closing keyword,
   `Part of #<head>`, or a link by hand), in the checkout's read and the product count, so a
   head whose work is done reads PROJECT_CLOSING and counts nothing against `[agents] projects`;
-  a head with more cross-references than the read's page is refused, never read done. Those
-  pull requests move the tree's last update. `chains.py show` never reads a started head as
-  held on its own check issue, and `shipmill status --item` reads triage's notes for the
-  direction: the check issue waits on the head while the work runs, then the head on its due
-  check
+  a head's cross-references are read to the last page, and a head whose pages can't all be
+  read is refused, never read done. Those pull requests move the tree's last update.
+  `chains.py show` never reads a started head as held on its own check issue, and
+  `shipmill status --item` reads triage's notes for the direction: the check issue
+  waits on the head while the work runs, then the head on its due check
 - **A held project is not split into issues.** `triage_state.py` reads a head in held, and
   each open sub-issue under it, as BLOCKED with the note `project #<head> held`, so no spec,
   build issue, or implementer starts for it

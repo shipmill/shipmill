@@ -6,6 +6,7 @@ read for it; without gh or the network"""
 
 import datetime as dt
 import re
+from collections.abc import Mapping
 from types import ModuleType
 from typing import Any
 
@@ -14,14 +15,14 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import project_rows
 from shipmill.domain.items.item_links import local_holds, waiters
-from shipmill.forge import intake_queries, product_counts
+from shipmill.forge import intake_queries, product_counts, project_reads
 from shipmill.model import ItemRef
 
 from . import items, threads
 from .given import some
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
-from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
+from .test_intake_projects import BOT, CHECK, NOW, Gh, check, head, read, sub
 from .test_status_picture import REPO
 
 __all__ = ["forge"]
@@ -62,20 +63,85 @@ def started(*prs: dict[str, Any], subs: tuple[dict[str, Any], ...] = (), more: b
     return node
 
 
-def served(references: int) -> dict[str, Any]:
-    """Head #7 as GitHub gives it to the heads' own query with that many cross-references, the last its merged part"""
-    found = re.search(r"prs: timelineItems\(.*?first: (\d+)\)", intake_queries.OPEN_HEADS)
-    first = int(some(found)[1])
-    events = [*(linked(n, "OPEN", part=None) for n in range(100, 99 + references)), linked(80, "MERGED")]
-    return started(*events[:first], more=references > first)
+class Hub:
+    """GitHub with one head, #7, whose cross-references it gives in pages of the size the query asks for, the
+    last of them the head's merged part. ``stuck`` repeats a page's cursor, ``gone`` answers a follow-up with
+    no issue"""
+
+    def __init__(self, references: int, *, stuck: bool = False, gone: bool = False) -> None:
+        unlinked = (linked(n, "OPEN", part=None) for n in range(1000, 999 + references))
+        self.events = [*unlinked, linked(80, "MERGED")]
+        self.stuck, self.gone = stuck, gone
+        self.followed: list[str] = []
+
+    def page(self, query: str, cursor: str | None) -> dict[str, Any]:
+        first = int(some(re.search(r"prs: timelineItems\(.*?first: (\d+)", query))[1])
+        start = int(cursor or 0)
+        nodes = self.events[start : start + first]
+        end = start if self.stuck and start else start + len(nodes)
+        return {"pageInfo": {"hasNextPage": end < len(self.events), "endCursor": str(end)}, "nodes": nodes}
+
+    def answer(self, query: str, variables: Mapping[str, object]) -> dict[str, Any]:
+        """The data a follow-up query gets: one more page of #7's cross-references"""
+        assert "issue(number: 7)" in query
+        cursor = str(variables["cursor"])
+        self.followed.append(cursor)
+        return {"repository": {"issue": None if self.gone else {"prs": self.page(query, cursor)}}}
+
+    def head(self, query: str) -> dict[str, Any]:
+        node = started()
+        node["prs"] = self.page(query, None)
+        return node
+
+    def __call__(self, query: str, variables: Mapping[str, object]) -> dict[str, Any]:
+        """The checkout's own reads, `gh api graphql`"""
+        if "issues(" not in query:
+            return {"data": self.answer(query, variables)}
+        nodes = [self.head(query)] if "states: OPEN" in query else []
+        return {"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}
+
+    def graphql(self, via: str, query: str, variables: dict[str, str], step: str) -> dict[str, Any]:
+        """Another repo's, `shipmill gh --product`"""
+        if "issues(" not in query:
+            assert via == "o/api" and (variables["owner"], variables["name"]) == ("o", "api")
+            return self.answer(query, variables)
+        return {"r0": {"issues": {"totalCount": 1, "nodes": [self.head(query)]}}}
+
+    def row(self) -> project_rows.ProjectRow:
+        (row,) = project_reads.fetch_projects("o/r", BOT, NOW, self)
+        return row
+
+    def active(self) -> int:
+        product = project_rows.Product("o/home", ("o/home", "o/api"), 3)
+        return some(product_counts.projects_active(product, [], self, BOT)).active
 
 
 # proves: S-106-29
-def test_3737_a_head_with_up_to_100_cross_references_is_read_and_one_with_more_refused() -> None:
-    for references in (50, 52, 100):
-        assert state(served(references)) == "PROJECT_CLOSING"
-    with pytest.raises(ShipmillError, match=r"project #7 has more than 100 cross-references"):
-        read(served(101))
+@pytest.mark.parametrize(
+    ("references", "followed"),
+    [(52, []), (100, []), (101, ["100"]), (201, ["100", "200"])],
+)
+def test_3738_a_heads_cross_references_are_read_to_the_last_page(references: int, followed: list[str]) -> None:
+    """The last reference is the merged part that closes the head, so a read of a part of them reads it active.
+    A head whose references fit the first page costs no query more"""
+    own, product = Hub(references), Hub(references)
+    assert own.row().state == "PROJECT_CLOSING" and own.followed == followed
+    assert product.active() == 0 and product.followed == followed
+
+
+# proves: S-106-29
+@pytest.mark.parametrize("hub", [Hub(201, stuck=True), Hub(101, gone=True)], ids=["stuck", "gone"])
+def test_3738_a_head_whose_further_pages_cant_be_read_fails_the_read(hub: Hub) -> None:
+    with pytest.raises(ShipmillError, match="#7"):
+        hub.row()
+    with pytest.raises(ShipmillError, match="#7"):
+        hub.active()
+
+
+# proves: S-106-29
+def test_3738_a_head_given_with_a_part_of_its_references_is_never_read_done() -> None:
+    with pytest.raises(ShipmillError, match=r"project #7 has more cross-references than were read \(1\)"):
+        read(started(linked(80, "MERGED"), more=True))
 
 
 # -- intake_state.py --projects ---------------------------------------------------------------

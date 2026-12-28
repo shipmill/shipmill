@@ -4,6 +4,7 @@ Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt
+from collections.abc import Callable
 from typing import Any
 
 from shipmill.domain.items.intake_text import fail, timestamp
@@ -18,9 +19,11 @@ from shipmill.forge.intake_queries import (
     PART_FIELDS,
     PARTS_PAGE,
     PROJECT_SUBS,
+    more_work,
     sub_fields,
 )
 from shipmill.forge.intake_runs import paged, repository, split_repo
+from shipmill.forge.whole_reads import to_end
 
 
 def issue_subs(
@@ -71,6 +74,22 @@ def read_in_full(run: Runner, owner: str, name: str, head: dict[str, Any], linke
             sub["subIssues"] = issue_subs(run, owner, name, int(sub["number"]), PART_FIELDS, PARTS_PAGE, counted)
 
 
+def work_in_full(head: dict[str, Any], what: str, ask: Callable[[str, str], dict[str, Any]]) -> None:
+    """#3738: a head's linked pull requests (WORK) read to their last page, in place, by a query on that head
+    alone; a head whose first page holds them all asks nothing. ask gives the repository a query reads at a
+    cursor, and a page that can't be read fails the read: a head is never read done from a part of them"""
+    prs = head.get("prs")
+    if prs is None or not prs["pageInfo"]["hasNextPage"]:
+        return
+    query = more_work(int(head["number"]))
+
+    def page(cursor: str) -> object:
+        return (ask(query, cursor).get("issue") or {}).get("prs")
+
+    nodes = to_end(prs, page, f"cross-references of project #{head['number']} in {what}")
+    head["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": nodes}
+
+
 def head_reads(owner: str, name: str, now: dt.datetime) -> tuple[tuple[str, str, Variables], ...]:
     """fetch_projects' two reads, each heads' states, query, and variables: the open heads, and
     the heads closed within PROJECT_DAYS days of now"""
@@ -91,8 +110,12 @@ def fetch_projects(
 ) -> list[ProjectRow]:
     """S-106-12: a row per open head and per head closed within PROJECT_DAYS days, oldest first,
     an open head's action over its state (project_action); a head's sub-issues and its check
-    issue's parts read in full (#1827, read_in_full)"""
+    issue's parts read in full (#1827, read_in_full), and an open head's linked pull requests (work_in_full)"""
     owner, name = split_repo(repo)
+
+    def ask(query: str, cursor: str) -> dict[str, Any]:
+        return repository(run, query, {"owner": owner, "name": name, "cursor": cursor})
+
     found: list[ProjectRow] = []
     for states, query, variables in head_reads(owner, name, now):
         heads, _ = paged(run, query, variables, "issues")
@@ -102,6 +125,7 @@ def fetch_projects(
             if is_head(head, bot_login):  # an issue that is no head costs no follow-up query
                 linked, summary = (LINKED, False) if states == "OPEN" else ("", True)
                 read_in_full(run, owner, name, head, linked, summary)
+                work_in_full(head, repo, ask)
             read = project_row(head, bot_login)
             if read is not None:
                 found.append(project_action(head, read, bot_login, now, maintainers))
