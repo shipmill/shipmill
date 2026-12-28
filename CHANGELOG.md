@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.425.5] - 2026-12-28
+
+### Fixed
+
+- `decision ask` refuses a question on a pull request whose checks haven't started, as it does while they run, where CI runs on pull requests. When none starts within five minutes of the pull request's last change, the question may be asked (#3693)
+
 ## [0.425.4] - 2026-12-28
 
 ### Fixed
@@ -6253,7 +6259,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.4...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.425.5...HEAD
+[0.425.5]: https://github.com/shipmill/shipmill/compare/v0.425.4...v0.425.5
 [0.425.4]: https://github.com/shipmill/shipmill/compare/v0.425.3...v0.425.4
 [0.425.3]: https://github.com/shipmill/shipmill/compare/v0.425.2...v0.425.3
 [0.425.2]: https://github.com/shipmill/shipmill/compare/v0.425.1...v0.425.2
