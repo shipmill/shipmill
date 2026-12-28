@@ -181,12 +181,12 @@ Writes to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `domain/items/holder.Holder` | the one holder (spec 146): `maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody` (spec 094), spec 091's fold as `line`; moved from `triage_states`, which imports it | `domain/items/triage_states` (from `domain/items/item_rules.STATES`), `domain/items/item_rules`, `ops/item_answer`, `domain/gate/start`, `commands/status`, `reconcile/walk` | `domain/items/graph_build`, `domain/items/item_rules`, `ops/item_answer`, `domain/gate/start`, `commands/status`, `triage_line`, `domain/items/triage_states`, `reconcile/walk` |
-| `domain/items/holder.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `domain/marks/codec` | `reconcile/walk` (the gate's listing, through `domain/items/item.Item`) |
-| `domain/items/holder.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `domain/marks/codec` | `reconcile/walk` (the gate's listing, through `domain/items/item.Item`) |
+| `domain/items/holder.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `domain/items/holder` | `reconcile/walk` (the gate's listing, through `domain/items/item.Item`) |
+| `domain/items/holder.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `domain/items/walk` | `reconcile/walk` (the gate's listing, through `domain/items/item.Item`) |
 | holder word of a goal | `maintainer`, `agent`, `projects`, `none`, mapped to a `Holder` by `domain/items/holder.GOAL_HOLDER` (spec 152) | `goal_state_rows.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `domain/items/goal_state.GoalState` (`holder: Holder \| None`) |
 | holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `domain/items/holder.HEAD_HOLDER` (spec 152) | `project_rows.ProjectRow` (`word`, None for none; `holder` is the `Holder`), `watch_state.py` (PROJECT_STATE text, `none`) | `domain/items/intake_shown.HeadShown` (`holder` as text) |
 | `domain/items/item_rules.StateRow.holder` | a `domain/items/holder.Holder` value, as text (moved from `triage_state.StateRow` by #3114) | `domain/items/item_rules` | `domain/items/triage_states` (checked at load, S-127-11) |
-| `domain/items/walk.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `domain/marks/codec` | `ops/item_answer`, `reconcile/walk` |
+| `domain/items/walk.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `domain/items/walk` | `ops/item_answer`, `reconcile/walk` |
 | `domain/items/state.PullRow` | what decides a waiting pull request's holder: its watch `row`, `draft`, `maintainers`, `elsewhere` (S-141-4) | `domain/items/item_rules`, `reconcile/walk` | `domain/items/item_rules`, `reconcile/walk` |
 | `start.IssueTake`, `start.PullTake`, `start.GoalTake` | what an issue's, a pull request's and a goal's take reads for the item graph (spec 162 section 3); an issue's `own: Holder`, a goal's `holder: Holder \| None` | `ops/item_answer` | `ops/item_answer` |
 | `start.Held.holder` | the holder of a clause that holds a start candidate, a `Holder`; `nobody` with an item in `on` is that item's own (2.10) | `domain/gate/start` | `reconcile/walk` |
@@ -200,7 +200,7 @@ The triage state of an open issue:
 | `domain/items/item_rules.StateRow` | `name`, `tier`, `place`, `row`, `holder`, `step`, `refined`, `fact`, `writer` (spec 127's table, `STATES`; moved from `triage_state.py` by #3114) | `domain/items/item_rules` | `domain/items/triage_states` |
 | `domain/items/triage_states.State` | the same row, with `holder` and `step` typed | `domain/items/triage_states` (from `domain/items/item_rules.STATES`) | `domain/items/triage_states` |
 | `str` state name | `NEEDS_PR`, `BLOCKED`, ... | `domain/items/item_rules` | `domain/gate/triage_line.TriageIssue.state`, `domain/items/state.Triaged.state`, `domain/items/graph.Node.state` |
-| `domain/items/state.Triaged` | an open issue's reading by the state rule from its facts: `state` (text), `note`, `held_by: Holder`, `row`, `tier`, `answer_by` (spec 158, S-160-25) | `domain/items/item_rules`, `domain/marks/codec` | `domain/items/item_rules`, `domain/items/readings` |
+| `domain/items/state.Triaged` | an open issue's reading by the state rule from its facts: `state` (text), `note`, `held_by: Holder`, `row`, `tier`, `answer_by` (spec 158, S-160-25) | `domain/items/item_rules`, `domain/items/walk` | `domain/items/item_rules`, `domain/items/readings` |
 | `domain/gate/gate_records.Waits` | `number`, `state: StateName`, `holder`, `step` of an open issue no tier takes (#2486) | `reconcile/walk` | `reconcile/walk` |
 
 A watch row, the state of one finding of `watch_state.py`:
@@ -218,7 +218,7 @@ The state of a goal, a project head and a plan (product intake):
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `domain.items.goal_state_rows.GoalRow` | `goal`, `state` (`GOAL_*`), `holder`, `by`, `number` | `domain.items.goal_state_rows` | `watch_state.py` (GOAL_STATE) |
-| `domain/items/goal_state.GoalState` | `state`, `holder: Holder \| None`, `needs` of a goal, derived from its cached facts (spec 161) | `domain/marks/codec` (`goal_state`) | `ops/item_answer` |
+| `domain/items/goal_state.GoalState` | `state`, `holder: Holder \| None`, `needs` of a goal, derived from its cached facts (spec 161) | `domain/items/goal_state` (`goal_state`) | `ops/item_answer` |
 | `domain.items.project_rows.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `domain.items.project_rows` | `domain/items/intake_shown.HeadShown` |
 | `domain/items/item_rules.Project`, `domain/items/item_rules.Part` | an open issue as a project's head or check issue (`number`, `labels`, `parts`, `pulls`), and one of its sub-issues (`number`, `own`, `open`, `check`, `closed_at`), #2923 | `domain/items/item_rules` | `domain/items/item_rules` |
 | `policy.direction.DirectionItem`, `ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `policy.direction` | `policy.direction`, for `product show`, `product ids` and `product check` |
@@ -228,7 +228,7 @@ The state of a goal, a project head and a plan (product intake):
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/items/step.Step` | the kind of step that clears a condition: `decide`, `accept`, `land`, `build`, `intake`, `triage`, `person` (spec 117); moved from `triage_states`, which imports it | `domain/items/triage_states` | `domain/marks/codec`, `domain/items/triage_states`, `reconcile/walk` |
+| `domain/items/step.Step` | the kind of step that clears a condition: `decide`, `accept`, `land`, `build`, `intake`, `triage`, `person` (spec 117); moved from `triage_states`, which imports it | `domain/items/triage_states` | `domain/items/holder`, `domain/items/triage_states`, `reconcile/walk` |
 | `domain/marks/thread_marks.HandOffMark` | what a hand-off's pair says: `step` (the sentence, one line of text, not a `domain/items/step.Step`), `waits` (`ItemRef`s), `check` | `thread_marks` | `ops/item_answer` |
 | `step_kind` in JSON | a `domain/items/step.Step` value of a condition (S-117-3); the `step:` label that once carried it is gone (spec 131, S-131-4) | `domain/items/holder.Condition`, `domain/items/item.Item` | `gate --dry-run --walk --json` |
 
@@ -238,7 +238,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/items/link.LinkKind` | the relations of an item's facts, whatever form filled them (spec 158): `waits_on`, `parent`, `child`, `closes`; the first part of Part 5 step 6 (Wait) | `domain/marks/codec`, `store/cache` (one `links` row per relation) | `store/cache` |
+| `domain/items/link.LinkKind` | the relations of an item's facts, whatever form filled them (spec 158): `waits_on`, `parent`, `child`, `closes`; the first part of Part 5 step 6 (Wait) | `domain/items/change`, `store/cache` (one `links` row per relation) | `store/cache` |
 | `domain/items/listing.Blocker` | `repo`, `number` (None for an unknown line), `closed`, `closed_at`, `source` (`relation` W4 or `line` a wait the issue's marks record, from the item cache) | `forge/item_list` | `reconcile/walk`, `domain/gate/start` |
 | `domain/items/item.Waiter` | `ref`, `bucket`, `waits_on`, `title` of an issue that waits on the item | `domain/items/item_links` | `reconcile/walk` (the gate's listing, through `domain/items/item.Item`) |
 | `domain/gate/gate_records.WaitedItem` | what GitHub says of a W13 marker's item, a `domain/reference.ItemRef` (spec 153) | `reconcile/walk` | `reconcile/walk`, `commands/gate` |

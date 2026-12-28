@@ -779,9 +779,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    - `[agents] credit` is a removed key (spec 051): write `[agents] author = "app"` instead,
      the same as `[agents] credit = "decider"` (spec 049), whose `Co-authored-by` trailer
      names each trusted person a record shows decided the change; the trailer means the
-     person decided the change, not that they wrote it. The default is `"off"`, which writes
-     every merge as GitHub does: a config with neither key merges as before, and a repo that
-     wants no trailer leaves both unset. With `author` set, `credit` is ignored. `$CR
+     person decided the change, not that they wrote it. A config without `author` writes
+     every merge as GitHub does, with no trailer. `$CR
      doctor` FAILs while `credit` is set, naming the upgrade:
      `$CR upgrade --apply drop-agents-credit` makes the move
 

@@ -140,5 +140,5 @@ def test_s169_27_plans_py_holds_the_guard_and_the_command_alone(tmp_path: Path) 
 def test_s169_27_the_old_module_holds_no_plan_reader_of_its_own() -> None:
     """`domain.items.goal_plan` is the one reader of a goal's plan: `scripts/plans.py`, which held it
     until intake's rules moved (slice 15), is gone, and intake's rules read plans through it"""
-    assert importlib.util.find_spec("shipmill.scripts.plans") is None
+    assert importlib.util.find_spec("shipmill.scripts") is None
     assert vars(plan_rows)["goal_plan"] is goal_plan

@@ -385,6 +385,6 @@ def test_s151_14_the_inventory_names_the_type_closing_the_split() -> None:
     split = text.split("### 2.1 A label's spelling", 1)[1].split("### 2.2", 1)[0]
     assert "model.LabelName" in split and "spec 151" in split
     [row] = [line for line in text.splitlines() if line.startswith("| Labels |")]
-    assert "`model.Labels`" in row
+    assert "`domain/items/label.Labels`" in row
     part5 = text.split("## Part 5", 1)[1].split("## Part 6", 1)[0]
     assert "**Label name** (2.1, spec 151)" in part5

@@ -302,8 +302,8 @@ key, go by the rest of the config and say which key they dropped (D-234), and `d
 row for it, naming its upgrade where it has one. `shipmill upgrade` still runs on such a config and
 lists the edit. Removing a key needs a new major version, and its upgrade ships first or with it.
 
-A bad value of a key shipmill knows can turn off its feature alone: a `[agents.sandbox]` shipmill
-can't read stops the sessions that would run in it, and the rest runs as it would (D-220).
+A bad value of a key shipmill knows can turn off that key alone: a malformed `[agents.sandbox]` key
+is dropped and named, and the session runs narrower, never wider (D-243).
 
 These upgrades retire old keys outright, keeping every other line of the config:
 `shipmill upgrade --apply drop-agents-prs` deletes `[agents] prs` and adds nothing, and
