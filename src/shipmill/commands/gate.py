@@ -116,7 +116,7 @@ from shipmill.forge.precheck import through_tick
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.tick_read import Settle, TickReads, settle
 from shipmill.forge.worktree_pulls import WorktreePulls
-from shipmill.forge.writer import AppReach, Writer, as_host
+from shipmill.forge.writer import AppReach, Writer, as_host, say_refused
 from shipmill.forge.writer import as_app as token_env
 from shipmill.host import checkout as host_checkout
 from shipmill.host.app_key import Openssl, Signer
@@ -1529,7 +1529,11 @@ class Wiring:
         )
 
     def agents(self) -> AgentsConfig:
-        return host_checkout.gate_agents(self.root, self.repo)
+        """[agents] as the config reads, each key the settings refused said once on stderr (S-087-26)"""
+        found = host_checkout.gate_agents(self.root, self.repo)
+        for key in found.refused:
+            say_refused(key)
+        return found
 
     def config_text(self) -> str:
         return config_file(self.root).read_text(encoding="utf-8")

@@ -1,7 +1,7 @@
-"""The tick's own part of a refused key, below the command: its line names a recorded refusal, tick.json keeps
-it well formed, and `shipmill status` and `shipmill factory` read that tick.json as they do any other.
-`shipmill gate` gives a tick no such read since S-175-27: what the command does on such a config, S-052-10,
-is in test_s173_command.py"""
+"""A refused key in a tick's record, below the command: tick.json keeps it well formed, and `shipmill status` and
+`shipmill factory` read that tick.json as they do any other. What `shipmill gate` does on such a config is in
+test_s173_command.py: a malformed `[agents.sandbox]` key is dropped and named, and a removed one stops the tick
+(S-052-10, S-175-27)"""
 
 import json
 import subprocess

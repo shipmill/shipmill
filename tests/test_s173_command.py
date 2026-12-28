@@ -587,6 +587,33 @@ def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) ->
 REFUSED = CONFIG + "plugin_update = true\n"
 
 
+MALFORMED = f'{CONFIG}\n[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\n'
+
+
+def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(tmp_path: Path) -> None:
+    """A malformed `[agents.sandbox]` key, which the settings refuse by themselves (S-087-9)"""
+    plain, refused = World.made(tmp_path / "a"), World.made(tmp_path / "b")
+    (refused.checkout / ".github" / "shipmill.toml").write_text(MALFORMED, encoding="utf-8")
+    for world in (plain, refused):
+        ran = world.gate()
+        assert (ran.returncode, "[agents.sandbox] domains" in ran.stderr) == (0, world is refused), ran.stderr
+    ticks = [json.loads((w.state / "tick.json").read_text(encoding="utf-8")) for w in (plain, refused)]
+    assert "refused" not in ticks[0] and [one["key"] for one in ticks[1]["refused"]] == ["[agents.sandbox] domains"]
+    assert ticks[0]["action"] == ticks[1]["action"] == "LAUNCH" and ticks[0]["reason"] == ticks[1]["reason"]
+    told = [prompt(w).replace(str(w.root), "ROOT") for w in (plain, refused)]
+    assert told[0].split("(from code)")[1] == told[1].split("(from code)")[1]
+
+
+def test_s173_25_a_tick_that_ends_on_a_busy_session_names_the_refused_key_too(tmp_path: Path) -> None:
+    """The command reads the config before its first step, so every tick's line says it, and stderr once"""
+    world = World.made(tmp_path, MALFORMED)
+    world.live([LISTED | {"status": "busy", "state": "working", "cwd": str(world.checkout)}])
+    ran = world.gate()
+    assert ran.returncode == 0 and ran.stderr.count("[agents.sandbox] domains") == 1
+    [line] = [line for line in ran.stdout.splitlines() if " RUNNING: " in line]
+    assert line.endswith("; refused: [agents.sandbox] domains (spec 087)")
+
+
 def test_s175_27_a_removed_key_stops_the_gate_naming_it_and_the_upgrade(tmp_path: Path) -> None:
     """Spec 175 section 3: no session starts until the key is out of the config"""
     world = World.made(tmp_path, REFUSED)
