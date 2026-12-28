@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.436.0] - 2026-12-28
+
+### Changed
+
+- `app-token`, `app-login` and `app-logout` run from v2's modules. Their arguments, exit codes and stored files stay, and `app-token` still prints the token alone, or git's credential lines. `app-login` and `app-logout` now print JSON off a terminal like the other moved commands: `app-login` gives `login`, `app_id` and `path`; `app-logout` gives `login`, `app_id`, `revoked` and `why`, where `why` says what to do about a token GitHub didn't revoke, a line that was on stderr before. A session's `gh` helper starts the call budget from `shipmill.forge.budget`; a helper an earlier release wrote still works. No config change (#3708)
+
 ## [0.435.0] - 2026-12-28
 
 ### Changed
@@ -6362,7 +6368,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.435.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.436.0...HEAD
+[0.436.0]: https://github.com/shipmill/shipmill/compare/v0.435.0...v0.436.0
 [0.435.0]: https://github.com/shipmill/shipmill/compare/v0.434.0...v0.435.0
 [0.434.0]: https://github.com/shipmill/shipmill/compare/v0.433.0...v0.434.0
 [0.433.0]: https://github.com/shipmill/shipmill/compare/v0.432.0...v0.433.0
