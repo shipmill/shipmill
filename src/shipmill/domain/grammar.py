@@ -252,6 +252,9 @@ NETWORK = re.compile(
     r"|Network is unreachable|error connecting to|connection timed out|TLS handshake timeout",
     re.IGNORECASE,
 )
+# #3719: Claude Code's own error when the network keeps it from Claude's API, read nowhere else, so the ENOTFOUND
+# of a project's own command never counts
+CLAUDE_UNREACHED = re.compile(rf"{NETWORK.pattern}|\bENOTFOUND\b|Can['\u2019]t reach the API server", re.IGNORECASE)
 # #2493 (D-183): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
 # reads one: the calls whose network failure is the host's, never a project's own command's output;
 # a git part counts only when its subcommand talks to a remote (git_remote)
