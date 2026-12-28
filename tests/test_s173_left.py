@@ -175,3 +175,13 @@ def test_2668_only_an_ok_end_of_the_probe_lifts_a_refusal_however_long_it_ran(
     noted_by_end(seams, probe, end, EndReads(lambda: over - MINUTE, lambda: False), over, False)
     found = load_preflight(tmp_path, Preflight.REFUSED, key)
     assert found is not None and found.holds is not lifts
+
+
+@pytest.mark.parametrize("text", ["{", '{"cause": "claude_auth"}'])
+def test_2492_a_malformed_pause_record_is_refused_naming_its_file(tmp_path: Path, text: str) -> None:
+    path = preflight_path(tmp_path, Preflight.CLAUDE, "login")
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ShipmillError, match=r"login\.json is malformed"):
+        load_preflight(tmp_path, Preflight.CLAUDE, "login")
+    assert path.read_text(encoding="utf-8") == text
