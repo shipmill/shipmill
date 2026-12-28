@@ -528,10 +528,10 @@ last, which holds the docs and this row:
 
 | Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
 |---|---|---|---|---|
-| 4.5 setup and the rest, spec 175 | 8 | 25,357 | 22,756 | 19,673 and 17,233 |
+| 4.5 setup and the rest, spec 175 | 8 | 25,255 | 22,624 | 19,593 and 17,137 |
 
 Its code is 1.1 times as long as the code it replaced, and 0.9 times what spec 175 gave its slices. The
-tests grew by about 100 lines (5,413 added, 5,315 deleted).
+tests grew by about 100 lines (5,394 added, 5,283 deleted).
 
 The effort was not measured, so its column stands as the first estimate. Most of a move's lines
 are lifted, so they cost less than new ones.

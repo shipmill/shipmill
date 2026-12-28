@@ -1507,7 +1507,7 @@ def test_s175_27_no_v2_module_calls_the_old_settings_reader() -> None:
 def test_s175_30_the_page_measures_the_phase() -> None:
     page = (Path(__file__).resolve().parent.parent / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
     size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
-    assert "| 4.5 setup and the rest, spec 175 | 8 | 25,357 | 22,756 | 19,673 and 17,233 |" in size
+    assert "| 4.5 setup and the rest, spec 175 | 8 | 25,255 | 22,624 | 19,593 and 17,137 |" in size
 
 
 # What spec 174's section 4 lists as deleted in the phase

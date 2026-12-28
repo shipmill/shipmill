@@ -2069,3 +2069,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/domain/gate/worktrees.py, src/shipmill/host/worktrees.py, src/shipmill/ops/worktrees.py, worktrees, gate, docs/specs/002-*
 - Enforced by: tests/test_worktrees_3768.py
 - Supersedes: D-127
+
+## D-246: A write reads past an unknown key of [agents], and refuses a value it can't read
+
+- Decided: 2026-12-28, in shipmill/shipmill#3712
+- Rule: Refines D-234, whose last clause, that the writer refuses an unknown key of [agents], no longer holds; the rest stands. shipmill gh, a person's reads and every write read the working tree's [agents] table alone, by one function of policy. A key there that no parser declares, a removed one included, is read past and named, and no other table is read. A malformed value of a known key, and a file that isn't valid TOML, refuse the write with exit 2, --as-host included, so a write never falls back to the person's login because the table couldn't be read
+- Why: A leftover key or a bad [lanes] value would otherwise stop every write, the one that sends the fix included
+- Applies to: src/shipmill/policy/settings.py, src/shipmill/policy/gh_identity.py, src/shipmill/forge/writer.py, src/shipmill/forge/person_reads.py, src/shipmill/commands/gh.py, [agents]
+- Enforced by: tests/test_agents_alone.py
