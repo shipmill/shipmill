@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.428.0] - 2026-12-28
+
+### Added
+
+- `shipmill upgrade` offers `workflows-major` from a shipmill whose major version is above the one a repository's workflows pin: it moves the `uses:` lines of shipmill's workflows to that major version, writes a local land job anew, and changes nothing else. No 0.x release offers it (#3707)
+
+### Changed
+
+- v2: `shipmill upgrade` and `shipmill merge-checks` run on the v2 packages, and `shipmill.upgrades`, `shipmill.merge_checks`, `shipmill.landing` and `shipmill.deploy_runner` are gone. Off a terminal both print JSON, with `--text` for the lines: `upgrade --json` prints an object with the list under `upgrades`. `upgrade --propose` still prints lines everywhere, so the release summary keeps them, and now runs only in a GitHub Actions job with `GH_TOKEN` set, refusing an agent's session. An issue it opens shows in the item cache at once (#3707)
+
 ## [0.427.0] - 2026-12-28
 
 ### Changed
@@ -6287,7 +6297,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.427.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.428.0...HEAD
+[0.428.0]: https://github.com/shipmill/shipmill/compare/v0.427.0...v0.428.0
 [0.427.0]: https://github.com/shipmill/shipmill/compare/v0.426.2...v0.427.0
 [0.426.2]: https://github.com/shipmill/shipmill/compare/v0.426.1...v0.426.2
 [0.426.1]: https://github.com/shipmill/shipmill/compare/v0.426.0...v0.426.1
