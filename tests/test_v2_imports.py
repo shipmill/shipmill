@@ -1968,6 +1968,39 @@ def test_s171_44_no_entry_waits_on_the_operations_and_the_page_names_the_one_tha
     assert "| 4.2 operations, spec 171 | 28 | 67,627 | 50,049 | 31,670 and 32,285 |" in size
 
 
+# proves: S-173-35
+def test_s173_35_no_entry_waits_on_the_gate() -> None:
+    marked = re.compile(r"\b4\.3\b|\bspec 173\b")
+    assert [entry[:2] for entry in ALLOWED if marked.search(entry[3])] == []
+    assert [entry[:2] for entry in STARTS_ALLOWED if marked.search(entry[2])] == []
+
+
+DELETED_IN_4_3 = (
+    *("gate", "walk", "start", "snapshot", "findings", "item_records", "item_cache", "tick_read", "gate_files"),
+    *("worktrees", "catch_up", "sandbox", "sandbox_grant", "host_pause", "claude_auth", "claude_token"),
+    *("claude_pause", "permission_notice", "label_waits", "scripts/precheck", "gitrepo"),
+)
+"""Spec 173 section 4's first list: the modules the phase deletes"""
+
+
+# proves: S-173-36
+def test_s173_36_the_modules_the_phase_deletes_are_gone() -> None:
+    spec = (Path(__file__).resolve().parent.parent / "docs" / "specs" / "173-v2-gate.md").read_text(encoding="utf-8")
+    listed = spec.split("- **Deleted in this phase:**", 1)[1].split("- **Shared, for a narrow edit:**", 1)[0]
+    assert set(re.findall(r"`src/shipmill/([a-z_/]+)\.py`", listed)) == set(DELETED_IN_4_3)
+    assert [name for name in DELETED_IN_4_3 if (SRC / f"{name}.py").exists()] == []
+
+
+# proves: S-173-37
+def test_s173_37_the_golden_files_and_the_old_ticks_cases_are_gone_and_the_page_has_the_measures() -> None:
+    """`tests/test_v2_cases.py` holds that each case of `docs/v2-cases/gate.md` names a test that exists"""
+    root = Path(__file__).resolve().parent.parent
+    assert [name for name in ("tick_cases.py", "golden/gate") if (root / "tests" / name).exists()] == []
+    page = (root / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
+    size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
+    assert "| 4.3 gate and tick, spec 173 | 31 | 89,732 | 25,327 | 20,934 and 17,931 |" in size
+
+
 # -- S-173-4: `host`, D-237's rules -------------------------------------------------------------
 
 LIFTED = (

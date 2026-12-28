@@ -317,6 +317,7 @@ def test_retention_keeps_the_logs_gate_json_and_handed_json_name() -> None:
     assert world.journal.retained[1:] == [(ENDED + MINUTE, {ONE, TWO, THREE})]
 
 
+# proves: S-173-24
 def test_a_history_that_cant_be_written_is_its_first_line_and_changes_nothing_else() -> None:
     world = RunWorld()
     world.journal.broken = ShipmillError("ticks.jsonl line 2 is malformed\nmore")

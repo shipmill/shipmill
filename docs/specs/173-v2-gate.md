@@ -1,6 +1,6 @@
 # S-173: v2 phase 4.3, the gate and its tick: moved in slices the old gate runs on, then switched in one pull request
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -330,10 +330,10 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
 
 ## Acceptance criteria
 
-- S-173-1: `tests/tick_cases.py` runs each whole-tick case of the old tests and compares its decision,
+- S-173-1: dropped in #3638, see S-173-37: `tests/tick_cases.py` runs each whole-tick case of the old tests and compares its decision,
   printed lines, refusal, changed state files and ordered effects with `tests/golden/gate/`, and a run
   that differs fails naming the case and the field
-- S-173-2: recording twice gives the same files byte for byte, and no golden file holds a token, a
+- S-173-2: dropped in #3638, see S-173-37: recording twice gives the same files byte for byte, and no golden file holds a token, a
   temporary path or the host's name
 - S-173-3: `docs/v2-cases/gate.md` names, for each commit on `gate.py` and `walk.py` that says
   `Fixes #N`, the test that holds it or why it is struck
@@ -465,3 +465,62 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
 - shipmill/shipmill#3638: S-173-35, S-173-36, S-173-37
 
 ## Verification
+
+Checked on `main` with shipmill/shipmill#3730 and the pull request that adds this section: every test that names a criterion
+ran and passed (`shipmill script specs coverage --spec 173` lists them), and the code named below was read. Each
+line gives the pull request that built it. A comparison with an earlier release was run on that release's
+published wheel, whose answers are kept as fixtures. The golden files were compared until the last pull
+request, which deletes them.
+
+- S-173-1: dropped in #3638, see S-173-37. shipmill/shipmill#3646 built it, and it held until then
+- S-173-2: dropped in #3638, see S-173-37. shipmill/shipmill#3646 built it, and it held until then
+- S-173-3: shipmill/shipmill#3646: `docs/v2-cases/gate.md`, its table "Lost fixes": each fix with the test that holds it or
+  why it is struck; `tests/test_v2_cases.py` fails on a test that doesn't exist, holds
+- S-173-4: shipmill/shipmill#3641: `tests/test_v2_imports.py`: the 16 modules are in `host`, and only the listed starts of a
+  process are outside it, holds
+- S-173-5: shipmill/shipmill#3649: `tests/test_worktrees.py`: 29 worktrees judged as 0.415.1 judged them, holds
+- S-173-6: shipmill/shipmill#3650: `tests/test_s173_sandbox.py`: settings and grants as three releases built them, holds
+- S-173-7: shipmill/shipmill#3648: `tests/test_s173_credential.py`: the check, the pause and one an earlier release wrote, holds
+- S-173-8: shipmill/shipmill#3660: `tests/test_s173_host_pauses.py`: pauses of all seven causes written by 0.417.0; that the wheel
+  is held by v2's was run by hand and is kept beside the fixture, holds
+- S-173-9: shipmill/shipmill#3653: `tests/test_s173_session_logs.py`: the end, denials and refusals of each recorded log, holds
+- S-173-10: shipmill/shipmill#3663: `tests/test_s173_launch.py`: arguments, settings, prompt, folder and environment of 177 cases as
+  0.417.0 gave them, holds
+- S-173-11: shipmill/shipmill#3663: `tests/test_s173_launch.py`: a live, dead and stalled session, and a pid another process
+  took, holds
+- S-173-12: shipmill/shipmill#3651: `tests/test_s173_state_files.py`: each file 0.415.1 wrote is read and written back with the
+  same bytes, holds
+- S-173-13: shipmill/shipmill#3651: `tests/test_s173_state_files.py`: the keys of each file, holds
+- S-173-14: shipmill/shipmill#3656: `tests/test_s173_start.py`: about 500 cases as 0.415.1 answered them, holds
+- S-173-15: shipmill/shipmill#3655: `tests/test_s173_change_check.py`: 65 cases, each with its calls in order, as 0.415.1, holds
+- S-173-16: shipmill/shipmill#3658: `tests/test_s173_precheck.py`; `commands/state_watch.py` and `commands/gate.py` read: both use the
+  command's `read`, holds
+- S-173-17: shipmill/shipmill#3658: `tests/test_s173_command.py`: the real command's tick beside its running session calls `gh` not
+  once; `tests/test_s173_tick_sessions.py`: only a renewal that is due asks GitHub, holds
+- S-173-18: shipmill/shipmill#3652: `tests/test_s173_18_sweep_writes.py`: titles, bodies and labels as the release wrote them, holds
+- S-173-19: shipmill/shipmill#3659: `tests/test_s173_walk.py`, holds
+- S-173-20: shipmill/shipmill#3664: `tests/test_s173_listing.py` and `tests/test_s141_listing.py`: the JSON and both views as
+  0.417.0 printed them, holds
+- S-173-21: shipmill/shipmill#3674 and shipmill/shipmill#3680 against the golden files; each case now has the lasting test
+  `docs/v2-cases/gate.md` names, holds
+- S-173-22: shipmill/shipmill#3674 and shipmill/shipmill#3680: `tests/test_s173_tick_rules.py`, holds
+- S-173-23: shipmill/shipmill#3680 against the golden files; now `tests/test_s173_tick_launching.py` and
+  `tests/test_s173_tick_launch_many.py`, holds
+- S-173-24: shipmill/shipmill#3685: `tests/test_s173_run_recording.py`: `ERROR` with its fix; `tests/test_s173_run_after.py`: a
+  prune and a catch-up that fail; `tests/test_s173_run_journal.py`: a journal that fails, holds
+- S-173-25: shipmill/shipmill#3692: `tests/test_s173_command.py` runs the command in a process of its own, with stand-ins for
+  `claude` and `gh`; the old modules are gone, holds
+- S-173-26: dropped in #3634, see choice 1
+- S-173-27: dropped in #3634, see choice 1
+- S-173-28: dropped in #3634, see choice 1
+- S-173-29: shipmill/shipmill#3730: `tests/test_s173_19_limit_pauses.py`, holds
+- S-173-30: shipmill/shipmill#3730: `tests/test_s173_19_limit_pauses.py`, holds
+- S-173-31: shipmill/shipmill#3722: `tests/test_s173_what_the_record_says.py`, holds
+- S-173-32: shipmill/shipmill#3722: `tests/test_s173_what_the_record_says.py`: the walk's listing and `state triage`, holds
+- S-173-33: shipmill/shipmill#3722: D-240 and `docs/gate-walk.md`, read by `tests/test_s173_what_the_record_says.py`, holds
+- S-173-34: shipmill/shipmill#3723: `tests/test_s173_recorded_waits.py`: no shipped file names the label, holds
+- S-173-35: the pull request that adds this section: `tests/test_v2_imports.py`, for imports and for starts of a
+  process, holds
+- S-173-36: the same: `tests/test_v2_imports.py`, for each module of section 4's first list, holds
+- S-173-37: the same: `tests/test_v2_imports.py` for the files and the measures, `tests/test_v2_cases.py` for the
+  test of each case, holds

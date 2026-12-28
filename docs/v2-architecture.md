@@ -115,7 +115,7 @@ such as the reader of a gate's job beside its record, is split between them.
 | `host/git.py`: git on the checkout, `Git` | `gitrepo.py` |
 | What a checkout says at a ref: its settings, the merge base, a spec's or a release's tree, a branch's state, two heads compared | 13 modules of `store` that read git |
 | What a push would send, and the leak scan of it | `forge/push.py`, `forge/gitleaks.py` |
-| A session's process: its start, whether it lives, its stop | `host/claude_session.py` since spec 173, and the `ps` read of `store/launches.py` |
+| A session's process: its start, whether it lives, its stop | `host/claude_session.py` and `host/processes.py` since spec 173 |
 | Worktrees: listing, adding and removing them, and what git says of one: its changes, the branches that hold its head | `worktrees.py`, `gate.py`, and `tree_kept` of `store/launches.py` |
 | launchd, the sandbox, the free disk, Claude's credential and login | `launchd.py`; the sandbox in `host/sandbox.py`, the free disk in `host/disk.py`, the credential and login in `host/claude.py` since spec 173 |
 
@@ -492,6 +492,18 @@ last, which holds the docs and this row:
 Its code is again as long as the code it replaced, and 0.9 times what spec 171 gave its slices. The tests
 grew by about 15,100 lines (32,386 added, 17,303 deleted), the recordings of the last release's writes
 not counted apart.
+
+4.3 is built. Its pull requests were measured on 2026-12-28, as 4.2's were: the build issues of spec 173 but
+the last, which holds the docs and this row. Slices 16 to 18 took ten pull requests for their three rows, and
+four more moved names and tests for the switch:
+
+| Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
+|---|---|---|---|---|
+| 4.3 gate and tick, spec 173 | 31 | 89,732 | 25,327 | 20,934 and 17,931 |
+
+Its code is 1.2 times as long as the code it replaced, and as long as spec 173 gave its slices. Of the 67,411
+lines the tests added, 42,475 were golden files, recordings and fixtures. The last pull request deletes the golden
+files with the old whole-tick tests, about 56,000 lines, so they are not in the row.
 
 The effort was not measured, so its column stands as the first estimate. Most of a move's lines
 are lifted, so they cost less than new ones.

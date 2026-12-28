@@ -463,7 +463,7 @@ Each commit on the two files that says `Fixes #N` (S-173-3), newest first
 | `6fc221af9`, #3217, #3523: a claim is one compare-and-swap for sessions and the gate | `tests/test_s173_tick_launching.py::test_s173_23_a_due_landing_claims_its_pull_request`, `tests/test_s173_tick_sessions.py::test_the_tick_after_a_session_releases_its_claims_and_no_one_elses` |
 | `82021c92a`, #3522: the limit report's comment goes through the write frame | `tests/test_s173_tick_sessions.py::test_a_limit_ends_comment_names_the_worktrees_of_its_own_item` |
 | `71a4507f7`, #3496: a cursor that doesn't move on fails the change check's read | `tests/test_3496_whole_reads.py::test_3496_a_change_check_with_no_cursor_fails` |
-| `32e5871fd`, #3376: `factory` runs from `commands/` | struck: it moved the launch records' types and readers out of the gate as they were; `gate.json`'s cases are the golden files' |
+| `32e5871fd`, #3376: `factory` runs from `commands/` | struck: it moved the launch records' types and readers out of the gate as they were; `gate.json`'s cases are in the table above |
 | `81c9bb434`, #3237, #3374: `status` runs from `commands/` | struck: it moved names `status` shared with the gate out of it as they were |
 | `80ec109a8`, #3453: `domain` split into its base and five areas | struck: it changed import lines alone |
 | `3e6a9f790`, #3371: the gate walks the watch's row as the watch made it | `tests/test_s169_watch_row.py::test_s169_28_the_gate_walks_the_rows_the_watch_made` |

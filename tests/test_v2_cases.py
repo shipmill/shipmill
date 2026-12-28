@@ -118,13 +118,15 @@ NO_LIST = {
 def test_s169_8_each_moved_command_has_a_case_list() -> None:
     """S-169-8, spec 169 section 7: one list per moved command, named as its module; a page with a
     hyphen in its name, which no module has, is a shared reader's. `gate`'s list comes before its
-    command moves (S-173-3); spec 173's switch puts it in MOVED and drops it here"""
-    assert {path.stem for path in PAGES if "-" not in path.stem} == {*commands.MOVED.values(), "gate"} - NO_LIST
+    command moved (S-173-3)"""
+    assert {path.stem for path in PAGES if "-" not in path.stem} == {*commands.MOVED.values()} - NO_LIST
 
 
+# proves: S-173-3, S-173-21
 @pytest.mark.parametrize("path", PAGES, ids=lambda path: path.stem)
 def test_s169_8_each_case_names_a_test_that_exists_or_a_reason(path: Path) -> None:
-    """S-169-8: the lists on disk break no rule"""
+    """S-169-8: the lists on disk break no rule. `gate.md`'s hold the whole-tick cases and the fixes of the old gate
+    (S-173-3, S-173-21, S-173-37)"""
     check = untested if "-" in path.stem else broken
     assert check(path.read_text(encoding="utf-8"), ROOT) == []
 

@@ -87,6 +87,7 @@ def test_the_first_stop_of_a_stalled_session_is_recorded_and_a_later_one_is_not(
 # -- the claims of a session that works, at max_sessions 1
 
 
+# proves: S-173-17
 @pytest.mark.parametrize(("left", "after"), [(29, 60), (30, 30), (59, 59)])
 def test_a_working_sessions_claims_are_renewed_once_under_half_the_lease_is_left(left: int, after: int) -> None:
     world, last = World(), claimed(FIRST, 3, 5, minutes=left)

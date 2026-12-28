@@ -17,7 +17,7 @@ A change on GitHub reaches a gate session's first step late, twice over
 - **The session reads it all again.** The tick read the state seconds before it launched the
   session, and the change check's data is already in `known.json` for the tier reads, but the
   session gets none of it: its prompt says "Rerun watch_state.py for the details"
-  (`src/shipmill/gate.py`, `UNTRUSTED`), and it reads the repo in full. #842 measured that as
+  (`src/shipmill/domain/gate/prompt.py`, `UNTRUSTED`), and it reads the repo in full. #842 measured that as
   "17 to 31% of a headless session's main-thread time (36 min in one repo, 22.5 min in
   another), 44 to 121 s a call" (#1515)
 - **Each walk reads tier 6 whole.** A walk that reaches tier 6 runs `triage_state.py` over every
@@ -151,7 +151,7 @@ before the launch:
 It is a local cache of the forge, like `known.json` (N-2): the session never takes a row from it
 without checking that the forge still matches.
 
-**The prompt.** A launched session's prompt (`src/shipmill/gate.py`, `prompt`) replaces "Rerun
+**The prompt.** A launched session's prompt (`src/shipmill/domain/gate/prompt.py`, `prompt`) replaces "Rerun
 watch_state.py for the details" with `Run watch_state.py <owner/repo> --snapshot <path> <flags>
 for the details: it reads the state again when it changed since the gate read it.`,
 `<owner/repo>` being the repo the gate read, `<path>` the snapshot's absolute path, and `<flags>`

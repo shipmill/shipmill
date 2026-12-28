@@ -109,7 +109,7 @@ def test_a_malformed_tick_json_ends_the_run_before_it_acts_and_stays() -> None:
 # -- an error
 
 
-# proves: S-045-3, S-048-9
+# proves: S-045-3, S-048-9, S-173-24
 def test_an_error_is_recorded_by_its_first_line_with_the_dry_run_as_its_fix_and_goes_on() -> None:
     world = unread(RunWorld(), ShipmillError("the state read failed: boom\nmore"))
     world.catch_up = lambda: True

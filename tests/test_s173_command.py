@@ -97,13 +97,17 @@ def record_of(world: World) -> dict[str, object]:
     return kept
 
 
+# proves: S-173-17
 def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Path) -> None:
     world = World.made(tmp_path)
     first = launched(world)
     assert first["claims"]["numbers"] == [NEW] and not freed(world)
 
+    asked = world.calls("gh")
+    assert asked  # the launch's own reads, so an unchanged list below says something
     running = world.gate()
     assert (running.returncode, running.stderr) == (0, "")
+    assert world.calls("gh") == asked  # S-173-17: no claim is due for renewal, so GitHub isn't asked
     assert f"RUNNING: session {first['session']} on ISSUES UNREAD acme/web" in running.stdout
     assert record(world)["session"] == first["session"] and not freed(world)
 

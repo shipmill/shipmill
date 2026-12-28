@@ -81,7 +81,7 @@ def test_a_prune_is_due_prune_hours_after_the_last_one() -> None:
     assert world.run(later=MINUTE).prune == PruneRun(True)
 
 
-# proves: S-045-2, S-045-6
+# proves: S-045-2, S-045-6, S-173-24
 @pytest.mark.parametrize("world", [held(), launching()], ids=["held", "launch"])
 def test_a_prune_that_fails_is_its_first_line_and_changes_nothing_else(world: RunWorld) -> None:
     world.judged = ShipmillError("prune stopped at tmp/wt-done: HTTP 502\nmore")
@@ -221,6 +221,7 @@ def test_a_catch_up_turned_off_or_not_given_is_no_phase_that_ran() -> None:
     assert world.seconds()["catch_up"] == 1.0
 
 
+# proves: S-173-24
 @pytest.mark.parametrize("which", ["git", "the config"])
 def test_a_catch_up_that_fails_is_its_first_line_and_changes_nothing_else(which: str) -> None:
     def unreadable() -> bool:
