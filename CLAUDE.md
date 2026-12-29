@@ -6,7 +6,7 @@ its own workflows.
 
 ## Layout
 
-- `src/shipmill/`: the package and CLI (`shipmill.cli:run`)
+- `src/shipmill/`: the package and CLI (`shipmill.commands.entry:run`)
 - `skills/<name>/`: `SKILL.md` plus `scripts/`, `agents/`, `references/`; shipped in the
   wheel because the plugin's skills and the scripts' guards need them
 - `.github/workflows/`: CI and the reusable release and operate workflows
@@ -36,7 +36,7 @@ actionlint .github/workflows/*.yml
 
 - An agent runs the fast checks and the touched files' tests and leaves the full suite to the PR's CI
 - Package code needs Python 3.14 and strict mypy
-- A skill script is a guard and a shim alone, its logic a package module (D-185): only those
+- A skill script is a guard and a command alone, its logic a package module (D-185): only those
   few lines must stay Python 3.10 compatible, standard library only
 
 ## Rules
