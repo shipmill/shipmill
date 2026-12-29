@@ -41,9 +41,9 @@ def _agent_defaults(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...]:
 
 
 def _author_for_credit(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...] | None:
-    """[agents] author = "app" when it takes over what the config's credit does, else None.
-    credit = "decider" names a merge's deciders only where the App writes (app_id) and author
-    is unset (S-051-3, S-051-4); any other config merges the same without credit"""
+    """[agents] author = "app" when it says what the config's credit asked for, else None. No merge reads
+    credit now; credit = "decider" named a merge's deciders only where the App writes (app_id) and author
+    is unset (S-051-3, S-051-4), and any other config merges the same without it"""
     agents = raw.get(AGENTS_TABLE)
     if agents is None:
         return (Author.APP.value,)
@@ -233,9 +233,9 @@ CATALOGUE: tuple[Upgrade, ...] = (
         needs_table=True,
         removes="credit",
         changes=(
-            '[agents] credit goes, and merges stay as they are: credit = "decider" becomes author = "app", which'
-            " names the decider in Co-authored-by the same way; no line takes its place where credit adds no"
-            ' trailer of its own, which is with credit = "off", with author set, or without app_id'
+            '[agents] credit goes, which no merge reads: credit = "decider" becomes author = "app", so a merge names'
+            ' its deciders in Co-authored-by again; no line takes its place with credit = "off", with author set,'
+            " or without app_id, and merges stay as they are there"
         ),
         why=_STRICT_WHY,
         off='delete author from [agents], and a merge names no decider; credit = "off" was the default',

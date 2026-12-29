@@ -312,8 +312,9 @@ These upgrades retire old keys outright, keeping every other line of the config:
 `shipmill upgrade --apply drop-roadmap` deletes the `[roadmap]` table, from its header to the
 next table's header, moving its `wip` to `[agents]` when `[agents]` exists and sets none (which
 turns that limit on, as nothing reads `[roadmap]`). `stable-every-batch` takes out
-`[lanes.stable] min_soak_days` (spec 029). Six more take out the other keys (spec 169), and none of
-them changes what shipmill does in the repo:
+`[lanes.stable] min_soak_days` (spec 029). Six more take out the other keys (spec 169). Only
+`drop-agents-credit` can change what shipmill does in the repo: where it writes `author = "app"`, a merge
+names its deciders in `Co-authored-by` again, which `credit` alone no longer makes it do:
 
 | Upgrade | Takes out | Puts in its place |
 |---|---|---|

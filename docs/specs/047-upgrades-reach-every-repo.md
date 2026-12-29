@@ -247,7 +247,7 @@ until it reads none, then decide.
 - D-10: the maintainer accepts or declines; shipmill proposes
 - D-14, D-54: the gate writes as the App, and without it shipmill writes nothing
 - D-58: the gate's timed sections run on its sweep (it supersedes D-57)
-- D-249 (supersedes D-63): a deprecated key is refused only once no connected repo relies on it
+- D-249 (supersedes D-63): a key goes with no deprecation before it, and its upgrade stays to take it out (at the time of this spec it was refused only once no connected repo relied on it)
 - D-171: the proposal runs once per gate version and config, not on every sweep (#2503)
 
 ## Issues

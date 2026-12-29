@@ -505,7 +505,7 @@ decisions section 3 retires or rewords there:
   and no read in `store` or `forge` takes a `marker` parameter (S-3, S-8, S-9)
 - S-166-24: `GitHubReads`, `GitHubDirection`, `item_list` and `item_facts` are in `forge/`
   (S-1)
-- S-166-25: (since #3729 `gh_call.run` and `scripts/gh_call.py` are gone: callers use `forge.call`, which keeps the rest) `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
+- S-166-25: (since #3729 `scripts/gh_call.py` is gone, and `gh_call.run` is `src/shipmill/forge/gh_call.py`'s, which calls `forge.call` as this says) `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
   `scripts/gh_call.py` holds a guard and a call alone (F-2, F-6)
 - S-166-26: `forge` imports nothing of `app_gh` or `store.credential_pauses`, and `app_gh` imports
   `is_read` and `api_endpoint` from `forge` (F-4, F-5)

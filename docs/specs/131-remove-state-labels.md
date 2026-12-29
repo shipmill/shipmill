@@ -149,8 +149,8 @@ print no label), after the build issue.
 ## Decisions relied on
 
 - D-154: no state label is written or read; every walk skips tiers 4 and 6 by the list read. This spec's pull request records it; it supersedes D-142 and keeps its tier skip and `listed.json`
-- D-249 (supersedes D-63): the deprecated key keeps loading, warns, and is refused only by its own decision
-- D-250 (supersedes D-64): that refusal comes no sooner than 14 days after the deprecating release
+- D-249 (supersedes D-63): `state_labels` is a removed key, refused as one shipmill doesn't know (at the time of this spec it was deprecated: it loaded and warned)
+- D-250 (supersedes D-64): a removed key turns off no feature alone, and no 14 days come before its removal, as they did at the time of this spec
 - D-87: `listed.json` is a cache of what the gate read and decides no hand
 - D-242: no label marks a recorded wait (at the time of this spec, `text-wait` did, written with the link change and never by a reconcile)
 - D-58: the change check is the tick's one question about change; the list read is asked only by a walk that reaches tier 4

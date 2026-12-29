@@ -120,8 +120,8 @@ behaviour.
 ## Decisions relied on
 
 - D-4: settings live in `.github/shipmill.toml`
-- D-249 (supersedes D-63): a config that loaded keeps loading; a refusal is the maintainer's decision on evidence
-- D-250 (supersedes D-64): a refused key stops only its feature, and is refused no sooner than 14 days after its deprecation
+- D-249 (supersedes D-63): a removed key stops the command, naming the key (at the time of this spec a config that loaded kept loading)
+- D-250 (supersedes D-64): only a bad value of a known key stops its feature alone, for the two cases it names (at the time of this spec a removed key did too, 14 days after its deprecation)
 
 ## Issues
 

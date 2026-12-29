@@ -204,8 +204,8 @@ this spec:
 
 - D-5: this spec merges before its build
 - D-32: departed from by the `D-n` above for `[agents] wip`; its roadmap and milestone rules stand
-- D-249 (supersedes D-63): a deprecated key keeps loading and `doctor` warns; refusal is its own decision, on evidence
-- D-250 (supersedes D-64): a refused key stops only its feature, no sooner than 14 days after its deprecation
+- D-249 (supersedes D-63): a key goes with no deprecation before it (at the time of this spec a deprecated key kept loading and `doctor` warned)
+- D-250 (supersedes D-64): a removed key turns off no feature alone (at the time of this spec a refused key did, 14 days after its deprecation)
 - D-111: the gate writes nothing to GitHub to hold a plan, as spec 130 holds a build row; the questions count is spec 120's, applied through spec 130's `questions` clause
 
 ## Issues

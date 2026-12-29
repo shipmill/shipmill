@@ -244,7 +244,7 @@ reads them.
 - D-10: intake stays `observe` or `propose`
 - D-15: the gate starts nothing under a hold; this spec extends the hold to the skills
 - D-21: a `propose` step that needs an answer uses the needs-decision protocol
-- D-249 (supersedes D-63): a deprecated key or reading warns and is never refused on a release count; it replaces D-32's path for `prs`
+- D-249 (supersedes D-63): `prs` is a removed key, refused as one shipmill doesn't know (at the time of this spec it warned, and was never refused on a release count)
 - D-232: the prompt's words set no level, which ends the legacy reading D-63 kept
 - D-48: `[decisions]` keeps deciding inside a stage; `[autonomy]` stays the stage-level switch
 - D-50: the skills run the CLI as `uvx shipmill==<version>`
