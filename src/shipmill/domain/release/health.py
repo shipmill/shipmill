@@ -88,10 +88,10 @@ def probe(http: Http, url: str, deployed: Version | None) -> Probe:
 
 def named_version(body: str) -> str | None:
     """The version a health body names: a JSON object's top-level string `version`; any
-    other body names none"""
+    other body, one Python can't read included, names none"""
     try:
         found = json.loads(body)
-    except json.JSONDecodeError:
+    except ValueError, RecursionError:  # JSONDecodeError, an integer past Python's digit limit, or deep nesting
         return None
     if isinstance(found, dict) and isinstance(found.get("version"), str):
         return str(found["version"])
