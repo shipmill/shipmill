@@ -28,7 +28,12 @@ def ready(target: Path, shown: Path, *, folder: bool = False) -> None:
     a file, or one in a folder this user can't write to"""
     if target.exists() and target.is_dir() is not folder:
         raise ShipmillError(f"{shown} is {'a file, not a folder' if folder else 'a folder, not a file'}")
-    there = next(path for path in (target, *target.absolute().parents) if path.exists())
+    above = (target, *target.absolute().parents)
+    if broken := next((path for path in above if path.is_symlink() and not path.exists()), None):
+        if folder or broken != target or not target.resolve().parent.is_dir():
+            raise ShipmillError(f"{shown} can't be written: {broken.name} is a link to nothing")
+        above = (target.resolve().parent,)  # the write makes the file the link names
+    there = next(path for path in above if path.exists())
     if there != target and not there.is_dir():
         raise ShipmillError(f"{shown} is under {there.name}, which is a file")
     if not os.access(there, os.W_OK):

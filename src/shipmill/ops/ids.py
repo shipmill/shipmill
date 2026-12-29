@@ -3,7 +3,7 @@ ref, so two branches never take the same one, or, when the caller asks, counted 
 
 import functools
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Protocol, Self
 
@@ -31,6 +31,10 @@ class Tree(Protocol):
 
     def names_in(self, folder: str, /) -> Sequence[str]:
         """The names of a folder's own files; none without the folder"""
+        ...
+
+    def real(self, path: str, /) -> str | None:
+        """The path with its links followed; None for one a link leads out of the tree"""
         ...
 
     def text(self, path: str, /) -> str | None:
@@ -74,10 +78,12 @@ class Places:
 
 @dataclass(frozen=True, slots=True)
 class Use:
-    """An id a tree has. `file` tells one REVIEW.md's I-1 from another's, and is empty for every other id"""
+    """An id a tree has. `file` tells one REVIEW.md's I-1 from another's, and is empty for every other id.
+    `words` tell the item from another of the same id: a spec's file name, else its title or text"""
 
     id: ReservedId
     file: str = ""
+    words: str = field(default="", compare=False)
 
 
 def uses(tree: Tree, places: Places, series: Iterable[Series] = tuple(Series)) -> frozenset[Use]:
@@ -86,20 +92,25 @@ def uses(tree: Tree, places: Places, series: Iterable[Series] = tuple(Series)) -
     found: set[Use] = set()
     if Series.DECISION in asked:
         entries = (e for path in places.logs for e in decision_log.parse(tree.text(path) or "")[0])
-        found |= {Use(ReservedId(Series.DECISION, e.number)) for e in entries if e.number}
+        found |= {Use(ReservedId(Series.DECISION, e.number), words=e.title) for e in entries if e.number}
     if Series.SPEC in asked:
         specs = (name for folder in places.specs for name in tree.names_in(folder) if spec_format.is_spec(name))
-        found |= {Use(ReservedId(Series.SPEC, n)) for name in specs if (n := int(name.partition("-")[0]))}
+        found |= {Use(ReservedId(Series.SPEC, n), words=name) for name in specs if (n := int(name.partition("-")[0]))}
     if asked & DIRECTION:
         bodies = direction.read(tree.text).bodies.values()
-        lines = (ReservedId.of_line(line) for body in bodies for _, line in body.lines)
-        found |= {Use(id) for id in lines if id is not None and id.series in asked & DIRECTION}
+        lines = ((ReservedId.of_line(line), line) for body in bodies for _, line in body.lines)
+        found |= {Use(id, words=line) for id, line in lines if id is not None and id.series in asked & DIRECTION}
     if Series.RULE in asked:
-        for name in tree.names():
-            if PurePosixPath(name).name == REVIEW:
-                rules = rubric.parse(tree.text(name) or "", name)[0].important
-                found |= {Use(ReservedId(Series.RULE, rule.id.number), name) for rule in rules}
+        for name in _reviews(tree):
+            rules = rubric.parse(tree.text(name) or "", name)[0].important
+            found |= {Use(ReservedId(Series.RULE, rule.id.number), name, rule.text) for rule in rules}
     return frozenset(found)
+
+
+def _reviews(tree: Tree) -> frozenset[str]:
+    """Every REVIEW.md of the tree, one that is a link by the file it names"""
+    files = (tree.real(name) for name in tree.names() if PurePosixPath(name).name == REVIEW)
+    return frozenset(file for file in files if file is not None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,24 +209,39 @@ class Base(Protocol):
         """The ref's own files, which may hold more by now"""
         ...
 
+    def landed(self) -> Tree | None:
+        """The default branch's files, for a change made against another; None when the checkout lacks them"""
+        ...
+
     def had(self, series: Series, file: str, /) -> frozenset[int]:
         """Every number of the series the ref's history had, a review rule's in that file"""
         ...
 
 
 def added(work: Tree, base: Base) -> tuple[ReservedId, ...]:
-    """The ids the working tree has and the base lacks, a review rule's by its file. An id that was there before
-    is none of them: one the ref has by now, one its history had, or a rule of a file that moved"""
+    """The ids the working tree has and the base lacks, a review rule's by its file. An item that was there before
+    is none of them: one the ref or the default branch has by now, one a revert brings back, or a rule of a file
+    that moved. Another item of an id the ref has by now is one: the two collide"""
     places = Places()
-    new = uses(work, places) - uses(base.merged, places)
+    merged = uses(base.merged, places)
+    new = uses(work, places) - merged
     if not new:
         return ()
-    before = uses(base.merged, places) | uses(base.tip, places)
-    files = {name for name in work.names() if PurePosixPath(name).name == REVIEW}
+    before = {*merged, *uses(base.tip, places)}
+    files = _reviews(work)
     moved = {use.id for use in before if use.file and use.file not in files}
-    left = {use for use in new - before if not (use.file and use.id in moved)}
-    held = {key: base.had(*key) for key in {(use.id.series, use.file) for use in left}}
-    return tuple(sorted({use.id for use in left if use.id.number not in held[use.id.series, use.file]}))
+    same = _items(before)
+    left = {use for use in new if (use.id, use.words) not in same and not (use.file and use.id in moved)}
+    held = {key: base.had(*key) for key in {(use.id.series, use.file) for use in left - before}}
+    left = {use for use in left if use in before or use.id.number not in held[use.id.series, use.file]}
+    landed = base.landed() if left else None
+    if landed is not None:
+        same = _items(uses(landed, places))
+    return tuple(sorted({use.id for use in left if (use.id, use.words) not in same}))
+
+
+def _items(found: Iterable[Use]) -> frozenset[tuple[ReservedId, str]]:
+    return frozenset((use.id, use.words) for use in found)
 
 
 def unreserved(new: Sequence[ReservedId], listed: Callable[[Iterable[Series]], frozenset[ReservedId]]) -> list[str]:

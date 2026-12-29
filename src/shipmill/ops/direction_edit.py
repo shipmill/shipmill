@@ -64,6 +64,7 @@ class DirectionEdit:
             return document, document.insert(document.section_start(body.heading - 1), [line], pad=True), line
 
         self._vetted(body, placed(max(held, default=0) + 1)[0])
+        self.files.ready(body.path.as_posix())
         taken = numbers.take(Series(prefix.value), held)
         document, index, line = placed(taken.id.number)
         return LineAdded.of(self._write(body, document, Act.WRITTEN, index + 1, line), taken.reserved)

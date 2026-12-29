@@ -22,6 +22,9 @@ class Files(Protocol):
     def text(self, path: str, /) -> str | None:
         """The file's text, its line endings kept; None when there is no such file"""
 
+    def ready(self, path: str, /) -> None:
+        """Refuse a file that can't be written"""
+
     def write(self, path: str, text: str, /) -> None:
         """The file with this text, all of it or nothing"""
 

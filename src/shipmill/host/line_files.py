@@ -12,9 +12,12 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.protected import REVIEW
 from shipmill.domain.gate.reserved import DIRECTION as DIRECTION_IDS
 from shipmill.domain.gate.reserved import ReservedId, Series
+from shipmill.domain.gate.spec_format import is_spec
 from shipmill.host.checkout import working_tree
-from shipmill.host.git import Git
+from shipmill.host.git import REMOTE, Git
 from shipmill.host.review_files import review_text
+from shipmill.host.spec_folder import DEFAULT_DIR as SPECS
+from shipmill.host.spec_folder import ready
 from shipmill.policy.direction import DIRECTION, Text
 
 
@@ -27,6 +30,12 @@ class LineFiles:
 
     def text(self, path: str) -> str | None:
         return self.read(path)
+
+    def ready(self, path: str) -> None:
+        """Refuse a file `write` can't write, which needs its folder for the temporary one"""
+        target = (self.root / path).resolve()
+        ready(target, Path(path))
+        ready(target.parent, Path(path).parent, folder=True)
 
     def write(self, path: str, text: str) -> None:
         """Write atomically: a temporary file beside the target, renamed over it, so a reader
@@ -97,15 +106,24 @@ class WorkTree:
         return tuple(name for name in names if (self.root / name).is_file())
 
     def names_in(self, folder: str) -> tuple[str, ...]:
-        path = self.root / folder
-        return tuple(sorted(file.name for file in path.iterdir() if file.is_file())) if path.is_dir() else ()
+        return _in_folder(self, folder)
+
+    def real(self, path: str) -> str | None:
+        top, whole = self.root.resolve(), (self.root / path).resolve()
+        return whole.relative_to(top).as_posix() if whole.is_relative_to(top) else None
 
     def text(self, path: str) -> str | None:
-        """The file's text; None too for one a link leads out of the checkout to"""
-        file = self.root / path
-        if not file.is_file() or not file.resolve().is_relative_to(self.root.resolve()):
+        real = self.real(path)
+        if real is None or not (file := self.root / real).is_file():
             return None
         return file.read_bytes().decode("utf-8", errors="replace")
+
+
+def _in_folder(tree: WorkTree | CommitTree, folder: str) -> tuple[str, ...]:
+    """The names of the tree's files right in the folder, a link to it followed"""
+    real = tree.real(folder)
+    files = map(PurePosixPath, () if real is None else tree.names())
+    return tuple(file.name for file in files if file.parent.as_posix() == real)
 
 
 _LINK = "120000"  # the git mode of a symbolic link, whose blob is the link's target
@@ -120,6 +138,7 @@ class CommitTree:
         listed = self._git.run_bytes("ls-tree", "-r", "-z", "--full-tree", self._git.sha(rev)).split(b"\0")
         self._blobs: dict[str, str] = {}
         self._links: dict[PurePosixPath, str] = {}
+        self._targets: dict[PurePosixPath, str] = {}
         for entry in filter(None, listed):
             meta, _, name = entry.partition(b"\t")
             mode, kind, blob = meta.decode().split(" ")
@@ -129,29 +148,29 @@ class CommitTree:
                 self._blobs[os.fsdecode(name)] = blob
 
     def names(self) -> tuple[str, ...]:
-        linked = (path.as_posix() for path in self._links if self._followed(path.as_posix()) in self._blobs)
-        return (*self._blobs, *linked)
+        """Every file, and every link, whatever it names: following each would read its blob"""
+        return (*self._blobs, *(path.as_posix() for path in self._links))
 
     def names_in(self, folder: str) -> tuple[str, ...]:
-        real = self._followed(folder)
-        files = map(PurePosixPath, () if real is None else self.names())
-        return tuple(file.name for file in files if file.parent.as_posix() == real)
+        return _in_folder(self, folder)
 
     def text(self, path: str) -> str | None:
-        blob = self._blobs.get(self._followed(path) or "")
+        blob = self._blobs.get(self.real(path) or "")
         return None if blob is None else self._read(blob).decode("utf-8", errors="replace")
 
     def _read(self, blob: str) -> bytes:
         return self._git.run_bytes("cat-file", "blob", blob)
 
-    def _followed(self, path: str) -> str | None:
+    def real(self, path: str) -> str | None:
         """The path with every link on its way followed; None for one that leaves the tree or loops"""
         at = PurePosixPath(path)
         for _ in range(_MAX_LINKS):
             link = next((part for part in (*reversed(at.parents), at) if part in self._links), None)
             if link is None:
                 return at.as_posix()
-            target = posixpath.join(link.parent, os.fsdecode(self._read(self._links[link])), at.relative_to(link))
+            if link not in self._targets:
+                self._targets[link] = os.fsdecode(self._read(self._links[link]))
+            target = posixpath.join(link.parent, self._targets[link], at.relative_to(link))
             at = PurePosixPath(posixpath.normpath(target))
             if at.is_absolute() or at.parts[:1] == ("..",):
                 return None
@@ -172,13 +191,23 @@ class MergeBase:
                 "name the ref the change is made against with --base, such as origin/master, and fetch the whole "
                 "history first (in actions/checkout, `fetch-depth: 0`)",
             ) from error
-        self._root = root
+        self._git = git
         self._tip = tip
         self.merged = CommitTree(root, merged)
         self.tip = CommitTree(root, tip)
 
+    def landed(self) -> CommitTree | None:
+        ref = f"refs/remotes/{REMOTE}/{self._git.default_branch()}"
+        if not self._git.ok("rev-parse", "--verify", "-q", ref) or self._git.sha(ref) == self._tip:
+            return None
+        return CommitTree(self._git.root, ref)
+
     def had(self, series: Series, file: str) -> frozenset[int]:
-        return retired(self._root, series, (self._tip,), file)
+        if series is not Series.SPEC:
+            return retired(self._git.root, series, (self._tip,), file)
+        asked = ("log", "--format=", "--name-only", "--no-renames", "-z", self._tip, "--", f":(top,literal){SPECS}")
+        names = {PurePosixPath(os.fsdecode(name)).name for name in self._git.run_bytes(*asked).split(b"\0")}
+        return frozenset(int(name.partition("-")[0]) for name in names if is_spec(name))
 
 
 def direction_files(root: Path) -> LineFiles:

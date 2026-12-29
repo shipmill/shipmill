@@ -30,6 +30,7 @@ class RubricEdit:
         """Append `- I-n: <text>` to Important, n above any id the file ever held"""
         document, found = self._editable()
         held = self.files.numbers((PurePosixPath(self.file),), "I") | {rule.id.number for rule in found.important}
+        self.files.ready(self.file)
         taken = numbers.take(Series.RULE, held)
         edited = self._append(document, IMPORTANT, f"- {RuleId(taken.id.number)}: {text}")
         return LineAdded.of(edited, taken.reserved)

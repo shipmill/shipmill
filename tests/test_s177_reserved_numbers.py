@@ -258,6 +258,37 @@ def test_s177_3_a_refusal_that_needs_no_number_reserves_none(
     assert world.replay.state["calls"] == []
 
 
+def _dangling(name: str) -> Callable[[Path], None]:
+    def link(root: Path) -> None:
+        Git(root).run("rm", "-rq", name)
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).symlink_to("nowhere/at/all")
+
+    return link
+
+
+@pytest.mark.parametrize(
+    ("prefix", "unwritable"),
+    [
+        pytest.param("S", _dangling("docs/specs"), id="a specs folder that is a link to nothing"),
+        pytest.param("D", _dangling(LOG), id="a log that is a link into a missing folder"),
+        pytest.param("G", lambda root: (root / "docs").chmod(0o555), id="a read-only folder of the direction"),
+        pytest.param("I", lambda root: root.chmod(0o555), id="a read-only folder of the review file"),
+    ],
+)
+def test_s177_3_a_file_that_cannot_be_written_reserves_none(
+    world: World, prefix: str, unwritable: Callable[[Path], None]
+) -> None:
+    unwritable(world.root)
+    try:
+        done = world.run(*ADDS[prefix])
+    finally:
+        for folder in (world.root, world.root / "docs"):
+            folder.chmod(0o755)
+    assert (done.code, refs(world)) == (2, []), done.out
+    assert "can't be written" in done.json["refusals"][0]["message"]
+
+
 @pytest.mark.parametrize("prefix", ADDS)
 @pytest.mark.parametrize(
     "stderr",
@@ -463,6 +494,52 @@ def test_s177_8_a_number_that_was_there_before_is_never_asked_about(world: World
     lands(world, {LOG: NEW[LOG]})
     git.run("fetch", "-q", "origin")
     git.run("switch", "-q", "topic")
+    assert check(world).json["new"] == []
+
+
+def test_s177_8_another_item_that_took_the_number_on_the_base_since_is_named(world: World) -> None:
+    """The two collide, so the base having the number by now is no answer"""
+    git = Git(world.root)
+    lands(world, {"docs/specs/005-theirs.md": "# S-005: Theirs\n", LOG: f"{FILES[LOG]}\n{entry(3)}"})
+    git.run("fetch", "-q", "origin")
+    git.run("switch", "-q", "-c", "topic", "main")
+    mine = entry(3).replace("Rule 3", "Mine")
+    commit(world.root, {"docs/specs/005-mine.md": "# S-005: Mine\n", LOG: f"{FILES[LOG]}\n{mine}"})
+    assert check(world).json["unreserved"] == ["D-3", "S-5"]
+
+
+def test_s177_8_a_backport_and_a_spec_brought_back_are_not_asked_about(world: World) -> None:
+    git = Git(world.root)
+    git.run("push", "-q", "origin", "main:rel")
+    spec = {"docs/specs/005-theirs.md": "# S-005: Theirs\n", LOG: f"{FILES[LOG]}\n{entry(3)}"}
+    lands(world, spec)
+    git.run("fetch", "-q", "origin")
+    git.run("switch", "-q", "-c", "hotfix", "origin/rel")
+    commit(world.root, spec)
+    assert check(world, "--base", "origin/rel").json["new"] == []
+    git.run("switch", "-q", "main")
+    git.run("rm", "-q", SPEC)
+    git.run("commit", "-q", "-m", "gone")
+    git.run("push", "-q", "--force", "origin", "main")
+    commit(world.root, {SPEC: FILES[SPEC]})
+    assert check(world).json["new"] == []
+
+
+def test_s177_8_links_ask_about_nothing_that_was_there(world: World) -> None:
+    """A REVIEW.md linked to another holds that one's rules, and a folder outside the checkout holds none"""
+    git = Git(world.root)
+    outside = world.root.parent / "outside"
+    outside.mkdir()
+    (outside / "031-x.md").write_text("# S-031: X\n", encoding="utf-8")
+    git.run("rm", "-rq", "docs/specs")
+    (world.root / "docs/specs").symlink_to(outside)
+    (world.root / "lib").mkdir()
+    (world.root / "lib/REVIEW.md").symlink_to("../REVIEW.md")
+    (world.root / "lib/loop").symlink_to("loop/loop")
+    git.run("add", "-A")
+    assert check(world).json["new"] == []
+    git.run("commit", "-q", "-m", "links")
+    git.run("push", "-q", "origin", "main")
     assert check(world).json["new"] == []
 
 
