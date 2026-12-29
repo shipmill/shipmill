@@ -3954,12 +3954,9 @@ def test_1265_an_id_not_moved_keeps_its_spelling() -> None:
     written, so a log entry citing it reads the same on both heads"""
     assert with_ids("D-01, D-2 and D-07", {2: 3}) == "D-01, D-3 and D-07"
     log = "# Decisions\n\n## D-1: First\n\n- Rule: as D-01 says\n"
-    texts = {("base", LOG): "# Decisions\n", ("answered", LOG): log, ("head", LOG): log}
-
-    def read(commit: str, path: str) -> str | None:
-        return texts.get((commit, path))
-
-    assert log_change(read, "base", "answered", LOG, {}) == log_change(read, "base", "head", LOG, {})
+    texts = {"base": {LOG: "# Decisions\n"}, "answered": {LOG: log}, "head": {LOG: log}}
+    changed = log_change(texts.__getitem__, "base", "answered", {2: 3})
+    assert changed == log_change(texts.__getitem__, "base", "head", {}) != {}
 
 
 # #2389: a claimed D-n renumbered by a rebase over a main that also changed a file citing it

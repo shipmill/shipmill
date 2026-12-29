@@ -16,6 +16,7 @@ from shipmill.forge.call_ledger import CallLedger, CallLine, CostFrom, Result, W
 from shipmill.forge.gh_run import budget_folder
 from shipmill.views import View
 
+from . import own_log
 from .moved_commands import Terminal
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -215,6 +216,6 @@ def test_s169_9_the_retry_page_states_each_rule_with_its_constant(name: str, val
 
 def test_s169_9_d_188_is_in_the_decisions_log() -> None:
     """S-155-15: D-188 is recorded, and the page is binding under it"""
-    decisions = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    decisions = own_log.text()
     assert "\n## D-188: Every gh call" in decisions
     assert "(spec 155, D-188)" in PAGE

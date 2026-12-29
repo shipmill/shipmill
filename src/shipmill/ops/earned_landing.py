@@ -54,6 +54,7 @@ CEILING: tuple[tuple[Kind, tuple[str, ...]], ...] = (
             "CLAUDE.md",
             "AGENTS.md",
             "docs/decisions.md",
+            "docs/decisions/**",
             "DECISIONS.md",
             ".claude/**",
             ".claude-plugin/**",

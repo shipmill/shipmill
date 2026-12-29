@@ -2,20 +2,22 @@
 answered head's change against the judged one's, byte for byte, by git's own merge, by the spec's text,
 or with only main's changes and moved pins between them. What git can't read covers nothing"""
 
+import functools
 import json
 import os
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import patch
-from shipmill.domain.gate.decision_log import LOGS
 from shipmill.domain.gate.merge_verdict import GateError
-from shipmill.domain.gate.renumbering import Read, log_change, moved_ids
+from shipmill.domain.gate.renumbering import log_change, moved_ids
 from shipmill.domain.gate.same_spec import TEMPLATE, SpecComparison, SpecTexts, compared
 from shipmill.domain.grammar import SPEC_NAME
 from shipmill.domain.items.triage_text import spec_status_of
+from shipmill.host.decision_file import committed
 from shipmill.host.merge_base import git, quiet
 
 LINE_DIFF = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0")
@@ -38,7 +40,20 @@ def own_change(checkout: str, base_ref: str, sha: str, leaving: tuple[str, ...] 
     return git(checkout, "diff", "--no-color", "--no-ext-diff", merge_base, sha, *paths)
 
 
-def file_in(checkout: str) -> Read:
+def log_in(checkout: str) -> Callable[[str], Mapping[str, str]]:
+    """A reader of the decisions log at a commit of the checkout, each commit read once"""
+
+    @functools.cache
+    def read(commit: str) -> Mapping[str, str]:
+        try:
+            return committed(Path(checkout), commit)
+        except ShipmillError as error:
+            raise GateError(str(error)) from error
+
+    return read
+
+
+def file_in(checkout: str) -> Callable[[str, str], str | None]:
     """A reader of a file's text at a commit of the checkout, None when the commit hasn't it"""
 
     def read(commit: str, path: str) -> str | None:
@@ -64,7 +79,10 @@ def spec_comparison(checkout: str, base_ref: str, spec: str, answered: str, head
     texts = SpecTexts(read(answered_base, spec) or "", then, read(head_base, spec) or "", now)
     template = read(base_ref, (PurePosixPath(spec).parent / "TEMPLATE.md").as_posix()) or TEMPLATE
     return compared(
-        int(name.group().split("-")[0]), texts, template, moved_ids(read, answered_base, answered, head_base, head)
+        int(name.group().split("-")[0]),
+        texts,
+        template,
+        moved_ids(log_in(checkout), answered_base, answered, head_base, head),
     )
 
 
@@ -93,14 +111,14 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
         return False
     if not all(same_approval(checkout, base_ref, spec, answered, head) for spec in specs):
         return False
-    read = file_in(checkout)
+    read = log_in(checkout)
     answered_base = git(checkout, "merge-base", base_ref, answered).strip()
     head_base = git(checkout, "merge-base", base_ref, head).strip()
     moved = moved_ids(read, answered_base, answered, head_base, head)
-    for log in LOGS:
-        if log_change(read, answered_base, answered, log, moved) != log_change(read, head_base, head, log, {}):
-            return False
-    leaving = (*specs, *LOGS)
+    if log_change(read, answered_base, answered, moved) != log_change(read, head_base, head, {}):
+        return False
+    logged = dict.fromkeys(path for sha in (answered_base, answered, head_base, head) for path in read(sha))
+    leaving = (*specs, *logged)
     if patch.same_patches(
         own_change(checkout, base_ref, answered, leaving), own_change(checkout, base_ref, head, leaving), moved
     ):

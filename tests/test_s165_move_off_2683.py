@@ -9,6 +9,7 @@ from pathlib import Path
 
 from shipmill.host.checkout import gate_agents
 
+from . import own_log
 from .settings_files import settings_at
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,7 @@ def test_s165_12_review_the_pool_names_held_stale() -> None:
 
 
 def test_s165_12_the_decisions_log_holds_a_d_n_naming_spec_165() -> None:
-    log = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    log = own_log.text()
     entries = re.split(r"^(?=## D-\d+: )", log, flags=re.MULTILINE)
     naming = [e for e in entries if e.startswith("## D-") and "spec 165" in e and "self_found_held_since" in e]
     assert len(naming) == 1, [e.splitlines()[0] for e in naming]

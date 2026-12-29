@@ -14,6 +14,7 @@ from shipmill.domain.gate.reserved import DIRECTION as DIRECTION_IDS
 from shipmill.domain.gate.reserved import ReservedId, Series
 from shipmill.domain.gate.spec_format import is_spec
 from shipmill.host.checkout import working_tree
+from shipmill.host.decision_file import blobs
 from shipmill.host.git import REMOTE, Git
 from shipmill.host.review_files import review_text
 from shipmill.host.spec_folder import DEFAULT_DIR as SPECS
@@ -118,6 +119,9 @@ class WorkTree:
             return None
         return file.read_bytes().decode("utf-8", errors="replace")
 
+    def texts(self, paths: Sequence[str]) -> tuple[str | None, ...]:
+        return tuple(self.text(path) for path in paths)
+
 
 def _in_folder(tree: WorkTree | CommitTree, folder: str) -> tuple[str, ...]:
     """The names of the tree's files right in the folder, a link to it followed"""
@@ -157,6 +161,13 @@ class CommitTree:
     def text(self, path: str) -> str | None:
         blob = self._blobs.get(self.real(path) or "")
         return None if blob is None else self._read(blob).decode("utf-8", errors="replace")
+
+    def texts(self, paths: Sequence[str]) -> tuple[str | None, ...]:
+        """Each file's text, in one git call however many there are"""
+        ids = [self._blobs.get(self.real(path) or "") for path in paths]
+        read = iter(blobs(self._git.root, [blob for blob in ids if blob is not None]))
+        found = [None if blob is None else next(read) for blob in ids]
+        return tuple(None if text is None else text.decode("utf-8", errors="replace") for text in found)
 
     def _read(self, blob: str) -> bytes:
         return self._git.run_bytes("cat-file", "blob", blob)

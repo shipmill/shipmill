@@ -921,7 +921,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | Script | Place | What its code does |
 |---|---|---|
 | `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and the reads of a chain (spec 017), all of which run from `commands/script_chains_*` (spec 171), the script a guard and the command |
-| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `domain/gate/decision_log`, `host/decision_file` and `ops/decision_add` since spec 175, the script a guard and the command |
+| `github-issue-triage/decisions.py` | Model | the decisions log, one file or a file for each entry: check, find, add, split; its logic is `domain/gate/decision_log`, `host/decision_file` and `ops/decision_add` since spec 175, the script a guard and the command |
 | `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `domain/gate/spec_*`, `host/spec_*` and `ops/spec_new` since spec 175, the script a guard and the command |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `host/suite_lock` since spec 175, the script a guard and the command |
 | `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its command is `src/shipmill/commands/state_triage.py`, its rules `domain/items/triage_*.py` and `domain/items/closed_rules.py` and its reads `forge/triage_*.py` since spec 169; the script runs the command |

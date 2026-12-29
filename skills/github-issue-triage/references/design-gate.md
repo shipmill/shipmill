@@ -24,7 +24,7 @@ A bug fix that restores documented behaviour skips the gate. So does an internal
    - Compatibility: who breaks, and the migration or deprecation
    - The decisions it relies on (`D-n`), and how it will be tested
 
-   When the answer will be recorded as a `D-n` (Recording a decision, below), list `docs/decisions.md` in the verdict's `Files:` too: the pull request that records it names the issue, so the merge gate holds it to the same allowed files, and without the path the maintainer is asked a second time about a decision they already made (#2902)
+   When the answer will be recorded as a `D-n` (Recording a decision, below), list the log in the verdict's `Files:` too, `docs/decisions/` when each entry has a file of its own there, else the single file, `DECISIONS.md` or `docs/decisions.md`: the pull request that records it names the issue, so the merge gate holds it to the same allowed files, and without the path the maintainer is asked a second time about a decision they already made (#2902)
 3. **Decide who decides.** In a repo whose config has `[agents]`, the design's zone and its level decide it, as [Who decides](needs-decision.md#who-decides) says (`contract-change` asks, `contract-addition` notifies, a departure is `rule-departure`); how to ask, below, holds for an `ask` level. Without `[agents]`: dispatch without asking only when the design follows from the spec and the log. Ask with AskUserQuestion, before dispatch, when:
    - it departs from a `D-n` entry or the spec
    - two designs are both reasonable and users would see the difference
@@ -34,6 +34,8 @@ A bug fix that restores documented behaviour skips the gate. So does an internal
 4. **Hand the design to the implementer** as the agreed plan in its brief. A change of design during implementation is a "decision for you", never a quiet deviation
 
 ## Recording a decision
+
+A repo's decisions log has one of two forms, and every command reads either: the folder `docs/decisions/`, a file for each entry named by its id (`docs/decisions/D-7.md`), with `docs/decisions.md` as the page that says what the log is; or a single file, `DECISIONS.md` or `docs/decisions.md`. `add` writes to the form the repo has, and starts the folder in a repo with no log. `script decisions split` turns a single file into the folder, so two pull requests that each add an entry stop conflicting; it is the maintainer's call, in a pull request of its own.
 
 Record when the user settles something that later work must respect: an answer to a gate question, to a PR's "decisions for you", or to a **clarify** question about intended behaviour. Don't record what the code already makes obvious, or a one-off call about a single PR.
 
@@ -52,11 +54,4 @@ uvx shipmill==<version> script decisions add \
 - **The id is reserved on GitHub** as the ref `refs/shipmill/ids/D-<n>` when `add` runs, so another branch never takes it (spec 177); don't run it to try it out, since a number is never given back. Where it exits 2 because no ref can be created, `--unreserved` counts the id from the checkout alone, and `script ids reserve D-<n>` reserves it before the pull request, whose CI refuses an id nobody reserved where it runs `script ids check`
 - **To change a rule, supersede it** (`--supersedes D-n`) with the user's answer as the source. Never edit an old entry's rule
 
-**One decisions PR per pass.** Ids are sequential, so two PRs that each add an entry both take the same `D-n` and collide when the second merges. The orchestrating session records every decision of a pass in one docs PR of its own, opened with `shipmill pr open` before it dispatches implementers, and gives each implementer the rule's text and id in its brief; implementer agents never edit the log. Before opening it, check for an open PR that already edits the log, by the files it changes rather than its title (a title like "Record D-1 and D-2" never says "decisions"):
-
-```bash
-gh pr list --state open --json number,title,files \
-  --jq '.[] | select(any(.files[]; .path == "DECISIONS.md" or .path == "docs/decisions.md")) | "#\(.number) \(.title)"'
-```
-
-If there is one, add to that PR rather than starting a second. Run `decisions.py check` before pushing; github-pr-triage runs it on review too.
+**Who records it.** The orchestrating session records a pass's decisions, before it dispatches implementers, in a docs PR opened with `shipmill pr open`, one for all of them or one each: a reserved id is never taken twice, so they don't collide. In a repo with a single-file log two such PRs still conflict at the file's end, and the second to land keeps both entries. It gives each implementer the rule's text and id in its brief; implementer agents never edit the log. Run `decisions.py check` before pushing; github-pr-triage runs it on review too.

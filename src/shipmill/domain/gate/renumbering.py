@@ -1,13 +1,14 @@
 """The decisions a pull request adds to the log, and the D-n ids a rebase moved (D-49), so two heads'
-changes compare the same when only an id differs. A log is read at a commit by the reader handed in"""
+changes compare the same when only an id differs. A log is read at a commit by the reader handed in, as one file or
+as a file for each entry (spec 177), and an entry reads the same in either"""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from shipmill.domain.gate.decision_log import CITED, HEADING, LOGS
+from shipmill.domain.gate.decision_log import CITED, HEADING, entry_number, log_files, parse
 
-type Read = Callable[[str, str], str | None]
-"""A file's text at a commit, by the commit and the path; None when the commit hasn't it"""
+type Read = Callable[[str], Mapping[str, str]]
+"""Every file of the log at a commit, by its path: the single files there are and each entry's own"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,28 +39,44 @@ def renumbered(text: str, moved: Mapping[int, int]) -> str:
     return CITED.sub(lambda m: f"D-{moved[int(m.group(1))]}" if int(m.group(1)) in moved else m.group(0), text)
 
 
+def whole(files: Mapping[str, str], moved: Mapping[int, int]) -> dict[str, str]:
+    """Every entry of the log's files, the D-n ids moved renumbered: by its id where a reader of the log finds it,
+    else by its file too, as is what stands before a file's first entry. And the log's form"""
+    found: dict[str, str] = {}
+    for path, text in ((renumbered(path, moved), renumbered(text, moved)) for path, text in files.items()):
+        own = entry_number(path)
+        for key, body in log_entries(text).items():
+            placed = key == f"D-{own}" if own is not None else key != "" and path in log_files(files)
+            if body:
+                found[key if placed else f"{path} {key}"] = body
+    if any(entry_number(path) for path in files):
+        found["form"] = "a file for each entry"
+    return found
+
+
 def log_change(
-    read: Read, merge_base: str, sha: str, log: str, moved: Mapping[int, int]
+    read: Read, merge_base: str, sha: str, moved: Mapping[int, int]
 ) -> dict[str, tuple[str | None, str | None]]:
-    """The pull request's own change to a decisions log at a head, by entry: each entry it adds,
+    """The pull request's own change to the decisions log at a head, by entry: each entry it adds,
     edits, or removes, before and after, its text at the head with the D-n ids moved renumbered"""
-    before = log_entries(read(merge_base, log) or "")
-    after = log_entries(renumbered(read(sha, log) or "", moved))
+    before, after = whole(read(merge_base), {}), whole(read(sha), moved)
     return {k: (before.get(k), after.get(k)) for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
 
 
 def claimed(base: str, head: str, read: Read) -> dict[int, LoggedDecision]:
     """The decisions the log has at head and not at base: the ones a pull request claims, base its
     merge-base, or the ones that landed between two commits of main"""
-    for log in LOGS:
-        text = read(head, log)
-        if text is None:
-            continue
-        before = {m.group(1) for m in map(HEADING.match, (read(base, log) or "").splitlines()) if m}
-        entries = log_entries(text)
-        added = (m for m in map(HEADING.match, text.splitlines()) if m and m.group(1) not in before)
-        return {int(m[1]): LoggedDecision(m[2].strip(), entries[f"D-{int(m[1])}"]) for m in added}
-    return {}
+    before, after = _logged(read(base)), _logged(read(head))
+    return {number: decision for number, decision in after.items() if number not in before}
+
+
+def _logged(files: Mapping[str, str]) -> dict[int, LoggedDecision]:
+    """The log's decisions by number"""
+    found: dict[int, LoggedDecision] = {}
+    for path in log_files(files):
+        entries = log_entries(files[path])
+        found |= {e.number: LoggedDecision(e.title, entries[f"D-{e.number}"]) for e in parse(files[path])[0]}
+    return found
 
 
 def renumbering(

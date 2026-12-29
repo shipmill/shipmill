@@ -27,6 +27,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.reconcile.walk import walk
 from shipmill.store.gate_records import TICK, save_tick
 
+from . import own_log
 from .test_gate_tick_report import gate_line, ticked
 from .test_gate_walk import NOW, REPO
 from .test_s141_listing import reading
@@ -197,6 +198,6 @@ def test_s173_33_the_page_names_both_cases_and_the_decision() -> None:
     page = " ".join((ROOT / "docs" / "gate-walk.md").read_text(encoding="utf-8").split())
     assert "now labelled `needs-decision` and was updated since its hand" in page
     assert "`needs-decision` came off it at or after its hand" in page
-    log = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    log = own_log.text()
     (rule,) = [entry for entry in log.split("\n## ") if "is handed again once its question" in entry.partition("\n")[0]]
     assert f"({rule.partition(':')[0]})" in page

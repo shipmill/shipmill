@@ -507,7 +507,10 @@ def test_no_doc_or_skill_still_names_the_removed_roadmap_plan() -> None:
         f"{path.relative_to(root)}: {stale}"
         for folder in ("docs", "skills", "src", ".claude-plugin")
         for path in sorted((root / folder).rglob("*"))
-        if path.is_file() and path.suffix in {".md", ".py", ".json", ".toml"} and path not in history
+        if path.is_file()
+        and path.suffix in {".md", ".py", ".json", ".toml"}
+        and path not in history
+        and root / "docs" / "decisions" not in path.parents
         for stale in ("roadmap_state", "[roadmap] wip")
         if stale in path.read_text(encoding="utf-8")
     ]

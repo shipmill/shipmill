@@ -284,7 +284,12 @@ def decision_findings(spec: Spec, log: tuple[str, Mapping[int, Superseded | None
                     findings.append(Finding(n, "missing decision", name, f"not in {log[0]}"))
                 elif (state := log[1][number]) is not None:
                     findings.append(
-                        Finding(n, "superseded decision", name, f"{log[0]}:{state.line}: Superseded by: {state.by}")
+                        Finding(
+                            n,
+                            "superseded decision",
+                            name,
+                            f"{state.file or log[0]}:{state.line}: Superseded by: {state.by}",
+                        )
                     )
     return findings
 
