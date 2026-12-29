@@ -66,7 +66,12 @@ and any checkout with tracked changes, naming the files. Each run:
    branch, so the session reads the current config, `CLAUDE.md`, and skills. A clean
    linked worktree a session left on a branch is detached the same way, and the tick
    prints `detached <path> from <branch>` (`detached` in `--json`); the branch and its
-   commits stay. A dry run moves nothing
+   commits stay. Before that, in the gate's own linked worktree with no session of the
+   gate running, tracked changes an ended session left are saved under the worktree's git
+   dir (`shipmill-displaced/<UTC stamp>-edits/`), the copy is checked, and the files are
+   restored to HEAD; `shipmill status` and `shipmill factory` name each copy until a
+   person deletes it. When they can't be saved whole the tick stops with them in place
+   (D-251). A dry run moves nothing
 6. Reads `[agents]`, then the state with github-ship-watch's `watch_state.py` (bundled in
    the wheel, so the gate and the script always come from the same version). The rows
    that need an agent are the ones it marks `agent: true` (a failed or stalled release
