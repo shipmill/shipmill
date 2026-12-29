@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.442.1] - 2026-12-29
+
+### Fixed
+
+- Under `[autonomy] land = "propose"`, `shipmill state watch`, `shipmill status` and `shipmill items show` no longer tell you to merge a `shipmill-ready` pull request the merge gate reads UNREVIEWED (an agent's code pull request with no review record naming a writer at its head): the watch asks the gate's own review check and lists it in `PRS_OPEN`, so a session reviews and records it first (#2857)
+
 ## [0.442.0] - 2026-12-28
 
 ### Changed
@@ -6448,7 +6454,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.442.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.442.1...HEAD
+[0.442.1]: https://github.com/shipmill/shipmill/compare/v0.442.0...v0.442.1
 [0.442.0]: https://github.com/shipmill/shipmill/compare/v0.441.0...v0.442.0
 [0.441.0]: https://github.com/shipmill/shipmill/compare/v0.440.3...v0.441.0
 [0.440.3]: https://github.com/shipmill/shipmill/compare/v0.440.2...v0.440.3
