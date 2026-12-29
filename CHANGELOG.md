@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.447.0] - 2026-12-29
+
+### Removed
+
+- The old modules only tests still used, `shipmill.item_facts`, `operations`, `gh_call`, `agents` and `state.triage`, are gone, and their tests hold v2's modules; nothing of the CLI, the config or the workflows changes (S-176-4, #3729)
+
 ## [0.446.0] - 2026-12-29
 
 ### Changed
@@ -6489,7 +6495,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.446.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.447.0...HEAD
+[0.447.0]: https://github.com/shipmill/shipmill/compare/v0.446.0...v0.447.0
 [0.446.0]: https://github.com/shipmill/shipmill/compare/v0.445.0...v0.446.0
 [0.445.0]: https://github.com/shipmill/shipmill/compare/v0.444.0...v0.445.0
 [0.444.0]: https://github.com/shipmill/shipmill/compare/v0.443.0...v0.444.0
