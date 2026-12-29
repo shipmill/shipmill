@@ -104,8 +104,8 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
   `--allow-dangerously-skip-permissions`, `--bg`, `--background`, or `--session-id`
   (alone or as `--flag=value`): exit 2 before any session is stopped or started
 - After step 4, a last launch that was headless and whose process still runs (its `pid`
-  with the start time `ps -p <pid> -o lstart=` recorded at launch; another start time means
-  the pid was reused) reads **RUNNING**, `session <uuid> is still working: tail -f <log>`.
+  with the start time `ps -p <pid> -o lstart=` recorded at launch, read in UTC so a change of
+  the machine's time zone doesn't change it (#3837); another start time means the pid was reused) reads **RUNNING**, `session <uuid> is still working: tail -f <log>`.
   It never reads WAITING, so `max_wait_minutes` doesn't apply to it, and `doctor` warns
   while a headless config sets it (#2487). Spec 048 changed that
   line to `session <uuid> on <item>, running <N> min, log grew <M> min ago: tail -f <log>`,
@@ -536,7 +536,8 @@ The gate keeps its state in `$(git rev-parse --git-common-dir)/shipmill/`, never
 and shared by every worktree:
 
 - `gate.json`: the last launch's fingerprint, session id, and time, and for a headless launch its
-  `mode`, `pid`, and process start time (a record without `mode` is interactive). Losing it costs at
+  `mode`, `pid`, and process start time, `started_utc` in UTC and `started` in the machine's zone,
+  which releases before #3837 read (a record without `mode` is interactive). Losing it costs at
   most one extra session; it never changes what is decided
 - `waiting.json`: one entry per blocked gate session, `{"<id>": {"since": ..., "notified":
   ...}}`, where `since` is the first tick that saw it blocked; `notified` is kept for the

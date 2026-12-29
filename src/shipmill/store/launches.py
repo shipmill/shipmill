@@ -3,8 +3,10 @@ writing the launches, whose types are `domain.gate.launch`, and which of them st
 `gate.py`, which imports each name back, for `factory`'s worktrees check (spec 169, slice 22). It imports
 no gate"""
 
+import calendar
 import datetime as dt
 import json
+import time
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,13 +14,14 @@ from pathlib import Path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE
-from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process, StartTime
+from shipmill.domain.gate.launch import LSTART, UTC, Claimed, Launch, Launches, Process, StartTime
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
 from shipmill.store.gate_records import read, text, write
 
 RECORD = "gate.json"
+STARTED_UTC = "started_utc"  # beside started, which an older shipmill reads in the machine's zone (#3837)
 UNRELEASED = "unreleased.json"  # the launches gate.json let go before their claims were released (S-157-1)
 
 
@@ -51,7 +54,7 @@ def launch_of(data: object) -> Launch:
     process = None
     if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
         uuid.UUID(session)
-        process = Process(data["pid"], data["started"])
+        process = Process(data["pid"], data.get(STARTED_UTC, data["started"]))
     deaths = None
     if "dead" in data:
         dead = data["dead"]
@@ -155,6 +158,14 @@ def save_launches(path: Path, launches: Launches) -> None:
     write(path, record, ordered=False)
 
 
+def zoned_start(started: str | None) -> str | None:
+    """A process's start time as a release before #3837 records and compares it, in the machine's zone, so a host
+    that goes back to one still finds the session"""
+    if started is None or not started.endswith(UTC):
+        return started
+    return time.ctime(calendar.timegm(time.strptime(started.removesuffix(UTC), LSTART)))
+
+
 def launch_record(launch: Launch) -> dict[str, object]:
     """An interactive launch's record is the one written before headless mode; dead is written
     only after a run of dead sessions (#500), stopped only once a STALLED tick stopped it, and
@@ -167,8 +178,10 @@ def launch_record(launch: Launch) -> dict[str, object]:
         record |= {
             "mode": Mode.HEADLESS.value,
             "pid": launch.process.pid,
-            "started": launch.process.started,
+            "started": zoned_start(launch.process.started),
         }
+        if launch.process.started is not None and launch.process.started.endswith(UTC):
+            record[STARTED_UTC] = launch.process.started
     if launch.deaths is not None:
         record["dead"] = {"count": launch.deaths.count, "since": launch.deaths.since.isoformat()}
     if launch.stopped is not None:
