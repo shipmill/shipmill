@@ -25,6 +25,7 @@ from shipmill.ops import launchd_job
 from shipmill.ops.refusal import Refused
 from shipmill.policy.table import CONFIG_PATH
 
+from .conftest import OFF
 from .connecting import programs
 from .moved_commands import answer, command, refused_by, text
 from .test_app_create import TOKEN, Clicker, FakeHub, FakeSigner
@@ -233,7 +234,7 @@ LABEL = "dev.shipmill.gate.acme.web"
 def gate(top: Path, tmp_path: Path) -> Path:
     """The gate's own checkout: a clean, detached worktree at the head of origin's main"""
     (top / CONFIG_PATH).parent.mkdir()
-    (top / CONFIG_PATH).write_text('[agents]\nprompt = "/shipmill:github-issue-triage"\n', encoding="utf-8")
+    (top / CONFIG_PATH).write_text(OFF + '[agents]\nprompt = "/shipmill:github-issue-triage"\n', encoding="utf-8")
     git(top, "add", "-A")
     git(top, "commit", "-qm", "start")
     bare = tmp_path / "origin" / "acme" / "web.git"

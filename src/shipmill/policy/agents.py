@@ -27,7 +27,7 @@ from shipmill.policy import legacy
 from shipmill.policy.autonomy import AutonomyPolicy
 from shipmill.policy.refused_key import KeyCode, RefusedKey
 from shipmill.policy.sandbox import SandboxConfig
-from shipmill.policy.table import CONFIG_PATH, Table, raw
+from shipmill.policy.table import CONFIG_PATH, LooseTable, Table, raw
 
 _MAX_HOURS = 7 * 24  # a week
 _PRUNE_HOURS = 6  # the gate's prune runs this often by default (spec 045, D-56)
@@ -633,7 +633,10 @@ class ProductConfig:
         if "product" not in raw:
             return None
         top = Table(raw, where)
-        app_id = AgentsConfig.parse(top.table("agents")).app_id if "agents" in raw else None
+        app_id = None
+        if "agents" in raw:  # its undeclared keys are read past, as `judged` reads them
+            agents = top.table("agents")
+            app_id = read_agents(LooseTable(agents.raw, agents.where, [])).app_id
         return cls.read(top, app_id)
 
     def refuse_outside(self, repo: str, origin: str | None, what: str) -> None:

@@ -12,9 +12,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from shipmill import script_commands
-from shipmill.bundle import skills_dir
 from shipmill.commands.state_triage import ALWAYS
+from shipmill.host.child import child_failure
+from shipmill.host.skills import skills_dir
 
 from .moved_commands import ran
 
@@ -67,7 +67,7 @@ def as_lines(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedProc
     then the room under --wip, the notes on stderr; a run that gave none exits as it did, its stderr why"""
     answer: dict[str, Any] = json.loads(proc.stdout) if proc.stdout.startswith("{") else {"ok": False}
     if not answer["ok"]:
-        return subprocess.CompletedProcess(proc.args, proc.returncode, "", script_commands.child_failure(proc) or "")
+        return subprocess.CompletedProcess(proc.args, proc.returncode, "", child_failure(proc) or "")
     rows = [
         {k: v for k, v in row.items() if k in ALWAYS or (v is not None and v is not False)} for row in answer["rows"]
     ]

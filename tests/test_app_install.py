@@ -18,6 +18,7 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_coverage import guide
 
+from .conftest import OFF
 from .connecting import main
 from .test_app import APP_ID as IDENTITY_APP_ID
 from .test_app import REPO, key_file
@@ -174,7 +175,7 @@ def test_s007_2_the_app_id_comes_from_the_config_or_the_flag(tmp_path: Path, key
     with pytest.raises(ReleaseError, match=r"pass --app-id"):
         install(root, FakeApp(), "--app-key", str(key))
     (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\napp_id = 77\n', encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(OFF + '[agents]\nprompt = "/t"\napp_id = 77\n', encoding="utf-8")
     assert install(root, FakeApp(covered={"acme/web"}), "--app-key", str(key)) == 0
     key.chmod(0o644)
     with pytest.raises(ReleaseError, match=r"chmod 600"):

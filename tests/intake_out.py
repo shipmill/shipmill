@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from shipmill import present, script_commands
+from shipmill import present
 from shipmill.commands import Found, entry, state_intake
 from shipmill.commands.state_intake import Asked, Intake, Sources
 from shipmill.domain.items.goal_state_rows import GoalRow
@@ -19,6 +19,7 @@ from shipmill.domain.items.plan_rows import Goal, GoalReport, PlanRow
 from shipmill.domain.items.project_rows import Outcomes, ProjectRow, Projects
 from shipmill.forge import gh_call
 from shipmill.forge.intake_runs import Ahead
+from shipmill.host.child import child_failure
 from shipmill.policy.autonomy import Autonomy
 from shipmill.views import View
 
@@ -37,7 +38,7 @@ def answered(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedProc
     except ValueError:
         found = None
     if not isinstance(found, dict) or not whole(found) or proc.returncode not in (0, 1):
-        why = (script_commands.child_failure(proc) or "it printed no result").rstrip()
+        why = (child_failure(proc) or "it printed no result").rstrip()
         return subprocess.CompletedProcess(proc.args, max(proc.returncode, 2), "", f"{why}\n")
     first, *rows = json_lines(found)
     out = "".join(f"{line}\n" for line in (json.dumps(first), *(json.dumps(row, sort_keys=True) for row in rows)))

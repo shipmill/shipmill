@@ -20,6 +20,9 @@ COMMANDED = [
     ("shipmill-setup/scripts/setup_state.py", ("state", "setup")),
 ]
 
+# The one path of a script the package builds without loading it: a row's fix names it for a person to run
+SAID = {"commands/state_watch.py": {"chains.py"}}
+
 
 def path_parts(tree: ast.Module) -> set[str]:
     """The strings a module builds a path from: an operand of `/` or an argument of joinpath"""
@@ -33,7 +36,7 @@ def path_parts(tree: ast.Module) -> set[str]:
 
 
 def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
-    """None builds the path of one of the scripts: a read of `script chains`, `state setup` or
+    """None but SAID builds the path of one of the scripts: a read of `script chains`, `state setup` or
     `script suite-lock` runs the package's modules in process (#2879, #3048)"""
     names = {Path(script).name for script, _ in COMMANDED}
     naming = {
@@ -41,7 +44,7 @@ def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
         for path in source_tree.files()
         if (found := path_parts(source_tree.tree(path)) & names)
     }
-    assert naming == {}
+    assert naming == SAID
 
 
 @pytest.mark.parametrize(("script", "words"), COMMANDED)

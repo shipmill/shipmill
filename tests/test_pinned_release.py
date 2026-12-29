@@ -334,8 +334,7 @@ def test_s031_4_the_scripts_run_the_pinned_cli_from_the_wheel(wheel: Path, tmp_p
     script = site / "shipmill" / "skills" / SETUP_SCRIPT
     ran = subprocess.run([*bare, str(script), "--help"], capture_output=True, text=True, check=False, env=env)
     assert ran.returncode == 0 and ran.stdout.startswith("usage: shipmill state setup "), ran.stderr
-    named = (
-        "import sys; sys.path.insert(0, sys.argv[1]); from shipmill.plugin_pin import shipmill_cli as c; print(*c())"
-    )
+    named = "import sys; sys.path.insert(0, sys.argv[1]); from shipmill.host import plugin_pin as p; "
+    named += "print(*p.shipmill_cli())"
     done = subprocess.run([*bare, "-c", named, str(site)], capture_output=True, text=True, check=False, env=env)
     assert done.stdout.split() == ["uvx", f"shipmill=={version()}"], done.stderr

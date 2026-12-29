@@ -35,14 +35,17 @@ from shipmill.forge import gh_call
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.item_list import GraphQL, branch_head, checkout_graphql
 from shipmill.forge.permission import RepoPermission
+from shipmill.forge.plan_reads import read_plan_state
 from shipmill.forge.reads import GitHubDirection, GitHubReads
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.repo_reads import Execute, GitHubRepoReads
+from shipmill.forge.work_reads import LiveWork
 from shipmill.host import checkout
 from shipmill.host.disk import mounts
 from shipmill.host.git import Git
 from shipmill.host.installed import source_checkout
 from shipmill.host.origin_head import kept_folder
+from shipmill.host.plugin_pin import verdict_rules
 from shipmill.ops.item_answer import (
     ItemStore,
     Limits,
@@ -53,6 +56,7 @@ from shipmill.ops.item_answer import (
     held_of,
     no_start,
 )
+from shipmill.policy import role_table
 from shipmill.policy.agents import CACHE_DAYS, RolesConfig
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.direction import DIRECTION, GoalForm
@@ -65,7 +69,6 @@ from shipmill.store.answers import ANSWER_AGE, KeptRepoReads, StoredReads
 from shipmill.store.cache import Cache, Mode, Reads
 from shipmill.store.gate_records import gate_record
 from shipmill.store.gates import app_login
-from shipmill.store.plugin_pin import verdict_rules
 
 LIVE = dt.timedelta(0)
 GRAPHQL: Runner = functools.partial(gh_graphql, run=gh_call.run)
@@ -270,15 +273,13 @@ def triage_rules(
     login_of = login_of or app_login_of(host)
 
     def rules_of(settings: ReadSettings, top: Path, repo: str, cache: Cache, fresh: bool) -> Rules:
-        from shipmill.state.triage import LiveWork, roles_table
-
         max_age = LIVE if fresh else AS_IS
         live = GitHubRepoReads(run, execute, lambda: direction(top), lambda: host.login(top))
         reads = KeptRepoReads(cache, live)
         resolved = resolve(settings.roles, lambda: reads.viewer(max_age=max_age), host.maintainer)
         try:
-            table = roles_table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
-        except ValueError as error:
+            table = role_table.table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
+        except ShipmillError as error:
             raise ShipmillError(f"the triage rules' roles: {error}") from error
         setup = settings.triage.setup(repo, login_of(settings, top, repo, cache, fresh), table)
         land = settings.land
@@ -288,7 +289,8 @@ def triage_rules(
             land = Autonomy.PROPOSE if held and land is Autonomy.ACT else land
         answers = RuleReads(
             reads,
-            LiveWork(StoredReads(cache, max_age).through(run)),  # spec 165: accepted work's reads
+            # spec 165: accepted work's reads
+            LiveWork(StoredReads(cache, max_age).through(run), read_plan_state, sys.stderr.write),
             lambda tag: STABLE_TAG.match(tag) is not None,
             (top / DIRECTION).is_file(),
             max_age,

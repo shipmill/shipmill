@@ -18,12 +18,9 @@ from shipmill.policy.table import CONFIG_PATH
 def command(root: Path, plugin: Path | None = None) -> list[str]:
     """`uvx shipmill==<the plugin's version> --repo <the clone's top> gh`; plugin is its plugin.json,
     None the installed one. A plugin.json that names no version raises ShipmillError"""
-    from shipmill.plugin_pin import plugin_version  # noqa: PLC0415 - read only when another repo is
+    from shipmill.host.plugin_pin import plugin_version  # noqa: PLC0415 - read only when another repo is
 
-    try:
-        version = plugin_version() if plugin is None else plugin_version(plugin)
-    except SystemExit as refused:  # the plugin's own refusal, which would end the gate's process (S-148-11)
-        raise ShipmillError(str(refused).removeprefix("error: ")) from None
+    version = plugin_version() if plugin is None else plugin_version(plugin)
     here = root.resolve()
     top = next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
     return ["uvx", f"shipmill=={version}", "--repo", str(top), "gh"]

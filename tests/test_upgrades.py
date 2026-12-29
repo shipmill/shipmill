@@ -15,7 +15,7 @@ from shipmill.policy import Style
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import CATALOGUE, FRAGMENTS_README, find, fragments_readme_text
 
-from .conftest import POLICY, FakeGitHub, Repo
+from .conftest import OFF, POLICY, FakeGitHub, Repo
 from .in_process import cli_run
 from .upgrading import refusal, upgraded
 
@@ -122,6 +122,7 @@ def test_listing_refuses_a_table_that_is_not_one(tmp_path: Path, capsys: pytest.
 COMMENTED = """\
 # the release policy  (two spaces, kept)
 name = "demo"
+mode = "off"
 
 [changelog]   # where the entries live
 path = "CHANGELOG.md"  # the file
@@ -130,6 +131,7 @@ style = "keep-a-changelog"
 
 [bump]
 from = "headings"
+minor = ["Added"]
 """
 
 
@@ -165,7 +167,7 @@ def test_s014_2_apply_keeps_every_other_byte(tmp_path: Path) -> None:
 
 
 def test_s014_2_apply_keeps_crlf_and_a_missing_last_newline(tmp_path: Path) -> None:
-    text = 'name = "demo"\r\n\r\n[changelog]\r\npath = "CHANGELOG.md"'
+    text = 'name = "demo"\r\nmode = "off"\r\n\r\n[changelog]\r\nstyle = "dash"'
     path = write_config(tmp_path, text)
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert path.read_bytes() == (text + '\r\nfragments = "changelog.d"\r\n').encode()
@@ -174,41 +176,37 @@ def test_s014_2_apply_keeps_crlf_and_a_missing_last_newline(tmp_path: Path) -> N
 @pytest.mark.parametrize("separator", [" ", " ", "\x85"])
 def test_s014_2_apply_splits_lines_only_on_toml_newlines(tmp_path: Path, separator: str) -> None:
     # str.splitlines also breaks on these; TOML doesn't, so a comment holding one is one line
-    text = f'[changelog]\npath = "CHANGELOG.md"  # a{separator}# b\n'
+    text = OFF + f'[changelog]\nstyle = "dash"  # a{separator}# b\n'
     path = write_config(tmp_path, text)
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert path.read_text(encoding="utf-8") == text + 'fragments = "changelog.d"\n'
 
 
 def test_apply_reads_past_a_multiline_string_that_looks_like_a_table(tmp_path: Path) -> None:
-    text = '[agents]\nprompt = """\ntriage\n[changelog]\n"""\n\n[changelog]\npath = "CHANGELOG.md"\n'
+    text = OFF + '[agents]\nprompt = """\ntriage\n[changelog]\n"""\n\n[changelog]\nstyle = "dash"\n'
     path = write_config(tmp_path, text)
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
-    assert path.read_text(encoding="utf-8") == (
-        '[agents]\nprompt = """\ntriage\n[changelog]\n"""\n\n'
-        '[changelog]\npath = "CHANGELOG.md"\nfragments = "changelog.d"\n'
-    )
+    assert path.read_text(encoding="utf-8") == text + 'fragments = "changelog.d"\n'
 
 
-def test_apply_under_an_empty_table_and_keeps_an_existing_readme(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = write_config(tmp_path, "[changelog]\n\n[bump]\n")
+def test_apply_under_a_table_and_keeps_an_existing_readme(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write_config(tmp_path, OFF + '[changelog]\nstyle = "dash"\n\n[gates]\n')
     readme = tmp_path / "changelog.d" / "README.md"
     readme.parent.mkdir()
     readme.write_text("ours\n", encoding="utf-8")
     assert upgraded(tmp_path, "--apply", "changelog-fragments", "--json") == 0
     record = json.loads(capsys.readouterr().out)
     assert record["created"] == [] and record["kept"] == ["changelog.d/README.md"]
-    assert path.read_text(encoding="utf-8") == '[changelog]\nfragments = "changelog.d"\n\n[bump]\n'
+    after = OFF + '[changelog]\nstyle = "dash"\nfragments = "changelog.d"\n\n[gates]\n'
+    assert path.read_text(encoding="utf-8") == after
     assert readme.read_text(encoding="utf-8") == "ours\n"
 
 
 def test_apply_writes_the_readme_in_the_configs_style_as_init_does(tmp_path: Path) -> None:
     # #305: a dash-style repo got the keep-a-changelog example
     dash, keep = tmp_path / "dash", tmp_path / "keep"
-    write_config(dash, '[changelog]\nstyle = "dash"\n')
-    write_config(keep, '[changelog]\nstyle = "keep-a-changelog"\n')
+    write_config(dash, OFF + '[changelog]\nstyle = "dash"\n')
+    write_config(keep, OFF + '[changelog]\nstyle = "keep-a-changelog"\n')
     for root in (dash, keep):
         assert upgraded(root, "--apply", "changelog-fragments") == 0
     dash_readme = (dash / "changelog.d" / "README.md").read_text(encoding="utf-8")
@@ -221,7 +219,7 @@ def test_apply_writes_the_readme_in_the_configs_style_as_init_does(tmp_path: Pat
 
 
 def test_apply_keeps_an_existing_readme_in_a_dash_repo(tmp_path: Path) -> None:
-    write_config(tmp_path, '[changelog]\nstyle = "dash"\n')
+    write_config(tmp_path, OFF + '[changelog]\nstyle = "dash"\n')
     readme = tmp_path / "changelog.d" / "README.md"
     readme.parent.mkdir()
     readme.write_text("ours\n", encoding="utf-8")
@@ -230,9 +228,9 @@ def test_apply_keeps_an_existing_readme_in_a_dash_repo(tmp_path: Path) -> None:
 
 
 def test_apply_refuses_an_unknown_style_and_writes_nothing(tmp_path: Path) -> None:
-    text = '[changelog]\nstyle = "plain"\n'
+    text = OFF + '[changelog]\nstyle = "plain"\n'
     path = write_config(tmp_path, text)
-    with pytest.raises(ReleaseError, match=r"style must be one of keep-a-changelog, dash; got 'plain'"):
+    with pytest.raises(ReleaseError, match=r"style must be one of .*'keep-a-changelog', 'dash'.*got 'plain'"):
         upgraded(tmp_path, "--apply", "changelog-fragments")
     assert path.read_text(encoding="utf-8") == text
     assert not (tmp_path / "changelog.d" / "README.md").exists()

@@ -10,11 +10,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from shipmill import cli, operations, script_commands, thread_output
+from shipmill import cli, operations, script_commands
 from shipmill.commands import state_triage
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_ahead, triage_facts
+from shipmill.host import thread_output
 from shipmill.leaks import LeakRefused
 from shipmill.scripts import gh_call
 

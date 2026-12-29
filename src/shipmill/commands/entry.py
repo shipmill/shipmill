@@ -1,25 +1,30 @@
 """The console script, `shipmill.commands.entry:run` (spec 169 section 2, D-224 (5)), and the
-runner of a moved command. It routes before it imports the old CLI: a moved command runs without
-`shipmill.cli`, whose import is most of a short command's start, and any other is handed to
-`cli.run`.
+runner of a moved command. It answers what names no command too: `--help`, `--version`, an unknown
+command, the dropped `queue` (S-175-29). It routes before it imports the old CLI: only a command of
+`LEFT` is handed to `cli.run`, whose import is most of a short command's start.
 
 The runner prints and a command never does: it takes the result `run` returns, finds its view and
 writes the output. It is the one module of `commands` that imports `present`, `views` and the old
 CLI"""
 
 import importlib
+import importlib.metadata
 import os
 import sys
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from types import MappingProxyType
 from typing import Any, TextIO, cast
 
-from shipmill import commands, ops, present
+from shipmill import cli_command, commands, ops, present
 from shipmill.commands import MOVED, Command, Found, Words
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import is_plain_repo
 from shipmill.domain.items.item_rules import RulesFailed
 from shipmill.domain.leaks import LeakRefused
 from shipmill.ops.result import internal, refused
+from shipmill.policy.table import Invalid
 from shipmill.views import View
 
 type Load = Callable[[str], Command]
@@ -27,6 +32,31 @@ type Old = Callable[[list[str]], int]
 type ViewOf = Callable[[object], View[Any]]
 
 HELP_FLAGS = frozenset({"-h", "--help"})
+VERSION_FLAG = "--version"
+PROGRAM = "shipmill"
+"""What a refusal names as its command when the arguments name none"""
+
+LEFT: Mapping[Words, str] = MappingProxyType(
+    {
+        ("deprecations",): "print which connected repos still rely on each deprecated key (spec 047)",
+        ("script", "gh-call"): "run gh as the skills' scripts do, within the host's budget",
+    }
+)
+"""The commands the old CLI still runs, each under its words, with its line in `shipmill --help`. A
+command leaves it with the change that moves it"""
+
+ABOUT = """Release lanes driven by a hand-written CHANGELOG, and the agents' side of a GitHub repo.
+--repo PATH names the repository checkout (default: .)."""
+
+NOTES = """gh: every word after it is gh's, --help too, so its rules stand here. With [agents] app_id set it runs gh as
+the repo's GitHub App, the token limited to gh's -R/--repo, else origin's repo. Without app_id a read runs as the
+host's gh login and a write exits 2 unless [agents] identity = "host" or a leading --as-host allows it (spec 037).
+A leading --product OWNER/NAME runs it with the coordinator's token, refusing commands that write code or pull
+requests (D-47); in a component, with a read-only token over its product's other repos (D-84).
+`issue|pr comment <n> --status` writes the item's one status comment (spec 090).
+
+Exit codes: 0 done; 1 a check found something, as the command's own --help says, or it failed unexpectedly;
+2 bad arguments or a refused state."""
 
 
 def load_module(name: str) -> Command:
@@ -35,21 +65,22 @@ def load_module(name: str) -> Command:
 
 
 def run(argv: Sequence[str] | None = None) -> None:
-    """The console script: argv, else the process's arguments, run, and the process exited with
-    its code"""
-    given = list(sys.argv[1:] if argv is None else argv)
-    found = commands.find(given)
-    if found is None:
-        from shipmill import cli
+    """The console script and `python -m shipmill`: argv, else the process's arguments, run, and the
+    process exited with its code"""
+    code = answered(sys.argv[1:] if argv is None else argv, old_cli)
+    try:
+        sys.stdout.flush()
+    except OSError:  # a reader gone: the interpreter's own flush at exit would change the code
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    sys.exit(code)
 
-        cli.run(given)
-    else:
-        code = execute(found, sys.stdout, sys.stderr)
-        try:
-            sys.stdout.flush()
-        except OSError:  # a reader gone: the interpreter's own flush at exit would change the code
-            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        sys.exit(code)
+
+def old_cli(argv: list[str]) -> int:
+    """A command of `LEFT` run by the old CLI, imported for it alone, which exits the process itself"""
+    from shipmill import cli
+
+    cli.run(argv)
+    return 0
 
 
 def execute(found: Found, out: TextIO, err: TextIO, load: Load = load_module, view_of: ViewOf = View.of) -> int:
@@ -101,6 +132,8 @@ def said(exc: ShipmillError) -> list[str]:
         return [str(exc)]
     if isinstance(exc, RulesFailed):  # #3114: as `cli.run` prints it
         return [f"error: {exc}"]
+    if isinstance(exc, Invalid):  # its message names no fix, and a gate's log is where an owner looks for it
+        return [f"shipmill: {exc}", *([f"shipmill: fix: {exc.fix}"] if exc.fix else [])]
     return [f"shipmill: {line}" for line in (exc.lines() if isinstance(exc, ops.Refused) else [str(exc)])]
 
 
@@ -136,60 +169,92 @@ def written(
     return code
 
 
-def route(
+def answered(
     argv: Sequence[str],
     old: Old,
-    knows: Callable[[Words], bool],
+    left: Mapping[Words, str] = LEFT,
     moved: Mapping[Words, str] = MOVED,
     out: TextIO | None = None,
     err: TextIO | None = None,
     load: Load = load_module,
     view_of: ViewOf = View.of,
 ) -> int:
-    """What `cli.run` runs: a moved command here, and any other by `old`, the old CLI's main,
-    given the very arguments. Two answers join both: the help of `shipmill`, or of a group with
-    moved commands, lists them after the old CLI's; and a group with moved commands alone, one
-    the old CLI doesn't know (`knows`), is answered here"""
+    """argv's exit code: a moved command run here, one of `left` by `old`, given the very arguments, and
+    any other argument list answered here (S-175-29): the help and the version printed, else a refusal"""
     out, err = out or sys.stdout, err or sys.stderr
     found = commands.find(argv, moved)
     if found is not None:
         return execute(found, out, err, load, view_of)
-    rest = commands.ahead(argv)[1]
-    if rest and rest[-1] in HELP_FLAGS and under(rest[:-1], moved):
-        group = rest[:-1]
-        if group and not knows(group):
-            out.write(f"usage: shipmill {' '.join(group)} <command> [options]\n\n{listing(group, moved, load)}")
-            return 0
-        code = exited(old, argv)
-        if code == 0:
-            out.write(f"\nmore commands, each with its own --help:\n{listing(group, moved, load)}")
-        return code
-    if rest and under(rest[:1], moved) and not knows(rest[:1]):
-        names = ", ".join(" ".join(words) for words in under(rest[:1], moved))
-        refusal = ops.refuse(ops.Code.BAD_ARGUMENTS, f"shipmill {rest[0]} takes a command: {names}")
-        failure = refused(rest[0], refusal)
-        out.write(present.render(failure, present.Format.JSON))
-        return failure.exit_code
-    return old(list(argv))
+    if commands.find(argv, left) is not None:
+        return old(list(argv))
+    repo, rest = commands.ahead(argv)
+    group = group_of(rest, (*moved, *left))
+    word = rest[len(group)] if len(rest) > len(group) else None
+    if word in HELP_FLAGS:
+        lines = listing(group, moved, left, load)
+        if group:
+            out.write(f"usage: shipmill {' '.join(group)} <command> [options]\n\n{lines}")
+        else:
+            out.write(f"usage: shipmill [--repo PATH] <command> [options]\n\n{ABOUT}\n\n")
+            out.write(f"commands, each with its own --help:\n{lines}\n{NOTES}\n")
+        return 0
+    if word == VERSION_FLAG and not group:
+        out.write(f"shipmill {importlib.metadata.version('shipmill')}\n")
+        return 0
+    failure = refused(" ".join(group) or PROGRAM, unknown(group, word, rest, repo, (*moved, *left)))
+    out.write(present.render(failure, present.Format.JSON))
+    return failure.exit_code
 
 
-def under(group: Words, moved: Mapping[Words, str]) -> list[Words]:
-    """The moved commands of a group, every one for no words"""
-    return [words for words in moved if len(words) > len(group) and words[: len(group)] == group]
+def unknown(
+    group: Words, word: str | None, rest: Sequence[str], repo: Sequence[str], known: Iterable[Words]
+) -> ops.Refused:
+    """The refusal of arguments that name no command: what follows the group they do name, if any"""
+    if word == "queue" and not group:
+        return ops.refuse(ops.Code.BAD_ARGUMENTS, queue_dropped(rest[1:], Path(repo[1]) if repo else Path(".")))
+    if group:
+        names = ", ".join(" ".join(words) for words in under(group, known))
+        return ops.refuse(ops.Code.BAD_ARGUMENTS, f"shipmill {' '.join(group)} takes a command: {names}")
+    listed = f"`{cli_command()} --help` lists the commands"
+    if word is None:
+        said = "shipmill takes a command"
+    elif word == "--repo":  # `commands.ahead` leaves it in place only when nothing follows it
+        said = "--repo takes a path, and a command follows it"
+    elif word.startswith("-"):
+        said = f"shipmill has no option {word!r} before a command"
+    else:
+        said = f"shipmill has no command {word!r}"
+    return ops.refuse(ops.Code.BAD_ARGUMENTS, said, listed)
 
 
-def listing(group: Words, moved: Mapping[Words, str], load: Load) -> str:
-    """One line per moved command of a group: its words and its help"""
-    about = {" ".join(words): load(moved[words]).HELP for words in under(group, moved)}
+def queue_dropped(words: Sequence[str], checkout: Path) -> str:
+    """S-161-17, D-205: `queue`'s refusal, naming the gate's own listing, for the repo given after
+    `queue`, else the checkout's GitHub origin (#3086 N-2, one local git read), else `owner/name`.
+    An origin that is no plain slug reaches no message"""
+    from shipmill.host.checkout import origin  # here: no other answer of this module needs it
+
+    repo = next((word for word in words if is_plain_repo(word)), None)
+    if repo is None:
+        repo = origin(checkout)
+    if repo is None or not is_plain_repo(repo):
+        repo = "owner/name"
+    return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
+
+
+def group_of(rest: Words, known: Iterable[Words]) -> Words:
+    """The most words at the start of `rest` that a longer command starts with; none for no group"""
+    names = tuple(known)
+    return max((rest[:n] for n in range(len(rest) + 1) if under(rest[:n], names)), key=len, default=())
+
+
+def under(group: Words, known: Iterable[Words]) -> list[Words]:
+    """The commands of a group, every one for no words"""
+    return [words for words in known if len(words) > len(group) and words[: len(group)] == group]
+
+
+def listing(group: Words, moved: Mapping[Words, str], left: Mapping[Words, str], load: Load) -> str:
+    """One line per command of a group, sorted by its words: them and its help"""
+    lines = dict(left) | {words: load(moved[words]).HELP for words in under(group, moved)}
+    about = {" ".join(words): lines[words] for words in sorted(under(group, lines))}
     width = max(len(name) for name in about)
     return "".join(f"  {name:<{width}}  {text}\n" for name, text in about.items())
-
-
-def exited(old: Old, argv: Sequence[str]) -> int:
-    """The old CLI's exit code, argparse's exit after printing its help read as one"""
-    try:
-        return old(list(argv))
-    except SystemExit as exc:
-        if exc.code is None or isinstance(exc.code, int):
-            return exc.code or 0
-        raise

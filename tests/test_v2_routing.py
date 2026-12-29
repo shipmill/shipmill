@@ -1,6 +1,8 @@
 """Spec 166 section 2 (S-166-2) and spec 169 section 2 (S-169-1, S-169-2, S-169-7, D-224): the
 entry point runs a moved command from `commands/` and hands any other to the old parser"""
 
+import argparse
+import importlib.metadata
 import shutil
 import subprocess
 import sys
@@ -106,18 +108,15 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
         ("deprecations", "--no-such"),
         ("--repo", ".", "deprecations", "--no-such"),
         ("script", "gh-call", "--help"),
-        ("--version",),
         ("deprecations", "--help"),
-        ("no-such-command",),
-        ("--repo",),
         ("--repo", ".", "script", "gh-call"),
         ("--repo", "no-such-folder", "deprecations", "--no-such"),
     ],
     ids=" ".join,
 )
 def test_s169_1_a_command_not_moved_prints_and_exits_as_the_old_cli(argv: tuple[str, ...], tmp_path: Path) -> None:
-    """S-169-1: a command that hasn't moved, and an argument list the old parser refuses, give the
-    output and the exit code `cli.main` gives alone, `cli.run`'s error line included"""
+    """S-169-1: a command that hasn't moved gives the output and the exit code `cli.main` gives alone,
+    `cli.run`'s error line included"""
     ran, loaded = console(*argv, home=tmp_path)
     want = subprocess.run(
         [sys.executable, "-c", OLD, *argv],
@@ -146,7 +145,7 @@ sys.exit(code)
 """
 
 
-@pytest.mark.parametrize("argv", [[], ["deprecations"], ["deprecations", "--json"], ["--repo", "x", "deprecations"]])
+@pytest.mark.parametrize("argv", [["deprecations"], ["deprecations", "--json"], ["--repo", "x", "deprecations"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
     """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []
@@ -155,13 +154,13 @@ def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> No
         seen.append(given)
         return 7
 
-    assert entry.route(argv, old, lambda words: False) == 7
+    assert entry.answered(argv, old) == 7
     assert seen == [argv]
 
 
 def test_s166_2_a_moved_command_runs_from_commands_and_not_the_old_parser() -> None:
     """S-166-2: a moved command runs with the arguments after its words, the longest words
-    winning, and the old parser never runs; another command still reaches the old one"""
+    winning, and the old parser never runs; a command left to it still reaches it"""
     ran: list[tuple[str, Sequence[str]]] = []
 
     def old(given: list[str]) -> int:
@@ -171,8 +170,8 @@ def test_s166_2_a_moved_command_runs_from_commands_and_not_the_old_parser() -> N
     here: dict[Words, Run] = {words: result_of(words, ran) for words in (("items",), ("items", "show"))}
     assert moved(here, ["items", "show", "12", "--json"]).code == 0
     assert moved(here, ["items", "list"]).code == 0
-    assert moved(here, ["itemsx"], old=old).code == 5
-    assert moved(here, ["status", "items"], old=old).code == 5
+    assert moved(here, ["itemsx"], old=old, left={("itemsx",): ""}).code == 5
+    assert moved(here, ["status", "items"], old=old, left={("status",): ""}).code == 5
     assert ran == [
         ("items show", ["12", "--json"]),
         ("items", ["list"]),
@@ -183,7 +182,7 @@ def test_s166_2_a_moved_command_runs_from_commands_and_not_the_old_parser() -> N
 
 def test_s169_1_python_m_shipmill_runs_a_moved_command_too(tmp_path: Path) -> None:
     """S-169-1: `python -m shipmill`, as the gate's helper scripts run it, reaches a moved command
-    through `cli.run`"""
+    through the console script's own run"""
     ran = subprocess.run(
         [sys.executable, "-m", "shipmill", "budget", "spend", "--since", "nope"],
         capture_output=True,
@@ -223,7 +222,7 @@ def test_s171_7_two_underscores_in_a_files_name_are_a_hyphen(tmp_path: Path) -> 
     assert commands.find(["script", "pr__gate"], names) is None
 
     here = {words: lambda rest: ops.Result("script pr-gate") for words in names}
-    ran = moved(here, ["script", "--help"], old=lambda given: 0, knows=lambda words: words == ("script",))
+    ran = moved(here, ["script", "--help"])
     assert "  script pr-gate  help of script pr-gate\n" in ran.out
 
 
@@ -237,16 +236,9 @@ def test_s169_2_a_new_file_is_a_moved_command(tmp_path: Path) -> None:
 @pytest.mark.parametrize("words", commands.MOVED, ids=" ".join)
 def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
     """S-169-2: neither the old parser nor `script_commands` has a moved command's words"""
-    assert not cli.knows(words)
+    assert words not in entry.LEFT
     assert " ".join(words[1:]) not in script_commands.COMMANDS.get(words[0], {})
     assert cli_run(*words).returncode == 2
-
-
-def test_s169_2_knows_reads_the_old_parser() -> None:
-    for words in ((), ("deprecations",), ("script",), ("script", "gh-call")):
-        assert cli.knows(words), words
-    for words in (("nope",), ("product", "nope"), ("status", "nope")):
-        assert not cli.knows(words), words
 
 
 # -- S-169-7: `--repo` before a moved command, and help
@@ -271,31 +263,28 @@ def test_s169_7_repo_before_a_moved_command_reaches_it(argv: list[str], rest: li
 
 
 def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
-    """S-169-7: `shipmill --help` prints the old CLI's help, then each moved command"""
+    """S-169-7, S-175-29: `shipmill --help` lists every command, moved or not, in one list"""
     for flags in (["--help"], ["--repo", ".", "-h"]):
-        ran, _ = console(*flags, home=tmp_path)
-        assert ran.returncode == 0
-        old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
-        assert "\n    deprecations " in old and "\n    doctor " not in old
-        assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
+        ran, loaded = console(*flags, home=tmp_path)
+        assert (ran.returncode, ran.stderr.strip()) == (0, "")
+        assert ran.stdout.startswith("usage: shipmill [--repo PATH] <command> [options]\n")
+        listed = ran.stdout.partition("\ncommands, each with its own --help:\n")[2].partition("\n\n")[0]
+        every = sorted({*commands.MOVED, *entry.LEFT})
+        assert [line.split("  ")[1] for line in listed.splitlines()] == [" ".join(words) for words in every]
+        assert "shipmill.cli" not in loaded
 
 
 def test_s169_7_a_half_moved_groups_help_lists_both() -> None:
-    """S-169-7: a group with commands on both sides prints the old help and its moved commands,
-    of its own alone; the old help's exit is kept when it isn't 0"""
+    """S-169-7: a group with commands on both sides lists its own alone, and runs nothing for it; a command
+    on both sides shows its module's help"""
     here: dict[Words, Run] = {words: result_of(words, []) for words in (("state", "triage"), ("status",))}
-
-    def old(given: list[str]) -> int:
-        assert given == ["state", "--help"]
-        raise SystemExit(0)
-
-    ran = moved(here, ["state", "--help"], old=old, knows=lambda words: words == ("state",))
+    left = {("state", "setup"): "old setup", ("state", "triage"): "old triage", ("init",): "old init"}
+    ran = moved(here, ["state", "--help"], left=left)
     assert (ran.code, ran.out) == (
         0,
-        "\nmore commands, each with its own --help:\n  state triage  help of state triage\n",
+        "usage: shipmill state <command> [options]\n\n"
+        "  state setup   old setup\n  state triage  help of state triage\n",
     )
-    refused = moved(here, ["state", "--help"], old=lambda given: 2, knows=lambda words: True)
-    assert (refused.code, refused.out) == (2, "")
 
 
 def test_s169_7_a_wholly_moved_group_is_answered_without_the_old_parser(tmp_path: Path) -> None:
@@ -307,3 +296,61 @@ def test_s169_7_a_wholly_moved_group_is_answered_without_the_old_parser(tmp_path
     for argv in (["budget"], ["budget", "spent"]):
         ran, _ = console(*argv, home=tmp_path)
         assert ran.returncode == 2 and "shipmill budget takes a command: budget spend" in ran.stdout, ran.stderr
+
+
+# -- S-175-29: what names no command is answered by the entry, without the old CLI
+
+
+def modules_run(*argv: str, home: Path) -> tuple[subprocess.CompletedProcess[str], bool]:
+    """`python -m shipmill` on argv in a process of its own, and whether it loaded `shipmill.cli`"""
+    ran = subprocess.run(
+        [sys.executable, "-X", "importtime", "-m", "shipmill", *argv],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "COLUMNS": "100"},
+        check=False,
+    )
+    loaded = {line.rpartition("|")[2].strip() for line in ran.stderr.splitlines() if line.startswith("import time:")}
+    assert "shipmill.commands.entry" in loaded
+    return ran, "shipmill.cli" in loaded
+
+
+@pytest.mark.parametrize(
+    ("argv", "code", "said"),
+    [
+        (("--help",), 0, "usage: shipmill [--repo PATH] <command> [options]"),
+        (("--version",), 0, f"shipmill {importlib.metadata.version('shipmill')}\n"),
+        (("--repo", ".", "--version"), 0, f"shipmill {importlib.metadata.version('shipmill')}\n"),
+        ((), 2, '"message": "shipmill takes a command"'),
+        (("--repo", "."), 2, '"message": "shipmill takes a command"'),
+        (("--repo",), 2, '"message": "--repo takes a path, and a command follows it"'),
+        (("no-such-command", "--help"), 2, '"message": "shipmill has no command \'no-such-command\'"'),
+        (("--repo", ".", "no-such-command"), 2, '"message": "shipmill has no command \'no-such-command\'"'),
+        (("--no-such-flag",), 2, '"message": "shipmill has no option \'--no-such-flag\' before a command"'),
+        (("script", "no-such"), 2, '"message": "shipmill script takes a command: '),
+        (("queue", "acme/app"), 2, '"message": "queue is dropped (spec 161): run `'),
+    ],
+    ids=lambda value: " ".join(value) or "nothing" if isinstance(value, tuple) else "",
+)
+def test_s175_29_the_entry_answers_what_names_no_command(
+    argv: tuple[str, ...], code: int, said: str, tmp_path: Path
+) -> None:
+    """S-175-29: by the console script and by `python -m shipmill` alike, `shipmill.cli` never loaded"""
+    ran, loaded = console(*argv, home=tmp_path)
+    assert ran.returncode == code and said in ran.stdout, ran.stderr
+    assert ran.stderr.strip() == ""
+    assert "shipmill.cli" not in loaded
+    as_module, loads_cli = modules_run(*argv, home=tmp_path)
+    assert (as_module.returncode, as_module.stdout) == (ran.returncode, ran.stdout)
+    assert not loads_cli
+
+
+def test_s175_29_left_is_what_the_old_cli_runs() -> None:
+    """S-175-29: every command of the old parser is one of `LEFT`, so none reads as unknown, and none of
+    `LEFT` has moved"""
+    (parsers,) = [a for a in cli._parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    scripts = {(group, name) for group, names in script_commands.COMMANDS.items() for name in names}
+    alone = {(name,) for name in parsers.choices if name not in script_commands.COMMANDS}
+    assert set(entry.LEFT) == alone | scripts == {("deprecations",), ("script", "gh-call")}
+    assert not set(entry.LEFT) & set(commands.MOVED)

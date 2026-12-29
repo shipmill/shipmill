@@ -2,11 +2,10 @@
 done and who moves it, as the item graph the item cache's facts give, read through `commands/item_read.py`"""
 
 import argparse
-import contextlib
 import datetime as dt
 import functools
 import io
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
@@ -185,7 +184,6 @@ def read(
     # association reads as an outsider to this token, once each, so a person's token and the
     # gate's read the item alike; nothing of it goes into the cache (D-210)
     with (
-        old_failures(ref),
         author_rules.permissions(reading.permission_of(repo)),
         opened(reading, settings, top, ref, fresh) as found,
     ):
@@ -235,16 +233,6 @@ def read(
                 verdicts=verdict_inputs(top, cache, found.bot, found.own, reading.graphql_of(top)),
             )
     return shown(graph, view)
-
-
-@contextlib.contextmanager
-def old_failures(ref: ItemRef) -> Iterator[None]:
-    """The triage read's old functions say what failed on stderr and exit the process themselves; here
-    that is a refusal, until 4.6 deletes `state/triage.py`"""
-    try:
-        yield
-    except SystemExit as exc:
-        raise ShipmillError(f"{ref} can't be read: a read of GitHub failed, as stderr says") from exc
 
 
 def item_or_goal(text: str) -> int | str:

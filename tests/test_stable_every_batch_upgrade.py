@@ -17,8 +17,8 @@ from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, marker
 
+from .conftest import OFF, FakeGitHub, Repo
 from .conftest import POLICY as NO_SOAK
-from .conftest import FakeGitHub, Repo
 from .connecting import main
 from .in_process import cli_run
 from .upgrading import refusal, upgraded
@@ -229,10 +229,12 @@ def test_s029_12_apply_adds_no_trigger_beside_one(tmp_path: Path, trigger: str) 
 
 
 def test_s029_12_apply_keeps_crlf_and_a_last_line_without_a_newline(tmp_path: Path) -> None:
-    text = '[lanes.rc]\r\n\r\n[lanes.stable]\r\npromote_from = "rc"\r\nmin_soak_days = 2'
+    top = OFF.replace("\n", "\r\n")
+    text = top + '[lanes.rc]\r\n\r\n[lanes.stable]\r\npromote_from = "rc"\r\nmin_soak_days = 2'
     path = write_config(tmp_path, text)
     apply(tmp_path)
-    assert path.read_bytes() == b'[lanes.rc]\r\n\r\n[lanes.stable]\r\npromote_from = "rc"\r\nquiet_minutes = 30'
+    after = top + '[lanes.rc]\r\n\r\n[lanes.stable]\r\npromote_from = "rc"\r\nquiet_minutes = 30'
+    assert path.read_bytes() == after.encode()
 
 
 def test_s029_12_apply_prints_what_it_did(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

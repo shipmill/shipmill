@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol, TextIO
 
-from shipmill import UVX, cli_command, ops, refused
+from shipmill import UVX, cli_command, ops
 from shipmill.commands.frame import status_comment
 from shipmill.commands.script_pr__gate import Asked, PrGate
 from shipmill.commands.script_pr__gate import Place as GatePlace
@@ -75,6 +75,7 @@ from shipmill.forge.writer import (
     Writer,
     identity,
     refuse_as_host,
+    say_refused,
     with_key,
 )
 from shipmill.host import change_base, checkout
@@ -89,7 +90,6 @@ from shipmill.policy import judged as judged_settings
 from shipmill.policy.agents import Author, MergeMethod, ProductConfig
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.private_file import account_home
-from shipmill.policy.settings import retired
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.follow import follow, kept_here
 from shipmill.store.token_files import TokenFiles
@@ -338,7 +338,7 @@ def _as_app(
     if repo is None:
         raise ShipmillError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
     default = here.default(origin)
-    trailer = agents.trailer  # S-051-3, S-051-4: author, else the deprecated credit
+    trailer = agents.trailer  # S-051-3
     if merge is not None and args[0] == "api":
         raise _by_api(merge, trailer, agents.merge_method)
     asked = _text_repo(args, default)
@@ -616,7 +616,8 @@ class MergeHub:
         # as the gate reads it, so a pull request it calls READY is not held here by a key shipmill doesn't know
         # (#3550)
         judged = checkout.settings_at(self.top, ORIGIN_HEAD, functools.partial(judged_settings, tables=("land",)))
-        refused.report(key for key in judged.refused if not retired(key))  # such as [agents] credit, which it reads
+        for key in judged.refused:
+            say_refused(key)
         return change_base.read(Git(self.top), ORIGIN_HEAD, judged)
 
     def bot(self) -> str:

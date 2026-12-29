@@ -34,6 +34,7 @@ from shipmill.store.app_files import load_product_token, save_product_token
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.token_files import TokenFiles
 
+from .conftest import OFF
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import NOW, checkout
 from .test_gate_walk import graphql_answer
@@ -107,7 +108,7 @@ class Issues:
 def watched(root: Path) -> Path:
     """A checkout whose change check reads one workflow's runs, the release bot's"""
     (root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
-    (root / ".github" / "shipmill.toml").write_text('mode = "off"\n', encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(OFF, encoding="utf-8")
     (root / ".github" / "workflows" / "release-bot.yml").write_text("on: push\n", encoding="utf-8")
     return root
 
@@ -190,7 +191,7 @@ def app_checkout(root: Path) -> Git:
     git = Git(root)
     git.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
     (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text(WITH_APP, encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(OFF + WITH_APP, encoding="utf-8")
     return git
 
 
@@ -203,7 +204,7 @@ def written(git: Git) -> dict[str, object]:
 def test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it(tmp_path: Path) -> None:
     git = app_checkout(tmp_path / "home")
     config = git.root / ".github" / "shipmill.toml"
-    config.write_text(WITH_APP + '\n[product]\nrepos = ["other/web"]\n', encoding="utf-8")
+    config.write_text(OFF + WITH_APP + '\n[product]\nrepos = ["other/web"]\n', encoding="utf-8")
     api = TickApi()
     key = key_file(tmp_path)
     reads = TickReads(
@@ -211,6 +212,16 @@ def test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it(tmp_path:
     )
     assert reads.env() is None and api.calls == []
     assert reads.reads_as == ReadsAs(Reader.HOST, "the product lists other/web of another owner")
+
+
+def test_s175_27_a_bad_table_elsewhere_doesnt_change_whose_the_reads_are(tmp_path: Path) -> None:
+    git, api = app_checkout(tmp_path / "demo"), TickApi(now=NOW)
+    config = git.root / ".github" / "shipmill.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n[lanes.dev]\nzzz = 1\n", encoding="utf-8")
+    key = key_file(tmp_path)
+    settled = settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, TokenFiles(), True)
+    reads = TickReads(settled)
+    assert reads.env() is not None and reads.reads_as == AS_APP
 
 
 def test_s093_5_a_malformed_kept_token_fails_the_tick_naming_its_file(tmp_path: Path) -> None:

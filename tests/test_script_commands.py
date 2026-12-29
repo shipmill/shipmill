@@ -146,9 +146,9 @@ def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:
 
 
 def test_s148_1_shipmill_help_shows_the_group() -> None:
-    shown = command("--help").stdout
-    assert re.search(r"^  script  ", shown, re.MULTILINE)
-    assert re.search(r"^    script  +run another skill script", shown, re.MULTILINE)
+    ran = subprocess.run([sys.executable, "-m", "shipmill", "--help"], capture_output=True, text=True)
+    assert ran.returncode == 0
+    assert re.search(r"^  script specs check  +\S", ran.stdout, re.MULTILINE)
 
 
 # -- S-148-2: every script runs with the package -------------------------------------------------

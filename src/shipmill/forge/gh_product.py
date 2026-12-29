@@ -16,7 +16,7 @@ from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.grammar import is_plain_repo
 from shipmill.forge.app_api import contents
 from shipmill.forge.app_tokens import cached_read_token, mint_read
-from shipmill.forge.gh_kind import API_LONG, API_SHORT, METHOD_FLAGS, scan
+from shipmill.forge.gh_kind import API_LONG, API_SHORT, METHOD_FLAGS, is_read, scan
 from shipmill.forge.gh_merge import named_repo
 from shipmill.forge.gh_run import GhRunner
 from shipmill.forge.writer import App, AppReach, Folder, as_app
@@ -190,7 +190,10 @@ def coordinated(
             f"gh's -R {named} isn't a listed repo of {wanted.partition('/')[0]}, which the token for "
             f"{wanted} covers: {', '.join(repos)}; name it with --product (D-47)"
         )
-    app_id = Folder.of(top).agents().app_id
+    agents = Folder.of(top).agents()
+    if not is_read(args):
+        agents.refuse_unknown()
+    app_id = agents.app_id
     if app_id is None:
         raise ShipmillError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
     return Coordinated(top, named or wanted, covered, App(app_id, top, reach, environ, home, key))

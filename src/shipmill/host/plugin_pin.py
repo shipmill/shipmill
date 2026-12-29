@@ -5,9 +5,9 @@ import importlib.metadata
 import json
 from pathlib import Path
 
-from shipmill.bundle import skills_dir
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import PLUGIN_VERSION
+from shipmill.host.skills import skills_dir
 
 PLUGIN_JSON = skills_dir().parent / ".claude-plugin" / "plugin.json"
 """The plugin's own plugin.json: beside skills/ in a checkout, in the package's folder in the wheel, which

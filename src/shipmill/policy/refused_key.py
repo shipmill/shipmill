@@ -18,6 +18,7 @@ class KeyCode(StrEnum):
 
     REMOVED = "REMOVED"  # a key a spec took out, which the old reader drops (spec 052)
     MALFORMED = "MALFORMED"  # a bad value of a key the settings know (spec 087)
+    UNKNOWN = "UNKNOWN"  # a key no release knew, which a tolerant read goes past (D-234, D-247)
     OFF_HOST = "OFF_HOST"  # a key this host can't open yet (S-087-26)
 
 

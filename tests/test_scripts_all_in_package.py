@@ -16,7 +16,8 @@ import pytest
 
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import fleet_reads
-from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child, child_failure
+from shipmill.host.child import SCRIPT, STATE, child, child_failure
+from shipmill.script_commands import COMMANDS, MOVED
 
 from . import fleet_out, source_tree
 
@@ -33,7 +34,7 @@ SCRIPT_NAMES = {path.name for path in SCRIPTS}
 # process (#2879). Factory reads the host's sections in process since spec 169's slice 22; the item
 # walk went with `status --item` (#3048), and status reads triage in process since slice 20
 LEFT_FOR_S148_10 = {
-    "commands/state_watch.py": {"upstream_state.py"},  # named in a row's fix
+    "commands/state_watch.py": {"chains.py", "trends.py", "upstream_state.py"},  # each named in a row's fix
 }
 
 
@@ -131,7 +132,7 @@ def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_pa
     assert (ran.returncode, ran.stdout, ran.stderr) == (cli.returncode, cli.stdout, cli.stderr)
     assert ran.returncode == 0 and ran.stdout
     refused = subprocess.run([*child(SCRIPT, "specs"), "no-such-command"], capture_output=True, text=True)
-    assert refused.returncode == 2 and refused.stderr.startswith("usage: shipmill script ")
+    assert refused.returncode == 2 and "shipmill script specs takes a command: " in refused.stdout
 
 
 def by_path(name: str, script: Path) -> ModuleType:

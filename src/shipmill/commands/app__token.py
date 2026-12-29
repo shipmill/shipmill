@@ -81,6 +81,7 @@ def check(root: Path, place: Place) -> AppChecked:
     folder = Folder.of(_folder(root))
     top = folder.top or root
     agents = folder.agents()
+    agents.refuse_unknown()  # it answers for the session's writes
     if agents.app_id is not None:
         here = availability(agents.app_id, place.environ, place.home)
         if not here.available:
@@ -99,7 +100,9 @@ def check(root: Path, place: Place) -> AppChecked:
 def product(root: Path, repo: str, app_id: int, key: Path, place: Place) -> TokenPrinted:
     """S-038-8: the coordinator's token over the listed repos of repo's owner, and the home when it has that owner"""
     top, _, repos = coordinator(root, repo, f"{NAME} {repo} --product")
-    configured = Folder.of(top).agents().app_id
+    agents = Folder.of(top).agents()
+    agents.refuse_unknown()
+    configured = agents.app_id
     if configured != app_id:
         raise ShipmillError(
             f"--app-id {app_id} isn't the App the product's token comes from, [agents] app_id {configured}"
@@ -247,6 +250,8 @@ def answer(args: argparse.Namespace, place: Place) -> TokenPrinted | CredentialL
     token = minting(root, repo, app_id, key, narrowing, place)
     if args.git_credential is None:
         return TokenPrinted(NAME, token())
+    if args.git_credential == "get":  # a push asks here, and the protocol doesn't tell it from a fetch
+        Folder.of(_folder(root)).agents().refuse_unknown()
     said = credential(args.git_credential, place.stdin.read(), token)
     return CredentialLines(NAME, tuple(said.splitlines()))
 

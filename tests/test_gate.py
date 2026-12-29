@@ -15,7 +15,6 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
-from shipmill.bundle import skills_dir
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.gate_records import Action
@@ -29,6 +28,7 @@ from shipmill.host.claude_session import parse_launched, parse_sessions
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
+from shipmill.host.skills import skills_dir
 from shipmill.ops.checkout import refresh
 from shipmill.policy import Policy
 from shipmill.policy.autonomy import Levels

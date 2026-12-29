@@ -13,7 +13,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
-from shipmill import script_commands
+from shipmill import policy
 from shipmill.commands import script_chains_show, state_intake, state_triage, state_watch
 from shipmill.commands.state_intake import Intake
 from shipmill.commands.state_triage import Triage
@@ -62,17 +62,6 @@ from shipmill.commands.state_watch import triage_read as triage_read
 from shipmill.commands.state_watch import upstream_rows as upstream_rows
 from shipmill.commands.state_watch import version_tags as version_tags
 from shipmill.commands.state_watch import window_read as window_read
-from shipmill.config import Config as Config
-from shipmill.config import Environment as Environment
-from shipmill.config import agent_levels_toml as agent_levels_toml
-from shipmill.config import agents_table_toml as agents_table_toml
-from shipmill.config import config as config
-from shipmill.config import held_land as held_land
-from shipmill.config import land_autonomy_toml as land_autonomy_toml
-from shipmill.config import product_home as product_home
-from shipmill.config import product_repos as product_repos
-from shipmill.config import triage_home as triage_home
-from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate import (
     watch_chains,
@@ -197,6 +186,8 @@ from shipmill.forge.watch_reads import decided_prs_command as decided_prs_comman
 from shipmill.forge.watch_reads import open_starts as open_starts
 from shipmill.forge.watch_reads import upgrade_untrusted as upgrade_untrusted
 from shipmill.host import watch_checkout
+from shipmill.host.child import child_failure
+from shipmill.host.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
 from shipmill.host.watch_checkout import branch_specs as branch_specs
 from shipmill.host.watch_checkout import gate_home as gate_home
 from shipmill.host.watch_checkout import main_checkout as main_checkout
@@ -206,7 +197,6 @@ from shipmill.policy import Settings
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.table import CONFIG_PATH as POLICY
 from shipmill.store import watch_host as host_reads
-from shipmill.store.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
 from shipmill.store.watch_host import credential_name as credential_name
 from shipmill.store.watch_host import key_file as key_file
 from shipmill.store.watch_host import own_environments as own_environments
@@ -221,7 +211,6 @@ from .moved_commands import command
 
 Refused = ShipmillError
 Row = watch_row.made
-watched = script_commands.watched
 arguments = state_watch.parser_of
 run = state_watch.output
 gh_read = gh_call.gh_read
@@ -313,6 +302,24 @@ def whole(text: str) -> str:
     return "".join([*keys, text, *(ends if released else [])])
 
 
+def settings_read(text: str) -> Settings:
+    """The settings of a config's text, whole, as the watch reads it at origin/HEAD"""
+    return policy.load(whole(text), POLICY.as_posix())
+
+
+def environment(name: str, source: str | None, bake_minutes: int, deploy: str = "act") -> state_watch.Promoted:
+    """An environment as its promotion is read, with its deploy level"""
+    return state_watch.Promoted(name, source, bake_minutes, deploy)
+
+
+def agents_rows(text: str) -> list[WatchRow]:
+    """gate_app_rows of a config's [agents] table"""
+    with tempfile.TemporaryDirectory() as folder:
+        w = configured(whole(text), Path(folder))
+        assert w.config is not None
+        return gate_app_rows(state_watch.app_table(w.config))
+
+
 def landing_branch(text: str | None, default: str) -> str:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -358,6 +365,46 @@ def answering(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedPro
     return subprocess.CompletedProcess(proc.args, proc.returncode, json.dumps(answer) + "\n", "")
 
 
+def watched(ran: subprocess.CompletedProcess[str]) -> subprocess.CompletedProcess[str]:
+    """`shipmill state watch --json`'s run (spec 169, S-169-30) as its readers take one: stdout a JSON line per
+    row, stderr the notes and what the child wrote there; a run that gave no result, or an answer of another
+    shape, exits 2 (an unexpected failure's 1 is no answer), why on the last line of its stderr"""
+    try:
+        answer = json.loads(ran.stdout)
+    except ValueError:
+        answer = None
+    if ran.returncode not in (0, 1) or not isinstance(answer, dict) or not whole_watch(answer):
+        printed = f"it printed {ran.stdout[:200]!r}, not its result" if ran.stdout.strip() else "it printed no result"
+        said = gave_no_result(ran) or not ran.stderr.strip()
+        why = f"error: {child_failure(ran) if gave_no_result(ran) else printed}\n" if said else ""
+        return subprocess.CompletedProcess(ran.args, max(ran.returncode, 2), "", ran.stderr + why)
+    out = "".join(f"{json.dumps(row)}\n" for row in answer["rows"])
+    notes = "".join(f"{note}\n" for note in answer["notes"])
+    return subprocess.CompletedProcess(ran.args, ran.returncode, out, notes + ran.stderr)
+
+
+def whole_watch(answer: Mapping[str, object]) -> bool:
+    """Whether the object is the watch's result, so another is refused, never read as nothing found"""
+    rows, notes = answer.get("rows"), answer.get("notes")
+    return (
+        answer.get("ok") is True
+        and isinstance(rows, list)
+        and all(isinstance(row, dict) and {"state", "subject", "detail", "agent"} <= set(row) for row in rows)
+        and isinstance(notes, list)
+    )
+
+
+def gave_no_result(ran: subprocess.CompletedProcess[str]) -> bool:
+    """Whether a child printed a moved command's failure, one object whose `ok` is false (O-1): an
+    unexpected failure exits 1, as a report with an action row does, so its stdout is no answer.
+    Any other output, a script's JSON line per row among it, says nothing of the kind"""
+    try:
+        answer = json.loads(ran.stdout)
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and answer.get("ok") is False
+
+
 def watch_run(cwd: Path, env: Mapping[str, str], *words: str) -> subprocess.CompletedProcess[str]:
     """`shipmill state watch <words>` in this process, every command it starts run with env and, without a
     folder of its own, in cwd: as its readers take it, a JSON line per row and the notes on stderr; with
@@ -367,7 +414,7 @@ def watch_run(cwd: Path, env: Mapping[str, str], *words: str) -> subprocess.Comp
     with gh_call.environment(env), gh_call.working(cwd):
         done = command(state_watch, *here, *words, *how, home=Path(env["HOME"]))
     proc = subprocess.CompletedProcess(["watch_state.py", *words], done.code, done.out, done.err)
-    return proc if "--text" in words else script_commands.watched(proc)
+    return proc if "--text" in words else watched(proc)
 
 
 # -- the rules over triage's and intake's rows ------------------------------------------------------

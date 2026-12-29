@@ -20,6 +20,7 @@ from shipmill.policy import goal_report
 from shipmill.store.token_files import TokenFiles
 
 from . import verdicts
+from .conftest import OFF
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh import WITH_APP
 from .test_read_as_app import TOKEN, ReadApi, api, home, reads_lines, repo
@@ -145,7 +146,7 @@ def test_s112_20_goals_report_without_the_key_or_outside_git_reads_as_the_host_s
 ) -> None:
     plain = tmp_path / "plain"
     (plain / ".github").mkdir(parents=True)
-    (plain / ".github" / "shipmill.toml").write_text(WITH_APP, encoding="utf-8")
+    (plain / ".github" / "shipmill.toml").write_text(OFF + WITH_APP, encoding="utf-8")
     keyless = home(tmp_path, key=False)
     key = keyless / ".config" / "shipmill" / f"app-{APP_ID}.pem"
     outside = f"{plain.resolve()} is not a git checkout, so it has no state folder for the read token"

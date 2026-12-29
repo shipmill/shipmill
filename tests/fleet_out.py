@@ -23,10 +23,10 @@ from shipmill.domain.gate.watch_row import ACTION
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import FIELDS, in_order, queue_watch_command, watch_command
-from shipmill.plugin_pin import shipmill_cli
+from shipmill.host.child import SCRIPT, STATE, child
+from shipmill.host.plugin_pin import shipmill_cli
 from shipmill.policy import fleet as fleet_file
 from shipmill.policy.fleet import FleetRepo
-from shipmill.script_commands import SCRIPT, STATE, child
 from shipmill.views.script_fleet_queue import waited_text
 
 from .moved_commands import command

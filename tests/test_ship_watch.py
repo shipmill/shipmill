@@ -17,11 +17,12 @@ import pytest
 
 from shipmill import status as shipmill_status
 from shipmill.autonomy import AutonomyPolicy, Hold
+from shipmill.commands import state_watch
 from shipmill.config import Table
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.items.upstream_reports import ReportRow, ReportState
 from shipmill.domain.measures.drift import Drift, Series, Tier, reported
-from shipmill.script_commands import child
+from shipmill.host.child import child
 
 from . import chains_out, configs, questions, releases, triage_rules, watch_out
 from . import threads as thread_texts
@@ -634,7 +635,7 @@ def on(ws: ModuleType, tag: str) -> Any:
 
 
 def test_a_baked_source_nothing_promotes_is_due_while_operate_is_idle(ws: ModuleType) -> None:
-    prod = ws.Environment("production", "staging", 60)
+    prod = ws.environment("production", "staging", 60)
     source = baked_source(ws, 90)
     old = on(ws, "v1.1.0")
     row = due(ws, prod, source, old, (old.deployment,))
@@ -652,13 +653,13 @@ def test_a_baked_source_nothing_promotes_is_due_while_operate_is_idle(ws: Module
     assert due(ws, prod, sick) is None
     assert due(ws, prod, source, deployments=(ws.Deployment(9, "refs/tags/v1.2.0", "other", NOW),)) is None
     # a lane environment is never promoted, nor a source whose ref names no release
-    assert due(ws, ws.Environment("staging", None, 0), source) is None
+    assert due(ws, ws.environment("staging", None, 0), source) is None
     assert due(ws, prod, ws.Current(deployment(ws, 5, "main"), source.statuses)) is None
 
 
 @pytest.mark.parametrize("held", [False, True])
 def test_observe_is_never_due_without_operate(ws: ModuleType, held: bool) -> None:
-    assert due(ws, ws.Environment("production", "staging", 60, "observe"), baked_source(ws, 90), held=held) is None
+    assert due(ws, ws.environment("production", "staging", 60, "observe"), baked_source(ws, 90), held=held) is None
 
 
 HEALTHY = "v1.2.0 healthy on staging for 90 min"
@@ -667,14 +668,14 @@ APPROVE = "approve with `shipmill operate --approve production` once it runs"
 
 def test_propose_with_operate_idle_says_operate_would_propose(ws: ModuleType) -> None:
     # with operate idle no proposal issue ever opens, so this row is the only signal
-    row = due(ws, ws.Environment("production", "staging", 60, "propose"), baked_source(ws, 90))
+    row = due(ws, ws.environment("production", "staging", 60, "propose"), baked_source(ws, 90))
     want = f"operate would propose promoting v1.2.0 to production ({APPROVE}; {HEALTHY}), but {IDLE}; run it"
     assert (row.state, row.subject, row.detail) == ("PROMOTION_DUE", "production", want)
 
 
 @pytest.mark.parametrize("level", ["act", "propose"])
 def test_a_hold_with_operate_idle_says_operate_would_propose(ws: ModuleType, level: str) -> None:
-    row = due(ws, ws.Environment("production", "staging", 60, level), baked_source(ws, 90), held=True)
+    row = due(ws, ws.environment("production", "staging", 60, level), baked_source(ws, 90), held=True)
     after = f"{APPROVE} after the shipmill-hold issues close"
     want = f"operate would propose promoting v1.2.0 to production ({after}; {HEALTHY}), but {IDLE}; run it"
     assert (row.state, row.subject, row.detail) == ("PROMOTION_DUE", "production", want)
@@ -682,18 +683,18 @@ def test_a_hold_with_operate_idle_says_operate_would_propose(ws: ModuleType, lev
 
 @pytest.mark.parametrize("tag", ["v1.2.0", "v1.2.1", "v1.3.0rc1", "v2.0.0.dev3"])
 def test_a_target_on_or_ahead_of_the_source_is_not_due(ws: ModuleType, tag: str) -> None:
-    prod = ws.Environment("production", "staging", 60)
+    prod = ws.environment("production", "staging", 60)
     assert due(ws, prod, baked_source(ws, 90), on(ws, tag)) is None
 
 
 @pytest.mark.parametrize("tag", ["v1.1.9", "v1.2.0rc3", "v1.2.0.dev1", "main"])
 def test_a_target_behind_the_source_is_due(ws: ModuleType, tag: str) -> None:
-    prod = ws.Environment("production", "staging", 60)
+    prod = ws.environment("production", "staging", 60)
     assert due(ws, prod, baked_source(ws, 90), on(ws, tag)) is not None
 
 
 def test_a_failed_health_check_restarts_the_bake(ws: ModuleType) -> None:
-    prod = ws.Environment("production", "staging", 60)
+    prod = ws.environment("production", "staging", 60)
     failed = status(ws, 51, "failure", "shipmill health: HTTP 500", 70)
     # the first health status after the failure starts the bake again, as operate counts it
     recent = baked_source(ws, 300, failed, status(ws, 52, "in_progress", "shipmill health: baking for 60 min", 40))
@@ -744,20 +745,27 @@ bake_minutes = 60
 
 [[version_lines]]
 file = "README.md"
+pattern = "^v(.+)$"
+replace = "v{version}"
 """
 
 
+def declared(settings: Any) -> list[tuple[str, str | None, int]]:
+    return [(e.name, e.source, e.bake_minutes) for e in settings.environments.values()]
+
+
 def test_environments_and_the_incident_label_come_from_the_config(ws: ModuleType) -> None:
-    policy = Path(".github/shipmill.toml")
-    want = [ws.Environment("staging", None, 0), ws.Environment("production", "staging", 60)]
-    assert ws.config(CONFIG, policy).environments == want
-    assert ws.config(CONFIG, policy).incident_label == "incident"
-    sev1 = CONFIG + "\n[operate]\nincident_label = 'sev1'\n"
-    assert ws.config(sev1, policy).incident_label == "sev1"
-    assert ws.config('mode = "release"\n', policy) == ws.Config([], "incident")
+    read = ws.settings_read(CONFIG)
+    assert declared(read) == [("staging", None, 0), ("production", "staging", 60)]
+    assert read.operate.incident_label == "incident"
+    assert ws.settings_read(CONFIG + "\n[operate]\nincident_label = 'sev1'\n").operate.incident_label == "sev1"
+    bare = ws.settings_read('mode = "release"\n')
+    assert (declared(bare), bare.operate.incident_label) == ([], "incident")
 
 
 INLINE = """mode = "release"
+operate.incident_label = 'sev1'
+lanes.rc.schedule = ["Mon 07:00 UTC"]
 
 [environments]
 staging = { lane = "rc", workflow = "deploy.yml" }
@@ -765,19 +773,10 @@ production = { from = "staging", workflow = "deploy.yml", bake_minutes = 60 }
 """
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is 3.11+")
-@pytest.mark.parametrize(
-    "text",
-    [
-        INLINE,
-        'environments.staging.lane = "rc"\nenvironments.production = { from = "staging", bake_minutes = 60 }\n'
-        + "operate.incident_label = 'sev1'\n",
-    ],
-)
-def test_every_form_shipmill_accepts_is_read_on_311(ws: ModuleType, text: str) -> None:
-    read = ws.config(text, Path(".github/shipmill.toml"))
-    assert read.environments == [ws.Environment("staging", None, 0), ws.Environment("production", "staging", 60)]
-    assert read.incident_label == ("sev1" if "sev1" in text else "incident")
+def test_every_form_toml_accepts_is_read(ws: ModuleType) -> None:
+    read = ws.settings_read(INLINE)
+    assert declared(read) == [("staging", None, 0), ("production", "staging", 60)]
+    assert read.operate.incident_label == "sev1"
 
 
 AUTONOMY = [
@@ -788,12 +787,10 @@ AUTONOMY = [
 
 @pytest.mark.parametrize("section", AUTONOMY)
 def test_deploy_autonomy_comes_from_the_config(ws: ModuleType, section: str) -> None:
-    policy = Path(".github/shipmill.toml")
-    read = ws.config(CONFIG + section, policy)
-    assert [e.deploy for e in read.environments] == ["act", "observe"]
-    with pytest.raises(SystemExit, match="must be one of") as refused:
-        ws.config(CONFIG + section.replace("observe", "never"), policy)
-    assert refused.value.code == 2
+    read = ws.settings_read(CONFIG + section)
+    assert [state_watch.promoted(read, e).deploy for e in read.environments.values()] == ["act", "observe"]
+    with pytest.raises(ws.Refused, match="must be one of"):
+        ws.settings_read(CONFIG + section.replace("observe", "never"))
 
 
 @pytest.mark.parametrize(
@@ -1195,23 +1192,16 @@ def test_s040_4_the_triage_mode_levels_are_shipmills(ws: ModuleType, text: str, 
 @pytest.mark.parametrize("value", ['"always"', "'Act'", "true", "3"])
 def test_s040_2_a_triage_or_fix_of_another_value_is_refused(ws: ModuleType, stage: str, value: str) -> None:
     text = f"{GATE_CONFIG}[autonomy]\n{stage} = {value}\n"
-    policy = Path(".github/shipmill.toml")
-    levels = rf"\[autonomy\] {stage} must be one of \['observe', 'propose', 'act'\], got "
-    with pytest.raises(SystemExit, match=levels) as refused:
-        ws.agent_levels_toml(tomllib.loads(text), policy)
-    assert refused.value.code == 2
-    with pytest.raises(SystemExit) as refused:
-        ws.config(text, policy)
-    assert refused.value.code == 2
+    with pytest.raises(
+        ws.Refused, match=rf"\[autonomy\]: {stage} must be one of \['observe', 'propose', 'act'\], got "
+    ):
+        ws.settings_read(text)
 
 
 @pytest.mark.parametrize("mode", ["", 'mode = "interactive"\n', 'mode = "headless"\n'])
 def test_a_gate_without_an_app_is_an_action_for_a_person(ws: ModuleType, mode: str) -> None:
     # #204, D-19: a gate went live with no app_id, its sessions posting as the maintainer, and no row said so
-    policy = Path("shipmill.toml")
-    text = AGENTS_CONFIG + mode
-    table = ws.agents_table_toml(tomllib.loads(text), policy)
-    rows = ws.gate_app_rows(table)
+    rows = ws.agents_rows(AGENTS_CONFIG + mode)
     assert [(r.state, r.subject) for r in rows] == [("GATE_NO_APP", "[agents]")]
     assert rows[0].detail.startswith("no app connected: sessions write as the host's gh login")
     assert "shipmill-setup's step 3" in rows[0].detail
@@ -1219,26 +1209,22 @@ def test_a_gate_without_an_app_is_an_action_for_a_person(ws: ModuleType, mode: s
     assert "GATE_NO_APP" in ws.ACTION and "GATE_NO_APP" not in ws.AGENT
 
 
-@pytest.mark.parametrize("text", ['name = "demo"\n', "[agents]\nprs = true\n", AGENTS_CONFIG + "app_id = 42\n"])
+@pytest.mark.parametrize("text", ['name = "demo"\n', AGENTS_CONFIG + "app_id = 42\n"])
 def test_no_gate_no_app_row_without_a_prompt_or_with_an_app(ws: ModuleType, text: str) -> None:
-    policy = Path("shipmill.toml")
-    assert ws.gate_app_rows(ws.agents_table_toml(tomllib.loads(text), policy)) == []
+    assert ws.agents_rows(text) == []
 
 
 @pytest.mark.parametrize("mode", ["", 'mode = "headless"\n'])
 def test_1429_a_gate_the_owner_chose_to_run_as_the_host_reads_no_gate_no_app(ws: ModuleType, mode: str) -> None:
     # #1429, D-98: identity = "host" is the owner's recorded choice, so the watch stops asking for an App
-    policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + mode + 'identity = "host"\n'
-    assert ws.gate_app_rows(ws.agents_table_toml(tomllib.loads(text), policy)) == []
+    assert ws.agents_rows(text) == []
 
 
 def test_1429_a_gate_in_a_repo_where_agents_dont_write_says_its_sessions_cant_write(ws: ModuleType) -> None:
     # #1429, D-98: identity = "none" with a gate prompt is still a person's action, as setup's AGENTS_NO_WRITE
-    policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + 'identity = "none"\n'
-    table = ws.agents_table_toml(tomllib.loads(text), policy)
-    (row,) = ws.gate_app_rows(table)
+    (row,) = ws.agents_rows(text)
     assert (row.state, row.subject, row.json()["agent"]) == ("GATE_NO_APP", "[agents]", False)
     assert row.detail.startswith('identity = "none": the gate\'s sessions stop at their first write')
     assert "sessions write as the host's gh login" not in row.detail
@@ -1247,10 +1233,8 @@ def test_1429_a_gate_in_a_repo_where_agents_dont_write_says_its_sessions_cant_wr
 
 @pytest.mark.parametrize("identity", ["", 'identity = "app"\n'])
 def test_1429_an_unchosen_or_app_identity_without_app_id_still_reads_gate_no_app(ws: ModuleType, identity: str) -> None:
-    policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + identity
-    table = ws.agents_table_toml(tomllib.loads(text), policy)
-    (row,) = ws.gate_app_rows(table)
+    (row,) = ws.agents_rows(text)
     assert row.state == "GATE_NO_APP"
     assert row.detail.startswith("no app connected: sessions write as the host's gh login")
 
@@ -1842,7 +1826,7 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
     app_draft = {**pull(20), "isDraft": True, "author": {"login": "app/shipmill-app", "is_bot": True}}
     proposal = issue(ws, 9, body=releases.deploy_proposal("production", None), title=TITLE)  # no tag: the title shows
     command, start = ws.operate_start(None, REPO, CHECKOUT)
-    prod = ws.Environment("production", "staging", 60)
+    prod = ws.environment("production", "staging", 60)
     sick = ws.Current(
         deployment(ws, 2, "v1.2.0"),
         (status(ws, 1, "success", "", 200), status(ws, 3, "failure", "shipmill health: HTTP 503", 25)),
@@ -2160,11 +2144,10 @@ GATE_CONFIG = '[agents]\nprompt = "/github-issue-triage {repo} triage the new is
     [
         ('name = "demo"\n', "propose"),
         (GATE_CONFIG, "propose"),  # absent: land's default (D-51)
-        (GATE_CONFIG + "prs = true\n", "propose"),  # #691: the deprecated prs decides nothing
         (GATE_CONFIG + '[autonomy]\nland = "observe"\n', "observe"),
         (GATE_CONFIG + "[autonomy]\nland = 'propose'  # a person merges\n", "propose"),
-        (GATE_CONFIG + 'prs = false\n[autonomy]\nland = "act"\n', "act"),
-        ('[autonomy]\nrelease = "act"\ndeploy.production = "propose"\nland = "act"\n', "act"),
+        (GATE_CONFIG + '[autonomy]\nland = "act"\n', "act"),
+        ('[autonomy]\nrelease = "propose"\ntriage = "propose"\nland = "act"\n', "act"),
         # #3490: the prompt's words set no level
         ('[agents]\nprompt = "/t triage; merge when green"\n', "propose"),
         ('[agents]\nprompt = "/t Land what is green"\n', "propose"),
@@ -2172,32 +2155,29 @@ GATE_CONFIG = '[agents]\nprompt = "/github-issue-triage {repo} triage the new is
         ('[agents]\nprompt = "/t merge when green"\n[autonomy]\ntriage = "act"\n', "propose"),
         ('[agents]\nprompt = "/t merge when green"\n[autonomy]\nland = "observe"\n', "observe"),
         ('[agents]\nprompt = "/t merge when green"\n[autonomy]\nupgrade = "act"\n', "propose"),
-        ('prompt = "/t merge when green"\n', "propose"),  # no [agents]: no prompt to read
     ],
 )
 def test_s040_9_the_land_autonomy_is_read(ws: ModuleType, text: str, land: str) -> None:
-    policy = Path(".github/shipmill.toml")
-    assert ws.config(text, policy).land == land
-    assert ws.land_autonomy_toml(tomllib.loads(text), policy) == land
+    assert ws.settings_read(text).autonomy.land == land
 
 
 @pytest.mark.parametrize("value", ['"always"', "'Act'", "true", "3"])
 def test_s040_9_a_land_autonomy_of_another_value_is_refused(ws: ModuleType, value: str) -> None:
     text = f"{GATE_CONFIG}[autonomy]\nland = {value}\n"
-    policy = Path(".github/shipmill.toml")
-    levels = r"\[autonomy\] land must be one of \['observe', 'propose', 'act'\], got "
-    with pytest.raises(SystemExit, match=levels) as refused:
-        ws.land_autonomy_toml(tomllib.loads(text), policy)
-    assert refused.value.code == 2
+    with pytest.raises(ws.Refused, match=r"\[autonomy\]: land must be one of \['observe', 'propose', 'act'\], got "):
+        ws.settings_read(text)
 
 
 @pytest.mark.parametrize(
     ("level", "held", "land"),
     [("act", False, "act"), ("act", True, "propose"), ("propose", True, "propose"), ("observe", True, "observe")],
 )
-def test_s040_9_an_open_hold_turns_land_act_into_propose(ws: ModuleType, level: str, held: bool, land: str) -> None:
-    assert ws.held_land(level, held) == land
-    (row,) = ws.intake("o/r", 0, "", [pull(3)], lambda n: [], None, False, ws.held_land(level, held))
+def test_s040_9_an_open_hold_turns_land_act_into_propose(
+    ws: ModuleType, tmp_path: Path, level: str, held: bool, land: str
+) -> None:
+    w = ws.configured(ws.whole(f'{GATE_CONFIG}[autonomy]\nland = "{level}"\n'), tmp_path)
+    assert w.land_level(held) == land
+    (row,) = ws.intake("o/r", 0, "", [pull(3)], lambda n: [], None, False, w.land_level(held))
     assert row.fix == LAND_FIX[land]
 
 
@@ -2459,21 +2439,18 @@ def test_s014_12_a_pull_request_closed_unmerged_declines_and_a_merged_one_never_
         ('mode = "release"\n', "propose"),
         ('[autonomy]\nupgrade = "act"\n', "act"),
         ("[autonomy]\nupgrade = 'observe'  # quiet\n", "observe"),
-        ('[autonomy]\nrelease = "act"\ndeploy.production = "propose"\n', "propose"),
+        ('[autonomy]\nrelease = "act"\nland = "act"\n', "propose"),
     ],
 )
 def test_s014_10_the_upgrade_autonomy_is_read(ws: ModuleType, text: str, level: str) -> None:
-    policy = Path(".github/shipmill.toml")
-    assert ws.config(text, policy).upgrade == level
-    assert ws.upgrade_autonomy_toml(tomllib.loads(text), policy) == level
+    assert ws.settings_read(text).autonomy.upgrade == level
 
 
 @pytest.mark.parametrize("value", ['"always"', "true"])
 def test_s014_10_an_upgrade_autonomy_of_another_value_is_refused(ws: ModuleType, value: str) -> None:
     text = f"[autonomy]\nupgrade = {value}\n"
-    policy = Path(".github/shipmill.toml")
-    with pytest.raises(SystemExit, match=r"\[autonomy\] upgrade must be one of"):
-        ws.upgrade_autonomy_toml(tomllib.loads(text), policy)
+    with pytest.raises(ws.Refused, match=r"\[autonomy\]: upgrade must be one of"):
+        ws.settings_read(text)
 
 
 # shipped.py's batched GraphQL reads (#754) as GitHub answers them: a commit alias oN gets

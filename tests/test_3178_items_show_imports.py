@@ -1,4 +1,4 @@
-"""#3132: `items show`'s verdict key names this shipmill through shipmill.plugin_pin, and its
+"""#3132: `items show`'s verdict key names this shipmill through shipmill.host.plugin_pin, and its
 entry point's `verdict_inputs` never imports the watch script, shipmill.commands.state_watch"""
 
 import json
@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from shipmill import plugin_pin
+from shipmill.host import plugin_pin
 
 from .test_s158_item_cache import LOCAL, REPO
 
@@ -40,9 +40,3 @@ def test_verdict_inputs_name_this_shipmill_without_the_watch(tmp_path: Path) -> 
     assert read["rules"][1] == f"uvx shipmill=={version}"  # the name pr_gate.py keys its verdict with
     assert read["rules"][0].startswith("shipmill ")
     assert read["stored"] is True
-
-
-def test_package_command_still_boots_from_the_source_root() -> None:
-    """The child's sys.path entry is still the folder holding the package, now one level up"""
-    command = plugin_pin.package_command("shipmill.version")
-    assert (Path(command[-1]) / "shipmill" / "plugin_pin.py").is_file()

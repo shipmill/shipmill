@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from shipmill.agents import app_id_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import APP_KEY
 from shipmill.domain.gate.bucket import Bucket
@@ -21,7 +20,9 @@ from shipmill.domain.gate.kept_tokens import KeptTokens
 from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.budget import SHIMS, Priority, write_shim
 from shipmill.forge.tick_read import TickReads, no_state, reads_line, settle
+from shipmill.forge.writer import say_refused
 from shipmill.host.app_key import Openssl, Signer
+from shipmill.host.checkout import gh_identity
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +41,7 @@ class PersonReads:
 def bucket(top: Path, repo: str, found: ReadsAs) -> str:
     """S-155-3: the bucket of the App's read token, its installation on the repo's owner; the
     host's when the reads aren't the App's"""
-    return Bucket.of_gate(app_id_of(top) if found.identity is Reader.APP else None, repo).name
+    return Bucket.of_gate(gh_identity(top).app_id if found.identity is Reader.APP else None, repo).name
 
 
 def shim(top: Path, repo: str, state: Path, environ: Mapping[str, str], found: ReadsAs) -> Path | None:
@@ -55,9 +56,19 @@ def shim(top: Path, repo: str, state: Path, environ: Mapping[str, str], found: R
     real = shutil.which("gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if SHIMS not in Path(p).parts))
     if real is None:
         return None
-    named = Bucket.of_gate(app_id_of(top), repo)
+    named = Bucket.of_gate(gh_identity(top).app_id, repo)
     folder = state / SHIMS / Priority.REPORT.value / named.name
     return write_shim(folder, Path(sys.executable), Path(real), named, Priority.REPORT)
+
+
+def _warn(top: Path) -> None:
+    """A read goes on past a key of [agents] no release knew, and says so (D-247)"""
+    try:
+        unknown = gh_identity(top).unknown
+    except ShipmillError:  # the reads then go as the host, and their line says why
+        return
+    for key in unknown:
+        say_refused(key)
 
 
 def settled(
@@ -72,6 +83,7 @@ def settled(
 ) -> PersonReads:
     """Whose the reads are, settled once per command before any read. state is the checkout's state
     folder, which keeps the read token; None outside git, where the host reads"""
+    _warn(top)
     if state is None:
         why = f"{top} is not a git checkout, so it has no state folder for the read token"
         reads = TickReads(no_state(top, why), environ, None, partial(bucket, top, repo))
@@ -87,4 +99,4 @@ def settled(
     found = reads.reads_as
     if found is None:
         raise ShipmillError("the read command's reads were never settled")
-    return PersonReads(env, reads_line(found, app_id_of(top) if found.identity is Reader.APP else None))
+    return PersonReads(env, reads_line(found, gh_identity(top).app_id if found.identity is Reader.APP else None))

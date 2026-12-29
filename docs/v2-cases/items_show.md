@@ -220,7 +220,7 @@ their old names but for the five whose name said what changed. What changed:
 | `tests/test_3178_items_show_closure.py::test_the_moved_names_keep_their_old_homes` | `tests/test_3178_items_show_closure.py::test_the_moved_names_keep_their_old_homes` |
 | `tests/test_3178_items_show_imports.py::test_verdict_inputs_name_this_shipmill_without_the_watch` | `tests/test_3178_items_show_imports.py::test_verdict_inputs_name_this_shipmill_without_the_watch` |
 | `tests/test_3178_items_show_imports.py::test_the_watch_reexports_the_moved_names` | struck: `state/watch.py`, whose re-exports it held, is gone (spec 175) |
-| `tests/test_3178_items_show_imports.py::test_package_command_still_boots_from_the_source_root` | `tests/test_3178_items_show_imports.py::test_package_command_still_boots_from_the_source_root` |
+| `tests/test_3178_items_show_imports.py::test_package_command_still_boots_from_the_source_root` | struck: `package_command` is gone, no child process boots a module of the package (spec 175) |
 | `tests/test_3115_one_policy_reader.py::test_items_show_reads_the_config_without_the_watch` | `tests/test_3115_one_policy_reader.py::test_items_show_reads_the_config_without_the_watch` |
 | `tests/test_3115_one_policy_reader.py::test_the_watch_reexports_the_moved_reader` | struck: `state/watch.py`, whose re-exports it held, is gone (spec 175) |
 

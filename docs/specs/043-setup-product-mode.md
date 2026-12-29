@@ -200,7 +200,7 @@ spec to `built`.
 
 ## Verification
 
-- S-043-1: `tests/test_product_config.py` parses `[product] standalone = true` in `ProductConfig` as no table, and exits 2 naming `standalone` for `false`, a non-boolean, and `standalone` beside `home` or `repos`, in `plan` and the gate; `tests/test_watch_product_standalone.py` runs `watch_state.py`'s reader on 3.11+ and under Python 3.10's fallback with the same results
+- S-043-1: `tests/test_product_config.py` parses `[product] standalone = true` in `ProductConfig` as no table, and exits 2 naming `standalone` for `false`, a non-boolean, and `standalone` beside `home` or `repos`, in `plan` and the gate, the one reader of the table since #3129
 - S-043-2: `tests/test_product_absent.py` runs every S-038-4 test (`app-token`, `shipmill gh`, the gate's helpers, `triage_state.py`, `watch_state.py`) on the no-product configs plus each with `[product] standalone = true` appended, and pins the same tokens, states, and rows for both
 - S-043-3: `tests/test_setup_state.py` reads `PRODUCT_SIBLINGS`, exit 1, naming `me/api` and `me/Web` (same `app_id`), leaving out another `app_id`, a 404, a config with no `[agents]`, an archived repo, and this repo, and listing the owner as a user, the gh login itself, or an organization; it runs under Python 3.10 too
 - S-043-4: `PRODUCT_LISTED`, exit 1, with `write [product] home = "me/product"` when a sibling's `repos` lists this repo in either case, ahead of `PRODUCT_SIBLINGS`; two homes are both named and the maintainer picks; a home on another App is no sibling

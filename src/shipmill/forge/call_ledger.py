@@ -287,14 +287,19 @@ class CallLedger:
                         yield found
 
 
-def host_ledger(environ: Mapping[str, str], home: Path) -> CallLedger:
-    """The host's call ledger, `$XDG_STATE_HOME/shipmill/host/github/calls`, `~/.local/state` when
+def host_records(environ: Mapping[str, str], home: Path) -> Path:
+    """The host's gh budget folder, `$XDG_STATE_HOME/shipmill/host/github`, `~/.local/state` when
     the variable is unset or empty; a relative one is refused, as the XDG spec says. The old
-    tree's `github_budget.ledger_dir` names the same host folder until its callers move"""
+    tree's `github_budget.ledger_dir` names the same folder until its callers move"""
     base = environ.get("XDG_STATE_HOME", "")
     folder = Path(base) if base else home / ".local" / "state"
     if not folder.is_absolute():
         raise ShipmillError(
             f"XDG_STATE_HOME must be an absolute path, got {base!r}", "unset XDG_STATE_HOME, or make it absolute"
         )
-    return CallLedger(folder / "shipmill" / "host" / "github" / "calls")
+    return folder / "shipmill" / "host" / "github"
+
+
+def host_ledger(environ: Mapping[str, str], home: Path) -> CallLedger:
+    """The host's call ledger, `calls` in its budget folder (`host_records`)"""
+    return CallLedger(host_records(environ, home) / "calls")

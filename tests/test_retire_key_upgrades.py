@@ -20,7 +20,7 @@ from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, marker
 
-from .conftest import POLICY, FakeGitHub, Repo
+from .conftest import OFF, POLICY, FakeGitHub, Repo
 from .doctoring import doctor
 from .in_process import cli_run
 from .upgrading import refusal, upgraded
@@ -98,13 +98,14 @@ def test_s047_18_apply_deletes_the_prs_line_keeps_every_other_byte_and_adds_none
 def test_s047_18_the_json_and_a_crlf_last_line_without_a_newline(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    text = '[agents]\r\nprompt = "/t"\r\nprs = false # off'
+    top = OFF.replace("\n", "\r\n")
+    text = top + '[agents]\r\nprompt = "/t"\r\nprs = false # off'
     path = write_config(tmp_path, text)
     apply(tmp_path, DROP_PRS, "--json")
     record = json.loads(capsys.readouterr().out)
     assert (record["line"], record["lines"], record["removed"]) == (None, [], "prs")
     assert (record["removed_lines"], record["dropped"], record["into"]) == (["prs = false # off"], None, "agents")
-    assert path.read_bytes() == b'[agents]\r\nprompt = "/t"\r\n'
+    assert path.read_bytes() == (top + '[agents]\r\nprompt = "/t"\r\n').encode()
 
 
 def test_s047_18_listing_and_the_issue_show_the_line_it_takes_out(
@@ -161,6 +162,7 @@ def test_s047_18_refuses_a_config_without_prs_and_writes_nothing(tmp_path: Path)
 ROADMAP = """\
 # the release policy  (kept)
 name = "demo"
+mode = "off"
 
 # the roadmap, deprecated
 [roadmap]
@@ -173,7 +175,7 @@ mode = "headless"
 # a comment after the last key, kept
 
 [agents.roles]
-release = ["@octo"]
+release = ["octo"]
 
 [[version_lines]]
 file = "README.md"
@@ -200,7 +202,7 @@ def test_s047_19_apply_deletes_the_table_and_moves_wip_into_agents(
     ).replace('mode = "headless"\n', 'mode = "headless"\nwip = 3\n')
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     assert "roadmap" not in raw and raw["agents"]["wip"] == 3
-    assert raw["agents"]["roles"] == {"release": ["@octo"]}  # wip went into [agents], not [agents.roles]
+    assert raw["agents"]["roles"] == {"release": ["octo"]}  # wip went into [agents], not [agents.roles]
     assert DROP_ROADMAP.decided(raw) and not DROP_ROADMAP.applies(raw)
 
 
@@ -225,7 +227,7 @@ def test_s047_19_the_json_names_the_lines_taken_out_and_the_one_moved(
 def test_s047_19_with_agents_wip_set_or_no_agents_it_adds_no_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], agents: str, why: str
 ) -> None:
-    text = f'name = "demo"\n\n[roadmap]\nwip = 3\n\n{agents}'
+    text = OFF + f"[roadmap]\nwip = 3\n\n{agents}"
     path = write_config(tmp_path, text)
     raw = tomllib.loads(text)
     assert not DROP_ROADMAP.adds(raw) and DROP_ROADMAP.lines(raw) == ()
@@ -240,17 +242,16 @@ def test_s047_19_with_agents_wip_set_or_no_agents_it_adds_no_line(
 
 
 def test_s047_19_a_roadmap_without_wip_moves_nothing(tmp_path: Path) -> None:
-    text = '[agents]\nprompt = "/t"\n\n[roadmap]\ncadence = 2\n'  # at the end of the file
+    text = OFF + '[agents]\nprompt = "/t"\n\n[roadmap]\ncadence = 2\n'  # at the end of the file
     path = write_config(tmp_path, text)
     assert "It adds no line: `[roadmap]` sets no `wip`." in body(DROP_ROADMAP, tomllib.loads(text))
     apply(tmp_path, DROP_ROADMAP)
-    assert path.read_text(encoding="utf-8") == '[agents]\nprompt = "/t"\n\n'
+    assert path.read_text(encoding="utf-8") == OFF + '[agents]\nprompt = "/t"\n\n'
 
 
 def test_s047_19_a_roadmap_before_an_array_of_tables_keeps_it(tmp_path: Path) -> None:
-    text = (
-        '[agents]\nprompt = "/t"\n\n[roadmap]\nwip = 3\n[[version_lines]]\nfile = "a"\npattern = "x"\nreplace = "y"\n'
-    )
+    lines = '[[version_lines]]\nfile = "a"\npattern = "x"\nreplace = "{version}"\n'
+    text = f'{OFF}[agents]\nprompt = "/t"\n\n[roadmap]\nwip = 3\n{lines}'
     path = write_config(tmp_path, text)
     apply(tmp_path, DROP_ROADMAP)
     assert path.read_text(encoding="utf-8") == text.replace("[roadmap]\nwip = 3\n", "").replace(

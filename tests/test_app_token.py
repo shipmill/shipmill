@@ -268,6 +268,23 @@ def test_s004_9_get_answers_x_access_token_and_the_token(
     assert capsys.readouterr() == ("username=x-access-token\npassword=token-1\n", "")
 
 
+@pytest.mark.parametrize(("line", "refuses"), [('identiy = "none"', True), ('credit = "off"', False)])
+def test_s175_27_a_push_gets_no_token_past_an_unknown_agents_key_and_one_past_a_removed_key(
+    checkout: Git, tmp_path: Path, line: str, refuses: bool
+) -> None:
+    config = checkout.root / ".github" / "shipmill.toml"
+    config.parent.mkdir()
+    config.write_text(f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n{line}\n', encoding="utf-8")
+    api = MintApi(expires_from=dt.datetime.now(dt.UTC))
+    args = cli_args(checkout, tmp_path, "--git-credential", "get")
+    if refuses:
+        with pytest.raises(ReleaseError, match="identiy: no key shipmill reads"):
+            main(args, api=api, signer=FakeSigner(), stdin=io.StringIO(GET))
+        assert api.posts == []
+    else:
+        assert main(args, api=api, signer=FakeSigner(), stdin=io.StringIO(GET)) == 0
+
+
 @pytest.mark.parametrize("operation", ["store", "erase", "capability"])
 def test_s004_9_store_erase_and_others_print_nothing_and_exit_0(
     checkout: Git, tmp_path: Path, capsys: pytest.CaptureFixture[str], operation: str

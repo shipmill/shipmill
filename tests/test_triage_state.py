@@ -378,6 +378,25 @@ def test_an_incident_closed_by_hand_is_not_a_suspect_close() -> None:
     assert verdict == ("SUSPECT_CLOSE", "closed as completed by hand, and no merged PR mentions it")
 
 
+def test_s175_28_a_proposal_the_release_workflow_closed_is_no_suspect_close() -> None:
+    """S-175-28, #3057: #2969, closed by the land run's close-proposal step"""
+    workflow = {"__typename": "Bot", "login": "github-actions"}  # as GraphQL spells it
+
+    def read(label: str, actor: dict[str, str] | None) -> tuple[str, str] | None:
+        event = {"closer": None, "createdAt": "2026-12-16T10:00:00Z", "actor": actor}
+        issue = hand_closed(label) | {"timelineItems": {"nodes": [event]}}
+        return closed_rules.classify_closed(issue, "release-blocker")
+
+    assert read("shipmill-proposal", workflow) is None
+    for label, actor in (
+        ("bug", workflow),
+        ("shipmill-proposal", {"__typename": "User", "login": "github-actions"}),
+        ("shipmill-proposal", {"__typename": "User", "login": "amy"}),
+        ("shipmill-proposal", None),
+    ):
+        assert some(read(label, actor))[0] == "SUSPECT_CLOSE", (label, actor)
+
+
 def test_the_incident_label_comes_from_the_flag() -> None:
     assert closed_rules.classify_closed(hand_closed("outage"), "release-blocker", "outage") is None
     assert (

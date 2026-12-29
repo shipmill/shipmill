@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import ops, policy
-from shipmill.bundle import skills_dir
 from shipmill.commands import arguments
 from shipmill.commands.script_base__red import Read as ReadBase
 from shipmill.commands.script_base__red import read as read_base
@@ -110,9 +109,12 @@ from shipmill.forge.pinned_cli import no_version, pinned, unserved
 from shipmill.forge.precheck import gh_transport
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.watch_reads import DeploymentsForbidden, shown_command
-from shipmill.host import checkout, launchd, watch_checkout
+from shipmill.host import checkout, launchd, plugin_pin, watch_checkout
+from shipmill.host.child import child_failure
 from shipmill.host.merge_base import Bases
 from shipmill.host.same_change import pull_base, same_change
+from shipmill.host.skills import skills_dir
+from shipmill.host.thread_output import Pool, captured
 from shipmill.ops import gate_review as review_rules
 from shipmill.policy import role_table
 from shipmill.policy.autonomy import AGENT_STAGES, Autonomy, EnvironmentName, Hold, Stage, StageKind
@@ -122,11 +124,8 @@ from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH, raw
 from shipmill.policy.trends import TrendsConfig
 from shipmill.policy.triage_settings import TriageSettings
-from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure
-from shipmill.store import plugin_pin
 from shipmill.store import watch_host as host_reads
 from shipmill.store.gate_records import HANDED
-from shipmill.thread_output import Pool, captured
 
 NAME = "state watch"
 HELP = "what a repo's issue-to-release pipeline needs now, a row per finding"
@@ -134,9 +133,9 @@ HELP = "what a repo's issue-to-release pipeline needs now, a row per finding"
 CALLER = "watch_state.py"  # S-155-2: the caller its gh calls' ledger lines name
 SKILLS = skills_dir()
 # the scripts a row's fix names for a person to run
-CHAINS = SKILLS / CHAINS_SCRIPT
+CHAINS = SKILLS / "github-issue-triage" / "scripts" / "chains.py"
 UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
-TRENDS = SKILLS / TRENDS_SCRIPT
+TRENDS = SKILLS / "github-ship-watch" / "scripts" / "trends.py"
 
 RETRY_HOURS = 24  # [agents] retry_hours' default, for a repo without [agents]
 PATCHED_TIER = 6  # the tier whose read --patch makes
@@ -206,7 +205,7 @@ def on_path(name: str) -> str | None:
 
 
 def plugin_version() -> str:
-    """The release the plugin pins (store.plugin_pin), its refusal as the watch's"""
+    """The release the plugin pins (host.plugin_pin), its refusal as the watch's"""
     try:
         return plugin_pin.plugin_version()
     except ShipmillError as refused:
@@ -2148,3 +2147,14 @@ def gate_read(
         except Exception as exc:  # noqa: BLE001 - re-raised as the read's failure, as a child's crash was (S-148-11)
             raise GateReadFailed(1, f"{err.getvalue()}{''.join(traceback.format_exception(exc))}") from exc
     return GateRead(list(rows), "".join(f"{note}\n" for note in w.notes) + err.getvalue())
+
+
+@dataclass(frozen=True, slots=True)
+class GateReader:
+    """`gate_read` as the gate takes it: the environment its commands run with, and what its change check read"""
+
+    env: Mapping[str, str] | None = None
+    known: Mapping[str, object] | None = None
+
+    def read(self, words: Sequence[str]) -> GateRead:
+        return gate_read(words, self.env, self.known)

@@ -128,7 +128,9 @@ def test_s051_3_author_names_the_decider_in_co_authored_by_whatever_credit_says(
     assert body_of(argv) == CREDITED
     # S-051-9: author = "decider" writes as the App when the decider stored no token, saying so
     fallback = "" if author == "app" else f"author: the App; `@octocat` has not run {cli_command()} app-login\n"
-    assert runner.stderr == ["credit: `@octocat` approved the pull request\n" + fallback]
+    # S-175-27: credit was removed, so the merge says it reads past it
+    removed = "" if credit is None else "shipmill: refused: [agents] credit was removed (spec 166); delete it\n"
+    assert runner.stderr == [f"{removed}credit: `@octocat` approved the pull request\n{fallback}"]
     [env] = runner.envs
     assert env["GH_TOKEN"] == "token-1"
 
@@ -144,10 +146,10 @@ def test_s051_3_the_apis_merge_refusal_names_author(
     assert (runner.calls, reader.envs) == ([], [])
 
 
-# -- S-051-4: credit alone keeps spec 049's reading --------------------------------------------
+# -- S-175-27, which replaces S-051-4: credit alone is read past -------------------------------
 
 
-def test_s051_4_credit_decider_without_author_merges_by_spec_049(
+def test_s175_27_credit_without_author_names_no_decider_and_says_the_key_was_removed(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     key = connected(repo, tmp_path, POLICY + WITH_APP + 'credit = "decider"\n')
@@ -155,7 +157,8 @@ def test_s051_4_credit_decider_without_author_merges_by_spec_049(
     runner = Runner(capsys)
     assert gh(repo, tmp_path, key, MERGE, runner, reader) == 0
     [argv] = runner.calls
-    assert body_of(argv) == CREDITED
+    assert body_of(argv) == UNCREDITED
+    assert "refused: [agents] credit was removed" in "".join(runner.stderr) + capsys.readouterr().err
 
 
 def test_s051_4_credit_off_without_author_merges_with_its_origin_alone(

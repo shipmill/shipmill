@@ -12,7 +12,7 @@ from shipmill import cli_command
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.commands.doctor import REFUSED
-from shipmill.config import CONFIG_PATH, land_autonomy_toml
+from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
 from shipmill.ops.config_zones import stage_policy
@@ -66,7 +66,7 @@ OTHER = [
 @pytest.mark.parametrize("prompt", LANDING + OTHER)
 def test_s040_6_every_reader_gives_land_its_default_whatever_the_prompt_says(tmp_path: Path, prompt: str) -> None:
     text = POLICY + agents(prompt)
-    path = write(tmp_path, text)
+    write(tmp_path, text)
     old = Policy.parse(tomllib.loads(text), "shipmill.toml")
     new = load(text, "shipmill.toml")
     assert old.agents is not None and new.agents is not None
@@ -74,7 +74,6 @@ def test_s040_6_every_reader_gives_land_its_default_whatever_the_prompt_says(tmp
     read.append(stage_policy(tomllib.loads(text), "shipmill.toml")[0])
     assert {a.configured(LAND) for a in read} == {Autonomy.PROPOSE}
     assert {r.source.value for a in read for r in a.levels(Hold()) if r.stage == "land"} == {"default"}
-    assert land_autonomy_toml(tomllib.loads(text), path) == "propose"
 
 
 @pytest.mark.parametrize("prompt", LANDING)

@@ -10,16 +10,18 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import plugin_pin, requires
+from shipmill import requires
 from shipmill.agents import AgentsConfig
-from shipmill.config import CONFIG_PATH, Refused, loads
+from shipmill.config import CONFIG_PATH, loads
+from shipmill.domain import ShipmillError
 from shipmill.errors import ReleaseError
+from shipmill.host import plugin_pin
 from shipmill.policy import Policy
 from shipmill.requires import Requires
 from shipmill.version import Version
 
 from . import watch_out
-from .conftest import POLICY, Repo, at_origin_head
+from .conftest import OFF, POLICY, Repo, at_origin_head
 from .connecting import init
 from .upgrading import upgraded, with_git
 
@@ -138,9 +140,9 @@ def test_s031_6_the_scripts_compare_the_plugins_version(ws: ModuleType, tmp_path
     path = tmp_path / "plugin.json"
     for text, error in (("{", "not JSON"), ('{"version": "0.57"}', "version must be X.Y.Z")):
         path.write_text(text, encoding="utf-8")
-        with pytest.raises(Refused, match=error):
+        with pytest.raises(ShipmillError, match=error):
             plugin_pin.plugin_version(path)
-    with pytest.raises(Refused, match="missing"):
+    with pytest.raises(ShipmillError, match="missing"):
         plugin_pin.plugin_version(tmp_path / "none.json")
 
 
@@ -181,7 +183,7 @@ def test_s031_7_init_writes_requires_at_its_own_major_minor(repo: Repo) -> None:
     ],
 )
 def test_s031_7_apply_raises_a_lower_requires_and_leaves_a_higher_one(tmp_path: Path, bound: str, after: str) -> None:
-    before = f'# the policy\nrequires = \'{bound}\'   # kept comment\nname = "demo"\n\n[changelog]\npath = "C.md"\n'
+    before = f"# the policy\nrequires = '{bound}'   # kept comment\n{OFF}[changelog]\nstyle = \"dash\"\n"
     path = write_config(tmp_path, before)
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0  # its version: 0.37.0
     edited = before + 'fragments = "changelog.d"\n'
@@ -191,7 +193,7 @@ def test_s031_7_apply_raises_a_lower_requires_and_leaves_a_higher_one(tmp_path: 
 
 
 def test_s031_7_apply_leaves_a_config_without_requires_without_it(tmp_path: Path) -> None:
-    path = write_config(tmp_path, '[changelog]\npath = "C.md"\n')
+    path = write_config(tmp_path, OFF + '[changelog]\nstyle = "dash"\n')
     assert upgraded(tmp_path, "--apply", "changelog-fragments") == 0
     assert "requires" not in tomllib.loads(path.read_text(encoding="utf-8"))
 

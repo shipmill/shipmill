@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items import item_marks, label_registry, readings
 from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.closing import line_closes
 from shipmill.domain.items.item import Closed, ItemFacts
@@ -21,6 +21,7 @@ from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
     DECLINE_RECHECK,
     UPSTREAM_LABEL,
+    WORKFLOW_BOT,
     DirectionIdReads,
     answer_unread,
     comment_tuples,
@@ -292,6 +293,11 @@ def classify_closed(
     closer = events[0].get("closer") if events else None
     number = issue["number"]
     if closer is None:
+        # #3057: the release workflow closes the proposal once the lane released (`close-proposal`);
+        # `login` ends a Bot's name alone with [bot], so no person's account reads as the workflow's
+        actor = login(events[0].get("actor") if events else None)
+        if label_registry.PROPOSAL in labels and same_login(actor, WORKFLOW_BOT):
+            return None
         # an incident closes by hand once the environment is healthy again; its follow-up is
         # ship-watch's POSTMORTEM_DUE, not triage
         if issue["stateReason"] == "COMPLETED" and incident not in labels and not merged_mentions(issue):

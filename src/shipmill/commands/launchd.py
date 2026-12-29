@@ -29,7 +29,6 @@ from shipmill.host.launchd import Launchd, build, is_temporary
 from shipmill.host.sandbox import EXPERIMENTAL
 from shipmill.ops import launchd_job
 from shipmill.ops.checkout import refresh
-from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gates import NEEDS_SANDBOX
 
@@ -175,7 +174,7 @@ def run(argv: Sequence[str], place: Place | None = None) -> JobInstalled | JobPr
     jobs = here.jobs()
     # a dedicated checkout, at the default branch's head; strict: one on a branch is refused
     refresh(GitCheckout(git), here.now, told)
-    agents = AgentsConfig.load(root)  # as the gate reads it: the job would fail on every run without it
+    agents = checkout.gate_agents(root, repo)  # as the gate reads it: the job would fail on every run without it
     if app_key is not None:  # as would a key for no App, or one the gate refuses
         if agents.app_id is None:
             raise ShipmillError(f"--app-key names an App's key, but [agents] in {CONFIG_PATH} sets no app_id")

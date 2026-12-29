@@ -20,8 +20,9 @@ import pytest
 
 from shipmill import item_list, model, verdict_row
 from shipmill.commands import window as window_command
+from shipmill.commands.gate import listing_verdicts
 from shipmill.commands.item_read import verdict_inputs
-from shipmill.commands.script_pr__gate import Asked, Place, PrGate, listing_verdicts, stored
+from shipmill.commands.script_pr__gate import Asked, Place, PrGate, stored
 from shipmill.commands.script_pr__gate import read as pr_gate_read
 from shipmill.config import Table, loads
 from shipmill.domain.gate.listing import Verdicts

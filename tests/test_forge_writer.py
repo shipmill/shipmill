@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from shipmill import ops
-from shipmill.agents import gh_identity_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.leaks import LeakRefused
@@ -18,6 +17,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.writer import App, AppReach, Decided, Folder, Host, OneCall, Writer, identity
+from shipmill.host.checkout import gh_identity
 from shipmill.store.token_files import TokenFiles
 
 from .test_app import APP_ID, FakeSigner, key_file
@@ -74,7 +74,7 @@ def test_s171_6_the_config_and_as_host_choose_the_identity(
     tmp_path: Path, config: str, host: bool, write: bool, chosen: type | str
 ) -> None:
     world = World.at(tmp_path, config=config)
-    folder, agents = Folder.of(world.root), gh_identity_of(world.root)
+    folder, agents = Folder.of(world.root), gh_identity(world.root)
     once = OneCall("decision answer", ("7",), host)
     if isinstance(chosen, type):
         found = identity(folder, agents, reach(), {"GH_TOKEN": ""}, world.home, write=write, once=once)
@@ -101,7 +101,7 @@ def test_s171_6_the_config_and_as_host_choose_the_identity(
 def test_s171_6_a_folder_in_no_checkout_has_no_identity_to_write_as(tmp_path: Path) -> None:
     folder = Folder.of(tmp_path)
     with pytest.raises(ShipmillError, match="is in no git checkout"):
-        identity(folder, gh_identity_of(tmp_path), reach(), {}, tmp_path, write=True)
+        identity(folder, gh_identity(tmp_path), reach(), {}, tmp_path, write=True)
 
 
 def test_s171_6_the_app_writes_with_its_token_on_its_own_bucket(tmp_path: Path) -> None:

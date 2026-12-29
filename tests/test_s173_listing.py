@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands import script_pr__gate
+from shipmill.commands import gate
 from shipmill.domain.gate import claim, gate_records, item_identity, listing, tick_items, walk_records, walked
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_session import GateSession
@@ -98,8 +98,9 @@ def test_s173_20_the_cases_reach_every_walk_status_and_both_views() -> None:
 
 
 def test_s173_20_the_verdicts_are_pr_gates_own_read_and_no_module_starts_it_in_a_child() -> None:
-    judge = inspect.signature(script_pr__gate.listing_verdicts).parameters["judge"]
-    assert judge.default is script_pr__gate.read
+    assert gate.listing_verdicts.__defaults__ == (None,)  # script_pr__gate.read, imported when a listing asks
+    source = inspect.getsource(gate.listing_verdicts)
+    assert "from shipmill.commands.script_pr__gate import Asked, Place, read" in source
     started = [
         (p.name, node.lineno)
         for p in source_tree.files()

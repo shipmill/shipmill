@@ -153,6 +153,10 @@ class FakePulls:
         return sorted(found, key=lambda p: p.number)
 
 
+OFF = 'name = "demo"\nmode = "off"\n\n'
+"""The keys no config can leave out, where releases are off"""
+
+
 @dataclass
 class FakeGitHub:
     blockers: list[str] = field(default_factory=list)

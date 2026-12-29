@@ -11,13 +11,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import gh_call
 from shipmill.forge.pinned_cli import pinned
-from shipmill.plugin_pin import shipmill_cli
+from shipmill.host.child import SCRIPT, STATE, child, child_failure
+from shipmill.host.plugin_pin import shipmill_cli
 from shipmill.policy.fleet import FleetRepo
-from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 
 type Ran = subprocess.CompletedProcess[str]
 
@@ -111,11 +110,7 @@ def metrics_command(repo: RepoName, until: str, label: str) -> list[str]:
 def roles_command(checkout: Path) -> list[str]:
     """`shipmill roles --flags` on the clone, by the CLI the plugin pins: its [agents.roles] resolved, the
     maintainer included (spec 036, #1409)"""
-    try:
-        cli = shipmill_cli()
-    except SystemExit as refused:  # the plugin's own refusal, which would end the run past the runner
-        raise ShipmillError(str(refused).removeprefix("error: ")) from None
-    return [*cli, "--repo", str(checkout), "roles", "--flags"]
+    return [*shipmill_cli(), "--repo", str(checkout), "roles", "--flags"]
 
 
 def triage_command(

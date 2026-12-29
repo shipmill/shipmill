@@ -10,8 +10,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GITHUB_ORIGIN
 from shipmill.host.origin_head import OriginHead, fetched_head
 from shipmill.policy import direction
-from shipmill.policy.agents import ProductConfig
+from shipmill.policy.agents import AgentsConfig, ProductConfig
 from shipmill.policy.direction import DIRECTION, Direction, OutsideRepo, Text
+from shipmill.policy.gh_identity import GhIdentity
 from shipmill.policy.table import CONFIG_PATH
 
 
@@ -46,6 +47,24 @@ def settings(root: Path) -> policy.Settings | None:
     """The working tree's settings; None when it has no config file"""
     path = root / CONFIG_PATH
     return policy.load(_utf8(path.read_bytes(), str(path))) if path.is_file() else None
+
+
+def gh_identity(root: Path) -> GhIdentity:
+    """Whom the working tree's config lets agents write as"""
+    return GhIdentity.of(config_text(root), CONFIG_PATH.name)
+
+
+def gate_agents(root: Path, repo: str) -> AgentsConfig:
+    """The [agents] section as the gate of repo reads it: refused without one, and where [product] names repo
+    itself (S-038-3)"""
+    found = settings(root)
+    if found is None:
+        raise ShipmillError(f"no {CONFIG_PATH} in {root}; add an [agents] section with a prompt to use the gate")
+    if found.agents is None:
+        raise ShipmillError(f"{root / CONFIG_PATH} has no [agents] section; add one with a prompt to use the gate")
+    if found.product is not None:
+        found.product.refuse_self(repo)
+    return found.agents
 
 
 def product(root: Path) -> ProductConfig | None:

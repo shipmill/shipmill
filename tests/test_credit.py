@@ -62,8 +62,8 @@ from .test_app_token import FAKE_GH, MintApi, executable
 
 APP_LOGIN = "demo-agent[bot]"  # the App FakeApi answers GET /app for
 WITH_APP = f'\n[agents]\nprompt = "/t"\napp_id = {APP_ID}\n'
-ON = WITH_APP + 'credit = "decider"\n'
-OFF = WITH_APP + 'credit = "off"\n'
+ON = WITH_APP + 'author = "app"\n'
+OFF = WITH_APP + 'credit = "decider"\n'  # read past since spec 175, so no trailer
 OCTOCAT = Account(583231, "octocat", "The Octocat")
 OCTOCAT_TRAILER = "Co-authored-by: The Octocat <583231+octocat@users.noreply.github.com>"
 HUBOT = Account(7, "hubot", None)
@@ -262,9 +262,9 @@ def test_s049_1_credit_reads_as_off_without_the_key_and_as_set_with_it(tmp_path:
     (tmp_path / CONFIG_PATH).parent.mkdir()
     (tmp_path / CONFIG_PATH).write_text(POLICY + '\n[agents]\nprompt = "/t"\n', encoding="utf-8")
     assert gh_identity_of(tmp_path).credit is None
-    (tmp_path / CONFIG_PATH).write_text(POLICY + ON, encoding="utf-8")
+    (tmp_path / CONFIG_PATH).write_text(POLICY + OFF, encoding="utf-8")
     assert gh_identity_of(tmp_path).credit is Credit.DECIDER
-    (tmp_path / CONFIG_PATH).write_text(POLICY + ON.replace("decider", "yes"), encoding="utf-8")
+    (tmp_path / CONFIG_PATH).write_text(POLICY + OFF.replace("decider", "yes"), encoding="utf-8")
     with pytest.raises(ReleaseError, match=r"\[agents\] credit must be \"off\" \(the default\) or \"decider\""):
         gh_identity_of(tmp_path)
 
@@ -297,7 +297,7 @@ def test_s049_2_with_credit_off_no_decider_is_read_and_the_merge_gets_its_origin
     assert gh(repo, tmp_path, key, args, runner, credit) == 0
     # pinned to the gate's READY head (S-055-2)
     assert [argv[1:] for argv in runner.calls] == [with_body(pinned_to(args), merged(body))]
-    assert runner.stderr == [""]
+    assert "credit: " not in runner.stderr[0]
     assert credit.reads.read == ["pull 7", *read]  # no review, comment, issue, or label
 
 
@@ -655,7 +655,7 @@ def test_s049_10_with_credit_on_the_apis_merge_exits_2_naming_the_pr_merge(
     with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, runner, credit)
     assert "gh pr merge 7 --squash` instead" in str(raised.value)
-    assert '[agents] credit = "decider"' in str(raised.value)
+    assert '[agents] author = "app"' in str(raised.value)
     assert (runner.calls, credit.envs) == ([], [])
 
 

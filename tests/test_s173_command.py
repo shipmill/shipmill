@@ -10,7 +10,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -35,6 +35,7 @@ from shipmill.policy.requires import running
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.proposed import PROPOSED, load
 
+from .conftest import OFF
 from .gate_wiring import wiring
 from .gate_world import CONFIG, HERE, NEW, REPO, World, answers, git
 from .test_s166_store import LOCAL
@@ -464,7 +465,7 @@ PRODUCT = '\n[product]\nhome = "acme/home"\n'
     ],
 )
 def test_s173_25_only_a_products_repo_with_an_app_names_gh_product(tmp_path: Path, config: str, named: bool) -> None:
-    world = World.made(tmp_path, config)
+    world = World.made(tmp_path, OFF + config)
     found = Facts(wiring(world.checkout, REPO).tick(None)).product_gh(None)
     assert version_of(None) is None  # no install read: the gate's own version
     assert found == (f"uvx shipmill=={running()} gh --product" if named else None)
@@ -540,7 +541,7 @@ def test_s173_25_an_interactive_session_gets_no_sandbox_whatever_the_flag(tmp_pa
 
 def test_s173_25_with_an_app_and_no_way_to_its_env_no_session_is_prepared(tmp_path: Path) -> None:
     """Which the command always gives, so no tick of it ends so"""
-    world = World.made(tmp_path, APP)
+    world = World.made(tmp_path, OFF + APP)
     given = wiring(world.checkout, REPO).tick(None)
     assert given.app_env is not None
     without = replace(given, app_env=None)
@@ -561,7 +562,7 @@ def test_s173_25_a_dry_run_keeps_no_record_of_what_was_proposed(tmp_path: Path, 
 # proves: S-158-23
 def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) -> None:
     """The issue an upgrade or a permission notice writes on loses the row that shows what it was before"""
-    world = World.made(tmp_path, APP)
+    world = World.made(tmp_path, OFF + APP)
     through = wiring(world.checkout, REPO).followed(1)
     folder = state_folder(world.checkout)
     assert through is not None and through.repo == REPO and folder is not None
@@ -586,15 +587,117 @@ def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) ->
 REFUSED = CONFIG + "plugin_update = true\n"
 
 
+def merged(world: World, config: str) -> str:
+    """The config landed on origin's main, and its commit"""
+    seed = world.root / "seed"
+    (seed / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    git(seed, "commit", "-qam", "config")
+    git(seed, "push", "-q", str(world.root / "origin.git"), "main")
+    head = git(seed, "rev-parse", "HEAD")
+    world.answer(answers(head))
+    return head
+
+
+def on(world: World, commit: str) -> None:
+    """The gate's checkout at a commit of origin's, as a refresh left it"""
+    git(world.checkout, "fetch", "-q", str(world.root / "origin.git"), "main")
+    git(world.checkout, "switch", "-q", "--detach", commit)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        REFUSED,
+        f"{CONFIG}\n[environments.prod]\nzzz = 1\n",
+        CONFIG.replace("[agents]", "[agents]\nwip = 'x'"),
+        f"{CONFIG}x\n",
+    ],
+    ids=["a removed key", "an unknown key elsewhere", "a bad value of [agents]", "not TOML"],
+)
+def test_s175_27_a_refreshing_gate_heals_on_the_first_tick_after_the_fix_is_merged(tmp_path: Path, broken: str) -> None:
+    world = World.made(tmp_path)
+    on(world, merged(world, broken))
+    bad = merged(world, f"{broken}\n# still broken\n")
+    for _ in range(2):
+        ran = world.gate("--refresh")
+        assert ran.returncode == 2 and acted(world) == [], ran.stderr
+        assert "shipmill: fix: " in ran.stderr
+        # one that isn't TOML names no branch to refresh to, so the checkout waits for the fix where it is
+        assert (git(world.checkout, "rev-parse", "HEAD") == bad) is not broken.endswith("x\n")
+
+    fixed = merged(world, CONFIG)
+    dry = world.gate("--refresh", "--dry-run")
+    assert dry.returncode == 2 and git(world.checkout, "rev-parse", "HEAD") != fixed  # a dry run moves nothing
+    ran = world.gate("--refresh")
+    assert ran.returncode == 0 and "LAUNCH: " in ran.stdout, ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == fixed
+
+
+def test_s175_27_a_tick_on_a_broken_config_moves_no_checkout_a_session_works_in(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    pid = int(launched(world)["pid"])
+    bad = merged(world, REFUSED)
+    on(world, bad)
+    fixed = merged(world, CONFIG)
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and alive(pid)
+    assert "plugin_update" in ran.stderr and "is live in it" in ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == bad
+
+    world.end()
+    world.until(lambda: not alive(pid))
+    world.live([LISTED | {"status": "waiting", "state": "blocked", "cwd": str(world.checkout)}])
+    assert world.gate("--refresh").returncode == 2  # one that waits on the user is in it too
+    assert git(world.checkout, "rev-parse", "HEAD") == bad
+
+    world.live([])
+    ran = world.gate("--refresh")
+    assert ran.returncode == 0, ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == fixed
+
+
+def test_s175_27_a_checkout_that_cant_be_refreshed_says_so_beside_the_configs_fault(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    on(world, merged(world, REFUSED))
+    merged(world, CONFIG)
+    (world.checkout / "CHANGELOG.md").write_text("someone's edit\n", encoding="utf-8")
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and "plugin_update" in ran.stderr
+    assert (
+        "shipmill: the checkout isn't refreshed past a config that can't be read: the gate needs a clean" in ran.stderr
+    )
+
+
+def test_s175_27_the_early_refresh_passes_the_checks_the_ticks_own_passes_first(tmp_path: Path) -> None:
+    world = World.made(tmp_path)
+    bad = merged(world, REFUSED)
+    on(world, bad)
+    merged(world, CONFIG)
+    held = world.state / "held.json"
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_text("{", encoding="utf-8")
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and "isn't refreshed past a config that can't be read" in ran.stderr
+    assert "held.json" in ran.stderr and git(world.checkout, "rev-parse", "HEAD") == bad
+    held.unlink()
+    git(world.checkout, "remote", "set-url", "origin", "https://github.com/acme/other.git")
+    ran = world.gate("--refresh")
+    assert ran.returncode == 2 and "'s origin is " in ran.stderr
+    assert git(world.checkout, "rev-parse", "HEAD") == bad
+
+
+MALFORMED = f'{CONFIG}\n[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\n'
+
+
 def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(tmp_path: Path) -> None:
-    """In the checkout alone: from origin's default branch the walk's own scripts refuse to read it"""
+    """A malformed `[agents.sandbox]` key, which the settings refuse by themselves (S-087-9)"""
     plain, refused = World.made(tmp_path / "a"), World.made(tmp_path / "b")
-    (refused.checkout / ".github" / "shipmill.toml").write_text(REFUSED, encoding="utf-8")
+    (refused.checkout / ".github" / "shipmill.toml").write_text(MALFORMED, encoding="utf-8")
     for world in (plain, refused):
         ran = world.gate()
-        assert (ran.returncode, "plugin_update was removed" in ran.stderr) == (0, world is refused), ran.stderr
+        assert (ran.returncode, "[agents.sandbox] domains" in ran.stderr) == (0, world is refused), ran.stderr
     ticks = [json.loads((w.state / "tick.json").read_text(encoding="utf-8")) for w in (plain, refused)]
-    assert "refused" not in ticks[0] and [one["key"] for one in ticks[1]["refused"]] == ["[agents] plugin_update"]
+    assert "refused" not in ticks[0] and [one["key"] for one in ticks[1]["refused"]] == ["[agents.sandbox] domains"]
     assert ticks[0]["action"] == ticks[1]["action"] == "LAUNCH" and ticks[0]["reason"] == ticks[1]["reason"]
     told = [prompt(w).replace(str(w.root), "ROOT") for w in (plain, refused)]
     assert told[0].split("(from code)")[1] == told[1].split("(from code)")[1]
@@ -602,9 +705,55 @@ def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(tmp_
 
 def test_s173_25_a_tick_that_ends_on_a_busy_session_names_the_refused_key_too(tmp_path: Path) -> None:
     """The command reads the config before its first step, so every tick's line says it, and stderr once"""
-    world = World.made(tmp_path, REFUSED)
+    world = World.made(tmp_path, MALFORMED)
     world.live([LISTED | {"status": "busy", "state": "working", "cwd": str(world.checkout)}])
     ran = world.gate()
-    assert ran.returncode == 0 and ran.stderr.count("plugin_update") == 1
+    assert ran.returncode == 0 and ran.stderr.count("[agents.sandbox] domains") == 1
     [line] = [line for line in ran.stdout.splitlines() if " RUNNING: " in line]
-    assert line.endswith("; refused: [agents] plugin_update (spec 031)")
+    assert line.endswith("; refused: [agents.sandbox] domains (spec 087)")
+
+
+def test_s175_27_a_removed_key_stops_the_gate_naming_it_and_the_upgrade(tmp_path: Path) -> None:
+    """Spec 175 section 3: no session starts until the key is out of the config"""
+    world = World.made(tmp_path, REFUSED)
+    ran = world.gate()
+    assert ran.returncode == 2 and acted(world) == []
+    assert "plugin_update" in ran.stderr and " upgrade` lists the edit" in ran.stderr
+
+
+def nearly_lapsed(world: World) -> str:
+    """The running session's claim with 10 minutes left, as its commit and gate.json say, so a renewal is due"""
+    kept, refs = record(world), world.root / "refs.json"
+    was = world.claim(NEW).split("until: ")[1].split()[0]
+    soon = f"{datetime.now(UTC) + timedelta(minutes=10):%Y-%m-%dT%H:%MZ}"
+    refs.write_text(refs.read_text(encoding="utf-8").replace(was, soon), encoding="utf-8")
+    kept["claims"]["until"] = soon
+    (world.state / "gate.json").write_text(json.dumps(kept), encoding="utf-8")
+    return world.claim(NEW)
+
+
+@pytest.mark.parametrize(
+    ("config", "says"),
+    [(REFUSED, "plugin_update"), (f"{CONFIG}this is not toml\n", "at line ")],
+    ids=["a removed key", "not TOML"],
+)
+def test_s052_10_a_config_that_cant_be_read_stops_the_tick_and_leaves_the_running_session(
+    tmp_path: Path, config: str, says: str
+) -> None:
+    """S-052-10, S-175-27: the session goes on, its claim not renewed until the config is mended"""
+    world = World.made(tmp_path)
+    pid = int(launched(world)["pid"])
+    claim, kept, before = nearly_lapsed(world), record(world), acted(world)
+    path = world.checkout / ".github" / "shipmill.toml"
+    path.write_text(config, encoding="utf-8")
+
+    ran = world.gate()
+    assert ran.returncode == 2 and says in ran.stderr and "shipmill: fix: " in ran.stderr
+    assert json.loads((world.state / "tick.json").read_text(encoding="utf-8"))["action"] == "ERROR"
+    assert alive(pid) and acted(world) == before
+    assert record(world) == kept and world.claim(NEW) == claim
+
+    path.write_text(CONFIG, encoding="utf-8")
+    mended = world.gate()
+    assert mended.returncode == 0 and f"RUNNING: session {kept['session']}" in mended.stdout
+    assert alive(pid) and world.claim(NEW) != claim  # renewed

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from .in_process import cli_run
+from .moved_commands import ran
 
 ROOT = Path(__file__).resolve().parents[1]
 WRITING_SKILLS = (
@@ -142,9 +142,9 @@ def test_s037_12_install_documents_the_refusal_identity_and_as_host() -> None:
 
 
 def test_s037_12_shipmill_help_describes_gh_without_app_id() -> None:
-    done = cli_run("--help")  # main in this process (#3141)
-    assert done.returncode == 0, done.stderr
-    text = " ".join(done.stdout.split())
+    done = ran("--help")
+    assert done.code == 0, done.err
+    text = " ".join(done.out.split())
     assert "else as the host's gh login" not in text  # spec 012's step 3, superseded by spec 037
     assert 'a write exits 2 unless [agents] identity = "host" or a leading --as-host allows it (spec 037)' in text
 

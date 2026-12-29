@@ -27,7 +27,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.agents import app_id_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import default_key
 from shipmill.domain.gate.app_tokens import REUSE_FOR, TICK_CACHE, ProductToken
@@ -37,6 +36,7 @@ from shipmill.forge.app_api import Api, contents
 from shipmill.forge.app_tokens import OtherOwner, mint_tick
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.host.app_key import Signer
+from shipmill.host.checkout import gh_identity
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.table import CONFIG_PATH
 
@@ -148,10 +148,9 @@ class TickSettle:
 
     def _settled(self, *, reuse: bool) -> tuple[ReadsAs, str | None]:
         try:
-            app_id = app_id_of(self.root)
+            app_id, product = gh_identity(self.root).app_id, ProductConfig.load(self.root)
             if app_id is None:
                 return WITHOUT_APP, None
-            product = ProductConfig.load(self.root)
         except ShipmillError as exc:
             return _host(exc), None
         self.kept.load_product_token(self.state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
@@ -196,7 +195,8 @@ def settle(
     `no [agents] app_id`. Any shipmill error on the way, reading the config included, reads as
     the host with its first line as why and never fails the tick (S-093-9); a dry run passes
     write false. A malformed `app-token-tick.json` is no failed mint: it raises naming its path
-    (Q-1, as S-004-8's cache), since no tick would ever rewrite it"""
+    (Q-1, as S-004-8's cache), since no tick would ever rewrite it. Of the config it reads [agents] and [product]
+    alone, as a write does, so a bad key elsewhere doesn't change whose the reads are (D-247)"""
     margin = REUSE_FOR if reuse else TICK_REUSE_FOR
     return TickSettle(root, repo, state, key, home, clock, signer, api, kept, write, margin)
 
@@ -208,7 +208,7 @@ def no_state(root: Path, why: str) -> Settle:
 
     def settled() -> tuple[ReadsAs, str | None]:
         try:
-            app_id = app_id_of(root)
+            app_id = gh_identity(root).app_id
         except ShipmillError as exc:
             return _host(exc), None
         return (WITHOUT_APP if app_id is None else ReadsAs(Reader.HOST, why)), None

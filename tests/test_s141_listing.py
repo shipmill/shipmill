@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
-from shipmill.commands.script_pr__gate import NAME, Asked, Exit, Place, PrGate, PullVerdict, listing_verdicts
+from shipmill.commands.gate import listing_verdicts
+from shipmill.commands.script_pr__gate import NAME, Asked, Exit, Place, PrGate, PullVerdict
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until

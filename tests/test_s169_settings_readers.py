@@ -11,11 +11,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, cli_command
+from shipmill import cli_command
 from shipmill.commands import (
     MOVED,
     autonomy,
     decide_levels,
+    entry,
     product_ids,
     product_show,
     roles,
@@ -91,7 +92,7 @@ def test_s169_34_the_seven_commands_are_moved(repo: Repo, path: str) -> None:
     for name, ran in every(repo, path, "--json").items():
         words = tuple(name.split())
         assert MOVED[words] == "_".join(words)
-        assert not cli.knows(words)
+        assert words not in entry.LEFT
         found = json.loads(ran.out)
         assert (ran.code, found["ok"], found["command"], ran.err) == (0, True, name, "")
         assert ran.out.count("\n") == 1

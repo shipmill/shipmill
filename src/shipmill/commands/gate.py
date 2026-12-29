@@ -6,6 +6,7 @@ on stderr"""
 import argparse
 import datetime as dt
 import functools
+import io
 import os
 import shutil
 import sys
@@ -15,9 +16,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property, partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from shipmill import ops, refused
-from shipmill.agents import app_id_of, gh_identity_of
+from shipmill import ops
 from shipmill.commands import Arguments, ahead, arguments
 from shipmill.commands.frame import status_comment
 from shipmill.commands.script_precheck import read as read_precheck
@@ -62,7 +63,7 @@ from shipmill.domain.gate.launch_preflight import (
     host_wide_pause,
     login_passes,
 )
-from shipmill.domain.gate.listing import LISTING_VIEWS, ListingReads, VerdictRead, Verdicts
+from shipmill.domain.gate.listing import LISTING_VIEWS, GateVerdict, ListingReads, VerdictRead, Verdicts
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
 from shipmill.domain.gate.precheck import WHY_SWEEP_NOW, WHY_WALK, KeptRead, PrecheckReads, Prechecks, Transport
 from shipmill.domain.gate.preflight_pause import PreflightPause
@@ -89,12 +90,13 @@ from shipmill.domain.gate.walk_records import (
 )
 from shipmill.domain.gate.watch_row import GateRead
 from shipmill.domain.gate.worktrees import Judged, OpenSessions, TreePulls, judge
-from shipmill.domain.grammar import LOGIN
+from shipmill.domain.grammar import LOGIN, SHA
 from shipmill.domain.items.change import Change, changed
 from shipmill.domain.items.item_rules import Roles
 from shipmill.domain.items.listing import Listing, ListingRead
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
+from shipmill.forge import gh_call
 from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.app_installation import app_check, app_login
 from shipmill.forge.app_tokens import app_token
@@ -105,6 +107,7 @@ from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.command import run_command
 from shipmill.forge.host_rate import at_reserve, rate_probe
 from shipmill.forge.installation_reads import api_reads
+from shipmill.forge.issue_gh import GhCli, WriteThrough
 from shipmill.forge.open_pulls import open_pulls
 from shipmill.forge.person_login import UrllibWeb, Web
 from shipmill.forge.plugin_release import loaded
@@ -113,9 +116,8 @@ from shipmill.forge.precheck import through_tick
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.tick_read import Settle, TickReads, settle
 from shipmill.forge.worktree_pulls import WorktreePulls
-from shipmill.forge.writer import AppReach, Writer, as_host
+from shipmill.forge.writer import AppReach, Writer, as_host, say_refused
 from shipmill.forge.writer import as_app as token_env
-from shipmill.github import GhCli, WriteThrough
 from shipmill.host import checkout as host_checkout
 from shipmill.host.app_key import Openssl, Signer
 from shipmill.host.claude import HOST as HOST_FILES
@@ -155,7 +157,7 @@ from shipmill.ops.session_stop import Stop, attend, stop_stalled
 from shipmill.ops.upgrade_issue import UpgradeIssues, Upgrader, config_digest, sweep_upgrades
 from shipmill.ops.worktrees import prune
 from shipmill.policy import requires
-from shipmill.policy.agents import AgentsConfig, ProductConfig, RolesConfig, WriteAs, checked, sessions_cap
+from shipmill.policy.agents import AgentsConfig, RolesConfig, WriteAs, checked, sessions_cap
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import OperateConfig
 from shipmill.policy.gate_job import CHECK_FAILURES
@@ -229,6 +231,10 @@ from shipmill.store.tick_reads import KNOWN, ReadsFolder
 from shipmill.store.token_files import TokenFiles
 from shipmill.store.verified import VERIFY, load_verified, save_verified
 from shipmill.store.walk_records import restored
+
+if TYPE_CHECKING:
+    from shipmill.commands.script_pr__gate import Asked as GateAsked
+    from shipmill.commands.script_pr__gate import Place, PrGate, PullVerdict
 
 NAME = "gate"
 HELP = "start a Claude Code session only when the repo's state needs one; every tick prunes the worktrees that landed"
@@ -369,6 +375,8 @@ class Tick:
     phases: PhaseClock = field(init=False)
     settings: Callable[[], AgentsConfig] = field(init=False)
     refused: tuple[RefusedKey, ...] = field(default=(), init=False)
+    refreshed: bool = field(default=False, init=False)
+    detached: Detached | None = field(default=None, init=False)
     prechecked: PrecheckRun | None = field(default=None, init=False)
     sources: list[Source] = field(default_factory=list, init=False)
 
@@ -378,9 +386,46 @@ class Tick:
 
     def _reading(self) -> AgentsConfig:
         """[agents] as it reads now, its refused keys kept for the tick's line (S-052-10)"""
-        found = self.config()
+        try:
+            found = self.config()
+        except ShipmillError:
+            if not self._mended():
+                raise
+            found = self.config()
         self.refused = found.refused
         return found
+
+    def _mended(self) -> bool:
+        """Whether a config that can't be read is worth reading again: the settings are read before the tick's
+        refresh, so without one here a checkout on a broken config would never reach the commit that mends it.
+        It moves the checkout where the tick's own refresh would, never beside a live session, whose files it
+        would move, and once a tick; what keeps it still is said beside the config's fault (S-175-27)"""
+        if not self.refresh_checkout or self.dry_run or self.refreshed:
+            return False
+        still = "shipmill: the checkout isn't refreshed past a config that can't be read"
+        try:
+            launched = running_launches(load_launches(self.state / RECORD), self.started, self.now)
+            listed = {s.id for s in self.claude.sessions(self.git.root, self.repo) if s.running or s.blocked}
+            if live := sorted(launched | listed):
+                to_stderr(f"{still}: session {', '.join(live)} is live in it")
+                return False
+            check_origin(self.git, self.repo)
+            walk_records.load_held(self.state / walk_records.HELD)
+            self.refresh()
+        except ShipmillError as exc:
+            to_stderr(f"{still}: {exc}")
+            return False
+        return True
+
+    def refresh(self) -> Detached | None:
+        """The checkout at the head of the branch releases land on, moved once a tick; the branch it was taken off"""
+        if not self.refresh_checkout or self.dry_run:
+            return None
+        if self.refreshed:
+            return self.detached
+        self.refreshed = True
+        self.detached = refresh(GitCheckout(self.git), lambda: self.now, to_stderr, detach=True)
+        return self.detached
 
     @property
     def state(self) -> Path:
@@ -469,9 +514,7 @@ class Checkout:
         check_origin(self.tick.git, self.tick.repo)
 
     def refresh(self) -> Detached | None:
-        if not self.tick.refresh_checkout or self.tick.dry_run:
-            return None
-        return refresh(GitCheckout(self.tick.git), lambda: self.tick.now, to_stderr, detach=True)
+        return self.tick.refresh()
 
     def landing(self, current: bool) -> str | None:
         return shared_landing(self.tick.git, current)
@@ -1076,7 +1119,8 @@ class Facts:
         """#2219: in a product's repo with an App, the command a headless session reads its other repos with; without
         [agents] app_id it would read as the host's login, so none is named"""
         root = self.tick.git.root
-        if ProductConfig.load(root) is None or app_id_of(root) is None:
+        config = host_checkout.settings(root)
+        if config is None or config.product is None or config.agents is None or config.agents.app_id is None:
             return None
         return product_gh(version_of(plugin), running())
 
@@ -1404,7 +1448,6 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
     here = machine or Machine()
     args = parser().parse_args(argv)
     args.repo = args.repo.resolve()
-    refused.begin()  # a refused key is said once a command
     if args.view is not None and not (args.dry_run and args.walk):  # S-141-6: before any read
         raise ShipmillError(f"--view orders the listing of `gate --dry-run --walk` alone; drop --view {args.view}")
     switched = as_the_plugin(argv, args.repo, here)
@@ -1417,7 +1460,7 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
     if args.dry_run and args.walk and (walk is None or walk.listing is None):  # spec 141: the listing is the walk's
         stopped = report.decision.action.value
         to_stderr(f"shipmill: no listing: the tick stopped at {stopped} before its walk, so it read no item")
-    record = answer(report, args.dry_run) | {"refused": refused.records(refusals(args.repo))}  # S-052-11
+    record = answer(report, args.dry_run) | {"refused": [key.record() for key in refusals(args.repo)]}  # S-052-11
     listing = args.view or LISTING_VIEWS[0]
     return Gated(NAME, report, record, args.dry_run, listing, here.now(), report.decision.action in FAILING)
 
@@ -1425,9 +1468,10 @@ def run(argv: Sequence[str], machine: Machine | None = None) -> Gated:
 def refusals(root: Path) -> tuple[RefusedKey, ...]:
     """The refused keys of the checkout's config, none of one that can't be read: the tick's own record says so"""
     try:
-        return refused.in_checkout(root)
+        found = host_checkout.settings(root)
     except CHECK_FAILURES:
         return ()
+    return () if found is None else found.refused
 
 
 def as_the_plugin(argv: Sequence[str], root: Path, here: Machine) -> Switch | None:
@@ -1522,14 +1566,18 @@ class Wiring:
         )
 
     def agents(self) -> AgentsConfig:
-        return AgentsConfig.load(self.root, self.repo)
+        """[agents] as the config reads, each key the settings refused said once on stderr (S-087-26)"""
+        found = host_checkout.gate_agents(self.root, self.repo)
+        for key in found.refused:
+            say_refused(key)
+        return found
 
     def config_text(self) -> str:
         return config_file(self.root).read_text(encoding="utf-8")
 
     def product_repos(self) -> tuple[str, ...]:
         """S-038-7: in a product's home repo, the repos the App check covers with the product permissions"""
-        found = ProductConfig.load(self.root)
+        found = host_checkout.product(self.root)
         return () if found is None else found.repos
 
     def credential(self) -> Credential:
@@ -1663,8 +1711,9 @@ class Wiring:
 
     def writes(self) -> bool:
         """Whether the repo's config lets anything write to GitHub (D-14, D-54)"""
-        identity = gh_identity_of(self.root)
-        return identity.app_id is not None or identity.identity is WriteAs.HOST
+        config = host_checkout.settings(self.root)
+        agents = None if config is None else config.agents
+        return agents is not None and (agents.app_id is not None or agents.identity is WriteAs.HOST)
 
     def writer(self) -> Writer:
         """`shipmill gh`'s way to write, with the key `--app-key` names, as this gate's sessions write"""
@@ -1681,13 +1730,49 @@ class Wiring:
         return ClaimRefs(self.repo, RepoGh(self.root, environ=self.reading()), self.writer)
 
     def verdicts(self) -> VerdictRead:
-        from shipmill.commands.script_pr__gate import listing_verdicts  # here: only a listing loads the merge gate
-
         return listing_verdicts(self.repo, self.reads.env)
 
     def progress(self) -> Callable[[int, str], object] | None:
         """S-157-6: a limit end's status comments"""
         return partial(status_comment, self.root, self.writer()) if self.writes() else None
+
+
+def listing_verdicts(
+    repo: str, env: Callable[[], Mapping[str, str] | None], judge: Callable[[GateAsked, Place], PrGate] | None = None
+) -> VerdictRead:
+    """S-141-5, S-173-20: the listing's verdicts of `gate --dry-run --walk`, read in this process, never with
+    park or wait, so nothing is written to GitHub, and with no pull request's facts kept (S-158-8). Every command
+    it starts runs with env's, the tick's read identity, and nothing is said on stderr. What the gate can't judge,
+    and a gh that fails, leaves every verdict unread, its first line the error, as when the tick ran it in a child"""
+
+    from shipmill.commands.script_pr__gate import Asked, Place, read  # here: only a listing loads the merge gate
+
+    judged = judge or read
+
+    def verdicts(numbers: Sequence[int], checkout: Path, bot: str | None) -> Verdicts:
+        asked = Asked(tuple(numbers), repo, str(checkout), bot, cache=False)
+        place = env() or None  # what the tick can't sign in as fails the tick, as its other reads do
+        try:
+            with gh_call.environment(place):
+                found = judged(asked, Place(notes=io.StringIO()))
+        except ShipmillError as exc:
+            return Verdicts({}, unread(2, ops.reported(exc).refusals[0].message))
+        except OSError as exc:
+            return Verdicts({}, unread(1, f"{type(exc).__name__}: {exc}"))
+        return Verdicts({one.number: verdict_of(one) for one in found.prs})
+
+    return verdicts
+
+
+def unread(code: int, said: str) -> str:
+    """Why the listing has no verdict: the exit code `script pr-gate` gives for it and the first line it says"""
+    return f"pr_gate.py exited {code}: {next(iter(said.strip().splitlines()), 'it named no reason')}"
+
+
+def verdict_of(found: PullVerdict) -> GateVerdict:
+    """A pull request's verdict as the listing keeps it, its head None when it isn't a full SHA"""
+    head = found.head.lower()
+    return GateVerdict(found.verdict, head if SHA.fullmatch(head) else None, found.lines)
 
 
 def prune_trees(
@@ -1765,6 +1850,6 @@ def state_read(
 
 def watched_tier(words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
     """A tier's or the sweep's read, no child started (S-148-10); a tier is given what the change check read"""
-    from shipmill.commands.state_watch import gate_read  # its import stays off the start of a tick that walks nothing
+    from shipmill.commands.state_watch import GateReader  # its import stays off the start of a tick that walks nothing
 
-    return gate_read(words, env, known if "--tier" in words else None)
+    return GateReader(env, known if "--tier" in words else None).read(words)

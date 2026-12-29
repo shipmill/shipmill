@@ -2,7 +2,7 @@
 done" section, and the coordinating sessions give each line one of three outcomes; text checks
 over the skill files that say so"""
 
-from shipmill.bundle import skills_dir
+from shipmill.host.skills import skills_dir
 
 ISSUE_TRIAGE = skills_dir() / "github-issue-triage"
 PR_TRIAGE = skills_dir() / "github-pr-triage"
