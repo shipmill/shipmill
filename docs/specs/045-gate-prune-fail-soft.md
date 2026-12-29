@@ -29,7 +29,9 @@ refresh, and before the state read. A prune error exits 2 like any other gate er
 `gate()` (`src/shipmill/gate.py`) no longer prunes before the hold check. It prunes once the
 tick has its decision, whatever the decision is (HELD, BUSY, RUNNING, WAITING, QUIET,
 UNCHANGED, LAUNCH, and the rest), after any session it starts has started. A tick that fails
-before it reaches a decision prunes nothing.
+before it reaches a decision prunes nothing, and neither does one GitHub's limit ends `PAUSED`,
+since a prune reads GitHub (S-114-9): it records no attempt, so a prune that was due runs on the
+first tick the pause lets through (#3792).
 
 It prunes only when a prune is due: when `prune.json` in the gate's state directory (next to
 `gate.json`) records no attempt, or its last attempt started `prune_hours` or more ago. A new

@@ -8,7 +8,7 @@ from typing import Protocol
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential_pause import CredentialPause
 from shipmill.domain.gate.gate_records import End
-from shipmill.domain.gate.host_pause import HOST_CAUSES, HostPause
+from shipmill.domain.gate.host_pause import HOST_CAUSES, LIMIT_HELD, HostPause
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.limit_refusal import limit_refusal
 from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause
@@ -99,7 +99,7 @@ def refused_by_limit(pauses: TickPauses, error: ShipmillError) -> str | None:
     if found.spent is not None:
         return found.spent.reason()
     if pauses.host is None:
-        return "github_limit: GitHub's rate limit refused a call of this tick; no session starts"
+        return f"{LIMIT_HELD}GitHub's rate limit refused a call of this tick; no session starts"
     return pauses.host.refused()
 
 

@@ -162,5 +162,5 @@ records each call.
 - S-114-6: a secondary-limit refusal run again after 60 and 120 seconds, and a primary one's reset recorded
 - S-114-7: two writes from two threads on one bucket running one after the other, a second apart, and reads taking no write turn
 - S-114-8: an installation's pause holding while the host login has room, lifting on its own probe, a bucket that can't be read lifting by the clock, and a record naming its bucket
-- S-114-9: a gate at the tick's reserve, and one with a holding pause, making no pre-check read, no hold read, and no walk
+- S-114-9: a gate at the tick's reserve, and one with a holding pause, making no pre-check read, no hold read, no walk, and no prune (`tests/test_3792_paused_tick.py`); its one exception (D-238), the renewal of its working sessions' claims with every read at the `write` reserve, in `tests/test_s114_9_paused_renewal.py` and `tests/test_3792_paused_tick.py`
 - S-114-10: one watch row per bucket whose pause holds, naming it, and a record whose bucket isn't its file's refused

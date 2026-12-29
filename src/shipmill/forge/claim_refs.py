@@ -29,12 +29,15 @@ class Reads(Protocol):
 
 class ClaimRefs:
     """The claims of a repo, read through reads, and written, or read back after a write, through the writer,
-    which is made at the first of those: a tick that writes no claim asks for no write token"""
+    which is made at the first of those: a tick that writes no claim asks for no write token. beside: what a
+    write reads for itself, the repo's id and a ref it reads back, goes through this in place of the writer,
+    whose reads stop at a session's reserve (#3789)"""
 
-    def __init__(self, repo: str, reads: Reads, writer: Callable[[], Writer]) -> None:
+    def __init__(self, repo: str, reads: Reads, writer: Callable[[], Writer], beside: Reads | None = None) -> None:
         self._repo = repo
         self._reads = reads
         self._writer = functools.cache(writer)
+        self._beside: Callable[[], Reads] = self._writer if beside is None else lambda: beside
         self._id = functools.cache(self._repository_id)
 
     @classmethod
@@ -96,7 +99,7 @@ class ClaimRefs:
     def ref_tip(self, ref: str) -> str | None:
         route = f"repos/{self._repo}/git/ref/{ref.removeprefix('refs/')}"
         try:
-            found = _json(self._writer().read("api", route), route)
+            found = _json(self._beside().read("api", route), route)
         except ShipmillError as error:
             if "HTTP 404" in str(error):
                 return None
@@ -119,7 +122,7 @@ class ClaimRefs:
         return self._writer().write(None, ["api", "-X", "POST", route, "--input", "-"], json.dumps(fields))
 
     def _repository_id(self) -> str:
-        found = self._repository(self._writer(), "id").get("id")
+        found = self._repository(self._beside(), "id").get("id")
         if not isinstance(found, str) or not found:
             raise ShipmillError(f"gh api graphql gave no id of {self._repo}")
         return found

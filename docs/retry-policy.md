@@ -119,8 +119,9 @@ and counts no failed sweep (S-155-12). When the refusal is shipmill's own (`GH_S
 bucket at the tick's reserve) the line names the bucket and its reset, which the bucket's record
 holds, so the next tick stops before any read. GitHub's secondary limit past its waits carries no
 reset: unless the record knows one, the tick writes the bucket's `github_limit` pause, a
-10 min hold (`SECONDARY_HOLD`), and no tick on that bucket reads GitHub until it ends, whatever
-`gh api rate_limit` shows. When the refusal meets a later launch of the same tick, the sessions
+10 min hold (`SECONDARY_HOLD`) counted from the refusal, and no tick on that bucket reads GitHub
+until it ends, whatever `gh api rate_limit` shows. A tick the limit paused doesn't prune worktrees
+either, since a prune reads GitHub: one that was due runs on the first tick the pause lets through. When the refusal meets a later launch of the same tick, the sessions
 already started stand.
 A sweep whose read fails ends the tick `ERROR` too (`reconcile/walking.SweepError`, S-112-13) and leaves
 `sweep-failed.json` with the failures in a row; the next tick sweeps again at once after one

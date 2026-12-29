@@ -38,7 +38,7 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 | # | Step | Action when it holds |
 |---|---|---|
 | 1 | the Claude token file is refused, or an API key is set under interactive mode (S-100-8) | `CLAUDE_AUTH` |
-| 2 | the gate's GitHub budget is paused (spec 114), then a preflight paused the host (D-167): `github_auth` on its bucket, then, at `max_sessions` 1 unless the gate's session runs, stalled, or ended with a result not yet recorded, `claude_auth` on the gate's credential (otherwise, and above 1, read after step 7 and the last launch's end is recorded) | `PAUSED` |
+| 2 | the gate's GitHub budget is paused (spec 114), then a preflight paused the host (D-167): `github_auth` on its bucket, then, at `max_sessions` 1 unless the gate's session runs, stalled, or ended with a result not yet recorded, `claude_auth` on the gate's credential (otherwise, and above 1, read after step 7 and the last launch's end is recorded). Before a paused GitHub budget, or GitHub's outage, ends the tick, it renews its working sessions' claims that are due, each read and write at the `write` reserve (D-238) | `PAUSED` |
 | 3 | the pre-check (spec 103), the tick's first GitHub read: it decides whether the change check runs | none by itself |
 | 4 | an open issue labelled `shipmill-hold` holds the repo (D-15); without a change check, from the hold the pre-check kept | `HELD` |
 | 5 | a session waits on the user (`claude attach <id>`), or, with `[agents] max_sessions` 1, a session still runs | `WAITING`, `RUNNING` |
@@ -325,7 +325,8 @@ prompt ends with the headless paragraph. The session runs that skill and reads t
 itself.
 
 After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
-worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
+worktrees when due (every `[agents] prune_hours`, default 6; after a tick GitHub's limit paused, on
+the first one the pause lets through), fast-forwards the default branch
 under `[agents] catch_up`; it writes no state label (spec 131). It then writes
 `tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
 appends that record to the history journal, `ticks.jsonl` (spec 113, #2484), whose line of a

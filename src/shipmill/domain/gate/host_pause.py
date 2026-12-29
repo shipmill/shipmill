@@ -19,6 +19,8 @@ from shipmill.domain.gate.gate_records import End
 HOST_CAUSES = (End.GITHUB_LIMIT, End.DISK)
 DISK_FLOOR = 2 * 1024**3  # bytes free on the checkout's file system a disk pause lifts at (S-095-6)
 SECONDARY_HOLD = dt.timedelta(minutes=10)  # a tick's refusal that names no reset pauses the bucket this long (S-155-12)
+# opens the PAUSED of every tick GitHub's limit holds, whichever pause says it
+LIMIT_HELD = f"{End.GITHUB_LIMIT.value}: "
 GITHUB_WINDOW = dt.timedelta(hours=1)  # GitHub's rate limit window: a limit with no reset read lifts after it
 
 
@@ -55,7 +57,8 @@ class HostPause:
 
     @classmethod
     def by_tick(cls, repo: str, bucket: Bucket, now: dt.datetime) -> HostPause:
-        """GitHub's limit refused a call of that repo's tick and named no reset"""
+        """GitHub's limit refused a call of that repo's tick and named no reset; now is when it did, which a
+        call's own waits put minutes after the tick's start (#3792)"""
         return cls(End.GITHUB_LIMIT, None, now, now + SECONDARY_HOLD, bucket=bucket, gate=repo)
 
     @property
@@ -120,7 +123,7 @@ class HostHeld:
 def refused_until(why: str, until: dt.datetime) -> str:
     """The PAUSED of a refusal by GitHub's limit that ends at a time"""
     moment = until.isoformat(timespec="minutes")
-    return f"github_limit: {why}; no session starts and no GitHub read is made until {moment}"
+    return f"{LIMIT_HELD}{why}; no session starts and no GitHub read is made until {moment}"
 
 
 def gib(size: int) -> str:
@@ -154,7 +157,7 @@ def still_held(
             return f"gh api rate_limit unread on {found.bucket}, and its lift time {when} passed"
         until = "gh api rate_limit shows room" if rate is not None else found.lifts_at().isoformat(timespec="minutes")
         return HostHeld(
-            f"github_limit: GitHub's rate limit stopped session {found.session} on {found.bucket}; "
+            f"{LIMIT_HELD}GitHub's rate limit stopped session {found.session} on {found.bucket}; "
             f"no session starts and no GitHub read is made until {until}"
         )
     free = free_on(checkout)
@@ -171,6 +174,6 @@ def still_held(
 def reserve_held(bucket: Bucket, resource: str, reset: dt.datetime) -> HostHeld:
     """Spec 114 (S-114-9): the PAUSED of a tick whose bucket is at the tick's reserve of a budget"""
     return HostHeld(
-        f"github_limit: GitHub's {resource} budget of {bucket} is at the tick's reserve; "
+        f"{LIMIT_HELD}GitHub's {resource} budget of {bucket} is at the tick's reserve; "
         f"no session starts and no GitHub read is made until {reset.isoformat(timespec='minutes')}"
     )

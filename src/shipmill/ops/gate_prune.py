@@ -31,9 +31,12 @@ def prune_step(
     judge: Callable[[bool], Sequence[Judged]],
     now: dt.datetime,
     dry_run: bool,
+    limited: bool = False,
 ) -> tuple[PruneRun, tuple[Judged, ...]]:
     """Spec 045: the worktrees a due prune removed, its attempt on record. A dry run judges on the same schedule,
     and removes and writes nothing (S-045-9). A shipmill error is the run's error.
+    limited: GitHub's limit paused the tick, so a due prune, which reads GitHub, is left with no attempt on
+    record, and the next tick finds it due (S-114-9, #3792)
     judge: every worktree as the prune leaves it, or on a dry run would"""
     try:
         last = file.prune()
@@ -41,7 +44,7 @@ def prune_step(
     except ShipmillError as exc:  # nothing ran, and prune.json stays for a person to read
         return PruneRun(False, first_line(exc)), ()
     said = due if dry_run else None
-    if not due.due:
+    if limited or not due.due:
         return PruneRun(False, due=said), ()
     try:
         judged = judge(dry_run)
