@@ -60,12 +60,14 @@ class HeadReview:
     def missing(self, reviews: Sequence[GivenReview], approvals: bool = True) -> str:
         """Why no review on record covers the head, "" when one does: the newest record covering it, else, with
         approvals, a trusted person's approval (S-167-2: an accepted scope answer carries only on the record).
-        A merge record that isn't another session's reads as none, and its line is why"""
+        A person's approval they withdrew by a later Request changes counts for nothing (S-055-14). A merge
+        record that isn't another session's reads as none, and its line is why"""
         sha7 = self.head[:7]
         records = [
             (review.commit, kind, review)
-            for review in reviews
+            for at, review in enumerate(reviews)
             if (kind := record_of(review, self.bot_login)) is not None
+            and not (kind == "approved" and withdrawn(review.login, reviews[at + 1 :]))
             and review.commit is not None
             and SHA.fullmatch(review.commit)
         ]
@@ -118,6 +120,17 @@ def record_of(review: GivenReview, bot_login: str | None) -> str | None:
     if review.state != "APPROVED" or review.bot or not author.trusted(review.association, review.login or None):
         return None
     return None if agent_marker.carries(review.body) else "approved"
+
+
+def withdrawn(login: str, later: Sequence[GivenReview]) -> bool:
+    """Whether login's approval was withdrawn by one of the later reviews (S-055-14): their own Request changes,
+    of whatever commit. An agent's, written under their login, is no person's (D-62)"""
+    return any(
+        review.state == "CHANGES_REQUESTED"
+        and review.login.lower() == login.lower()
+        and not agent_marker.carries(review.body)
+        for review in later
+    )
 
 
 def not_independent(writer: str | None, commits: Commits, number: int, sha7: str) -> str:
