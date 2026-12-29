@@ -522,7 +522,7 @@ def test_s051_8_a_non_utf8_client_secret_is_refused_without_quoting_it(tmp_path:
     [
         (Answer(200, '{"error": "bad_refresh_token"}'), "bad_refresh_token"),
         (Answer(200, '{"error": "incorrect_client_credentials"}'), "incorrect_client_credentials"),
-        (Answer(500, "oops"), "no token in its answer"),
+        (Answer(400, '{"error": "bad_refresh_token"}'), "bad_refresh_token"),
         (Answer(200, '{"token_type": "bearer"}'), "no token in its answer"),
     ],
 )
@@ -645,6 +645,36 @@ def test_s051_8_github_out_of_reach_for_the_refresh_keeps_the_file_and_the_app_w
     assert gh(repo, tmp_path, key, MERGE, runner, reader, web=FakeWeb(None)) == 0
     as_app(runner, "GitHub couldn't be reached to refresh `@octocat`'s expired token")
     assert path.exists()
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (Answer(502, "<html>Bad gateway</html>"), "status 502"),
+        (Answer(500, "{}"), "status 500"),
+        (Answer(503, '{"error": "bad_refresh_token"}'), "status 503"),  # a server error refuses nothing
+        (Answer(429, '{"message": "Too many requests"}'), "status 429"),
+        (Answer(403, '{"message": "You have exceeded a secondary rate limit"}'), "status 403"),
+        (Answer(200, "<html>Maintenance</html>"), "an answer that isn't a JSON object"),
+        (Answer(200, "[]"), "an answer that isn't a JSON object"),
+    ],
+)
+def test_3813_a_refresh_github_failed_keeps_the_stored_file_and_the_next_write_tries_again(
+    tmp_path: Path, answer: Answer, why: str
+) -> None:
+    path = store(tmp_path, dt.timedelta(hours=-1))
+    before = path.read_bytes()
+    home, octocat = tmp_path / "home", UserLogin("octocat")
+    with pytest.raises(AsApp) as raised:
+        decider_token(TokenFiles(), APP_ID, octocat, home, UserApi(), FakeWeb(answer), now())
+    assert str(raised.value) == (
+        f"GitHub failed to refresh `@octocat`'s expired token ({why}); its stored file is kept, "
+        "and the next write tries again"
+    )
+    assert raised.value.__cause__ is None and raised.value.__context__ is None
+    assert path.read_bytes() == before
+    token = decider_token(TokenFiles(), APP_ID, octocat, home, UserApi(), FakeWeb(granted()), now()).token
+    assert token.access_token == NEW_ACCESS
 
 
 # -- S-051-9: no decider, no token, or a refused token: the App writes, saying why -------------
