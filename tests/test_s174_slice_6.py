@@ -19,7 +19,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.cut_text import CUT_MARK
 from shipmill.domain.release.deployment import StartedRun
 from shipmill.domain.release.lane import Lane
-from shipmill.domain.release.plan import Decision
+from shipmill.domain.release.plan import Decision, Event
 from shipmill.domain.release.version import Version
 from shipmill.domain.release.work_branch import work_branch
 from shipmill.domain.release.workflow_run import Forbidden, Missing, RunState
@@ -29,6 +29,7 @@ from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.workflow_writer import WorkflowWriter
 from shipmill.forge.writer import AppReach
 from shipmill.host.git import Git
+from shipmill.ops import release_prepare
 from shipmill.ops.publish_wait import Waiting
 from shipmill.ops.release_land import SYNC_ATTEMPTS, Landed
 from shipmill.policy.pyproject import project_name
@@ -41,7 +42,7 @@ from .release_steps import JOB, land, no_gh, prepare
 from .test_app import FakeSigner, key_file
 from .test_app_token import MintApi
 from .test_land_as_app import APP, AS_APP, AS_JOB, FIX, GH013, SHAPES, _app_stable_unmoved, _flow, _rc
-from .test_lanes import THIS_RUN, WORKFLOW_REF, _orphaned
+from .test_lanes import THIS_RUN, WORKFLOW_REF, _orphaned, plan
 from .test_publish_first import FAILED, NOT_SERVED, PASSED, PUBLISH_FIRST, RUNNING, Clock, configure
 
 DAY = at_day(1).date()
@@ -349,6 +350,93 @@ def test_s174_14_cleanup_says_a_refused_delete(repos: Repos, tmp_path: Path) -> 
     done = release(repo, "cleanup", "--version", str(commit.version))
     assert (done.code, done.out) == (2, "")
     assert done.err.startswith("shipmill: deleting shipmill/v1.1.0rc1 was rejected: ")
+
+
+def test_3800_cleanup_leaves_a_work_branch_another_run_replaced(repos: Repos, tmp_path: Path) -> None:
+    """Run A's cleanup, run again after run B found A's branch orphaned (D-18) and pushed its own there"""
+    repo, commit = shaped(repos, tmp_path, "rc")
+    work = work_branch(commit.version)
+    theirs = commit_on(repo, work)
+    argv = ("--version", str(commit.version), "--sha", commit.sha)
+    said = text(release(repo, "cleanup", *argv))
+    assert repo.git.remote_branch(work) == theirs
+    assert said == f"left {work} alone: another run replaced it, at {theirs[:12]}, not {commit.sha[:12]}\n"
+
+
+def test_3800_cleanup_deletes_the_work_branch_at_its_own_commit(repos: Repos, tmp_path: Path) -> None:
+    repo, commit = shaped(repos, tmp_path, "rc")
+    argv = ("--version", str(commit.version), "--sha", commit.sha)
+    assert text(release(repo, "cleanup", *argv)) == "deleted the work branch\n"
+    assert repo.git.remote_branch(work_branch(commit.version)) is None
+    assert text(release(repo, "cleanup", *argv)) == "no work branch to delete\n"
+
+
+def _handed_on(repo: Repo, decision: Decision, output: Path, **given: Any) -> str:
+    """The sha prepare hands to land.yml's `sha` input, as release.yml passes it from job to job"""
+    argv = prepare_argv(decision, "--push", "--merges", " ".join(decision.merges), "--github-output", str(output))
+    text(release(repo, "prepare", *argv, "--prs", ",".join(str(n) for n in decision.prs), **given))
+    [line] = output.read_text(encoding="utf-8").splitlines()
+    return line.removeprefix("sha=")
+
+
+def _dev(repo: Repo) -> Decision:
+    repo.merge(1, "Added", "Feature A")
+    return plan(repo, at_day(1), event=Event.MANUAL, lane=Lane.DEV)
+
+
+@pytest.mark.parametrize("shape", ["dev", *SHAPES])
+def test_3800_the_sha_prepare_hands_on_is_the_work_branchs_head_in_every_lane(
+    repos: Repos, tmp_path: Path, shape: str
+) -> None:
+    """Else the lease never matches and every release leaves its branch"""
+    repo, decision = repos.after(tmp_path, _dev if shape == "dev" else SHAPES[shape])
+    assert decision.lane is not None and decision.version is not None
+    assert decision.lane.value == shape.split()[0]
+    work, sha = work_branch(decision.version), _handed_on(repo, decision, tmp_path / "output")
+    assert repo.git.remote_branch(work) == sha
+    argv = ("--version", str(decision.version), "--sha", sha)
+    assert text(release(repo, "cleanup", *argv)) == "deleted the work branch\n"
+
+
+def test_3800_a_whole_rerun_hands_on_the_commit_it_replaced_the_branch_with(repos: Repos, tmp_path: Path) -> None:
+    """Every job again: prepare finds the first attempt's branch, which no other run owns, and pushes its own"""
+    repo, decision = repos.after(tmp_path, _rc)
+    assert decision.version is not None
+    first = _handed_on(repo, decision, tmp_path / "first")
+    repo.github.active["release.yml"] = [StartedRun(20, "in_progress", at_day(1))]
+    environ = {"GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_RUN_ID": "20"}
+    repo.git.env = repo.git.env | {"GIT_COMMITTER_DATE": at_day(2).isoformat()}
+    second = _handed_on(repo, decision, tmp_path / "second", environ=environ)
+    work = work_branch(decision.version)
+    assert repo.git.remote_branch(work) == second != ""
+    text(release(repo, "cleanup", "--version", str(decision.version), "--sha", second))
+    assert repo.git.remote_branch(work) is None and len(first) == 40
+
+
+def test_3800_land_yml_hands_cleanup_the_release_commit() -> None:
+    text_ = (Path(__file__).parents[1] / ".github" / "workflows" / "land.yml").read_text(encoding="utf-8")
+    job = text_.split("\n  cleanup:\n", 1)[1].split("\n  upgrade:\n", 1)[0]
+    assert "          SHA: ${{ inputs.sha }}\n" in job
+    assert 'shipmill cleanup --version "$VERSION" --sha "$SHA"\n' in job
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_3800_a_work_branch_replaced_before_its_delete_is_left_alone(repos: Repos, tmp_path: Path, known: bool) -> None:
+    """The lease: another run replaces the branch after cleanup read it, with or without --sha"""
+    repo, commit = shaped(repos, tmp_path, "rc")
+    work = work_branch(commit.version)
+    theirs: list[str] = []
+    moves = Fault(f"refs/heads/{work}", error="", before=lambda: theirs.append(commit_on(repo, work)))
+    cleaned = release_prepare.cleanup(FaultyGit(repo, [], moves), commit.version, commit.sha if known else None)
+    assert [cleaned.left] == [repo.git.remote_branch(work)] == theirs
+
+
+def test_3800_a_delete_that_landed_although_git_reported_an_error_is_done(repos: Repos, tmp_path: Path) -> None:
+    repo, commit = shaped(repos, tmp_path, "rc")
+    work = work_branch(commit.version)
+    git = FaultyGit(repo, [], Fault(f"refs/heads/{work}", lands=True))
+    assert release_prepare.cleanup(git, commit.version, commit.sha).deleted
+    assert repo.git.remote_branch(work) is None
 
 
 # -- S-174-15: what land prints, and what it refuses before its first push -----------------------
