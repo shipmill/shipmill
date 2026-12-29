@@ -2850,3 +2850,261 @@ def test_3814_an_answer_without_deployments_is_refused_not_a_crash(tmp_path: Pat
     hub = OperateGh(WorkflowWriter(tmp_path, "operate", environ=JOB, gh=JobGh(answer)), "CHANGELOG.md")
     with pytest.raises(ShipmillError, match="no readable deployments of production"):
         hub.rollback_marks("production")
+
+
+# -- a rollback whose run or deployment failed (#3835) ---------------------------------------
+
+
+def run_ends(rolling: Rolling, conclusion: str, status: str = "completed") -> str:
+    """The newest dispatched run moves on; its URL"""
+    workflow, ref, newest = rolling.hub.runs[-1]
+    url = f"https://github.com/o/demo/actions/runs/{newest.id}"
+    rolling.hub.runs[-1] = (workflow, ref, replace(newest, status=status, conclusion=conclusion, url=url))
+    return url
+
+
+def told_of_failure(rolling: Rolling) -> list[str]:
+    return [c for c in rolling.hub.comments.get(incident(rolling.repo).number, []) if "failed:" in c]
+
+
+@pytest.mark.parametrize("deployed", [False, True])
+def test_3835_a_failed_rollback_is_said_once_and_a_person_starts_it_again(rolling: Rolling, deployed: bool) -> None:
+    rolling.passes()
+    if deployed:
+        rolling.target_deploys(2, S.IN_PROGRESS, S.FAILURE)
+    url = run_ends(rolling, "failure")
+    action = rolling.action(10)
+    assert "failed" in action and url in action
+    assert rolling.recorded() == rolling.said("proposed")
+    body = incident(rolling.repo).body
+    assert url in body and "**Rollback**: rolled back" not in body
+    assert f"-f approve-rollback={rolling.env} -f dry-run=false" in body
+    for after in (20, 30, 40):  # shipmill starts none by itself, and says it once
+        rolling.passes(after)
+    [comment] = told_of_failure(rolling)
+    assert url in comment and f"-f approve-rollback={rolling.env}" in comment
+    assert len(rolling.hub.dispatched) == 1 and len(rolling.hub.issues) == 1
+
+    rolling.hub.now = minutes(rolling.at + 45)
+    approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
+    assert len(rolling.hub.dispatched) == 2
+    assert rolling.recorded() == rolling.said("rolled-back")
+    assert "failed" not in incident(rolling.repo).body.split("**Rollback**")[1]
+    rolling.passes(50)  # the second run is queued, the first one's failure is old
+    assert rolling.recorded() == rolling.said("rolled-back") and len(told_of_failure(rolling)) == 1
+    again = run_ends(rolling, "failure")
+    for after in (60, 70):
+        rolling.passes(after)
+    assert rolling.recorded() == rolling.said("proposed")
+    assert again in told_of_failure(rolling)[1] and len(told_of_failure(rolling)) == 2
+    assert len(rolling.hub.dispatched) == 2
+
+
+def test_3835_a_deployment_that_failed_counts_though_no_run_of_it_shows(rolling: Rolling) -> None:
+    rolling.passes()
+    rolling.hub.runs.clear()
+    failed = rolling.target_deploys(2, S.IN_PROGRESS, S.ERROR)
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("proposed")
+    [comment] = told_of_failure(rolling)
+    assert f"deployment {failed} ended in error" in comment
+
+
+@pytest.mark.parametrize("status", ["queued", "in_progress", "waiting"])
+@pytest.mark.parametrize("deployed", [False, True])
+def test_3835_a_rollback_still_going_reads_as_rolled_back(rolling: Rolling, status: str, deployed: bool) -> None:
+    rolling.passes()
+    if deployed:
+        rolling.target_deploys(2, S.QUEUED, S.IN_PROGRESS)
+    run_ends(rolling, "", status)
+    for after in (10, 20):
+        assert f"incident #{incident(rolling.repo).number}" in rolling.action(after) or rolling.cause == "compare"
+    assert rolling.recorded() == rolling.said("rolled-back")
+    assert told_of_failure(rolling) == [] and len(rolling.hub.dispatched) == 1
+    with pytest.raises(ShipmillError, match="no open incident proposes a rollback"):
+        approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "timed_out", "startup_failure"])
+def test_3835_a_run_that_ended_without_success_failed(rolling: Rolling, conclusion: str) -> None:
+    rolling.passes()
+    run_ends(rolling, conclusion)
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("proposed")
+    assert f"ended in {conclusion}" in told_of_failure(rolling)[0]
+
+
+def test_3835_a_run_that_succeeded_and_deployed_nothing_here_rolled_nothing_back(rolling: Rolling) -> None:
+    rolling.passes()
+    run_ends(rolling, "success")
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("proposed")
+    assert f"deployed nothing to {rolling.env}" in told_of_failure(rolling)[0]
+
+
+def test_3835_an_incident_an_older_shipmill_opened_is_read_the_same(rolling: Rolling) -> None:
+    """Its body has the pair and none of the paragraphs shipmill rewrites"""
+    rolling.passes()
+    found = incident(rolling.repo)
+    old = releases.incident(
+        rolling.env,
+        "rolled-back",
+        tag=rolling.tag,
+        to=rolling.to,
+        commit=rolling.commit,
+        to_commit=rolling.to_commit,
+        cause=rolling.cause,
+        text="Checks failed.",
+    )
+    rolling.hub.issues[found.number] = replace(found, body=old)
+    url = run_ends(rolling, "failure")
+    for after in (10, 20):
+        rolling.passes(after)
+    assert rolling.recorded() == rolling.said("proposed")
+    assert "Checks failed." in incident(rolling.repo).body
+    [comment] = told_of_failure(rolling)
+    assert url in comment
+
+
+@pytest.mark.parametrize("env", ["failing", "pushing"])
+def test_3835_a_release_healthy_again_needs_no_second_rollback(request: pytest.FixtureRequest, env: str) -> None:
+    repo, http = request.getfixturevalue(env)
+    fail_three_times(repo, http)
+    repo.github.deploy("production", "v1.0.0", minutes(22), S.IN_PROGRESS, S.FAILURE)
+    http.answer(PRODUCTION, "ok")
+    run(repo, http, minutes(30))
+    found = said(incident(repo).body)
+    assert found is not None and found.state == "healthy"
+    [comment] = repo.github.comments[incident(repo).number]
+    assert "healthy again" in comment
+
+
+def test_3835_a_rollback_that_failed_before_its_incident_opened_is_proposed(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = 1
+    rolling.passes()
+    url = run_ends(rolling, "failure")
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("proposed")
+    assert url in incident(rolling.repo).body
+    rolling.passes(20)
+    assert len(rolling.hub.dispatched) == 1 and len(rolling.hub.issues) == 1
+
+
+def test_3835_a_dry_run_says_what_it_would_mark_and_writes_nothing(rolling: Rolling) -> None:
+    rolling.passes()
+    run_ends(rolling, "failure")
+    before = written(rolling.repo)
+    done = whole_pass(rolling.repo, rolling.http, minutes(rolling.at + 10), dry_run=True)
+    action = {r.environment: r for r in done.reports}[rolling.env].action
+    assert "would mark incident" in action and "failed" in action
+    assert written(rolling.repo) == before
+
+
+def test_3835_a_rollback_that_failed_unrecorded_is_said_too(rolling: Rolling) -> None:
+    """The pass died between starting it and writing so"""
+    rolling.hub.killed = "after"
+    with pytest.raises(KeyboardInterrupt):
+        rolling.passes()
+    assert rolling.recorded() == rolling.said("proposed")
+    url = run_ends(rolling, "failure")
+    for after in (10, 20, 30):
+        rolling.passes(after)
+    assert rolling.recorded() == rolling.said("proposed")
+    [comment] = told_of_failure(rolling)
+    assert url in comment and url in incident(rolling.repo).body
+    assert len(rolling.hub.dispatched) == 1
+
+
+def test_3835_another_environments_failed_run_is_not_a_proposed_rollbacks(failing: tuple[Repo, FakeHttp]) -> None:
+    """A shared workflow's run on the target's tag tells nothing of a rollback nobody approved"""
+    repo, http = failing
+    configure(repo, 'rollback = "propose"\n')
+    fail_three_times(repo, http)
+    body = incident(repo).body
+    failed = StartedRun(
+        7, "completed", minutes(25), conclusion="failure", url="https://github.com/o/demo/actions/runs/7"
+    )
+    repo.github.runs.append(("deploy.yml", "v1.0.0", failed))
+    run(repo, http, minutes(30))
+    assert incident(repo).body == body and repo.github.comments.get(incident(repo).number, []) == []
+
+
+@dataclass
+class Finishing(Faulty):
+    """The rollback's run ends, its deployment made, right after the pass read the deployments"""
+
+    during: Rolling | None = None
+
+    def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
+        rolling, self.during = self.during, None
+        if rolling is not None:
+            rolling.target_deploys(10, S.IN_PROGRESS, S.SUCCESS)
+            run_ends(rolling, "success")
+        return super().workflow_runs(workflow, ref)
+
+
+def test_3835_a_rollback_that_succeeds_while_the_pass_reads_did_not_fail(rolling: Rolling) -> None:
+    rolling.passes()
+    old = rolling.hub
+    hub = Finishing(envs=old.envs, statuses=old.statuses, issues=old.issues, labels=old.labels, runs=old.runs)
+    rolling.hub = rolling.repo.github = hub
+    hub.during = rolling
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("rolled-back") and told_of_failure(rolling) == []
+
+
+def test_3835_a_late_incident_reads_a_target_that_worked_once_as_rolled_back(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = 1
+    rolling.passes()
+    rolling.target_deploys(2, S.IN_PROGRESS, S.SUCCESS)
+    run_ends(rolling, "success")
+    rolling.target_deploys(6, S.IN_PROGRESS, S.FAILURE)  # deployed once more, and that failed
+    rolling.answers(200)
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("rolled-back")
+
+
+def test_3835_a_failure_known_when_checks_fail_again_is_said_in_that_comment_alone(rolling: Rolling) -> None:
+    """Healthy again on the bad release, then failing again: the failed deployment is still the only rollback"""
+    if rolling.cause == "compare":
+        pytest.skip("its release passes the health check all along")
+    rolling.passes()
+    rolling.hub.runs.clear()
+    rolling.target_deploys(2, S.IN_PROGRESS, S.FAILURE)
+    rolling.answers(200)
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("healthy")
+    rolling.answers(503)
+    for after in (20, 30, 40, 50, 60):
+        rolling.passes(after)
+    assert rolling.recorded() == rolling.said("proposed")
+    [comment] = told_of_failure(rolling)
+    assert "fails its health checks again" in comment and "approve-rollback" in comment
+    assert "started already" in comment  # S-125-5's words, for one that failed too
+    assert len(rolling.hub.dispatched) == 1
+
+
+def test_3835_a_run_is_read_with_how_it_ended_and_its_page(tmp_path: Path) -> None:
+    page = "https://github.com/o/demo/actions/runs/"
+    runs = [
+        {"id": 7, "status": "completed", "conclusion": "failure", "created_at": "2026-10-05T00:20:00Z"},
+        {"id": 8, "status": "queued", "conclusion": None, "created_at": "2026-10-05T00:21:00Z"},
+    ]
+    gh = JobGh(json.dumps({"workflow_runs": [{**r, "html_url": f"{page}{r['id']}"} for r in runs]}))
+    hub = OperateGh(WorkflowWriter(tmp_path, "operate", environ=JOB, gh=gh), "CHANGELOG.md")
+    assert hub.workflow_runs("deploy.yml", "v1.0.0") == [
+        StartedRun(8, "queued", minutes(21), url=f"{page}8"),
+        StartedRun(7, "completed", minutes(20), conclusion="failure", url=f"{page}7"),
+    ]
+
+
+def test_3835_a_deployment_still_going_is_not_approved_a_second_time(rolling: Rolling) -> None:
+    """The incident never learned of the rollback; its run isn't listed yet, its deployment is"""
+    rolling.hub.killed = "after"
+    with pytest.raises(KeyboardInterrupt):
+        rolling.passes()
+    rolling.hub.runs.clear()
+    shown = rolling.target_deploys(2, S.IN_PROGRESS)
+    with pytest.raises(ShipmillError, match=f"already .deployment {shown}."):
+        approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
+    assert len(rolling.hub.dispatched) == 1
