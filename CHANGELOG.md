@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.448.2] - 2026-12-29
+
+### Fixed
+
+- Spec 158 names the road `issue|pr comment --status` takes now, `ops.progress` through the write frame, in place of the `_status_settled` function that no code has (#3639)
+
 ## [0.448.1] - 2026-12-29
 
 ### Fixed
@@ -6507,7 +6513,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.2...HEAD
+[0.448.2]: https://github.com/shipmill/shipmill/compare/v0.448.1...v0.448.2
 [0.448.1]: https://github.com/shipmill/shipmill/compare/v0.448.0...v0.448.1
 [0.448.0]: https://github.com/shipmill/shipmill/compare/v0.447.0...v0.448.0
 [0.447.0]: https://github.com/shipmill/shipmill/compare/v0.446.0...v0.447.0
