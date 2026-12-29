@@ -3647,11 +3647,18 @@ def still_open(refs: Iterable[ItemRef], known: Mapping[ItemRef, ItemFacts]) -> l
     return sorted(r for r in set(refs) if r not in known or hold_state(known[r])[0] not in HOLD_CLOSED)
 
 
+type Unreviewed = Callable[[ItemRef], bool]
+"""#2857, D-239: whether the merge gate reads an open pull request UNREVIEWED (an agent's code pull request no
+review record naming a writer covers at its head), as the caller reads it with the gate's own check; None
+reads none UNREVIEWED, so a caller that asks nothing places as before"""
+
+
 def pull_row(
     facts: ItemFacts,
     known: Mapping[ItemRef, ItemFacts],
     setup: Setup,
     land: str | None = None,
+    unreviewed: Unreviewed | None = None,
 ) -> PullRow:
     """#2939, S-141-4: an open pull request's waiting row from its facts, as watch_state.py's
     intake rows place it and `status --item` reads the row that names it (walk's pull_row):
@@ -3661,9 +3668,12 @@ def pull_row(
     while a trusted hold or an `item depends=` pair names an item still open (else AGENT_DRAFT, no
     waiting row), none for a person's draft, PRS_PARKED WAITS_ON while its `item depends=` pair names
     an item still open, PRS_PARKED WITH_PERSON when a person's item with an assignee, PRS_PARKED
-    TO_MERGE under land propose when labelled shipmill-ready, else none. The land window's
-    queue (LAND_QUEUED) is the gate's and waits on nobody, as no row does. ``known`` gives the
-    states of the items it waits on; one read without its head reads as no draft and no fork"""
+    TO_MERGE under land propose when labelled shipmill-ready and the merge gate wouldn't read it
+    UNREVIEWED (``unreviewed``, asked only then, None reading none UNREVIEWED; #2857, D-239: a
+    session reviews it first), else
+    none. The land window's queue (LAND_QUEUED) is the gate's and waits on nobody, as no row does.
+    ``known`` gives the states of the items it waits on; one read without its head reads as no
+    draft and no fork"""
     if facts.kind is not Kind.PULL or not facts.open:
         raise ValueError(f"{facts.ref}: a waiting row is an open pull request's")
     if land is not None and land not in LANDS:
@@ -3704,7 +3714,7 @@ def pull_row(
         mine = {name.casefold() for name in maintainer_fillers(setup.roles)}
         assigned = {a.casefold() for a in facts.assignees}
         return PullRow("PRS_PARKED WITH_PERSON", maintainers=ROLE_MAINTAINER in labels and bool(assigned & mine))
-    if land == "propose" and READY_LABEL in labels:
+    if land == "propose" and READY_LABEL in labels and not (unreviewed is not None and unreviewed(facts.ref)):
         return PullRow("PRS_PARKED TO_MERGE")
     return PullRow(None)
 
@@ -3727,18 +3737,32 @@ class TriageRules:
     from those facts (facts_context, once per derivation), its holder as the triage read's
     --json line gives it (held_by) and its state's watch row and tier (spec 127); a pull
     request's waiting row from its facts (pull_row, #2939), under the [autonomy] land level
-    ``land``; and the gate's retry_hours. S-160-25: an open goal plan that waits on the
+    ``land``, and the merge gate's review read ``unreviewed`` (#2857, D-239; None, the default:
+    none read UNREVIEWED); and the gate's retry_hours. S-160-25: an open goal plan that waits on the
     maintainer's answer reads its plan row instead (plan_rule.open_plan, intake's rule).
     #3430: it keeps nothing between calls: a derivation's readings are its caller's
     (`domain.items.state.Derivation`), handed back to `start`"""
 
-    def __init__(self, setup: Setup, reads: RuleAnswers, retry: dt.timedelta, land: str | None = None) -> None:
+    def __init__(
+        self,
+        setup: Setup,
+        reads: RuleAnswers,
+        retry: dt.timedelta,
+        land: str | None = None,
+        unreviewed: Unreviewed | None = None,
+    ) -> None:
         if land is not None and land not in LANDS:
             raise ValueError(f"land must be None or one of {list(LANDS)}, got {land!r}")
         self.setup = setup
         self.reads = reads
         self._retry = retry
         self.land = land
+        self.unreviewed = unreviewed
+
+    def reviewed_by(self, unreviewed: Unreviewed) -> TriageRules:
+        """These rules, a pull request's waiting row reading the merge gate's review through
+        ``unreviewed`` (#2857, D-239), as the watch's intake rows read it"""
+        return TriageRules(self.setup, self.reads, self._retry, self.land, unreviewed)
 
     @property
     def retry(self) -> dt.timedelta:
@@ -3823,7 +3847,7 @@ class TriageRules:
         return Triaged(state, note, Holder(held_by(row, roles)), found.row, found.tier)
 
     def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:
-        return pull_row(facts, known, self.setup, self.land)
+        return pull_row(facts, known, self.setup, self.land, self.unreviewed)
 
     def start(self, facts: ItemFacts, derivation: Derivation, reader: Reader | None = None) -> dict[str, Any] | None:
         """Spec 161 section 1, S-130-11: an open issue's start record from the facts a reader

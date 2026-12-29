@@ -30,6 +30,7 @@ from tests.test_status_picture import (
 FIX = "                 fix: "
 HOLD = Row("HOLD", "#3", "freeze; opened by @a", False, fix=f"gh issue close 3 -R {REPO}")
 OPEN = Row("PRS_OPEN", REPO, "#408 #409", False)
+PARKED = Row("PRS_PARKED", REPO, "TO_MERGE #409", False)  # #409, labelled shipmill-ready and reviewed (#2857)
 MERGE = (
     'merge each pull request named once you have read it, or set land = "act" in [autonomy] in .github/shipmill.toml'
 )
@@ -125,7 +126,7 @@ def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix(
 
 def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_are_the_gates() -> None:
     pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(OPEN, pulls=pulls)
+    found = facts(Row("PRS_OPEN", REPO, "#408", False), PARKED, pulls=pulls)  # the watch's rows (#2857)
     done = report(found)
     assert done.verdict is Verdict.WAITS
     assert [(r.text, r.fix) for r in done.reasons] == [
@@ -172,7 +173,8 @@ def test_s040_11_under_act_every_open_pull_request_is_the_gates_work() -> None:
     assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])
     assert not any(line.startswith("  to merge") for line in lines(found))
     # under a hold, act lowers to propose: the ready one is yours to merge
-    held = report(facts(HOLD, OPEN, pulls=pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT)))
+    held_rows = (HOLD, Row("PRS_OPEN", REPO, "#408", False), PARKED)  # the watch's rows under the hold (#2857)
+    held = report(facts(*held_rows, pulls=pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT)))
     assert "pull request #409 labelled shipmill-ready wait on you to merge" in [r.text for r in held.reasons]
     assert "  landing        propose (held): the gate reviews and labels shipmill-ready, a person merges" in lines(
         facts(HOLD, autonomy=AutonomyPolicy(land=Autonomy.ACT), gate=gate(agents=AGENTS))
