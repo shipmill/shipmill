@@ -701,6 +701,13 @@ incident_label = "incident"       # the label of the incident issue, which holds
   since the checks began failing (still queued, say), means it was. When GitHub refuses to
   start it, the incident opens all the same, saying `rollback not started: <GitHub's
   message>`, and the run exits 2; no later run tries it again, so start the rollback by hand
+- **The order**: the incident is written first, as `proposed`, then the rollback starts, then
+  the incident says what came of it. A run that dies in between leaves an incident that waits
+  for a person: no later run starts a rollback for it, one marks it `rolled-back` once the
+  rollback's deployment shows, and `approve-rollback` starts it when none does. When GitHub
+  refuses the incident (the job lacks `issues: write`, say), the rollback starts all the same:
+  the run marks it with a `shipmill rollback:` status on the bad deployment and exits 2, and
+  each later run tries to open the incident until it exists, whatever runs there by then
 - **The incident** is one issue per environment and bad tag, labelled `incident_label`: the
   environment, the tag, the failing check's status, the start of its body (capped, on one
   line, with secret-looking values redacted), the health URL without its query string or credentials, and the rollback's run or
@@ -776,7 +783,8 @@ explaining pull requests can't be read is reported as `not read: <error>` and le
 that run: no status, incident, deploy, or rollback. An error while operate acts on an
 environment ends that environment's turn, reported as `stopped: <error>`. The others get their
 checks, promotions, rollbacks, and incidents, except that nothing is promoted from an
-environment that failed. The run then exits 2 naming each one, and the next run tries again.
+environment that failed. An incident GitHub refused is reported as `incident not opened:
+<error>`. The run then exits 2 naming each one, and the next run tries again.
 The tags, the hold, and the incidents are read for every environment, so a run that can't
 read them stops whole.
 
