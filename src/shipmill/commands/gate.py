@@ -405,9 +405,7 @@ class Tick:
             return False
         still = "shipmill: the checkout isn't refreshed past a config that can't be read"
         try:
-            launched = running_launches(load_launches(self.state / RECORD), self.started, self.now)
-            listed = {s.id for s in self.claude.sessions(self.git.root, self.repo) if s.running or s.blocked}
-            if live := sorted(launched | listed):
+            if live := sorted(self.live_sessions()):
                 to_stderr(f"{still}: session {', '.join(live)} is live in it")
                 return False
             check_origin(self.git, self.repo)
@@ -418,6 +416,11 @@ class Tick:
             return False
         return True
 
+    def live_sessions(self) -> set[str]:
+        """The sessions of the gate that still run: those it launched, and those `claude agents` lists"""
+        launched = running_launches(load_launches(self.state / RECORD), self.started, self.now)
+        return launched | {s.id for s in self.claude.sessions(self.git.root, self.repo) if s.running or s.blocked}
+
     def refresh(self) -> Detached | None:
         """The checkout at the head of the branch releases land on, moved once a tick; the branch it was taken off"""
         if not self.refresh_checkout or self.dry_run:
@@ -425,7 +428,9 @@ class Tick:
         if self.refreshed:
             return self.detached
         self.refreshed = True
-        self.detached = refresh(GitCheckout(self.git), lambda: self.now, to_stderr, detach=True)
+        self.detached = refresh(
+            GitCheckout(self.git), lambda: self.now, to_stderr, detach=True, live=self.live_sessions
+        )
         return self.detached
 
     @property

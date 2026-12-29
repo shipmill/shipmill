@@ -1,9 +1,13 @@
 """The gate's own checkout: the branch releases land on, here against GitHub's, the branch a refresh
-detached it from, and the untracked files a checkout of a new head would overwrite (#956)"""
+detached it from, the untracked files a checkout of a new head would overwrite (#956), and where what the
+gate moves out of its way is kept"""
 
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+
+DISPLACED = "shipmill-displaced"  # in the private git dir of the gate's linked worktree, a folder per tick
+EDITS = "-edits"  # ends the name of a folder that holds tracked changes (D-251)
 
 
 @dataclass(frozen=True, slots=True)

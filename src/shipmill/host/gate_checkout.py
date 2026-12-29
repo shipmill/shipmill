@@ -3,15 +3,20 @@ origin's (S-011-16). A branch reaches git only inside a refspec or a full ref, n
 git could read as an option (#889)"""
 
 import datetime as dt
+import os
 import shutil
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.checkout import Main
+from shipmill.domain.gate.checkout import DISPLACED, EDITS, Main
 from shipmill.domain.gate.worktrees import Worktree
 from shipmill.host.git import REMOTE, Git
 from shipmill.host.worktrees import HEADS, listed
+
+# in a worktree's private git dir while git waits for a merge, a pick, or a rebase to go on
+UNDER_WAY = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 
 
 def tracking(branch: str) -> str:
@@ -69,8 +74,7 @@ class GitCheckout:
     def displace(self, files: Sequence[str], now: dt.datetime) -> Path:
         """Under the worktree's private git dir, never the working tree, keeping their paths; the
         directories they leave empty go"""
-        folder = Path(self._git.run("rev-parse", "--absolute-git-dir").strip()) / "shipmill-displaced"
-        folder /= now.astimezone(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+        folder = self._displaced(now)
         folder.mkdir(parents=True)  # an existing folder fails: nothing is moved over another tick's files
         root = self.root.resolve()
         for name in files:
@@ -82,6 +86,93 @@ class GitCheckout:
                 parent.rmdir()
                 parent = parent.parent
         return folder
+
+    def _displaced(self, now: dt.datetime) -> Path:
+        private = Path(self._git.run("rev-parse", "--absolute-git-dir").strip())
+        return private / DISPLACED / now.astimezone(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+
+    def set_aside(self, now: dt.datetime) -> Path:
+        """`files/` holds each changed file as it is, changes.patch all of it against HEAD, deletions and modes
+        included, and staged.patch the index where it is neither HEAD's nor the files'"""
+        if not (names := self._apart()):  # such as an intent-to-add entry whose file is gone: no empty copy a tick
+            raise ShipmillError("git status shows changes, but git diff lists none of them")
+        folder = self._displaced(now)
+        folder = folder.with_name(folder.name + EDITS)
+        try:
+            folder.mkdir(parents=True)
+        except OSError as exc:  # another tick's folder too: nothing is saved over it
+            raise ShipmillError(f"{folder} can't be made: {exc}") from exc
+        try:
+            self._save(names, folder)
+        except (OSError, ShipmillError) as exc:  # nothing was restored yet, so the checkout still has it all
+            shutil.rmtree(folder)
+            raise ShipmillError(f"they can't be saved whole: {exc}") from exc
+        # only the paths the copy holds, each literally: one git diff doesn't list stays as it is
+        restore = ("--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree")
+        try:
+            self._git.run(
+                *restore, "--pathspec-from-file=-", "--pathspec-file-nul", stdin=b"\0".join(map(os.fsencode, names))
+            )
+        except ShipmillError as exc:  # the copy is whole, and a person reads it before anything is lost
+            raise ShipmillError(f"the files can't be restored; the copy is in {folder}: {exc}") from exc
+        if left := self.changed():
+            raise ShipmillError(f"{left[0]} still differs from HEAD once restored; the copy is in {folder}")
+        return folder
+
+    def _apart(self) -> list[str]:
+        """The paths whose file or index entry isn't HEAD's. It refuses what a copy and a restore can't carry:
+        a merge or rebase under way, a submodule, and a folder and a file in each other's place"""
+        private = Path(self._git.run("rev-parse", "--absolute-git-dir").strip())
+        if under_way := [name for name in UNDER_WAY if (private / name).exists()]:
+            raise ShipmillError(f"git has a merge, rebase, or pick under way there ({under_way[0]})")
+        diff = ("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff")
+        found = self._git.run_bytes(*diff, "HEAD") + self._git.run_bytes(*diff, "--cached", "HEAD")
+        names = sorted({os.fsdecode(name) for name in found.split(b"\0") if name})
+        for name in names:
+            path = self.root / name
+            above = [self.root / parent for parent in Path(name).parents if parent != Path()]
+            if _folder(path) or any(os.path.lexists(p) and not _folder(p) for p in above):
+                raise ShipmillError(f"{name} is a submodule, or a folder and a file are in each other's place")
+        return names
+
+    def _save(self, names: Sequence[str], folder: Path) -> None:
+        """Write the copy, and check it against the checkout; it changes nothing outside the folder"""
+        head = self._git.run("rev-parse", "HEAD^{tree}").strip()
+        staged = self._git.run("write-tree").strip()  # git refuses an unmerged index
+        index = self.root / self._git.run("rev-parse", "--git-path", "index").strip()
+        with tempfile.TemporaryDirectory() as scratch:
+            shutil.copyfile(index, Path(scratch) / "index")
+            self._beside(scratch).run("add", "-u", "--", ":/")
+            files = self._beside(scratch).run("write-tree").strip()
+        for name in names:
+            source, copy = self.root / name, folder / "files" / name
+            if os.path.lexists(source):
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, copy, follow_symlinks=False)
+        if files != head:
+            self._patch(head, files, folder / "changes.patch")
+        if staged not in (head, files):
+            self._patch(head, staged, folder / "staged.patch")
+        for name in names:
+            if _content(self.root / name) != _content(folder / "files" / name):
+                raise ShipmillError(f"{name} changed while it was copied")
+
+    def _patch(self, head: str, tree: str, path: Path) -> None:
+        """head to tree as a patch at path, which applied to head gives tree again"""
+        form = ("--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv")
+        path.write_bytes(self._git.run_bytes("diff-tree", "-r", "-p", *form, head, tree))
+        with tempfile.TemporaryDirectory() as scratch:
+            git = self._beside(scratch)
+            git.run("read-tree", head)
+            git.run("apply", "--cached", "--whitespace=nowarn", "-", stdin=path.read_bytes())
+            if git.run("write-tree").strip() != tree:
+                raise ShipmillError(f"{path.name} doesn't give the changes back")
+
+    def _beside(self, scratch: str) -> Git:
+        """git on the checkout with an index of its own, so the checkout's stays as it is"""
+        git = Git(self.root)
+        git.env = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        return git
 
     def detach(self, branch: str) -> None:
         self._git.run("checkout", "-q", "--detach", tracking(branch))
@@ -101,6 +192,17 @@ class GitCheckout:
 
     def forward(self, path: Path, branch: str) -> None:
         Git(path).run("merge", "-q", "--ff-only", tracking(branch))
+
+
+def _folder(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink()
+
+
+def _content(path: Path) -> bytes | None:
+    """A file's bytes, a symlink's target, None for no file"""
+    if path.is_symlink():
+        return os.fsencode(path.readlink())
+    return path.read_bytes() if path.exists() else None
 
 
 def check_origin(git: Git, repo: str) -> None:

@@ -133,6 +133,12 @@ class Checkout(Protocol):
         """Move files out of it into a new folder of its git dir, which is returned"""
         ...
 
+    def set_aside(self, now: dt.datetime) -> Path:
+        """Save its tracked changes, staged ones and deletions included, into a new folder of its git dir, which
+        is returned, then restore its files to HEAD (D-251). It raises with nothing changed when the changes
+        can't be saved whole"""
+        ...
+
     def detach(self, branch: str) -> None:
         """Check out origin's branch, detached"""
         ...

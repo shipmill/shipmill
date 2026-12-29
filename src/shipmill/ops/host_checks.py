@@ -515,6 +515,12 @@ def guarded(check: str, command: str, build: Callable[[], Check]) -> Check:
         return failed_check(check, first_line(exc), command)
 
 
+def saved_edits(gate: Gate) -> list[Detail]:
+    """D-251: a line per copy of the tracked changes the gate set aside, for `shipmill factory` and `shipmill
+    status` alike. No fix, which an agent could run: a person reads the copy before it is deleted"""
+    return [Detail("saved edits", f"{path}: read it, then delete the folder") for path in gate.saved_edits]
+
+
 def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
     """S-009-20 as the gate line, with what the gate's sessions authenticate with (S-035-15);
     off a Mac `can't check here: no launchd`, no problem (S-044-11). The job's tick.json, when
@@ -549,6 +555,7 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
         value = f"{'; '.join(p.shown for p in problems) or 'OK'}, {schedule}"
     auth = auth_detail(gate)
     details = [] if auth is None else [auth]
+    details += saved_edits(gate)
     failed = None if gate.upgrades is None else gate.upgrades.error
     if failed is not None:  # S-047-9: the last sweep's proposal failed
         value += "; upgrade proposal failed"
