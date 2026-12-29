@@ -255,18 +255,45 @@ def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing()
     assert windows("2026-11-15T13:00:00Z", pull(comments=[fenced])) == {}
 
 
-@pytest.mark.parametrize(
-    "until",
-    [
-        dt.datetime(2026, 11, 15, 8, tzinfo=UTC),  # before the comment
-        dt.datetime(2026, 11, 23, 9, 0, 1, tzinfo=UTC),  # past 168 hours after it
-    ],
-)
-def test_s067_9_an_until_out_of_the_window_exits_2(until: dt.datetime, capsys: pytest.CaptureFixture[str]) -> None:
-    body = questions.decided("accepted-spec", until, "approve", to="amy")
-    with pytest.raises(item_rules.RulesFailed) as exc:
-        windows("2026-11-15T13:00:00Z", pull(comments=[app(body)]))
-    assert "not within 168 hours" in str(exc.value)
+OUT_OF_WINDOW = [
+    dt.datetime(2026, 11, 15, 8, tzinfo=UTC),  # before the comment
+    dt.datetime(2026, 11, 15, 9, tzinfo=UTC),  # at it
+    dt.datetime(2026, 11, 22, 9, 0, 1, tzinfo=UTC),  # past 168 hours after it
+]
+
+
+def bad_window(until: dt.datetime, *more: dict[str, Any]) -> dict[str, Any]:
+    return pull(comments=[app(questions.decided("accepted-spec", until, "approve", to="amy")), *more])
+
+
+@pytest.mark.parametrize("until", OUT_OF_WINDOW)
+def test_s067_9_an_until_out_of_the_window_holds_that_specs_build_issues(until: dt.datetime) -> None:
+    held = {
+        7: f"veto window of #50 can't be read: its decided comment's until={until:%Y-%m-%dT%H:%M:%SZ} "
+        "is not within 168 hours after the comment"
+    }
+    other = "docs/specs/068-other.md"
+    issues = [build_issue(), build_issue(8, BUILD.replace(SPEC, other)), build_issue(9, "No build issue")]
+    # past the until it names and past the longest window too, it never releases its own build issue
+    for now in ("2026-11-15T13:00:00Z", "2026-11-23T10:00:00Z", "2026-11-28T00:00:00Z"):
+        assert windows(now, bad_window(until), issues=issues) == held
+        assert windows(now, bad_window(until), pull(51, files=(other,), merged=now), issues=issues).keys() == {7, 8}
+    assert classify(build_issue(), held[7]) == ("BLOCKED", held[7])
+
+
+def test_s067_9_an_unreadable_window_never_starts_its_build_issue() -> None:
+    """The start predicate reads the hold's end, not the note: it is an hour ahead at each read"""
+    gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(bad_window(OUT_OF_WINDOW[0]))})
+    [hold] = triage_rules.veto_holds("o/r", [build_issue()], APP, at("2026-11-28T00:00:00Z"), gh)[7]
+    assert hold[:3] == (50, "2026-11-28T01:00:00Z", None)
+
+
+def test_s067_9_a_veto_or_a_corrected_comment_settles_an_unreadable_window() -> None:
+    veto = note("Veto: keep it in scope", "2026-11-15T15:00:00Z")
+    assert windows("2026-11-20T00:00:00Z", bad_window(OUT_OF_WINDOW[0], veto)) == {7: "#50 vetoed by @amy"}
+    right = bad_window(OUT_OF_WINDOW[0], app(DECIDED, "2026-11-15T10:00:00Z"))  # the newest counts
+    assert windows("2026-11-15T13:00:00Z", right) == {7: "veto window of #50 until 2026-11-16T11:00:00Z"}
+    assert windows("2026-11-20T00:00:00Z", right) == {}
 
 
 @pytest.mark.parametrize("until", ["2026-11-16T09:00:00+02:00", "tomorrow", "2026-11-16T09:00Z"])

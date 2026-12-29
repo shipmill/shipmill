@@ -79,6 +79,12 @@ up by reverting the spec's status to `draft` in a pull request, closing the buil
 not planned with a comment naming the veto, and asking the maintainer on the feature issue
 through the needs-decision protocol, in `scope`.
 
+A decided comment whose `until` is not within 168 hours after the comment gives no window to
+wait for. The build issues of that spec then read BLOCKED with the note `veto window of
+#<spec PR> can't be read: <why>` until the comment is corrected, and every other issue reads as
+it would without it. The hold lasts while triage reads the pull request, until 14 days after its
+last update, which is longer than any window runs.
+
 **The retro.** `retro.py gather --decisions` counts `accepted-spec` as its own zone, so a
 question or a decided comment in it is no longer counted in `scope`.
 
@@ -92,7 +98,7 @@ question or a decided comment in it is no longer counted in `scope`.
 - S-067-6: `shipmill decide classify --pr N` reports `direction` beside `accepted-spec` for a spec pull request that also changes `docs/product.md`, and `decision-policy` for one that also changes `[decisions]`
 - S-067-7: `pr_gate.py` accepts a spec pull request in `accepted-spec` with no maintainer's answer when the base's `[decisions]` sets `accepted-spec = "notify"` and a decided comment of `--bot-login` with the zone `accepted-spec` names the current head
 - S-067-8: `pr_gate.py` refuses that spec pull request when the base sets `accepted-spec` to `ask` or leaves it out, when the head's config sets it to `notify` but the base doesn't, when the decided comment names a head whose spec change `specs.py same-approval` finds not format-only, when the decided comment's zone is not `accepted-spec`, or when the decided comment is not the `--bot-login`'s
-- S-067-9: `triage_state.py` reads a build issue of a spec approved at `notify` BLOCKED with the note `veto window of #<spec PR> until <time>` while the spec pull request's veto window is open, and as it would without this spec once it has passed
+- S-067-9: `triage_state.py` reads a build issue of a spec approved at `notify` BLOCKED with the note `veto window of #<spec PR> until <time>` while the spec pull request's veto window is open, and as it would without this spec once it has passed; with an `until` not within 168 hours after its comment, BLOCKED with the note `veto window of #<spec PR> can't be read: <why>`, and every other issue as it would without it
 - S-067-10: `retro.py gather --decisions` counts questions and decided comments whose zone line names `accepted-spec` in an `accepted-spec` row, not in `scope`
 
 ## Out of scope
