@@ -20,7 +20,7 @@ With one declaration per concept, a reader can't disagree with another about wha
 only fail to read it. A rebuild from a new architecture was declined (#2646, "Considered and
 declined"): shipmill ships almost daily on many repos, and much of the code's shape records
 real incidents (D-35, D-56). So the Foundation grows one concept at a time, the way spec 127
-(one state table) and spec 128 (one label registry, `domain/label_registry.py`) moved theirs.
+(one state table) and spec 128 (one label registry, `domain/items/label_registry.py`) moved theirs.
 
 ## The layers
 
@@ -30,7 +30,7 @@ placed in one of them and where the rule between them breaks today, is
 
 - **The model**: the entities, how they relate, and the rules that derive an entity's state
   from GitHub's facts, such as who holds an item. It reads and never writes. It lives in
-  `src/shipmill/model.py` ([spec 146](specs/146-domain-model.md))
+  `src/shipmill/domain/items/` ([spec 146](specs/146-domain-model.md))
 - **The operations**: the moves the model allows (accept, answer, note, link, claim, hold,
   land, release), each one function with typed inputs, a result and a coded refusal
   ([spec 143](specs/143-domain-operations.md))
@@ -71,7 +71,7 @@ nothing outside the cache, so they stay in its adapter. The gate, a session and 
 then read the same model types whatever stored them.
 
 This page states the rule and points to the code; it describes no type. A type's fields and
-behaviour are read from `src/shipmill/model.py` and its spec, so no prose copy can drift from
+behaviour are read from `src/shipmill/domain/items/` and its spec, so no prose copy can drift from
 them.
 
 ## How a concept moves
@@ -87,7 +87,7 @@ Built on `main`:
 | Spec | What moved |
 |---|---|
 | [127](specs/127-state-table.md) | one state table: each triage state's tier, place, holder, step and writer |
-| [146](specs/146-domain-model.md) | `model.py`: one `Holder`, the open item record `Item`, the rules of its holder and chain, the step's kind |
+| [146](specs/146-domain-model.md) | `domain/items/holder.py` and `domain/items/item.py`: one `Holder`, the open item record `Item`, the rules of its holder and chain, the step's kind |
 | [149](specs/149-walk-record.md) | `queue` and the walk read that record (D-191) |
 | [151](specs/151-label-name.md) | one label name, compared case-blind (Part 5 step 1) |
 | [152](specs/152-goal-holder.md) | a goal's and a project head's holder as the model's `Holder` (step 2) |
@@ -101,10 +101,10 @@ approved and #2727 tracking the rest.
 
 Next:
 
-- Part 5 step 4, the hand-off's sentence under a name of its own (`model.Detail.step`, text,
+- Part 5 step 4, the hand-off's sentence under a name of its own (`domain/items/graph.Detail.step`, text,
   since spec 161 dropped `item_links.Step` and spec 162 its answer for the item graph),
   then step 5 (one reading of `handed.json`) and step 6 (a wait's forms), which spec 158 starts
-  with `model.LinkKind`
+  with `domain/items/link.LinkKind`
 - [Spec 148](specs/148-state-scripts-in-package.md) (#2645): the state scripts' logic into the
   package, so the gate reads the model in process
 - #2735: the check that each concept has one declaration and that `items show`, the walk and
@@ -115,9 +115,9 @@ Next:
 Every fact shipmill writes on GitHub for a reader to act on is a marker in one grammar,
 `<!-- shipmill:<kind>( <key>=<value>)* -->`, under a visible line that says the same in words
 ([spec 160](specs/160-marker-grammar.md), D-197). The kinds and their keys are the model's
-(`model.MARKS`), and `src/shipmill/marker_text.py` is their codec. A key's value is typed, `?`
+(`domain/marks/codec.MARKS`), and `parse` and `render` beside it are their codec. A key's value is typed, `?`
 marks an optional key and `,…` a list; a key keeps its meaning forever, so the list only grows.
-The table is checked against `model.MARKS` by a test.
+The table is checked against `domain/marks/codec.MARKS` by a test.
 
 | Kind | Keys | Writers | Meaning |
 |---|---|---|---|

@@ -15,7 +15,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
 from shipmill.domain.gate.worktrees import Judged, TreeVerdict
 from shipmill.ops.host_checks import Verdict as StatusVerdict
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import Table
 from shipmill.store.gate_records import PRUNE, load_prune, save_prune
 
@@ -48,7 +48,7 @@ def repo(tmp_path: Path) -> Checkout:
 
 
 def agents(**keys: object) -> AgentsConfig:
-    return AgentsConfig.parse(Table({"agents": {"prompt": "/t", **keys}}, "x").table("agents"))
+    return read_agents(Table({"agents": {"prompt": "/t", **keys}}, "x").table("agents"))
 
 
 def test_s045_5_prune_hours_defaults_to_6_and_accepts_0_to_168() -> None:

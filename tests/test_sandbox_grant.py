@@ -13,12 +13,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import refused
 from shipmill.domain.errors import ShipmillError
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.sandbox import DEFAULT_DOMAINS, Where, launch
 from shipmill.policy import refused_key
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.sandbox import (
     CREDENTIALS,
     GRANT_TABLE,
@@ -34,7 +33,7 @@ from shipmill.policy.sandbox import (
 )
 from shipmill.policy.table import Table
 from tests.test_gate_headless import LOGIN, NAME, SESSION, Spawned
-from tests.test_gate_refused import REPO, checkout
+from tests.test_gate_refused import REPO
 
 AGENTS = '[agents]\nprompt = "/t"\n'
 GRANTED = """\
@@ -57,7 +56,7 @@ TUNNEL = Tunnel(SshDestination("readonly@db.example.com"), LocalPort(15432), Rem
 
 
 def parse(text: str, platform: str = "darwin") -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"), platform)
+    return read_agents(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"), platform)
 
 
 def sandbox(text: str, home: Path) -> tuple[SandboxConfig, tuple[refused_key.RefusedKey, ...]]:
@@ -293,16 +292,6 @@ def test_s087_26_on_linux_local_ports_and_every_tunnel_are_dropped_and_named() -
 
 def test_s087_26_on_linux_nothing_is_named_without_local_ports_or_a_tunnel() -> None:
     assert parse('[agents.sandbox]\ndomains = ["a.org"]\nlocal_ports = false\n', "linux").refused == ()
-
-
-def test_s087_26_on_linux_stderr_names_the_drop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    git = checkout(tmp_path / "gate", AGENTS + "[agents.sandbox]\nlocal_ports = true\n")
-    refused.begin()
-    AgentsConfig.load(git.root, REPO, platform="linux")
-    err = capsys.readouterr().err
-    assert err == f"shipmill: refused: [agents.sandbox] local_ports is dropped on linux: {LINUX_PROBE} (spec 087);" + (
-        " a macOS gate opens it; on this host, leave it for the probe or delete it; local ports is off\n"
-    )
 
 
 # S-087-27

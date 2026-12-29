@@ -2,7 +2,6 @@
 `[autonomy] upgrade`"""
 
 import json
-import subprocess
 import tomllib
 from pathlib import Path
 
@@ -16,7 +15,6 @@ from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import CATALOGUE, FRAGMENTS_README, find, fragments_readme_text
 
 from .conftest import OFF, POLICY, FakeGitHub, Repo
-from .in_process import cli_run
 from .upgrading import refusal, upgraded
 
 AGENTS = '\n[agents]\nprompt = "triage {repo}"\n\n[autonomy]\nland = "propose"\n'  # agent-autonomy decided
@@ -33,12 +31,6 @@ def write_config(root: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(text.encode("utf-8"))
     return path
-
-
-def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """The CLI as a person runs it: its exit code and stderr, cli.main in this process read as
-    run() reads it (#3141)"""
-    return cli_run("--repo", str(root), *args)
 
 
 # -- the catalogue ---------------------------------------------------------------------------

@@ -26,9 +26,7 @@ LIMIT_ENDS = {
 
 
 def agents(max_sessions: int) -> AgentsConfig:
-    return AgentsConfig(
-        prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS, max_sessions=max_sessions, claim_minutes=60
-    )
+    return AgentsConfig(prompt="/t", retry_hours=24, mode=Mode.HEADLESS, max_sessions=max_sessions, claim_minutes=60)
 
 
 def on_login(session: Launch) -> Launch:

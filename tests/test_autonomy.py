@@ -16,7 +16,7 @@ from shipmill.domain.release import release_marks
 from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
 from shipmill.domain.release.version import Version
 from shipmill.ops.release_proposal import OPEN_LIMIT, Outcome, close_released, marker, propose, run_url
-from shipmill.policy import Lane, Policy
+from shipmill.policy import Lane, read_settings
 from shipmill.policy.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage
 
 from .conftest import POLICY, Repo, at_day
@@ -41,7 +41,7 @@ workflow = "deploy.yml"
 
 
 def autonomy(text: str, environments: str = ENVIRONMENTS) -> AutonomyPolicy:
-    return Policy.parse(tomllib.loads(POLICY + environments + "\n[autonomy]\n" + text), "shipmill.toml").autonomy
+    return read_settings(tomllib.loads(POLICY + environments + "\n[autonomy]\n" + text), "shipmill.toml").autonomy
 
 
 def set_autonomy(repo: Repo, text: str, policy: str = POLICY) -> None:

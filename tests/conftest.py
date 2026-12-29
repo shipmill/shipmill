@@ -10,7 +10,6 @@ from typing import Concatenate
 
 import pytest
 
-from shipmill.config import config_path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.worktrees import BranchPull, EndedPull
 from shipmill.domain.items.label import Labels
@@ -37,6 +36,7 @@ from shipmill.policy.private_file import PRIVATE_FILE
 from shipmill.policy.table import CONFIG_PATH
 
 from . import selection, testmap
+from .settings_files import settings_at
 from .shards import Shard
 
 type MadeItems = pytest.Item | pytest.Collector | list[pytest.Item | pytest.Collector] | None
@@ -399,7 +399,7 @@ class Repo:
 
     @property
     def policy(self) -> Policy:
-        return Policy.load(config_path(self.root))
+        return settings_at(self.root / CONFIG_PATH)
 
     @property
     def files(self) -> ReleaseFiles:
@@ -408,7 +408,7 @@ class Repo:
     @property
     def policy_file(self) -> str:
         """The policy file shipmill reads here, relative to the root"""
-        return str(config_path(self.root).relative_to(self.root))
+        return str(CONFIG_PATH)
 
     def at(self, when: dt.datetime) -> None:
         """Make the next commits and tags carry this time"""

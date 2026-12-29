@@ -46,7 +46,7 @@ from shipmill.ops import gate_specs
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.ops.gate_lines import polls
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.table import loads
 from shipmill.store.cache import Cache, NoReads
@@ -2804,7 +2804,7 @@ def printed_zones(found: Classification) -> list[dict[str, Any]]:
 def test_s063_8_a_deploy_step_zone_needs_a_decision_until_the_maintainer_accepts(tmp_path: Path, agents: Path) -> None:
     """The zone and its reason as shipmill's own classify gives them, at the default levels"""
     text = "on: workflow_dispatch\njobs:\n  deploy:\n    environment: production\n    runs-on: x\n"
-    policy = Policy.parse(loads(POLICY, "base"), "base")
+    policy = read_settings(loads(POLICY, "base"), "base")
     found = classify_paths(ChangeBase(policy, {}, None, {DEPLOY_WORKFLOW: text}), [RepoPath(DEPLOY_WORKFLOW)])
     zones = printed_zones(found)
     [deploy] = [z for z in zones if z["zone"] == "deploy-step"]
@@ -2900,7 +2900,7 @@ def part_zones(config: str, *paths: str) -> list[dict[str, Any]]:
     """The zones shipmill's own classify gives the paths, the base holding config and a REVIEW.md
     that protects src/land.py, as `decide classify --json` prints them"""
     areas = protected_areas("## Protected areas\n\n- `src/land.py`: pushes\n", "REVIEW.md")
-    policy = Policy.parse(loads(POLICY + config, "base"), "base")
+    policy = read_settings(loads(POLICY + config, "base"), "base")
     found = classify_paths(ChangeBase(policy, {"REVIEW.md": tuple(areas)}, None), [RepoPath(p) for p in paths])
     return printed_zones(found)
 
@@ -5094,7 +5094,7 @@ def test_s067_7_the_thread_is_read_once_for_the_decided_comment_and_the_answer(t
 
 def draft_spec_zones(config: str, filed: SpecIssue) -> list[dict[str, Any]]:
     """classify's zones for #7 adding SPEC as a draft, its body `Spec for #12`, #12 filed as filed is"""
-    policy = Policy.parse(loads(config, "base"), "base")
+    policy = read_settings(loads(config, "base"), "base")
     texts = {(decide_cli.HEAD, SPEC): decide_cli.spec_text("draft")}
     added = (FileChange(SPEC, "added", decide_cli.patch("x")),)
     pulls = decide_cli.FakePulls(added, texts, body=SPEC_BODY, issues={12: filed})

@@ -129,9 +129,7 @@ def test_s156_10_no_body_is_read_and_the_plan_reader_is_gone(args: list[str]) ->
 
     call = text_call(args, REPO, read)
     assert call is not None and call.write.opens_pull and call.write.body is None
-    assert importlib.util.find_spec("shipmill.pr_plan") is None and not hasattr(
-        importlib.import_module("shipmill.cli"), "hold_plan"
-    )
+    assert importlib.util.find_spec("shipmill.pr_plan") is None
 
 
 PASSED = {

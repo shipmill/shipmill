@@ -110,7 +110,7 @@ question or a decided comment in it is no longer counted in `scope`.
 - D-48
 - D-49
 - D-62
-- D-63
+- D-242 (supersedes D-63)
 - D-81
 - D-138 (supersedes D-88)
 

@@ -394,7 +394,7 @@ def test_s093_12_the_cli_records_null_for_an_error_before_any_read(checkout: Git
     """The CLI end to end: the checkout's origin is another repo, so the tick ends on its error,
     exit 2, as a failed read as the App ends it, and read nothing from GitHub"""
     env = {**os.environ, "HOME": str(tmp_path / "home")}
-    command = [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(checkout.root)]
+    command = [sys.executable, "-c", "from shipmill.commands.entry import run; run()", "--repo", str(checkout.root)]
     done = subprocess.run([*command, "gate", "romamo/other"], capture_output=True, text=True, env=env)
     assert done.returncode == 2
     assert (written(checkout)["action"], written(checkout)["reads_as"]) == (ERROR, None)

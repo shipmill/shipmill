@@ -12,14 +12,14 @@ An upgrade may add several keys to one top-level table, with values it reads fro
 any of them decides it, and one that creates its table appends it at the end of a file without
 its header line.
 
-An upgrade that retires a deprecated key (spec 029) works the other way round: it applies
+An upgrade that takes out a removed key (spec 029) works the other way round: it applies
 while its table sets that key, whatever the value, and is decided once the key is gone, so a
 repo that edits it out by hand is done. Its edit takes the key's line out, a trailing comment
 with it, and puts its own line in that place unless the table already sets one of the keys
 that make it unneeded; one with no key of its own (drop-agents-prs) adds nothing, and one that
 reads its line from the config (drop-agents-credit) adds it only when the removed value needs it.
 
-An upgrade that retires a deprecated table (spec 047, drop-roadmap) applies while the config
+An upgrade that takes out a removed table (spec 047, drop-roadmap) applies while the config
 has the table and is decided once it is gone. Its edit takes the table out, from its header to
 the next table's header, and may move one of its keys into another top-level table, when that
 table exists and doesn't set the key already. One that keeps the tail (drop-notices) stops after
@@ -82,7 +82,7 @@ class Upgrade:
     why: str
     off: str  # how to turn it off
     files: tuple[OwnedFile, ...] = ()
-    # a deprecated key of the table the edit takes out: the upgrade applies while the table
+    # a removed key of the table the edit takes out: the upgrade applies while the table
     # sets it and is decided once it is gone; None for an upgrade that only adds its key
     removes: str | None = None
     unless: tuple[str, ...] = ()  # with removes: keys of the table, any of which means no line is added

@@ -132,7 +132,7 @@ print no label), after the build issue.
 - S-131-7: dropped in #3048, see D-205: `queue` and `status --summary` read the repo's facts with and without `--full` and whatever `[agents] state_labels` says; `queue --json` carries neither `read` nor `unlabelled`, `status --summary --json` carries no `unlabelled`, and `schema` stays 1
 - S-131-8: dropped in #3048, see D-205: `queue --json` and `status --item --json` carry `step_kind` as S-117-3 says, and `status --item N --json` carries `zone` with the zone S-117-5 reads for N, or `null`, and no `labels` key
 - S-131-9: the list read gives an item no holder, step kind, or zone, and the change check's signature of a pull request differs when a `holder:`, `step:`, or `zone:` label is added to it, as for any other label
-- S-131-10: a config with `[agents] state_labels = true` or `false` loads, `shipmill doctor` prints a WARN for the `agents-state-labels` deprecation naming the key and to delete it, and `shipmill deprecations` lists the repo; a config without the key gets no such WARN, and a non-boolean value is refused as before
+- S-131-10: a config with `[agents] state_labels = true` or `false` loads, `shipmill doctor` prints a WARN for the `agents-state-labels` deprecation naming the key and to delete it, and `shipmill deprecations` lists the repo; a config without the key gets no such WARN, and a non-boolean value is refused as before (since S-176-5 and S-176-7 the key stops a command that reads the config, whatever its value, and there is no `shipmill deprecations`; `doctor`'s row stays, and names the upgrade)
 - S-131-11: `docs/install.md` names no `holder:`, `step:`, or `zone:` label and no `shipmill labels`, and says a walk reads tiers 4 and 6 only when the list read shows an item due; `.github/shipmill.toml` sets no `state_labels`
 - S-131-12: specs 117 and 123 mark the criteria this spec lists as `dropped in #2395`, and `specs.py check` and `specs.py coverage` pass
 
@@ -149,8 +149,8 @@ print no label), after the build issue.
 ## Decisions relied on
 
 - D-154: no state label is written or read; every walk skips tiers 4 and 6 by the list read. This spec's pull request records it; it supersedes D-142 and keeps its tier skip and `listed.json`
-- D-63: the deprecated key keeps loading, warns, and is refused only by its own decision
-- D-64: that refusal comes no sooner than 14 days after the deprecating release
+- D-242 (supersedes D-63): the deprecated key keeps loading, warns, and is refused only by its own decision
+- D-243 (supersedes D-64): that refusal comes no sooner than 14 days after the deprecating release
 - D-87: `listed.json` is a cache of what the gate read and decides no hand
 - D-242: no label marks a recorded wait (at the time of this spec, `text-wait` did, written with the link change and never by a reconcile)
 - D-58: the change check is the tick's one question about change; the list read is asked only by a walk that reaches tier 4
@@ -174,6 +174,6 @@ The person's step after the release, deleting the state labels: shipmill/shipmil
 - S-131-7: dropped in #3048, see D-205: `test_s131_7_*` (tests/test_read_facts.py) runs `queue` and `status --summary` with and without `--full` under each value of the key, reading the facts, with no `read` or `unlabelled` and `schema` 1, holds
 - S-131-8: dropped in #3048, see D-205: `test_s131_8_*` (tests/test_read_facts.py) reads `step_kind` and `zone` in `status --item --json` and `queue --json`, no `labels` key, and no comment read without the label, holds
 - S-131-9: `test_s131_9_*` (tests/test_tier_skip_every_repo.py) reads a listed item with no holder, step kind or zone, and a pull request signature that changes with a `holder:`, `step:` or `zone:` label, holds
-- S-131-10: `test_s131_10_*` (tests/test_remove_state_labels.py) loads `state_labels = true` and `false`, reads doctor's `FAIL` row naming the key and its upgrade (S-175-24, spec 175), none without the key, a refused non-boolean, and `shipmill deprecations` listing each repo that sets it, holds
+- S-131-10: `test_s131_10_*` (tests/test_remove_state_labels.py) loads `state_labels = true` and `false`, reads doctor's `FAIL` row naming the key and its upgrade (S-175-24, spec 175), none without the key, holds; before #3729 also a refused non-boolean and `shipmill deprecations` listing each repo that sets it
 - S-131-11: `test_s131_11_*` (tests/test_remove_state_labels.py) reads `docs/install.md` for no state label name and no `shipmill labels`, and its sentence on the tier skip, and this repository's `.github/shipmill.toml` for no `state_labels`, holds
 - S-131-12: `test_s131_12_*` (tests/test_remove_state_labels.py) reads specs 117 and 123 for each listed criterion marked `dropped in #2395` and the ones that stand unmarked, and runs `specs.py check` and `specs.py coverage`, both exit 0, holds

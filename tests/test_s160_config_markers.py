@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import marker_render
-from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item
 from shipmill.domain.items.label import Labels
@@ -195,13 +194,6 @@ def test_s160_d3_an_upgrade_newer_than_the_legacy_spelling_is_still_offered() ->
     assert not held_back(FRAGMENTS, [person])  # a person's text, with no agent marker, holds nothing back
     read = LabelledIssue(7, "t", marked(marker(FRAGMENTS)), None, Labels.of([UPGRADE]))
     assert not held_back(FRAGMENTS, [read]) and marked_id(read) == FRAGMENTS.id
-
-
-def test_s160_d3_the_deprecations_report_names_the_unread_issue() -> None:
-    legacy = LabelledIssue(5, "t", LEGACY, NOW, Labels.of([UPGRADE]))
-    raw = {"changelog": {"style": "keep-a-changelog"}}
-    assert upgrade_state(FRAGMENTS, raw, [legacy], []) == UpgradeState(StateKind.UNREAD, 5)
-    assert UpgradeState(StateKind.UNREAD, 5).text() == "unread issue #5"
 
 
 def test_s160_d3_the_watch_owns_an_unread_upgrade_issue_with_no_row() -> None:

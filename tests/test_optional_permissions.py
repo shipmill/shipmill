@@ -13,7 +13,7 @@ from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS, PERMISSIO
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_tokens import mint
 from shipmill.forge.downstream_app import DISPATCH_PERMISSIONS
-from shipmill.policy import Policy
+from shipmill.policy import Policy, read_settings
 
 from .conftest import POLICY, Repo
 from .doctoring import doctor, session_app_on_host
@@ -118,7 +118,7 @@ ENVIRONMENTS = '\n[environments.production]\nlane = "stable"\nworkflow = "deploy
 
 
 def parsed(text: str) -> Policy:
-    return Policy.parse(tomllib.loads(text), "shipmill.toml")
+    return read_settings(tomllib.loads(text), "shipmill.toml")
 
 
 def test_s060_1_each_optional_permission_has_a_needed_check() -> None:

@@ -7,11 +7,9 @@ import tomllib
 
 import pytest
 
-from shipmill import refused
 from shipmill.commands.doctor import REFUSED
 from shipmill.domain.errors import ShipmillError
-from shipmill.policy import Policy
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.sandbox import Domain, LocalPort, RemoteAddress, SandboxConfig, SandboxPath, SshDestination, Tunnel
 from shipmill.policy.table import Table
@@ -41,7 +39,7 @@ BAD_DOMAIN = '[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\nwrite 
 
 
 def parse(text: str, platform: str = "darwin") -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"), platform)
+    return read_agents(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"), platform)
 
 
 def test_s087_9_parse_reads_each_key_as_declared() -> None:
@@ -181,15 +179,3 @@ def test_s087_9_doctor_prints_the_refusal_as_a_fail_row_and_the_policy_still_pas
     checks = doctor(repo.root, repo.github)
     assert [c for c in checks if c.name == REFUSED] == [a_row("FAIL", REFUSED, _refusal().message)]
     assert [c.status for c in checks if c.name == "policy"] == ["PASS"]
-
-
-def test_s087_9_every_command_that_loads_the_config_says_it_once_on_stderr(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo.write(repo.policy_file, POLICY + "\n" + AGENTS + BAD_DOMAIN)
-    refused.begin()
-    for _ in range(2):
-        Policy.load(repo.root / repo.policy_file)
-    captured = capsys.readouterr()
-    assert captured.err == f"shipmill: refused: {_refusal().message}\n"
-    assert captured.out == ""

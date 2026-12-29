@@ -17,8 +17,8 @@ person granted that kind (spec 087, Per item); its read and write entries may no
 or lie inside a credential store or ~/.config/gh/hosts.yml.
 
 A malformed key is refused as D-64 says: the config still loads, the key is dropped, so the
-session runs with the narrower default, never a wider one, and doctor, the tick, and every
-command that loads the config name it. A key shipmill never knew fails the load (D-63).
+session runs with the narrower default, never a wider one, and doctor, the tick, and the
+writes name it. A key shipmill doesn't know fails the load.
 
 `launch` builds what a sandboxed headless launch (`shipmill gate --sandbox`) adds to its one
 `--settings` JSON: the sandbox, the permission rules that make the file tools see what Bash

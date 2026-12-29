@@ -2,11 +2,10 @@
 `views/` included, with an AST walk (type-only imports under `TYPE_CHECKING` and imports
 inside functions included), and holds the layer rules of `docs/v2-architecture.md` section 2.
 
-A top-level name is a v2 layer only once it is a package: a flat module of the name is a module of
-the old tree, which a v2 module imports through `ALLOWED` alone.
+A module outside the packages is one no module may import, and there is none (S-176-4, S-176-6).
 
-The three lists only shrink: an entry no import uses fails the test. A build pull request that
-needs another entry adds it with its reason and the phase that removes it"""
+The two lists of what may import `re` and `tomllib` only shrink: an entry no import uses fails the test.
+A build pull request that needs another entry adds it with its reason"""
 
 import ast
 import dataclasses
@@ -18,32 +17,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import commands, domain
-from shipmill.commands import entry
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
 
 LAYERS = ("domain", "ops", "policy", "forge", "store", "host", "reconcile", "present", "commands", "views")
 """The v2 layers, each a package"""
-
-ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
-    (
-        "shipmill.policy.legacy",
-        "shipmill.refused",
-        (),
-        "the old reader's wrapper (spec 166 section 6): `Settings.load` and `.parse`, `AgentsConfig.parse` and"
-        " `.load`, `read_prompt` and `SOAK_REMOVED` hand to it inside functions, so `policy/` holds no catalogued"
-        " key. Removed by 4.6, with the old reader",
-    ),
-    (
-        "shipmill.commands.entry",
-        "shipmill.cli",
-        (),
-        "the entry point hands a command that hasn't moved to `cli.run`, imported inside the function so a moved"
-        " command never loads it (D-224 (5)). Removed by 4.6, with the old CLI",
-    ),
-)
-"""`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
-named with the phase that removes it (spec 166 section 3)"""
 
 PACKAGE_NAMES = frozenset({"shipmill.cli_command", "shipmill.UVX"})
 """How a hint names the CLI, which stays in the package's `__init__.py` (spec 175 section 1): every layer but
@@ -195,11 +173,10 @@ MAY_IMPORT: dict[str, frozenset[str]] = {
 """The v2 layers each layer may import (spec 166 section 3). `views` imports result types
 (`ops`'s, a command's, and the graph's `domain` types) and declares `View`; `present` imports only
 its own `Result` and `views.View`, which `PRESENT_NAMES` holds; `commands` never imports `views`,
-`present`, `cli` or `gate`, save its entry point (spec 169 section 2, `RUNNER`)"""
+`present` or `gate`, save its entry point (spec 169 section 2, `RUNNER`)"""
 
 RUNNER = "shipmill.commands.entry"
-"""The one module of `commands` that prints: it may import `views`, `present` and, through
-`ALLOWED`, `cli`"""
+"""The one module of `commands` that prints: it may import `views` and `present`"""
 
 FRAME = "shipmill.commands.frame"
 """The frame of a write (spec 171 section 2), no command: every command that writes imports it"""
@@ -207,9 +184,6 @@ FRAME = "shipmill.commands.frame"
 ITEM_READ = "shipmill.commands.item_read"
 """An item's graph read through the item cache, no command: `items show`, `claim` and `progress` share it (spec
 173, S-173-35)"""
-
-NEVER_IN_COMMANDS = ("shipmill.cli",)
-"""The old module no command imports, not even through an `ALLOWED` entry (S-169-1)"""
 
 PRESENT_NAMES = frozenset({"View"})
 """The one name `present` may import from `views`"""
@@ -292,9 +266,9 @@ STARTS_ALLOWED: tuple[tuple[str, str, str], ...] = (
     (
         "shipmill.commands.state_watch",
         "spawn",
-        "a child script whose gh calls go through `forge.gh_call`. Removed by 4.6, with the last of them",
+        "a child script whose gh calls go through `forge.gh_call`. which stays: no other program is started here",
     ),
-    ("shipmill.forge.gate_gh", "tool_run", "`uvx shipmill` at a pinned version. Removed by 4.6, with the old tree"),
+    ("shipmill.forge.gate_gh", "tool_run", "`uvx shipmill` at a pinned version"),
     ("shipmill.store.watch_host", "answer_version", "`<program> --version`. Removed by 4.5, setup"),
 )
 """`(module, function, reason)`: the v2 functions outside `host` that start a process other than gh. The
@@ -327,8 +301,8 @@ readers read marks; `gate_records` names a holder, a step and a version; `measur
 `agent_marker`, `deciders` reads `label_registry` and `weekly` reads `plan_section`; a release waits on
 a veto's and a proposal's marks and on a milestone's items, their labels and references (spec 174,
 slice 4). A row grows
-only in a pull request that says why, and a row's area no import uses fails, as `ALLOWED`'s
-entries do"""
+only in a pull request that says why, and a row's area no import uses fails, as an unused
+entry of the two lists does"""
 
 
 @dataclass(frozen=True)
@@ -494,15 +468,6 @@ def under(target: str, roots: Sequence[str]) -> bool:
     return any(target == root or target.startswith(f"{root}.") for root in roots)
 
 
-def covers(names: tuple[str, ...], imported: tuple[str, ...]) -> bool:
-    """Whether an `ALLOWED` entry naming `names` covers an import taking `imported`: an entry with
-    no names covers the whole module's import alone, and one with names covers only an import of
-    some of them, never the whole module"""
-    if not names:
-        return not imported
-    return bool(imported) and set(imported) <= set(names)
-
-
 def beyond_results(root: Path, imp: Import) -> str | None:
     """S-169-8: what an import of `commands` takes beyond what its importer may: a view takes
     result types alone, another command those and `read`, by name; None when it is within. The
@@ -600,14 +565,12 @@ def cycles(edges: dict[str, set[str]]) -> list[str]:
 
 def violations(
     root: Path,
-    allowed: Sequence[tuple[str, str, tuple[str, ...], str]] = ALLOWED,
     re_allowed: Sequence[tuple[str, str]] = RE_ALLOWED,
     toml_allowed: Sequence[tuple[str, str]] = TOML_ALLOWED,
 ) -> list[str]:
     """Every break of section 3's rules in the v2 modules under `root`, and every list entry no
     import uses, one line each"""
     found: list[str] = []
-    used_allowed: set[int] = set()
     re_users: set[str] = set()
     toml_users: set[str] = set()
     edges: dict[str, set[str]] = {}
@@ -655,8 +618,6 @@ def violations(
                 if helper_owner(imp.target) is not None or not rest:
                     continue
                 imp = dataclasses.replace(imp, names=rest)
-            if layer == "commands" and imp.module != RUNNER and under(imp.target, NEVER_IN_COMMANDS):
-                found.append(f"{where}: command module {imp.module} imports {imp.target}, which no command may")
             if is_v2(root, top):
                 if imp.module == RUNNER and top in ("views", "present"):
                     continue
@@ -666,34 +627,17 @@ def violations(
                     found.append(f"{where}: present module {imp.module} imports {imp.target} beyond views.View")
                 elif top == "commands" and imp.module != RUNNER:
                     beyond = beyond_results(root, imp)
-                    named = {  # an entry between two commands names each function taken
-                        index
-                        for index, (module, old, names, _) in enumerate(allowed)
-                        if beyond and names and (module, old) == (imp.module, imp.target)
-                        if layer == "commands" and set(beyond.split(", ")) <= set(names)
-                    }
-                    used_allowed |= named
-                    if beyond is not None and not named:
+                    if beyond is not None:
                         found.append(f"{where}: {layer} module {imp.module} imports {imp.target}, taking {beyond}")
                     if layer == "commands" and len(parts) > 2:
                         edges.setdefault(imp.module, set()).add(imp.target)
                 continue
-            entries = [
-                index
-                for index, (module, old, names, _) in enumerate(allowed)
-                if module == imp.module and old == imp.target and covers(names, imp.names)
-            ]
-            if not entries:
-                found.append(f"{where}: {imp.module} imports the old module {imp.target}, and ALLOWED doesn't name it")
-            used_allowed.update(entries)
+            found.append(f"{where}: {imp.module} imports {imp.target}, a module outside the packages")
         if pure:
             for line, read in clock_reads(path):
                 found.append(f"{rel}:{line}: {pure} module {module_name(root, path)} reads {read}")
     found += folder_faults(root)
     found += cycles(edges)
-    for index, (module, old, names, _) in enumerate(allowed):
-        if index not in used_allowed:
-            found.append(f"ALLOWED entry ({module}, {old}, {names}) matches no import")
     for module, _ in re_allowed:
         if module not in re_users:
             found.append(f"RE_ALLOWED entry {module} imports no re")
@@ -805,13 +749,13 @@ def test_s166_7_the_domain_holds_the_error_base() -> None:
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
-        ("from shipmill import config\n", "imports the old module shipmill.config"),
-        ("import shipmill.cli\n", "imports the old module shipmill.cli"),
+        ("from shipmill import config\n", "imports shipmill.config, a module outside"),
+        ("import shipmill.cli\n", "imports shipmill.cli, a module outside"),
         ("from shipmill.ops import Code\n", "domain module shipmill.domain.item imports shipmill.ops (ops)"),
         ("def f():\n    from shipmill.forge import call\n", "imports shipmill.forge (forge)"),
         (
             "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from shipmill import model\n",
-            "imports the old module shipmill.model",
+            "imports shipmill.model, a module outside",
         ),
         ("import subprocess\n", "imports subprocess"),
         ("import asyncio.subprocess\n", "imports asyncio.subprocess"),
@@ -834,7 +778,7 @@ def test_s166_7_the_domain_holds_the_error_base() -> None:
         ("from datetime import datetime as D\nX = D.now()\n", "reads datetime.datetime.now"),
         ("import datetime as dt\nX = dt.datetime.now()\n", "reads datetime.datetime.now"),
         ("from datetime import date\nX = date.today()\n", "reads datetime.date.today"),
-        ("from .. import cli\n", "imports the old module shipmill.cli"),
+        ("from .. import cli\n", "imports shipmill.cli, a module outside"),
     ],
 )
 def test_s166_3_a_domain_module_reaching_outside_fails(tmp_path: Path, text: str, reason: str) -> None:
@@ -842,7 +786,7 @@ def test_s166_3_a_domain_module_reaching_outside_fails(tmp_path: Path, text: str
     HTTP or database module, or reading the clock or the environment fails, type-only and
     function-level imports and aliases included"""
     root = tree(tmp_path, {"domain/item.py": text, "ops/__init__.py": "", "forge/__init__.py": ""})
-    found = violations(root, (), (), ())
+    found = violations(root, (), ())
     assert len(found) == 1
     assert found[0].startswith("shipmill/domain/item.py:")
     assert reason in found[0]
@@ -853,7 +797,7 @@ def test_s166_3_a_relative_import_past_the_package_fails_fast(tmp_path: Path) ->
     test skips"""
     root = tree(tmp_path, {"domain/item.py": "from ... import cli\n"})
     with pytest.raises(ValueError, match="climbs past the shipmill package"):
-        violations(root, (), (), ())
+        violations(root, (), ())
 
 
 def test_s166_3_a_domain_module_importing_domain_passes(tmp_path: Path) -> None:
@@ -868,7 +812,7 @@ def test_s166_3_a_domain_module_importing_domain_passes(tmp_path: Path) -> None:
             ),
         },
     )
-    assert violations(root, (), (), ()) == []
+    assert violations(root, (), ()) == []
 
 
 @pytest.mark.parametrize(
@@ -877,7 +821,7 @@ def test_s166_3_a_domain_module_importing_domain_passes(tmp_path: Path) -> None:
         ("ops/base.py", "from shipmill.forge import call\n", "ops module shipmill.ops.base imports shipmill.forge"),
         ("ops/base.py", "from shipmill.store import Kept\n", "ops module shipmill.ops.base imports shipmill.store"),
         ("ops/base.py", "from shipmill import views\n", "ops module shipmill.ops.base imports shipmill.views"),
-        ("ops/base.py", "from shipmill import refused\n", "imports the old module shipmill.refused"),
+        ("ops/base.py", "from shipmill import refused\n", "imports shipmill.refused, a module outside"),
         (
             "forge/reads.py",
             "from shipmill.ops import Refused\n",
@@ -957,7 +901,7 @@ def test_s166_4_a_layer_importing_outside_its_rule_fails(tmp_path: Path, name: s
         }
         | {name: text},
     )
-    found = violations(root, (), (), ())
+    found = violations(root, (), ())
     assert len(found) == 1
     assert reason in found[0]
 
@@ -982,45 +926,31 @@ def test_s166_4_each_layer_importing_within_its_rule_passes(tmp_path: Path) -> N
             "commands/__init__.py": "from shipmill import ops, forge, store, host, policy, domain\n",
         },
     )
-    assert violations(root, (), (), ()) == []
+    assert violations(root, (), ()) == []
 
 
-def test_s166_5_an_old_module_is_imported_only_through_allowed(tmp_path: Path) -> None:
-    """S-166-5: an old flat module (`cli` included) imported with no `ALLOWED` entry fails; an
-    entry naming the import and its names passes; an entry no import uses fails"""
-    files = {
-        "forge/facts.py": "from shipmill.readings import app_of\n",
-        "commands/entry.py": "import shipmill.cli\n",
-    }
-    root = tree(tmp_path, files)
-    entry = ("shipmill.forge.facts", "shipmill.readings", ("app_of",), "moves with readings, 4.1")
-    cli = ("shipmill.commands.entry", "shipmill.cli", (), "test")
-    assert len(violations(root, (), (), ())) == 2
-    assert violations(root, (entry,), (), ()) == [
-        "shipmill/commands/entry.py:1: shipmill.commands.entry imports the old module shipmill.cli,"
-        " and ALLOWED doesn't name it"
+# proves: S-166-5, S-176-6
+def test_s176_6_a_module_outside_the_packages_is_imported_by_none(tmp_path: Path) -> None:
+    """No list lets one through: a flat module, the console script's old one included, and one that has a
+    layer's name, whichever layer imports it"""
+    files = {"forge/facts.py": "from shipmill.readings import app_of\n", "commands/entry.py": "import shipmill.cli\n"}
+    assert violations(tree(tmp_path / "flat", files), (), ()) == [
+        "shipmill/forge/facts.py:1: shipmill.forge.facts imports shipmill.readings, a module outside the packages",
+        "shipmill/commands/entry.py:1: shipmill.commands.entry imports shipmill.cli, a module outside the packages",
     ]
-    assert violations(root, (entry, cli), (), ()) == []
-    narrower = ("shipmill.forge.facts", "shipmill.readings", ("other",), "a name it doesn't import")
-    assert violations(root, (narrower, cli), (), ())
-    whole = tree(tmp_path / "whole", {"forge/facts.py": "from shipmill import readings\nimport shipmill.readings\n"})
-    assert len(violations(whole, (entry,), (), ())) == 3
-    module = ("shipmill.forge.facts", "shipmill.readings", (), "the whole module")
-    assert violations(whole, (module,), (), ()) == []
-    stale = ("shipmill.forge.facts", "shipmill.lanes", ("Lane",), "no import uses it")
-    assert violations(root, (entry, cli, stale), (), ()) == [
-        "ALLOWED entry (shipmill.forge.facts, shipmill.lanes, ('Lane',)) matches no import"
-    ]
+    root = tree(tmp_path / "named", {"ops/__init__.py": "from shipmill.policy import Policy\n", "policy.py": ""})
+    assert len(violations(root, (), ())) == 1
 
 
-def test_s166_5_a_flat_module_with_a_v2_name_is_an_old_module(tmp_path: Path) -> None:
-    """S-166-5: until `policy.py` becomes the package `policy`, importing it is importing an old
-    module"""
-    root = tree(tmp_path, {"ops/__init__.py": "from shipmill.policy import Policy\n", "policy.py": ""})
-    assert violations(root, (), (), ())
-    (root / "policy.py").unlink()
-    tree(tmp_path, {"policy/__init__.py": ""})
-    assert violations(root, (), (), ()) == []
+def outside(root: Path) -> list[str]:
+    """What a source tree holds beside the packages and their three files (S-176-4)"""
+    kept = {*LAYERS, "__init__.py", "__main__.py", "py.typed", "__pycache__"}
+    return sorted(path.name for path in root.iterdir() if path.name not in kept)
+
+
+def test_s176_4_the_package_holds_the_layers_and_nothing_else(tmp_path: Path) -> None:
+    assert outside(SRC) == []
+    assert outside(tree(tmp_path, {"domain/a.py": "", "cli.py": "", "scripts/a.py": ""})) == ["cli.py", "scripts"]
 
 
 def test_s166_6_re_and_tomllib_only_where_listed(tmp_path: Path) -> None:
@@ -1036,13 +966,13 @@ def test_s166_6_re_and_tomllib_only_where_listed(tmp_path: Path) -> None:
             "store/parse.py": "import re._parser\nfrom tomllib import _parser\n",
         },
     )
-    assert len(violations(root, (), (), ())) == 5
+    assert len(violations(root, (), ())) == 5
     root = tree(tmp_path, {"store/parse.py": ""})
     grammar = ("shipmill.domain.grammar", "refs and ids")
     conf = ("shipmill.forge.conf", "a raw read")
-    assert len(violations(root, (), (grammar,), (conf,))) == 1
+    assert len(violations(root, (grammar,), (conf,))) == 1
     stale = ("shipmill.store.files", "the cache's file name")
-    assert violations(root, (), (grammar, stale), (conf,)) == [
+    assert violations(root, (grammar, stale), (conf,)) == [
         "shipmill/present/__init__.py:1: shipmill.present imports re, and RE_ALLOWED doesn't name it",
         "RE_ALLOWED entry shipmill.store.files imports no re",
     ]
@@ -1062,7 +992,7 @@ def test_s166_6_present_is_on_neither_list() -> None:
         (
             "commands/a.py",
             "def f():\n    from shipmill.cli import main\n",
-            "imports shipmill.cli, which no command may",
+            "imports shipmill.cli, a module outside",
         ),
         ("commands/a.py", "from shipmill.commands.b import run\n", "taking run"),
         ("commands/a.py", "from shipmill.commands.b import NAME, read\n", "taking NAME"),
@@ -1072,41 +1002,17 @@ def test_s166_6_present_is_on_neither_list() -> None:
         ("commands/a.py", "from shipmill.commands.entry import execute\n", "taking the runner"),
         ("views/a.py", "from shipmill.commands.b import read\n", "taking read"),
         ("views/a.py", "from shipmill.commands import b\n", "taking more than a result type"),
-        ("commands/entry.py", "from shipmill import land\n", "imports the old module shipmill.land"),
+        ("commands/entry.py", "from shipmill import land\n", "imports shipmill.land, a module outside"),
     ],
 )
 def test_s169_8_a_command_or_a_view_importing_outside_its_rule_fails(
     tmp_path: Path, name: str, text: str, reason: str
 ) -> None:
-    """S-169-8 (D-224 (1), (4)): a command imports no `views`, `present` or `cli`, an
-    `ALLOWED` entry or not, and of another command its `read` and result types alone; a view
-    imports a command's result types alone"""
+    """S-169-8 (D-224 (1), (4)): a command imports no `views` or `present`, and of another command its
+    `read` and result types alone; a view imports a command's result types alone"""
     layers = {f"{layer}/__init__.py": "" for layer in LAYERS}
     root = tree(tmp_path, layers | {"commands/b.py": "", "commands/entry.py": ""} | {name: text})
-    assert reason in violations(root, (), (), ())[0]
-    if "which no command may" in reason:
-        allowed = tuple(
-            ("shipmill.commands.a", old, names, "") for old in NEVER_IN_COMMANDS for names in ((), ("main",))
-        )
-        assert any(reason in line for line in violations(root, allowed, (), ()))
-
-
-def test_s169_8_an_entry_lets_one_command_take_one_function_of_another(tmp_path: Path) -> None:
-    """S-169-8: an `ALLOWED` entry between two commands holds for its command, its target and its names
-    alone, and one no import uses is stale"""
-    layers = {f"{layer}/__init__.py": "" for layer in LAYERS} | {"commands/b.py": ""}
-    entry = ("shipmill.commands.a", "shipmill.commands.b", ("live",), "why")
-    taking = "from shipmill.commands.b import Sources, live\n"
-    assert violations(tree(tmp_path / "listed", layers | {"commands/a.py": taking}), (entry,), (), ()) == []
-    for name, text in (
-        ("commands/c.py", taking),
-        ("commands/a.py", "from shipmill.commands.b import live, run\n"),
-        ("commands/a.py", "from shipmill.commands import b\n"),
-        ("views/a.py", taking),
-    ):
-        root = tree(tmp_path / f"{name[0]}{len(text)}{name[-4]}", layers | {name: text})
-        assert any("taking" in line for line in violations(root, (entry,), (), ())), (name, text)
-    assert len(violations(tree(tmp_path / "unused", layers), (entry,), (), ())) == 1
+    assert reason in violations(root, (), ())[0]
 
 
 def test_s169_8_commands_importing_each_other_in_a_cycle_fail(tmp_path: Path) -> None:
@@ -1118,9 +1024,9 @@ def test_s169_8_commands_importing_each_other_in_a_cycle_fail(tmp_path: Path) ->
         "commands/entry.py": "from shipmill import commands, present\nfrom shipmill.views import View\n",
         "views/a.py": "from shipmill.commands.a import Answer\n",
     }
-    assert violations(tree(tmp_path / "straight", files), (), (), ()) == []
+    assert violations(tree(tmp_path / "straight", files), (), ()) == []
     back = files | {"commands/c.py": "def f():\n    from shipmill.commands.a import read\n"}
-    found = violations(tree(tmp_path / "round", back), (), (), ())
+    found = violations(tree(tmp_path / "round", back), (), ())
     assert len(found) == 3 and all("in a cycle" in line for line in found)
     assert "shipmill.commands.a -> shipmill.commands.b -> shipmill.commands.c -> shipmill.commands.a" in found[0]
 
@@ -1153,7 +1059,7 @@ def test_s170_5_moved_names_no_module_of_a_helper_package(tmp_path: Path) -> Non
         ("states",): "states",
     }
     assert folder_faults(SRC) == []
-    assert violations(root, (), (), ()) == []
+    assert violations(root, (), ()) == []
 
 
 @pytest.mark.parametrize(
@@ -1173,7 +1079,7 @@ def test_s170_5_a_leading_underscore_module_or_a_subpackage_no_owner_begins_fail
     """S-170-5: a top-level module of `commands/` whose name starts with `_`, `__init__.py` aside,
     fails, and so does a subpackage not named `_<owner>` for an owner that begins a command's module
     name word for word (`_hist` begins no `history`, `_plans_che` no `plans_check`)"""
-    found = violations(tree(tmp_path, HELPERS | {name: ""}), (), (), ())
+    found = violations(tree(tmp_path, HELPERS | {name: ""}), (), ())
     assert len(found) == 1 and found[0].startswith(f"shipmill/{fault}"), found
 
 
@@ -1181,7 +1087,7 @@ def test_s170_5_an_owner_of_a_whole_command_name_or_its_first_words_passes(tmp_p
     """S-170-5: `_plans` begins `plans check` and `plans compare`, `_plans_check` is one command's
     own name"""
     files = HELPERS | {"commands/_plans_check/x.py": "", "commands/_states/counts.py": ""}
-    assert violations(tree(tmp_path, files), (), (), ()) == []
+    assert violations(tree(tmp_path, files), (), ()) == []
 
 
 @pytest.mark.parametrize(
@@ -1242,7 +1148,7 @@ def test_s170_6_a_helper_imported_or_importing_outside_its_rule_fails(
     the runner, by a view, by `domain` or by another helper fails; so does a helper that imports a
     command module, a layer other than `domain`, `policy` and its own package or an old module,
     or that breaks one of `domain`'s bans"""
-    found = violations(tree(tmp_path, HELPERS | {name: text}), (), (), ())
+    found = violations(tree(tmp_path, HELPERS | {name: text}), (), ())
     assert len(found) == 1 and reason in found[0], found
 
 
@@ -1268,7 +1174,7 @@ def test_s170_6_an_owner_takes_its_helper_whole_and_a_helper_takes_domain_policy
             "import datetime as dt\ndef late(now: dt.datetime) -> bool:\n    return now.hour > 1\n"
         ),
     }
-    assert violations(tree(tmp_path, files), (), (), ()) == []
+    assert violations(tree(tmp_path, files), (), ()) == []
     assert owns("shipmill.commands.plans_check", "plans") and owns("shipmill.commands.plans", "plans")
     assert not owns("shipmill.commands.plansx", "plans") and not owns("shipmill.commands", "plans")
     assert not owns("shipmill.views.plans_check", "plans") and not owns("shipmill.commands._plans_x.a", "plans")
@@ -1281,7 +1187,7 @@ def test_s170_6_no_import_of_or_by_a_helper_is_a_cycle_edge(tmp_path: Path) -> N
         "commands/history.py": "from shipmill.commands._history.chart import svg\n",
         "commands/_history/chart.py": "def f():\n    from shipmill.commands.history import read\n",
     }
-    found = violations(tree(tmp_path, files), (), (), ())
+    found = violations(tree(tmp_path, files), (), ())
     assert len(found) == 1 and "beyond domain, policy and its own package" in found[0], found
     assert not [line for line in found if "in a cycle" in line]
 
@@ -1396,7 +1302,7 @@ def test_s170_2_a_base_module_or_an_area_importing_beyond_its_row_fails(
 
 
 def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
-    """S-170-2: a row's area no import of the row's area uses fails, as `ALLOWED`'s entries do"""
+    """S-170-2: a row's area no import of the row's area uses fails"""
     root = tree(tmp_path, AREA_TREE)
     assert area_faults(root, may_import=AREA_MAY_IMPORT | {"marks": frozenset({"release"})}) == [
         "AREA_MAY_IMPORT row marks names release, which no import of marks uses"
@@ -1405,15 +1311,8 @@ def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
     assert area_faults(root) == ["AREA_MAY_IMPORT row gate names release, which no import of gate uses"]
 
 
-# proves: S-171-10
-def test_s171_10_policy_decide_takes_nothing_from_the_old_tree() -> None:
-    """[decisions] has one parser, `policy.decide`, which stands on no old module"""
-    assert [target for module, target, *_ in ALLOWED if module == "shipmill.policy.decide"] == []
-
-
 # proves: S-171-44
-def test_s171_44_no_entry_waits_on_the_operations_and_the_page_names_the_one_that_stayed() -> None:
-    assert [entry[:2] for entry in ALLOWED if re.search(r"\b4\.2\b", entry[3])] == []
+def test_s171_44_the_page_names_the_import_that_stayed_and_measures_the_operations() -> None:
     page = (Path(__file__).resolve().parent.parent / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
     section = page.split("### 4.2 Operations", 1)[1].split("### 4.3", 1)[0]
     assert "`commands.state_watch` imported `scripts.specs` until spec 175" in section
@@ -1424,7 +1323,6 @@ def test_s171_44_no_entry_waits_on_the_operations_and_the_page_names_the_one_tha
 # proves: S-173-35
 def test_s173_35_no_entry_waits_on_the_gate() -> None:
     marked = re.compile(r"\b4\.3\b|\bspec 173\b")
-    assert [entry[:2] for entry in ALLOWED if marked.search(entry[3])] == []
     assert [entry[:2] for entry in STARTS_ALLOWED if marked.search(entry[2])] == []
 
 
@@ -1453,49 +1351,10 @@ def test_s173_37_the_golden_files_and_the_old_ticks_cases_are_gone_and_the_page_
     assert "| 4.3 gate and tick, spec 173 | 31 | 89,763 | 25,331 | 20,944 and 17,933 |" in size
 
 
-# proves: S-175-26
-def test_s175_26_every_command_moved_but_two_and_only_the_entry_and_the_old_reader_reach_the_old_tree() -> None:
-    old = {("deprecations",), ("script", "gh-call")}
-    assert set(entry.LEFT) == old and not old & set(commands.MOVED)
-    assert {path.stem for path in (SRC / "commands").glob("[a-z]*.py")} - commands.NOT_COMMANDS == set(
-        commands.MOVED.values()
-    )
-    assert [taken[:2] for taken in ALLOWED] == [
-        ("shipmill.policy.legacy", "shipmill.refused"),
-        ("shipmill.commands.entry", "shipmill.cli"),
-    ]
-
-
 def test_s175_26_every_layer_but_domain_may_name_the_cli(tmp_path: Path) -> None:
     text = "from shipmill import UVX, cli_command\n"
-    assert violations(tree(tmp_path / "ops", {"ops/a.py": text}), (), (), ()) == []
-    assert len(violations(tree(tmp_path / "domain", {"domain/a.py": text}), (), (), ())) == 2
-
-
-OLD_READER = {"Settings": ("load", "parse"), "Policy": ("load", "parse"), "AgentsConfig": ("load", "parse")}
-"""The settings types' own readers, which `policy.legacy` hands to `refused` (spec 166 section 6)"""
-
-
-def old_reads(tree: ast.AST) -> list[str]:
-    """The calls of the old settings reader in a module: a settings type's own `load` or `parse`, and
-    `SOAK_REMOVED`, a line of its catalogue"""
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in OLD_READER.get("".join(dotted(node.value)[-1:]), ()):
-            found.append(ast.unparse(node))
-        elif isinstance(node, ast.Name | ast.Attribute) and ast.unparse(node).endswith("SOAK_REMOVED"):
-            found.append("SOAK_REMOVED")
-    return found
-
-
-# proves: S-175-27
-def test_s175_27_no_v2_module_calls_the_old_settings_reader() -> None:
-    calls = {module_name(SRC, path): old_reads(ast.parse(path.read_text(encoding="utf-8"))) for path in v2_files(SRC)}
-    assert {module: found for module, found in calls.items() if found} == {"shipmill.policy": ["SOAK_REMOVED"]}
-    assert old_reads(ast.parse("policy.Settings.parse(raw, where)\nAgentsConfig.load(root)")) == [
-        "policy.Settings.parse",
-        "AgentsConfig.load",
-    ]
+    assert violations(tree(tmp_path / "ops", {"ops/a.py": text}), (), ()) == []
+    assert len(violations(tree(tmp_path / "domain", {"domain/a.py": text}), (), ())) == 2
 
 
 # proves: S-175-30
@@ -1513,8 +1372,7 @@ RELEASE_MODULES = (
 
 
 # proves: S-174-19
-def test_s174_19_no_entry_waits_on_the_releases_their_modules_are_gone_and_the_page_measures_them() -> None:
-    assert [entry[:2] for entry in ALLOWED if re.search(r"\b4\.4\b", entry[3])] == []
+def test_s174_19_the_releases_old_modules_are_gone_and_the_page_measures_them() -> None:
     old = Path(__file__).resolve().parent.parent / "src" / "shipmill"
     assert [name for name in RELEASE_MODULES if (old / f"{name}.py").exists() or (old / name).is_dir()] == []
     page = (Path(__file__).resolve().parent.parent / "docs" / "v2-architecture.md").read_text(encoding="utf-8")

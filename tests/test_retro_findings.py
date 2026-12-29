@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import commands, present, script_commands
+from shipmill import commands, present
 from shipmill.commands import entry
 from shipmill.commands import script_retro_dedupe as dedupe_command
 from shipmill.commands import script_retro_findings as findings_command
@@ -84,12 +84,10 @@ def ran(*argv: str) -> tuple[int, dict[str, Any]]:
 
 
 def test_s169_25_the_rest_of_script_retro_runs_from_commands() -> None:
-    """S-169-25: findings, proposal and dedupe are moved commands, and the script table names no retro"""
+    """S-169-25: findings, proposal and dedupe are commands of their own"""
     for word in ("findings", "proposal", "dedupe"):
         found = commands.find(["script", "retro", word, REPO])
         assert found is not None and found.module == f"script_retro_{word}", word
-    assert "retro" not in script_commands.COMMANDS[script_commands.SCRIPT]
-    assert "retro" not in script_commands.MOVED[script_commands.SCRIPT]
 
 
 def test_s169_25_role_flags_with_no_maintainer_are_each_repos_error_in_the_fleets_queue(

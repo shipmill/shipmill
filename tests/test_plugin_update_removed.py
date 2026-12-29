@@ -1,54 +1,44 @@
-"""Spec 031: `[agents] plugin_update`, deprecated and ignored in 0.60.0 (S-031-21), is refused
-since: dropped on load, it turns nothing off (spec 052, D-64); and the docs describe the pinned
-release without a gate paused on a stale plugin"""
+"""Spec 031: `[agents] plugin_update`, deprecated and ignored in 0.60.0 (S-031-21), is a key shipmill
+doesn't read since: a write reads past it, naming it, and any other command stops (D-234); and the docs
+describe the pinned release without a gate paused on a stale plugin"""
 
 import re
 from pathlib import Path
 
 import pytest
 
-from shipmill.config import config_path
-from shipmill.host.checkout import gh_identity
-from shipmill.policy import Policy
-from shipmill.policy.agents import AgentsConfig
-from shipmill.refused import PLUGIN_UPDATE
+from shipmill.domain.errors import ShipmillError
+from shipmill.host.checkout import gate_agents, gh_identity
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
 from .doctoring import doctor
+from .settings_files import settings_at
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/shipmill:github-issue-triage {repo} triage the new issues"\n'
-REMOVED = "[agents] plugin_update was removed (spec 031); delete it"
 VALUES = ["true", "false", '"yes"', "1"]  # either bool, and a value of the wrong type too
 
 
-# S-031-22's exit 2 was dropped in #859: a config that sets the key loads, reads as without it,
-# and says the refusal once on stderr (spec 052, tests/test_refused.py)
-
-
-def test_the_refusal_keeps_spec_031s_words() -> None:
-    assert PLUGIN_UPDATE.removed == REMOVED  # the line the docs quote
-
-
 @pytest.mark.parametrize("value", VALUES)
-def test_every_reader_of_agents_drops_the_key(repo: Repo, value: str) -> None:
-    # the policy (doctor), the gate's and launchd's [agents] alone, and `shipmill gh`'s identity
+def test_the_strict_readers_name_the_key_and_shipmill_ghs_identity_reads_past_it(repo: Repo, value: str) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS + f"plugin_update = {value}\n")
-    assert AgentsConfig.load(repo.root).refused == (PLUGIN_UPDATE,)
     assert gh_identity(repo.root).app_id is None
-    assert Policy.load(config_path(repo.root)).refused == (PLUGIN_UPDATE,)
+    for read in (lambda: gate_agents(repo.root, "acme/app"), lambda: settings_at(repo.root / CONFIG_PATH)):
+        with pytest.raises(ShipmillError, match=r"unknown keys \['plugin_update'\]"):
+            read()
 
 
 def test_a_config_without_the_key_reads_as_before(repo: Repo) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS)
-    agents = AgentsConfig.load(repo.root)
+    agents = gate_agents(repo.root, "acme/app")
     assert agents.prompt.startswith("/shipmill:github-issue-triage")
     assert agents.refused == ()
     assert "plugin_update" not in {c.name for c in doctor(repo.root)}
 
 
 def test_shipmills_own_config_sets_no_plugin_update() -> None:
-    assert AgentsConfig.load(ROOT).refused == ()
+    assert gate_agents(ROOT, "acme/app").refused == ()
 
 
 # -- S-031-23: the docs ----------------------------------------------------------------------

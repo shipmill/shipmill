@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import refused
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge.person_reads import settled
 from shipmill.forge.writer import AppReach, Writer, say_refused
@@ -85,7 +84,7 @@ def test_s175_27_an_unmet_requires_stops_no_write(tmp_path: Path, host: Host) ->
     assert len(runner.calls) == 1
 
 
-REMOVED = (refused.PLUGIN_UPDATE.key, *refused.DEPRECATED_AGENTS)
+REMOVED = ("plugin_update", "prs", "notify", "remind_hours", "credit", "state_labels")
 
 
 @pytest.mark.parametrize("key", REMOVED)

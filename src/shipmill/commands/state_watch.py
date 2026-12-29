@@ -735,15 +735,14 @@ def direction_state(w: Watch, branch: str, execute: Spawn = spawn, read: watch_r
 def triage_mode_row(config: Config, declined: int | None = None, held: bool = False) -> WatchRow:
     """The agent stages' effective levels under the hold (held), each with its source as
     `shipmill autonomy` reads it (spec 040), then the config's other [agents] keys as the
-    config sets them, less the prompt, whose words are not the levels, and the deprecated prs,
-    which decides nothing; declined is the direction issue whose close declined the direction
-    (spec 034), said last"""
+    config sets them, less the prompt, whose words are not the levels; declined is the direction
+    issue whose close declined the direction (spec 034), said last"""
     if config.agents is None:
         return made("TRIAGE_MODE", "[agents]", "no [agents]: no gate session runs for this repo")
     levels = config.settings.autonomy.levels(hold_of(held))
     said = [", ".join(f"{s.stage} {s.effective} ({s.source})" for s in levels if s.stage in set(AGENT_STAGES))]
     keys = {k: json.dumps(v) if isinstance(v, str | bool) else str(v) for k, v in config.agents.items()}
-    said += [f"{k} = {keys[k]}" for k in sorted(keys) if k not in ("prompt", "prs")]
+    said += [f"{k} = {keys[k]}" for k in sorted(keys) if k != "prompt"]
     said += [] if declined is None else [f"no direction: declined in #{declined}"]
     return made("TRIAGE_MODE", "[agents]", "; ".join(said))
 

@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.host.git import Git
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import Table
 
 from .test_worktrees import run
@@ -70,7 +70,7 @@ def repo(tmp_path: Path) -> Repo:
 
 
 def agents(**keys: object) -> AgentsConfig:
-    return AgentsConfig.parse(Table({"agents": {"prompt": "/t", **keys}}, "x").table("agents"))
+    return read_agents(Table({"agents": {"prompt": "/t", **keys}}, "x").table("agents"))
 
 
 def test_886_catch_up_defaults_to_true() -> None:

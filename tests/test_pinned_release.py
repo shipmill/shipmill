@@ -24,9 +24,10 @@ from shipmill.forge.plugin_release import READ_MARKETPLACE, latest_release, load
 from shipmill.host.git import Git
 from shipmill.host.release_files import ReleaseFiles
 from shipmill.ops.stamp import write_version
-from shipmill.policy import Policy, requires
+from shipmill.policy import requires
 
 from . import watch_out as watch
+from .settings_files import settings_at
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".claude-plugin" / "plugin.json"
@@ -103,7 +104,7 @@ def stamped_copy(tmp_path: Path, new: str) -> Path:
         shutil.copytree(ROOT / name, copy / name)
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(ROOT / name, copy / name)
-    policy = Policy.load(copy / ".github" / "shipmill.toml")
+    policy = settings_at(copy / ".github" / "shipmill.toml")
     changed = write_version(ReleaseFiles(Git(copy), policy), policy, Version.parse(new), dt.date(2026, 10, 20))
     assert ".claude-plugin/plugin.json" in changed
     return copy

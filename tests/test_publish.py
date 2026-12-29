@@ -7,9 +7,10 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from shipmill.policy import Lane, Policy
+from shipmill.policy import Lane
 
 from .doctoring import doctor
+from .settings_files import settings_at
 
 ROOT = Path(__file__).parent.parent
 PUBLISH = ROOT / ".github" / "workflows" / "publish.yml"
@@ -114,7 +115,7 @@ def test_s010_3_builds_the_tag_smoke_tests_the_wheel_then_publishes() -> None:
 
 
 def test_s010_4_stable_and_hotfix_dispatch_publish_and_doctor_passes(tmp_path: Path) -> None:
-    policy = Policy.load(ROOT / ".github" / "shipmill.toml")
+    policy = settings_at(ROOT / ".github" / "shipmill.toml")
     dispatched = {lane: rule.dispatch for lane, rule in policy.lanes.items()}
     assert dispatched == {Lane.STABLE: ("publish.yml",), Lane.HOTFIX: ("publish.yml",)}
     # #617, D-50: the references move only once publish.yml's run passed and PyPI serves it

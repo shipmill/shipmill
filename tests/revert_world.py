@@ -12,6 +12,7 @@ are passed to the release's own `main`. Standard library alone, but for that `ma
 import contextlib
 import copy
 import datetime as dt
+import importlib
 import io
 import json
 import os
@@ -256,7 +257,8 @@ def reverts(repo: Repo) -> list[dict[str, str]]:
 
 def released(run: Mapping[str, Any], config: str, folder: Path) -> dict[str, Any]:
     """What the installed release does with the run's arguments"""
-    from shipmill.cli import main
+    main = importlib.import_module("shipmill.cli").main  # the installed release's, a module this tree no longer has
+
     from shipmill.domain.errors import ShipmillError
 
     repo, home = build(folder, config), folder / "home"

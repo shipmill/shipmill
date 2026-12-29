@@ -35,13 +35,13 @@ from shipmill.domain.release.version import Version
 from shipmill.forge.plugin_release import loaded
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.refused_key import RefusedKey
-from shipmill.refused import CATALOGUE
 from shipmill.store.gate_cli import load_cli, save_cli
 from shipmill.store.gate_records import append, load_tick, load_ticks, save_tick
 from shipmill.store.host_pause import HostSeams, host_paused, noted_host
 from shipmill.store.host_pauses import PAUSES, load_pauses
 from shipmill.store.tick_journal import entry_record, log_result
 
+from .refused_keys import MIN_SOAK_DAYS
 from .run_world import ENDED, ONE, TWO, RunWorld
 from .tick_world import MINUTE, NOW
 
@@ -135,7 +135,7 @@ def test_a_result_of_another_shape_is_refused(wrong: dict[str, object], said: st
 def test_the_refusals_are_the_settings_own_and_read_back_as_written_whatever_the_catalogue(tmp_path: Path) -> None:
     """R-16: v2 matches a refusal to no catalogue, so one that this release's lacks reads back whole"""
     path, world = tmp_path / "tick.json", RunWorld()
-    known = RefusedKey(CATALOGUE[0].table, CATALOGUE[0].key, "001", "what the settings said", "do this")
+    known = RefusedKey(MIN_SOAK_DAYS.table, MIN_SOAK_DAYS.key, "001", "what the settings said", "do this")
     unknown = RefusedKey("[agents]", "a_key_of_another_release", "999", "nothing", "remove it")
     world.told = TickTold((known, unknown))
     world.run()

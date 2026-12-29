@@ -493,8 +493,8 @@ or the tags are wrong; fix those, not the version.
 session (`claude --bg`) only when something needs an agent and no session it started is still
 working or waiting on the user. Something needs an agent when github-ship-watch's
 `watch_state.py` marks a row `agent: true` (github-ship-watch's SKILL.md lists them), plus
-open PRs unless `[autonomy] land` is `observe` (spec 040; `[agents] prs` is deprecated, and
-doctor warns while it is set). docs/design/agent-modes.md has the details.
+open PRs unless `[autonomy] land` is `observe` (spec 040; `[agents] prs` is a removed key,
+which doctor names). docs/design/agent-modes.md has the details.
 
 A tick pre-checks first (spec 103): conditional REST reads (`If-None-Match`) of the
 newest updated issue or pull request, the default head, the latest release, each watched
@@ -703,8 +703,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    reports it with its fix and the session still starts; with no install that applies, a
    headless gate starts none (`PLUGIN_MISSING`). The setup checklist's
    `PLUGIN_OUTDATED` rows name the install a session loads with a `gate:` row when it lags. `[agents] plugin_update` was removed: never write it; in a config
-   that has it, delete it: each shipmill command that reads the config drops it and says
-   `shipmill: refused: ...` on stderr (spec 052)
+   that has it, delete it: a shipmill command that reads the config stops on it, naming it
 
    The delivery hooks come with the plugin (spec 026), and need `uv` on PATH. In a repo
    whose config has `[agents]`, they refuse with exit 2 a plain `gh` write while `app_id`
@@ -740,7 +739,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    later than that; set `max_wait_minutes` (0..10080) to match, or 0 to never stop one. A
    headless section writes none of `max_wait_minutes`, `notify`, and `remind_hours`: a
    headless session never waits on the user, so `doctor` warns that `max_wait_minutes`
-   does nothing there, and `notify` and `remind_hours` are deprecated everywhere, as the gate
+   does nothing there, and `notify` and `remind_hours` are removed keys, as the gate
    sends no desktop notification (D-161); in a config that has them, delete them. `app_id`
    is a placeholder until step 3 replaces it; never merge `123456` itself
 
@@ -777,7 +776,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      `@<login>`'s decision.``; a merge written as a person has them as its author, through
      their token, and ends with a `Co-authored-by` trailer for the App's bot. No mode approves a pull
      request on a person's behalf
-   - `[agents] credit` is deprecated (spec 051): write `[agents] author = "app"` instead,
+   - `[agents] credit` is a removed key (spec 051): write `[agents] author = "app"` instead,
      the same as `[agents] credit = "decider"` (spec 049), whose `Co-authored-by` trailer
      names each trusted person a record shows decided the change; the trailer means the
      person decided the change, not that they wrote it. The default is `"off"`, which writes

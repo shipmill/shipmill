@@ -495,7 +495,7 @@ decisions section 3 retires or rewords there:
   with its code in the settings, and loads the rest (O-10, R-5)
 - S-166-19: `policy.load` keeps section 6's defaults: for a config that sets none of them, each
   default equals the one `main` read before 4.0
-- S-166-20: a config that loads through the old readers on `main` before 4.0 loads after it with
+- S-166-20: dropped in #3729, see S-176-4 (the old readers are gone): a config that loads through the old readers on `main` before 4.0 loads after it with
   the same settings and the same refusals, each of section 6's catalogued keys included
 - S-166-21: `policy.raw` returns a config's TOML table with no settings and no check, for a config
   `policy.load` refuses (R-14)
@@ -544,8 +544,8 @@ decisions section 3 retires or rewords there:
 
 - D-5
 - D-62
-- D-63
-- D-64
+- D-242 (supersedes D-63)
+- D-243 (supersedes D-64)
 - D-124
 - D-185
 - D-187
@@ -598,7 +598,7 @@ Checked by #3277's build, the last, on `main` plus its pull request: each criter
 - S-166-17: a config with `[agents] prompt` and no `[autonomy]` level reads `land = "propose"`, holds
 - S-166-18: a malformed `[agents.sandbox]` key is a coded `RefusedKey` and the rest loads, holds
 - S-166-19: each of section 6's defaults equals the old reader's, holds
-- S-166-20: the old readers load each catalogued key with `main`'s refusals and messages, holds
+- S-166-20: dropped in #3729; before it, the old readers load each catalogued key with `main`'s refusals and messages, holds
 - S-166-21: `policy.raw` returns the table of a config `load` refuses, holds
 - S-166-22: `tests/test_s166_store.py`: `store` imports no triage read and no `forge` module, and keeps an answer under its caller's key, holds
 - S-166-23: `verdict_row` and `store.files` are `store`'s, and no read in `store` or `forge` takes a `marker`, holds

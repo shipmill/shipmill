@@ -75,11 +75,9 @@ main, stable skips, since the release's CI would run main's workflows on the rc'
 same run cuts the next rc, which carries the new CI, and the stable lane promotes that one
 (D-28). A breaking promotion waits for the maintainer like any breaking candidate.
 
-**`min_soak_days` was deprecated in 0.53.0**: a time soak checks nothing, since nobody runs
-the rc in those days and shipmill reads no telemetry. 0.53.0 to 0.55.0 still honour it,
-with a `doctor` warning; later releases refuse it, which turns off the stable lane alone
-([Retired keys](#retired-keys)): the config loads without the key, `shipmill plan` says
-`stable: off: <message>`, no run releases on stable, and the other lanes plan as they would.
+**`min_soak_days` is removed** (spec 029): a time soak checks nothing, since nobody runs
+the rc in those days and shipmill reads no telemetry. A config that sets it is refused, and nothing is released until it is
+taken out ([Retired keys](#retired-keys)).
 `shipmill upgrade --apply stable-every-batch` migrates: it removes the line, keeps
 `promote_from`, and adds `quiet_minutes = 30` only to a table with no trigger. A soak stays
 only where something is observed during it, as `bake_minutes` does for
@@ -296,49 +294,24 @@ person's own decided marker can then hold a release.
 
 ### Retired keys
 
-A config that loaded keeps loading (D-63). A key shipmill retires is first deprecated: it
-still loads, shipmill ignores it or reads it as its replacement, and `doctor` has a `FAIL` row
-for it that names the upgrade that takes it out. A key no release of shipmill ever knew is still an error, so a typo fails
-with exit 2, naming the key.
+A removed key is a key shipmill doesn't know, with no deprecation first (spec 176). A command that
+reads the config stops with exit 2 and names the key, as it does for a typo. A repository whose
+config still holds one releases nothing until the key is taken out, since the release's own commands
+read the config the same way. The merge gate, `shipmill gh pr merge` and the writes read past the
+key, go by the rest of the config and say which key they dropped (D-234), and `doctor` has a `FAIL`
+row for it, naming its upgrade where it has one. `shipmill upgrade` still runs on such a config and
+lists the edit. Removing a key needs a new major version, and its upgrade ships first or with it.
 
-Refusing a deprecated key is the maintainer's decision under D-63, made on evidence that no
-connected repo still relies on it, never on a release count, and no sooner than 14 days after the release that deprecated it (D-64). A refused key
-turns off only its feature: the config still loads without the key, every other lane and
-agent runs as it would, each command that loads the config prints
-`shipmill: refused: <message>` once on stderr, and on a gate tick that reads the `[agents]`
-config, the tick's line ends with `; refused: <key> (spec NNN)` (spec 052); since the gate
-reads `[agents]` alone, `[agents] plugin_update` is the key a tick names. The refusal is an entry in `src/shipmill/refused.py`,
-which names the key, the spec that removed it, what it turns off, and the fix, not a load
-that raises. The commands that load the config strictly (spec 166, R-4) exit 2 on it instead,
-and on a deprecated key, as on a key shipmill never knew: the refusal names the key and says to
-take it out, and points to `shipmill upgrade`, which still runs there and lists the edit.
-They are `autonomy`, `decide levels`, `window`, `roles`, `usage`, `product show` for goals and
-non-goals without `--local`, and the release's own `settle-minutes`, `plan`, `milestones`,
-`propose`, `prepare`, `land`, `close-proposal`, `close-milestone`, `notes` and `sync` (spec 174): a
-repository whose config still holds such a key releases nothing until the key is taken out. The keys refused today:
-
-| Key | Spec | Turns off | Fix |
-|---|---|---|---|
-| `[lanes.stable] min_soak_days` | 029 | the stable lane | delete it, or run `shipmill upgrade --apply stable-every-batch` |
-| `[agents] plugin_update` | 031 | nothing: gate sessions load the installed plugin | delete it |
-
-Each deprecated key or reading is an entry in `src/shipmill/deprecations.py`, which
-`shipmill deprecations` reads across the connected repos (spec 047):
-for each entry, the repos whose `.github/shipmill.toml` on the default branch still relies on
-it, each with its migrating upgrade's state there (`issue #N open`, `asked, waiting`, `not now`,
-`declined`, `pull request #N open`, or `not proposed`), or `none of N repos`. It reads the repos
-of this host's gate jobs, or those `--repo owner/name` and `--fleet <file>` (github-ship-watch's
-fleet file) name, with `--host` adding the gate jobs' back; `--json` prints one object. It exits 0
-when no repo relies on the deprecations asked about, 1 when one does, and 2, printing no report,
-when a repo can't be read (no access, no config on the default branch, a config that fails to
-parse) or there are no repos to read: an unread repo never counts as relying on nothing.
+A bad value of a key shipmill knows can turn off its feature alone: a `[agents.sandbox]` shipmill
+can't read stops the sessions that would run in it, and the rest runs as it would (D-220).
 
 These upgrades retire old keys outright, keeping every other line of the config:
 `shipmill upgrade --apply drop-agents-prs` deletes `[agents] prs` and adds nothing, and
 `shipmill upgrade --apply drop-roadmap` deletes the `[roadmap]` table, from its header to the
 next table's header, moving its `wip` to `[agents]` when `[agents]` exists and sets none (which
-turns that limit on, as nothing reads `[roadmap]`). Six more take out the keys that had no
-upgrade (spec 169), and none of them changes what shipmill does in the repo:
+turns that limit on, as nothing reads `[roadmap]`). `stable-every-batch` takes out
+`[lanes.stable] min_soak_days` (spec 029). Six more take out the other keys (spec 169), and none of
+them changes what shipmill does in the repo:
 
 | Upgrade | Takes out | Puts in its place |
 |---|---|---|
@@ -349,10 +322,8 @@ upgrade (spec 169), and none of them changes what shipmill does in the repo:
 | `drop-agents-remind-hours` | `[agents] remind_hours` | nothing |
 | `drop-agents-state-labels` | `[agents] state_labels` | nothing |
 
-A comment at the end of a removed key's line goes with it. Each is its deprecation's migrating
-upgrade, save `drop-agents-plugin-update`, whose key is refused, so the sweeps propose it wherever
-a config sets the key. Accept them: a coming release's commands read the config strictly and exit 2
-on any of these keys (spec 169 section 4). `shipmill upgrade` still runs on such a config.
+A comment at the end of a removed key's line goes with it. The sweeps propose each upgrade wherever
+a config sets its key. Accept them: the commands stop on any of these keys.
 
 One upgrade edits workflows instead of the config. A shipmill whose major version is above the one a
 workflow pins (`uses: shipmill/shipmill/.github/workflows/land.yml@v0`) offers `workflows-major`:
@@ -360,16 +331,13 @@ workflow pins (`uses: shipmill/shipmill/.github/workflows/land.yml@v0`) offers `
 `.github/workflows/shipmill-land.yml` anew where a workflow calls it, and changes nothing else. No
 0.x release offers it, and an exact tag, a commit or a branch after the `@` is left alone.
 
-To retire a key:
+To remove a key:
 
-1. Release the upgrade that migrates a config off it, an entry in `src/shipmill/policy/upgrade_catalogue.py`
-   that the deprecation names
+1. Release the upgrade that takes it out of a config, an entry in `src/shipmill/policy/upgrade_catalogue.py`
 2. Let the gates' sweeps propose it: each opens the upgrade's `shipmill-upgrade` issue in its
    repo within `[agents] sweep_hours`, and the maintainer of each repo accepts or declines
-3. Run `uvx shipmill==<plugin version> deprecations <id>` until it reads `none of N repos` for the
-   key
-4. Then decide: the decision that refuses the key (D-63, D-64) cites that output in its Why,
-   with the date it was run and the repos it read
+3. Remove the key in a new major version, and name it and its upgrade in the changelog under
+   `### Removed`; the upgrade stays, for a config that still sets the key
 
 ### The schedule in `release.yml`
 
@@ -1366,18 +1334,15 @@ tells it to dispatch no implementer; `shipmill gate --json` gains `questions` (`
 whenever the key is set. The limit is per repo, like `wip`, and takes the same range; without
 the key there is no limit and nothing changes. A session started by hand is not held by it.
 
-`[roadmap]` is deprecated (D-32): shipmill no longer plans milestones, so nothing reads it.
-A config with it still loads and `doctor` warns, naming `[agents] wip`; move `wip` there
-and delete the section. It is never refused on a release count (D-63). A milestone
+`[roadmap]` is removed (D-32): shipmill no longer plans milestones. `shipmill upgrade --apply
+drop-roadmap` deletes the section and moves its `wip` to `[agents]`. A milestone
 is the maintainer's own list of what a version must hold, and `milestone = true` keeps
 making a lane due by it.
 
 `[agents] plugin_update` was removed (spec 031, D-44): gate sessions load the installed
 plugin, which runs the CLI release it pins, and the gate reports an install that lags the
-latest release instead of updating it. 0.60.0 accepted the key and ignored it; 0.61.0
-refused it, and since spec 052 the refusal turns off nothing ([Retired keys](#retired-keys)):
-a config with it, whatever its value, loads as without it, and each command says
-`shipmill: refused: [agents] plugin_update was removed (spec 031); delete it` on stderr.
+latest release instead of updating it. A command that reads the config stops on the key,
+whatever its value ([Retired keys](#retired-keys)).
 `shipmill upgrade` no longer offers `plugin-update`, which turned the key on, and offers
 `drop-agents-plugin-update`, which takes it out.
 
@@ -1465,9 +1430,9 @@ that rc fixed, even when the newest tag before it is a later rc. With `--environ
 <name>`, `<tag>` is what that environment now runs and `<prev-tag>` what it ran before, and
 the stage is the environment's name.
 
-`[notices]` is deprecated (D-69): nothing reads it, the commands that load the config
-strictly refuse it ([Retired keys](#retired-keys)), and
-`shipmill doctor` warns until it is deleted, by hand or with `shipmill upgrade --apply
+`[notices]` is removed (D-69): the commands that read the config
+refuse it ([Retired keys](#retired-keys)), and
+`shipmill doctor` fails until it is deleted, by hand or with `shipmill upgrade --apply
 drop-notices`. The comments shipmill posted before stay, and
 nothing reads them: spec 160 retired their `available` marker and the watch's REQUESTER_REPORT
 row that read it. A stable release's plan reason counts no requesters.

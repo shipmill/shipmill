@@ -4,16 +4,13 @@ green" or not), so it is a reviewed, committed decision like [autonomy]. Where t
 runs (which machine, which scheduler) is not here: that belongs to the host.
 
 The settings of [agents] and [product] and their parsers, lifted from `agents.py` (spec 166
-section 1), which imports each name back and keeps `shipmill gh`'s identity read. `read_agents`
-is the strict parser `policy.load` uses: it knows no key spec 052 removed or D-63 deprecated
-(R-4, R-6). `AgentsConfig.parse` and `AgentsConfig.load` are the old reader's, which keeps
-those keys' path (`refused.py`) until 4.6."""
+section 1). `read_agents` is their one parser."""
 
 import datetime as dt
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -23,7 +20,6 @@ from shipmill.domain import ShipmillError
 from shipmill.domain.gate.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
 from shipmill.domain.gate.session_launch import refuse_headless_args
 from shipmill.domain.grammar import LOGIN, is_plain_repo
-from shipmill.policy import legacy
 from shipmill.policy.autonomy import AutonomyPolicy
 from shipmill.policy.refused_key import KeyCode, RefusedKey
 from shipmill.policy.sandbox import SandboxConfig
@@ -83,25 +79,6 @@ def identity_of(table: Table) -> WriteAs:
     return WriteAs(value)
 
 
-class Credit(StrEnum):
-    """[agents] credit: whom a merge through `shipmill gh` names in Co-authored-by (spec 049)"""
-
-    OFF = "off"  # nobody: every merge is written as GitHub writes it
-    DECIDER = "decider"  # the trusted people a record shows decided the change
-
-
-def credit_of(table: Table) -> Credit | None:
-    """[agents] credit: None when absent, which reads as "off"; any other value, or one that
-    isn't a string, exits 2. Deprecated by spec 051's author, and still read as spec 049 reads
-    it while author is unset (D-63)"""
-    if "credit" not in table.raw:
-        return None
-    value = table.raw["credit"]
-    if not isinstance(value, str) or value not in {c.value for c in Credit}:
-        raise ShipmillError(f'{CONFIG_PATH}: [agents] credit must be "off" (the default) or "decider", got {value!r}')
-    return Credit(value)
-
-
 class Author(StrEnum):
     """[agents] author: whose account an agent's issue, pull request, and merge go out as
     (spec 051, D-65); either value names the decider in a merge's Co-authored-by"""
@@ -154,15 +131,10 @@ def self_found_of(table: Table, app_id: int | None) -> tuple[dt.date | None, tup
     return value, ()
 
 
-def trailer_setting(author: Author | None, credit: Credit | None) -> str | None:
+def trailer_setting(author: Author | None) -> str | None:
     """The setting that makes a merge through `shipmill gh` name its deciders in Co-authored-by,
-    as a refusal names it: author when set, whatever credit says (S-051-3), else credit =
-    "decider" (S-051-4); None when neither does, and the merge runs as before (S-051-2)"""
-    if author is not None:
-        return f'[agents] author = "{author}"'
-    if credit is Credit.DECIDER:
-        return '[agents] credit = "decider"'
-    return None
+    as a refusal names it: author when set (S-051-3); None without it (S-051-2)"""
+    return None if author is None else f'[agents] author = "{author}"'
 
 
 class MergeMethod(StrEnum):
@@ -350,9 +322,6 @@ class RolesConfig:
 @dataclass(frozen=True, slots=True)
 class AgentsConfig:
     prompt: str  # the session's prompt; {repo} becomes owner/name
-    # deprecated by spec 040 and read by the gate no more: [autonomy] land decides whether open
-    # pull requests are its work; None without the key, so doctor warns only when it is set
-    prs: bool | None
     retry_hours: int  # unchanged findings start a new session after this
     prune_hours: int = _PRUNE_HOURS  # the gate prunes landed worktrees this often; 0: every tick (spec 045)
     sweep_hours: int = _SWEEP_HOURS  # the gate reads the timed sections this often (spec 046)
@@ -360,10 +329,6 @@ class AgentsConfig:
     parked_days: int = _PARKED_DAYS  # a TRIAGED issue with nothing new goes back to triage after this; 0: never
     cache_days: int = CACHE_DAYS  # S-158-19: an item cache row older than this is read again (spec 158)
     catch_up: bool = True  # each tick fast-forwards the local default branch when it can't lose work (#886, D-66)
-    # deprecated by D-161 and read by nothing, as the gate sends no desktop notification; None
-    # without the key, so doctor warns only when it is set
-    notify: bool | None = None
-    remind_hours: int | None = None
     # stop an interactive session that waited this long; 0: never. A headless gate has no
     # waiting session, so doctor warns when it is set there (#2487)
     max_wait_minutes: int = _MAX_WAIT_MINUTES
@@ -384,16 +349,10 @@ class AgentsConfig:
     roles: RolesConfig = RolesConfig()  # [agents.roles]: who receives a step an agent can't do (spec 036)
     plugin: Plugin = Plugin.HOST  # [agents] plugin: per person, or committed for the repo (spec 033)
     identity: WriteAs = WriteAs.APP  # [agents] identity: who `shipmill gh` writes as without app_id (spec 037)
-    # [agents] credit: whom a `shipmill gh` merge names as co-author (spec 049); None without the
-    # key, which reads as off, so doctor warns only when it is set (spec 051 deprecates it)
-    credit: Credit | None = None
     author: Author | None = None  # [agents] author: whose account an agent writes as (spec 051)
     verify: tuple[str, ...] = ()  # [agents] verify: the commands a headless session must be able to run (spec 064)
     merge: MergeMethod | None = None  # [agents] merge: the landing method (spec 072); None: the default, squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes: a claim's lease, 15 to 1440 (S-102-15)
-    # [agents] state_labels: deprecated by D-154 and read by nothing, as shipmill writes and reads
-    # no state label (spec 131); None without the key, so doctor warns only when it is set
-    state_labels: bool | None = None
     # [agents] max_sessions: the most gate sessions that run at once in the repo, 1 to 8 (spec 116);
     # 1, the default, records and checks one launch as before it (D-63)
     max_sessions: int = 1
@@ -403,49 +362,27 @@ class AgentsConfig:
     # [agents] self_found_held_since: an issue the App filed on or after it waits until the
     # maintainer accepts it (spec 165); no default (D-63), None: no hold, and none without app_id
     self_found_held_since: dt.date | None = None
-    # [autonomy], as `shipmill autonomy` reads it;
-    # load and Policy.parse set it, parse alone can't, as it sees [agents] only
+    # [autonomy], as `shipmill autonomy` reads it: `read_settings` sets it, as `read_agents` sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
     # [agents.sandbox]: what a sandboxed headless session may reach beyond the default (spec 087)
     sandbox: SandboxConfig = SandboxConfig()
-    # the malformed [agents.sandbox] keys, dropped so the session runs narrower (spec 087); the old
-    # reader puts the catalogued keys the table set before them (spec 052, D-64)
+    # the malformed [agents.sandbox] keys, dropped so the session runs narrower (spec 087)
     refused: tuple[RefusedKey, ...] = ()
-
-    @classmethod
-    def parse(cls, table: Table, platform: str = sys.platform) -> AgentsConfig:
-        """The old reader's [agents] (D-63, D-64): the catalogued keys dropped with a refusal
-        each and the deprecated ones read, before the rest goes to `read_agents`. platform is the
-        gate's host's: off macOS, [agents.sandbox]'s local_ports and tunnels are dropped with a
-        refusal each (S-087-26)"""
-        return legacy.agents(table, platform)
 
     @property
     def trailer(self) -> str | None:
         """The setting that names a merge's deciders in Co-authored-by; None: no trailer"""
-        return trailer_setting(self.author, self.credit)
+        return trailer_setting(self.author)
 
     @property
     def merge_method(self) -> MergeMethod:
         """The method a pull request lands with: [agents] merge, squash without the key (D-96)"""
         return self.merge or MergeMethod.SQUASH
 
-    @classmethod
-    def load(cls, root: Path, repo: str | None = None, platform: str = sys.platform) -> AgentsConfig:
-        """The old reader's [agents] section alone: a repo may use the gate without the release
-        keys. repo, the gate's, must not be named in its own [product] (S-038-3); platform, the
-        host's, as parse reads it"""
-        return legacy.agents_load(root, repo, platform)
-
-    def with_autonomy(self, autonomy: AutonomyPolicy) -> AgentsConfig:
-        """The section with the config's [autonomy], so the gate's levels are the ones `shipmill
-        autonomy` prints"""
-        return replace(self, autonomy=autonomy)
-
 
 def read_agents(table: Table, platform: str = sys.platform) -> AgentsConfig:
-    """[agents] read strictly, as `policy.load` reads it: a key the table doesn't declare, one
-    spec 052 removed or D-63 deprecated included, fails naming it (R-4, R-6); a malformed
+    """[agents] read strictly, as `policy.load` reads it: a key the table doesn't declare fails
+    naming it (R-4, R-6); a malformed
     [agents.sandbox] key is dropped with a `RefusedKey` (O-10). platform is the gate's host's: off
     macOS, [agents.sandbox]'s local_ports and tunnels are dropped with a refusal each (S-087-26)"""
     table.allow(
@@ -515,7 +452,6 @@ def read_agents(table: Table, platform: str = sys.platform) -> AgentsConfig:
     self_found, unheld = self_found_of(table, app_id)  # S-165-1
     return AgentsConfig(
         prompt=prompt,
-        prs=None,
         retry_hours=retry,
         prune_hours=prune_hours,
         sweep_hours=sweep_hours,

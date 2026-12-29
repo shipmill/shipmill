@@ -76,11 +76,10 @@ src/shipmill/
   store/       shipmill's own files: the item cache and the verdict store over SQLite, the gate's records (an adapter)
   host/        git on the checkout, and this machine: processes, launchd, worktrees, the sandbox (an adapter, D-237)
   reconcile/   the gate's tick, the release planner, operate
-  commands/    one module per command: arguments in, a typed result out
+  commands/    one module per command: arguments in, a typed result out; entry.py finds it and refuses any other
     _<owner>/  a helper package: the pure logic of the command or family its owner names (spec 170)
   views/       the output model: one module per command, one View(model, text=(...)) per result type (D-224)
   present/     the generic renderer: JSON, text, NDJSON; knows no field, computes nothing
-  cli.py       the old CLI; commands/entry.py is the entry: it runs a moved command, and hands any other to cli.run (D-224)
 ```
 
 ### The import rule
@@ -341,7 +340,7 @@ spec 155 approved and hasn't built (`call_ledger`, `gh_kind`). Old modules impor
 code from its new place. It starts only after spec 160's last slice and spec 161 have merged,
 since both edit these modules now.
 
-What the lifted modules break of section 2's rules, and where each fix belongs: [v2-lift-findings.md](v2-lift-findings.md).
+What the lifted modules broke of section 2's rules went with the commands' moves.
 
 ### 4.1 Reads
 
@@ -422,9 +421,8 @@ page first put in 4.4), `merge-checks`, `app-token`, `app-login`, `app-logout`, 
 maintainer's rule of 2026-12-26 nothing is compared with the old code: no case list, no recorded output, no
 replay, but ordinary tests, a review and a real run of each command.
 
-It is built. Of the old tree a v2 module now reaches two modules alone: `commands/entry.py` hands `deprecations` and
-`script gh-call` to `cli.py`, and `policy/legacy.py` hands the old settings reader's calls to `refused.py`. Both go with
-4.6.
+It is built. What it left of the old tree, the CLI for `deprecations` and `script gh-call` and the old settings
+reader, went with 4.6.
 
 ### 4.6 Removal
 

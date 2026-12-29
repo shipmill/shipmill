@@ -12,7 +12,7 @@ from shipmill.domain.gate.app_identity import Installation, TrustRead
 from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS
 from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
-from shipmill.policy.agents import AgentsConfig, Author, Credit, MergeMethod, Mode, WriteAs, identity_choices
+from shipmill.policy.agents import AgentsConfig, Author, MergeMethod, Mode, WriteAs, identity_choices
 from shipmill.policy.direction import DIRECTION, DirectionReading
 from shipmill.policy.requires import FILE as CONFIG_FILE
 
@@ -149,22 +149,12 @@ def sessions_row(agents: AgentsConfig) -> Row | None:
     )
 
 
-def credit_still_names(agents: AgentsConfig, raw: Mapping[str, Any]) -> bool:
-    """S-051-4: whether the removed [agents] credit alone still makes a merge name its deciders: it is
-    "decider", the App writes, and no author takes its place"""
-    section = raw.get("agents")
-    on = isinstance(section, Mapping) and section.get("credit") == Credit.DECIDER
-    return on and agents.author is None and agents.app_id is not None
-
-
-def credit_row(agents: AgentsConfig, raw: Mapping[str, Any]) -> Row:
-    """S-049-11: the credit row, for a repo with [agents]: whom a merge through `shipmill gh` names
-    in Co-authored-by, a setting rather than a fault, so a PASS. Spec 051 folded credit into
-    [agents] author; a credit still set is a row of its own (S-175-24)"""
+def credit_row(agents: AgentsConfig) -> Row:
+    """S-049-11: the credit row, for a repo with [agents] and no [agents] credit: whom a merge
+    through `shipmill gh` names in Co-authored-by, a setting rather than a fault, so a PASS.
+    Spec 051 folded credit into [agents] author"""
     if agents.author is not None:
         return Row(Status.PASS, "credit", f'{DECIDER} ([agents] author = "{agents.author}", spec 051)')
-    if credit_still_names(agents, raw):
-        return Row(Status.PASS, "credit", f'{DECIDER} ([agents] credit = "decider", spec 049)')
     return Row(Status.PASS, "credit", "off")
 
 

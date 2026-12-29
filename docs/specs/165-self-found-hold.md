@@ -204,7 +204,7 @@ the maintainer role resolves; `shipmill gh issue create` writes its `filed origi
   narrows which of its items start
 - D-62: an agent's text is told by its marker; the rule's first condition reads the marker, and the
   acceptance is the maintainer's own reaction, never an App write
-- D-63: a new optional key; a config that loaded keeps loading
+- D-242 (supersedes D-63): a new optional key; a config that loaded keeps loading
 - D-154: no state label is written or read; the hold is a rule over native facts and markers, with
   no label on the issue
 - D-156: the sweep is the change check's floor; a `+1` is read on it at the latest

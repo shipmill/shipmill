@@ -11,20 +11,21 @@ if TYPE_CHECKING:
     # hint names when no `shipmill` on PATH is the running one (#223), and what a file init writes
     # names, since anyone may read it
     UVX: str
+else:
+    # out of the type checker's sight, which would type any name of the package as a str and so
+    # pass `from shipmill import <a module that is gone>`
+    def __getattr__(name: str) -> str:
+        """UVX, read when asked: importing the package reads no metadata, so a skill script's guard
+        imports it cheaply, and from a plugin folder that installed no metadata (spec 148)"""
+        if name == "UVX":
+            return _uvx()
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _uvx() -> str:
     import importlib.metadata
 
     return f"uvx shipmill=={importlib.metadata.version('shipmill')}"
-
-
-def __getattr__(name: str) -> str:
-    """UVX, read when asked: importing the package reads no metadata, so a skill script's guard
-    imports it cheaply, and from a plugin folder that installed no metadata (spec 148)"""
-    if name == "UVX":
-        return _uvx()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def cli_command(path: str | None = None, prefix: str = sys.prefix) -> str:

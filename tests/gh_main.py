@@ -1,6 +1,6 @@
 """`shipmill gh`, `app-token`, `app-login` and `app-logout` run in this process with stand-ins for what they
 reach: the exit code, a refusal raised, and for the last three the answer printed as the runner does.
-Any other command goes to the old CLI's `main`"""
+Any other command has no stand-ins here"""
 
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -8,7 +8,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any, TextIO
 
-from shipmill import cli, commands
+from shipmill import commands
 from shipmill.commands import app__login, app__logout, app__token, entry, gh
 from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.credit_reads import CreditReader
@@ -45,20 +45,21 @@ def main(
     credit_reader: CreditReader | None = None,
     merge_gate: gh.GateRead | None = None,
     gh_writer: Callable[..., Any] | None = None,
-    **old: Any,
+    **more: Any,
 ) -> int:
     """gh_runner alone also runs the calls that feed gh its stdin and read what it printed; gh_capture
-    alone also runs the reads whose 404 is an expected answer. old is what the old CLI's `main` alone takes"""
+    alone also runs the reads whose 404 is an expected answer. more is what the
+    `Place` of another command alone takes"""
     found = commands.find(argv)
     if found is not None and found.module in PLACES:
         run, made = PLACES[found.module]
-        seams = {"api": api, "signer": signer, "web": web, "stdin": stdin, "environ": environ, "home": home, **old}
+        seams = {"api": api, "signer": signer, "web": web, "stdin": stdin, "environ": environ, "home": home, **more}
         named = {f.name for f in fields(made)}
         place = made(**{name: seam for name, seam in seams.items() if seam is not None and name in named})
         answer = run(found.rest, place)
         return entry.written(" ".join(found.words), answer, found.rest, sys.stdout, View.of)
     if found is None or found.module != "gh":
-        return cli.main(argv, home=home, **old)
+        raise AssertionError(f"no stand-ins for {argv}")
     say_refused.cache_clear()  # as in a process of its own
     runs: dict[str, Any] = {
         "run": gh_runner,

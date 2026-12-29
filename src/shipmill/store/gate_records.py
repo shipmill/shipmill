@@ -13,7 +13,7 @@ import datetime as dt
 import json
 import math
 import os
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -321,10 +321,9 @@ REFUSAL_KEYS = {"key", "spec", "off", "fix"}
 REFUSAL_WHY = "why"  # a malformed key's fault (spec 087); a removed key's entry has none
 
 
-def refused_of(value: object, catalogue: Sequence[RefusedKey]) -> tuple[RefusedKey, ...]:
+def refused_of(value: object) -> tuple[RefusedKey, ...]:
     """tick.json's refused: a list of {key, spec, off, fix}, a malformed key's with its why, as
-    RefusedKey.record writes each; an entry of the catalogue reads as that entry, one a later
-    shipmill refuses as written"""
+    RefusedKey.record writes each"""
     if not isinstance(value, list):
         raise ValueError("refused must be a list of refusals")
     found = []
@@ -338,9 +337,7 @@ def refused_of(value: object, catalogue: Sequence[RefusedKey]) -> tuple[RefusedK
         why = text(entry[REFUSAL_WHY], "refused.why") if REFUSAL_WHY in entry else ""
         if REFUSAL_WHY in entry and not why:
             raise ValueError("refused.why must not be empty")
-        written = RefusedKey(key.group(1), key.group(2), spec, off, fix, why=why)
-        same = (r for r in catalogue if r.record() == written.record())
-        found.append(next(same, written))
+        found.append(RefusedKey(key.group(1), key.group(2), spec, off, fix, why=why))
     return tuple(found)
 
 
@@ -643,12 +640,11 @@ def phases_of(value: object) -> Phases:
     return Phases(tuple((str(name), seconds) for name, seconds in value.items()))
 
 
-def load_tick(path: Path, catalogue: Sequence[RefusedKey] = ()) -> TickRecord | None:
+def load_tick(path: Path) -> TickRecord | None:
     """tick.json; None before a real tick wrote one. A malformed file fails, as the gate's other
     state files do, and stays for a person to read. A key it doesn't know is ignored: the gate
     may run on an older release than the one that wrote the file (D-164), while a known key's
-    malformed value or a missing required key still fails. catalogue: the keys this release refuses
-    (`refused.CATALOGUE`, the old reader's), an entry of which reads as its own"""
+    malformed value or a missing required key still fails"""
     if not path.is_file():
         return None
     try:
@@ -686,7 +682,7 @@ def load_tick(path: Path, catalogue: Sequence[RefusedKey] = ()) -> TickRecord | 
             found,
             running_of(data["running"]),
             in_flight_of(data["in_flight"]),
-            refused_of(data.get(REFUSED, []), catalogue),
+            refused_of(data.get(REFUSED, [])),
             reads_as_of(data.get(READS_AS)),  # S-093-12: absent in one written before spec 093
             precheck_run_of(data.get(PRECHECKED)),  # spec 103: absent unless the tick ran the pre-check
             sandbox_refused_of(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,

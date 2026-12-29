@@ -49,8 +49,10 @@ from shipmill.forge.credit_reads import (
     review_of,
 )
 from shipmill.forge.gh_merge import with_body
-from shipmill.policy.agents import AgentsConfig, Credit
+from shipmill.policy.agents import read_agents
 from shipmill.policy.table import Table
+from shipmill.policy.upgrade_catalogue import Credit
+from shipmill.policy.upgrade_catalogue import credit_of as credit_setting
 
 from . import questions
 from .conftest import POLICY, Repo, guarded_home
@@ -241,24 +243,25 @@ def agents(credit: str | None) -> Table:
 
 
 @pytest.mark.parametrize("value", ["on", "Decider", "", "approver"])
-def test_s049_1_any_other_credit_fails_to_load_naming_the_key_and_both_values(value: str) -> None:
-    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
-        AgentsConfig.parse(agents(value))
+def test_s049_1_a_credit_no_release_took_is_refused_naming_the_key_and_both_values(value: str) -> None:
+    """The upgrade that takes the key out is the one that reads it"""
+    with pytest.raises(ShipmillError) as raised:
+        credit_setting(agents(value))
     message = str(raised.value)
     assert "[agents] credit" in message and '"off"' in message and '"decider"' in message
     assert repr(value) in message
 
 
-def test_s049_1_a_credit_that_isnt_a_string_fails_to_load() -> None:
+def test_s049_1_a_credit_that_isnt_a_string_is_refused() -> None:
     with pytest.raises(ShipmillError, match=r"\[agents\] credit must be"):
-        AgentsConfig.parse(Table({"prompt": "/t", "credit": True}, "x"))
+        credit_setting(Table({"prompt": "/t", "credit": True}, "x"))
 
 
-def test_s049_1_credit_reads_as_off_without_the_key_and_as_set_with_it() -> None:
-    assert AgentsConfig.parse(agents(None)).credit is None  # unset reads as off; spec 051's doctor warns when set
-    assert AgentsConfig.parse(agents(None)).trailer is None
-    assert AgentsConfig.parse(agents("off")).credit is Credit.OFF
-    assert AgentsConfig.parse(agents("decider")).credit is Credit.DECIDER
+def test_s049_1_credit_reads_as_set_and_the_settings_know_no_such_key() -> None:
+    assert [credit_setting(agents(value)) for value in (None, "off", "decider")] == [None, Credit.OFF, Credit.DECIDER]
+    assert read_agents(agents(None)).trailer is None
+    with pytest.raises(ShipmillError, match=r"unknown keys \['credit'\]"):
+        read_agents(agents("decider"))
 
 
 # -- S-049-2: credit off -----------------------------------------------------------------------

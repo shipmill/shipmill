@@ -26,7 +26,7 @@ For each open issue:
                    veto window rank above it. Where the --bot-login names the App, a person
                    who pastes the agent line is a person (D-62)
   LEGACY           a text of shipmill's own written before spec 160's markers (its agent
-                   marker with no visible line above it, before model.LEGACY_CUTOFF, D-199)
+                   marker with no visible line above it, before domain.items.item.LEGACY_CUTOFF, D-199)
                    and no verdict pair of shipmill's own after it (S-160-33): it holds no
                    marker, so triage reads the issue afresh and records its verdict, asking
                    again where a legacy question stood; ranks as UNREAD does

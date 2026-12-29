@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 
+from shipmill import commands
 from shipmill.domain import author as domain_author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
@@ -151,8 +152,8 @@ def test_s160_30_the_check_finds_a_planted_parser() -> None:
 
 
 def test_s160_30_no_command_edits_a_legacy_line_into_the_grammar() -> None:
-    cli = (SRC / "cli.py").read_text(encoding="utf-8")
-    assert "migrate" not in cli and "legacy_marks" not in cli
+    named = {word for words in commands.MOVED for word in words}
+    assert "link" in named and not {word for word in named if "migrate" in word or "legacy" in word}
 
 
 # -- S-160-29: legacy texts read as nothing and hold their item LEGACY ------------------------------

@@ -1,11 +1,9 @@
 """Spec 029's doctor checks: the `issues: write` a breaking stable candidate's proposal needs
-(S-029-7), and min_soak_days, deprecated in 0.53.0 (S-029-8) and refused since, the stable lane
-off while it is set (spec 052)"""
+(S-029-7), and min_soak_days, deprecated in 0.53.0 (S-029-8) and a key shipmill doesn't read since"""
 
 from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.plan import Event
 from shipmill.policy import Lane
-from shipmill.refused import MIN_SOAK_DAYS
 
 from .conftest import POLICY, Repo, at_day
 from .doctoring import doctor
@@ -82,13 +80,10 @@ def soaked(days: int = 3, promote: bool = True) -> str:
     return text if promote else text.replace('promote_from = "rc"\n', "")
 
 
-# S-029-9's exit 2 was dropped in #859: the policy loads with the stable lane off (spec 052,
-# tests/test_refused.py). S-029-8's deprecation window, 0.53.0, is over; the upgrade it names
-# still takes the refused key out
+# S-029-8's deprecation window, 0.53.0, is over; the upgrade it names still takes the key out
 # proves: S-029-8
 def test_s029_8_the_upgrade_takes_the_refused_key_out(repo: Repo) -> None:
     repo.write(repo.policy_file, soaked(0))
-    assert repo.policy.refused == (MIN_SOAK_DAYS,)
     assert upgraded(repo.root, "--apply", "stable-every-batch") == 0
     assert "min_soak_days" not in repo.read(repo.policy_file)
     assert not repo.policy.refused

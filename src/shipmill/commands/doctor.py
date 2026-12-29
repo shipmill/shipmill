@@ -206,19 +206,10 @@ def config_of(root: Path, platform: str) -> Config:
             raise exc from None
 
 
-def refused_row(key: RefusedKey, config: Config, cli: str) -> Row:
-    """S-175-24: a key shipmill doesn't read, with the upgrade that takes it out where there is one. A credit
-    that merges still go by names the upgrade alone: deleting it by hand would change them (S-051-4)"""
+def refused_row(key: RefusedKey, cli: str) -> Row:
+    """S-175-24: a key shipmill doesn't read, with the upgrade that takes it out where there is one"""
     upgrade = next((u for u in CATALOGUE if _takes_out(u.table, u.removes, u.drops, key)), None)
-    agents, credit = config.settings.agents, (key.table, key.key) == ("[agents]", "credit")
-    if upgrade is not None and credit and agents is not None and agent_rows.credit_still_names(agents, config.raw):
-        fix = (
-            f'run `{cli} upgrade --apply {upgrade.id}`, which puts author = "app" in its place;'
-            " with the key only deleted, a merge no longer names who decided it"
-        )
-        return Row(Status.FAIL, REFUSED, replace(key, fix=fix).message)
-    named = upgrade is None or str(upgrade.id) in key.message  # min_soak_days' own message names its upgrade
-    fix = "" if upgrade is None or named else f"; `{cli} upgrade --apply {upgrade.id}` takes it out"
+    fix = "" if upgrade is None else f"; `{cli} upgrade --apply {upgrade.id}` takes it out"
     return Row(Status.FAIL, REFUSED, f"{key.message}{fix}")
 
 
@@ -386,7 +377,7 @@ def agents_part(root: Path, config: Config, reads: Reads, cli: str) -> Iterator[
         yield from merge_check_rows(root, settings, repo, reads.rules())
     if reads.leaks is not None:
         yield from leak_rows.leak_rows(root, reads.leaks, lambda: tracked_dotenvs(root))
-    yield agent_rows.credit_row(agents, config.raw)
+    yield agent_rows.credit_row(agents)
     yield from _given(agent_rows.headless_wait_row(agents, config.raw))
     yield agent_rows.author_row(agents, lambda app: stored_logins(app, home), lambda app: client_secret(app, home), cli)
     yield agent_rows.identity_row(agents, repo, reads.identity, cli)
@@ -500,7 +491,7 @@ def rows(root: Path, reads: Reads) -> list[Row]:
     settings = config.settings
     lanes = ", ".join(settings.lanes) or "none"
     found = [Row(Status.PASS, "policy", f"{CONFIG_PATH}, mode {settings.mode}, lanes {lanes}")]
-    found += [refused_row(key, config, cli) for key in settings.refused]
+    found += [refused_row(key, cli) for key in settings.refused]
     found += stale
     if settings.agents is None:  # S-082-10, D-9: a release-only repo gets the row, as a PASS
         found.append(agent_rows.identity_row(None, reads.repo, reads.identity, cli))

@@ -14,7 +14,7 @@ from shipmill.store.session_waits import WaitingFile
 
 NOW = dt.datetime(2026, 10, 27, 12, tzinfo=dt.UTC)
 OLD = Wait(NOW - dt.timedelta(minutes=30), None)
-LIMIT = AgentsConfig(prompt="/t", prs=False, retry_hours=24, max_wait_minutes=30)
+LIMIT = AgentsConfig(prompt="/t", retry_hours=24, max_wait_minutes=30)
 
 
 def blocked(name: str) -> Session:

@@ -18,7 +18,7 @@ INSTALL = ROOT / "docs" / "install.md"
 
 
 def agents(mode: Mode, max_sessions: int) -> AgentsConfig:
-    return AgentsConfig(prompt="/t", prs=None, retry_hours=24, mode=mode, max_sessions=max_sessions)
+    return AgentsConfig(prompt="/t", retry_hours=24, mode=mode, max_sessions=max_sessions)
 
 
 def rows(repo: Repo, line: str) -> list[Row]:

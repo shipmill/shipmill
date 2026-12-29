@@ -338,11 +338,8 @@ def test_s169_24_both_run_from_commands_and_refuse_a_bad_argument_before_any_rea
     assert (code, told["refusals"][0]["code"]) == (2, "BAD_ARGUMENTS")
 
 
-def test_s169_24_the_old_parser_and_the_script_table_know_neither() -> None:
-    """S-169-2: the command is the moved one's alone; the rest of `script retro` moved in slice 14"""
-    from shipmill import script_commands
-
-    assert "retro" not in script_commands.COMMANDS[script_commands.SCRIPT]
+def test_s169_24_the_gather_is_a_command_of_its_own() -> None:
+    """S-169-2: `script retro gather` runs from `commands/`"""
     gather = commands.find(["script", "retro", "gather", "o/r"])
     assert gather is not None and gather.module == "script_retro_gather"
 

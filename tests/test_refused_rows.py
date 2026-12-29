@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli_command, refused
+from shipmill import cli_command
 from shipmill.commands.doctor import REFUSED
 from shipmill.commands.factory import config_of, refused_keys
 from shipmill.commands.gate import refusals as gate_refusals
@@ -17,12 +17,12 @@ from shipmill.commands.status import report
 from shipmill.domain.errors import ShipmillError
 from shipmill.ops.host_checks import Verdict
 from shipmill.policy.refused_key import RefusedKey
-from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE
 
 from . import test_app_install
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
 from .moved_commands import answer
+from .refused_keys import MIN_SOAK_DAYS, PLUGIN_UPDATE, unread
 from .test_decide_cli import classified, commit
 from .test_refused import AGENTS, soaked
 from .test_s169_status import Reads, checkout, shipmill
@@ -31,12 +31,14 @@ from .test_status_picture import facts, lines
 from .upgrading import upgraded
 
 PLUGIN = "plugin_update = true\n"
-BOTH = (MIN_SOAK_DAYS, PLUGIN_UPDATE)
+BOTH = (MIN_SOAK_DAYS, PLUGIN_UPDATE)  # as a tick of an older release recorded them
+SOAK, UPDATE = unread("[lanes.stable]", "min_soak_days"), unread("[agents]", "plugin_update")  # as the settings do
+TAKES_OUT = {SOAK: "stable-every-batch", UPDATE: "drop-agents-plugin-update"}
 # each refused key alone and both together, then the config each reads as without them
 CASES = [
-    pytest.param(soaked(), POLICY, (MIN_SOAK_DAYS,), id="min_soak_days"),
-    pytest.param(POLICY + AGENTS + PLUGIN, POLICY + AGENTS, (PLUGIN_UPDATE,), id="plugin_update"),
-    pytest.param(soaked() + AGENTS + PLUGIN, POLICY + AGENTS, BOTH, id="both"),
+    pytest.param(soaked(), POLICY, (SOAK,), id="min_soak_days"),
+    pytest.param(POLICY + AGENTS + PLUGIN, POLICY + AGENTS, (UPDATE,), id="plugin_update"),
+    pytest.param(soaked() + AGENTS + PLUGIN, POLICY + AGENTS, (SOAK, UPDATE), id="both"),
 ]
 SOAK_ROW = "refused: [lanes.stable] min_soak_days was removed (spec 029); the stable lane is off"
 PLUGIN_ROW = (
@@ -51,10 +53,8 @@ def fail_rows(refusals: tuple[RefusedKey, ...]) -> list[str]:
 
 
 def row_of(refusal: RefusedKey) -> str:
-    """doctor's detail: the catalogue's message, then the upgrade, which min_soak_days' own message names"""
-    if refusal is MIN_SOAK_DAYS:
-        return refusal.message
-    return f"{refusal.message}; `{cli_command()} upgrade --apply drop-agents-plugin-update` takes it out"
+    """doctor's detail: the refusal's message, then the upgrade that takes the key out"""
+    return f"{refusal.message}; `{cli_command()} upgrade --apply {TAKES_OUT[refusal]}` takes it out"
 
 
 # -- S-052-8: doctor -----------------------------------------------------------------------------
@@ -73,16 +73,19 @@ def test_s052_8_doctor_prints_a_refused_fail_row_a_pass_policy_row_and_every_oth
     assert after[1 : 1 + len(refusals)] == [c for c in after if c.name == REFUSED]  # right after the policy row
     # every other check still runs, as without the key, with the upgrade that takes it out offered beside them
     offered = [c for c in after if c.name != REFUSED and c not in before]
-    takes_out = {MIN_SOAK_DAYS: "stable-every-batch", PLUGIN_UPDATE: "drop-agents-plugin-update"}
     assert len(offered) == len(refusals), offered
-    assert all(any(takes_out[r] in c.detail for c in offered) for r in refusals), offered
+    assert all(any(TAKES_OUT[r] in c.detail for c in offered) for r in refusals), offered
     assert [c for c in before if c not in after] == []
 
 
-def test_s052_8_the_rows_messages_are_the_catalogues(repo: Repo) -> None:
+def test_s052_8_the_rows_read_as_the_settings_say(repo: Repo) -> None:
     repo.write(repo.policy_file, soaked() + AGENTS + PLUGIN)
     rows = [f"{c.status} {c.name}: {c.detail}" for c in doctor(repo.root, repo.github) if c.name == REFUSED]
-    assert rows == [f"FAIL refused: {row_of(r)}" for r in BOTH]
+    fix = f"is no key shipmill reads (spec 166); delete it; `{cli_command()} upgrade --apply"
+    assert rows == [
+        f"FAIL refused: [lanes.stable] min_soak_days {fix} stable-every-batch` takes it out",
+        f"FAIL refused: [agents] plugin_update {fix} drop-agents-plugin-update` takes it out",
+    ]
 
 
 def test_s052_8_a_config_without_a_refused_key_has_no_refused_row(repo: Repo) -> None:
@@ -104,7 +107,7 @@ def test_s052_9_status_prints_a_fail_row_for_each_refused_key_with_its_fix(refus
     assert report(facts(refused=refusals)).verdict is report(facts()).verdict is Verdict.IDLE
 
 
-def test_s052_9_the_rows_read_as_the_catalogue_says() -> None:
+def test_s052_9_the_rows_read_as_the_tick_recorded_them() -> None:
     assert (MIN_SOAK_DAYS.what, PLUGIN_UPDATE.what) == (
         SOAK_ROW.removeprefix("refused: "),
         PLUGIN_ROW.removeprefix("refused: "),
@@ -122,7 +125,7 @@ def test_s052_9_status_refuses_a_removed_key_of_its_config_with_exit_2(
     tmp_path: Path, config: str, without: str, refusals: tuple[RefusedKey, ...]
 ) -> None:
     """Spec 169 slice 20: status reads its settings once through `policy.load`, which refuses a key it
-    doesn't know, the catalogue's removed keys among them, before any read (D-224); a config without one
+    doesn't know, the removed keys among them, before any read (D-224); a config without one
     prints no FAIL row"""
     plain = shipmill(new_host(tmp_path, Reads()), "--repo", str(checkout(tmp_path / "plain", without)), "status")
     assert plain.code in (0, 1) and all(line != "  FAIL" for line in plain.out.splitlines())
@@ -181,7 +184,7 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
 
 
 def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:
-    assert refused.records(BOTH) == [
+    assert [key.record() for key in BOTH] == [
         {
             "key": "[lanes.stable] min_soak_days",
             "spec": "029",
@@ -235,14 +238,7 @@ def test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses(
     apply = ("--apply", "stable-every-batch", "--json")
     repo.write(repo.policy_file, soaked() + AGENTS + PLUGIN)
     assert upgraded(repo.root, *apply) == 0
-    assert printed(capsys)["refused"] == [PLUGIN_UPDATE.record()]  # min_soak_days is gone, plugin_update not
+    assert printed(capsys)["refused"] == [UPDATE.record()]  # min_soak_days is gone, plugin_update not
     repo.write(repo.policy_file, soaked())
     assert upgraded(repo.root, *apply) == 0
     assert printed(capsys)["refused"] == []
-
-
-def test_s052_11_found_reads_the_raw_tables_and_skips_one_that_isnt_a_table() -> None:
-    assert refused.found({"lanes": {"stable": {"min_soak_days": 3}}, "agents": {"plugin_update": False}}) == BOTH
-    assert refused.found({"lanes": {"stable": {"min_soak_day": 3}}, "agents": {}}) == ()
-    assert refused.found({"lanes": {"stable": 3}, "agents": "x"}) == ()
-    assert refused.found({"lanes": {"rc": {"min_soak_days": 3}}}) == ()  # only the table the entry names

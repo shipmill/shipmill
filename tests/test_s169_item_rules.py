@@ -18,7 +18,7 @@ from shipmill.forge import item_facts as codec
 from . import triage_rules
 from .test_s169_mark_readers import declared
 from .test_triage_state import issue
-from .test_v2_imports import ALLOWED, SRC, imports, under
+from .test_v2_imports import SRC, imports, under
 
 LIFTED = ("item_rules", "item_text", "triage_states")
 REPO = ("o", "r")
@@ -47,10 +47,8 @@ def test_s169_14_what_the_rules_read_of_a_text_is_domains() -> None:
 
 
 @pytest.mark.parametrize("name", LIFTED)
-def test_s169_14_a_lifted_module_needs_no_entry(name: str) -> None:
-    """S-169-14: `ALLOWED` has no entry for `domain.items.triage_states`, nor for what this slice lifted or
-    `forge.item_facts`, and each module imports nothing of shipmill's outside `domain`"""
-    assert not {f"shipmill.domain.items.{name}", "shipmill.forge.item_facts"} & {module for module, *_ in ALLOWED}
+def test_s169_14_a_lifted_module_imports_the_domain_alone(name: str) -> None:
+    """S-169-14: each module imports nothing of shipmill's outside `domain`"""
     ours = {i.target for i in imports(SRC, SRC / "domain" / "items" / f"{name}.py") if under(i.target, ("shipmill",))}
     assert ours and all(under(target, ("shipmill.domain",)) for target in ours), ours
 

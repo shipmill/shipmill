@@ -122,6 +122,11 @@ The rule is cheap and checkable, not exact. What it gets wrong:
 
 ## Sample
 
+The paths below are that week's. The flat modules are gone since spec 176: `gate.py` is
+`src/shipmill/commands/gate.py` with `src/shipmill/reconcile/`, `walk.py` is `reconcile/walk.py`,
+`cli.py` is `commands/entry.py` with a module for each command, and `product.py` is
+`policy/direction.py`.
+
 Twenty calls drawn at random (seeded) from the repo and skill-file reads, twelve structure and
 eight change, so the rule can be checked by hand against the same kind of call. A `Grep` row
 names its pattern and the path it searched.

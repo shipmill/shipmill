@@ -740,7 +740,7 @@ def test_without_the_option_nothing_is_selected(project: tuple[Path, Path]) -> N
 
 def test_a_layout_names_modules_below_its_import_roots() -> None:
     layout = Layout()
-    assert layout.module_name("src/shipmill/cli.py") == "shipmill.cli"
+    assert layout.module_name("src/shipmill/commands/entry.py") == "shipmill.commands.entry"
     assert layout.module_name("src/shipmill/__init__.py") == "shipmill"
     assert layout.module_name("tests/helper.py") == "tests.helper"
     assert layout.module_name("skills/_shipmill_guard.py") == "skills._shipmill_guard"

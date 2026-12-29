@@ -1,7 +1,6 @@
 """An operation's result, lifted from `operations.py` into v2's `ops` (spec 166 section 5, O-3):
 `Done` holds what the operation wrote on and its writes, and nothing else. Each operation's
-result type declares the fields it prints and wraps its `Done` (4.2); until then the old tree's
-`operations.Done` is a subclass of it that keeps the old fields"""
+result type declares the fields it prints and wraps its `Done` (4.2)"""
 
 from dataclasses import dataclass
 

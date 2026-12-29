@@ -19,7 +19,7 @@ from shipmill.domain.marks.codec import FILED_KIND, Marker
 from shipmill.host.checkout import gh_identity
 from shipmill.ops.refusal import Code, Refused
 from shipmill.ops.text_write import filed as filed_body
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.refused_key import KeyCode
 from shipmill.policy.table import Table
 
@@ -36,7 +36,7 @@ ITEM = item_marks.pair("o/r", builds="docs/specs/165-self-found-hold.md")
 
 
 def agents(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 def no_read(flag: str, path: str) -> str:

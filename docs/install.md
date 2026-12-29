@@ -465,8 +465,8 @@ modes](design/agent-modes.md) has the details.
    blocker of one closed since, a hand of theirs is due again, the last walk handed from
    them, or the tick sweeps. `$CR gate --dry-run --walk` and `$CR status` read the repo's facts;
    `--full` still parses and changes nothing. shipmill writes and reads no state labels:
-   `[agents] state_labels` is deprecated and read by nothing, so `doctor` fails while a
-   config sets it; delete the key, or run `$CR upgrade --apply drop-agents-state-labels`.
+   `[agents] state_labels` is a removed key, so commands stop on a config that
+   sets it; delete the key, or run `$CR upgrade --apply drop-agents-state-labels`.
 
    Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
    session wrote nothing on waits for the item its waits-on marker names to change, or, when
@@ -532,10 +532,8 @@ modes](design/agent-modes.md) has the details.
    `PLUGIN_SHADOWING` row ([One install, at user scope](#one-install-at-user-scope)), and
    name the install a session loads.
 
-   `[agents] plugin_update` was removed (spec 031): 0.60.0 ignored it, and since 0.61.0
-   shipmill refuses it, whatever its value. A config with the key still loads without it, and
-   every command that reads the config says `shipmill: refused: [agents] plugin_update was
-   removed (spec 031); delete it` on stderr (spec 052); `$CR upgrade --apply
+   `[agents] plugin_update` was removed (spec 031), whatever its value: a command that reads the
+   config stops on it, naming it; `$CR upgrade --apply
    drop-agents-plugin-update` deletes it. To bring
    the install up to date, run the fix `doctor` or `status` prints, `claude plugin
    marketplace update shipmill && claude plugin update shipmill@shipmill --scope user`
@@ -623,10 +621,7 @@ modes](design/agent-modes.md) has the details.
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the
    worktrees, each read on its own (a JSON object off a terminal or with `--json`, whose
    `passed` says every check did; `--text` for the lines). `$CR status` is the pipeline,
-   with one `factory` line summing those checks up. `$CR deprecations` reads the repos of
-   this host's gate jobs (or `--repo owner/name` and `--fleet <file>`) and lists, for each
-   deprecated config key, the repos still relying on it and where its upgrade stands there
-   ([Retired keys](release-lanes.md#retired-keys))
+   with one `factory` line summing those checks up.
 
 5. **Watch a session** with `claude agents` and `claude attach <id>`. A session waiting on
    your answer holds the repo until you give it; on a machine nobody watches,
@@ -1018,7 +1013,7 @@ naming it.
      you`
 
    The gate sends no desktop notification either way (D-161); `[agents] notify` and
-   `remind_hours` are deprecated, read by nothing, and `doctor` fails while a config sets
+   `remind_hours` are removed keys, and commands stop on a config that sets
    them: delete them, or run `$CR upgrade --apply drop-agents-notify` and
    `drop-agents-remind-hours`. A tick that reads the state records the waiting items in
    `shipmill/needs-decision.json`, and `gate --json` reports `mode` and a `decisions` list

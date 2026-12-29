@@ -2,7 +2,6 @@
 table for all of them. A command is found by what it returns, so a new one without a row here fails.
 What a relay alone does more (its label, its retry) is `test_relay_commands`'"""
 
-import ast
 import importlib
 import importlib.util
 import typing
@@ -117,15 +116,10 @@ def test_s171_49_every_one_of_them_prints_by_the_one_view(name: str) -> None:
 
 
 # proves: S-171-43, S-171-49
-def test_s171_43_the_old_modules_are_gone_and_cli_holds_no_gh_and_no_hub() -> None:
+def test_s171_43_the_old_modules_are_gone() -> None:
     src = Path(shipmill.__file__).parent
     gone = """answer decision_note decision_veto moves asking decision_label classify area_record earned decide link
         wait scripts/chains claims progress readings marker_render review_record review_marks pr_open pr_plan
         spec_open spec_adopt revert pool pool_marks scripts/pr_gate scripts/base_red scripts/landed land_window
-        app_gh credit merge_gate handoff_close"""
+        app_gh credit merge_gate handoff_close cli"""
     assert [name for name in gone.split() if (src / f"{name}.py").exists()] == []
-    tree = ast.parse((src / "cli.py").read_text(encoding="utf-8"))
-    names = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
-    assert not names & {"_gh", "_through_gh"} and not [name for name in names if name.endswith("Hub")]
-    called = {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names}
-    assert "ops" not in called  # no operation is run from the old CLI, so nothing there answers a hub

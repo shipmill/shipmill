@@ -48,7 +48,7 @@ def called(git: Git, dry_run: bool = False, **more: Any) -> gate.Tick:
     """A tick of the command on this checkout, which starts nothing and reads no GitHub"""
 
     def settings() -> AgentsConfig:
-        return AgentsConfig(prompt="/t", prs=None, retry_hours=24, mode=Mode.HEADLESS, stall_minutes=5)
+        return AgentsConfig(prompt="/t", retry_hours=24, mode=Mode.HEADLESS, stall_minutes=5)
 
     made = gate.Tick(git, REPO, settings, FakeClaude(), lambda _: Source(), NOW, Hold, lambda now, dry: ())
     return dataclasses.replace(made, dry_run=dry_run, clock=lambda: NOW, **more)

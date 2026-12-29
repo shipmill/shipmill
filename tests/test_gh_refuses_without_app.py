@@ -12,7 +12,8 @@ import pytest
 from shipmill import UVX, cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge.gh_kind import is_read
-from shipmill.policy.agents import AgentsConfig, WriteAs
+from shipmill.host.checkout import gate_agents
+from shipmill.policy.agents import WriteAs
 
 from .conftest import guarded_home
 from .gh_main import main
@@ -344,7 +345,7 @@ def test_s037_7_any_other_identity_exits_2_naming_the_key_and_both_values(
     root = checkout(tmp_path, f"{AGENTS_NO_APP}identity = {value}\n")
     runner = Runner()
     for load in (
-        lambda: AgentsConfig.load(root),
+        lambda: gate_agents(root, "acme/app"),
         lambda: main(
             ["--repo", str(root), "gh", "pr", "view", "1"],
             api=MintApi(),
@@ -362,7 +363,7 @@ def test_s037_7_any_other_identity_exits_2_naming_the_key_and_both_values(
 
 
 def test_s037_7_absent_identity_reads_as_app(tmp_path: Path) -> None:
-    assert AgentsConfig.load(checkout(tmp_path, AGENTS_NO_APP)).identity is WriteAs.APP
+    assert gate_agents(checkout(tmp_path, AGENTS_NO_APP), "acme/app").identity is WriteAs.APP
 
 
 def test_s037_8_identity_host_with_app_id_exits_2_naming_both(tmp_path: Path, host: Host) -> None:
@@ -380,11 +381,11 @@ def test_s037_8_identity_host_with_app_id_exits_2_naming_both(tmp_path: Path, ho
         )
     assert runner.calls == []
     with pytest.raises(ShipmillError, match=r'\[agents\] identity = "host" and \[agents\] app_id'):
-        AgentsConfig.load(root)
+        gate_agents(root, "acme/app")
 
 
 def test_s037_8_identity_app_with_app_id_parses(tmp_path: Path) -> None:
-    found = AgentsConfig.load(checkout(tmp_path, f'{WITH_APP}identity = "app"\n'))
+    found = gate_agents(checkout(tmp_path, f'{WITH_APP}identity = "app"\n'), "acme/app")
     assert (found.app_id, found.identity) == (APP_ID, WriteAs.APP)
 
 

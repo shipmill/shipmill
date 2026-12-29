@@ -1,23 +1,19 @@
 """Spec 148, S-148-9 for the whole tree: every file in
-skills/*/scripts/ holds the guard and the shim alone, under 40 lines and Python 3.10 compatible; no
+skills/*/scripts/ holds the guard and its command alone, under 40 lines and Python 3.10 compatible; no
 module under src/shipmill/ loads a skill script with spec_from_file_location; and fleet's, the merge
 gate's and intake's child reads run the package's commands rather than a script's file"""
 
 import ast
-import importlib
-import importlib.util
-import inspect
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
+from shipmill import commands
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import fleet_reads
 from shipmill.host.child import SCRIPT, STATE, child, child_failure
-from shipmill.script_commands import COMMANDS, MOVED
 
 from . import fleet_out, source_tree
 
@@ -38,39 +34,18 @@ LEFT_FOR_S148_10 = {
 }
 
 
-def words(path: Path) -> tuple[str, str]:
-    """The command a script's path stands for, from the command table"""
-    relative = path.relative_to(SKILLS)
-    return next((group, name) for group, named in COMMANDS.items() for name, p in named.items() if p == relative)
-
-
-COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("fleet", "metrics", "trends", "retro")}
-COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
-COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
-COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
-COMMANDED |= {Path("shipmill-setup", "scripts", "setup_state.py")}
-COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red", "pr_gate")}
-COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("changelog_guard", "release_ready")}
-COMMANDED |= {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("watch_state", "precheck")}
-COMMANDED |= {Path("github-issue-triage", "scripts", "chains.py")}
-COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}.py") for name in ("specs", "decisions", "suite_lock")}
-COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("test_proof", "failed_tests")}
-"""The scripts of commands that moved to shipmill.commands (specs 169, 171, 173, 174 and 175), which run the command"""
-
-
-@pytest.mark.parametrize(
-    "path", [path for path in SCRIPTS if path.relative_to(SKILLS) not in COMMANDED], ids=lambda p: p.name
-)
-def test_s148_9_every_script_is_the_guard_and_the_shim(path: Path) -> None:
+@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
+def test_s148_9_every_script_is_the_guard_and_its_command(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert len(text.splitlines()) < 40
     tree = ast.parse(text, feature_version=(3, 10))  # Python 3.10's grammar
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.ClassDef | ast.Assign | ast.Lambda)]
-    group, name = words(path)
-    *_, check, shim = tree.body
-    assert ast.unparse(check) == f"_shipmill_guard.check(__file__, {(group, name)!r}, __name__ == '__main__')"
-    assert ast.unparse(shim) == f"_shipmill_guard.shim(globals(), {MOVED[group][name]!r})"
-    assert Path(inspect.getfile(importlib.import_module(MOVED[group][name]))).is_relative_to(SRC)
+    *_, check, runs = tree.body
+    assert isinstance(runs, ast.Expr) and isinstance(runs.value, ast.Call)
+    words = ast.literal_eval(runs.value.args[1])
+    assert ast.unparse(check) == f"_shipmill_guard.check(__file__, {words!r}, __name__ == '__main__')"
+    assert ast.unparse(runs) == f"_shipmill_guard.command(globals(), {words!r})"
+    assert any(command[: len(words)] == words for command in commands.MOVED), words
 
 
 def test_s148_9_no_package_module_loads_a_skill_script_from_its_file() -> None:
@@ -103,7 +78,7 @@ def test_s148_9_no_package_module_builds_a_scripts_path_but_the_reads_s148_10_mo
     naming = {
         path.relative_to(SRC).as_posix(): named
         for path in source_tree.files()
-        if path.name != "script_commands.py" and (named := path_parts(source_tree.tree(path)))
+        if (named := path_parts(source_tree.tree(path)))
     }
     assert naming == LEFT_FOR_S148_10
     assert path_parts(ast.parse('x = skills_dir() / "github-pr-triage" / "scripts" / "shipped.py"')) == {"shipped.py"}
@@ -133,18 +108,6 @@ def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_pa
     assert ran.returncode == 0 and ran.stdout
     refused = subprocess.run([*child(SCRIPT, "specs"), "no-such-command"], capture_output=True, text=True)
     assert refused.returncode == 2 and "shipmill script specs takes a command: " in refused.stdout
-
-
-def by_path(name: str, script: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, script)
-    assert spec is not None and spec.loader is not None
-    loaded = importlib.util.module_from_spec(spec)
-    sys.modules[name] = loaded
-    try:
-        spec.loader.exec_module(loaded)
-    finally:
-        sys.modules.pop(name, None)
-    return loaded
 
 
 def test_s169_23_a_child_of_a_moved_command_runs_it_and_its_failure_is_read_from_its_json(tmp_path: Path) -> None:

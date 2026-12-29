@@ -2,7 +2,6 @@
 upgrade for a config on a time soak (S-029-12)"""
 
 import json
-import subprocess
 import tomllib
 from pathlib import Path
 
@@ -10,7 +9,7 @@ import pytest
 
 from shipmill.domain.items.label_registry import UPGRADE as UPGRADE_LABEL
 from shipmill.domain.release.caller import CALLER
-from shipmill.policy import Lane, Policy
+from shipmill.policy import Lane
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.ticks import crons
 from shipmill.policy.upgrade import UpgradeId
@@ -20,7 +19,7 @@ from shipmill.policy.upgrade_issue import body, marker
 from .conftest import OFF, FakeGitHub, Repo
 from .conftest import POLICY as NO_SOAK
 from .connecting import main
-from .in_process import cli_run
+from .settings_files import settings_at
 from .upgrading import refusal, upgraded
 
 # conftest's policy on the time soak this upgrade removes; shipmill refuses it since 0.54.0 (S-029-9),
@@ -46,11 +45,6 @@ def apply(root: Path) -> None:
     assert upgraded(root, "--apply", "stable-every-batch") == 0
 
 
-def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """`shipmill --repo <root> <args>`, cli.main in this process read as run() reads it (#3141)"""
-    return cli_run("--repo", str(root), *args)
-
-
 # -- init (S-029-11) -------------------------------------------------------------------------
 
 
@@ -70,7 +64,7 @@ def test_s029_11_init_writes_a_stable_lane_on_quiet_minutes_and_no_schedule(repo
         "# [lanes.rc]                        # X.Y.ZrcN for people who try a change first, by hand or on a schedule\n"
     ) in text
     assert "\n[lanes.rc]" not in text
-    assert set(Policy.load(repo.root / CONFIG_PATH).lanes) == {Lane.STABLE, Lane.HOTFIX}
+    assert set(settings_at(repo.root / CONFIG_PATH).lanes) == {Lane.STABLE, Lane.HOTFIX}
     workflow = (repo.root / CALLER).read_text(encoding="utf-8")
     assert "schedule:" not in workflow and crons(workflow) == ()
     assert "  push:\n" in workflow and "  workflow_dispatch:\n" in workflow
@@ -175,7 +169,7 @@ def test_s029_12_apply_removes_the_line_and_keeps_promote_from_and_the_schedule(
     assert after == before.replace(b"min_soak_days = 3\n", b"")
     stable = tomllib.loads(after.decode())["lanes"]["stable"]
     assert stable["promote_from"] == "rc" and stable["schedule"] == ["Mon 07:00 UTC"] and "quiet_minutes" not in stable
-    assert Policy.load(path).rule(Lane.STABLE).promote  # loads again: the refused key is gone (S-029-9)
+    assert settings_at(path).rule(Lane.STABLE).promote  # loads again: the refused key is gone (S-029-9)
 
 
 SOAKED = """\
@@ -215,7 +209,7 @@ def test_s029_12_apply_adds_quiet_minutes_in_its_place_when_the_table_has_no_tri
     assert path.read_text(encoding="utf-8") == text.replace(
         "min_soak_days = 3                   # three days, as init wrote it\n", "quiet_minutes = 30\n"
     )
-    assert Policy.load(path).rule(Lane.STABLE).quiet_minutes == 30
+    assert settings_at(path).rule(Lane.STABLE).quiet_minutes == 30
 
 
 @pytest.mark.parametrize("trigger", ["quiet_minutes = 60", 'schedule = ["Mon 07:00 UTC"]', "milestone = true"])

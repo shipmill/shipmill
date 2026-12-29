@@ -3,8 +3,8 @@ and the key keeps working, with no row, for an interactive session (D-15)"""
 
 import pytest
 
+from shipmill.commands._doctor.agent_rows import WAITING_ROW
 from shipmill.commands._doctor.row import Row
-from shipmill.deprecations import WAITING_ROW
 from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo

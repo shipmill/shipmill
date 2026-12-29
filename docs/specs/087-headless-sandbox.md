@@ -447,8 +447,8 @@ confined.
 - D-48: refined for `[agents.sandbox]` and `[agents.sandbox.grant]` widenings, which classify `security` at `ask` whatever `[decisions]` sets; a new `D-n` records it with its build issue
 - D-54: `SHIPMILL_APP_KEY` names the key the session keeps
 - D-55: a refusal and a host that can't confine are reported on the host, not filed on GitHub
-- D-63: the default changes in a release after the opt-in, with the flag deprecated before it is refused
-- D-64: a malformed escape key or a failed tunnel costs only itself; the session runs narrower, never wider
+- D-242 (supersedes D-63): the default changes in a release after the opt-in, with the flag deprecated before it is refused
+- D-243 (supersedes D-64): a malformed escape key or a failed tunnel costs only itself; the session runs narrower, never wider
 - D-82: the hook's `uv run` rule is unchanged
 - D-228: a grant's actor is read from GitHub's own record of who wrote it, as an answer's is; unlike a relay, nothing the App writes counts, so a `Decision by` relay grants nothing
 - D-105: `GH_CONFIG_DIR`, the uv cache outside the git dir, the `permissions.allow` check, and tunnels after a follow-up probe, from the macOS probe; that probe (#1588) found no setting that opens one local port to every client, so tunnels go through `local_ports` (`allowLocalBinding`), which a new `D-n` records with S-087-10's build issue

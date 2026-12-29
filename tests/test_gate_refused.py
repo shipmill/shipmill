@@ -13,10 +13,11 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import InFlight, LastResult, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.host.git import Git
-from shipmill.refused import PLUGIN_UPDATE
 from shipmill.store.gate_records import TICK
 from tests.test_gate_tick_report import AT, SINCE, gate_line, ticked
 
+from .refused_keys import PLUGIN_UPDATE
+from .settings_files import whole
 from .tick_parts import load_tick
 
 REPO = "romamo/demo"
@@ -35,7 +36,7 @@ def checkout(root: Path, config: str) -> Git:
     git = Git(root)
     git.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
     (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(whole(config), encoding="utf-8")
     return git
 
 

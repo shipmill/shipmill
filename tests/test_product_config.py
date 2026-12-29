@@ -13,8 +13,9 @@ import pytest
 from shipmill.commands import plan
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import is_plain_repo
-from shipmill.policy import Policy
-from shipmill.policy.agents import AgentsConfig, ProductConfig
+from shipmill.host.checkout import gate_agents
+from shipmill.policy import read_settings
+from shipmill.policy.agents import ProductConfig
 
 from .conftest import POLICY, Repo
 from .gh_main import main
@@ -48,7 +49,7 @@ def _readers(repo: Repo) -> list[ShipmillError]:
     errors = []
     for read in (
         lambda: planned(repo),
-        lambda: AgentsConfig.load(repo.root),
+        lambda: gate_agents(repo.root, "acme/app"),
         lambda: ProductConfig.load(repo.root),
     ):
         with pytest.raises(ShipmillError) as caught:
@@ -75,14 +76,14 @@ def test_s038_1_a_product_table_parses_in_plan_and_the_gates_loader(
 ) -> None:
     text = POLICY + AGENTS + f"\n[product]\n{table}\n"
     repo.write(repo.policy_file, text)
-    assert Policy.parse(tomllib.loads(text), "shipmill.toml").product == expected
-    assert AgentsConfig.load(repo.root).app_id == APP_ID
+    assert read_settings(tomllib.loads(text), "shipmill.toml").product == expected
+    assert gate_agents(repo.root, "acme/app").app_id == APP_ID
     assert ProductConfig.load(repo.root) == expected
 
 
 def test_s038_1_without_a_product_table_nothing_is_read(repo: Repo) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS)
-    assert Policy.parse(tomllib.loads(POLICY + AGENTS), "shipmill.toml").product is None
+    assert read_settings(tomllib.loads(POLICY + AGENTS), "shipmill.toml").product is None
     assert ProductConfig.load(repo.root) is None
 
 
@@ -117,11 +118,11 @@ STANDALONE = "\n[product]\nstandalone = true\n"
 def test_s043_1_standalone_parses_as_no_product_table(repo: Repo, agents: str) -> None:
     text = POLICY + agents + STANDALONE
     repo.write(repo.policy_file, text)
-    assert Policy.parse(tomllib.loads(text), "shipmill.toml").product is None
+    assert read_settings(tomllib.loads(text), "shipmill.toml").product is None
     assert ProductConfig.load(repo.root) is None
     assert ProductConfig.of_text(text, "acme/api:.github/shipmill.toml") is None
     if agents:
-        assert AgentsConfig.load(repo.root, REPO).app_id == APP_ID
+        assert gate_agents(repo.root, REPO).app_id == APP_ID
 
 
 @pytest.mark.parametrize(
@@ -163,7 +164,7 @@ def test_s038_2_repos_without_the_app_exits_2_saying_the_coordinator_needs_it(re
         ProductConfig.load(repo.root)
     if agents:
         with pytest.raises(ShipmillError, match=r"repos needs \[agents\] app_id; the coordinator"):
-            AgentsConfig.load(repo.root)
+            gate_agents(repo.root, "acme/app")
 
 
 def test_s038_2_a_component_needs_no_app(repo: Repo) -> None:
@@ -178,9 +179,9 @@ def test_s101_2_a_component_that_sets_the_outcomes_limit_is_refused_naming_the_h
     text = POLICY + AGENTS + "outcomes = 3\n" + COMPONENT
     repo.write(repo.policy_file, text)
     for read in (
-        lambda: Policy.parse(tomllib.loads(text), "shipmill.toml"),
+        lambda: read_settings(tomllib.loads(text), "shipmill.toml"),
         lambda: planned(repo),
-        lambda: AgentsConfig.load(repo.root),
+        lambda: gate_agents(repo.root, "acme/app"),
     ):
         with pytest.raises(ShipmillError, match=rf"\[agents\] outcomes is set in a component of {HOME}") as caught:
             read()
@@ -193,9 +194,9 @@ def test_s101_2_the_home_and_a_lone_repo_keep_their_outcomes_limit(repo: Repo) -
         POLICY + AGENTS + 'outcomes = 3\n\n[product]\nrepos = ["acme/api"]\n',
     ):
         repo.write(repo.policy_file, text)
-        policy = Policy.parse(tomllib.loads(text), "shipmill.toml")
+        policy = read_settings(tomllib.loads(text), "shipmill.toml")
         assert policy.agents is not None and policy.agents.outcomes == 3
-        assert AgentsConfig.load(repo.root).outcomes == 3
+        assert gate_agents(repo.root, "acme/app").outcomes == 3
 
 
 # -- S-106-28 --------------------------------------------------------------------------------
@@ -205,9 +206,9 @@ def test_s106_28_a_component_that_sets_the_projects_limit_is_refused_naming_the_
     text = POLICY + AGENTS + "projects = 2\n" + COMPONENT
     repo.write(repo.policy_file, text)
     for read in (
-        lambda: Policy.parse(tomllib.loads(text), "shipmill.toml"),
+        lambda: read_settings(tomllib.loads(text), "shipmill.toml"),
         lambda: planned(repo),
-        lambda: AgentsConfig.load(repo.root),
+        lambda: gate_agents(repo.root, "acme/app"),
     ):
         with pytest.raises(ShipmillError, match=rf"\[agents\] projects is set in a component of {HOME}") as caught:
             read()
@@ -220,9 +221,9 @@ def test_s106_28_the_home_and_a_lone_repo_keep_their_projects_limit(repo: Repo) 
         POLICY + AGENTS + 'projects = 2\n\n[product]\nrepos = ["acme/api"]\n',
     ):
         repo.write(repo.policy_file, text)
-        policy = Policy.parse(tomllib.loads(text), "shipmill.toml")
+        policy = read_settings(tomllib.loads(text), "shipmill.toml")
         assert policy.agents is not None and policy.agents.projects == 2
-        assert AgentsConfig.load(repo.root).projects == 2
+        assert gate_agents(repo.root, "acme/app").projects == 2
 
 
 # -- S-065-7 (S-038-10 dropped) --------------------------------------------------------------

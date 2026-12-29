@@ -12,7 +12,7 @@ from shipmill.domain.items.credit import Message, Messages
 from shipmill.forge.gh_merge import with_body
 from shipmill.forge.merge_settings import MergeMethods
 from shipmill.host.checkout import gh_identity
-from shipmill.policy.agents import AgentsConfig, MergeMethod
+from shipmill.policy.agents import MergeMethod, read_agents
 from shipmill.policy.table import CONFIG_PATH, Table
 
 from .conftest import POLICY, Repo
@@ -45,10 +45,10 @@ def agents(merge: object | None) -> Table:
 
 
 def test_s072_1_merge_reads_as_squash_without_the_key_and_as_set_with_it(tmp_path: Path) -> None:
-    assert AgentsConfig.parse(agents(None)).merge is None  # no key: the default, which doctor names
-    assert AgentsConfig.parse(agents(None)).merge_method is MergeMethod.SQUASH
-    assert AgentsConfig.parse(agents("squash")).merge_method is MergeMethod.SQUASH
-    assert AgentsConfig.parse(agents("merge")).merge_method is MergeMethod.MERGE
+    assert read_agents(agents(None)).merge is None  # no key: the default, which doctor names
+    assert read_agents(agents(None)).merge_method is MergeMethod.SQUASH
+    assert read_agents(agents("squash")).merge_method is MergeMethod.SQUASH
+    assert read_agents(agents("merge")).merge_method is MergeMethod.MERGE
     (tmp_path / CONFIG_PATH).parent.mkdir()
     (tmp_path / CONFIG_PATH).write_text(POLICY + WITH_APP, encoding="utf-8")
     assert gh_identity(tmp_path).merge_method is MergeMethod.SQUASH
@@ -59,7 +59,7 @@ def test_s072_1_merge_reads_as_squash_without_the_key_and_as_set_with_it(tmp_pat
 @pytest.mark.parametrize("value", ["rebase", "Merge", "", "squash-merge", True, 1, ["merge"]])
 def test_s072_1_any_other_merge_fails_to_load_naming_the_key_and_both_values(tmp_path: Path, value: object) -> None:
     with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
-        AgentsConfig.parse(agents(value))
+        read_agents(agents(value))
     message = str(raised.value)
     assert '[agents] merge must be "squash" or "merge"' in message and repr(value) in message
     (tmp_path / CONFIG_PATH).parent.mkdir()

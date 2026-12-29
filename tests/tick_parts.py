@@ -95,7 +95,6 @@ from shipmill.reconcile.running import busy
 from shipmill.reconcile.state_read import StateRead, WatchState
 from shipmill.reconcile.walk import Rows, WalkInput
 from shipmill.reconcile.walk import walk as v2_walk
-from shipmill.refused import CATALOGUE
 from shipmill.store import gate_records
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.host_pause import HostSeams
@@ -203,7 +202,7 @@ def tick_lines(
 
 
 def load_tick(path: Path) -> TickRecord | None:
-    return gate_records.load_tick(path, CATALOGUE)
+    return gate_records.load_tick(path)
 
 
 def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timedelta, land: Autonomy) -> Decision:

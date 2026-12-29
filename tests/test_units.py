@@ -18,7 +18,7 @@ from shipmill.forge.issue_gh import GhCli
 from shipmill.forge.land_gh import NOTES_LIMIT
 from shipmill.forge.release_writes import ProposalGh
 from shipmill.ops.release_proposal import Outcome, marker, upsert
-from shipmill.policy import Lane, Policy, Style
+from shipmill.policy import Lane, Policy, Style, read_settings
 from shipmill.policy.schedule import Freeze, Window
 
 from .conftest import POLICY
@@ -93,7 +93,7 @@ class TestPolicy:
     def load(self, text: str) -> Policy:
         import tomllib
 
-        return Policy.parse(tomllib.loads(text), "policy")
+        return read_settings(tomllib.loads(text), "policy")
 
     def test_loads(self) -> None:
         policy = self.load(POLICY)
@@ -387,7 +387,7 @@ class TestEnvironments:
     def load(self, text: str) -> Policy:
         import tomllib
 
-        return Policy.parse(tomllib.loads(text), "policy")
+        return read_settings(tomllib.loads(text), "policy")
 
     def test_loads_in_order(self) -> None:
         policy = self.load(

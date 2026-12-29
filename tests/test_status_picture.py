@@ -54,12 +54,12 @@ REPO = "acme/web"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
 SHA = "a" * 40
 VERSION = Row("SHIPMILL_VERSION", "shipmill", "latest v0.26.0; plugin: user 0.26.0, local 0.26.0 (/x)", False)
-AGENTS = AgentsConfig(prompt="/triage {repo}", prs=True, retry_hours=24, app_id=7, mode=Mode.HEADLESS)
+AGENTS = AgentsConfig(prompt="/triage {repo}", retry_hours=24, app_id=7, mode=Mode.HEADLESS)
 APP = Identity(7, "acme-bot", 99, Path("/k.pem"))
 FILES = JobFiles(Path("/u/Library/LaunchAgents/web.plist"), Path("/u/gate.log"), 501)
 JOB = Job(dt.timedelta(minutes=15), True, False, "0", NOW - dt.timedelta(minutes=4), "QUIET: nothing", False, FILES)
 GATE = Gate(AGENTS, True, True, JOB, None, APP, None, None)
-NO_PRS = dataclasses.replace(AGENTS, prs=False)
+NO_PRS = dataclasses.replace(AGENTS)
 CHECKOUT = Path("/src/web")
 # spec 040: the autonomy line after the repo line, every stage at its default (S-040-10)
 AUTONOMY = (

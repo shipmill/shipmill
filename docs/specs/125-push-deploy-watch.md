@@ -201,7 +201,7 @@ Adds: `deploy`, `Environment.push`, `move_branch`, `shipmill/rollback/<env>`, `c
 - D-8: a hold turns the rollback from act into propose
 - D-9: `contents: write` is asked for only where a push environment sets `health`
 - D-31: the deploy workflow redeploys; shipmill moves only its own reference, the rollback branch
-- D-63: a config without `deploy` loads and behaves as before
+- D-242 (supersedes D-63): a config without `deploy` loads and behaves as before
 - D-141: the rollback's branch move and dispatch go with the token operate dispatches with, the App's when the caller passes `SHIPMILL_OPERATE_KEY`
 - D-143: a push environment is rolled back through shipmill's own rollback branch (added by this spec's pull request)
 

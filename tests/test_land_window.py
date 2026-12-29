@@ -21,7 +21,6 @@ from .conftest import POLICY, Repo
 from .doctoring import doctor
 from .moved_commands import Ran, answer, command, refused_by, text
 from .test_decide_cli import commit
-from .test_v2_imports import ALLOWED
 
 WINDOW = """
 [land.window]
@@ -329,9 +328,8 @@ def test_a_pull_request_is_held_by_a_label_and_let_through_by_a_bypass() -> None
 
 
 def test_s171_13_the_window_is_read_from_policy_domain_and_forge() -> None:
-    """S-171-13: no module `shipmill.land_window` is left, `ALLOWED` names none, and each hold has its code"""
+    """S-171-13: no module `shipmill.land_window` is left, and each hold has its code"""
     assert importlib.util.find_spec("shipmill.land_window") is None
-    assert not [entry for entry in ALLOWED if entry[1] == "shipmill.land_window"]
     assert at.__module__ == "shipmill.policy.land_window" and queued.__module__ == "shipmill.domain.items.window"
     assert held_merges.last_held_merge.__module__ == "shipmill.forge.held_merges"
     assert set(HOLD_CODES) == set(Hold)

@@ -1,5 +1,5 @@
 """Spec 166 section 6, build 6 (#3272): `policy/`, the settings types and their parsers, the strict
-`load`, the raw read, `RefusedKey`, and the old reader's wrapper in `refused.py`"""
+`load`, the raw read and `RefusedKey`"""
 
 import ast
 import json
@@ -12,15 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import ops, policy, refused
+from shipmill import ops, policy
 from shipmill.domain import ShipmillError
-from shipmill.domain.release.lane import Lane
-from shipmill.policy import KeyCode, Policy, RefusedKey, Settings
-from shipmill.policy.agents import AgentsConfig, Credit, MergeMethod
+from shipmill.policy import KeyCode, RefusedKey, Settings
+from shipmill.policy.agents import MergeMethod
 from shipmill.policy.autonomy import Autonomy
-from shipmill.policy.release import NoticesConfig
-from shipmill.policy.roadmap import RoadmapConfig
-from shipmill.policy.table import CONFIG_PATH, Table
+from shipmill.policy.table import CONFIG_PATH
 
 from .moved_commands import moved
 
@@ -62,11 +59,6 @@ def config(stable: str = "", agents: str = "", tail: str = "", prompt: str = PRO
     return BASE.format(stable=stable, agents=agents, tail=tail, prompt=prompt)
 
 
-def legacy(text: str, platform: str = "darwin") -> Settings:
-    """The old reader, `Policy.parse`, on the text"""
-    return Policy.parse(policy.raw(text, WHERE), WHERE, platform)
-
-
 # The catalogued keys and readings of section 6's table, each as a config sets it
 CATALOGUED = {
     "min_soak_days": {"stable": "min_soak_days = 3"},
@@ -103,11 +95,10 @@ def test_s166_1_policy_is_a_package_exporting_every_name_the_old_tree_imports() 
     assert (src / "policy" / "__init__.py").is_file() and not (src / "policy.py").exists()
     names = imported_names([src, ROOT / "tests", ROOT / "skills"])
     before = {"Policy", "Style", "Lane", "BumpFrom", "Mode", "VersionFiles", "HooksConfig"}
-    assert before | {"NoticesConfig", "SOAK_REMOVED"} <= names
+    assert before <= names
     for name in names - {module.name for module in pkgutil.iter_modules(policy.__path__)}:
         assert hasattr(policy, name), name
     assert policy.Policy is policy.Settings
-    assert refused.MIN_SOAK_DAYS.removed == policy.SOAK_REMOVED
 
 
 def test_s166_1_importing_the_package_loads_none_of_its_modules() -> None:
@@ -124,12 +115,10 @@ def test_s166_1_importing_the_package_loads_none_of_its_modules() -> None:
 
 
 def test_s166_16_load_returns_one_settings_for_shipmills_own_config() -> None:
-    """S-166-16: shipmill's own `.github/shipmill.toml` loads strictly into one `Settings`, the
-    same settings the old reader reads, since it sets no catalogued key"""
+    """S-166-16: shipmill's own `.github/shipmill.toml` loads strictly into one `Settings`"""
     text = (ROOT / CONFIG_PATH).read_text(encoding="utf-8")
     found = policy.load(text, WHERE)
     assert isinstance(found, Settings) and found.name == "shipmill" and found.refused == ()
-    assert found == legacy(text)
 
 
 @pytest.mark.parametrize("key", sorted(CATALOGUED))
@@ -239,14 +228,11 @@ def test_3346_load_refuses_a_command_or_a_zone_it_cant_read(text: str, named: st
 
 def test_s166_17_load_reads_no_level_from_the_prompt() -> None:
     """S-166-17 (R-9): a config with an [agents] prompt that says "merge when green" and no
-    [autonomy] level reads land = "propose", in the old reader too (#3490)"""
+    [autonomy] level reads land = "propose" (#3490)"""
     text = config(prompt=f"{PROMPT}; merge when green")
     found = policy.load(text, WHERE)
     assert found.autonomy.land is Autonomy.PROPOSE
     assert found.agents is not None and found.agents.autonomy.land is Autonomy.PROPOSE
-    old = legacy(text)
-    assert old.autonomy.land is Autonomy.PROPOSE
-    assert old.agents is not None and old.agents.autonomy == old.autonomy
 
 
 # -- S-166-18: a malformed [agents.sandbox] key is a RefusedKey in the settings -------------------
@@ -272,8 +258,8 @@ def test_s166_18_a_key_this_host_cant_open_is_coded_off_host() -> None:
 
 
 def test_s166_18_the_code_takes_no_part_in_comparing_refusals() -> None:
-    """O-10: a refusal compares and hashes as it did before it had a code, so the old reader's
-    once-per-command set and the tick's stored refusals read it as before"""
+    """O-10: a refusal compares and hashes as it did before it had a code, so the tick's
+    stored refusals read it as before"""
     plain = RefusedKey("[agents.sandbox]", "domains", "087", "each declared domain", "fix it", why="bad")
     coded = replace(plain, code=KeyCode.MALFORMED)
     assert plain == coded and hash(plain) == hash(coded)
@@ -284,8 +270,9 @@ def test_s166_18_the_code_takes_no_part_in_comparing_refusals() -> None:
 
 def test_s166_19_load_keeps_the_defaults_main_read() -> None:
     """S-166-19: for a config that sets none of them, each of section 6's defaults is as `main`
-    read it before 4.0, and as the old reader reads it"""
-    for found in (policy.load(config(), WHERE), legacy(config())):
+    read it before 4.0"""
+    found = policy.load(config(), WHERE)
+    if found:
         agents = found.agents
         assert agents is not None
         assert found.autonomy.revert is Autonomy.OBSERVE
@@ -297,102 +284,6 @@ def test_s166_19_load_keeps_the_defaults_main_read() -> None:
         assert found.decisions.earned is None
         assert found.environments["production"].probes == ()
         assert (agents.idle_days, agents.parked_days) == (3, 7)
-
-
-# -- S-166-20: the old reader reads every config as it did ---------------------------------------
-
-
-def test_s166_20_the_old_reader_drops_the_catalogued_keys_with_the_refusals_main_said(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """S-166-20 (D-64): min_soak_days and plugin_update are dropped with the refusals and the
-    stderr lines `main` gave, and the rest reads as `load` reads it"""
-    text = config(stable="min_soak_days = 3", agents="plugin_update = true")
-    found = legacy(text)
-    assert found.refused == (refused.MIN_SOAK_DAYS, refused.PLUGIN_UPDATE)
-    assert found.lane_off(Lane.STABLE) is refused.MIN_SOAK_DAYS
-    assert found.agents is not None and found.agents.refused == (refused.PLUGIN_UPDATE,)
-    assert replace(found, agents=replace(found.agents, refused=()), refused=()) == policy.load(config(), WHERE)
-    path = tmp_path / "shipmill.toml"
-    path.write_text(text, encoding="utf-8")
-    refused.begin()
-    assert Policy.load(path, "darwin") == found
-    assert capsys.readouterr().err.splitlines() == [
-        "shipmill: refused: [lanes.stable] min_soak_days was removed (spec 029); delete it, or run shipmill"
-        " upgrade --apply stable-every-batch; the stable lane is off",
-        "shipmill: refused: [agents] plugin_update was removed (spec 031); delete it",
-    ]
-
-
-def test_s166_20_the_old_reader_reads_each_deprecated_key_as_main_did() -> None:
-    """S-166-20 (D-63): the deprecated keys load and read as before, and nothing else changes"""
-    agents = "\n".join(CATALOGUED[k]["agents"] for k in ("prs", "credit", "notify", "remind_hours", "state_labels"))
-    tail = f"{CATALOGUED['roadmap']['tail']}\n\n{CATALOGUED['notices']['tail']}"
-    found = legacy(config(agents=agents, tail=tail))
-    assert found.agents is not None
-    assert (found.agents.prs, found.agents.credit, found.agents.notify) == (True, Credit.DECIDER, False)
-    assert (found.agents.remind_hours, found.agents.state_labels) == (4, True)
-    assert found.roadmap == RoadmapConfig(wip=3) and found.notices == NoticesConfig(pin="uvx demo=={version}")
-    plain = replace(
-        found,
-        agents=replace(found.agents, prs=None, credit=None, notify=None, remind_hours=None, state_labels=None),
-        roadmap=None,
-        notices=None,
-    )
-    assert plain == policy.load(config(), WHERE)
-
-
-# The allowed lists of the unknown-keys refusal as `main` wrote them, the deprecated keys included
-MAIN_TOP = (
-    "['after_stamp', 'agents', 'autonomy', 'bot', 'branch', 'bump', 'changelog', 'decisions', 'downstream',"
-    " 'environments', 'gates', 'hooks', 'land', 'lanes', 'mode', 'name', 'notices', 'operate', 'product',"
-    " 'publish', 'release', 'requires', 'roadmap', 'trends', 'version_files', 'version_lines']"
-)
-MAIN_AGENTS = (
-    "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity',"
-    " 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days',"
-    " 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', 'roles',"
-    " 'sandbox', 'self_found_held_since', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
-)
-
-
-@pytest.mark.parametrize(
-    ("text", "message"),
-    [
-        (
-            "nope = 1\n" + config(),
-            f"{WHERE}: unknown keys ['nope']; allowed: {MAIN_TOP}",
-        ),
-        (
-            config(agents="nope = 1\nprs = true"),
-            f"{WHERE} [agents]: unknown keys ['nope']; allowed: {MAIN_AGENTS}",
-        ),
-        (config(agents="remind_hours = 0"), f"{WHERE} [agents]: remind_hours must be in 1..168, got 0"),
-        (
-            config(agents='credit = "x"'),
-            f'{CONFIG_PATH}: [agents] credit must be "off" (the default) or "decider", got \'x\'',
-        ),
-        (config(agents="prs = 1"), f"{WHERE} [agents]: prs must be true or false, got 1"),
-        (config(tail="roadmap = 1"), f"{WHERE} [agents]: unknown keys ['roadmap']; allowed: {MAIN_AGENTS}"),
-        (config(tail="[roadmap]\nwip = 0"), f"{WHERE} [roadmap]: wip must be in 1..100, got 0"),
-    ],
-)
-def test_s166_20_the_old_reader_refuses_with_mains_messages(text: str, message: str) -> None:
-    """S-166-20: a config the old reader refuses is refused with `main`'s words, the allowed
-    lists naming the deprecated keys it still reads"""
-    with pytest.raises(ShipmillError) as raised:
-        legacy(text)
-    assert str(raised.value) == message
-    assert raised.value.fix is None  # the tick records no fix the old reader didn't name (spec 048)
-
-
-def test_s166_20_agents_parse_alone_reads_as_main_did() -> None:
-    """S-166-20: `AgentsConfig.parse`, the old reader of one table, drops plugin_update and reads
-    the deprecated keys, as before"""
-    table = Table({"prompt": PROMPT, "plugin_update": True, "prs": False, "credit": "off"}, f"{WHERE} [agents]")
-    found = AgentsConfig.parse(table)
-    assert (found.prs, found.credit, found.refused) == (False, Credit.OFF, (refused.PLUGIN_UPDATE,))
-    assert found.autonomy.land is Autonomy.PROPOSE
 
 
 # -- S-166-21: the raw read ------------------------------------------------------------------------

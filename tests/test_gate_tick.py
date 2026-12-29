@@ -52,7 +52,7 @@ def test_s048_6_a_failing_decision_exits_2_and_every_other_one_0(decision: Decis
 def test_s048_6_a_tick_a_release_error_ends_exits_2(checkout: Git, tmp_path: Path) -> None:
     """The CLI end to end: the checkout's origin is another repo, so the tick ends on its error"""
     env = {**os.environ, "HOME": str(tmp_path / "home")}
-    command = [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(checkout.root)]
+    command = [sys.executable, "-c", "from shipmill.commands.entry import run; run()", "--repo", str(checkout.root)]
     done = subprocess.run([*command, "gate", "romamo/other"], capture_output=True, text=True, env=env)
     assert done.returncode == 2
     assert done.stderr.startswith(f"shipmill: {checkout.root}'s origin is https://github.com/romamo/demo.git")

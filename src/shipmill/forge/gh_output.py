@@ -2,11 +2,11 @@
 `RE_ALLOWED`: gh's error text (a transient failure, a client error, a rate limit), the status
 line `gh api --include` prints, the lines shipmill's own budget says, and the words of a gh call
 the budget and the kinds read (an endpoint), and a merge's words. Each pattern is lifted as it was
-from `scripts/gh_call.py`, `github_budget.py`, `gh_kind.py` and the module `shipmill gh` was"""
+from the module that held its rule"""
 
 import re
 
-# -- gh's output, lifted from scripts/gh_call.py (S-011-11, S-011-21 to S-011-23) ----------------
+# -- gh's output, which `forge.gh_call` reads (S-011-11, S-011-21 to S-011-23) ----------------
 
 # a failure whose stderr names one of these is transient: a server error, a timeout, a reset
 # or refused connection, or a cut-off response

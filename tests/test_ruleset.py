@@ -9,10 +9,10 @@ import pytest
 
 from shipmill.commands.ruleset import read
 from shipmill.domain.release.branch_ruleset import RELEASE_BRANCHES
-from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
 from .moved_commands import ran
+from .settings_files import settings_at
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = 42
@@ -152,7 +152,7 @@ def test_s054_20_this_repositorys_ruleset_requires_check_and_lets_only_the_app_p
     follows it is pinned in test_land_environment.py and test_move_major_tag_app.py. The live
     half, a release with no person and a push the rules refuse, is in the spec's Verification
     (#1180, #1082)"""
-    policy = Policy.load(ROOT / ".github" / "shipmill.toml")
+    policy = settings_at(ROOT / ".github" / "shipmill.toml")
     assert policy.agents is not None and policy.release_app_id not in (None, policy.agents.app_id)
     body = read(ROOT).body
     assert body["conditions"] == {"ref_name": {"include": ["~DEFAULT_BRANCH", RELEASE_BRANCHES], "exclude": []}}

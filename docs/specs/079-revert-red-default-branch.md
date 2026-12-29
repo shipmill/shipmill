@@ -240,7 +240,7 @@ and `tests/test_base_red.py`, `tests/test_revert.py`.
 - D-48
 - D-54
 - D-58
-- D-63
+- D-242 (supersedes D-63)
 - D-75
 
 ## Issues

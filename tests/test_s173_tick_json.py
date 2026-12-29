@@ -12,10 +12,10 @@ from shipmill.domain.gate.gate_records import Action, Phases, Ready, WaitFrom
 from shipmill.domain.gate.launched import OneLaunch, SessionBegun, TickLaunch, waits
 from shipmill.domain.gate.tick_report import TickBeside, TickReport, TickTold, errored, recorded
 from shipmill.policy.refused_key import RefusedKey
-from shipmill.refused import CATALOGUE
 from shipmill.store.gate_records import load_tick, save_tick
 
 from .fixtures.gate_records.write import rewritten
+from .refused_keys import MIN_SOAK_DAYS
 from .tick_world import HOUR, MINUTE, NOW
 
 TICK = Path(__file__).parent / "fixtures" / "gate_records" / "tick.json"
@@ -28,14 +28,14 @@ def report(told: TickTold, launch: OneLaunch | None = None) -> TickReport:
 
 
 def test_s173_23_a_tick_records_the_refusals_its_settings_name_whatever_it_did(tmp_path: Path) -> None:
-    """R-16: the settings name the keys they ran without, so the catalogue is where they come from"""
-    told, path = TickTold(refused=(CATALOGUE[0], MALFORMED)), tmp_path / "tick.json"
+    """R-16: the settings name the keys they ran without"""
+    told, path = TickTold(refused=(MIN_SOAK_DAYS, MALFORMED)), tmp_path / "tick.json"
     launched = recorded(report(told), None, NOW, Phases())
     failed = errored("it failed", "shipmill gate --dry-run", told, None, NOW, Phases())
     assert launched.action == "LAUNCH" and launched.failing is None
     for record in (launched, failed):
         save_tick(path, record)
-        assert json.loads(path.read_text(encoding="utf-8"))["refused"] == [CATALOGUE[0].record(), MALFORMED.record()]
+        assert json.loads(path.read_text(encoding="utf-8"))["refused"] == [MIN_SOAK_DAYS.record(), MALFORMED.record()]
 
 
 def test_s173_24_the_last_ticks_refusals_read_as_written_and_are_matched_to_nothing(tmp_path: Path) -> None:
@@ -44,7 +44,7 @@ def test_s173_24_the_last_ticks_refusals_read_as_written_and_are_matched_to_noth
     found = load_tick(TICK)
     assert found is not None
     asked = found.refused[0]
-    assert asked.record() == CATALOGUE[0].record() and asked != CATALOGUE[0]  # its lane is the catalogue's alone
+    assert asked.record() == MIN_SOAK_DAYS.record() and asked == MIN_SOAK_DAYS
     save_tick(tmp_path / "tick.json", found)
     assert (tmp_path / "tick.json").read_text(encoding="utf-8") == rewritten(TICK.read_text(encoding="utf-8"))
 

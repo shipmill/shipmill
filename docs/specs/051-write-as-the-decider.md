@@ -186,7 +186,7 @@ approved the work, never an outside author of a request.
 - D-54
 - D-61
 - D-62
-- D-63
+- D-242 (supersedes D-63)
 - D-65
 - D-170 (supersedes D-133)
 

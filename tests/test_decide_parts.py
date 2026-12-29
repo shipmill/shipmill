@@ -6,7 +6,7 @@ import pytest
 
 from shipmill.commands import decide_levels
 from shipmill.domain.errors import ShipmillError
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.decide import DecisionPolicy, Level, Part, Zone
 
 from .conftest import POLICY, Repo
@@ -22,7 +22,7 @@ WORKFLOWS = '[decisions.paths.security]\n".github/workflows/**" = "notify"\n'
 
 
 def decisions(text: str) -> DecisionPolicy:
-    return Policy.parse(tomllib.loads(POLICY + "\n" + text), "shipmill.toml").decisions
+    return read_settings(tomllib.loads(POLICY + "\n" + text), "shipmill.toml").decisions
 
 
 def refused(text: str) -> str:

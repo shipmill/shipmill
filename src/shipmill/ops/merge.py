@@ -535,7 +535,7 @@ class _Record:
 
 def bodied(hub: MergeHub, ask: Ask, held: Held) -> tuple[str | None, bool]:
     """The body the merge sends (None: gh's own), and whether it goes out as a person. Spec 049's records and spec
-    119's origin read the pull request once, as the App; with [agents] author set (or the deprecated credit) the
+    119's origin read the pull request once, as the App; with [agents] author set the
     body names who decided it, and in assisted mode the merge goes out as its decider (S-051-7, S-051-11). The
     origin lines go after any credit's trailers (S-119-7)"""
     flags = ask.flags

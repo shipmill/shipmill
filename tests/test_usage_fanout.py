@@ -16,7 +16,8 @@ from shipmill.commands import usage as usage_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.usage_windows import Fanout, usage_room, usage_windows
 from shipmill.domain.gate.usage_windows import UsageWindow as Window
-from shipmill.policy.agents import AgentsConfig
+from shipmill.host.checkout import gate_agents
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import Table
 
 from .conftest import POLICY, at_origin_head, inited_checkout
@@ -139,7 +140,7 @@ def test_s157_9_no_claude_on_path_exits_2(tmp_path: Path) -> None:
 
 
 def agents(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 def test_s157_10_fanout_usage_has_no_default_and_reads_a_whole_percent() -> None:
@@ -178,7 +179,7 @@ def test_s157_10_a_bad_key_stops_usage(
 
 def test_s157_10_a_config_without_the_key_loads_as_before(tmp_path: Path) -> None:
     root = checkout(tmp_path, "claim_minutes = 90\n")
-    loaded = AgentsConfig.load(root)
+    loaded = gate_agents(root, "acme/app")
     assert loaded.fanout_usage is None
     assert loaded.claim_minutes == 90
 

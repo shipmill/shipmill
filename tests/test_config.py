@@ -12,18 +12,19 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands._doctor.row import Row
-from shipmill.deprecations import warnings
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.measures.drift import Series
 from shipmill.domain.release.version import Part
+from shipmill.host.checkout import gate_agents, required
 from shipmill.ops.classify import _changelog as classify_changelog
-from shipmill.policy import BumpFrom, HooksConfig, Lane, NoticesConfig, Policy, Style, VersionFiles
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy import BumpFrom, HooksConfig, Lane, Policy, Style, VersionFiles, read_settings
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import CONFIG_PATH, Table, branch_in
 from shipmill.policy.trends import TrendsConfig
 
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
+from .settings_files import whole
 
 TOP = 'name = "demo"\n'
 CHANGELOG = '[changelog]\nstyle = "keep-a-changelog"\n'
@@ -142,23 +143,10 @@ CASES: dict[str, list[Change]] = {
     "autonomy a table": top("autonomy = 1"),
     # [agents]
     "agents unknown key": add('\n[agents]\nprompt = "/t"\nwhen = 1\n'),
-    "agents prompt required": add("\n[agents]\nprs = true\n"),
+    "agents prompt required": add("\n[agents]\nretry_hours = 24\n"),
     "agents prompt empty": add('\n[agents]\nprompt = "  "\n'),
     "agents retry range": add('\n[agents]\nprompt = "/t"\nretry_hours = 0\n'),
-    "agents prs a bool": add('\n[agents]\nprompt = "/t"\nprs = "yes"\n'),
     "agents a table": top("agents = 1"),
-    # [roadmap]
-    "roadmap unknown key": add("\n[roadmap]\nwip = 3\nvelocity = 2\n"),
-    "roadmap wip range": add("\n[roadmap]\nwip = 0\n"),
-    "roadmap cadence an integer": add('\n[roadmap]\ncadence = "2w"\n'),
-    "roadmap cadence range": add("\n[roadmap]\ncadence = 27\n"),
-    "roadmap a table": top("roadmap = 1"),
-    # [notices]
-    "notices unknown key": add("\n[notices]\nupgrade = 'uv add -U demo'\n"),
-    "notices a string": add("\n[notices]\npin = 1\n"),
-    "notices empty": add("\n[notices]\ninstall = ' '\n"),
-    "notices placeholder": add("\n[notices]\npin = \"uv add 'demo=={semver}'\"\n"),
-    "notices a table": top("notices = 1"),
     # [hooks]
     "hooks unknown key": add("\n[hooks]\nforce_push = false\n"),
     "hooks default_branch a bool": add('\n[hooks]\ndefault_branch = "false"\n'),
@@ -173,7 +161,7 @@ CASES: dict[str, list[Change]] = {
 
 
 MESSAGES: dict[str, str] = {
-    "top unknown key": "shipmill.toml: unknown keys ['colour']; allowed: ['after_stamp', 'agents', 'autonomy', 'bot', 'branch', 'bump', 'changelog', 'decisions', 'downstream', 'environments', 'gates', 'hooks', 'land', 'lanes', 'mode', 'name', 'notices', 'operate', 'product', 'publish', 'release', 'requires', 'roadmap', 'trends', 'version_files', 'version_lines']",
+    "top unknown key": "shipmill.toml: unknown keys ['colour']; allowed: ['after_stamp', 'agents', 'autonomy', 'bot', 'branch', 'bump', 'changelog', 'decisions', 'downstream', 'environments', 'gates', 'hooks', 'land', 'lanes', 'mode', 'name', 'operate', 'product', 'publish', 'release', 'requires', 'trends', 'version_files', 'version_lines']",
     "top name required": "shipmill.toml: name is required",
     "top name a string": "shipmill.toml: name must be a string, got 1",
     "top mode enum": "shipmill.toml: mode must be one of ['off', 'dry-run', 'release'], got 'on'",
@@ -251,22 +239,11 @@ MESSAGES: dict[str, str] = {
     "autonomy deploy environment name": "an environment name is letters, digits, '.', '_', or '-'; got 'pro duction'",
     "autonomy deploy unknown environment": "shipmill.toml [autonomy]: deploy.qa names no environment in [environments]; known: staging",
     "autonomy a table": "shipmill.toml: autonomy must be a table, got 1",
-    "agents unknown key": "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', 'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']",
+    "agents unknown key": "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prune_hours', 'questions', 'retry_hours', 'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'sweep_hours', 'verify', 'wip']",
     "agents prompt required": "shipmill.toml [agents]: prompt is required",
     "agents prompt empty": "shipmill.toml [agents]: prompt must not be empty",
     "agents retry range": "shipmill.toml [agents]: retry_hours must be in 1..168, got 0",
-    "agents prs a bool": "shipmill.toml [agents]: prs must be true or false, got 'yes'",
     "agents a table": "shipmill.toml: agents must be a table, got 1",
-    "roadmap unknown key": "shipmill.toml [roadmap]: unknown keys ['velocity']; allowed: ['cadence', 'wip']",
-    "roadmap wip range": "shipmill.toml [roadmap]: wip must be in 1..100, got 0",
-    "roadmap cadence an integer": "shipmill.toml [roadmap]: cadence must be an integer, got '2w'",
-    "roadmap cadence range": "shipmill.toml [roadmap]: cadence must be in 1..26, got 27",
-    "roadmap a table": "shipmill.toml: roadmap must be a table, got 1",
-    "notices unknown key": "shipmill.toml [notices]: unknown keys ['upgrade']; allowed: ['install', 'pin']",
-    "notices a string": "shipmill.toml [notices]: pin must be a string, got 1",
-    "notices empty": "shipmill.toml [notices]: install must not be empty",
-    "notices placeholder": "shipmill.toml [notices]: pin takes {version}, {tag}, and {name}; got ['semver']",
-    "notices a table": "shipmill.toml: notices must be a table, got 1",
     "hooks unknown key": (
         "shipmill.toml [hooks]: unknown keys ['force_push']; allowed: ['default_branch', 'private', 'uv_run']"
     ),
@@ -288,7 +265,7 @@ def test_each_case_has_its_message() -> None:
 @pytest.mark.parametrize("name", CASES)
 def test_the_config_refuses_with_the_same_words(name: str) -> None:
     with pytest.raises(ShipmillError) as caught:
-        Policy.parse(tomllib.loads(apply(POLICY, CASES[name])), "shipmill.toml")
+        read_settings(tomllib.loads(apply(POLICY, CASES[name])), "shipmill.toml")
     assert str(caught.value) == MESSAGES[name]
 
 
@@ -302,7 +279,7 @@ RELEASE_SIDE = [
 
 
 def test_856_an_agents_only_config_loads_without_the_release_tables() -> None:
-    policy = Policy.parse(tomllib.loads(AGENTS_ONLY), "shipmill.toml")
+    policy = read_settings(tomllib.loads(AGENTS_ONLY), "shipmill.toml")
     assert (policy.changelog_config, policy.bump_config, policy.version_files_config) == (None, None, None)
     assert policy.lanes == {}
     assert (policy.settle_minutes, policy.quiet_minutes, policy.can_break) == (0, 0, False)
@@ -326,7 +303,7 @@ def test_856_an_agents_only_config_loads_without_the_release_tables() -> None:
     ],
 )
 def test_856_a_release_setting_left_out_refuses_where_it_is_read(read: Callable[[Policy], object], table: str) -> None:
-    policy = Policy.parse(tomllib.loads(AGENTS_ONLY), "shipmill.toml")
+    policy = read_settings(tomllib.loads(AGENTS_ONLY), "shipmill.toml")
     with pytest.raises(ShipmillError) as caught:
         read(policy)
     assert str(caught.value) == (
@@ -337,25 +314,25 @@ def test_856_a_release_setting_left_out_refuses_where_it_is_read(read: Callable[
 @pytest.mark.parametrize("missing", MISSING)
 def test_856_releases_off_leaves_each_release_table_optional(missing: str) -> None:
     text = apply(POLICY.replace('mode = "release"', 'mode = "off"'), CASES[missing])
-    Policy.parse(tomllib.loads(text), "shipmill.toml")
+    read_settings(tomllib.loads(text), "shipmill.toml")
 
 
 @pytest.mark.parametrize("name", RELEASE_SIDE)
 def test_856_a_release_table_there_under_releases_off_refuses_with_the_same_words(name: str) -> None:
     text = apply(POLICY.replace('mode = "release"', 'mode = "off"'), CASES[name])
     with pytest.raises(ShipmillError) as caught:
-        Policy.parse(tomllib.loads(text), "shipmill.toml")
+        read_settings(tomllib.loads(text), "shipmill.toml")
     assert str(caught.value) == MESSAGES[name]
 
 
 def test_856_an_environment_naming_a_lane_still_refuses_with_releases_off() -> None:
     with pytest.raises(ShipmillError) as caught:
-        Policy.parse(tomllib.loads(AGENTS_ONLY + STAGING), "shipmill.toml")
+        read_settings(tomllib.loads(AGENTS_ONLY + STAGING), "shipmill.toml")
     assert str(caught.value) == "shipmill.toml [environments] [staging]: lane rc is not enabled in [lanes]"
 
 
 def test_856_a_config_that_releases_reads_its_tables_as_before() -> None:
-    policy = Policy.parse(tomllib.loads(POLICY), "shipmill.toml")
+    policy = read_settings(tomllib.loads(POLICY), "shipmill.toml")
     assert (policy.changelog, policy.style, policy.fragments) == ("CHANGELOG.md", Style.KEEP_A_CHANGELOG, None)
     assert (policy.bump_from, policy.minor_paths, policy.version_files) == (
         BumpFrom.HEADINGS,
@@ -379,50 +356,45 @@ def refusal(load: Callable[[], object]) -> str:
 
 def test_the_file_is_read_with_the_same_words(tmp_path: Path) -> None:
     path = tmp_path / ".github" / "shipmill.toml"
-    assert refusal(lambda: Policy.load(path)) == f"no release policy at {path}"
+    assert refusal(lambda: required(tmp_path)) == f"no settings at {path}"
     path.parent.mkdir()
     path.write_text("name demo\n", encoding="utf-8")
     assert (
-        refusal(lambda: Policy.load(path))
-        == f"{path}: Expected '=' after a key in a key/value pair (at line 1, column 6)"
+        refusal(lambda: required(tmp_path))
+        == f"{CONFIG_PATH}: Expected '=' after a key in a key/value pair (at line 1, column 6)"
     )
 
 
 def test_the_agents_section_alone_is_read_with_the_same_words(tmp_path: Path) -> None:
-    assert refusal(lambda: AgentsConfig.load(tmp_path)) == (
+    assert refusal(lambda: gate_agents(tmp_path, "acme/app")) == (
         f"no .github/shipmill.toml in {tmp_path}; add an [agents] section with a prompt to use the gate"
     )
     path = tmp_path / ".github" / "shipmill.toml"
     path.parent.mkdir()
     path.write_text("name demo\n", encoding="utf-8")
-    assert refusal(lambda: AgentsConfig.load(tmp_path)) == (
-        f"{path}: Expected '=' after a key in a key/value pair (at line 1, column 6)"
+    assert refusal(lambda: gate_agents(tmp_path, "acme/app")) == (
+        f"{CONFIG_PATH}: Expected '=' after a key in a key/value pair (at line 1, column 6)"
     )
-    path.write_text('name = "demo"\n', encoding="utf-8")
-    assert refusal(lambda: AgentsConfig.load(tmp_path)) == (
+    path.write_text(whole(""), encoding="utf-8")
+    assert refusal(lambda: gate_agents(tmp_path, "acme/app")) == (
         f"{path} has no [agents] section; add one with a prompt to use the gate"
     )
-    path.write_text("agents = 1\n", encoding="utf-8")
-    assert refusal(lambda: AgentsConfig.load(tmp_path)) == "shipmill.toml: agents must be a table, got 1"
-    path.write_text('[agents]\nprompt = "/t"\nwhen = 1\n', encoding="utf-8")
-    assert refusal(lambda: AgentsConfig.load(tmp_path)) == (
-        "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', 'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
+    path.write_text(whole("agents = 1\n"), encoding="utf-8")
+    assert refusal(lambda: gate_agents(tmp_path, "acme/app")) == ".github/shipmill.toml: agents must be a table, got 1"
+    path.write_text(whole('[agents]\nprompt = "/t"\nwhen = 1\n'), encoding="utf-8")
+    assert refusal(lambda: gate_agents(tmp_path, "acme/app")) == (
+        ".github/shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prune_hours', 'questions', 'retry_hours', 'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'sweep_hours', 'verify', 'wip']"
     )
 
 
 def agents(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 def test_s003_1_the_wait_keys_default_and_read_what_is_given() -> None:
     omitted = agents("")
-    # D-161: notify and remind_hours are deprecated, None when unset so doctor warns only when set
-    assert (omitted.notify, omitted.remind_hours, omitted.max_wait_minutes) == (None, None, 15)
-    given = agents("notify = false\nremind_hours = 1\nmax_wait_minutes = 10080\n")
-    assert (given.notify, given.remind_hours, given.max_wait_minutes) == (False, 1, 10080)
-    edges = agents("notify = true\nremind_hours = 168\nmax_wait_minutes = 0\n")
-    assert (edges.notify, edges.remind_hours, edges.max_wait_minutes) == (True, 168, 0)
-    assert agents("remind_hours = 24\nmax_wait_minutes = 120\n").remind_hours == 24  # larger than the stop is allowed
+    assert omitted.max_wait_minutes == 15
+    assert [agents(f"max_wait_minutes = {n}\n").max_wait_minutes for n in (10080, 0)] == [10080, 0]
 
 
 def test_s048_18_stall_minutes_defaults_to_30_and_reads_0_to_1440() -> None:
@@ -543,25 +515,19 @@ def test_no_doc_or_skill_still_names_the_removed_roadmap_plan() -> None:
 
 
 WAIT_REFUSALS = {
-    "notify = 1": "notify must be true or false, got 1",
-    'notify = "yes"': "notify must be true or false, got 'yes'",
-    "remind_hours = 0": "remind_hours must be in 1..168, got 0",
-    "remind_hours = 169": "remind_hours must be in 1..168, got 169",
-    "remind_hours = true": "remind_hours must be an integer, got True",
-    "remind_hours = 1.5": "remind_hours must be an integer, got 1.5",
     "max_wait_minutes = -1": "max_wait_minutes must be in 0..10080, got -1",
     "max_wait_minutes = 10081": "max_wait_minutes must be in 0..10080, got 10081",
     "max_wait_minutes = false": "max_wait_minutes must be an integer, got False",
     'max_wait_minutes = "4"': "max_wait_minutes must be an integer, got '4'",
     "max_wait_hours = 4": (
         "unknown keys ['max_wait_hours']; allowed: "
-        "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', "
-        "'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
+        "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prune_hours', 'questions', 'retry_hours', "
+        "'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'sweep_hours', 'verify', 'wip']"
     ),
     "wait_hours = 4": (
         "unknown keys ['wait_hours']; allowed: "
-        "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', "
-        "'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
+        "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'fanout_usage', 'identity', 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prune_hours', 'questions', 'retry_hours', "
+        "'roles', 'sandbox', 'self_found_held_since', 'stall_minutes', 'sweep_hours', 'verify', 'wip']"
     ),
 }
 
@@ -586,31 +552,8 @@ def test_s003_2_a_bad_wait_key_exits_2(tmp_path: Path) -> None:
     assert "[agents]: unknown keys ['remind_hours']" in done.stderr
 
 
-def test_d69_a_notices_section_still_loads_and_an_unknown_key_still_exits_2(tmp_path: Path) -> None:
-    # D-69 (#921) deprecates [notices] by D-63: a config that loaded keeps loading, read by nothing
-    text = POLICY + "\n[notices]\npin = \"uv add 'demo=={version}'\"\ninstall = 'uv add {name}'\n"
-    notices = Policy.parse(tomllib.loads(text), "shipmill.toml").notices
-    assert notices == NoticesConfig("uv add 'demo=={version}'", "uv add {name}")
-    assert Policy.parse(tomllib.loads(POLICY), "shipmill.toml").notices is None
-    warned = warnings(Policy.parse(tomllib.loads(text), "shipmill.toml"), "notices")
-    assert len(warned) == 1 and "D-69" in warned[0] and "spec 021" in warned[0]
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(POLICY + "\n[notices]\ninstall = 'uv add demo'\nupgrade = 'uv add -U demo'\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    done = subprocess.run(
-        [sys.executable, "-m", "shipmill", "--repo", str(tmp_path), "settle-minutes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2 and done.stderr.startswith("shipmill: ")
-    said = "shipmill.toml [notices]: unknown keys ['upgrade']; allowed: ['install', 'pin']"
-    assert refusal(lambda: Policy.load(path)) == said
-
-
 def hooks(text: str) -> HooksConfig:
-    return Policy.parse(tomllib.loads(POLICY + text), "shipmill.toml").hooks
+    return read_settings(tomllib.loads(POLICY + text), "shipmill.toml").hooks
 
 
 def test_s026_14_the_policy_reads_hooks_with_its_defaults() -> None:
@@ -630,7 +573,7 @@ def test_d82_the_policy_reads_hooks_uv_run() -> None:
 def test_889_a_git_branch_name_is_accepted(name: str) -> None:
     assert branch_in(f'branch = "{name}"\n', "shipmill.toml") == name
     text = apply(POLICY, [('branch = "main"', f'branch = "{name}"')])
-    assert Policy.parse(tomllib.loads(text), "shipmill.toml").branch == name
+    assert read_settings(tomllib.loads(text), "shipmill.toml").branch == name
 
 
 INVALID_BRANCHES = [
@@ -670,20 +613,20 @@ def test_889_a_branch_git_refuses_is_refused_naming_the_key_and_where(name: str)
     with pytest.raises(ShipmillError, match=rf"^{re.escape(where)}: branch must be a git branch name, got "):
         branch_in(text, where)
     with pytest.raises(ShipmillError, match=r"^shipmill\.toml: branch must be a git branch name"):
-        Policy.parse(tomllib.loads(apply(POLICY, [('branch = "main"\n', text)])), "shipmill.toml")
+        read_settings(tomllib.loads(apply(POLICY, [('branch = "main"\n', text)])), "shipmill.toml")
 
 
 def test_889_the_policy_refuses_an_empty_branch() -> None:
     with pytest.raises(ShipmillError, match=r"^shipmill\.toml: branch must be a git branch name, got '': it is empty$"):
-        Policy.parse(tomllib.loads(apply(POLICY, [('branch = "main"', 'branch = ""')])), "shipmill.toml")
+        read_settings(tomllib.loads(apply(POLICY, [('branch = "main"', 'branch = ""')])), "shipmill.toml")
 
 
 def trends(body: str) -> Policy:
-    return Policy.parse(tomllib.loads(POLICY + f"\n[trends]\n{body}\n"), "shipmill.toml")
+    return read_settings(tomllib.loads(POLICY + f"\n[trends]\n{body}\n"), "shipmill.toml")
 
 
 def test_s078_8_a_config_without_trends_loads_with_none() -> None:
-    assert Policy.parse(tomllib.loads(POLICY), "shipmill.toml").trends is None
+    assert read_settings(tomllib.loads(POLICY), "shipmill.toml").trends is None
 
 
 def test_s078_8_trends_reads_its_series_and_defaults() -> None:

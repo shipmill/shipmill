@@ -1,21 +1,17 @@
 """Spec 166 build 9 (#3275): the gh call path is `forge/`'s. `forge.call` owns the one loop of
-attempts (F-2); gh_call.py's rules are `forge.gh_call` and the
-scripts are a guard and a call (F-6); forge imports nothing of `store.credential_pauses` (F-4,
+attempts (F-2); gh_call.py's rules are `forge.gh_call`; forge imports nothing of `store.credential_pauses` (F-4,
 F-5); the budget's types are `BudgetRecord` and `BudgetHold`, and `RelationFailed` is named (F-3,
 O-8, O-9)"""
 
 import ast
 import datetime as dt
 import inspect
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 from shipmill import forge
 from shipmill.forge import budget, call_path, gh_run
-from shipmill.forge import gh_call as rules
 from shipmill.forge.call_ledger import CallLedger, Result
-from shipmill.scripts import gh_call as package_script
 
 from .test_s155_gh_call_path import calls_env, fake_gh
 from .test_v2_imports import imports, under
@@ -23,7 +19,6 @@ from .test_v2_imports import imports, under
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"
 FORGE = SRC / "forge"
-SKILL_SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "gh_call.py"
 
 
 def test_s166_25_forge_call_runs_the_budget_once_per_attempt(tmp_path: Path) -> None:
@@ -56,21 +51,6 @@ def test_s166_25_the_loop_of_attempts_is_forges_alone() -> None:
             continue
         text = path.read_text(encoding="utf-8")
         assert "_attempts(" not in text and "call_ran(" not in text, path
-
-
-def test_s166_25_the_scripts_hold_a_guard_and_a_call_alone() -> None:
-    """F-6: the skill's gh_call.py is the guard and the shim; shipmill.scripts.gh_call declares
-    nothing and is forge.gh_call itself, so every name and every rebinding is shared"""
-    text = SKILL_SCRIPT.read_text(encoding="utf-8")
-    tree = ast.parse(text, feature_version=(3, 10))
-    assert not [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.ClassDef | ast.Assign)]
-    *_, check, shim = tree.body
-    assert ast.unparse(check).startswith("_shipmill_guard.check(__file__, ('script', 'gh-call')")
-    assert ast.unparse(shim) == "_shipmill_guard.shim(globals(), 'shipmill.scripts.gh_call')"
-    source = ast.parse((SRC / "scripts" / "gh_call.py").read_text(encoding="utf-8"))
-    assert not [node for node in ast.walk(source) if isinstance(node, ast.FunctionDef | ast.ClassDef)]
-    assert package_script is rules and sys.modules["shipmill.scripts.gh_call"] is rules
-    assert Path(inspect.getfile(rules.run)) == FORGE / "gh_call.py"
 
 
 def test_s166_26_forge_imports_nothing_of_the_credential_pauses() -> None:
