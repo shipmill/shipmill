@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.451.0] - 2026-12-29
+
+### Changed
+
+- Decisions: D-254 records the names the merge gate stops at beside those of D-234: a near miss of `[agents]`, of
+  `[environments]` or of the `maintainer` role (#3816)
+
 ## [0.450.0] - 2026-12-29
 
 ### Changed
@@ -6590,7 +6597,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.450.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.451.0...HEAD
+[0.451.0]: https://github.com/shipmill/shipmill/compare/v0.450.0...v0.451.0
 [0.450.0]: https://github.com/shipmill/shipmill/compare/v0.449.0...v0.450.0
 [0.449.0]: https://github.com/shipmill/shipmill/compare/v0.448.5...v0.449.0
 [0.448.5]: https://github.com/shipmill/shipmill/compare/v0.448.4...v0.448.5
