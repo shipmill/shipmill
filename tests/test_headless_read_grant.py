@@ -5,10 +5,11 @@ checkout read names exactly the launching gate's repo, built at launch, never ev
 import uuid
 from pathlib import Path
 
+from shipmill.domain.gate.command_rules import rules
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.sandbox import Sandbox
-from shipmill.host.verify import Headless, rules
+from shipmill.host.verify import Headless
 
 from .test_gate_headless import Spawned
 
