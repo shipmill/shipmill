@@ -2129,12 +2129,15 @@ def check_is(seen: CheckSeen, kind: thread_marks.CheckKind) -> bool:
     return seen.check is not None and seen.check.kind is kind
 
 
+CHECK_WAITS = "check waiting on @"  # how WITH_PERSON's note starts on a waiting check (check_rule)
+
+
 def check_rule(seen: Sequence[CheckSeen], ends: list[str], shown: str, now: dt.datetime | None) -> tuple[str, str]:
     """parent_check over the comments as CheckSeen reads them"""
     newest = max((timestamp(e) for e in ends), default=None)
     waits = waiting_rule(seen, newest)
     if waits is not None:
-        return "WITH_PERSON", f"check waiting on @{waits[0]} since {waits[1]} {shown}"
+        return "WITH_PERSON", f"{CHECK_WAITS}{waits[0]} since {waits[1]} {shown}"
     after = None if now is None else after_rule(seen, newest)
     due = f"{shown}: run its ## Check"
     if now is not None and after is not None:
@@ -2192,17 +2195,24 @@ def project_check(
 
 def waiting_rule(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> tuple[str, str] | None:
     """check_waiting over the comments as CheckSeen reads them"""
-    found: CheckSeen | None = None
-    for c in seen:  # oldest first
+    at = waiting_at(seen, newest)
+    if at is None:
+        return None
+    check = seen[at].check
+    return (check.who if check is not None and check.who else seen[at].author), seen[at].stamp
+
+
+def waiting_at(seen: Sequence[CheckSeen], newest: dt.datetime | None) -> int | None:
+    """The index of the check-waiting comment that counts, or None"""
+    found: int | None = None
+    for i, c in enumerate(seen):  # oldest first
         if not c.trusted or (newest is not None and c.at <= newest):
             continue
         if check_is(c, thread_marks.CheckKind.WAITING):
-            found = c
+            found = i
         elif check_is(c, thread_marks.CheckKind.FAILED) or c.verified:
             found = None
-    if found is None or found.check is None:
-        return None
-    return found.check.who or found.author, found.stamp
+    return found
 
 
 def upstream_note(home: str | None, asks: bool) -> str:
@@ -2411,13 +2421,17 @@ def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | Non
     """S-160-21: whether an item waiting on a person has a trusted person's comment that no
     reading covers yet where it may end the wait, so the comment is read before the item waits on
     anyone (spec 160 section 3's Unread): after the question of one waiting on a reply
-    (NEEDS_DECISION), or after the newest trusted hand-off of a person's item (WITH_PERSON), where
-    it may be the done report (spec 017). Owed as readings.unread_after reads it: a trusted
-    person's text, one carrying a pasted agent line too (D-62), and an issue's assignee's after
-    its newest hand-off, trusted or not (spec 160 section 1), never another outsider's"""
+    (NEEDS_DECISION), after the newest trusted hand-off of a person's item (WITH_PERSON), where
+    it may be the done report (spec 017), or after the check-waiting comment a check waits on a
+    person by (WITH_PERSON too, spec 042), where it may be the check's result (#3812). Owed as
+    readings.unread_after reads it: a trusted person's text, one carrying a pasted agent
+    line too (D-62), and an issue's assignee's after its newest hand-off, trusted or not (spec
+    160 section 1), never another outsider's"""
     remarks = facts.comments
     if found[0] == "NEEDS_DECISION":
         at = facts_asked_at(facts, bot_login)
+    elif found[0] == "WITH_PERSON" and found[1].startswith(CHECK_WAITS):
+        at = waiting_at(remark_checks(remarks, bot_login), None)
     elif found[0] == "WITH_PERSON":
         handoffs = [
             i
