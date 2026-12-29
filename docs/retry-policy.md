@@ -204,7 +204,7 @@ is rebuilt on a fresh fetch, unless that fetch shows the sync landed; the releas
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:
 
 - gh itself has no limit unless its caller passes a `timeout`, nor has the git that
-  `gh repo clone` starts for `script fleet`
+  `gh repo clone` starts for `script fleet` (#3822)
 - a marked write the session's gh helper or a tick's shim runs (`python -m
   shipmill.forge.budget run`) carries no `call` pair, so it runs as a once write, and so do
   `shipmill gh`'s own reads and its writes not fed held stdin (`forge.gh_run.run_gh`, `_spawn`,
