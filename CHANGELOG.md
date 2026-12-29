@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.448.4] - 2026-12-29
+
+### Fixed
+
+- A git command that hangs no longer stops the gate's tick for good. A stalled HTTP read ends after 300 s under 1 byte/s, `git ls-remote` after 5 min in all, and `git fetch` and `git push` after 60 min, with every process they started; the error names the command. A read ended so runs once more, as after any network failure. A push ended so says it may have landed and is never run again blindly, and `shipmill prepare` reads the work branch on origin before it calls its push rejected (#3799)
+
 ## [0.448.3] - 2026-12-29
 
 ### Fixed
@@ -6519,7 +6525,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.4...HEAD
+[0.448.4]: https://github.com/shipmill/shipmill/compare/v0.448.3...v0.448.4
 [0.448.3]: https://github.com/shipmill/shipmill/compare/v0.448.2...v0.448.3
 [0.448.2]: https://github.com/shipmill/shipmill/compare/v0.448.1...v0.448.2
 [0.448.1]: https://github.com/shipmill/shipmill/compare/v0.448.0...v0.448.1
