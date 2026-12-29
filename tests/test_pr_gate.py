@@ -2960,6 +2960,33 @@ def test_a_glob_matches_as_decisions_scopes_do(glob: str, path: str, hit: bool) 
 
 
 @pytest.mark.parametrize(
+    ("glob", "path", "hit"),
+    [
+        ("**/secrets.py", "a/secrets.py", True),
+        ("**/secrets.py", "a/b/secrets.py", True),
+        ("**/secrets.py", "secrets.py", True),
+        ("**/*.tf", "main.tf", True),
+        ("**/migrations/**", "migrations/1.py", True),
+        ("**/migrations/**", "a/migrations/b/1.py", True),
+        ("src/**/auth.py", "src/auth.py", True),
+        ("src/**/auth.py", "src/a/auth.py", True),
+        ("**/src/**/auth.py", "src/auth.py", True),
+        ("**/src/**/auth.py", "a/src/auth.py", True),
+        ("**/**/auth.py", "auth.py", True),
+        ("**/secrets.py", "my_secrets.py", False),
+        ("**/migrations/**", "migrations.py", False),
+        ("src/**/auth.py", "auth.py", False),
+        ("src/**/auth.py", "srcauth.py", False),
+        ("src/a**/auth.py", "src/auth.py", False),  # `**` that is only part of a folder's name
+        ("*/secrets.py", "secrets.py", False),  # one star keeps its slash
+    ],
+)
+def test_3829_two_stars_and_a_slash_match_no_folder_too(glob: str, path: str, hit: bool) -> None:
+    """As git reads them: at any depth, the root included"""
+    assert matches(glob, path) is hit
+
+
+@pytest.mark.parametrize(
     ("serves", "problem"),
     [
         ("G-1, G-3", None),
