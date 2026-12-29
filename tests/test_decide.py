@@ -5,7 +5,7 @@ import tomllib
 import pytest
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.decide import CleanReleases, DecisionPolicy, Earned, Level, VetoHours, Zone, zones
 
 from .conftest import POLICY
@@ -36,7 +36,7 @@ DEFAULTS = {
 
 
 def decisions(text: str) -> DecisionPolicy:
-    return Policy.parse(tomllib.loads(POLICY + text), "shipmill.toml").decisions
+    return read_settings(tomllib.loads(POLICY + text), "shipmill.toml").decisions
 
 
 def refused(text: str) -> str:
@@ -198,7 +198,7 @@ def test_s030_4_a_veto_window_outside_1_to_168_or_not_an_integer_is_refused(valu
 
 def test_s030_4_a_decisions_key_that_is_not_a_table_is_refused() -> None:
     with pytest.raises(ShipmillError) as caught:
-        Policy.parse(tomllib.loads("decisions = 1\n" + POLICY), "shipmill.toml")
+        read_settings(tomllib.loads("decisions = 1\n" + POLICY), "shipmill.toml")
     assert str(caught.value) == "shipmill.toml: decisions must be a table, got 1"
 
 

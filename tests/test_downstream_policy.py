@@ -8,7 +8,7 @@ import pytest
 
 from shipmill.commands import settle__minutes
 from shipmill.domain.errors import ShipmillError
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 
 from .conftest import POLICY
@@ -23,7 +23,7 @@ NAME_RULE = "a downstream's name matches [a-z0-9][a-z0-9-]{0,38}, since it becom
 
 
 def downstream(text: str) -> DownstreamConfig | None:
-    return Policy.parse(tomllib.loads(POLICY + text), "shipmill.toml").downstream
+    return read_settings(tomllib.loads(POLICY + text), "shipmill.toml").downstream
 
 
 def test_s032_1_a_policy_without_the_section_has_no_downstreams() -> None:
@@ -211,7 +211,7 @@ def test_s032_2_a_bad_downstream_section_is_refused_naming_the_key(name: str) ->
 
 def test_s032_2_a_downstream_key_that_is_not_a_table_is_refused() -> None:
     with pytest.raises(ShipmillError) as caught:
-        Policy.parse(tomllib.loads("downstream = 1\n" + POLICY), "shipmill.toml")
+        read_settings(tomllib.loads("downstream = 1\n" + POLICY), "shipmill.toml")
     assert str(caught.value) == "shipmill.toml: downstream must be a table, got 1"
 
 

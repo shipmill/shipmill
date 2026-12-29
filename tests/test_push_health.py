@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.policy import Policy
-
 from .conftest import POLICY
+from .settings_files import settings_at
 
 PUSH = """
 [environments.production]
@@ -32,4 +31,4 @@ def test_push_health_is_true_only_where_a_push_environment_sets_health(
 ) -> None:
     config = tmp_path / "shipmill.toml"
     config.write_text(POLICY + environments, encoding="utf-8")
-    assert Policy.load(config).push_health is expected
+    assert settings_at(config).push_health is expected

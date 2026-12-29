@@ -99,10 +99,9 @@ def test_s166_9_repo_name_is_the_grammars() -> None:
     for bad in ("acme", "acme/..", "-acme/app", "acme/app\n", "acme/app/x"):
         with pytest.raises(ShipmillError, match="a repo is owner/name"):
             grammar.RepoName(bad)
-    for module in ("cli.py", "commands/states.py"):
-        found = {imp.target for imp in imports(SRC, SRC / module) if "RepoName" in imp.names}
-        assert found == {"shipmill.domain.grammar"}, module
-    assert "deprecations_report.RepoName" not in (SRC / "cli.py").read_text(encoding="utf-8")
+    module = "commands/states.py"
+    found = {imp.target for imp in imports(SRC, SRC / module) if "RepoName" in imp.names}
+    assert found == {"shipmill.domain.grammar"}, module
 
 
 def test_s166_9_the_codec_holds_the_registry_its_shapes_and_templates() -> None:

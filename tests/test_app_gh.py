@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import commands
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_tokens import CACHE
 from shipmill.domain.marks import question_family
@@ -506,11 +507,9 @@ def test_1491_a_comment_whose_first_line_is_no_relay_still_posts(
     assert len(runner.calls) == 1
 
 
-def test_only_repo_may_come_before_gh(tmp_path: Path, host: Host) -> None:
+def test_only_repo_may_come_before_gh() -> None:
     for argv in (["--", "gh"], ["--", "gh", "pr", "list"]):
-        with pytest.raises(SystemExit) as exited:  # argparse's own refusal
-            main(argv, environ=host.env(), home=host.home)
-        assert exited.value.code == 2
+        assert commands.find(argv) is None
 
 
 # proves: S-171-41

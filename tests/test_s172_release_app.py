@@ -16,13 +16,13 @@ from shipmill.domain.release.branch_rules import Classic
 from shipmill.domain.release.caller import CALLER, land_environment
 from shipmill.domain.release.plan import Decision
 from shipmill.forge.app_api import Answer
-from shipmill.policy import Policy
 from shipmill.policy.settings import judged, load
 from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
 from .connecting import main
 from .moved_commands import Ran, ran
+from .settings_files import settings_at
 from .test_app import key_file
 from .test_app_token import MintApi
 from .test_doctor_landing import APP, OPTED_IN, FakeRules, rule, ruleset
@@ -53,7 +53,7 @@ def test_s172_1_the_landing_app_is_the_release_app_else_the_agents(tables: str, 
 
 def test_s172_1_the_checkouts_reader_reads_it_too(repo: Repo) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS + RELEASE_TABLE)
-    policy = Policy.load(repo.root / CONFIG_PATH)
+    policy = settings_at(repo.root / CONFIG_PATH)
     assert (policy.release_app_id, policy.land_app_id) == (RELEASE, RELEASE)
     assert policy.agents is not None and policy.agents.app_id == APP  # agents still write as theirs
 

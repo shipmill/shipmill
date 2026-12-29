@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from shipmill import commands, script_commands
+from shipmill import commands
 from shipmill.commands import script_failed__tests as failed_tests
 from shipmill.commands import script_suite__lock as suite_lock_command
 from shipmill.commands import state_watch
@@ -46,12 +46,10 @@ def run_script(name: str, *args: str, cwd: Path = ROOT) -> subprocess.CompletedP
 
 
 @pytest.mark.parametrize("name", MOVED)
-def test_s175_4_s175_6_each_script_is_the_guard_and_the_command_and_no_old_module_is_left(name: str) -> None:
+def test_s175_4_s175_6_each_script_is_the_guard_and_the_command(name: str) -> None:
     # proves: S-175-4, S-175-6
     text = (SKILLS / MOVED[name]).read_text(encoding="utf-8")
     assert text.endswith(f'_shipmill_guard.command(globals(), ("script", "{name}"))\n')
-    assert not (ROOT / "src/shipmill/scripts" / Path(MOVED[name]).name).exists()
-    assert name not in script_commands.COMMANDS[script_commands.SCRIPT]
     words = {"specs": ["check"], "decisions": ["check"]}.get(name, [])
     assert commands.find(["script", name, *words]) is not None
 
@@ -155,22 +153,19 @@ def test_s175_5_a_file_the_command_keeps_on_its_host_is_no_missing_path(tmp_path
 
 def test_s175_5_a_skill_scripts_flags_and_commands_are_its_modules(tmp_path: Path) -> None:
     root = code_repo(tmp_path)  # 2905
-    for folder in ("skills/a/scripts", "src/shipmill/scripts", "src/shipmill/commands"):
+    for folder in ("skills/a/scripts", "src/shipmill/commands"):
         (root / folder).mkdir(parents=True)
     commit(
         root,
         {
-            "skills/a/scripts/old.py": '_shipmill_guard.shim(globals(), "shipmill.scripts.old")\n',
             "skills/a/scripts/new.py": '_shipmill_guard.command(globals(), ("script", "new"))\n',
-            "src/shipmill/scripts/old.py": 'p.add_argument("--wet")\n',
             "src/shipmill/commands/__init__.py": "",
             "src/shipmill/commands/script_new_dry__run.py": 'p.add_argument("--fast")\n',
         },
     )
-    assert found(root, "Runs `old.py --wet` and `new.py dry-run --fast`.") == []
-    lines = found(root, "Runs `old.py --dry` and `new.py wet-run --slow`.")
+    assert found(root, "Runs `new.py dry-run --fast`.") == []
+    lines = found(root, "Runs `new.py wet-run --slow`.")
     assert [" ".join(line.split(": ")[1:3]) for line in lines] == [
-        "missing flag --dry",
         "missing command new.py wet-run",
         "missing flag --slow",
     ]

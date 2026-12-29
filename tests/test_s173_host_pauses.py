@@ -137,7 +137,7 @@ def test_s026_16_a_hooks_pause_an_older_release_left_holds_no_gate_and_its_histo
     for name in ("hooks_failed.json", "pauses.jsonl"):
         shutil.copy(FILES / name, folder / name)
     assert preflight_held(folder, "login", lambda: True, NOW, False, REPO) is None
-    agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
+    agents = AgentsConfig(prompt="/t", retry_hours=24, mode=Mode.HEADLESS)
     assert host_pause_check(agents, REPO, None, tmp_path / "claude", tmp_path).status == "PASS"
     (folder / "hooks_failed.json").write_text("{", encoding="utf-8")  # nor is it read
     assert preflight_held(folder, "login", lambda: True, NOW, False, REPO) is None
@@ -257,7 +257,7 @@ def test_s173_8_a_lifted_pause_is_kept_and_holds_no_gate(tmp_path: Path) -> None
 
 
 def test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing(tmp_path: Path) -> None:
-    agents, folder = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS), tmp_path / "host"
+    agents, folder = AgentsConfig(prompt="/t", retry_hours=24, mode=Mode.HEADLESS), tmp_path / "host"
 
     def row() -> tuple[str, str]:
         found = host_pause_check(agents, REPO, None, tmp_path / "claude", tmp_path)  # the folder beside the host's

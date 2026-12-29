@@ -9,12 +9,11 @@ import pytest
 from shipmill import cli_command
 from shipmill.commands._doctor.agent_rows import DIRECTION_GUIDE, GOALS_ROW
 from shipmill.commands._doctor.row import Row
-from shipmill.config import config_path
-from shipmill.policy import Policy
 from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import a_row, direction_check, doctor, main
+from .settings_files import settings_at
 from .test_product import GOALS, MOVED, WELL_FORMED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,7 +82,7 @@ def test_s024_5_a_repo_without_agents_gets_no_direction_line(repo: Repo) -> None
 
 def test_s024_5_this_repo_has_agents_and_its_direction_passes() -> None:
     """shipmill's own config has [agents], so its doctor reads its docs/product.md"""
-    assert Policy.load(config_path(ROOT)).agents is not None
+    assert settings_at(ROOT / CONFIG_PATH).agents is not None
     assert direction_check(ROOT).status == "PASS"
 
 

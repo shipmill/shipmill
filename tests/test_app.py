@@ -20,8 +20,8 @@ from shipmill.domain.gate.app_permissions import PERMISSIONS, Access
 from shipmill.forge.app_api import Answer, jwt
 from shipmill.forge.app_installation import app_check, app_login, installation
 from shipmill.host.app_key import Openssl, check_key
+from shipmill.host.checkout import gate_agents
 from shipmill.host.plugin import SWITCHED
-from shipmill.policy.agents import AgentsConfig
 
 from .conftest import inited_checkout
 from .test_gate import NOW, write_config
@@ -80,9 +80,9 @@ def key_file(tmp_path: Path, mode: int = 0o600) -> Path:
 
 def test_s004_1_app_id_is_unset_by_default_and_read_when_given(tmp_path: Path) -> None:
     write_config(tmp_path, '[agents]\nprompt = "/t"\n')
-    assert AgentsConfig.load(tmp_path).app_id is None
+    assert gate_agents(tmp_path, "acme/app").app_id is None
     write_config(tmp_path, '[agents]\nprompt = "/t"\napp_id = 123456\n')
-    assert AgentsConfig.load(tmp_path).app_id == 123456
+    assert gate_agents(tmp_path, "acme/app").app_id == 123456
 
 
 @pytest.mark.parametrize(
@@ -98,7 +98,7 @@ def test_s004_1_app_id_is_unset_by_default_and_read_when_given(tmp_path: Path) -
 def test_s004_1_a_bad_app_id_is_refused_naming_the_key(tmp_path: Path, value: str, message: str) -> None:
     write_config(tmp_path, f'[agents]\nprompt = "/t"\napp_id = {value}\n')
     with pytest.raises(ShipmillError, match=message):
-        AgentsConfig.load(tmp_path)
+        gate_agents(tmp_path, "acme/app")
 
 
 # S-004-2

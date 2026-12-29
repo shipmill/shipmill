@@ -72,7 +72,7 @@ and any checkout with tracked changes, naming the files. Each run:
    that need an agent are the ones it marks `agent: true` (a failed or stalled release
    bot, a release missing from PyPI or not announced, issues triage owes, a failed operate
    run, an open incident), plus open PRs unless `[autonomy] land` is `observe` (spec
-   040; `[agents] prs` is deprecated and ignored). A promotion waiting on a
+   040; `[agents] prs` is a removed key). A promotion waiting on a
    person, an unhealthy environment (operate's rollback owns it), and a postmortem due
    start nothing. None: **QUIET**, stop. No model call has happened
 7. Compares the rows with the last launch's fingerprint, which counts each open PR's head
@@ -201,7 +201,7 @@ notifies you on GitHub. Without `app_id`, the comment is your own, and GitHub do
 notify anyone of their own mention: a launch prints `no app_id: needs-decision comments
 post as <login>, so GitHub won't notify you`. The gate sends no desktop notification
 either way (D-161, which removed the notifier; `[agents] notify` and `remind_hours` are
-deprecated and read by nothing). A tick that reads the state records the waiting items in
+removed keys). A tick that reads the state records the waiting items in
 `needs-decision.json` (State, below); `--dry-run` writes nothing. HELD, WAITING, and
 RUNNING ticks read no state, so they record no items. `--json` adds `mode`
 (`"interactive"` or `"headless"`; null on a tick that read no config: HELD, WAITING,

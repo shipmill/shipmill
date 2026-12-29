@@ -3,9 +3,8 @@ when nothing moved since it read them, and otherwise reads the state as without 
 as a session makes it, with a fake gh on PATH that answers the pre-check's reads and the tier
 reads, and logs every call; the freshness rules are also checked with an injected clock"""
 
+import ast
 import datetime as dt
-import importlib
-import importlib.util
 import json
 import os
 import subprocess
@@ -16,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import script_commands
+from shipmill.commands import MOVED
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.gate.watch_snapshot import snapshot_rows
 from shipmill.domain.items.clause import HoldState, Kind
@@ -31,6 +30,7 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills"
+COMMANDS = ROOT / "src" / "shipmill" / "commands"
 WATCH = SCRIPTS / "github-ship-watch" / "scripts" / "watch_state.py"
 NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (the script runs under 3.10 too)
 FLAGS = ["--trusted-only", "--bot-login", BOT]
@@ -411,24 +411,14 @@ def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> Non
 # -- every other state script reads fresh
 
 
-SETUP = Path("shipmill-setup", "scripts", "setup_state.py")
-
-
 def logic_of(script: Path) -> str:
-    """A skill script's logic: the package module its command calls once it moved (specs 148, 169), else
-    the script's own text"""
-    commands = {
-        **script_commands.COMMANDS,
-        "state": {"setup": SETUP, "watch": WATCH.relative_to(SCRIPTS)},
-    }
-    for group, named in commands.items():
-        for name, path in named.items():
-            if SCRIPTS / path == script:
-                here = f"shipmill.commands.{group}_{name.replace('-', '_')}"
-                module = importlib.import_module(script_commands.MOVED.get(group, {}).get(name, here))
-                assert module.__file__ is not None
-                return Path(module.__file__).read_text(encoding="utf-8")
-    return script.read_text(encoding="utf-8")
+    """A skill script's logic: the command modules of the words its last line names"""
+    *_, last = ast.parse(script.read_text(encoding="utf-8")).body
+    assert isinstance(last, ast.Expr) and isinstance(last.value, ast.Call), script
+    words = ast.literal_eval(last.value.args[1])
+    named = [module for command, module in MOVED.items() if command[: len(words)] == words]
+    assert named, script
+    return "".join((COMMANDS / f"{module}.py").read_text(encoding="utf-8") for module in named)
 
 
 def test_s103_16_no_other_state_script_takes_snapshot() -> None:

@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
-from shipmill.commands import launchd
+from shipmill.commands import entry, launchd
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import (
     KEY_ENV,
@@ -84,7 +83,7 @@ def test_s100_7_the_key_and_the_token_flag_together_exit_2_writing_nothing(
     before = sorted(tmp_path.rglob("*"))
     argv = ["--repo", str(tmp_path), *command, "--claude-token", str(token), KEY_FLAG, str(key)]
     with pytest.raises(SystemExit) as exited:
-        cli.run(argv)
+        entry.run(argv)
     assert exited.value.code == 2
     said = capsys.readouterr()
     assert "not allowed with argument" in said.out + said.err

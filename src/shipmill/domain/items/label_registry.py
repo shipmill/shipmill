@@ -4,7 +4,7 @@ Each `Label` record names a label (or a prefix whose names it covers, or the con
 names it), says what an item carrying it is, who writes it and who reads it, whether
 `docs/install.md` names it to users, the color and description it is created with, the
 descriptions a released shipmill gave it before, when a repository wants it, and whether it is
-deprecated (D-63). The records follow the spec's survey of main ("What is on main today"), and
+deprecated (D-249). The records follow the spec's survey of main ("What is on main today"), and
 `rollout:high` and `full-ci` are records too, as examples of a repository's own labels.
 
 Every module in `src/shipmill/` that names a label takes its name, color and description from
@@ -166,7 +166,7 @@ NOBODY = Writer(frozenset(), ())
 
 @dataclass(frozen=True, slots=True)
 class Deprecation:
-    """The spec and issue that deprecated a label (D-63)"""
+    """The spec and issue that deprecated a label (D-249)"""
 
     spec: str
     issue: int
@@ -317,7 +317,15 @@ REGISTRY = Registry(
             LabelName(HOLD),
             "While an issue carrying it is open, no lane releases except a hotfix started by hand.",
             _writer([P]),
-            ("autonomy.py", "the planner", "operate.py", "milestones.py", "pr_gate.py", "watch_state.py", "doctor.py"),
+            (
+                "policy/autonomy.py",
+                "the planner",
+                "reconcile/operate_pass.py",
+                "domain/release/milestone_goal.py",
+                "pr_gate.py",
+                "watch_state.py",
+                "commands/doctor.py",
+            ),
             public=True,
             color=Color("000000"),
             description=Description("While open, no lane releases except a hotfix started by hand"),
@@ -356,7 +364,7 @@ REGISTRY = Registry(
             LabelName(DECIDED),
             "A shipmill session decided on the item without waiting, and the maintainer may veto it.",
             _writer([S], "github-issue-triage needs-decision.md"),
-            ("triage_state.py", "watch_state.py", "doctor.py"),
+            ("triage_state.py", "watch_state.py", "commands/doctor.py"),
             public=False,
             color=Color("bfd4f2"),
             description=Description("A shipmill session decided here without waiting; the maintainer may veto it"),
@@ -395,8 +403,12 @@ REGISTRY = Registry(
         Label(
             LabelName(UPGRADE),
             "An issue shipmill opened proposing a config upgrade for the maintainer to decide.",
-            _writer([C], "the upgrade workflow", "upgrade_issue.py through github.py and upgrade_issues.py"),
-            ("triage_state.py", "doctor.py"),
+            _writer(
+                [C],
+                "the upgrade workflow",
+                "policy/upgrade_issue.py through forge/release_reads.py and ops/upgrade_issue.py",
+            ),
+            ("triage_state.py", "commands/doctor.py"),
             public=True,
             color=Color("c5def5"),
             description=Description("Opened by shipmill: a config upgrade waiting for the maintainer's decision"),
@@ -406,7 +418,7 @@ REGISTRY = Registry(
             LabelName(UPGRADE_LATER),
             "A config upgrade the maintainer put off until a newer shipmill changes it.",
             _writer([S], "github-ship-watch"),
-            ("github.py", "watch_state.py"),
+            ("forge/release_reads.py", "watch_state.py"),
             public=False,
             color=Color("ededed"),
             description=Description("A config upgrade the maintainer put off until shipmill changes it"),
@@ -425,7 +437,7 @@ REGISTRY = Registry(
         Label(
             LabelName(PROPOSAL),
             "An issue shipmill opened proposing a release or a deploy that waits for a person.",
-            _writer([C], "propose.py through github.py"),
+            _writer([C], "ops/release_proposal.py through forge/release_reads.py"),
             ("watch_state.py", "intake_state.py (skip)"),
             public=False,
             color=Color("1d76db"),
@@ -446,7 +458,7 @@ REGISTRY = Registry(
             LabelName(READY),
             'A pull request a session found ready under land = "propose", which a person may merge.',
             _writer([S], "github-pr-triage"),
-            ("status.py", "domain/gate/item_status.py", "watch_state.py", "fleet.py"),
+            ("commands/status.py", "domain/gate/item_status.py", "watch_state.py", "fleet.py"),
             public=False,
             color=Color("0e8a16"),
             description=Description("Reviewed and green; a person may merge it"),
@@ -456,7 +468,7 @@ REGISTRY = Registry(
             LabelName(EXPEDITE),
             "A class of service: the maintainer chose to expedite this accepted outcome.",
             _writer([P]),
-            ("github.py", "the walk's order", "triage_state.py", "watch_state.py"),
+            ("forge/release_reads.py", "the walk's order", "triage_state.py", "watch_state.py"),
             public=False,
             color=Color("b60205"),
             description=Description("Class of service: the maintainer chose to expedite this accepted outcome"),
@@ -466,7 +478,7 @@ REGISTRY = Registry(
             LabelName(FIXED_DATE),
             "A class of service: this accepted outcome is due by its milestone's due date.",
             _writer([P]),
-            ("github.py", "the walk's order", "triage_state.py", "watch_state.py"),
+            ("forge/release_reads.py", "the walk's order", "triage_state.py", "watch_state.py"),
             public=False,
             color=Color("fbca04"),
             description=Description("Class of service: this accepted outcome is due by its milestone's due date"),
@@ -476,7 +488,7 @@ REGISTRY = Registry(
             LabelName(OPPORTUNITY),
             "A user outcome product intake grouped, waiting for the maintainer to accept or decline.",
             _writer([S], "product-intake"),
-            ("ops/opportunity_moves.py", "github.py", "triage_state.py", "watch_state.py"),
+            ("ops/opportunity_moves.py", "forge/release_reads.py", "triage_state.py", "watch_state.py"),
             public=False,
             color=Color("0e8a16"),
             description=Description("A user outcome waiting for the maintainer to accept or decline"),
@@ -486,7 +498,7 @@ REGISTRY = Registry(
             LabelName(PLANNED),
             "An opportunity the maintainer accepted, which goes through the spec gate.",
             _writer([P, C], "ops/opportunity_moves.py"),
-            ("ops/opportunity_moves.py", "github.py", "triage_state.py", "watch_state.py"),
+            ("ops/opportunity_moves.py", "forge/release_reads.py", "triage_state.py", "watch_state.py"),
             public=False,
             color=Color("1d76db"),
             description=Description("Accepted opportunity, goes through the spec gate"),
@@ -576,8 +588,8 @@ REGISTRY = Registry(
         Label(
             ConfigKey("operate", "incident_label", LabelName(INCIDENT)),
             "An environment's incident shipmill operate opened; it holds the blocker lanes while open.",
-            _writer([C, P], "operate.py through operate_gh.py"),
-            ("gate.py", "pr_gate.py", "triage_state.py", "watch_state.py", "intake_state.py (skip)"),
+            _writer([C, P], "reconcile/operate_pass.py through forge/operate_gh.py"),
+            ("commands/gate.py", "pr_gate.py", "triage_state.py", "watch_state.py", "intake_state.py (skip)"),
             public=False,
             color=Color("b60205"),
             description=Description("Opened by shipmill; holds releases while open"),
@@ -587,7 +599,7 @@ REGISTRY = Registry(
             ConfigKey("land.window", "queued_label", LabelName(QUEUED)),
             "A held pull request queued for the land window, which merges once the window allows.",
             _writer([C], "pr_gate.py (QUEUED)"),
-            ("land_window.py", "watch_state.py"),
+            ("policy/land_window.py", "watch_state.py"),
             public=False,
             color=Color("fef2c0"),
             description=Description("A held pull request queued for the land window; it merges once the window allows"),
@@ -648,7 +660,7 @@ REGISTRY = Registry(
             ConfigKey("land.window", "labels", None),
             "A repository's own label whose pull requests the land window holds.",
             _writer([P]),
-            ("land_window.py", "pr_gate.py"),
+            ("policy/land_window.py", "pr_gate.py"),
             public=False,
             color=Color("ededed"),
             description=Description("A repository's own label that the land window holds"),
@@ -658,7 +670,7 @@ REGISTRY = Registry(
             ConfigKey("land.window", "bypass_labels", None),
             "A repository's own label whose pull requests land without waiting for the land window.",
             _writer([P]),
-            ("land_window.py", "pr_gate.py"),
+            ("policy/land_window.py", "pr_gate.py"),
             public=False,
             color=Color("ededed"),
             description=Description("A repository's own label that lands without waiting for the land window"),

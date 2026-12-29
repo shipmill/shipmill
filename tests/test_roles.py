@@ -12,8 +12,8 @@ import pytest
 
 from shipmill.commands import roles as roles_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.host.checkout import gh_identity
-from shipmill.policy.agents import AgentsConfig, RolesConfig
+from shipmill.host.checkout import gate_agents, gh_identity
+from shipmill.policy.agents import RolesConfig
 from shipmill.policy.roles import GATE_MAINTAINER
 
 from .conftest import POLICY, Repo, at_origin_head
@@ -59,7 +59,7 @@ def roles_json(repo: Repo, login: Callable[[], str] = HOST) -> dict[str, object]
 def cli(repo: Repo, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     at_origin_head(repo.root)
     return subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(repo.root), name],
+        [sys.executable, "-c", "from shipmill.commands.entry import run; run()", "--repo", str(repo.root), name],
         capture_output=True,
         text=True,
         check=False,
@@ -105,7 +105,7 @@ def test_s036_1_maintainer_is_present_when_the_table_doesnt_name_it(repo: Repo) 
 def test_s036_1_a_config_without_roles_loads_as_before_with_only_the_maintainer(repo: Repo, config: str) -> None:
     repo.write(repo.policy_file, config)
     if "[agents]" in config:
-        assert AgentsConfig.load(repo.root).roles == RolesConfig()
+        assert gate_agents(repo.root, "acme/app").roles == RolesConfig()
     assert roles_json(repo) == {"maintainer": {"users": ["hostuser"], "teams": [], "fallback": False}}
 
 
@@ -125,7 +125,7 @@ def test_s036_1_roles_flags_prints_the_role_arguments_triage_state_takes(repo: R
 
 
 def test_s036_1_shipmills_own_config_loads() -> None:
-    AgentsConfig.load(ROOT)
+    gate_agents(ROOT, "acme/app")
 
 
 # -- S-036-2: a malformed table exits 2 from doctor and roles, naming [agents.roles] and the key -
@@ -177,7 +177,7 @@ def test_s036_2_every_reader_of_agents_refuses_it(repo: Repo, case: str) -> None
     table, message = MALFORMED[case]
     repo.write(repo.policy_file, POLICY + AGENTS + table + "\n")
     readers = (
-        lambda: AgentsConfig.load(repo.root),
+        lambda: gate_agents(repo.root, "acme/app"),
         lambda: gh_identity(repo.root),
         lambda: doctor(repo.root),
         lambda: repo.policy,

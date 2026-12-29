@@ -22,7 +22,7 @@ LOGIN = "amy"
 NEW = 9
 AT = "2026-12-20T00:00:00Z"
 HOME = Path(__file__).resolve().parent.parent  # this checkout, whose plugin and hooks a tick reads
-HERE = (sys.executable, "-c", "from shipmill.cli import run; run()")
+HERE = (sys.executable, "-c", "from shipmill.commands.entry import run; run()")
 CONFIG = """name = "web"
 mode = "release"
 branch = "main"

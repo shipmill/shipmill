@@ -59,7 +59,6 @@ from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP
 from shipmill.policy.refused_key import RefusedKey
-from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE
 from shipmill.store.gate_records import (
     HANDED,
     SESSIONS_JOURNAL,
@@ -74,6 +73,7 @@ from shipmill.store.gate_records import (
 )
 from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.session_log import SESSIONS
+from tests.refused_keys import MIN_SOAK_DAYS, PLUGIN_UPDATE
 from tests.tick_parts import Decision, SessionStart, history_step, load_tick
 
 LOGIN = "login"  # the credential of a gate with no token file

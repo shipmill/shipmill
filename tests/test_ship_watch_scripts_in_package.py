@@ -51,7 +51,7 @@ def test_s148_9_no_package_module_loads_or_runs_the_moved_scripts() -> None:
     found = {
         str(path.relative_to(ROOT)): hits
         for path in source_tree.files()
-        if path.name != "script_commands.py" and (hits := script_paths(source_tree.tree(path), names))
+        if (hits := script_paths(source_tree.tree(path), names))
     }
     # a DRIFT row's fix names it for a person to run
     assert found == {"src/shipmill/commands/state_watch.py": ["SKILLS / 'github-ship-watch' / 'scripts' / 'trends.py'"]}

@@ -32,17 +32,15 @@ def test_s029_13_no_stable_release_is_described_as_a_soaked_rc(path: Path) -> No
     assert SOAKED.findall(flat(path)) == []
 
 
-def test_s029_13_release_lanes_documents_the_breaking_hold_promote_from_and_the_deprecation() -> None:
+def test_s029_13_release_lanes_documents_the_breaking_hold_promote_from_and_the_removed_soak() -> None:
     text = flat(LANES)
     # the breaking hold
     assert "a breaking change waits for the maintainer" in text.lower()
     assert "gh workflow run release.yml -f lane=stable -f dry-run=false" in text
     # promote_from = "rc" with no age requirement
     assert 'promote_from = "rc"' in text and "whatever its age" in text
-    # the deprecation, and the upgrade that migrates
-    assert "`min_soak_days` was deprecated in 0.53.0" in text
-    # and the refusal that followed, not a "next minor" that already shipped; since spec 052 it
-    # turns off the stable lane alone, where S-029-9's exit 2 stopped every command
-    assert "later releases refuse it, which turns off the stable lane alone" in text
+    # the removed key, what it stops, and the upgrade that takes it out
+    assert "`min_soak_days` is removed" in text
+    assert "A config that sets it is refused, and nothing is released until it is taken out" in text
     assert "next minor release refuses" not in text
     assert "shipmill upgrade --apply stable-every-batch" in text

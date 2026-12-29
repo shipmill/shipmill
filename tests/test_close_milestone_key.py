@@ -7,7 +7,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
-from shipmill.policy import Lane, Policy, Style, VersionFiles
+from shipmill.policy import Lane, Policy, Style, VersionFiles, read_settings
 from shipmill.policy.callers import Detected
 from shipmill.policy.starting_config import policy_text
 
@@ -21,7 +21,7 @@ NOT_BREAKING = POLICY.replace('major = ["Breaking"]', "major = []")  # no propos
 
 
 def parse(text: str) -> Policy:
-    return Policy.parse(tomllib.loads(text), "shipmill.toml")
+    return read_settings(tomllib.loads(text), "shipmill.toml")
 
 
 def test_s068_1_close_milestone_is_false_when_absent() -> None:

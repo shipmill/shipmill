@@ -1,5 +1,4 @@
-"""github-ship-watch's fleet file, the repos a person watches: `[[repos]]` tables (R-7). The old
-`deprecations_report` holds its own copy, which goes with it in 4.6 (D-220 (2))"""
+"""github-ship-watch's fleet file, the repos a person watches: `[[repos]]` tables (R-7)"""
 
 import tomllib
 from collections.abc import Sequence

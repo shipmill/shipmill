@@ -19,11 +19,12 @@ from shipmill.commands.gate import host_login
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
+from shipmill.host.checkout import gate_agents
 from shipmill.host.claude_session import spawn_detached
 from shipmill.host.git import Git, state_dir
 from shipmill.host.launchd import build
 from shipmill.host.processes import start_time
-from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.agents import AgentsConfig, Mode, read_agents
 from shipmill.policy.table import Table
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.store.launches import RECORD, load_launch
@@ -31,6 +32,7 @@ from shipmill.store.session_log import SESSIONS
 
 from . import watch_out
 from .conftest import TEMPLATES
+from .settings_files import whole
 from .test_app import BOT, REPO
 from .test_gate import NOW
 
@@ -56,7 +58,7 @@ def checkout(tmp_path: Path) -> Git:
 
 
 def agents(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 def same(started: str | None) -> Callable[[int], str | None]:
@@ -122,8 +124,10 @@ def test_s005_1_a_bad_mode_exits_2_naming_the_key(line: str, message: str) -> No
 
 def test_s005_1_mode_loads_from_the_config_file(tmp_path: Path) -> None:
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\nmode = "headless"\n')
-    assert AgentsConfig.load(tmp_path).mode is Mode.HEADLESS
+    (tmp_path / ".github" / "shipmill.toml").write_text(
+        whole('[agents]\nprompt = "/t"\nmode = "headless"\n'), encoding="utf-8"
+    )
+    assert gate_agents(tmp_path, "acme/app").mode is Mode.HEADLESS
 
 
 # S-005-2

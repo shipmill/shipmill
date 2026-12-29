@@ -47,8 +47,7 @@ def test_s174_1_ruleset_and_the_one_reader_of_workflow_files_live_in_v2() -> Non
 def test_s174_2_both_scripts_run_from_commands_and_the_skill_calls_them(tmp_path: Path) -> None:
     assert {words for words in commands.MOVED if words[:2] == ("script", "changelog-guard")} == GUARD
     assert ("script", "release-ready") in commands.MOVED
-    for old in ("changelog_guard", "release_ready"):
-        assert importlib.util.find_spec(f"shipmill.scripts.{old}") is None
+    assert importlib.util.find_spec("shipmill.scripts") is None
     (tmp_path / "CHANGELOG.md").write_text("<<<<<<< a\n- A\n=======\n- B\n>>>>>>> b\n")
     script = [sys.executable, str(SKILL / "scripts" / "changelog_guard.py")]
     done = subprocess.run([*script, "union", "CHANGELOG.md"], cwd=tmp_path, capture_output=True, text=True)

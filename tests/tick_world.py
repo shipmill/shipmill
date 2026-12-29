@@ -59,7 +59,7 @@ HOUR = dt.timedelta(hours=1)
 
 
 def config(mode: Mode = Mode.HEADLESS, max_sessions: int = 1) -> AgentsConfig:
-    return AgentsConfig(prompt="/triage", prs=None, retry_hours=24, mode=mode, max_sessions=max_sessions)
+    return AgentsConfig(prompt="/triage", retry_hours=24, mode=mode, max_sessions=max_sessions)
 
 
 @dataclass

@@ -27,6 +27,6 @@ def test_s051_16_the_docs_name_the_modes_the_key_app_login_the_opt_in_and_the_de
     assert "the decider is who assigned or approved the work, never an outside author" in lower
 
 
-def test_s051_16_the_setup_skill_reads_credit_as_deprecated_for_author() -> None:
+def test_s051_16_the_setup_skill_names_author_for_the_removed_credit() -> None:
     text = folded("skills", "shipmill-setup", "SKILL.md")
-    assert '`[agents] credit` is deprecated (spec 051): write `[agents] author = "app"` instead' in text
+    assert '`[agents] credit` is a removed key (spec 051): write `[agents] author = "app"` instead' in text

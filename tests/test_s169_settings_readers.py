@@ -16,7 +16,6 @@ from shipmill.commands import (
     MOVED,
     autonomy,
     decide_levels,
-    entry,
     product_ids,
     product_show,
     roles,
@@ -86,13 +85,12 @@ def with_direction(repo: Repo, config: str) -> None:
 
 
 def test_s169_34_the_seven_commands_are_moved(repo: Repo, path: str) -> None:
-    """S-169-34: each is a module of `commands/` the old CLI doesn't know, and answers with `ok`
+    """S-169-34: each is a module of `commands/`, and answers with `ok`
     and its own words"""
     with_direction(repo, POLICY)
     for name, ran in every(repo, path, "--json").items():
         words = tuple(name.split())
         assert MOVED[words] == "_".join(words)
-        assert words not in entry.LEFT
         found = json.loads(ran.out)
         assert (ran.code, found["ok"], found["command"], ran.err) == (0, True, name, "")
         assert ran.out.count("\n") == 1

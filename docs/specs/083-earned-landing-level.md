@@ -221,7 +221,7 @@ record`), `src/shipmill/github.py`, `src/shipmill/merge_checks.py` (read),
 - D-16: an incident counts only from a bot or a trusted author
 - D-48: levels are read from the base branch; the strictest level wins; no level goes below its zone's floor; a change to `[decisions]` is `decision-policy`
 - D-51: `[autonomy] land` stays the ceiling over every zone
-- D-63: the new zone defaults to `act` and the new table is optional, so no repo changes behaviour by upgrading
+- D-249 (supersedes D-63): the new zone defaults to `act` and the new table is optional, so no repo changes behaviour by upgrading
 - D-235: the seeded set is a test of code, not an eval
 
 ## Issues

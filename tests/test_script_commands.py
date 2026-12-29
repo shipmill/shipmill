@@ -3,8 +3,6 @@ with the package beside it or hands it to the pinned release (S-148-2), and the 
 prompt lines, and the docs naming the commands (S-148-3)"""
 
 import ast
-import importlib
-import inspect
 import json
 import os
 import re
@@ -15,13 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli as shipmill_cli
-from shipmill import script_commands
-from shipmill.domain.errors import ShipmillError
+from shipmill.commands import MOVED, entry
 from shipmill.domain.gate.prompt import StateScripts
-from shipmill.script_commands import COMMANDS, SCRIPT, exit_code
 
-from .in_process import main_in_process
+from .in_process import exit_code, main_in_process
 from .prompt_text import bot_line, details_line, role_line
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,8 +26,19 @@ VERSION = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encodin
 TRIAGE_SCRIPT = Path("github-issue-triage", "scripts", "triage_state.py")  # runs the moved command (spec 169)
 UPSTREAM_SCRIPT = TRIAGE_SCRIPT.with_name("upstream_state.py")
 INTAKE_SCRIPT = Path("product-intake", "scripts", "intake_state.py")  # as does this one
-EVERY = [(group, name, path) for group, named in COMMANDS.items() for name, path in named.items()]
-IDS = [f"{group} {name}" for group, name, _ in EVERY]
+
+
+def words_of(script: Path) -> tuple[str, ...]:
+    """The command a script names in its last line, `_shipmill_guard.command(globals(), (...))`"""
+    *_, last = ast.parse(script.read_text(encoding="utf-8")).body
+    assert isinstance(last, ast.Expr) and isinstance(last.value, ast.Call), script
+    found = ast.literal_eval(last.value.args[1])
+    assert isinstance(found, tuple)
+    return found
+
+
+EVERY = [(words_of(path), path.relative_to(SKILLS)) for path in sorted(SKILLS.glob("*/scripts/*.py"))]
+IDS = [" ".join(words) for words, _ in EVERY]
 
 
 def cli(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
@@ -44,9 +50,9 @@ def direct(script: Path, *args: str, cwd: Path = ROOT) -> subprocess.CompletedPr
 
 
 def command(*args: str) -> subprocess.CompletedProcess[str]:
-    """#3136: what `python -m shipmill <args>` returned, from cli.main run in this process
+    """#3136: what `python -m shipmill <args>` returned, from the console script's entry run in this process
     (main_in_process); for words that read no file from the working directory"""
-    return main_in_process("shipmill", shipmill_cli.main, list(args))
+    return main_in_process("shipmill", entry.answered, list(args))
 
 
 def script_help(script: Path) -> subprocess.CompletedProcess[str]:
@@ -59,37 +65,17 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 # -- S-148-1: each script a command ---------------------------------------------------------------
 
 
-def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
-    on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
-    named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 1
-    moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
-    moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
-    moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
-    moved |= {TRIAGE_SCRIPT, INTAKE_SCRIPT}  # slices 8 and 15
-    moved |= {UPSTREAM_SCRIPT, Path("github-pr-triage", "scripts", "shipped.py")}  # slice 9
-    moved |= {Path("github-ship-watch", "scripts", "watch_state.py")}  # slice 19
-    moved |= {Path("github-ship-watch", "scripts", "fleet.py")}  # slice 21
-    moved |= {
-        Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red", "pr_gate")
-    }  # spec 171
-    moved |= {Path("github-issue-triage", "scripts", "chains.py")}  # spec 171, slice 15
-    moved |= {Path("github-ship-watch", "scripts", "precheck.py")}  # spec 173, slice 12
-    moved |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("changelog_guard", "release_ready")}  # 174
-    moved |= {Path("shipmill-setup", "scripts", "setup_state.py")}  # spec 175, slice 3
-    moved |= {
-        Path("github-issue-triage", "scripts", f"{name}.py") for name in ("specs", "decisions", "suite_lock")
-    }  # spec 175, slice 2
-    moved |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("test_proof", "failed_tests")}
-    assert set(named) | moved == on_disk
-    for name, path in COMMANDS[SCRIPT].items():
-        assert name == path.stem.replace("_", "-")
+def test_s148_1_every_script_is_a_command_of_its_own_name() -> None:
+    assert len(EVERY) == len({words for words, _ in EVERY})
+    for (group, name), path in EVERY:
+        assert name == path.stem.removesuffix("_state" if group == "state" else "").replace("_", "-")
+        assert any(command[:2] == (group, name) for command in MOVED), path
 
 
-@pytest.mark.parametrize(("group", "name", "path"), EVERY, ids=[f"{group} {name}" for group, name, _ in EVERY])
-def test_s148_1_a_commands_help_is_its_scripts(group: str, name: str, path: Path) -> None:
+@pytest.mark.parametrize(("words", "path"), EVERY, ids=IDS)
+def test_s148_1_a_commands_help_is_its_scripts(words: tuple[str, ...], path: Path) -> None:
     # #3136: the command in this process; the script stays a process, one case per script
-    ran, want = command(group, name, "--help"), script_help(SKILLS / path)
+    ran, want = command(*words, "--help"), script_help(SKILLS / path)
     assert (ran.returncode, ran.stdout) == (want.returncode, want.stdout), ran.stderr
 
 
@@ -110,16 +96,6 @@ def test_s148_1_a_command_prints_and_exits_as_its_script_on_the_repos_files(word
     assert (ran.returncode, ran.stdout, ran.stderr) == (want.returncode, want.stdout, want.stderr)
 
 
-def test_s148_9_every_command_calls_its_package_module() -> None:
-    """Every script moved (S-148-9): each command names a package module whose main lives under
-    src/shipmill, so no command loads or runs a file"""
-    for group, named in COMMANDS.items():
-        assert set(script_commands.MOVED[group]) == set(named), group
-        for module in script_commands.MOVED[group].values():
-            main = importlib.import_module(module).main
-            assert Path(inspect.getfile(main)).is_relative_to(ROOT / "src" / "shipmill"), module
-
-
 @pytest.mark.parametrize(
     ("code", "want", "said"),
     [(None, 0, ""), (3, 3, ""), (True, True, ""), ("gone wrong", 1, "gone wrong\n"), (["a"], 1, "['a']\n")],
@@ -129,20 +105,6 @@ def test_s148_1_the_exit_code_is_the_interpreters(
 ) -> None:
     assert exit_code(code) == want
     assert capsys.readouterr().err == said
-
-
-def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:
-    for group in COMMANDS:
-        listed = command(group, "--help")
-        assert listed.returncode == 0 and ",".join(COMMANDS[group]) in listed.stdout
-        bare = command(group)
-        assert bare.returncode == 2 and ",".join(COMMANDS[group]) in bare.stderr
-        unknown = command(group, "nope")
-        assert unknown.returncode == 2 and "no command 'nope'" in unknown.stderr
-    # cli.run() prints a ReleaseError as `shipmill: <message>` and exits 2 (test_downstream_policy's
-    # process case covers that wrapper); in process the refusal is the error main raises
-    with pytest.raises(ShipmillError, match="script comes first"):
-        shipmill_cli.main(["--repo", ".", "script", "specs"])
 
 
 def test_s148_1_shipmill_help_shows_the_group() -> None:
@@ -170,10 +132,10 @@ def guard_call(script: Path) -> tuple[str, ...]:
     return tuple(ast.literal_eval(words))
 
 
-@pytest.mark.parametrize(("group", "name", "path"), EVERY, ids=IDS)
-def test_s148_2_each_script_calls_the_guard_with_its_command_first(group: str, name: str, path: Path) -> None:
+@pytest.mark.parametrize(("words", "path"), EVERY, ids=IDS)
+def test_s148_2_each_script_calls_the_guard_with_its_command_first(words: tuple[str, ...], path: Path) -> None:
     script = SKILLS / path
-    assert guard_call(script) == (group, name)
+    assert guard_call(script) == words
     tree = ast.parse(script.read_text(encoding="utf-8"))
     first = [n for n in tree.body if not isinstance(n, ast.Expr) or not isinstance(n.value, ast.Constant)]
     future, *guard = first[:6]
@@ -218,9 +180,9 @@ def on_path(*folders: Path) -> dict[str, str]:
     return {**os.environ, "PATH": os.pathsep.join([*map(str, folders), "/usr/bin", "/bin"])}
 
 
-@pytest.mark.parametrize(("group", "name", "path"), EVERY, ids=IDS)
+@pytest.mark.parametrize(("words", "path"), EVERY, ids=IDS)
 def test_s148_2_with_no_package_beside_it_a_script_runs_the_pinned_command(
-    plugin: Path, tmp_path: Path, group: str, name: str, path: Path
+    plugin: Path, tmp_path: Path, words: tuple[str, ...], path: Path
 ) -> None:
     passed = ["owner/repo", "--json", "a b", "--help"]
     ran = subprocess.run(
@@ -230,7 +192,7 @@ def test_s148_2_with_no_package_beside_it_a_script_runs_the_pinned_command(
         text=True,
     )
     assert ran.returncode == 7, ran.stderr  # the command's exit code
-    assert ran.stdout.splitlines() == [f"shipmill=={VERSION}", group, name, *passed]
+    assert ran.stdout.splitlines() == [f"shipmill=={VERSION}", *words, *passed]
 
 
 def test_s148_2_on_python_310_a_script_beside_the_package_runs_the_pinned_command(tmp_path: Path) -> None:

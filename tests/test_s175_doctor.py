@@ -55,7 +55,7 @@ class Host:
             "HOME": str(self.home),
             "RECORD": str(self.record),
         }
-        argv = [sys.executable, "-c", "from shipmill.cli import run; run()", "doctor", *options]
+        argv = [sys.executable, "-c", "from shipmill.commands.entry import run; run()", "doctor", *options]
         return subprocess.run(
             [*argv, "--repo", str(self.repo.root)], env=env, capture_output=True, text=True, check=False
         )

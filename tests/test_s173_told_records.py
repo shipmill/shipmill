@@ -24,15 +24,16 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.state import StateName
 from shipmill.domain.items.step import Step
+from shipmill.host.checkout import gate_agents
 from shipmill.host.sandbox_grant import Grant
 from shipmill.host.session_sandbox import item_granting
 from shipmill.ops.claim import release_held
 from shipmill.policy.sandbox import GrantKind
-from shipmill.refused import agents_load
 from shipmill.store.gate_records import TICKS, append, load_tick
 from shipmill.store.gate_snapshot import listed_readings
 from shipmill.store.session_waits import ask
 
+from .settings_files import whole
 from .test_claim import GATE, MINE, Claims, said
 from .test_claim import NOW as CLAIMED
 from .test_claim import claims as claims  # the fixture
@@ -160,8 +161,7 @@ def test_s141_1_a_listing_refuses_a_snapshot_it_cant_read(tmp_path: Path, text: 
 def test_s038_3_the_gate_refuses_a_repo_that_names_itself(tmp_path: Path, table: str) -> None:
     path = tmp_path / ".github" / "shipmill.toml"
     path.parent.mkdir()
-    path.write_text(f'[agents]\nprompt = "/t"\napp_id = 7\n\n[product]\n{table}\n', encoding="utf-8")
-    assert agents_load(tmp_path).app_id == 7  # what repo it is can't be told
-    assert agents_load(tmp_path, "acme/api").app_id == 7
+    path.write_text(whole(f'[agents]\nprompt = "/t"\napp_id = 7\n\n[product]\n{table}\n'), encoding="utf-8")
+    assert gate_agents(tmp_path, "acme/api").app_id == 7
     with pytest.raises(ShipmillError, match="a repo never names itself"):
-        agents_load(tmp_path, REPO)
+        gate_agents(tmp_path, REPO)

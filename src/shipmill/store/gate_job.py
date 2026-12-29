@@ -25,7 +25,7 @@ from shipmill.store.walk_records import SWEEP, load_swept
 type Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 """A command's run: a test's stand-in, else `host.launchd.host_run`"""
 # the gate log's decision lines (QUIET, LAUNCH, ...), and the lines a failed tick leaves:
-# cli.run's "shipmill: <error>", uvx's "error: ...", or a traceback
+# a refusal's "shipmill: <error>", uvx's "error: ...", or a traceback
 DECISION = re.compile(r"^[A-Z][A-Z_]*: ")
 FAILURE = re.compile(r"^(?:shipmill: |error: |Traceback )")
 # spec 113 (S-113-7): the UTC time `shipmill gate` starts each of its text lines with

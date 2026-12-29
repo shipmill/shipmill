@@ -17,7 +17,7 @@ from shipmill.domain.gate.claim import Holder, Until
 from shipmill.domain.gate.gate_records import LIVE
 from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
 from shipmill.host.git import Git, state_dir
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import Table
 from shipmill.store.launches import RECORD, load_launch, load_launches, save_launch, save_launches
 from shipmill.store.session_log import SessionLog
@@ -37,7 +37,7 @@ MINUTE = dt.timedelta(minutes=1)
 
 
 def parsed(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 def launch(session: uuid.UUID, item: str, *, claims: Claimed | None = None, worktree: Path | None = None) -> Launch:

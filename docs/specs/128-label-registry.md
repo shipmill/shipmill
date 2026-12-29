@@ -196,7 +196,7 @@ the file and the command.
 - D-3
 - D-4
 - D-54
-- D-63
+- D-249 (supersedes D-63)
 - D-87
 - D-130
 - D-154

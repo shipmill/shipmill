@@ -13,7 +13,7 @@ from shipmill.domain.gate.pull_change import RepoPath
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_paths
 from shipmill.ops.earned_landing import Changed, Evidence, Kind, Landing, Proof, ceiling_kind, landing
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.decide import Level
 
@@ -54,7 +54,7 @@ def base(protected: list[str], decisions: dict[str, Any]) -> ChangeBase:
     """The case's base: the fixture's config with its [decisions], and a REVIEW.md protecting the globs"""
     raw = tomllib.loads(POLICY) | {"decisions": decisions}
     review = "## Protected areas\n\n" + "".join(f"- `{glob}`: seeded\n" for glob in protected)
-    return ChangeBase(Policy.parse(raw, "seeded.toml"), {REVIEW: tuple(protected_areas(review, REVIEW))}, None)
+    return ChangeBase(read_settings(raw, "seeded.toml"), {REVIEW: tuple(protected_areas(review, REVIEW))}, None)
 
 
 def run(protected: list[str], case: Case) -> tuple[Classification, Landing]:

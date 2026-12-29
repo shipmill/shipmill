@@ -216,7 +216,7 @@ reads them.
 - S-040-6: A config that sets none of `triage`, `fix`, and `land` and whose `[agents] prompt` holds "merge when green" or "land" reads `land` as `propose` with source `default` in every reader, and `doctor` warns that the words set no level, naming the line to add (D-232)
 - S-040-7: `shipmill upgrade` lists `agent-autonomy` for a config without the three keys, and `--apply agent-autonomy` writes them at their defaults, leaving the rest of the file byte for byte
 - S-040-8: A gate launch prompt carries an `Autonomy:` line with each agent stage's effective level, naming the hold issue when one is open
-- S-040-9: The gate counts open pull requests as work when `land` is `propose` or `act` and not under `observe`, whatever `[agents] prs` says; `prs` in the config makes `doctor` warn naming `[autonomy] land`, and the config still loads (D-63)
+- S-040-9: (since #3712 a config with `prs` doesn't load, S-175-27, and `doctor` names it in a `FAIL` row, S-175-24; the first part holds) The gate counts open pull requests as work when `land` is `propose` or `act` and not under `observe`, whatever `[agents] prs` says; `prs` in the config makes `doctor` warn naming `[autonomy] land`, and the config still loads (D-63)
 - S-040-10: `shipmill status` prints an `autonomy` line with every stage's effective level, `(held)` beside each stage the hold lowers, and `--json` carries the same stages
 - S-040-11: `shipmill status` reports open pull requests as waiting on you under `land = "observe"` with the `[autonomy] land` fix, lists those labelled `shipmill-ready` as waiting to merge under `propose`, and as the gate's work under `act`
 - S-040-12: `shipmill decide levels --json` lists `triage`, `fix`, and `land` with source `autonomy`, mapped as `release` is
@@ -244,7 +244,7 @@ reads them.
 - D-10: intake stays `observe` or `propose`
 - D-15: the gate starts nothing under a hold; this spec extends the hold to the skills
 - D-21: a `propose` step that needs an answer uses the needs-decision protocol
-- D-63: a deprecated key or reading warns and is never refused on a release count; it replaces D-32's path for `prs`
+- D-249 (supersedes D-63): `prs` is a removed key, refused as one shipmill doesn't know (at the time of this spec it warned, and was never refused on a release count)
 - D-232: the prompt's words set no level, which ends the legacy reading D-63 kept
 - D-48: `[decisions]` keeps deciding inside a stage; `[autonomy]` stays the stage-level switch
 - D-50: the skills run the CLI as `uvx shipmill==<version>`

@@ -266,8 +266,8 @@ The first five are the maintainer's. The rest are technical.
 - D-15
 - D-39
 - D-50
-- D-63
-- D-64
+- D-249 (supersedes D-63)
+- D-250 (supersedes D-64)
 - D-78
 - D-164
 - D-220

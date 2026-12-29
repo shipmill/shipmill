@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, cli_command
-from shipmill.config import config_path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.changelog import fragment_entries
+from shipmill.host.checkout import required
 from shipmill.host.git import Git
-from shipmill.policy import Lane, Policy, Style
-from shipmill.policy.roadmap import RoadmapConfig
+from shipmill.policy import Lane, Style
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade_catalogue import FRAGMENTS_README
 
 from .conftest import Repo
@@ -17,6 +17,7 @@ from .connecting import init, main
 from .doctoring import doctor
 from .moved_commands import ran, text
 from .release_commands import release as released
+from .settings_files import settings_at
 
 CI = """\
 name: CI
@@ -51,7 +52,7 @@ def test_init_writes_a_policy_doctor_accepts(repo: Repo) -> None:
         ".github/workflows/release.yml",
         "changelog.d/README.md",
     ]
-    policy = Policy.load(written[0])
+    policy = settings_at(written[0])
     assert (policy.name, policy.branch, policy.style.value, policy.version_files.value) == (
         "demo",
         "main",
@@ -80,7 +81,7 @@ def test_s013_13_init_writes_fragments_unless_told_not_to_and_doctor_passes(
     assert main(argv) == 0
     readme = repo.root / "changelog.d" / "README.md"
     text = repo.read(".github/shipmill.toml")
-    policy = Policy.load(config_path(repo.root))
+    policy = settings_at(repo.root / CONFIG_PATH)
     if no_fragments:
         assert "fragments" not in text and policy.fragments is None
         assert not readme.parent.exists()
@@ -121,8 +122,8 @@ def test_the_policy_loads_from_its_file(repo: Repo) -> None:
     assert repo.policy_file == ".github/shipmill.toml"
     assert repo.policy.name == "demo"
     (repo.root / ".github" / "shipmill.toml").unlink()
-    with pytest.raises(ShipmillError, match="^no release policy at .*shipmill.toml$"):
-        config_path(repo.root)
+    with pytest.raises(ShipmillError, match="^no settings at .*shipmill.toml$"):
+        required(repo.root)
 
 
 def test_doctor_names_the_policy_file(repo: Repo) -> None:
@@ -181,14 +182,14 @@ GUARD_JOB = DEPLOY[DEPLOY.index("  ref:") : DEPLOY.index("  deploy:")]
 def test_init_writes_an_environments_example_that_parses(repo: Repo) -> None:
     written = init(repo.root, "ci.yml", force=True).written
     text = written[0].read_text(encoding="utf-8")
-    assert Policy.load(written[0]).environments == {}  # commented out
+    assert settings_at(written[0]).environments == {}  # commented out
     start = text.index("# [environments.staging]")
     end = text.index("\n\n", start)
     example = "\n".join(line.removeprefix("#").removeprefix(" ") for line in text[start:end].splitlines())
     assert "${{ inputs.environment }}" in text
     # uncommented alone, the example parses: its lane is one init turns on (spec 029 writes rc as comments)
     repo.write(".github/shipmill.toml", text[:start] + example + text[end:])
-    environments = Policy.load(written[0]).environments
+    environments = settings_at(written[0]).environments
     assert [(e.name, e.lane, e.source, e.bake_minutes) for e in environments.values()] == [
         ("staging", Lane.STABLE, None, 0),
         ("production", None, "staging", 60),
@@ -200,14 +201,14 @@ def test_s031_21_init_writes_an_agents_example_without_plugin_update(repo: Repo)
     it is not in it, and the uncommented example loads (S-031-22 would refuse the key)"""
     written = init(repo.root, "ci.yml", force=True).written
     text = written[0].read_text(encoding="utf-8")
-    assert Policy.load(written[0]).agents is None  # commented out
+    assert settings_at(written[0]).agents is None  # commented out
     start = text.index("# [agents]")
     end = text.find("\n\n", start)
     block = text[start:] if end == -1 else text[start:end]
     assert "plugin_update" not in text
     example = "\n".join(line.removeprefix("#").removeprefix(" ") for line in block.splitlines())
     repo.write(".github/shipmill.toml", text[:start] + example + "\n")
-    agents = Policy.load(written[0]).agents
+    agents = settings_at(written[0]).agents
     assert agents is not None
     assert agents.prompt.startswith("/shipmill:github-issue-triage {repo} ")
 
@@ -406,7 +407,7 @@ def test_cli_notes(repo: Repo) -> None:
 def test_init_ignores_a_placeholder_version(repo: Repo) -> None:
     repo.write("pyproject.toml", '[project]\nname = "demo"\nversion = "0.0.0"\n')
     written = init(repo.root, "ci.yml", force=True).written
-    assert Policy.load(written[0]).version_files.value == "none"
+    assert settings_at(written[0]).version_files.value == "none"
 
 
 def test_doctor_fails_a_branch_on_origin_that_blocks_the_work_branch(repo: Repo) -> None:
@@ -496,7 +497,6 @@ def test_s175_24_doctor_refuses_the_roadmap_in_one_row_and_a_key_the_config_neve
     checks = {c.name: c for c in doctor(repo.root)}
     assert checks["policy"].status == "PASS"
     assert checks["refused"].status == "FAIL" and "upgrade --apply drop-roadmap" in checks["refused"].detail
-    assert Policy.load(config_path(repo.root)).roadmap == RoadmapConfig(wip=3, cadence=2)
 
 
 def test_init_hints_name_the_installed_form_and_the_file_the_uvx_one(
@@ -507,4 +507,4 @@ def test_init_hints_name_the_installed_form_and_the_file_the_uvx_one(
     assert capsys.readouterr().out.splitlines()[-1] == f"next: review the policy, then run `{cli_command()} doctor`"
     assert main(["--repo", str(repo.root), "init", "--operate", "--force"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == f"next: run `{cli_command()} doctor`"
-    assert f"run\n# `{UVX} init --operate`:" in config_path(repo.root).read_text(encoding="utf-8")
+    assert f"run\n# `{UVX} init --operate`:" in (repo.root / CONFIG_PATH).read_text(encoding="utf-8")

@@ -16,8 +16,8 @@ from shipmill import cli_command
 from shipmill.commands._doctor.row import Row
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge.app_api import Answer
-from shipmill.host.checkout import gh_identity
-from shipmill.policy.agents import AgentsConfig, WriteAs
+from shipmill.host.checkout import gate_agents, gh_identity
+from shipmill.policy.agents import WriteAs
 
 from .conftest import POLICY, guarded_home
 from .doctoring import a_row, doctor, identity_on_host
@@ -58,14 +58,14 @@ def config(root: Path, text: str) -> Path:
 @pytest.mark.parametrize(("extra", "want"), [("", WriteAs.APP), *((f'identity = "{w}"\n', w) for w in WriteAs)])
 def test_s082_1_agents_config_reads_the_three_values(tmp_path: Path, extra: str, want: WriteAs) -> None:
     root = checkout(tmp_path, AGENTS + extra)
-    assert AgentsConfig.load(root).identity is want
+    assert gate_agents(root, "acme/app").identity is want
     assert gh_identity(root).identity is want
 
 
 @pytest.mark.parametrize("value", BAD)
 def test_s082_1_any_other_identity_exits_2_naming_the_key_and_the_three_values(tmp_path: Path, value: str) -> None:
     root = checkout(tmp_path, f"{AGENTS}identity = {value}\n")
-    for load in (lambda: AgentsConfig.load(root), lambda: gh_identity(root)):
+    for load in (lambda: gate_agents(root, "acme/app"), lambda: gh_identity(root)):
         with pytest.raises(ShipmillError) as raised:
             load()
         assert f"[agents] identity must be {VALUES}" in str(raised.value)
@@ -74,7 +74,7 @@ def test_s082_1_any_other_identity_exits_2_naming_the_key_and_the_three_values(t
 @pytest.mark.parametrize("value", ["none", "host"])
 def test_s082_1_none_or_host_with_app_id_exits_2_naming_both_keys(tmp_path: Path, value: str) -> None:
     root = checkout(tmp_path, f'{WITH_APP}identity = "{value}"\n')
-    for load in (lambda: AgentsConfig.load(root), lambda: gh_identity(root)):
+    for load in (lambda: gate_agents(root, "acme/app"), lambda: gh_identity(root)):
         with pytest.raises(ShipmillError, match=rf'\[agents\] identity = "{value}" and \[agents\] app_id'):
             load()
 

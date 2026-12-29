@@ -50,7 +50,7 @@ class GhIdentity:
     @property
     def trailer(self) -> str | None:
         """The setting that names a merge's deciders in Co-authored-by; None: no trailer"""
-        return trailer_setting(self.author, None)
+        return trailer_setting(self.author)
 
     @property
     def merge_method(self) -> MergeMethod:

@@ -108,33 +108,6 @@ class LaneRule:
     close_milestone: bool = False
 
 
-@dataclass(frozen=True, slots=True)
-class NoticesConfig:
-    """[notices]: the commands the notices on fixed issues carried (spec 021), each taking
-    {version}, {tag}, and {name}. Deprecated by D-69 (#921): shipmill posts no notice, so the
-    section is validated as before and read by nothing (D-63), and doctor warns"""
-
-    pin: str | None = None  # the pre-release notice's command
-    install: str | None = None  # the stable notice's command
-
-    PLACEHOLDERS = frozenset({"version", "tag", "name"})
-
-    @classmethod
-    def parse(cls, t: Table) -> NoticesConfig:
-        t.allow("pin", "install")
-        found: dict[str, str] = {}
-        for key in ("pin", "install"):
-            if key not in t.raw:
-                continue
-            value = t.string(key)
-            if not value.strip():
-                raise ShipmillError(f"{t.where}: {key} must not be empty")
-            if bad := sorted(set(_PLACEHOLDER.findall(value)) - cls.PLACEHOLDERS):
-                raise ShipmillError(f"{t.where}: {key} takes {{version}}, {{tag}}, and {{name}}; got {bad}")
-            found[key] = value
-        return cls(found.get("pin"), found.get("install"))
-
-
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 
 

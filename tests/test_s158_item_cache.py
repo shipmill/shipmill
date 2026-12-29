@@ -32,6 +32,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts, item_list
 from shipmill.forge.reads import GitHubReads
 from shipmill.host.origin_head import state_folder
+from shipmill.policy.agents import read_agents
 from shipmill.store import cache as store_cache
 from shipmill.store import files
 from shipmill.store.cache import BUSY_MS, CURSOR_OVERLAP, Cache, Mode, Reads
@@ -737,7 +738,7 @@ def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None
         import tomllib
 
         raw = tomllib.loads(f'prompt = "go"\n{extra}')
-        return AgentsConfig.parse(Table(raw, ".github/shipmill.toml [agents]"))
+        return read_agents(Table(raw, ".github/shipmill.toml [agents]"))
 
     assert CACHE_DAYS == 7 and parsed("").cache_days == 7
     assert parsed("cache_days = 1").cache_days == 1 and parsed("cache_days = 90").cache_days == 90

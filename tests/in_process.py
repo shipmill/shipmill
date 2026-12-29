@@ -1,4 +1,4 @@
-"""A moved script's main, or the CLI's, called in this process and read as its process's run (#3141)"""
+"""A script's main called in this process and read as its process's run (#3141)"""
 
 import datetime as dt
 import re
@@ -10,15 +10,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from shipmill import cli, script_commands
 from shipmill.commands import state_triage
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
-from shipmill.domain.leaks import LeakRefused
 from shipmill.forge import gh_call as forge_gh_call
 from shipmill.forge import triage_ahead, triage_facts
 from shipmill.host import thread_output
-from shipmill.ops import refusal
 
 from .triage_out import triage_lines
 
@@ -33,6 +29,17 @@ def script_run(program: str, main: Callable[[list[str]], int], *words: str) -> s
     return main_in_process(program, main, list(words))
 
 
+def exit_code(code: object) -> int:
+    """A SystemExit's code as the interpreter exits with it: None is 0, a number itself, and anything else is
+    printed on stderr with 1"""
+    if code is None:
+        return 0
+    if isinstance(code, int):
+        return code
+    print(code, file=sys.stderr)
+    return 1
+
+
 def main_in_process(
     program: str, main: Callable[[list[str]], int], words: list[str]
 ) -> subprocess.CompletedProcess[str]:
@@ -42,33 +49,11 @@ def main_in_process(
         try:
             code = main(words)
         except SystemExit as exc:
-            code = script_commands.exit_code(exc.code)
+            code = exit_code(exc.code)
         except Exception:  # noqa: BLE001 - the child's uncaught error: its traceback and exit 1
             traceback.print_exc()
             code = 1
     return subprocess.CompletedProcess([program, *words], code, out.getvalue(), err.getvalue())
-
-
-def cli_run(*argv: str) -> subprocess.CompletedProcess[str]:
-    """`shipmill <argv>`: cli.main on argv, its refusals read as cli.run prints them and exits 2,
-    a SystemExit as the interpreter exits with it; its exit code, stdout and stderr. The run()
-    boundary itself stays a process in test_config::test_s003_2_a_bad_wait_key_exits_2"""
-    with thread_output.captured() as (out, err):
-        try:
-            code = cli.main(list(argv))
-        except LeakRefused as exc:
-            print(exc, file=sys.stderr)
-            code = 2
-        except refusal.Refused as exc:
-            for line in exc.lines():
-                print(f"shipmill: {line}", file=sys.stderr)
-            code = 2
-        except ShipmillError as exc:
-            print(f"shipmill: {exc}", file=sys.stderr)
-            code = 2
-        except SystemExit as exc:
-            code = script_commands.exit_code(exc.code)
-    return subprocess.CompletedProcess(["shipmill", *argv], code, out.getvalue(), err.getvalue())
 
 
 class GhFailed(Exception):

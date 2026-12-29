@@ -13,7 +13,6 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import gate_records as records
-from shipmill.refused import CATALOGUE
 from shipmill.store import gate_records as codec
 
 from .fixtures.gate_records import write as fixture
@@ -39,7 +38,7 @@ def test_s169_21_the_tick_reads_and_writes_as_the_previous_release_did(tmp_path:
     """The tick: every key at once, none of the later ones, and one kept from a release below the
     re-exec floor"""
     names = ("tick.json", "tick-quiet.json", "tick-below-floor.json")
-    found = [codec.load_tick(FILES / name, CATALOGUE) for name in names]
+    found = [codec.load_tick(FILES / name) for name in names]
     assert [repr(t) for t in found] == read_by_0_385("TickRecord")
     whole = fixture.rewritten(text(codec.TICK), str(fixture.WAITED))
     assert json.loads(whole) == json.loads(json.dumps(fixture.whole_tick().record()))
@@ -99,10 +98,10 @@ def test_s169_21_a_tick_with_a_key_of_a_later_release_reads_without_it(tmp_path:
     path = tmp_path / codec.TICK
     kept = json.loads(text("tick.json"))
     path.write_text(json.dumps(kept | {"of_a_later_release": 1}), encoding="utf-8")
-    assert codec.load_tick(path, CATALOGUE) == codec.load_tick(FILES / codec.TICK, CATALOGUE)
+    assert codec.load_tick(path) == codec.load_tick(FILES / codec.TICK)
     path.write_text(json.dumps(kept | {"failing": {"since": None}}), encoding="utf-8")
     with pytest.raises(ShipmillError, match=r"tick\.json is malformed \(failing: expected exactly since and count"):
-        codec.load_tick(path, CATALOGUE)
+        codec.load_tick(path)
 
 
 def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:

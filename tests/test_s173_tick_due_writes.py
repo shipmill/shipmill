@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.deprecations_report import StateKind, upgrade_state
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.app_permissions import Access
 from shipmill.domain.gate.gate_records import upgrade_fix
@@ -160,6 +159,7 @@ def test_a_refused_proposal_is_its_own_error_which_the_gates_check_shows_with_th
     assert any(line.startswith("  upgrades") and error in line for line in check.lines())
 
 
+# proves: S-047-20
 @pytest.mark.parametrize(
     ("config", "ids"),
     [
@@ -182,8 +182,6 @@ def test_a_proposal_opens_an_issue_for_each_retired_key(config: str, ids: list[s
     assert seams.swept().line == f"upgrades: {len(ids)} opened"
     opened = seams.github.open_labelled_issues(UPGRADE)
     assert sorted(str(marked(i)) for i in opened) == ids
-    for name in ids:  # `shipmill deprecations` reads each as open
-        assert upgrade_state(find(UpgradeId(name)), tomllib.loads(config), opened, []).kind is StateKind.ISSUE_OPEN
 
 
 # -- the permission notice

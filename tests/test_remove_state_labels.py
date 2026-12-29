@@ -1,5 +1,5 @@
 """Spec 131: shipmill writes and reads no state labels. No tick reconciles them or touches
-labels.json, `shipmill labels` and its modules are gone, `[agents] state_labels` is deprecated,
+labels.json, `shipmill labels` and its modules are gone, `[agents] state_labels` is a removed key,
 and the docs, this repo's config and specs 117 and 123 say so"""
 
 import ast
@@ -11,16 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser, main
 from shipmill.commands.doctor import REFUSED
 from shipmill.commands.gate import STATE_FILES, Tick
-from shipmill.domain.errors import ShipmillError
-from shipmill.policy import Policy
 
 from . import source_tree
 from .conftest import POLICY, Repo
 from .doctoring import doctor
-from .test_deprecations_report import PLAIN, Fake, run
+from .moved_commands import ran, refusal
 from .test_gate_walk import checkout as checkout
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,18 +56,9 @@ def test_s131_4_no_module_names_a_state_label_or_labels_json() -> None:
 # -- S-131-5: `shipmill labels` and its modules are gone
 
 
-def test_s131_5_labels_is_a_command_shipmill_doesnt_know(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exit_:
-        main(["labels"])
-    assert exit_.value.code == 2
-    assert "invalid choice: 'labels'" in capsys.readouterr().err
-
-
-def test_s131_5_help_names_no_labels_command() -> None:
-    parser = _parser()
-    assert not re.search(r"^\s+labels\s", parser.format_help(), re.MULTILINE)
-    commands = next(a for a in parser._actions if a.dest == "command")
-    assert commands.choices is not None and "labels" not in commands.choices
+def test_s131_5_labels_is_a_command_shipmill_doesnt_know() -> None:
+    assert "shipmill has no command 'labels'" in refusal("labels")
+    assert not re.search(r"^\s+labels\s", ran("--help").out, re.MULTILINE)
 
 
 def test_s131_5_the_modules_no_longer_exist() -> None:
@@ -79,7 +67,7 @@ def test_s131_5_the_modules_no_longer_exist() -> None:
         assert importlib.util.find_spec(f"shipmill.{name}") is None
 
 
-# -- S-131-10: [agents] state_labels is deprecated
+# -- S-131-10: [agents] state_labels is a removed key
 
 
 def agents_config(lines: str) -> str:
@@ -87,9 +75,8 @@ def agents_config(lines: str) -> str:
 
 
 @pytest.mark.parametrize("value", ["true", "false"])
-def test_s131_10_a_config_setting_the_key_loads_and_doctor_names_it(repo: Repo, value: str) -> None:
+def test_s131_10_doctor_names_the_key_and_the_upgrade_that_takes_it_out(repo: Repo, value: str) -> None:
     text = agents_config(f"state_labels = {value}\n")
-    Policy.parse(tomllib.loads(text), "shipmill.toml")  # loads: deprecated, not refused (D-63)
     repo.write(repo.policy_file, text)
     [found] = [c for c in doctor(repo.root, repo.github) if c.name == REFUSED]
     assert found.status == "FAIL" and found.detail.startswith("[agents] state_labels was removed")
@@ -99,23 +86,6 @@ def test_s131_10_a_config_setting_the_key_loads_and_doctor_names_it(repo: Repo, 
 def test_s131_10_a_config_without_the_key_gets_no_warning(repo: Repo) -> None:
     repo.write(repo.policy_file, agents_config(""))
     assert [c for c in doctor(repo.root, repo.github) if c.name == REFUSED] == []
-
-
-@pytest.mark.parametrize("bad", ['"true"', "1", '["true"]'])
-def test_s131_10_a_value_that_isnt_a_boolean_is_refused(bad: str) -> None:
-    with pytest.raises(ShipmillError, match="state_labels"):
-        Policy.parse(tomllib.loads(agents_config(f"state_labels = {bad}\n")), "shipmill.toml")
-
-
-def test_s131_10_deprecations_lists_each_repo_that_sets_the_key(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    fake = Fake({"acme/web": PLAIN + "state_labels = true\n", "acme/api": PLAIN + "state_labels = false\n"})
-    fake.configs["acme/docs"] = PLAIN
-    code, out = run(["--repo", "acme/web", "--repo", "acme/api", "--repo", "acme/docs"], fake, tmp_path, capsys)
-    assert code == 1
-    block = out.split("agents-state-labels:", 1)[1]
-    assert "acme/web" in block and "acme/api" in block and "acme/docs" not in block
 
 
 # -- S-131-11: the install guide and this repo's config

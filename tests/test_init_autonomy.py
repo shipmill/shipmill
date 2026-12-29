@@ -5,14 +5,14 @@ import tomllib
 
 import pytest
 
-from shipmill.config import config_path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import OPERATE_CALLER
-from shipmill.policy import Policy
 from shipmill.policy.autonomy import DEPLOY_DEFAULT, AutonomyPolicy, EnvironmentName, Stage
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .connecting import init_operate, main
+from .settings_files import settings_at
 
 DEFAULTS = AutonomyPolicy()
 ENVIRONMENTS = """
@@ -47,7 +47,7 @@ def test_s040_16_init_writes_an_uncommented_autonomy_with_release_at_its_default
     assert "under propose it still groups the requests and files the opportunities" in comment
     assert "the maintainer's accept or decline is the one step left to a person" in comment
     # the agent stages stay unset, so the legacy reading and AUTONOMY_IMPLICIT still apply (S-040-6, S-040-13)
-    policy = Policy.load(config_path(repo.root))
+    policy = settings_at(repo.root / CONFIG_PATH)
     assert policy.autonomy == DEFAULTS
 
 
@@ -68,7 +68,7 @@ def test_s040_16_init_operate_adds_rollback_and_each_deploy_at_their_defaults(re
         "deploy": {"production": DEPLOY_DEFAULT.value, "staging": DEPLOY_DEFAULT.value},
     }
     assert after.count("# observe | propose | act: ") == 4
-    policy = Policy.load(config_path(repo.root))
+    policy = settings_at(repo.root / CONFIG_PATH)
     for env in ("staging", "production"):  # the written value is the one an absent key reads as
         assert policy.autonomy.configured(Stage.deploy(EnvironmentName(env))) == AutonomyPolicy().configured(
             Stage.deploy(EnvironmentName(env))
@@ -91,7 +91,7 @@ def test_s040_16_init_operate_adds_autonomy_to_a_policy_without_one(repo: Repo) 
     text = repo.read(repo.policy_file)
     assert "autonomy" not in tomllib.loads(text)
     written = init_operate(repo.root, force=False)
-    assert written == (repo.root / OPERATE_CALLER, config_path(repo.root))
+    assert written == (repo.root / OPERATE_CALLER, repo.root / CONFIG_PATH)
     assert autonomy(repo) == {"rollback": DEFAULTS.rollback.value}
     assert repo.read(repo.policy_file).startswith(text)
 
@@ -116,7 +116,7 @@ def test_s040_16_init_operate_refuses_an_edit_it_cant_make_and_writes_nothing(re
 
 
 def test_s040_16_init_operate_refuses_without_a_policy(repo: Repo) -> None:
-    config_path(repo.root).unlink()
+    (repo.root / CONFIG_PATH).unlink()
     with pytest.raises(ShipmillError, match="no settings at"):
         init_operate(repo.root, force=False)
     assert not (repo.root / OPERATE_CALLER).exists()

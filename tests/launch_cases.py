@@ -260,7 +260,7 @@ def words(m: SimpleNamespace) -> dict[str, object]:
 
 
 def config(mode: Mode, cap: int = 1) -> AgentsConfig:
-    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=mode, max_sessions=cap)
+    return AgentsConfig(prompt="/t", retry_hours=24, mode=mode, max_sessions=cap)
 
 
 def row(state: str, detail: str, subject: str = REPO, **parts: Any) -> WatchRow:

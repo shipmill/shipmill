@@ -33,7 +33,6 @@ from shipmill.forge import change_check
 from shipmill.store import gate_records as record_files
 
 from . import source_tree
-from .in_process import cli_run
 from .test_gate_waits_on import APP, BOT, GraphQL, marker
 from .test_pool import fixture_pool
 
@@ -194,11 +193,6 @@ def test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message() -
 
 
 # -- S-153-8: the boundaries keep what they refuse, and the pool its bytes -----------------------
-
-
-def shipmill(root: Path, *argv: str) -> subprocess.CompletedProcess[str]:
-    """`shipmill --repo <root> <args>`, cli.main in this process read as run() reads it (#3141)"""
-    return cli_run("--repo", str(root), *argv)
 
 
 def checkout(root: Path, origin: str) -> Path:

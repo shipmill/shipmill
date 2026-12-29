@@ -23,7 +23,7 @@ from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV, SessionId
 from shipmill.forge.command import run_command
 from shipmill.host.verify import PREFIX, TIMEOUT, DeliveryHook, Headless, Ran, Shell, check, run_shell
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import CONFIG_PATH, Table
 
 from .conftest import Repo
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]  # this repo is a plugin install's fo
 
 
 def agents(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 # --- S-064-1: [agents] verify -------------------------------------------------------------------

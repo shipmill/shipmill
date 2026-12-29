@@ -193,22 +193,22 @@ until it reads none, then decide.
   reports it as a problem with its fix
 - S-047-10: the decision line of a tick that swept names the proposal's outcome, and
   `shipmill gate --dry-run` writes no issue
-- S-047-11: `src/shipmill/deprecations.py` holds an entry for `[agents] prs`, the
+- S-047-11: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `src/shipmill/deprecations.py` holds an entry for `[agents] prs`, the
   `[agents] prompt` land reading, and `[roadmap]`, each with its replacement and migrating
   upgrade, and `shipmill doctor`'s deprecation warnings are exactly that catalogue's entries
   the config relies on
-- S-047-12: `shipmill deprecations` with `--repo` read for two repos, one setting
+- S-047-12: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations` with `--repo` read for two repos, one setting
   `[agents] prs`, lists that repo under `agents-prs` with its upgrade's state and exits 1;
   with neither setting a deprecated key it reads `none of 2 repos` for each and exits 0
-- S-047-13: `shipmill deprecations` reports each of `issue #N open`, `asked, waiting`,
+- S-047-13: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations` reports each of `issue #N open`, `asked, waiting`,
   `not now`, `declined`, `pull request #N open`, and `not proposed` from the repo's
   `shipmill-upgrade` issues and pull requests
-- S-047-14: `shipmill deprecations` exits 2 naming the repo when a repo can't be read or its
+- S-047-14: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations` exits 2 naming the repo when a repo can't be read or its
   config fails to parse, and exits 2 when it has no repos to read
-- S-047-15: `shipmill deprecations` with no `--repo` or `--fleet` reads the repos of this
+- S-047-15: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations` with no `--repo` or `--fleet` reads the repos of this
   host's gate jobs, and `--fleet` reads github-ship-watch's fleet file format
-- S-047-16: `shipmill deprecations --json` prints the shape given above
-- S-047-17: `docs/release-lanes.md` gives the steps to retire a config key, ending with
+- S-047-16: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations --json` prints the shape given above
+- S-047-17: dropped in #3729, see D-249 (the page's steps to remove a key end with a new major version): `docs/release-lanes.md` gives the steps to retire a config key, ending with
   `shipmill deprecations <id>` reading none before the decision
 - S-047-18: `upgrade --apply drop-agents-prs` on a config whose `[agents]` sets `prs` deletes
   that line, keeps every other line byte for byte, and adds none; the upgrade then reads
@@ -216,7 +216,7 @@ until it reads none, then decide.
 - S-047-19: `upgrade --apply drop-roadmap` deletes the `[roadmap]` table; with `wip = 3` in
   `[roadmap]` and an `[agents]` table without `wip` the result sets `[agents] wip = 3`, and with
   `[agents] wip` already set, or no `[agents]` table, it adds no line
-- S-047-20: `src/shipmill/deprecations.py` names `drop-agents-prs` as `agents-prs`'s upgrade
+- S-047-20: (since #3729 the catalogue of `src/shipmill/deprecations.py` is gone, and the sweep's part holds) `src/shipmill/deprecations.py` names `drop-agents-prs` as `agents-prs`'s upgrade
   and `drop-roadmap` as `roadmap`'s, and a sweep over a config that sets `[agents] prs` and
   `[roadmap]` opens an issue for each
 - S-047-21: the upgrade proposal runs on the first tick, a sweep or not, whose gate version or
@@ -247,7 +247,7 @@ until it reads none, then decide.
 - D-10: the maintainer accepts or declines; shipmill proposes
 - D-14, D-54: the gate writes as the App, and without it shipmill writes nothing
 - D-58: the gate's timed sections run on its sweep (it supersedes D-57)
-- D-63: a deprecated key is refused only once no connected repo relies on it
+- D-249 (supersedes D-63): a key goes with no deprecation before it, and its upgrade stays to take it out (at the time of this spec it was refused only once no connected repo relied on it)
 - D-171: the proposal runs once per gate version and config, not on every sweep (#2503)
 
 ## Issues
@@ -271,13 +271,13 @@ until it reads none, then decide.
 - S-047-8: an issue whose marker names an unknown, unwithdrawn id stays open and unchanged
 - S-047-9: a proposal GitHub refuses leaves the walk and launch as without it, `sweep.json` holds the error, and `shipmill factory`'s `gate` check reports it with its fix
 - S-047-10: the swept tick's decision line reads `upgrades: 1 opened`, and `gate --dry-run` writes no issue and prints what it would propose
-- S-047-11: `tests/test_deprecations.py` compares the catalogue's entries with their replacements and upgrades, and doctor's `FAIL` rows with the keys a config relies on, for each entry alone and all together (S-175-24, spec 175)
-- S-047-12: `tests/test_deprecations_report.py` reads two repos, one setting `[agents] prs`; it is listed under `agents-prs` with its upgrade's state and the command exits 1, and with neither relying each block reads `none of 2 repos` and it exits 0
-- S-047-13: each of the six upgrade states is read from fake issues and pull requests
-- S-047-14: an unreadable repo, a config that fails to parse, and no repos to read each exit 2 naming the cause
-- S-047-15: with no `--repo` the command reads the host's gate jobs from their plists, and `--fleet` reads the fleet file as `fleet.py` does
-- S-047-16: `--json` prints `{"repos", "deprecations": [{"id", "replacement", "upgrade", "relied_on_by"}]}`
-- S-047-17: `docs/release-lanes.md`, Retired keys, gives the four steps, ending with `shipmill deprecations <id>` reading none before the decision
+- S-047-11: dropped in #3729; before it, `tests/test_deprecations.py` compares the catalogue's entries with their replacements and upgrades, and doctor's `FAIL` rows with the keys a config relies on, for each entry alone and all together (S-175-24, spec 175)
+- S-047-12: dropped in #3729; before it, `tests/test_deprecations_report.py` reads two repos, one setting `[agents] prs`; it is listed under `agents-prs` with its upgrade's state and the command exits 1, and with neither relying each block reads `none of 2 repos` and it exits 0
+- S-047-13: dropped in #3729; before it, each of the six upgrade states is read from fake issues and pull requests
+- S-047-14: dropped in #3729; before it, an unreadable repo, a config that fails to parse, and no repos to read each exit 2 naming the cause
+- S-047-15: dropped in #3729; before it, with no `--repo` the command reads the host's gate jobs from their plists, and `--fleet` reads the fleet file as `fleet.py` does
+- S-047-16: dropped in #3729; before it, `--json` prints `{"repos", "deprecations": [{"id", "replacement", "upgrade", "relied_on_by"}]}`
+- S-047-17: dropped in #3729; before it, `docs/release-lanes.md`, Retired keys, gives the four steps, ending with `shipmill deprecations <id>` reading none before the decision
 - S-047-18: `tests/test_retire_key_upgrades.py` applies `drop-agents-prs` to a commented config with an inline comment on `prs`, and to a CRLF file whose last line has no newline; each result is the input less that one line, the upgrade reads decided, `upgrade --json` lists nothing, and doctor gives no `[agents] prs` warning
 - S-047-19: the same file applies `drop-roadmap` before `[agents]`, `[agents.roles]`, and `[[version_lines]]`, and at the end of the file; `wip = 3` lands at the end of `[agents]`'s body and the result loads, and with `[agents] wip = 7` or no `[agents]` the edit adds no line; an inline or dotted `[roadmap]` is refused with the file untouched
 - S-047-20: `src/shipmill/deprecations.py` names `drop-agents-prs` for `agents-prs` and `drop-roadmap` for `roadmap`, and a swept tick over a config that sets both opens one issue for each, which `shipmill deprecations` reads as open

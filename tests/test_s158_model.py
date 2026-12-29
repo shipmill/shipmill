@@ -97,7 +97,7 @@ def test_s158_30_no_module_outside_the_cache_imports_a_class_of_it() -> None:
     cache = source_tree.SRC / "store" / "cache.py"
     declared = classes(cache)
     assert "Cache" in declared
-    opens = {"cli.py", "commands/items_show.py", "commands/item_read.py"}  # each command that opens the cache itself
+    opens = {"commands/items_show.py", "commands/item_read.py"}  # each command that opens the cache itself
     for path in source_tree.files():
         name = path.relative_to(source_tree.SRC).as_posix()
         if path == cache or name in opens or name.startswith("store/"):
@@ -119,7 +119,7 @@ def imports(path: Path) -> set[str]:
 
 
 def test_s158_24_item_source_is_a_protocol_and_the_model_walk_and_gate_import_no_cache() -> None:
-    """The gate is what decides a tick, all of `reconcile`; its command wires the cache in, as cli.py did"""
+    """The gate is what decides a tick, all of `reconcile`; its command wires the cache in"""
     assert source.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(source.ItemSource, "_is_protocol", False)
     decides = [f"reconcile/{path.stem}" for path in sorted((SRC / "reconcile").glob("*.py"))]
     assert "reconcile/tick" in decides
@@ -135,9 +135,9 @@ def test_s158_25_link_kind_has_exactly_the_four_relations() -> None:
 def test_s158_25_the_inventory_places_the_cache_and_lists_the_facts_and_links() -> None:
     inventory = (ROOT / "docs" / "domain-inventory.md").read_text(encoding="utf-8")
     part1 = inventory.split("## Part 1", 1)[1].split("## Part 2", 1)[0]
-    assert "| `model.ItemFacts` |" in part1 and "| `model.LinkKind` |" in part1
+    assert "| `domain/items/item.ItemFacts` |" in part1 and "| `domain/items/link.LinkKind` |" in part1
     assert "| `store/cache` | Adapter |" in inventory.split("### Where each module sits", 1)[1]
-    assert "`model.GoalRef`" in part1 and "`item_status.GoalRef`" not in inventory
+    assert "`domain/reference.GoalRef`" in part1 and "`item_status.GoalRef`" not in inventory
 
 
 def test_s158_25_goal_ref_is_the_models_and_refuses_what_is_no_goal() -> None:

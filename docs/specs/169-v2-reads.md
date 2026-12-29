@@ -287,10 +287,10 @@ states above.
 
 ## Acceptance criteria
 
-- S-169-1: a moved command run through `shipmill.commands.entry:run` leaves `shipmill.cli` and
+- S-169-1: (since #3729 `cli.py` is gone, so every command runs through the entry alone, S-176-5) a moved command run through `shipmill.commands.entry:run` leaves `shipmill.cli` and
   `shipmill.gate` out of `sys.modules`, and a command that hasn't moved runs through `cli.run`
   with the output and exit code it had
-- S-169-2: `commands.MOVED` names exactly the commands whose modules are in
+- S-169-2: (since #3729 the old parser and `script_commands` are gone, S-176-4; what this says of `commands.MOVED` holds) `commands.MOVED` names exactly the commands whose modules are in
   `src/shipmill/commands/`, and neither the old parser nor `script_commands` accepts the words of
   any of them
 - S-169-3: `views/` holds one module per moved command, a result type with no view fails a test,

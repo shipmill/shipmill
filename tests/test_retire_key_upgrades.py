@@ -1,20 +1,13 @@
 """Spec 047, Upgrades that retire a key: drop-agents-prs takes [agents] prs out and adds nothing,
-drop-roadmap takes [roadmap] out and moves its wip to [agents] when [agents] sets none, and the
-deprecations catalogue names each as its entry's migrating upgrade"""
+and drop-roadmap takes [roadmap] out and moves its wip to [agents] when [agents] sets none"""
 
 import json
-import subprocess
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from shipmill import UVX
-from shipmill.deprecations import DeprecationId
-from shipmill.deprecations import find as find_deprecation
-from shipmill.deprecations_report import StateKind, upgrade_state
 from shipmill.domain.items.label_registry import UPGRADE
-from shipmill.policy import Policy
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find
@@ -22,7 +15,7 @@ from shipmill.policy.upgrade_issue import body, marker
 
 from .conftest import OFF, POLICY, FakeGitHub, Repo
 from .doctoring import doctor
-from .in_process import cli_run
+from .settings_files import settings_at
 from .upgrading import refusal, upgraded
 
 DROP_PRS = find(UpgradeId("drop-agents-prs"))
@@ -47,11 +40,6 @@ def apply(root: Path, upgrade: Upgrade, *flags: str) -> None:
 def listed(root: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
     assert upgraded(root, "--json", github=FakeGitHub()) == 0
     return [u["id"] for u in json.loads(capsys.readouterr().out)]
-
-
-def shipmill(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """`shipmill --repo <root> <args>`, cli.main in this process read as run() reads it (#3141)"""
-    return cli_run("--repo", str(root), *args)
 
 
 # -- drop-agents-prs (S-047-18) --------------------------------------------------------------
@@ -88,10 +76,8 @@ def test_s047_18_apply_deletes_the_prs_line_keeps_every_other_byte_and_adds_none
     raw = tomllib.loads(after.decode())
     assert DROP_PRS.decided(raw) and not DROP_PRS.applies(raw)
     assert listed(repo.root, capsys) == []
-    policy = Policy.load(path)
-    assert policy.agents is not None and policy.agents.prs is None and policy.agents.wip == 2
-    # doctor gives no agents-prs warning any more
-    assert find_deprecation(DeprecationId("agents-prs")).warn(policy) is None
+    policy = settings_at(path)
+    assert policy.agents is not None and policy.agents.wip == 2
     assert not [c for c in doctor(repo.root, repo.github) if "[agents] prs" in c.detail]
 
 
@@ -127,15 +113,13 @@ def test_s047_18_listing_and_the_issue_show_the_line_it_takes_out(
     assert "```diff\n [agents]\n-prs = true\n```" in text_body
     assert "```toml" not in text_body
     assert (
-        "won't propose drop-agents-prs again. `[agents] prs` stays, doctor keeps warning, and"
-        f" `{UVX} deprecations` keeps listing this repo under `agents-prs` (D-63)."
+        "won't propose drop-agents-prs again. `[agents] prs` stays, and shipmill's commands stop on the config"
+        " with exit 2, naming it, so a decline means deleting it by hand."
     ) in text_body
     assert "closes it once `[agents]` no longer sets `prs`." in text_body
 
 
-def test_s047_18_closing_its_issue_unaccepted_keeps_the_key_and_the_listing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s047_18_closing_its_issue_unaccepted_keeps_the_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     text = BASE + '\n[agents]\nprompt = "/t"\nprs = true\n'
     path = write_config(tmp_path, text)
     github = FakeGitHub()
@@ -143,10 +127,6 @@ def test_s047_18_closing_its_issue_unaccepted_keeps_the_key_and_the_listing(
     assert upgraded(tmp_path, "--json", github=github) == 0
     assert json.loads(capsys.readouterr().out) == []  # declined: never proposed again
     assert path.read_text(encoding="utf-8") == text
-    policy = Policy.load(path)
-    assert find_deprecation(DeprecationId("agents-prs")).relies(policy)  # the warning stays
-    state = upgrade_state(DROP_PRS, tomllib.loads(text), github.labelled_issues(UPGRADE), [])
-    assert state.kind is StateKind.DECLINED  # listed under agents-prs, declined
 
 
 def test_s047_18_refuses_a_config_without_prs_and_writes_nothing(tmp_path: Path) -> None:
@@ -306,14 +286,3 @@ def test_s047_19_refuses_a_table_it_cannot_take_out_and_writes_nothing(tmp_path:
     done = refusal(tmp_path, "--apply", "drop-roadmap")
     assert error in done
     assert path.read_text(encoding="utf-8") == text
-
-
-# -- the deprecations catalogue and the sweep (S-047-20) -------------------------------------
-
-
-def test_s047_20_the_deprecations_name_the_two_upgrades() -> None:
-    upgrades = {i: find_deprecation(DeprecationId(i)).upgrade for i in ("agents-prs", "roadmap")}
-    assert upgrades == {"agents-prs": DROP_PRS.id, "roadmap": DROP_ROADMAP.id}
-    # the prompt's land reading stays agent-autonomy's; [agents] credit's came with spec 169
-    assert find_deprecation(DeprecationId("agents-prompt-land")).upgrade == UpgradeId("agent-autonomy")
-    assert find_deprecation(DeprecationId("agents-credit")).upgrade == UpgradeId("drop-agents-credit")

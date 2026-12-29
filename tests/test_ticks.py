@@ -14,7 +14,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.schedule import Window
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.ticks import HOURLY, Tick, Ticks, crons, missing, needed
@@ -120,7 +120,7 @@ def test_s015_6_the_year_from_the_given_date_decides_the_offsets() -> None:
     """Asia/Tokyo has no daylight saving time; Europe/Kyiv yields both of its offsets from
     any day of the year"""
     for day in (TODAY, dt.date(2027, 1, 15), dt.date(2027, 6, 1)):
-        policy = Policy.parse(_raw('[lanes.rc]\nschedule = ["Mon-Fri 07:00 Europe/Kyiv"]\n'), "x")
+        policy = read_settings(_raw('[lanes.rc]\nschedule = ["Mon-Fri 07:00 Europe/Kyiv"]\n'), "x")
         assert needed(policy, day).lines() == ("0 4 * * 1,2,3,4,5", "0 5 * * 1,2,3,4,5")
     assert Window.parse("Mon 01:00 Asia/Tokyo").start_on(dt.date(2026, 10, 12)) == dt.datetime(
         2026, 10, 11, 16, tzinfo=dt.UTC
@@ -131,7 +131,7 @@ def test_s015_6_the_year_from_the_given_date_decides_the_offsets() -> None:
 def test_s015_6_the_days_after_the_given_date_decide_the_offsets_not_those_before() -> None:
     """America/Mexico_City left daylight saving time on 2022-10-30: from 2023-03-01 on, a
     Monday 07:00 there is 13:00 UTC only, though the year before it also gave 12:00"""
-    policy = Policy.parse(_raw('[lanes.rc]\nschedule = ["Mon 07:00 America/Mexico_City"]\n'), "x")
+    policy = read_settings(_raw('[lanes.rc]\nschedule = ["Mon 07:00 America/Mexico_City"]\n'), "x")
     assert needed(policy, dt.date(2023, 3, 1)).lines() == ("0 13 * * 1",)
     assert needed(policy, dt.date(2022, 3, 1)).lines() == ("0 12 * * 1", "0 13 * * 1")
 

@@ -63,7 +63,7 @@ def decided(asked: Asked) -> dict[str, Any]:
     """The tick's pre-check of this checkout, as `precheck_cases.main` runs the wheel's"""
     prechecker = Prechecker(asked.transport, lambda: WORKFLOWS, lambda: "main", lambda now: asked.queued)
     sessions = [Session("s1", f"shipmill gate {REPO}", "busy", "working")] if asked.working else []
-    config = policy_agents.AgentsConfig(prompt="/t", prs=False, retry_hours=24)
+    config = policy_agents.AgentsConfig(prompt="/t", retry_hours=24)
     given = (asked.state, lambda: config, sessions, lambda pid: None, NOW, asked.forced)
     return answered(prechecked(prechecker, REPO, *given))
 

@@ -1,22 +1,19 @@
 """Spec 169, slice 2 (S-169-10): the six upgrades that take out the keys `policy.load` refuses and
 that no upgrade removed: [notices] and, under [agents], plugin_update, credit, notify,
 remind_hours and state_labels. Each edit takes out or rewrites its own key alone, a second one
-changes nothing, and `policy.load` reads the result as the old reader read the config before"""
+changes nothing, and `policy.load` reads the result"""
 
 import json
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from shipmill import UVX, policy
-from shipmill.deprecations import DeprecationId
-from shipmill.deprecations import find as find_deprecation
+from shipmill import policy
 from shipmill.domain.errors import ShipmillError
 from shipmill.host.tree import WorkingTree
 from shipmill.ops.upgrade_apply import apply
-from shipmill.policy import Policy, Settings, raw
+from shipmill.policy import raw
 from shipmill.policy.agents import Author
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
@@ -133,15 +130,6 @@ def setting(upgrade: str) -> str:
     return edited(CONFIG, *(u for u in EDITS if u != upgrade)).replace('author = "app"\n', "")
 
 
-def without_old_keys(settings: Settings, author: Author | None) -> Settings:
-    """What the old reader read, less the old keys and the refusal of plugin_update, with author"""
-    assert settings.agents is not None
-    agents = replace(
-        settings.agents, credit=None, notify=None, remind_hours=None, state_labels=None, author=author, refused=()
-    )
-    return replace(settings, notices=None, agents=agents, refused=())
-
-
 # -- each key --------------------------------------------------------------------------------
 
 
@@ -153,18 +141,15 @@ def test_s169_10_takes_its_key_out_and_policy_load_reads_the_rest_with_the_same_
     path = write_config(tmp_path, text)
     with pytest.raises(policy.Invalid, match=rf"\b{KEYS[upgrade]}\b"):
         policy.load(text)
-    before = Policy.parse(raw(text, "shipmill.toml"), "shipmill.toml")
 
     apply(WorkingTree(tmp_path), find(UpgradeId(upgrade)))
 
     after = path.read_text(encoding="utf-8")
     assert after == edited(text, upgrade)
     author = Author.APP if upgrade == "drop-agents-credit" else None
-    loaded = policy.load(after, "shipmill.toml")
-    assert loaded == without_old_keys(before, author)
-    assert before.agents is not None and loaded.agents is not None
+    loaded = policy.load(after, "shipmill.toml").agents
     # a merge names its deciders after exactly when it did before
-    assert (loaded.agents.trailer is None) == (before.agents.trailer is None)
+    assert loaded is not None and loaded.author is author and (loaded.trailer is None) is (author is None)
 
 
 @each
@@ -190,10 +175,8 @@ def test_s169_10_all_six_in_any_order_leave_a_config_policy_load_reads(
     after = path.read_bytes().decode()
     assert after == edited(CONFIG, *EDITS).replace("\n", newline)
     assert pending(raw(after)) == ()
-    before = Policy.parse(raw(CONFIG), "shipmill.toml")
-    # the prompt's own line endings are TOML's to keep, so the LF text is the one compared
-    assert policy.load(after.replace(newline, "\n"), "shipmill.toml") == without_old_keys(before, Author.APP)
-    policy.load(after)
+    loaded = policy.load(after).agents
+    assert loaded is not None and loaded.author is Author.APP
 
 
 @each
@@ -235,8 +218,6 @@ def test_s169_10_credit_becomes_author_only_where_it_names_the_decider(tmp_path:
     added = ('author = "app"',) if 'author = "app"' in after and 'author = "app"' not in keys else ()
     assert credit.adds(raw(text)) is bool(added)
     assert credit.record(raw(text))["lines"] == list(added)
-    before = Policy.parse(raw(text), "shipmill.toml").agents
-    assert before is not None
 
     applied = apply(WorkingTree(tmp_path), credit)
 
@@ -244,9 +225,9 @@ def test_s169_10_credit_becomes_author_only_where_it_names_the_decider(tmp_path:
     assert path.read_text(encoding="utf-8") == f'{BASE}\n[agents]\nprompt = "/t"\n{after}'
     loaded = policy.load(path.read_text(encoding="utf-8")).agents
     assert loaded is not None
-    if before.app_id is not None:  # the only case a merge's trailer is read in
-        assert (loaded.trailer is None) == (before.trailer is None)
-    assert loaded.author == before.author or (before.author is None and loaded.author is Author.APP)
+    if loaded.app_id is not None:  # the only case a merge's trailer is read in
+        named = 'credit = "decider"' in keys or "author" in keys  # by the keys before the edit
+        assert (loaded.trailer is not None) is named
 
 
 def test_s169_10_a_credit_no_release_took_is_refused_and_nothing_written(tmp_path: Path) -> None:
@@ -315,16 +296,13 @@ def test_s169_10_a_spelling_the_edit_cannot_read_is_refused_and_nothing_written(
 
 
 @each
-def test_s169_10_the_deprecation_names_its_upgrade_and_the_issue_says_what_a_decline_costs(upgrade: str) -> None:
+def test_s169_10_the_issue_says_what_a_decline_costs(upgrade: str) -> None:
     found = find(UpgradeId(upgrade))
     assert found.version == STRICT_READS
     text = body(found, raw(CONFIG))
     assert text.startswith(marker(found) + "\n")
-    assert "a coming release's commands refuse" in text.replace("\n", " ")
-    if upgrade != "drop-agents-plugin-update":  # refused, so no deprecation (D-64)
-        name = upgrade.removeprefix("drop-")
-        assert find_deprecation(DeprecationId(name)).upgrade == found.id
-        assert f"`{UVX} deprecations` keeps listing this repo under `{name}`" in text
+    assert "shipmill's commands stop on a config that sets it" in text.replace("\n", " ")
+    assert "naming it, so a decline means deleting it by hand." in text
 
 
 def test_s169_10_the_listing_names_each_edit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

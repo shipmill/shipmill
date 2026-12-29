@@ -291,7 +291,7 @@ decides on, so the walk a gate's own write starts can be dropped in one place
 - D-87: an idle subject waits until it changes, and the state directory decides no hand: the gate labels no item nobody changed, and `labels.json` decides only the reconcile's own read
 - D-111: the gate writes nothing to GitHub to wake anything, so it writes no state label on an untouched item
 - D-118: the tick's pre-check reads an item's `updated_at`, which a label on an untouched item would move
-- D-63: the new key's default changes nothing for a config that loads today
+- D-249 (supersedes D-63): the new key's default changes nothing for a config that loads today
 - D-130: a needs-decision question names its zone on a zone line
 
 ## Issues

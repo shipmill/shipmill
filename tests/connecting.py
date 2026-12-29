@@ -1,6 +1,6 @@
 """`shipmill init`, `app-create`, `app-install` and `launchd` run in this process with stand-ins for what they
 reach: the exit code, a refusal raised, and the answer printed as text on stdout, or as JSON with `--json`.
-Any other command goes to the old CLI's `main`"""
+Any other command has no stand-ins here"""
 
 import datetime as dt
 import plistlib
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from shipmill import cli, commands
+from shipmill import commands
 from shipmill.commands import app__create, app__install, entry, launchd
 from shipmill.commands import init as init_command
 from shipmill.views import View
@@ -29,7 +29,7 @@ def main(argv: Sequence[str], *github: Any, **seams: Any) -> int:
     """seams: `init.run`'s own, else fields of the command's `Place`"""
     found = commands.find(argv)
     if found is None or found.module not in ("init", *PLACES):
-        return cli.main(list(argv), *github, **seams)
+        raise AssertionError(f"no stand-ins for {argv}")
     shown = found.rest if "--json" in found.rest else (*found.rest, "--text")
     if found.module == "init":
         with_git(Path(shown[shown.index("--repo") + 1]))

@@ -16,12 +16,13 @@ from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
 from shipmill.domain.release.version import Version
 from shipmill.host import fragments
 from shipmill.ops.release_proposal import propose
-from shipmill.policy import Lane, Policy, Style
+from shipmill.policy import Lane, Style
 
 from .conftest import Repo, Repos, at_day
 from .doctoring import doctor
 from .moved_commands import ran, text
 from .release_steps import prepare
+from .settings_files import settings_at
 from .test_lanes import _tag_on_main, plan, release
 
 FOLDER = "changelog.d"
@@ -594,7 +595,7 @@ def test_s013_16_the_skills_tell_a_pr_to_add_a_fragment_when_the_config_sets_it(
 
 
 def test_s013_16_shipmill_itself_adds_fragments() -> None:
-    policy = Policy.load(ROOT / ".github" / "shipmill.toml")
+    policy = settings_at(ROOT / ".github" / "shipmill.toml")
     assert policy.fragments == FOLDER
     assert (ROOT / FOLDER / "README.md").is_file()
     rules = " ".join((ROOT / "CLAUDE.md").read_text(encoding="utf-8").split())

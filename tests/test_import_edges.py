@@ -33,7 +33,7 @@ def test_start_and_agents_load_no_claims_app_gate_or_walk() -> None:
 
 def test_a_config_without_claim_minutes_takes_the_claims_default() -> None:
     assert (claim.CLAIM_MINUTES, claim.MINUTES_MIN, claim.MINUTES_MAX) == (60, 15, 24 * 60)
-    assert policy_agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claim.CLAIM_MINUTES
+    assert policy_agents.AgentsConfig("work {repo}", 24).claim_minutes == claim.CLAIM_MINUTES
 
 
 def test_a_claim_reads_as_before_the_move() -> None:

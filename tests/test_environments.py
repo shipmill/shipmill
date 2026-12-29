@@ -6,7 +6,7 @@ import tomllib
 import pytest
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.policy import Policy
+from shipmill.policy import Policy, read_settings
 from shipmill.policy.environments import Pointer, Probe
 
 from .conftest import POLICY
@@ -17,7 +17,7 @@ TABLE = r"policy \[environments\] \[staging\]"
 
 
 def load(text: str) -> Policy:
-    return Policy.parse(tomllib.loads(POLICY + STAGING + text), "policy")
+    return read_settings(tomllib.loads(POLICY + STAGING + text), "policy")
 
 
 def probe(**keys: object) -> str:

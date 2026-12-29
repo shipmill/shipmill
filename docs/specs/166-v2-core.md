@@ -449,7 +449,7 @@ decisions section 3 retires or rewords there:
   `store`, `present` and `commands`, and the module `views.py`; `policy` and `present` are
   packages whose `__init__.py` exports every name an old module imported from `policy.py` and
   `present.py` before 4.0
-- S-166-2: `shipmill.cli:run` runs a command named in `commands.MOVED` from `commands/` and any
+- S-166-2: (since #3729 `shipmill.cli:run` and the old parser are gone: `shipmill.commands.entry:run` runs every command, S-176-5) `shipmill.cli:run` runs a command named in `commands.MOVED` from `commands/` and any
   other through the old parser; `MOVED` is empty, and every command's output and exit code on
   `main` after 4.0 equal its output and exit code before
 - S-166-3: `tests/test_v2_imports.py` fails when a `domain` module imports a shipmill module
@@ -459,7 +459,7 @@ decisions section 3 retires or rewords there:
   `domain`, `policy` and `ops`; when a `forge` or `store` module imports `ops`'s operations or the
   other adapter; and when `present` imports a result type or anything but its `Result` and
   `views.View`
-- S-166-5: the import test fails when a v2 module imports an old flat module, `cli.py` included,
+- S-166-5: (since #3729 there is no `ALLOWED`: a v2 module imports no module outside the packages, with no entry to allow one, S-176-6) the import test fails when a v2 module imports an old flat module, `cli.py` included,
   that no entry of `ALLOWED` names, and when an entry of `ALLOWED` matches no import
 - S-166-6: the import test fails when a module outside `RE_ALLOWED` imports `re`, and when a
   module outside `policy/` and `TOML_ALLOWED` imports `tomllib`; `present` is on neither list
@@ -495,7 +495,7 @@ decisions section 3 retires or rewords there:
   with its code in the settings, and loads the rest (O-10, R-5)
 - S-166-19: `policy.load` keeps section 6's defaults: for a config that sets none of them, each
   default equals the one `main` read before 4.0
-- S-166-20: a config that loads through the old readers on `main` before 4.0 loads after it with
+- S-166-20: dropped in #3729, see S-176-4 (the old readers are gone): a config that loads through the old readers on `main` before 4.0 loads after it with
   the same settings and the same refusals, each of section 6's catalogued keys included
 - S-166-21: `policy.raw` returns a config's TOML table with no settings and no check, for a config
   `policy.load` refuses (R-14)
@@ -505,7 +505,7 @@ decisions section 3 retires or rewords there:
   and no read in `store` or `forge` takes a `marker` parameter (S-3, S-8, S-9)
 - S-166-24: `GitHubReads`, `GitHubDirection`, `item_list` and `item_facts` are in `forge/`
   (S-1)
-- S-166-25: `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
+- S-166-25: (since #3729 `scripts/gh_call.py` is gone, and `gh_call.run` is `src/shipmill/forge/gh_call.py`'s, which calls `forge.call` as this says) `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
   `scripts/gh_call.py` holds a guard and a call alone (F-2, F-6)
 - S-166-26: `forge` imports nothing of `app_gh` or `store.credential_pauses`, and `app_gh` imports
   `is_read` and `api_endpoint` from `forge` (F-4, F-5)
@@ -544,8 +544,8 @@ decisions section 3 retires or rewords there:
 
 - D-5
 - D-62
-- D-63
-- D-64
+- D-249 (supersedes D-63)
+- D-250 (supersedes D-64)
 - D-124
 - D-185
 - D-187
@@ -598,7 +598,7 @@ Checked by #3277's build, the last, on `main` plus its pull request: each criter
 - S-166-17: a config with `[agents] prompt` and no `[autonomy]` level reads `land = "propose"`, holds
 - S-166-18: a malformed `[agents.sandbox]` key is a coded `RefusedKey` and the rest loads, holds
 - S-166-19: each of section 6's defaults equals the old reader's, holds
-- S-166-20: the old readers load each catalogued key with `main`'s refusals and messages, holds
+- S-166-20: dropped in #3729; before it, the old readers load each catalogued key with `main`'s refusals and messages, holds
 - S-166-21: `policy.raw` returns the table of a config `load` refuses, holds
 - S-166-22: `tests/test_s166_store.py`: `store` imports no triage read and no `forge` module, and keeps an answer under its caller's key, holds
 - S-166-23: `verdict_row` and `store.files` are `store`'s, and no read in `store` or `forge` takes a `marker`, holds

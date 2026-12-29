@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import commands, script_commands
+from shipmill import commands
 from shipmill.commands import script_fleet_overview, script_fleet_queue, script_fleet_report
 
-from . import source_tree, watch_out
+from . import watch_out
 from .moved_commands import Ran, command, ran
 from .test_fleet_queue import BOT, FLEET, NOW, FakeGh, ago, asked, child, watch_row
 
@@ -57,14 +57,11 @@ def two_questions(**given: Any) -> FakeGh:
     )
 
 
-def test_s169_32_script_fleet_runs_from_commands_and_the_old_module_is_gone() -> None:
+def test_s169_32_script_fleet_runs_from_commands() -> None:
     for word in MODULES:
         found = commands.find(["script", "fleet", word, "--fleet", "fleet.toml"])
         assert found is not None and found.module == f"script_fleet_{word}"
         assert f"  script fleet {word} " in ran("script", "fleet", "--help").out
-    assert "fleet" not in script_commands.COMMANDS[script_commands.SCRIPT]
-    assert "fleet" not in script_commands.MOVED[script_commands.SCRIPT]
-    assert not (source_tree.SRC / "scripts" / "fleet.py").exists()
 
 
 @pytest.mark.parametrize("word", MODULES)

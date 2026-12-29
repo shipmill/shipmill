@@ -13,10 +13,10 @@ from shipmill.commands.doctor import REFUSED
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label_registry import UPGRADE
 from shipmill.domain.items.stage import StageKind
+from shipmill.host.checkout import gate_agents
 from shipmill.ops.config_zones import stage_policy
 from shipmill.ops.upgrade_issue import propose
-from shipmill.policy import Policy, load
-from shipmill.policy.agents import AgentsConfig
+from shipmill.policy import load, read_settings
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, Stage
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
@@ -38,7 +38,7 @@ def agents(prompt: str) -> str:
 
 
 def parsed(text: str) -> AutonomyPolicy:
-    return Policy.parse(tomllib.loads(POLICY + text), "shipmill.toml").autonomy
+    return read_settings(tomllib.loads(POLICY + text), "shipmill.toml").autonomy
 
 
 def write(root: Path, text: str) -> Path:
@@ -68,10 +68,16 @@ OTHER = [
 def test_s040_6_every_reader_gives_land_its_default_whatever_the_prompt_says(tmp_path: Path, prompt: str) -> None:
     text = POLICY + agents(prompt)
     write(tmp_path, text)
-    old = Policy.parse(tomllib.loads(text), "shipmill.toml")
+    old = read_settings(tomllib.loads(text), "shipmill.toml")
     new = load(text, "shipmill.toml")
     assert old.agents is not None and new.agents is not None
-    read = [old.autonomy, old.agents.autonomy, new.autonomy, new.agents.autonomy, AgentsConfig.load(tmp_path).autonomy]
+    read = [
+        old.autonomy,
+        old.agents.autonomy,
+        new.autonomy,
+        new.agents.autonomy,
+        gate_agents(tmp_path, "acme/app").autonomy,
+    ]
     read.append(stage_policy(tomllib.loads(text), "shipmill.toml")[0])
     assert {a.configured(LAND) for a in read} == {Autonomy.PROPOSE}
     assert {r.source.value for a in read for r in a.levels(Hold()) if r.stage == "land"} == {"default"}
@@ -122,18 +128,9 @@ def test_s040_9_prs_in_the_config_is_a_refused_row_and_changes_no_level(repo: Re
     assert [c for c in doctor(repo.root, repo.github) if c.name != "upgrade"] == others
 
 
-def test_s040_9_prs_is_accepted_and_ignored() -> None:
-    policy = Policy.parse(tomllib.loads(POLICY + agents("triage {repo}") + "prs = true\n"), "shipmill.toml")
-    assert policy.agents is not None and policy.agents.prs is True
-    assert policy.agents.autonomy == policy.autonomy  # the gate reads the levels doctor and status read
-
-
-@pytest.mark.parametrize("value", ["true", "false"])
-def test_d63_a_config_from_before_spec_040_keeps_loading(tmp_path: Path, value: str) -> None:
-    # a connected repo that never took the agent-autonomy upgrade: prs set, and no level (#3490)
-    write(tmp_path, POLICY + agents("/shipmill:github-issue-triage {repo} merge when green") + f"prs = {value}\n")
-    loaded = AgentsConfig.load(tmp_path)
-    assert loaded.autonomy.configured(LAND) is Autonomy.PROPOSE
+def test_3490_a_config_without_a_level_reads_as_propose_whatever_its_prompt_says(tmp_path: Path) -> None:
+    write(tmp_path, POLICY + agents("/shipmill:github-issue-triage {repo} merge when green"))
+    assert gate_agents(tmp_path, "acme/app").autonomy.configured(LAND) is Autonomy.PROPOSE
 
 
 ROOT = Path(__file__).parent.parent
@@ -216,7 +213,7 @@ def test_s040_7_apply_writes_the_three_keys_and_keeps_every_other_byte(
     added = 'triage = "act"\r\nfix = "act"\r\nland = "propose"\r\n'
     anchor = "deploy.production   = 'act'\r\n"
     assert after == text.replace(anchor, anchor + added, 1)  # after the table's last line, the comment below it kept
-    autonomy = Policy.parse(tomllib.loads(after), "shipmill.toml").autonomy
+    autonomy = read_settings(tomllib.loads(after), "shipmill.toml").autonomy
     assert (autonomy.triage, autonomy.fix, autonomy.land) == (Autonomy.ACT, Autonomy.ACT, Autonomy.PROPOSE)
     with pytest.raises(ShipmillError, match="agent-autonomy is already decided"):
         upgraded(tmp_path, "--apply", "agent-autonomy")
@@ -244,7 +241,7 @@ def test_s040_7_apply_adds_autonomy_beside_a_sub_table_only(tmp_path: Path) -> N
     assert upgraded(tmp_path, "--apply", "agent-autonomy") == 0
     after = path.read_bytes().decode("utf-8")
     assert after == text + '\n[autonomy]\ntriage = "act"\nfix = "act"\nland = "propose"\n'
-    assert Policy.parse(tomllib.loads(after), "x").autonomy.deploy  # the deploy level is kept
+    assert read_settings(tomllib.loads(after), "x").autonomy.deploy  # the deploy level is kept
 
 
 def test_s040_7_apply_refuses_a_config_without_agents(tmp_path: Path) -> None:

@@ -102,12 +102,10 @@ def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
 
 
 def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
-    """precheck.py's and watch_state.py's paths are built by no module but the command table, since the gate
-    reads in process (S-148-10)"""
+    """precheck.py's and watch_state.py's paths are built by no module, since the gate reads in
+    process (S-148-10)"""
     naming: dict[str, list[str]] = {}
     for path in sorted(SRC.rglob("*.py")):
-        if path.name == "script_commands.py":
-            continue
         text = path.read_text(encoding="utf-8")
         for name in ("watch_state.py", "precheck.py"):
             if re.search(rf'"{re.escape(name)}"\)?$', text, re.MULTILINE) or f'"scripts", "{name}"' in text:

@@ -205,7 +205,7 @@ A slice that touches a file another session is changing waits for that one to la
   `uv run --no-project python`; each names its `uvx shipmill==<version>` command. `CLAUDE.md`'s
   checks and `.github/workflows/ci.yml` run `uv run shipmill script specs check` and
   `uv run shipmill script specs coverage`
-- S-148-4: `gh_call.py`'s logic is in `src/shipmill/scripts/gh_call.py`; the script holds only the
+- S-148-4: (since #3729 both files this names are gone, the skill's script and `src/shipmill/scripts/gh_call.py`: the logic is in `src/shipmill/forge/gh_call.py`) `gh_call.py`'s logic is in `src/shipmill/scripts/gh_call.py`; the script holds only the
   guard and the shim, and a script that loads it by its path gets the package module's names as
   the same objects, private ones included
 - S-148-5: `triage_state.py` moves to `src/shipmill/state/triage.py` as S-148-4 says;
@@ -230,7 +230,7 @@ A slice that touches a file another session is changing waits for that one to la
   tick record keeps its message
 - S-148-12: An in-process tier read runs its `gh` calls with the environment the gate passes (the
   tick's read token), and leaves `os.environ`, `sys.argv` and the current directory as they were
-- S-148-13: `docs/decisions.md` holds D-185, `docs/state-model.md` names two places for a rule,
+- S-148-13: (since #3729 `CLAUDE.md` says guard and command, as no script is a shim any more; the rest holds) `docs/decisions.md` holds D-185, `docs/state-model.md` names two places for a rule,
   code and prose, and `CLAUDE.md` names the 3.10 rule for the scripts' guards and shims alone
 
 ## Out of scope

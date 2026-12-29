@@ -1,14 +1,13 @@
 """A key the settings drop with a coded refusal (spec 166 section 6, O-10, R-5): `RefusedKey`,
-which was `refused.Refusal`, each with its code. D-64 as D-220 rewords it keeps a coded refusal
-for a bad value of a key the settings know, the malformed `[agents.sandbox]` keys (spec 087): the
-config loads, the key is dropped, and only its feature is off. The refusals are a field of the
-settings, which a command's result carries. The old reader's catalogue of removed keys
-(`refused.py`) builds its refusals with this type too, until it goes at 4.6"""
+which was `refused.Refusal`, each with its code. D-250 keeps a coded refusal for a bad
+value of a key the settings know, a malformed `[agents.sandbox]` key (spec 087) and `[agents]
+self_found_held_since` without `app_id` (spec 165): the config loads, the key is dropped, and only its
+feature is off. The refusals are a field of the
+settings, which a command's result carries. So is a key no parser declares, where the merge
+gate's reads and the writes read past it (D-234, D-247)"""
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-
-from shipmill.domain.release.lane import Lane
 
 NOTHING = "nothing"  # what an entry whose feature is gone turns off, before its reason
 
@@ -16,7 +15,7 @@ NOTHING = "nothing"  # what an entry whose feature is gone turns off, before its
 class KeyCode(StrEnum):
     """Why a key was dropped"""
 
-    REMOVED = "REMOVED"  # a key a spec took out, which the old reader drops (spec 052)
+    REMOVED = "REMOVED"  # a key a spec took out, whose upgrade deletes it (D-234, D-247)
     MALFORMED = "MALFORMED"  # a bad value of a key the settings know (spec 087)
     UNKNOWN = "UNKNOWN"  # a key no release knew, which a tolerant read goes past (D-234, D-247)
     OFF_HOST = "OFF_HOST"  # a key this host can't open yet (S-087-26)
@@ -24,18 +23,16 @@ class KeyCode(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class RefusedKey:
-    """A refused key: its table and key, the spec that removed it, what it turns off (NOTHING,
-    then why, when its feature is gone), and the fix the refusal's message ends with. A key
-    whose value is malformed (spec 087's [agents.sandbox]) is refused the same way, why saying
-    what is wrong with it; a removed key has no why. code says which kind it is; it takes no part
-    in comparing two refusals, so a refusal compares as it did before it had one"""
+    """A refused key: its table and key, the spec it is refused by, what it turns off (NOTHING for
+    a key that is no setting), the fix the refusal's message ends with, and why, what is wrong
+    with it. One without a why is a removed key a tick of an older release recorded. code says which
+    kind it is; it takes no part in comparing two refusals"""
 
     table: str  # as the config writes its header, such as [lanes.stable]
     key: str
     spec: str  # the spec's number, such as 029
     off: str
     fix: str
-    lane: Lane | None = None  # the lane it turns off, which the planner leaves unplanned
     why: str = ""  # a malformed value's fault, such as "holds 'https://x.org', which has a scheme"
     code: KeyCode = field(default=KeyCode.REMOVED, compare=False)
 

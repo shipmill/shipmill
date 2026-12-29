@@ -1,16 +1,12 @@
 """The settings (spec 166 section 6): the whole of .github/shipmill.toml read into one typed
 `Settings`, which was `policy.Policy` and keeps that name. `load` reads strictly (R-2, R-4): a key
-no parser declares, at any level, fails with `Invalid` naming the key and the fix, the keys and
-readings spec 052 removed or D-63 deprecated included; [autonomy] alone sets the levels (R-9); a
-malformed [agents.sandbox] key is a `RefusedKey` in `refused`, and the rest loads (O-10, R-5).
-
-No command reads `load` in 4.0. The old tree's commands read `Settings.load` and `Settings.parse`,
-the old reader, which keeps D-63's and D-64's path (`refused.py`) until it goes at 4.6"""
+no parser declares, at any level, fails with `Invalid` naming the key and the fix; [autonomy]
+alone sets the levels (R-9); a malformed [agents.sandbox] key, or [agents] self_found_held_since with
+no app_id, is a `RefusedKey` in `refused`, and the rest loads (O-10, R-5, D-250)"""
 
 import sys
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Any
 
 from shipmill import cli_command
@@ -18,7 +14,7 @@ from shipmill.domain import ShipmillError
 from shipmill.domain.items.label import BLOCKER
 from shipmill.domain.release.lane import Lane
 from shipmill.domain.release.version import Part
-from shipmill.policy import environments, land_window, legacy, requires
+from shipmill.policy import environments, land_window, requires
 from shipmill.policy.agents import AgentsConfig, ProductConfig, read_agents
 from shipmill.policy.autonomy import AutonomyPolicy
 from shipmill.policy.decide import DecisionPolicy
@@ -33,7 +29,6 @@ from shipmill.policy.release import (
     HooksConfig,
     LaneRule,
     Mode,
-    NoticesConfig,
     Style,
     VersionFiles,
     VersionLine,
@@ -44,10 +39,10 @@ from shipmill.policy.release import (
     _veto_lanes,
     releases_off,
 )
-from shipmill.policy.roadmap import RoadmapConfig
 from shipmill.policy.schedule import Freeze
 from shipmill.policy.table import Invalid, LooseTable, Table, UnknownKeys, branch_name, near_miss, raw
 from shipmill.policy.trends import TrendsConfig
+from shipmill.policy.upgrade_catalogue import removed_keys
 
 KEYS = (
     requires.KEY,
@@ -121,20 +116,14 @@ class Settings:
     operate: OperateConfig  # the [operate] section, or its defaults
     autonomy: AutonomyPolicy = AutonomyPolicy()
     agents: AgentsConfig | None = None  # the gate's [agents] section; validated here, read by the gate
-    # the deprecated [roadmap] section (D-32): validated by the old reader, read by nothing; None
-    # from `load`, which refuses it (R-4)
-    roadmap: RoadmapConfig | None = None
-    # the deprecated [notices] section (D-69): validated by the old reader, read by nothing; None
-    # from `load`, which refuses it (R-4)
-    notices: NoticesConfig | None = None
     hooks: HooksConfig = HooksConfig()  # [hooks]: validated here, read by the plugin's hook (spec 026)
     downstream: DownstreamConfig | None = None  # [downstream]: the repos tested on a pull request (spec 032)
     product: ProductConfig | None = None  # [product]: the product's home or components (spec 038, D-47)
     decisions: DecisionPolicy = DecisionPolicy()  # [decisions]: each zone's level, or its default (spec 030, D-48)
     land_window: LandWindow | None = None  # [land.window]: the hours held pull requests merge in (spec 056)
     trends: TrendsConfig | None = None  # [trends]: the series trends.py compares (spec 078); off without it
-    # the keys dropped with a coded refusal (R-5): the malformed [agents.sandbox] keys; the old
-    # reader puts the catalogued keys the config sets before them, [agents]'s included (spec 052)
+    # the keys dropped with a coded refusal (R-5): the malformed [agents.sandbox] keys, then, from
+    # `judged`, the keys no parser declares
     refused: tuple[RefusedKey, ...] = ()
     # the top-level branch as the config sets it, None without the key: the watch then reads GitHub's
     # default branch (#694), where `branch` reads main
@@ -148,10 +137,6 @@ class Settings:
         if self.release_app_id is not None:
             return self.release_app_id
         return None if self.agents is None else self.agents.app_id
-
-    def lane_off(self, lane: Lane) -> RefusedKey | None:
-        """The refusal that turns the lane off, configured as it is (S-052-6), or None"""
-        return next((r for r in self.refused if r.lane is lane), None)
 
     @property
     def incident_label(self) -> str | None:
@@ -212,20 +197,6 @@ class Settings:
     def minor_paths(self) -> tuple[str, ...]:
         return self._bump.minor_paths
 
-    @classmethod
-    def load(cls, path: Path, platform: str = sys.platform) -> Settings:
-        """The old reader (D-63, D-64): the file at path, its catalogued keys dropped with a
-        refusal each, said once per command on stderr (S-052-5), and its deprecated keys and
-        readings read. `policy.load` is the strict read"""
-        return legacy.policy_load(path, platform)
-
-    @classmethod
-    def parse(cls, raw: Mapping[str, Any], where: str, platform: str = sys.platform) -> Settings:
-        """The old reader's parse of a config's TOML, as `load` reads it, saying nothing.
-        platform is the host's, which [agents.sandbox] local_ports and tunnels depend on
-        (S-087-26)"""
-        return legacy.policy(raw, where, platform)
-
     def rule(self, lane: Lane) -> LaneRule:
         if not self.lanes:  # only under mode = "off" without [lanes]
             raise ShipmillError(releases_off("[lanes]"))
@@ -259,7 +230,7 @@ class Settings:
 
 
 Policy = Settings
-"""The settings under the name the old tree imports them by (S-166-1)"""
+"""The settings under their name before spec 166 (S-166-1)"""
 
 
 def read_settings(
@@ -270,7 +241,7 @@ def read_settings(
 ) -> Settings:
     """A config's TOML read strictly into settings (R-2): every table through its parser, a key
     no parser declares refused naming it, [autonomy] alone setting the levels (R-9). Raises the
-    parser's own error, whose message the old reader keeps; `load` turns it into `Invalid`.
+    parser's own error; `load` turns it into `Invalid`.
     platform is the host's, which [agents.sandbox] local_ports and tunnels depend on (S-087-26);
     table is how the tables are read, `Table` refusing a key no parser declares"""
     requires.check(raw)  # first: a config newer than this CLI says so, not "unknown keys" (spec 031)
@@ -393,7 +364,7 @@ def judged(text: str, where: str, platform: str = sys.platform, tables: Collecti
         if isinstance(exc, UnknownKeys):
             meant = [f"did you mean {name}?" for key in exc.unknown if (name := near_miss(key, exc.allowed))]
         raise Invalid("; ".join([str(exc), *meant]), exc.fix or fix) from None
-    return replace(settings, refused=settings.refused + _read_past(found, where, strays, dropped))
+    return replace(settings, refused=settings.refused + _read_past(where, strays, dropped))
 
 
 def agents_alone(text: str, where: str) -> tuple[AgentsConfig | None, tuple[RefusedKey, ...]]:
@@ -405,16 +376,13 @@ def agents_alone(text: str, where: str) -> tuple[AgentsConfig | None, tuple[Refu
         return None, ()
     table, dropped = Table(found, where).table("agents"), list[tuple[str, str]]()
     agents = read_agents(LooseTable(table.raw, table.where, dropped))
-    return agents, agents.refused + _read_past(found, where, [], dropped)
+    return agents, agents.refused + _read_past(where, [], dropped)
 
 
-def _read_past(
-    found: Mapping[str, Any], where: str, strays: list[tuple[str, str]], dropped: list[tuple[str, str]]
-) -> tuple[RefusedKey, ...]:
+def _read_past(where: str, strays: list[tuple[str, str]], dropped: list[tuple[str, str]]) -> tuple[RefusedKey, ...]:
     """The refusals of the keys no parser declares: strays from the top level, dropped from its tables"""
     every = strays + [(table.removeprefix(where).strip().replace("] [", "."), key) for table, key in dropped]
-    known = {(key.table, key.key): key for key in legacy.removed(found)}
-    return tuple(known.get(stray) or _stray(*stray) for stray in every)
+    return tuple(_stray(table, key) for table, key in every)
 
 
 def _refuse_lost_tables(found: Mapping[str, Any], where: str) -> None:
@@ -437,6 +405,6 @@ def _refuse_lost_tables(found: Mapping[str, Any], where: str) -> None:
 
 
 def _stray(table: str, key: str) -> RefusedKey:
-    removed = (table, key) in legacy.deprecated()
-    why, code = ("", KeyCode.REMOVED) if removed else (UNKNOWN, KeyCode.UNKNOWN)
+    """One of them: a key an upgrade takes out is one shipmill removed, any other one no release knew (D-247)"""
+    why, code = ("", KeyCode.REMOVED) if (table, key) in removed_keys() else (UNKNOWN, KeyCode.UNKNOWN)
     return RefusedKey(table or "top level", key, "166", NOTHING, "delete it", why=why, code=code)

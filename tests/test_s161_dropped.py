@@ -14,7 +14,6 @@ from shipmill.commands import entry
 
 from . import source_tree
 from .gate_wiring import asked
-from .moved_commands import no_old
 
 ROOT = Path(__file__).resolve().parents[1]
 DROPPED = ("status --item", "status --summary", "shipmill queue", "`queue`", "queue owner/name")
@@ -38,7 +37,7 @@ def test_s161_17_a_dropped_command_exits_2_naming_what_to_run_instead(
 ) -> None:
     # tmp_path is no checkout: the refusal comes before any read, git's included
     words = ["--repo", str(tmp_path), *argv]
-    assert entry.answered(words, no_old) == 2
+    assert entry.answered(words) == 2
     out, err = capsys.readouterr()
     assert err == ""
     said = json.loads(out)["refusals"][0]["message"]
@@ -54,17 +53,17 @@ def test_3086_queue_names_the_checkouts_own_slug(
     clone = tmp_path / "clone"
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
     subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", "git@github.com:acme/app.git"], check=True)
-    assert entry.answered([*(word.format(clone=clone) for word in given), "queue"], no_old) == 2
+    assert entry.answered([*(word.format(clone=clone) for word in given), "queue"]) == 2
     assert f"run `{cli_command()} gate acme/app --dry-run --walk`" in capsys.readouterr().out
 
 
 def test_s161_17_the_dropped_flags_are_in_no_help(capsys: pytest.CaptureFixture[str]) -> None:
     for argv in (["--help"], ["status", "--help"], ["items", "show", "--help"]):
         if argv == ["--help"]:
-            assert entry.answered(argv, no_old) == 0
+            assert entry.answered(argv) == 0
         else:
             with pytest.raises(SystemExit):
-                entry.answered(argv, no_old)
+                entry.answered(argv)
         shown = capsys.readouterr().out
         assert not any(name in shown for name in ("--item", "--summary", "--compare", "\n  queue "))
 
@@ -124,6 +123,6 @@ def test_3086_an_origin_that_is_no_plain_slug_reads_as_the_placeholder(
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
     url = "https://github.com/acme/app\x1b[31m.git"
     subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", url], check=True)
-    assert entry.answered(["--repo", str(clone), "queue"], no_old) == 2
+    assert entry.answered(["--repo", str(clone), "queue"]) == 2
     out = capsys.readouterr().out
     assert f"run `{cli_command()} gate owner/name --dry-run --walk`" in out and "x1b" not in out and "u001b" not in out

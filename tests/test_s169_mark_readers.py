@@ -14,7 +14,7 @@ import pytest
 from shipmill.domain import grammar
 from shipmill.domain.errors import ShipmillError
 
-from .test_v2_imports import ALLOWED, SRC, imports, under
+from .test_v2_imports import SRC, imports, under
 
 LIFTED = (
     "agent_marker",
@@ -72,14 +72,12 @@ def declared(path: str) -> set[str]:
 
 @pytest.mark.parametrize("name", LIFTED)
 def test_s169_37_the_reader_is_the_domains(name: str) -> None:
-    """S-169-37: the module declares its names in `domain` and imports nothing of shipmill's outside it,
-    through no `ALLOWED` entry"""
+    """S-169-37: the module declares its names in `domain` and imports nothing of shipmill's outside it"""
     assert any(one.isidentifier() and not one.startswith("_") for one in declared(f"domain/{AREA[name]}/{name}.py"))
     ours = {
         i.target for i in imports(SRC, SRC / "domain" / AREA[name] / f"{name}.py") if under(i.target, ("shipmill",))
     }
     assert ours and all(under(target, ("shipmill.domain",)) for target in ours), ours
-    assert f"shipmill.domain.{AREA[name]}.{name}" not in {module for module, *_ in ALLOWED}
 
 
 @pytest.mark.parametrize("name", sorted(READS))

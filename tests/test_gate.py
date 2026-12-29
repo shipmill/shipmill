@@ -1,5 +1,6 @@
 """The gate decides with code whether a repo needs a Claude Code session"""
 
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -22,19 +23,21 @@ from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged
+from shipmill.host.checkout import gate_agents
 from shipmill.host.claude_session import parse_launched, parse_sessions
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
 from shipmill.host.skills import skills_dir
 from shipmill.ops.checkout import refresh
-from shipmill.policy import Policy
+from shipmill.policy import read_settings
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, Levels
 
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
 from .prompt_text import prompt
+from .settings_files import whole
 from .tick_parts import decide, tick_lines
 from .watch_lines import parse_findings
 
@@ -399,7 +402,7 @@ def test_the_watch_script_is_found() -> None:
 
 def write_config(root: Path, text: str) -> None:
     (root / ".github").mkdir(exist_ok=True)
-    (root / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(whole(text), encoding="utf-8")
 
 
 def test_s040_8_the_autonomy_line_names_the_hold_and_its_lowered_levels() -> None:
@@ -413,9 +416,9 @@ def test_s040_8_the_autonomy_line_names_the_hold_and_its_lowered_levels() -> Non
 
 
 def test_the_agents_section_loads_without_release_keys(tmp_path: Path) -> None:
-    write_config(tmp_path, '[agents]\nprompt = "/github-issue-triage {repo} merge when green"\nprs = true\n')
-    expected = AgentsConfig("/github-issue-triage {repo} merge when green", True, 24)
-    assert AgentsConfig.load(tmp_path) == expected.with_autonomy(AutonomyPolicy())
+    write_config(tmp_path, '[agents]\nprompt = "/github-issue-triage {repo} merge when green"\n')
+    expected = AgentsConfig("/github-issue-triage {repo} merge when green", 24)
+    assert gate_agents(tmp_path, "acme/app") == dataclasses.replace(expected, autonomy=AutonomyPolicy())
 
 
 @pytest.mark.parametrize(
@@ -429,18 +432,18 @@ def test_the_agents_section_loads_without_release_keys(tmp_path: Path) -> None:
             '[agents]\nprompt = "/t"\nmerge = true\n',
             '\\[agents\\] merge must be "squash" or "merge", got True',
         ),  # spec 072
-        ("[agents]\nprs = true\n", "prompt is required"),
+        ("[agents]\nretry_hours = 24\n", "prompt is required"),
     ],
 )
 def test_a_bad_agents_section_fails(tmp_path: Path, text: str, message: str) -> None:
     write_config(tmp_path, text)
     with pytest.raises(ShipmillError, match=message):
-        AgentsConfig.load(tmp_path)
+        gate_agents(tmp_path, "acme/app")
 
 
 def test_no_config_file_names_the_gate(tmp_path: Path) -> None:
     with pytest.raises(ShipmillError, match="add an \\[agents\\] section"):
-        AgentsConfig.load(tmp_path)
+        gate_agents(tmp_path, "acme/app")
 
 
 @pytest.mark.parametrize(
@@ -454,7 +457,7 @@ def test_s040_9_a_malformed_autonomy_stops_the_gate(tmp_path: Path, autonomy: st
     # a land level the gate can't read never falls back to a default that starts sessions
     write_config(tmp_path, '[agents]\nprompt = "/t merge when green"\n' + autonomy)
     with pytest.raises(ShipmillError, match=match):
-        AgentsConfig.load(tmp_path)
+        gate_agents(tmp_path, "acme/app")
 
 
 def test_s040_9_no_doc_says_prs_decides_whether_open_prs_are_work() -> None:
@@ -466,11 +469,11 @@ def test_s040_9_no_doc_says_prs_decides_whether_open_prs_are_work() -> None:
 
 
 def test_the_release_policy_accepts_and_checks_agents() -> None:
-    policy = Policy.parse(tomllib.loads(POLICY + '\n[agents]\nprompt = "/t"\n'), "policy")
-    assert policy.agents == AgentsConfig("/t", None, 24)
-    assert Policy.parse(tomllib.loads(POLICY), "policy").agents is None
+    policy = read_settings(tomllib.loads(POLICY + '\n[agents]\nprompt = "/t"\n'), "policy")
+    assert policy.agents == AgentsConfig("/t", 24)
+    assert read_settings(tomllib.loads(POLICY), "policy").agents is None
     with pytest.raises(ShipmillError, match="unknown keys"):
-        Policy.parse(tomllib.loads(POLICY + '\n[agents]\nprompt = "/t"\nwhen = 1\n'), "policy")
+        read_settings(tomllib.loads(POLICY + '\n[agents]\nprompt = "/t"\nwhen = 1\n'), "policy")
 
 
 def git_(*args: str, cwd: Path) -> str:

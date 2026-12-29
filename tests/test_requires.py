@@ -14,14 +14,15 @@ from shipmill.domain import ShipmillError
 from shipmill.domain.errors import ShipmillError as ReleaseError
 from shipmill.domain.release.version import Version
 from shipmill.host import plugin_pin
-from shipmill.policy import Policy, requires
-from shipmill.policy.agents import AgentsConfig
+from shipmill.host.checkout import gate_agents
+from shipmill.policy import read_settings, requires
 from shipmill.policy.requires import Requires
 from shipmill.policy.table import CONFIG_PATH, loads
 
 from . import watch_out
 from .conftest import OFF, POLICY, Repo, at_origin_head
 from .connecting import init
+from .settings_files import settings_at
 from .upgrading import upgraded, with_git
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -73,7 +74,7 @@ def run_script(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
 @pytest.mark.parametrize("bound", [">=0.1", ">=0.1.0", str(Requires.series(requires.running()))])
 def test_s031_6_a_requires_the_cli_meets_reads_as_before(bound: str) -> None:
     raw = loads(with_requires(POLICY, bound), str(CONFIG_PATH))
-    assert Policy.parse(raw, CONFIG_PATH.name) == Policy.parse(tomllib.loads(POLICY), CONFIG_PATH.name)
+    assert read_settings(raw, CONFIG_PATH.name) == read_settings(tomllib.loads(POLICY), CONFIG_PATH.name)
 
 
 def test_s031_6_an_unmet_requires_exits_2_with_the_bound_the_version_and_both_updates(tmp_path: Path) -> None:
@@ -89,20 +90,20 @@ def test_s031_6_an_unmet_requires_exits_2_with_the_bound_the_version_and_both_up
 def test_s031_6_the_bound_is_checked_before_any_unknown_key(tmp_path: Path) -> None:
     write_config(tmp_path, NEWER)  # without requires, the same config fails on its keys
     with pytest.raises(ReleaseError, match="unknown keys"):
-        Policy.load(tmp_path / CONFIG_PATH)
+        settings_at(tmp_path / CONFIG_PATH)
     write_config(tmp_path, with_requires(NEWER, TOO_NEW))
-    for read in (lambda: Policy.load(tmp_path / CONFIG_PATH), lambda: AgentsConfig.load(tmp_path)):
+    for read in (lambda: settings_at(tmp_path / CONFIG_PATH), lambda: gate_agents(tmp_path, "acme/app")):
         with pytest.raises(ReleaseError, match="requires shipmill >=999.0; this is"):
             read()
     with pytest.raises(ReleaseError, match="requires shipmill >=999.0; this is"):
-        Policy.parse(tomllib.loads(with_requires(NEWER, TOO_NEW)), CONFIG_PATH.name)
+        read_settings(tomllib.loads(with_requires(NEWER, TOO_NEW)), CONFIG_PATH.name)
 
 
 @pytest.mark.parametrize("value", ['"0.56"', '">0.56"', '">= 0.56"', '">=1"', '">=1.2.3.4"', '"<=1.0"', "56", "true"])
 def test_s031_6_any_other_requires_exits_2_naming_the_key(tmp_path: Path, value: str) -> None:
     write_config(tmp_path, f"requires = {value}\n{POLICY}")
     with pytest.raises(ReleaseError, match=r'requires must be ">=X.Y" or ">=X.Y.Z"'):
-        Policy.load(tmp_path / CONFIG_PATH)
+        settings_at(tmp_path / CONFIG_PATH)
     with_git(tmp_path)
     done = run_cli(tmp_path, "upgrade")
     assert done.returncode == 2 and "requires must be" in done.stderr
@@ -168,7 +169,7 @@ def test_s031_7_init_writes_requires_at_its_own_major_minor(repo: Repo) -> None:
     written = init(repo.root, "ci.yml", force=False).written[0]
     have = requires.running()
     assert tomllib.loads(written.read_text(encoding="utf-8"))["requires"] == f">={have.major}.{have.minor}"
-    Policy.load(written)
+    settings_at(written)
 
 
 @pytest.mark.parametrize(

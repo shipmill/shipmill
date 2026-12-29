@@ -33,13 +33,13 @@ from shipmill.host.hook_test import run_hook, self_test
 from shipmill.host.plugin import SWITCHED, PluginHost, switch
 from shipmill.host.release_files import ReleaseFiles
 from shipmill.host.verify import plugin_root
-from shipmill.policy import Policy
 from shipmill.policy.requires import running
 from shipmill.reconcile.release_plan import Planner
 from shipmill.store.gate_records import TICK
 
 from .conftest import FakeGitHub
 from .gate_wiring import wiring
+from .settings_files import settings_at
 from .test_gate import NOW, checkout
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -202,7 +202,7 @@ def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
     consumes the fragment, the floor is a released version and there is nothing left to check"""
     if not (ROOT / "changelog.d" / "2497-gate-runs-plugin-version.md").exists():
         pytest.skip("#2497 has shipped: SWITCH_FLOOR names a released version")
-    policy = Policy.load(ROOT / ".github" / "shipmill.toml")
+    policy = settings_at(ROOT / ".github" / "shipmill.toml")
     changelog = Changelog((ROOT / policy.changelog).read_text(encoding="utf-8"), policy.style)
     pending = changelog.pending(entries(fragments.in_checkout(ROOT, policy)))
     # the planner's own part for the pending entries, so the test can't drift from it (#2594)

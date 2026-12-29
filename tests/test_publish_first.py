@@ -14,15 +14,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.config import config_path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.workflow_run import Forbidden, Missing, RunState
 from shipmill.ops.publish_wait import Waiting
 from shipmill.ops.release_land import Landed
-from shipmill.policy import Lane, Policy
+from shipmill.policy import Lane
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo, at_day
 from .release_steps import land, no_wait, prepare
+from .settings_files import settings_at
 from .test_lanes import plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,7 +109,7 @@ def test_after_publish_reads_with_none_as_the_default(repo: Repo) -> None:
 def test_a_malformed_after_publish_is_refused(repo: Repo, rule: str, error: str) -> None:
     repo.write(repo.policy_file, repo.read(repo.policy_file).replace(RC_RULE, rule))
     with pytest.raises(ShipmillError, match=re.escape(error)):
-        Policy.load(config_path(repo.root))
+        settings_at(repo.root / CONFIG_PATH)
 
 
 # -- land -----------------------------------------------------------------------------------------

@@ -1,7 +1,6 @@
 """The config file's reader (spec 166 section 6, R-1, R-14): its path, its TOML read raw or with
 the `requires` check, `Table`, the strict reader every section parser uses, the branch-name rule,
-and `Invalid`, the error `policy.load` raises (O-5). Lifted from `config.py`, which imports each
-name back"""
+and `Invalid`, the error `policy.load` raises (O-5)"""
 
 import math
 import tomllib

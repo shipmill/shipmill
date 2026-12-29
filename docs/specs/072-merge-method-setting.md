@@ -161,7 +161,7 @@ hooks section name D-96.
 - D-4: `[agents] merge` lives in `.github/shipmill.toml`
 - D-14: every agent merge goes through `shipmill gh`, which is where the repo setting check runs
 - D-54 (superseding D-40, which superseded D-36): the delivery hook enforces settled delivery rules in repos with `[agents]`, with no switch for this one
-- D-63: no key keeps today's squash, so no repo changes behaviour by upgrading
+- D-249 (supersedes D-63): no key keeps today's squash, so no repo changes behaviour by upgrading
 - D-96: the merge method is `[agents] merge`, default squash; a stack's base takes a merge commit; no rebase merge, no silent fallback
 
 ## Issues

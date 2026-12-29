@@ -81,7 +81,7 @@ class Found:
 def ahead(argv: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The `--repo PATH` before a command, as `("--repo", PATH)` or nothing, and what follows it.
     argparse's spellings are read: `--repo=PATH`, an abbreviation, the last of several. One with
-    no value is left in place for the old parser to refuse"""
+    no value is left in place for `commands.entry` to refuse"""
     repo: tuple[str, ...] = ()
     rest = tuple(argv)
     while rest:

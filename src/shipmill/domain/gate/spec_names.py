@@ -24,7 +24,6 @@ EXECUTABLE = "100755"
 SUPERSEDE = re.compile(r"supersed", re.IGNORECASE)
 PARSER = "add_parser("
 """What a source file that defines subcommands with argparse holds"""
-SHIM = re.compile(r"^_shipmill_guard\.shim\(globals\(\), \"([\w.]+)\"\)", re.MULTILINE)
 COMMAND = re.compile(r"^_shipmill_guard\.command\(globals\(\), \(([^()]*)\)\)", re.MULTILINE)
 WORD = re.compile(r"\"([^\"]+)\"")
 
@@ -195,13 +194,10 @@ class Names:
         ]
 
     def _script(self, path: str) -> Sources:
-        """A script file, and for a skill script that is a guard and a shim (D-185) the module or the command
-        modules it runs, which hold its flags and its subcommands (#2905)"""
+        """A script file, and for a skill script that is a guard and a command (D-185) the command modules
+        it runs, which hold its flags and its subcommands (#2905)"""
         text = (self.code.text(path) or "") if path.endswith(".py") else ""
-        shim, command = SHIM.search(text), COMMAND.search(text)
-        if shim is not None:
-            module = shim[1].replace(".", "/") + ".py"
-            return Sources((path, *(p for root in ("", "src/") if (p := root + module) in self.code.modes)))
+        command = COMMAND.search(text)
         if command is None:
             return Sources((path,))
         words = tuple(WORD.findall(command[1]))

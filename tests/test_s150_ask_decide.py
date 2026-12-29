@@ -200,7 +200,6 @@ def test_2960_a_legacy_relay_header_is_no_relay_a_reader_counts() -> None:
 
 
 def test_s150_14_the_body_holds_are_gone() -> None:
-    from shipmill import cli
     from shipmill.commands import gh as gh_command
 
     gone = (
@@ -213,8 +212,7 @@ def test_s150_14_the_body_holds_are_gone() -> None:
         "hold_relay_grammar",
         "hold_relay_mention",
     )
-    for module in (gh_command, cli):
-        assert not [name for name in gone if hasattr(module, name)], module.__name__
+    assert not [name for name in gone if hasattr(gh_command, name)]
     text = (ROOT / "src" / "shipmill" / "commands" / "gh.py").read_text(encoding="utf-8")
     assert not [name for name in gone if f"{name}(" in text]
 

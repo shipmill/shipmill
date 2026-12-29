@@ -112,7 +112,7 @@ def test_s173_37_a_repo_without_a_release_doesnt_move_until_it_has_one() -> None
 
 
 def side(state: Path, cap: int = 1, launches: Launches | None = None, *listed: Session) -> GateSide:
-    config = AgentsConfig(prompt="/t", prs=False, retry_hours=24, max_sessions=cap, mode=Mode.HEADLESS)
+    config = AgentsConfig(prompt="/t", retry_hours=24, max_sessions=cap, mode=Mode.HEADLESS)
     return GateSide(state, lambda: config, launches, listed, NOW, lambda now: False, REPO, {41: "then"}.get)
 
 

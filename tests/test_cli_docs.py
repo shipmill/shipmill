@@ -2,7 +2,6 @@
 `shipmill <command>`, with the uvx form beside it for when that isn't installed, and the CLI's
 own output names the form it runs as, never a hard-coded bare `shipmill`"""
 
-import argparse
 import ast
 import os
 import re
@@ -12,7 +11,6 @@ import sysconfig
 from pathlib import Path
 
 from shipmill import UVX, cli_command
-from shipmill.cli import _parser
 from shipmill.commands import MOVED
 
 from . import source_tree
@@ -27,9 +25,7 @@ PLUGIN_FORM = "uvx shipmill==<plugin version>"  # the docs' form for a person's 
 
 
 def subcommands() -> set[str]:
-    actions = [a for a in _parser()._actions if isinstance(a, argparse._SubParsersAction)]
-    assert len(actions) == 1
-    return set(actions[0].choices) | {words[0] for words in MOVED}
+    return {words[0] for words in MOVED}
 
 
 def scanned() -> list[Path]:

@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
-from shipmill.policy import Lane, Policy
+from shipmill.policy import Lane, Policy, read_settings
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.ticks import HOURLY, Ticks, needed
 
@@ -27,7 +27,7 @@ def _gates(veto: str) -> str:
 
 
 def _parse(text: str) -> Policy:
-    return Policy.parse(tomllib.loads(text), "shipmill.toml")
+    return read_settings(tomllib.loads(text), "shipmill.toml")
 
 
 def test_s059_1_veto_lanes_is_empty_by_default_and_reads_the_lanes_it_names() -> None:

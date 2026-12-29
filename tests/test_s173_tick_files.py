@@ -44,7 +44,7 @@ def waiting(
     return [(w.session, w.waited_minutes, w.stopped) for w in found]
 
 
-# proves: S-003-4, S-003-5, S-003-7, S-003-9
+# proves: S-003-4, S-003-5, S-003-9
 def test_a_waiting_sessions_time_starts_at_the_first_tick_that_saw_it_and_goes_with_it(tmp_path: Path) -> None:
     path = tmp_path / "waiting.json"
     path.write_text(json.dumps({"a": entry(0.1, notified=0.1), "gone": entry(9)}), encoding="utf-8")

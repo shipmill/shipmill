@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
 from shipmill.commands import MOVED, items_show
 from shipmill.commands.item_read import ReadSettings
 from shipmill.domain.errors import ShipmillError
@@ -130,8 +129,6 @@ def test_s169_16_the_help_says_when_the_hold_is_read_live(capsys: pytest.Capture
 
 
 def test_s169_16_the_old_command_is_gone_from_the_old_parser() -> None:
-    with pytest.raises(SystemExit):
-        cli._parser().parse_args(["items", "show", "1"])
     assert not (ROOT / "src" / "shipmill" / "items_show.py").exists()
     assert not (ROOT / "src" / "shipmill" / "item_graph.py").exists()
 

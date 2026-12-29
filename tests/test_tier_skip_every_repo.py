@@ -1,4 +1,4 @@
-"""Spec 131: every gate skips tiers 4 and 6 by the list read, whatever [agents] state_labels
+"""Spec 131: every gate skips tiers 4 and 6 by what the list read
 says, and neither the list read nor the change check's signature treats a state label apart"""
 
 import datetime as dt

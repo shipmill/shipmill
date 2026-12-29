@@ -2,11 +2,9 @@
 `Settings` by `load`, strictly (R-2, R-4, R-9, O-5), the raw read `raw` (R-14), the refused key
 `RefusedKey` (O-10), and the section types and their parsers, lifted from `policy.py`, `config.py`,
 `agents.py`, `autonomy.py`, `decide.py`, `environments.py`, `sandbox.py`, `land_window.py`,
-`downstream.py`, `requires.py`, `schedule.py` and `roadmap.py`, the old ones left importing their names
-back. This package exports every name an old module imported from `policy.py` (S-166-1).
+`downstream.py`, `requires.py` and `schedule.py` (S-166-1).
 
-It imports only `domain` and itself, and the old modules `ALLOWED` names (`tests/test_v2_imports.py`),
-so `ops` can import it with no cycle; `tomllib` is imported only here (R-14).
+It imports only `domain` and itself, so `ops` can import it with no cycle; `tomllib` is imported only here (R-14).
 
 The names load on first use, as `forge`'s do: an `__init__` that imported its modules would make
 two threads importing the package for the first time, one through `__init__` and one through a
@@ -28,7 +26,6 @@ if TYPE_CHECKING:
     from shipmill.policy.release import Lane as Lane
     from shipmill.policy.release import LaneRule as LaneRule
     from shipmill.policy.release import Mode as Mode
-    from shipmill.policy.release import NoticesConfig as NoticesConfig
     from shipmill.policy.release import Style as Style
     from shipmill.policy.release import VersionFiles as VersionFiles
     from shipmill.policy.release import VersionLine as VersionLine
@@ -44,11 +41,9 @@ if TYPE_CHECKING:
     from shipmill.policy.table import UnknownKeys as UnknownKeys
     from shipmill.policy.table import Unparsed as Unparsed
     from shipmill.policy.table import raw as raw
-
-    # declared for the type checker alone: a module `__getattr__` it saw would type every name
-    # this package doesn't export as object, so a misspelled or dropped import would pass strict mypy
-    SOAK_REMOVED: str
 else:
+    # out of the type checker's sight: a module `__getattr__` it saw would type every name this
+    # package doesn't export as object, so a misspelled or dropped import would pass strict mypy
     _LAZY = {
         **dict.fromkeys(("NOTHING", "KeyCode", "RefusedKey"), "shipmill.policy.refused_key"),
         **dict.fromkeys(
@@ -61,7 +56,6 @@ else:
                 "Lane",
                 "LaneRule",
                 "Mode",
-                "NoticesConfig",
                 "Style",
                 "VersionFiles",
                 "VersionLine",
@@ -74,14 +68,7 @@ else:
     }
 
     def __getattr__(name: str) -> object:
-        """Each exported name, imported from its module the first time it is read. SOAK_REMOVED,
-        the line a load raised for [lanes.stable] min_soak_days before spec 052: the old reader's
-        catalogue holds it, so it is read from there when asked and `policy/` holds no catalogued
-        key (R-4). It goes with the old reader at 4.6"""
-        if name == "SOAK_REMOVED":
-            from shipmill.policy import legacy
-
-            return legacy.soak_removed()
+        """Each exported name, imported from its module the first time it is read"""
         module = _LAZY.get(name)
         if module is None:
             raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

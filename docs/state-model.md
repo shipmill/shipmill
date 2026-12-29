@@ -21,11 +21,11 @@ The five facts:
 | F5 Change | Did something change that the gate can act on? |
 
 Where a rule lives is one of two places (D-185): **code** (`src/shipmill/`, tested, strict
-mypy, the state readers under `src/shipmill/state/` and the other scripts' logic under
-`src/shipmill/scripts/`, which the gate calls in process and sessions run as `shipmill state
-<name>` or `shipmill script <name>`), or **prose** (a skill's `SKILL.md` or `references/`, which a
+mypy, the state readers and the other scripts' logic in the modules of `src/shipmill/commands/`,
+which the gate calls in process and sessions run as `shipmill state <name>` or `shipmill script
+<name>`), or **prose** (a skill's `SKILL.md` or `references/`, which a
 session reads and may not follow). A skill's `scripts/` file holds no rule: it is the guard and
-a shim that run its command. Below, a script's name stands for its command's logic in the
+the line that runs its command. Below, a script's name stands for its command's logic in the
 package. A command named here as `shipmill <command>` runs as `uvx
 shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
@@ -37,19 +37,19 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 | # | Form | Marker | Written by | Read by | Rule in |
 |---|---|---|---|---|---|
-| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `shipmill link --blocked-by`; `specs.py split` (placeholders) | TS (BLOCKED, UNBLOCKED, CYCLE; UNFILLED and MALFORMED_DEPENDS retired in #2960); `script chains show`; `upstream_state.py`; `item_links.py` | script |
-| W2 | `Depends on` line, pull request body | the same line on a pull request | `shipmill link` when the waiting item is a pull request (S-041-18) | `watch_state.py` (PRS_PARKED); `gate.py` `held_items` in the change check (D-135); `chains.py`; `item_status.py`; `domain/gate/listing.py` | code and script |
+| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `shipmill link --blocked-by`; `specs.py split` (placeholders) | TS (BLOCKED, UNBLOCKED, CYCLE; UNFILLED and MALFORMED_DEPENDS retired in #2960); `script chains show`; `upstream_state.py`; `domain/items/item_links.py` | script |
+| W2 | `Depends on` line, pull request body | the same line on a pull request | `shipmill link` when the waiting item is a pull request (S-041-18) | `watch_state.py` (PRS_PARKED); `commands/gate.py` `held_items` in the change check (D-135); `chains.py`; `domain/gate/item_status.py`; `domain/gate/listing.py` | code and script |
 | W3 | Hold sentence in a comment | "On hold", "blocked by", "waits on", "depends on", "decided in", with a reference in the same sentence | sessions, by the templates in `github-issue-triage/references/comments.md` | TS `hold_refs` (BLOCKED), and `unlinked_holds` (HOLD_UNLINKED, #1645); `watch_state.py` on a pull request (AGENT_DRAFT, AGENT_DRAFT_HELD) | script reads, prose writes |
-| W4 | Native blocked-by | GitHub's `blockedBy` relation | `shipmill link --blocked-by` (`addBlockedBy`) | TS `native_holds`; `script chains show`; `upstream_state.py`; `item_list.py`, the spec 123 list read, and from it `domain/gate/walked.py` (`due_items`) | code and script |
-| W5 | Sub-issue | GitHub's `subIssues` and `parent` | `shipmill link --child`; `shipmill project check` (a project's check issue); intake plans (D-114) | TS (a parent reads BLOCKED with `children K/N closed`); `chains.py`; `upstream_state.py`; `ops/text_write.py`; `watch_state.py`; `intake_state.py`; `plans.py`; `classify.py` | code and script |
+| W4 | Native blocked-by | GitHub's `blockedBy` relation | `shipmill link --blocked-by` (`addBlockedBy`) | TS `native_holds`; `script chains show`; `upstream_state.py`; `forge/item_list.py`, the spec 123 list read, and from it `domain/gate/walked.py` (`due_items`) | code and script |
+| W5 | Sub-issue | GitHub's `subIssues` and `parent` | `shipmill link --child`; `shipmill project check` (a project's check issue); intake plans (D-114) | TS (a parent reads BLOCKED with `children K/N closed`); `chains.py`; `upstream_state.py`; `ops/text_write.py`; `watch_state.py`; `intake_state.py`; `plans.py`; `ops/classify.py` | code and script |
 | W6 | `Part of #N` | in a pull request's title or body | sessions (github-issue-resolve, D-76) | TS (a partial pull request is not the fix); `pr_gate.py` (an open question on the named issue holds the pull request, #1942) | script |
-| W7 | Stacked pull request | its base is the dependency's pull request branch, its body says `Stacked on #PR` | sessions, by the "Ready to stack" rule (github-issue-triage `SKILL.md`, `references/spec-gate.md`, `references/implementer-brief.md`; github-pr-triage `references/landing.md` for the landing order) | nothing reads the `Stacked on` text; `baseRefName` is read for rebase, behind and landing checks (`pr_gate.py`, `item_links.py`, `status.py`, `land_window.py`, `github.py`); `ops/merge.py` lands a stack's base with a merge commit (D-96) | prose to start, code to land |
-| W8 | Upstream report | an issue labelled `upstream`, linked to the waiting issue by W1 or W4 | sessions (github-issue-triage, github-issue-resolve) | TS (UPSTREAM, UPSTREAM_UNOWNED); `upstream_state.py`; `watch_state.py` (UPSTREAM_* rows); `item_status.py` | script |
-| W9 | Open question | the `needs-decision` label and a comment carrying `<!-- shipmill:needs-decision to=<login> ... -->` | sessions, by `needs-decision.md`; `ops/moves.py` removes the label | TS (NEEDS_DECISION, DECIDED); `item_list.py`; `reconcile/walk.py` (tier 4, the questions limit); `pr_gate.py`; `item_status.py`; `ops/merge.py` (refuses a merge) | code and script |
+| W7 | Stacked pull request | its base is the dependency's pull request branch, its body says `Stacked on #PR` | sessions, by the "Ready to stack" rule (github-issue-triage `SKILL.md`, `references/spec-gate.md`, `references/implementer-brief.md`; github-pr-triage `references/landing.md` for the landing order) | nothing reads the `Stacked on` text; `baseRefName` is read for rebase, behind and landing checks (`pr_gate.py`, `domain/items/item_links.py`, `commands/status.py`, `policy/land_window.py`, `forge/release_reads.py`); `ops/merge.py` lands a stack's base with a merge commit (D-96) | prose to start, code to land |
+| W8 | Upstream report | an issue labelled `upstream`, linked to the waiting issue by W1 or W4 | sessions (github-issue-triage, github-issue-resolve) | TS (UPSTREAM, UPSTREAM_UNOWNED); `upstream_state.py`; `watch_state.py` (UPSTREAM_* rows); `domain/gate/item_status.py` | script |
+| W9 | Open question | the `needs-decision` label and a comment carrying `<!-- shipmill:needs-decision to=<login> ... -->` | sessions, by `needs-decision.md`; `ops/moves.py` removes the label | TS (NEEDS_DECISION, DECIDED); `forge/item_list.py`; `reconcile/walk.py` (tier 4, the questions limit); `pr_gate.py`; `domain/gate/item_status.py`; `ops/merge.py` (refuses a merge) | code and script |
 | W10 | Spec gate hold | a W3 hold sentence naming the spec pull request, whose first line is `Spec for #N` | sessions, by `spec-gate.md` | TS (BLOCKED, then UNBLOCKED or SPEC_REFUSED) | script |
 | W11 | Spec veto window | a build issue's first line `Builds part of spec S-NNN`, and a decided marker with `until=` | `specs.py split` | TS `window_hold` (BLOCKED) | script |
 | W12 | Revert hold | `<!-- shipmill:reverted #N by #R -->` | `ops/revert_open.py` (spec 079) | TS (BLOCKED while the revert is open) | script |
-| W13 | waits-on marker | a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->` | `shipmill wait` (spec 147), which sessions run by `comments.md` and `landing.md`; `shipmill gh` refuses one by hand (`WAIT_BY_OPERATION`) | `reconcile/walk.py` (an idle hand's `waits`); `gate.py` (`waited_items`, read in any repo); `item_status.py` | code writes, code reads |
+| W13 | waits-on marker | a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->` | `shipmill wait` (spec 147), which sessions run by `comments.md` and `landing.md`; `shipmill gh` refuses one by hand (`WAIT_BY_OPERATION`) | `reconcile/walk.py` (an idle hand's `waits`); `commands/gate.py` (`waited_items`, read in any repo); `domain/gate/item_status.py` | code writes, code reads |
 | W14 | `blocked` label | the label | a person, or a session by triage prose | TS (BLOCKED, "labelled blocked") | script |
 | W15 | Cycle | derived from W1, W4 and W5 | none: `link` refuses to close one (S-041-11) | TS (CYCLE); `script chains show`; `domain/gate/listing.py` | script |
 
@@ -67,13 +67,13 @@ Who reads which forms:
 
 | Vocabulary | Values | Computed in | Stored | Read by |
 |---|---|---|---|---|
-| Triage states | 34 (UNFILLED and MALFORMED_DEPENDS retired in #2960): actions NEW, NEEDS_PR, UNBLOCKED, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `item_status.py`, `status.py`, `domain/gate/listing.py`, sessions |
+| Triage states | 34 (UNFILLED and MALFORMED_DEPENDS retired in #2960): actions NEW, NEEDS_PR, UNBLOCKED, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `domain/gate/item_status.py`, `commands/status.py`, `domain/gate/listing.py`, sessions |
 | Watch rows | about 90 kinds: `ACTION` (41), `AGENT` (16, start a session), the rest report only (HOLD, PRS_OPEN, PRS_PARKED, LAND_QUEUED, GATE_IDLE, ...) | `watch_state.py` (script) | `sweep.json`, `known.json`, `snapshot.json` | the gate, `status`, sessions |
 | Tier kinds | tiers 1 to 7, each an ordered list of watch kinds or ISSUES states; a kind no tier names falls to tier 6 | `domain/gate/watch_tiers.py` `TIERS`, and the walk's kinds built from it and the state table, `domain/gate/walk_order.py` `KINDS` (code) | none | the walk's `order()`: tier, expedite (spec 070), impact (spec 086), kind's place, number |
-| Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody | `model.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) | none (spec 131) | `gate --dry-run --walk`, `status`, `items show` |
-| Step kinds | decide, accept, land, build, intake, triage, person | `model.py` `Step` (code) | none (spec 131) | `gate --dry-run --walk`, `items show` |
-| `status` buckets | needs decision, upgrade, to triage, to build, in progress, parked, open; for pull requests to land, to merge, parked, drafts, open | `triage_states.py`, `status.py` (code) | none | `status` |
-| Hand states | a hand keyed by fingerprint (tiers 1, 2, 5, 7) or by `<kind> #N` per subject (tiers 3, 4, 6), with `at`, `session`, `head`, `rollup`, `idle`, `waits`, `wake`, `ended` (ok, limit, auth, error, github_limit, disk, no_github), `errors`, `until` | `domain/gate/gate_records.py` `Hand` (code) | `handed.json`, local to the gate's host | the walk (retry, idle, wake), `watch_state.py` (GATE_IDLE), `item_status.py` |
+| Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody | `domain/items/holder.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) | none (spec 131) | `gate --dry-run --walk`, `status`, `items show` |
+| Step kinds | decide, accept, land, build, intake, triage, person | `domain/items/step.py` `Step` (code) | none (spec 131) | `gate --dry-run --walk`, `items show` |
+| `status` buckets | needs decision, upgrade, to triage, to build, in progress, parked, open; for pull requests to land, to merge, parked, drafts, open | `domain/items/triage_states.py`, `commands/status.py` (code) | none | `status` |
+| Hand states | a hand keyed by fingerprint (tiers 1, 2, 5, 7) or by `<kind> #N` per subject (tiers 3, 4, 6), with `at`, `session`, `head`, `rollup`, `idle`, `waits`, `wake`, `ended` (ok, limit, auth, error, github_limit, disk, no_github), `errors`, `until` | `domain/gate/gate_records.py` `Hand` (code) | `handed.json`, local to the gate's host | the walk (retry, idle, wake), `watch_state.py` (GATE_IDLE), `domain/gate/item_status.py` |
 | Intake, plans, goals, projects | OVERLAP, ACCEPTED, NEW_FEEDBACK, ...; PLAN_DUE ... PLAN_DECLINED; GOAL_*; PROJECT_* | `intake_state.py` (script) | none | tier 7, sessions |
 | Upstream reports | ROUTE_DUE, ANSWERED, CLOSE_DUE, VERIFY_DUE, CHECK_FAILED, ASKED, CHILD_UNREADABLE, ROUTED, UNTRUSTED | `upstream_state.py` (script) | none | tier 5, sessions |
 | Pull request verdicts | READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED | `pr_gate.py` (script) | none | github-pr-triage |
@@ -190,11 +190,11 @@ Workflow labels:
 |---|---|---|---|---|---|
 | `blocked` | The item waits on another issue, here or upstream. | a session, a person: github-issue-triage | triage_state.py (BLOCKED) | always | yes |
 | `bug` | GitHub's default label for something that isn't working; product intake skips it as feedback. | a session, a person: product-intake | intake_state.py (skips feedback) | never | no |
-| `[land.window] bypass_labels`, a repository's own | A repository's own label whose pull requests land without waiting for the land window. | a person | land_window.py, pr_gate.py | never | no |
-| `decided` | A shipmill session decided on the item without waiting, and the maintainer may veto it. | a session: github-issue-triage needs-decision.md | triage_state.py, watch_state.py, doctor.py | with [agents] | no |
+| `[land.window] bypass_labels`, a repository's own | A repository's own label whose pull requests land without waiting for the land window. | a person | policy/land_window.py, pr_gate.py | never | no |
+| `decided` | A shipmill session decided on the item without waiting, and the maintainer may veto it. | a session: github-issue-triage needs-decision.md | triage_state.py, watch_state.py, commands/doctor.py | with [agents] | no |
 | `duplicate` | GitHub's default label for an issue or pull request that already exists. | a session, a person: product-intake | intake_state.py | never | no |
-| `expedite` | A class of service: the maintainer chose to expedite this accepted outcome. | a person | github.py, the walk's order, triage_state.py, watch_state.py | with [agents] | no |
-| `fixed-date` | A class of service: this accepted outcome is due by its milestone's due date. | a person | github.py, the walk's order, triage_state.py, watch_state.py | with [agents] | no |
+| `expedite` | A class of service: the maintainer chose to expedite this accepted outcome. | a person | forge/release_reads.py, the walk's order, triage_state.py, watch_state.py | with [agents] | no |
+| `fixed-date` | A class of service: this accepted outcome is due by its milestone's due date. | a person | forge/release_reads.py, the walk's order, triage_state.py, watch_state.py | with [agents] | no |
 | `focus` | A project head the maintainer put in focus (spec 108). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `full-ci` (example) | An example of a repository's own label the skills' prose names, one that starts the full CI. | a person | the skills' prose, as an example | never | no |
 | `goal-plan` | A goal's plan of work, or the maintainer's request for one. | a session: product-intake | ops/goal_plan_answer.py, chains.py, triage_state.py, intake_state.py, watch_state.py | by its writer | no |
@@ -202,13 +202,13 @@ Workflow labels:
 | `goal-review` | A goal past its horizon, waiting for the maintainer's review. | a session: product-intake | triage_state.py, intake_state.py, watch_state.py, domain/gate/item_status.py | by its writer | no |
 | `held` | A project head the maintainer put on hold (spec 108). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `human` | A person's item, the legacy label read as role:maintainer (spec 036). | nothing | domain/gate/listing.py, chains.py, triage_state.py, intake_state.py | with [agents] | yes |
-| `incident` (`[operate] incident_label`) | An environment's incident shipmill operate opened; it holds the blocker lanes while open. | code, a person: operate.py through operate_gh.py | gate.py, pr_gate.py, triage_state.py, watch_state.py, intake_state.py (skip) | by its writer | no |
-| `[land.window] labels`, a repository's own | A repository's own label whose pull requests the land window holds. | a person | land_window.py, pr_gate.py | never | no |
-| `land-queued` (`[land.window] queued_label`) | A held pull request queued for the land window, which merges once the window allows. | code: pr_gate.py (QUEUED) | land_window.py, watch_state.py | with [land.window] | no |
+| `incident` (`[operate] incident_label`) | An environment's incident shipmill operate opened; it holds the blocker lanes while open. | code, a person: reconcile/operate_pass.py through forge/operate_gh.py | commands/gate.py, pr_gate.py, triage_state.py, watch_state.py, intake_state.py (skip) | by its writer | no |
+| `[land.window] labels`, a repository's own | A repository's own label whose pull requests the land window holds. | a person | policy/land_window.py, pr_gate.py | never | no |
+| `land-queued` (`[land.window] queued_label`) | A held pull request queued for the land window, which merges once the window allows. | code: pr_gate.py (QUEUED) | policy/land_window.py, watch_state.py | with [land.window] | no |
 | `milestone-proposal` | A proposed milestone, which product intake never reads as feedback. | nothing | intake_state.py (skip) | never | no |
 | `needs-decision` | A shipmill session asked a question on the item and waits for a reply. | code, a session: github-issue-triage, ops/relay.py (removes), ops/label_move.py (guards) | ops/decision_answer.py, ops/merge.py, ops/label_move.py, triage_state.py, pr_gate.py, script retro gather, queue, status | with [agents] | yes |
-| `opportunity` | A user outcome product intake grouped, waiting for the maintainer to accept or decline. | a session: product-intake | ops/opportunity_moves.py, github.py, triage_state.py, watch_state.py | with [agents] | no |
-| `planned` | An opportunity the maintainer accepted, which goes through the spec gate. | code, a person: ops/opportunity_moves.py | ops/opportunity_moves.py, github.py, triage_state.py, watch_state.py | with [agents] | no |
+| `opportunity` | A user outcome product intake grouped, waiting for the maintainer to accept or decline. | a session: product-intake | ops/opportunity_moves.py, forge/release_reads.py, triage_state.py, watch_state.py | with [agents] | no |
+| `planned` | An opportunity the maintainer accepted, which goes through the spec gate. | code, a person: ops/opportunity_moves.py | ops/opportunity_moves.py, forge/release_reads.py, triage_state.py, watch_state.py | with [agents] | no |
 | `postponed` | Triage decided not now and revisits the item after the next stable release. | a session: github-issue-triage | triage_state.py (--postponed-label), chains.py, intake_state.py, domain/gate/item_status.py | always | yes |
 | `project` | A project head the maintainer added (spec 106). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `release-blocker` (`[gates] blocker_label`) | While an issue carrying it is open, it holds the release lanes the policy names. | a person | the planner, triage_state.py (--hold-label), metrics.py, intake_state.py (skip) | always | yes |
@@ -218,13 +218,13 @@ Workflow labels:
 | `rollout:high` (example) | An example of a repository's own label the skills' prose names, a held class for the land window. | a person | the skills' prose, as an example | never | no |
 | `rule-proposal` | A rule or check the weekly retro proposes for a recurring review finding. | a session: github-ship-watch (the weekly retro) | retro.py | with [agents] | no |
 | `shipmill-direction` | shipmill's question for the product's missing direction. | a session: github-ship-watch | triage_state.py | with [agents] | no |
-| `shipmill-hold` | While an issue carrying it is open, no lane releases except a hotfix started by hand. | a person | autonomy.py, the planner, operate.py, milestones.py, pr_gate.py, watch_state.py, doctor.py | always | yes |
+| `shipmill-hold` | While an issue carrying it is open, no lane releases except a hotfix started by hand. | a person | policy/autonomy.py, the planner, reconcile/operate_pass.py, domain/release/milestone_goal.py, pr_gate.py, watch_state.py, commands/doctor.py | always | yes |
 | `shipmill-permission` | The App's owner's item for a permission a release added, to grant and accept on the installation. | code: ops/permission_issue.py | ops/permission_issue.py | with [agents] app_id | yes |
 | `shipmill-pool-review` | The pool review's record: its open proposals in the body, its runs in the comments (spec 145). | code: ops/pool_record.py (shipmill pool) | triage_state.py, forge/pool_reads.py | by its writer | no |
-| `shipmill-proposal` | An issue shipmill opened proposing a release or a deploy that waits for a person. | code: propose.py through github.py | watch_state.py, intake_state.py (skip) | by its writer | no |
-| `shipmill-ready` | A pull request a session found ready under land = "propose", which a person may merge. | a session: github-pr-triage | status.py, domain/gate/item_status.py, watch_state.py, fleet.py | by its writer | no |
-| `shipmill-upgrade` | An issue shipmill opened proposing a config upgrade for the maintainer to decide. | code: the upgrade workflow, upgrade_issue.py through github.py and upgrade_issues.py | triage_state.py, doctor.py | by its writer | yes |
-| `shipmill-upgrade-later` | A config upgrade the maintainer put off until a newer shipmill changes it. | a session: github-ship-watch | github.py, watch_state.py | with [agents] | no |
+| `shipmill-proposal` | An issue shipmill opened proposing a release or a deploy that waits for a person. | code: ops/release_proposal.py through forge/release_reads.py | watch_state.py, intake_state.py (skip) | by its writer | no |
+| `shipmill-ready` | A pull request a session found ready under land = "propose", which a person may merge. | a session: github-pr-triage | commands/status.py, domain/gate/item_status.py, watch_state.py, fleet.py | by its writer | no |
+| `shipmill-upgrade` | An issue shipmill opened proposing a config upgrade for the maintainer to decide. | code: the upgrade workflow, policy/upgrade_issue.py through forge/release_reads.py and ops/upgrade_issue.py | triage_state.py, commands/doctor.py | by its writer | yes |
+| `shipmill-upgrade-later` | A config upgrade the maintainer put off until a newer shipmill changes it. | a session: github-ship-watch | forge/release_reads.py, watch_state.py | with [agents] | no |
 | `upstream` | A report of a fault another repository owns, which the coordinator or the maintainer routes. | a session: github-issue-triage, github-issue-resolve | triage_state.py, upstream_state.py, chains.py, fleet.py, domain/gate/item_status.py | with [agents] | no |
 
 <!-- label-table end -->
@@ -239,7 +239,7 @@ are no shipmill labels: they are the examples the skills give of a repo's own, s
 
 | Key | Read by | Rule in |
 |---|---|---|
-| `[agents] wip` (D-32) | `triage_state.py --wip`, which reports the room; `intake_state.py --wip` through `watch_state.py` and `cli.py` (PLAN_WAITS); the gate's code parses it and reads it nowhere | prose for build work (github-issue-triage `SKILL.md`, `spec-gate.md`), script for goal plans |
+| `[agents] wip` (D-32) | `triage_state.py --wip`, which reports the room; `intake_state.py --wip` through `watch_state.py` (PLAN_WAITS); the gate's code parses it and reads it nowhere | prose for build work (github-issue-triage `SKILL.md`, `spec-gate.md`), script for goal plans |
 | `[agents] questions` (spec 120) | `reconcile/walk.py` holds the BUILD rows (ISSUES NEEDS_PR, UNBLOCKED) and builds the prompt's `Questions limit:` line; `commands/gate.py` passes it to the session | code for the gate's hand; prose for a session handed for something else, which must still dispatch no build |
 | `[agents] max_sessions` (spec 116) | `commands/gate.py`, `store/live_sessions.py` (headless only) | code |
 | `[agents] retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | `commands/gate.py`, `reconcile/walk.py`; `parked_days` through TS | code and script |
@@ -254,10 +254,10 @@ with where it still holds, by file and line. A closed entry keeps its text, for 
 ### 2.1 One wait, fifteen forms, readers that disagree (F1)
 
 **Status: open.** Spec 158 gave an item's facts one relation for every form that fills it,
-`model.LinkKind.WAITS_ON` (`src/shipmill/model.py:782`), and spec 160 (S-160-23) reads the
+`domain/items/link.LinkKind.WAITS_ON`, and spec 160 (S-160-23) reads the
 `item depends=` pair or a waits-on comment as a wait's record. The list read
-still sees W4 and that record alone (`item_list.Source`, `src/shipmill/item_list.py:59` to `63`;
-`item_facts.recorded_depends`, `src/shipmill/item_facts.py:498`), so the first case below
+still sees W4 and that record alone (`domain/items/listing.Source`;
+`domain/items/item_text.recorded_depends`), so the first case below
 reproduces: an issue held by a W5 parent in another repo isn't due when the parent closes.
 
 A wait is written as W1, W3, W4, W5, W10, W13 or W14, and four readers each read a different
@@ -305,17 +305,17 @@ Four rules decide whether build work starts, in three places:
 **Status: closed.** Spec 131 removed the state labels (D-154), so the stored copy and its
 lag are gone; spec 127 builds the walk's tiers from the state table (`tiers_from` in
 `src/shipmill/domain/gate/walk_order.py`), whose rows carry each state's tier, place, holder and step
-(`item_rules.STATES`, `src/shipmill/item_rules.py:2526`), so PARKED_DUE, DECLINE_RECHECK and
-OPPORTUNITY_CLOSED have a place (`item_rules.py:2665` to `2678`). Since spec 173 (#3629) the watch's `TIERS`
+(`domain/items/item_rules.STATES`), so PARKED_DUE, DECLINE_RECHECK and
+OPPORTUNITY_CLOSED have a place (`domain/items/item_rules.py:2665` to `2678`). Since spec 173 (#3629) the watch's `TIERS`
 (`src/shipmill/domain/gate/watch_tiers.py`) is the one table of the tiers, and the walk's kinds are made
 from it.
 
 The triage state is computed once, in TS. From it, separate tables map to a watch row, a tier
-(`walk.py` `TIERS`, and a second `TIERS` in `watch_state.py`), a holder and a step kind
-(`domain/gate/item_status.py`), a `status` bucket (`triage_states.py`, `status.py`), and the state
+(`reconcile/walk.py` `TIERS`, and a second `TIERS` in `watch_state.py`), a holder and a step kind
+(`domain/gate/item_status.py`), a `status` bucket (`domain/items/triage_states.py`, `commands/status.py`), and the state
 labels. These are derived entries, which is right; the defect is that each mapping is its own
 table, and the labels are a stored copy. The two `TIERS` tables overlap without matching:
-`walk.py`'s orders tier 6's triage states, while `watch_state.py`'s lists the rows a `--tier`
+`reconcile/walk.py`'s orders tier 6's triage states, while `watch_state.py`'s lists the rows a `--tier`
 read prints (tier 6 is `ISSUES` alone, and tier 3 adds NEEDS_DECISION and PRS_PARKED).
 
 - `holder:agent` covers tier 3 (`step:land`), tier 6 (`step:build`, `step:triage`) and tier 7
@@ -372,7 +372,7 @@ under `wip` opening, or a W1 blocker closing in another repo, is a change no rea
 | `wip` | rule in prose and a script only | #2312, #2336 |
 | `questions` for a session's own verdict | rule half in prose | spec 120 |
 | Ready to stack | rule in prose only | `landing.md`'s after-the-fact hold |
-| `walk.py` and `watch_state.py` `TIERS` | one table since #3629 | |
+| `reconcile/walk.py` and `watch_state.py` `TIERS` | one table since #3629 | |
 | State labels | a stored copy of a derived state, lagging | #2336 |
 | `handed.json` idle and wake | state off GitHub | #2336 |
 | Idle test against S-123-4 | two readings of one change | #2336, timeline step 4 |
@@ -467,7 +467,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | W11 veto window | kept | a time hold, not an item wait |
 | W12 revert hold | kept | |
 | W13 waits-on marker | merged into the session outcome | |
-| W14 `blocked` label | removed | a wait with no target; deprecated (spec 126: `doctor` warns), then read as nothing by its own decision (D-63, D-64) |
+| W14 `blocked` label | removed | a wait with no target (spec 126: `doctor` warns), then read as nothing by its own decision |
 | `text-wait` label | retired (D-242, S-173-34) | no command writes or reads it; it marked an open issue whose record of a wait (its `item depends=` pair, or the App's waits-on comment, S-160-23) named an item no W4 records, and told the list read whose bodies and comments to read, which the item cache now holds |
 | W15 cycle | derived | from W4, W5 and W1 where the forge refuses the relation |
 | Triage states | kept, the source of F2 | |
@@ -482,9 +482,9 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | `handed.json` idle and wake | derived from the outcome | `at`, `session`, `ended`, `until` stay as the gate's own record; refines D-87 and D-111 |
 | `snapshot.json`, `listed.json`, `known.json`, `cursor.json`, `sweep.json`, `sweep-failed.json`, `questions.json` | kept, caches | |
 | `labels.json` | removed (spec 131) | one an earlier release left is read by nothing |
-| `[agents] wip` | removed, after a deprecation (4.2) | proposal; departs from D-32 |
+| `[agents] wip` | removed (4.2) | proposal; departs from D-32 |
 | `[agents] questions`, `max_sessions`, `retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | kept | `idle_days` then applies only to an outcome of `nothing` |
-| `[agents] state_labels` | deprecated (spec 131, D-63) | read by nothing; `doctor` fails while a config sets it, naming the `drop-agents-state-labels` upgrade that takes it out |
+| `[agents] state_labels` | removed (spec 131) | a key shipmill doesn't know; the `drop-agents-state-labels` upgrade takes it out |
 
 ### 3.5 The directions #2337 asked to weigh
 
@@ -517,7 +517,7 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
    change for the idle test either. Small, no public change; it is #2336's proposal 3, and may
    land there first
 2. **One state table.** TS's `--json` reading carries each state's tier, place, holder, step and
-   bucket from one table in TS; `domain/gate/listing.py`, `domain/gate/item_status.py` and `status.py` read it instead of
+   bucket from one table in TS; `domain/gate/listing.py`, `domain/gate/item_status.py` and `commands/status.py` read it instead of
    their own, and `watch_state.py`'s `TIERS` keeps only which rows a `--tier` read prints, taken
    from it. Tier 6's `UNPLACED` states get a place. No public change
 3. **Every issue wait is native.** Spec 126, S-160-23. Where the forge refuses W4, the wait's
@@ -525,28 +525,27 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
    person's; the list read stays labels, `updatedAt` and W4 (D-142), and takes the records from
    the item cache (D-242), so spec 086's
    impact and the list read then see every issue-on-issue wait. W10's source is the spec pull
-   request's first line, read by TS. The `blocked` label (W14) is deprecated here (4.2)
+   request's first line, read by TS. The `blocked` label (W14) goes here (4.2)
 4. **The start predicate.** The walk's predicate as 3.2, the stack clause included; the gate's
    listing and `items show` name the clause that holds an item; the skill prose that re-decides (the `wip`
    paragraph, "Ready to stack") points to the gate. Needs a new `D-n` refining D-58, D-87 and
    D-142 for the start rule. Its `wip` clause covers #2312's case for repos that keep `wip`
-   during the deprecation
+   until it is removed
 5. **The session outcome.** The marker of 3.3 and its readers; `handed.json` stops deciding idle
    and wake from `updatedAt` alone. Refines D-87 and D-111
-6. **`wip` deprecated, then refused.** As 4.2. Departs from D-32
+6. **`wip` removed.** As 4.2. Departs from D-32
 
-### 4.2 Deprecation path for public keys and labels
+### 4.2 Removing public keys and labels
 
-shipmill's mechanism (D-63, D-64, spec 047) applies unchanged: a deprecated key keeps loading
-and `shipmill doctor` fails on it, naming its upgrade, and `shipmill deprecations` lists the repos on a host or fleet that
-still rely on it. Refusing a key is its own decision, never a release count: no sooner than 14
-days after the deprecating release, and only on evidence that no connected repo relies on it.
-A refused key stops only its feature, `doctor` fails on it, and every command that loads the
-config says so on stderr (D-64).
+A removed config key is a key shipmill doesn't know (spec 176): a command that reads the config
+stops with exit 2, naming it, and the merge gate and the writes read past it and say so (D-234).
+Its upgrade, an entry in `src/shipmill/policy/upgrade_catalogue.py`, ships in the same release or
+before it, and `shipmill upgrade` still runs on such a config ([Retired
+keys](release-lanes.md#retired-keys)).
 
-| Public entry | Step 1: deprecated (spec 6) | Step 2: refused (its own decision, D-63, D-64) |
+| Public entry | Step 1 | Step 2: removed (its own decision) |
 |---|---|---|
-| `[agents] wip` | a `Deprecation` in `deprecations.py` naming `[agents] questions`; the gate still honours it through the predicate (spec 4) | refused: `wip` stops limiting, as D-64 says |
+| `[agents] wip` | an upgrade that puts `[agents] questions` in its place; the gate still honours `wip` through the predicate (spec 4) | a key shipmill doesn't know |
 | `triage_state.py --wip` | prints its room as today, with a stderr line naming the gate | removed with the key |
 | `intake_state.py --wip` (PLAN_WAITS: a goal's no-work or stalled trigger holds while there is no room) | as `--wip`; spec 6 says what holds such a trigger instead, such as the questions limit | removed with the key |
 | `blocked` label | `doctor` warns on an open item labelled `blocked`; TS still reads it as BLOCKED | TS reads it as nothing; setup stops creating it |
@@ -566,4 +565,4 @@ marker already posted keeps its reading.
 
 - Issues: #2336, #2312, #2208, #2299, #2137, #1645, #1942
 - Specs: 041, 046, 061, 070, 086, 089, 090, 092, 102, 103, 116, 117, 120, 123
-- Decisions: D-32, D-58, D-63, D-64, D-87, D-111, D-130, D-135, D-142; non-goal N-2
+- Decisions: D-32, D-58, D-87, D-111, D-130, D-135, D-142; non-goal N-2

@@ -19,7 +19,8 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import APP_KEY, Identity
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_installation import app_check
-from shipmill.policy.agents import AgentsConfig, Plugin
+from shipmill.host.checkout import gate_agents
+from shipmill.policy.agents import AgentsConfig, Plugin, read_agents
 from shipmill.policy.table import CONFIG_PATH, Table
 from shipmill.store.session_helpers import Helpers, session_env
 
@@ -57,7 +58,7 @@ def write(root: Path, rel: str, text: str) -> Path:
 
 
 def agents(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
+    return read_agents(Table(tomllib.loads('[agents]\nprompt = "/t"\n' + text), "shipmill.toml").table("agents"))
 
 
 # --- S-033-1: [agents] plugin ------------------------------------------------------------------
@@ -289,7 +290,7 @@ def test_s033_13_init_writes_a_commented_plugin_line_and_still_parses(tmp_path: 
     block = text[start:].split("\n\n", 1)[0]
     example = "\n".join(line.removeprefix("#").removeprefix(" ") for line in block.splitlines())
     written[0].write_text(text[:start] + example + "\n", encoding="utf-8")
-    assert AgentsConfig.load(tmp_path).plugin is Plugin.HOST  # uncommented, it reads as host
+    assert gate_agents(tmp_path, "acme/app").plugin is Plugin.HOST  # uncommented, it reads as host
 
 
 def test_s033_14_init_and_setup_fix_leave_contributing_alone(tmp_path: Path) -> None:

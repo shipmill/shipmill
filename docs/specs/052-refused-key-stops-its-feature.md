@@ -96,7 +96,7 @@ behaviour.
 
 ## Acceptance criteria
 
-- S-052-1: `src/shipmill/refused.py` lists `[lanes.stable] min_soak_days` (spec 029, the stable lane, the `stable-every-batch` upgrade) and `[agents] plugin_update` (spec 031, nothing), each with its table, key, spec, what it turns off, and its fix
+- S-052-1: dropped in #3729, see S-176-7 (a removed key is one shipmill doesn't know, with no catalogue of its own): `src/shipmill/refused.py` lists `[lanes.stable] min_soak_days` (spec 029, the stable lane, the `stable-every-batch` upgrade) and `[agents] plugin_update` (spec 031, nothing), each with its table, key, spec, what it turns off, and its fix
 - S-052-2: dropped in #3712, see S-175-27 (a removed key stops the command, which names it and the upgrade that takes it out; `doctor`, `upgrade` and the merge gate still read past it and name it): A policy whose `[lanes.stable]` sets `min_soak_days`, with any value, loads; `Policy.refused` names it, and every other key of the table reads as without it
 - S-052-3: dropped in #3712, see S-175-27 (a removed key stops the command, which names it and the upgrade that takes it out; `doctor`, `upgrade`, the merge gate, `shipmill gh` and `pr open` still read past it and name it): A config whose `[agents]` sets `plugin_update`, with any value, loads; `Policy.refused` names it, and every other `[agents]` key reads as without it, `AgentsConfig.parse` on that table included
 - S-052-4: A config with a key no release of shipmill knew, in `[lanes.stable]` or `[agents]`, still fails to load with exit 2 naming the key
@@ -107,7 +107,7 @@ behaviour.
 - S-052-9: `shipmill status` on a config with a refused key prints a FAIL row for it whose fix is the entry's fix (since S-175-27 a removed key stops `status` with exit 2 naming it; the row holds for a key the settings refuse by themselves, a malformed `[agents.sandbox]` one)
 - S-052-10: A gate tick on a config that can't be read, one that sets `plugin_update` or another key shipmill doesn't know, or one that isn't TOML, starts and stops nothing: it exits 2 naming the key or the line and the fix, and `tick.json` records an ERROR tick. A session already running goes on, and the first tick after the config in the gate's own checkout is mended finds it running. With `--refresh`, a tick with no live session refreshes the checkout once and reads the config again before it refuses, so the first tick after the fix is merged on the default branch runs; what keeps the checkout still (a live session, tracked changes) is said beside the refusal (changed by S-175-27, whose loader is strict; until then the tick launched as without the key and named the refusal)
 - S-052-11: A command whose `--json` output is an object carries a `"refused"` list of `{"key", "spec", "off", "fix"}` on a config with a refused key, and an empty list without one (since S-175-27 this holds in part. For a key shipmill doesn't know, a removed one included: `decide classify`, `window`, `app install`, `upgrade --apply` and `roles` without `--config` list it; `decide levels`, `autonomy`, `plan`, `status` and `milestones` stop with exit 2 naming it; `factory` and `gate` give an empty list and say it as an error of their own. For a key the settings refuse by themselves, a malformed `[agents.sandbox]` one, it holds as written)
-- S-052-12: `docs/release-lanes.md` says a refused key turns off only its feature, that refusing a key is a maintainer's decision under D-63 no sooner than 14 days after its deprecating release, and that a refusal is an entry in `src/shipmill/refused.py`
+- S-052-12: dropped in #3729, see D-249 and D-250 (the page says how a removed key is met now): `docs/release-lanes.md` says a refused key turns off only its feature, that refusing a key is a maintainer's decision under D-63 no sooner than 14 days after its deprecating release, and that a refusal is an entry in `src/shipmill/refused.py`
 - S-052-13: Spec 029 marks S-029-9 and spec 031 marks S-031-22 dropped, each naming the criteria of this spec that replace it
 
 ## Out of scope
@@ -120,8 +120,8 @@ behaviour.
 ## Decisions relied on
 
 - D-4: settings live in `.github/shipmill.toml`
-- D-63: a config that loaded keeps loading; a refusal is the maintainer's decision on evidence
-- D-64: a refused key stops only its feature, and is refused no sooner than 14 days after its deprecation
+- D-249 (supersedes D-63): a removed key stops the command, naming the key (at the time of this spec a config that loaded kept loading)
+- D-250 (supersedes D-64): only a bad value of a known key stops its feature alone, for the two cases it names (at the time of this spec a removed key did too, 14 days after its deprecation)
 
 ## Issues
 
@@ -138,7 +138,7 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 Checked on main at `bb98fe1e` (after #877 and #880), with `[lanes.stable] min_soak_days = 3`
 and `[agents] plugin_update = true` added to shipmill's own config for the run.
 
-- S-052-1: read `src/shipmill/refused.py`: both entries with table, key, spec, what they turn off, and the fix as the spec's table gives them; holds
+- S-052-1: dropped in #3729; before it, read `src/shipmill/refused.py`: both entries with table, key, spec, what they turn off, and the fix as the spec's table gives them; holds
 - S-052-2: dropped in #3712; before it, `uv run shipmill plan --dry-run` loaded the config with `min_soak_days` set and the rest of `[lanes.stable]` read (`quiet_minutes`, `github_release`); holds
 - S-052-3: dropped in #3712; before it, the same run loaded with `plugin_update` set, and `shipmill doctor` read every other `[agents]` key (`author: unset`, `credit: off`, hooks, decisions); holds
 - S-052-4: `tests/test_refused.py` covers an unknown key in both tables exiting 2 naming it; not rerun by hand; holds by its test
@@ -149,5 +149,5 @@ and `[agents] plugin_update = true` added to shipmill's own config for the run.
 - S-052-9: `tests/test_refused_rows.py` drives `shipmill status`'s FAIL row and its fix; not run by hand, since status reads GitHub; holds by its test; since S-175-27 a removed key exits 2, which the same file holds
 - S-052-10: `tests/test_s173_command.py` runs `shipmill gate` beside a live headless session, on a config that sets `plugin_update` and on one that isn't TOML: exit 2 and an ERROR tick, the session, `gate.json` and its claim as they were, and RUNNING once the config is mended. A tick reads `[agents]` before it looks at a running session (since #3692; kept, #3761). While the config can't be read the claim isn't renewed: it lapses within `claim_minutes`, and from then on another holder, a session started by hand or a gate on a checkout whose config still reads, can take the item while the first session still works on it. That last step is read from the code, not run; a gate on the same config refuses too and hands nothing out; holds
 - S-052-11: `shipmill decide levels --json` carried `"refused"` with both keys as `{key, spec, off, fix}`; `shipmill autonomy --json` carried `"refused": []`, since it reads the default branch's config, which sets neither; holds; since S-175-27, on a config that sets `plugin_update`, `decide classify`, `roles` and `window` listed it and exited 0, and `decide levels`, `autonomy` and `plan` exited 2 naming it. The other commands are read from the code, not run
-- S-052-12: read `docs/release-lanes.md`'s Retired keys section: the three facts and the table of refused keys; holds
+- S-052-12: dropped in #3729; before it, read `docs/release-lanes.md`'s Retired keys section: the three facts and the table of refused keys; holds
 - S-052-13: read specs 029 and 031: S-029-9 and S-031-22 are marked dropped, naming this spec's criteria; holds

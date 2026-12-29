@@ -27,7 +27,7 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import check
 from shipmill.host.git import Git, state_dir
-from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.agents import AgentsConfig, Mode, read_agents
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
 from shipmill.policy.land_window import LandWindow, window_change
 from shipmill.policy.land_window import read as read_window
@@ -113,7 +113,7 @@ class Source:
 
 
 def cfg(mode: Mode = Mode.INTERACTIVE, land: Autonomy = Autonomy.PROPOSE, **keys: Any) -> AgentsConfig:
-    return AgentsConfig(prompt="/t", prs=None, retry_hours=24, mode=mode, autonomy=AutonomyPolicy(land=land), **keys)
+    return AgentsConfig(prompt="/t", retry_hours=24, mode=mode, autonomy=AutonomyPolicy(land=land), **keys)
 
 
 # -- the change check
@@ -447,7 +447,7 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
 
 def test_s046_10_sweep_hours_defaults_to_6_and_is_refused_outside_1_to_168() -> None:
     def read(text: str) -> AgentsConfig:
-        return AgentsConfig.parse(Table({"prompt": "/t", **json.loads(text)}, "[agents]"))
+        return read_agents(Table({"prompt": "/t", **json.loads(text)}, "[agents]"))
 
     assert read("{}").sweep_hours == 6
     assert read('{"sweep_hours": 168}').sweep_hours == 168

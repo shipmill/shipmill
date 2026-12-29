@@ -1,8 +1,7 @@
 """The config's top-level `requires` (spec 031): the oldest shipmill a .github/shipmill.toml is
 written for, a lower bound ">=X.Y" or ">=X.Y.Z". A CLI that doesn't meet it stops with the
 bound, its own version, and how to update, before any other key of the config is checked, so
-an old CLI on a newer config says "update" instead of "unknown keys". Lifted from `requires.py`
-(spec 166 section 6, R-1), which imports each name back.
+an old CLI on a newer config says "update" instead of "unknown keys".
 
 skills/github-ship-watch/scripts/watch_state.py holds the same check for the skills' scripts,
 which can't import shipmill; its text must stay this module's (a test compares them)."""
@@ -16,7 +15,7 @@ from typing import Any
 from shipmill.domain import ShipmillError
 from shipmill.domain.release.version import Version
 
-FILE = ".github/shipmill.toml"  # config.CONFIG_PATH, which config.py builds from this
+FILE = ".github/shipmill.toml"  # table.CONFIG_PATH, which table.py builds from this
 KEY = "requires"
 _BOUND = re.compile(r">=(\d+)\.(\d+)(?:\.(\d+))?")
 

@@ -2,18 +2,36 @@
 added to `CATALOGUE`"""
 
 from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill import UVX
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.version import Version
-from shipmill.policy.agents import Author, Credit, credit_of
+from shipmill.policy.agents import Author
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.policy.release import Style
 from shipmill.policy.table import CONFIG_PATH, Table
 from shipmill.policy.upgrade import OwnedFile, Upgrade, UpgradeId
 from shipmill.policy.workflows_major import WORKFLOWS_MAJOR
+
+
+class Credit(StrEnum):
+    """[agents] credit, removed: whom a merge through `shipmill gh` named in Co-authored-by (spec 049)"""
+
+    OFF = "off"  # nobody: every merge is written as GitHub writes it
+    DECIDER = "decider"  # the trusted people a record shows decided the change
+
+
+def credit_of(table: Table) -> Credit | None:
+    """[agents] credit: None when absent, which read as "off"; any other value, or one that
+    isn't a string, exits 2"""
+    if "credit" not in table.raw:
+        return None
+    value = table.raw["credit"]
+    if not isinstance(value, str) or value not in {c.value for c in Credit}:
+        raise ShipmillError(f'{CONFIG_PATH}: [agents] credit must be "off" (the default) or "decider", got {value!r}')
+    return Credit(value)
 
 
 def _agent_defaults(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...]:
@@ -23,9 +41,9 @@ def _agent_defaults(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...]:
 
 
 def _author_for_credit(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...] | None:
-    """[agents] author = "app" when it takes over what the config's credit does, else None.
-    credit = "decider" names a merge's deciders only where the App writes (app_id) and author
-    is unset (S-051-3, S-051-4); any other config merges the same without credit"""
+    """[agents] author = "app" when it says what the config's credit asked for, else None. No merge reads
+    credit now; credit = "decider" named a merge's deciders only where the App writes (app_id) and author
+    is unset (S-051-3, S-051-4), and any other config merges the same without it"""
     agents = raw.get(AGENTS_TABLE)
     if agents is None:
         return (Author.APP.value,)
@@ -82,17 +100,14 @@ def _config_readme(raw: Mapping[str, Any]) -> str:
 
 
 STRICT_READS = Version.parse("0.387.0")  # the release that adds the six upgrades of spec 169, slice 2
-_STRICT_WHY = (
-    "doctor stops warning, and a coming release's commands refuse the whole config while it sets this (spec 169)"
-)
+_STRICT_WHY = "shipmill's commands stop on a config that sets it, naming it (S-175-27)"
 
 
-def _kept(what: str, deprecation: str) -> str:
-    """What declining the upgrade that takes a deprecated key or table out means"""
+def _kept(what: str) -> str:
+    """What declining the upgrade that takes a removed key or table out means"""
     return (
-        f"`{what}` stays, doctor keeps warning, and `{UVX} deprecations` keeps listing this repo under"
-        f" `{deprecation}` (D-63), until a coming release's commands refuse the config; delete it by hand"
-        " before that."
+        f"`{what}` stays, and shipmill's commands stop on the config with exit 2, naming it, so a decline means"
+        " deleting it by hand."
     )
 
 
@@ -161,12 +176,9 @@ CATALOGUE: tuple[Upgrade, ...] = (
             "[agents] prs goes, which the gate ignores since spec 040: [autonomy] land decides whether open"
             " pull requests are its work, so no session changes what it does"
         ),
-        why="doctor stops warning, and the repo no longer relies on a deprecated key (D-63, spec 047)",
-        off="none: nothing reads prs; set it again and doctor warns again",
-        declined=(
-            f"`[agents] prs` stays, doctor keeps warning, and `{UVX} deprecations` keeps listing this repo"
-            " under `agents-prs` (D-63)."
-        ),
+        why=_STRICT_WHY,
+        off="none: nothing reads prs",
+        declined=_kept("[agents] prs"),
     ),
     Upgrade(
         id=UpgradeId("drop-roadmap"),
@@ -181,12 +193,9 @@ CATALOGUE: tuple[Upgrade, ...] = (
             "the [roadmap] table goes, which nothing reads since D-32; a wip it sets moves to [agents], where"
             " triage reads it, when [agents] sets none"
         ),
-        why="doctor stops warning, and the repo no longer relies on a deprecated table (D-63, spec 047)",
+        why=_STRICT_WHY,
         off="delete wip from [agents] to turn the limit off; nothing reads [roadmap]",
-        declined=(
-            f"`[roadmap]` stays, read by nothing, doctor keeps warning, and `{UVX} deprecations` keeps listing"
-            " this repo under `roadmap` (D-63)."
-        ),
+        declined=_kept("[roadmap]"),
     ),
     # The six keys `policy.load` refuses that had no upgrade (spec 166 section 6, S-169-10)
     Upgrade(
@@ -199,7 +208,7 @@ CATALOGUE: tuple[Upgrade, ...] = (
         changes="the [notices] table goes, which nothing reads: shipmill posts no notice on a fixed issue (D-69)",
         why=_STRICT_WHY,
         off="none: nothing reads [notices]",
-        declined=_kept("[notices]", "notices"),
+        declined=_kept("[notices]"),
     ),
     Upgrade(
         id=UpgradeId("drop-agents-plugin-update"),
@@ -211,15 +220,9 @@ CATALOGUE: tuple[Upgrade, ...] = (
             "[agents] plugin_update goes, which shipmill refuses and drops whatever its value: gate sessions load"
             " the installed plugin (spec 031)"
         ),
-        why=(
-            "each command stops printing its refusal and doctor its FAIL, and a coming release's commands refuse"
-            " the whole config while it sets the key (spec 169)"
-        ),
+        why=_STRICT_WHY,
         off="none: shipmill refuses plugin_update",
-        declined=(
-            "`[agents] plugin_update` stays and doctor keeps failing its `refused` row, until a coming release's"
-            " commands refuse the config; delete the key by hand before that."
-        ),
+        declined=_kept("[agents] plugin_update"),
     ),
     Upgrade(
         id=UpgradeId("drop-agents-credit"),
@@ -230,13 +233,13 @@ CATALOGUE: tuple[Upgrade, ...] = (
         needs_table=True,
         removes="credit",
         changes=(
-            '[agents] credit goes, and merges stay as they are: credit = "decider" becomes author = "app", which'
-            " names the decider in Co-authored-by the same way; no line takes its place where credit adds no"
-            ' trailer of its own, which is with credit = "off", with author set, or without app_id'
+            '[agents] credit goes, which no merge reads: credit = "decider" becomes author = "app", so a merge names'
+            ' its deciders in Co-authored-by again; no line takes its place with credit = "off", with author set,'
+            " or without app_id, and merges stay as they are there"
         ),
         why=_STRICT_WHY,
         off='delete author from [agents], and a merge names no decider; credit = "off" was the default',
-        declined=_kept("[agents] credit", "agents-credit"),
+        declined=_kept("[agents] credit"),
     ),
     Upgrade(
         id=UpgradeId("drop-agents-notify"),
@@ -247,7 +250,7 @@ CATALOGUE: tuple[Upgrade, ...] = (
         changes="[agents] notify goes, which nothing reads: the gate sends no desktop notification (D-161)",
         why=_STRICT_WHY,
         off="none: nothing reads notify",
-        declined=_kept("[agents] notify", "agents-notify"),
+        declined=_kept("[agents] notify"),
     ),
     Upgrade(
         id=UpgradeId("drop-agents-remind-hours"),
@@ -260,7 +263,7 @@ CATALOGUE: tuple[Upgrade, ...] = (
         ),
         why=_STRICT_WHY,
         off="none: nothing reads remind_hours",
-        declined=_kept("[agents] remind_hours", "agents-remind-hours"),
+        declined=_kept("[agents] remind_hours"),
     ),
     Upgrade(
         id=UpgradeId("drop-agents-state-labels"),
@@ -271,7 +274,7 @@ CATALOGUE: tuple[Upgrade, ...] = (
         changes="[agents] state_labels goes, which nothing reads: shipmill writes and reads no state labels (D-154)",
         why=_STRICT_WHY,
         off="none: nothing reads state_labels",
-        declined=_kept("[agents] state_labels", "agents-state-labels"),
+        declined=_kept("[agents] state_labels"),
     ),
 )
 
@@ -299,3 +302,10 @@ def find(upgrade_id: UpgradeId) -> Upgrade:
 def pending(raw: Mapping[str, Any]) -> tuple[Upgrade, ...]:
     """The upgrades that apply to the config and that it hasn't decided"""
     return tuple(u for u in CATALOGUE if u.applies(raw) and not u.decided(raw))
+
+
+def removed_keys() -> frozenset[tuple[str, str]]:
+    """The keys shipmill took out, each after its table as a config writes the header, "" for a top-level one:
+    those an upgrade of the catalogue deletes (D-249). Any other key no parser declares is one no release knew"""
+    keys = ((f"[{u.table}]", u.removes) for u in CATALOGUE if u.removes is not None)
+    return frozenset([*keys, *(("", u.table) for u in CATALOGUE if u.drops)])
