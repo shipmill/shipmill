@@ -183,6 +183,12 @@ def unread_upgrade(body: str) -> bool:
     return config_marks.unread(body, config_marks.UPGRADE)
 
 
+def workflow_opener(who: str, bot: bool) -> bool:
+    """D-30's opener: the Bot github-actions[bot], a User of a like name never; asked before an
+    issue's labels and body are read, so only its issue's are (#3430)"""
+    return bot and same_login(who, WORKFLOW_BOT)
+
+
 def workflow_upgrade(who: str, bot: bool, labels: Labels, body: str | None) -> bool:
     """D-30: an issue the release workflow opened for a config upgrade, which an unattended
     session takes up too: authored by the Bot github-actions[bot] (a User of a like name
@@ -190,7 +196,7 @@ def workflow_upgrade(who: str, bot: bool, labels: Labels, body: str | None) -> b
     github-actions[bot] issue stays untrusted, a legacy one with no pair too. #3430: it reads
     its opener's login (as login() spells it) and whether a Bot, its labels and its body, as the
     caller read them (forge's upgrade_node over a node)"""
-    if not bot or not same_login(who, WORKFLOW_BOT):
+    if not workflow_opener(who, bot):
         return False
     return UPGRADE_LABEL in labels and body is not None and upgrade_id(body) is not None
 
@@ -355,7 +361,7 @@ def gated(
     if (
         trusted_only
         and not trusted(author, association, bot_login)
-        and not (bot and workflow_upgrade(author, bot, issue_labels(issue), issue.get("body")))
+        and not (workflow_opener(author, bot) and workflow_upgrade(author, bot, issue_labels(issue), issue.get("body")))
     ):
         return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
     labels = issue_labels(issue)

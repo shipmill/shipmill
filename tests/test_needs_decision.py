@@ -343,6 +343,14 @@ def test_d30_gated_reads_an_outsiders_issue_untrusted_before_its_labels_and_body
     assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", "opened by @eve (none)")
 
 
+def test_d30_another_bots_issue_reads_untrusted_before_its_labels_and_body() -> None:
+    """#3430: D-30 reads labels and body of github-actions[bot]'s issue alone, as before the
+    typed rule, so another Bot's untrusted issue reads UNTRUSTED by its author alone"""
+    item = {"author": {"__typename": "Bot", "login": "dependabot"}, "authorAssociation": "NONE"}
+    assert not item_facts.upgrade_node(item)
+    assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", "opened by @dependabot[bot] (none)")
+
+
 # -- watch_state.py's intake rows
 
 

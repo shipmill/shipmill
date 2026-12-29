@@ -239,7 +239,9 @@ def trusted_item(node: Mapping[str, Any], bot_login: str | None) -> bool:
     if item_text.trusted(item_text.login(node["author"]), str(node["authorAssociation"]), bot_login):
         return True
     author = node.get("author")
-    if node["__typename"] != "Issue" or not author or author.get("__typename") != "Bot":
+    if node["__typename"] != "Issue" or not author:
+        return False
+    if not triage_text.workflow_opener(item_text.login(author), author.get("__typename") == "Bot"):
         return False
     return triage_text.workflow_upgrade(item_text.login(author), True, item_text.issue_labels(node), node["body"])
 

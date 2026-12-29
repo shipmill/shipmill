@@ -87,7 +87,7 @@ from shipmill.domain.items.item_text import trusted as trusted
 from shipmill.domain.items.item_text import whole_thread as whole_thread
 from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.triage_text import workflow_upgrade
+from shipmill.domain.items.triage_text import workflow_opener, workflow_upgrade
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
 
@@ -369,7 +369,7 @@ def upgrade_node(issue: Mapping[str, Any]) -> bool:
     """triage_text.workflow_upgrade over an issue's node (D-30, #3430): its author read first,
     its labels and body only for the Bot github-actions[bot]'s, as the rule reads them"""
     author = issue.get("author")
-    if not author or author.get("__typename") != "Bot":
+    if not author or not workflow_opener(login(author), author.get("__typename") == "Bot"):
         return False
     return workflow_upgrade(login(author), True, issue_labels(issue), issue["body"])
 
