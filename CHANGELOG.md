@@ -7,6 +7,26 @@ bot.
 
 ## [Unreleased]
 
+## [0.450.0] - 2026-12-29
+
+### Changed
+
+- A headless gate session may now read the installed shipmill plugin's files (`Read(~/.claude/plugins/cache/shipmill/**)` in `HEADLESS_TOOLS`), with the Read tool or a shell read, and a launch in the gate's checkout under `~/.local/share/shipmill/gates/<owner>/<repo>` adds a read of that one checkout, so a session in its own worktree can run `git -C` on it; neither grant writes anything, and no gate's session reads another gate's checkout (#2221)
+
+### Fixed
+
+- `script specs check` fails on a git conflict marker left in a spec, naming the file and the line, by the rule `script decisions check` has. A marker inside a code block counts too; an example of one is indented (#3794)
+- `script test-proof` and the merge gate no longer count the skill's own script `skills/github-pr-triage/scripts/test_proof.py` as a test file. Any other `test_*.py` beside a script still counts (#3795)
+- GitHub budget: `gh event listen` is a read, so it no longer holds the bucket's write turn while it listens and a merge beside it no longer waits five minutes; `gh event subscription list` and `view` are reads too, `create` and `delete` stay writes (#3808)
+- Gate: a tick that fails after its walk, by a failed read, a full disk or a launch that raised, no longer leaves the change marked as read, so the next tick walks again instead of waiting for another change or the sweep (#3810)
+- A trusted person's reply to a `## Check` that waits on them is read: the item reads `UNREAD`, for the agent, as after a hand-off, where it stayed `WITH_PERSON` and no session took it up. An outsider's comment still changes nothing (#3812)
+- A server error, a rate limit or an answer that isn't JSON from GitHub while it refreshes a person's expired token no longer deletes their stored login: this write goes as the App, saying so, and the next one tries again. An OAuth error GitHub names, such as `bad_refresh_token`, still deletes it (#3813)
+- A damaged item cache, or one another process keeps locked, no longer stops `script pr-gate` and `state triage`: each gives its answer and a note, `item cache: not written: <why>`, that names any item whose old row it couldn't drop (#3815)
+- A spec approval whose `until` is before its comment, or more than 168 hours after it, no longer stops the triage read for the whole repository: that spec's build issues read BLOCKED, their note naming the pull request and what is wrong, and every other issue reads as before (#3839)
+- A build issue held by an unread comment on its spec's pull request stays held in a patched triage read, where an hour after the last read it could start with nothing settled (#3839)
+- `shipmill operate`: a health answer holding a number of more than 4300 digits, or JSON nested too deep to read, no longer ends the run in an internal error. It names no version, like any answer that isn't JSON, so the check goes by its status and time alone (#3840)
+- One `shipmill gh` call waits at most 90 seconds in all, its gh helper's waits and a write's wait for its turn included, so it ends before Claude Code's two minutes and says why. It could wait five minutes for a reset, then again in the helper, and be killed with no word. A reset further away exits 75 with its time, a write whose turn doesn't come in time isn't sent and exits 75 saying so, and the call ledger holds these waits, the turn's as `turn`; `shipmill budget spend` of an older version can't read a ledger with such a line (#3842)
+
 ## [0.449.0] - 2026-12-29
 
 ### Fixed
@@ -6570,7 +6590,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.449.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.450.0...HEAD
+[0.450.0]: https://github.com/shipmill/shipmill/compare/v0.449.0...v0.450.0
 [0.449.0]: https://github.com/shipmill/shipmill/compare/v0.448.5...v0.449.0
 [0.448.5]: https://github.com/shipmill/shipmill/compare/v0.448.4...v0.448.5
 [0.448.4]: https://github.com/shipmill/shipmill/compare/v0.448.3...v0.448.4
