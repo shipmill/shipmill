@@ -307,6 +307,21 @@ def test_s174_14_a_refused_push_of_the_work_branch_stops_prepare(repos: Repos, t
     assert not output.exists()
 
 
+def test_3799_a_push_of_the_work_branch_that_landed_although_git_reported_an_error_is_done(
+    repos: Repos, tmp_path: Path
+) -> None:
+    """As a push stopped at its limit may have: the orphan's delete, then the push of this run's own commit"""
+    repo, (decision, work, left) = repos.after(tmp_path, _orphaned)
+    assert decision.lane is not None and decision.version is not None
+    git = FaultyGit(repo, [], Fault(f"refs/heads/{work}", times=2, lands=True))
+    done = prepare(
+        git, repo.policy, decision.lane, decision.version, decision.base, DAY,
+        commit=True, push=True, github=repo.github, run=THIS_RUN,
+    )  # fmt: skip
+    assert done.pushed and done.found == left
+    assert repo.git.remote_branch(work) == done.sha
+
+
 @pytest.mark.parametrize(("flag", "value"), [("--prs", "12,x"), ("--run-id", "20")])
 def test_s174_14_prepare_refuses_a_malformed_argument(repos: Repos, tmp_path: Path, flag: str, value: str) -> None:
     repo, decision = repos.after(tmp_path, _rc)
