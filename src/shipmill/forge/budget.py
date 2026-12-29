@@ -85,6 +85,10 @@ LIMIT_TRIES = 4  # the most times one call runs gh (S-155-5)
 PAST_RESET_SPREAD = (5.0, 15.0)  # seconds a call refused on a reset already past waits (S-155-5)
 AMBIGUOUS_WAITS = (5, 15)  # seconds an idempotent write waits before each rerun after an ambiguous failure (S-155-7)
 GH_SPENT = "shipmill: GitHub's {resource} limit of {bucket} is spent until {until}"  # S-155-6
+NO_TURN = (  # #3842
+    "shipmill: other writes held {bucket}'s turn for the {seconds} s this call could wait, so this write was not "
+    "sent; run it again"
+)
 RATE_QUERY = "query { rateLimit { limit remaining used resetAt } }"  # the GraphQL probe (S-155-4)
 WRITE_SPREAD = (0.0, 5.0)  # seconds after a reset a waiting write wakes, at random
 READ_SPREAD = (5.0, 15.0)  # a waiting read's, so writes waiting go first
@@ -345,22 +349,32 @@ class BudgetRecord:
         self.save(Record(bucket, {resource: budget}) if found is None else found.with_budget(resource, budget))
 
     @contextmanager
-    def write_turn(self, bucket: Bucket, clock: Clock) -> Iterator[None]:
+    def write_turn(self, bucket: Bucket, clock: Clock, waits: Waits | None = None) -> Iterator[bool]:
         """S-114-7: the bucket's write lock, an exclusive flock held while the write runs, taken
         at least WRITE_GAP after the last write it records; the lock is the open file's, so a
-        killed holder frees it at once"""
+        killed holder frees it at once. Whether the write may run: always, save in a `shipmill gh`
+        call (waits has an `until`), whose write isn't sent when its turn and the gap don't come in
+        what is left of its waits, which take in the wait for them (#3842)"""
+        ends = None if waits is None or waits.until is None else waits.left
         path = self.lock_path(bucket)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             opened = path.open("a+", encoding="utf-8")
         except OSError as exc:  # the write runs without its turn rather than not at all
             _unusable(path, exc)
-            yield
+            yield True
             return
         with opened as handle:
-            if not _take_turn(handle, clock):  # a hung holder stalls no write on the host past TURN_WAIT
-                print(f"shipmill: {path} was held past {TURN_WAIT}; this write runs without its turn", file=sys.stderr)
-                yield
+            asked = clock.now()
+            taken = _take_turn(handle, clock, TURN_WAIT if ends is None else dt.timedelta(seconds=ends))
+            waited = (clock.now() - asked).total_seconds()
+            if ends is not None and waits is not None and (waited >= TURN_POLL or not taken):  # not a free turn's
+                waits.waited(waited, Why.TURN)
+            if not taken:
+                if ends is None:  # a hung holder stalls no write on the host past TURN_WAIT
+                    said = f"shipmill: {path} was held past {TURN_WAIT}; this write runs without its turn"
+                    print(said, file=sys.stderr)
+                yield ends is None
                 return
             handle.seek(0)
             last = handle.read().strip()
@@ -370,9 +384,16 @@ class BudgetRecord:
                 except ValueError as exc:
                     raise ShipmillError(f"{path} is malformed ({exc}); delete it to start over", f"rm {path}") from None
                 if gap > 0:  # at most WRITE_GAP: a last write recorded ahead of the clock holds no longer
-                    clock.sleep(min(gap, WRITE_GAP.total_seconds()))
+                    gap = min(gap, WRITE_GAP.total_seconds())
+                    if ends is None or waits is None:
+                        clock.sleep(gap)
+                    elif waits.fits(gap):
+                        waits.take(gap, Why.TURN)
+                    else:
+                        yield False
+                        return
             try:
-                yield
+                yield True
             finally:
                 try:
                     handle.seek(0)
@@ -406,17 +427,18 @@ def _unusable(path: Path, exc: OSError) -> None:
     )
 
 
-def _take_turn(handle: TextIO, clock: Clock) -> bool:
-    """The exclusive flock on handle, tried until TURN_WAIT passes; whether it was taken"""
-    deadline = clock.now() + TURN_WAIT
+def _take_turn(handle: TextIO, clock: Clock, within: dt.timedelta) -> bool:
+    """The exclusive flock on handle, tried until within passes; whether it was taken"""
+    deadline = clock.now() + within
     while True:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
         except BlockingIOError:
-            if clock.now() >= deadline:
+            left = (deadline - clock.now()).total_seconds()
+            if left <= 0:
                 return False
-            clock.sleep(TURN_POLL)
+            clock.sleep(min(TURN_POLL, left))
 
 
 Probe = Callable[[], str | None]  # `gh api rate_limit`'s stdout with the call's environment, None when it failed
@@ -490,15 +512,30 @@ def failure_of(ran: Ran) -> Failure:
 
 @dataclass(slots=True)
 class Waits:
-    """A call's waits, in order; a session call's in all at most `cap` seconds (S-155-6)"""
+    """A call's waits, in order; a session call's in all at most `cap` seconds (S-155-6), and
+    one inside a `shipmill gh` call's none past `until`, the end that call set for all of its
+    gh calls together (#3842)"""
 
     clock: Clock
     cap: float | None
     taken: list[Wait] = field(default_factory=list)
+    until: dt.datetime | None = None
+
+    @classmethod
+    def of(cls, read: Priority, environ: Mapping[str, str], clock: Clock) -> Waits:
+        """The waits of a call whose priority before the write override is read, as environ lowers it"""
+        if read.lowered(environ) is not Priority.SESSION:
+            return cls(clock, None)
+        return cls(clock, SESSION_WAIT.total_seconds(), until=gh_call.wait_until(environ))
 
     @property
     def left(self) -> float | None:
-        return None if self.cap is None else max(self.cap - sum(w.seconds for w in self.taken), 0.0)
+        if self.cap is None:
+            return None
+        left = self.cap - sum(w.seconds for w in self.taken)
+        if self.until is not None:
+            left = min(left, (self.until - self.clock.now()).total_seconds())
+        return max(left, 0.0)
 
     def fits(self, seconds: float) -> bool:
         left = self.left
@@ -507,6 +544,11 @@ class Waits:
     def take(self, seconds: float, why: Why) -> None:
         self.clock.sleep(seconds)
         self.taken.append(Wait(seconds, why))
+
+    def waited(self, seconds: float, why: Why) -> None:
+        """A wait already over, none when it took no time"""
+        if seconds > 0:
+            self.taken.append(Wait(seconds, why))
 
 
 @dataclass(frozen=True, slots=True)
@@ -548,9 +590,8 @@ def call_ran(
         return run(argv, environ)
     clock = clock or Clock()
     started = clock.now()
-    base = read.lowered(environ)
     priority = priority_of(argv[1:], read, environ)
-    waits = Waits(clock, SESSION_WAIT.total_seconds() if base is Priority.SESSION else None)
+    waits = Waits.of(read, environ, clock)
     said: list[str] = []
     refused = admit(ledger, bucket, priority, argv[1:], probe, clock, waits=waits, graphql=graphql, said=said)
     if refused is not None:  # its line is printed, and kept in the Ran for a caller that reads its stderr
@@ -580,12 +621,14 @@ def admit(
     waits: Waits | None = None,
     graphql: GraphqlProbe | None = None,
     said: list[str] | None = None,
+    wait: bool = True,
 ) -> int | None:
     """S-114-4, S-114-5: None once a call of priority with gh's args may run on bucket, a stale
     record read again first, a reset within the call's bound waited out (WAIT_MAX, or what is
     left of a session call's SESSION_WAIT); REFUSED_EXIT, its line printed, when the reserve
     holds past it, and kept in said when given. A missing record is not read: the call's answer
-    seeds it (S-155-11)"""
+    seeds it (S-155-11). wait False leaves a reset within the bound to the budget call that runs
+    behind this one, which waits it out and puts the wait in its ledger line (#3842)"""
     waits = waits or Waits(clock, None)
     resources = spends(args)
     found = ledger.load(bucket)
@@ -595,17 +638,20 @@ def admit(
         refused = found.refusal(resources, priority, clock.now())
         if refused is None:
             break
-        wait = (refused.reset - clock.now()).total_seconds()
+        until_reset = (refused.reset - clock.now()).total_seconds()
         left = waits.left
         bound = WAIT_MAX.total_seconds() if left is None else min(WAIT_MAX.total_seconds(), left)
-        if wait > bound:
+        if until_reset > bound:
             print(refused.line(), file=sys.stderr)
             if said is not None:
                 said.append(refused.line())
             return REFUSED_EXIT
+        if not wait:
+            return None
         low, high = WRITE_SPREAD if priority is Priority.WRITE else READ_SPREAD
         spread = clock.spread(low, high)
-        seconds = max(wait, 0.0) + (spread if left is None else min(spread, max(left - max(wait, 0.0), 0.0)))
+        ahead = max(until_reset, 0.0)
+        seconds = ahead + (spread if left is None else min(spread, max(left - ahead, 0.0)))
         waits.take(seconds, Why.RESERVE)
         now = clock.now()
         fresh = ledger.refresh(bucket, probe, now, graphql)
@@ -635,16 +681,21 @@ def _attempts(
     AMBIGUOUS_WAITS; a marked write (mark) is read back after GH_PAUSE, or after a limit's wait,
     and ends `landed` when its call pair is there, `unsure` when the read fails, and runs once
     more when it isn't (S-155-8); any other write ends `unsure`. A call that read its stdin never
-    runs twice, save a marked write, whose stdin is held and fed again"""
+    runs twice, save a marked write, whose stdin is held and fed again. A write whose turn doesn't
+    come in time isn't sent (`BudgetRecord.write_turn`, #3842): REFUSED_EXIT with NO_TURN, or
+    `unsure` when an earlier run may have gone through"""
     args = argv[1:]
     found = _kind(argv, mark)
     again_on_limit = found in (Kind.READ, Kind.IDEMPOTENT, Kind.MARKED) or one_request(args)
     fed = not reads_stdin(args) or found is Kind.MARKED
     started = clock.now()
     runs = secondary = ambiguous = 0
+    ran: Ran | None = None
     while True:
         if priority is Priority.WRITE:
-            with ledger.write_turn(bucket, clock):
+            with ledger.write_turn(bucket, clock, waits) as may_run:
+                if not may_run:
+                    return _unsent(ran, runs, bucket, waits, maybe=ambiguous > 0)
                 before = ledger.load(bucket)
                 ran = run(argv, env)
         else:
@@ -707,6 +758,17 @@ def _attempts(
                 return Outcome(ran, runs, Result.UNSURE)
             if back:
                 return Outcome(Ran(0, "", back, None, {}), runs, Result.LANDED)
+
+
+def _unsent(ran: Ran | None, runs: int, bucket: Bucket, waits: Waits, *, maybe: bool) -> Outcome:
+    """#3842: the end of a write whose turn didn't come in time; ran is its last run, None before the
+    first. maybe is whether an earlier run failed so that it may have gone through: that stays
+    `unsure`, since "not sent" would be false of it"""
+    if ran is not None and maybe:
+        return Outcome(ran, runs, Result.UNSURE)
+    held = sum(wait.seconds for wait in waits.taken if wait.why is Why.TURN)
+    said = _said(ran or Ran(REFUSED_EXIT), NO_TURN.format(bucket=bucket, seconds=round(held)))
+    return Outcome(replace(said, code=REFUSED_EXIT), runs, Result.REFUSED)
 
 
 def _kind(argv: Sequence[str], mark: Marked | None) -> Kind:
@@ -908,6 +970,27 @@ def _rate_cost(stdout: str | None) -> int | None:
     )
     cost = rate.get("cost") if isinstance(rate, dict) else None
     return cost if isinstance(cost, int) and not isinstance(cost, bool) and cost >= 0 else None
+
+
+def note_admission(
+    ledger: BudgetRecord,
+    bucket: Bucket,
+    priority: Priority,
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    started: dt.datetime,
+    waits: Waits,
+    code: int,
+    *,
+    refused: bool,
+) -> None:
+    """#3842: the ledger line of a call `shipmill gh` admitted itself, with no budget call behind it to
+    write one: its waits, and code, the refusal's or gh's own"""
+    result = Result.REFUSED if refused else Result.OK if code == 0 else Result.FAILED
+    outcome = Outcome(Ran(code), 0 if refused else 1, result)
+    who = caller_of(environ, sys.argv)
+    line = _line(started, waits.clock.now(), bucket, priority, argv, who, outcome, tuple(waits.taken))
+    CallLedger(ledger.folder / "calls").append(line)
 
 
 def run_relayed(argv: Sequence[str], env: Mapping[str, str]) -> Ran:

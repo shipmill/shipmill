@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
@@ -34,9 +34,10 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.app_api import Api, UrllibApi
 from shipmill.forge.app_installation import app_login, bot_id
 from shipmill.forge.app_tokens import app_token, product_token
+from shipmill.forge.budget import Clock
 from shipmill.forge.call_path import BUCKET_ENV, call
 from shipmill.forge.gh_kind import is_read, unsure
-from shipmill.forge.gh_run import Runs, admitted, budget_folder, inherited, stdin_bytes
+from shipmill.forge.gh_run import Runs, budget_folder, inherited, run_admitted, stdin_bytes
 from shipmill.forge.gh_sent import sent_texts, write_repo
 from shipmill.forge.gh_text import BodyRead
 from shipmill.forge.person_login import AsApp, UrllibWeb, Web, decider_token
@@ -356,13 +357,14 @@ def identity(
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Session:
     """What a session's `shipmill gh` was started with: its environment, the user's home, the home whose
-    private file the leak check reads (S-081-16), its stdin, and the way gh runs"""
+    private file the leak check reads (S-081-16), its stdin, the way gh runs, and the clock its waits go by"""
 
     environ: Mapping[str, str]
     home: Path
     private_home: Path
     stdin: TextIO
     runs: Runs
+    clock: Clock = field(default_factory=Clock)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -398,13 +400,17 @@ class Words:
         person = None if speaker is None else speaker.person
         env = self.env if speaker is None else speaker.env
         runs, argv = self.session.runs, [str(self.binary), *words]
-        if person is None:
-            refused = admitted(argv, env, budget_folder(self.session.environ, self.session.home), self.bucket)
-            if refused is not None:
-                return refused, ""
-        if teed:
-            return runs.tee(argv, env, fed)
-        return (runs.run(argv, env) if fed is None else runs.feed(argv, env, fed)), ""
+
+        def run() -> tuple[int, str]:
+            if teed:
+                return runs.tee(argv, env, fed)
+            return (runs.run(argv, env) if fed is None else runs.feed(argv, env, fed)), ""
+
+        if person is not None:
+            return run()
+        folder = budget_folder(self.session.environ, self.session.home)
+        captured = teed or fed is not None
+        return run_admitted(argv, env, folder, self.bucket, self.session.clock, run, captured=captured)
 
     def _vetted(self, words: Sequence[str]) -> bytes | None:
         """Spec 081: the bytes the words send through stdin (`--body-file -`, `-F key=@-`, `--input -`, a gist's

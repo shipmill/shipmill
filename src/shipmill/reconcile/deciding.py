@@ -58,6 +58,14 @@ class Ready:
     source: Source
     precheck: Prechecked | None
 
+    def keep_read(self, ports: Ports, given: Given) -> None:
+        """S-103-8: the change marked read in precheck.json, the last thing a settled tick writes of its walk. Until
+        then the file holds the reads the tick started with, so whatever stops it, a full disk or a kill too, the
+        next tick walks again (S-138-13, #3810)"""
+        if self.precheck is not None:
+            outside = self.walked.waits_outside(given.repo)
+            self.precheck.checked(self.walked.changes, given.now, ports.keep_precheck, outside)
+
 
 @dataclass(slots=True)
 class ListRead:
@@ -116,7 +124,7 @@ def walk_and_decide(ports: Ports, given: Given, opened: Opened, found: Found, se
         raise
     opens = None if listing is None or listing.found is None else listing.found.listing
     walked = pruned(ports, walked, opens)
-    asked = keep_walk_files(ports, given, settled, found, walked, source, writes)
+    asked = keep_walk_files(ports, given, settled, walked, source, writes)
     decision = decided(ports, given, settled, walked, asked, given_source, opened)
     unkept = None if listing is None or listing.found is None else listing.found.unkept
     if decision.walk is not None:
@@ -153,17 +161,14 @@ def pruned(ports: Ports, walked: WalkedTick, opens: Listing | None) -> WalkedTic
 
 
 def keep_walk_files(
-    ports: Ports, given: Given, settled: Settled, found: Found, walked: WalkedTick, source: Source, writes: TickWrites
+    ports: Ports, given: Given, settled: Settled, walked: WalkedTick, source: Source, writes: TickWrites
 ) -> tuple[AskedItem, ...]:
-    """What stands whatever the tick decides, since every read went through: the writes made, the limits met, the
-    pre-check's reads (S-103-8) and the sweep. The items waiting on a decision, as recorded"""
+    """What stands whatever the tick decides, since every read went through: the writes made, the limits met
+    and the sweep. The items waiting on a decision, as recorded"""
     said = walked.decision.said
     writes.keep()
     ports.files.keep_questions(settled.agents.questions, said.run.tiers, said.questions)
     ports.files.keep_held(said.run.tiers, said.held)
-    if found.precheck is not None:
-        outside = walked.waits_outside(given.repo)
-        found.precheck.checked(walked.changes, given.now, ports.keep_precheck, outside)
     rows = waiting_rows(ports, given, walked, source) if settled.headless else []
     if walked.swept is not None:
         ports.files.keep_swept(walked.swept)
@@ -240,16 +245,17 @@ def explained(
 
 
 def checked(ports: Ports, given: Given, ready: Ready) -> Ended | Ready:
-    """Steps 34 to 38: the checks before a launch. A tick that starts nothing leaves its walk on record; one a
-    check stopped leaves precheck.json as it found it, so the next tick walks again (#2200, S-138-13)"""
+    """Steps 34 to 38: the checks before a launch. A tick that starts nothing leaves its walk on record and
+    the change read; one a check stopped leaves neither, so the next tick walks again (#2200, S-138-13)"""
     settled = ready.settled
     step = Launching(ports.preflights, ports.timed, settled.identity)
     decision = signed_in(step, ready.decision)
     if decision.action in (Action.QUIET, Action.UNCHANGED, Action.SESSION_DEAD):
         ports.files.keep_walk(ready.walked)
+        ready.keep_read(ports, given)
         return Ended(decision, ready.waiting)
     if decision.action is not Action.LAUNCH:
-        return unsettled(ports, ready, decision)
+        return Ended(decision, ready.waiting)
     login = ports.github.login()
     identity = settled.identity
     asks_as = login if settled.headless and identity is None else None  # GitHub notifies nobody of their own mention
@@ -258,10 +264,4 @@ def checked(ports: Ports, given: Given, ready: Ready) -> Ended | Ready:
         return Ended(shown(step, decision, ready.source, ready.walked.changes), ready.waiting)
     ports.preflights.prepare(identity)
     decision = plugin_read(step, decision)
-    return replace(ready, decision=decision) if decision.action is Action.LAUNCH else unsettled(ports, ready, decision)
-
-
-def unsettled(ports: Ports, ready: Ready, decision: TickDecision) -> Ended:
-    if ready.precheck is not None:
-        ports.keep_precheck(ready.precheck.kept)
-    return Ended(decision, ready.waiting)
+    return replace(ready, decision=decision) if decision.action is Action.LAUNCH else Ended(decision, ready.waiting)

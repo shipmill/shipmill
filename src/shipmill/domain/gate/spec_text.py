@@ -39,6 +39,7 @@ EXTENSION = re.compile(
 )
 _HEADING = re.compile(r"^## (.+?)\s*$")
 _GLOB = frozenset("*?[{")
+_PROOF_SCRIPT = re.compile(r"(?:.*/)?skills/github-pr-triage/scripts/test_proof\.py")  # matched, never loaded (S-148-9)
 _NOT_TESTS = frozenset({"conftest.py", "__init__.py"})  # fixtures and package setup every test runs
 
 
@@ -75,13 +76,23 @@ def _names_file(span: str) -> bool:
     return not files_problem([span]) and ("/" in span or EXTENSION.match(span) is not None)
 
 
+def proof_script(path: str) -> bool:
+    """Whether a path is shipmill's own skill script test_proof.py, a program its name makes look like a test
+    (#3795), in any folder a repo keeps the skills in. That one file alone: another repo may keep its tests
+    beside its scripts, a skill's too"""
+    return _PROOF_SCRIPT.fullmatch(path) is not None
+
+
 def is_test_file(path: str) -> bool:
     """A test file (S-122-8): under a tests/ directory, or named test_* or *_test.*; never one
-    under .github/ (a workflow), nor a conftest.py or __init__.py, which other tests import"""
+    under .github/ (a workflow), nor a conftest.py or __init__.py, which other tests import, nor
+    the skill's script named test_proof.py (proof_script)"""
     pure = PurePosixPath(path)
     if pure.parts[0] == ".github" or pure.name in _NOT_TESTS:
         return False
-    return "tests" in pure.parts[:-1] or pure.name.startswith("test_") or pure.stem.endswith("_test")
+    if "tests" in pure.parts[:-1]:
+        return True
+    return not proof_script(path) and (pure.name.startswith("test_") or pure.stem.endswith("_test"))
 
 
 def proven_ids(text: str) -> frozenset[str]:

@@ -44,9 +44,8 @@ def walked_past(found: Ended, first: Holding, opened: Opened) -> Ended:
 
 
 def steps(before: Ports, ports: Ports, given: Given, opened: Opened) -> Ended | Ready:
-    """A GitHub call the limit refuses ends the tick PAUSED, never ERROR (S-155-12), and leaves precheck.json as the
-    tick found it, so the next one walks again (#2200)"""
-    found: Found | Ended | None = None
+    """A GitHub call the limit refuses ends the tick PAUSED, never ERROR (S-155-12). Like any other failure it leaves
+    precheck.json as the tick found it, so the next one walks again (#2200, #3810)"""
     try:
         found = before_reads(before, given, opened)
         return found if isinstance(found, Ended) else settled_on(before, ports, given, opened, found)
@@ -54,8 +53,6 @@ def steps(before: Ports, ports: Ports, given: Given, opened: Opened) -> Ended | 
         reason = refused_by_limit(before.pauses, exc)
         if reason is None:
             raise
-        if isinstance(found, Found) and found.precheck is not None:
-            ports.keep_precheck(found.precheck.kept)
         return paused_early(before, given, opened, reason)
 
 

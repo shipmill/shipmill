@@ -6,12 +6,13 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate import proof
+from shipmill.domain.gate import proof, spec_text
 
 from .repo_scripts import script
 
@@ -356,6 +357,26 @@ def test_s076_7_the_default_test_files(path: str) -> None:
 @pytest.mark.parametrize("path", ["src/a.py", "testing/a.py", "src/tests.py", "spec.md", "a_tests.py", "atest_a.py"])
 def test_s076_7_other_files_are_not_test_files(path: str) -> None:
     assert not proof.Tests()(path)
+
+
+SKILL_SCRIPT = "skills/github-pr-triage/scripts/test_proof.py"
+
+
+@pytest.mark.parametrize("is_test", [proof.Tests(), spec_text.is_test_file], ids=["test-proof", "the merge gate"])
+def test_3795_the_skills_own_script_is_no_test_file(is_test: Callable[[str], bool]) -> None:
+    assert (Path(__file__).resolve().parents[1] / SKILL_SCRIPT).is_file()  # a rename moves the rule with it
+    assert not is_test(SKILL_SCRIPT)
+    assert not is_test(f".claude/{SKILL_SCRIPT}")  # a repo that keeps its own copy of the skill
+    # a test beside a script counts, in a repo that keeps its tests that way, a skill's too
+    for path in (
+        "tests/test_test_proof.py",
+        "scripts/test_proof.py",
+        "tools/test_release.py",
+        "skills/mine/scripts/test_proof.py",
+        "skills/github-pr-triage/scripts/test_landed.py",
+        f"tests/{SKILL_SCRIPT}",
+    ):
+        assert is_test(path), path
 
 
 def test_s076_7_test_path_globs_replace_the_defaults() -> None:
