@@ -5,13 +5,14 @@ import functools
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
-from typing import Protocol
+from typing import Protocol, Self
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import decision_log, spec_format
 from shipmill.domain.gate.protected import REVIEW
 from shipmill.domain.gate.reserved import DIRECTION, ReservedId, Series
+from shipmill.domain.items.hub import Unsettled
 from shipmill.ops.effect import reported
 from shipmill.ops.refusal import Refused
 from shipmill.policy import direction, rubric
@@ -22,10 +23,14 @@ ALONE = f"pass {UNRESERVED} to count the number from the checkout alone, which r
 
 
 class Tree(Protocol):
-    """The files of a working tree or of a commit, each named from the top"""
+    """The files of a working tree or of a commit, each named from the top, a symlink inside it followed"""
 
     def names(self) -> Sequence[str]:
-        """Every file, a symlink left out"""
+        """Every file"""
+        ...
+
+    def names_in(self, folder: str, /) -> Sequence[str]:
+        """The names of a folder's own files; none without the folder"""
         ...
 
     def text(self, path: str, /) -> str | None:
@@ -56,10 +61,15 @@ class Repo(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Places:
-    """Where a tree keeps its decisions log, the first of `logs` that is there, and its specs"""
+    """Where a tree may keep decisions and specs. A repo has one series of each, so a log or a folder a command
+    is given counts beside the standard ones"""
 
     logs: tuple[str, ...] = decision_log.LOGS
-    specs: str = "docs/specs"
+    specs: tuple[str, ...] = ("docs/specs",)
+
+    def beside(self, logs: Sequence[str] = (), specs: Sequence[str] = ()) -> Self:
+        """These places and the ones given"""
+        return replace(self, logs=(*self.logs, *logs), specs=(*self.specs, *specs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,11 +85,11 @@ def uses(tree: Tree, places: Places, series: Iterable[Series] = tuple(Series)) -
     asked = frozenset(series)
     found: set[Use] = set()
     if Series.DECISION in asked:
-        log = next((text for path in places.logs if (text := tree.text(path)) is not None), "")
-        found |= {Use(ReservedId(Series.DECISION, e.number)) for e in decision_log.parse(log)[0] if e.number}
+        entries = (e for path in places.logs for e in decision_log.parse(tree.text(path) or "")[0])
+        found |= {Use(ReservedId(Series.DECISION, e.number)) for e in entries if e.number}
     if Series.SPEC in asked:
-        numbers = (_spec(name, places.specs) for name in tree.names())
-        found |= {Use(ReservedId(Series.SPEC, number)) for number in numbers if number}
+        specs = (name for folder in places.specs for name in tree.names_in(folder) if spec_format.is_spec(name))
+        found |= {Use(ReservedId(Series.SPEC, n)) for name in specs if (n := int(name.partition("-")[0]))}
     if asked & DIRECTION:
         bodies = direction.read(tree.text).bodies.values()
         lines = (ReservedId.of_line(line) for body in bodies for _, line in body.lines)
@@ -90,13 +100,6 @@ def uses(tree: Tree, places: Places, series: Iterable[Series] = tuple(Series)) -
                 rules = rubric.parse(tree.text(name) or "", name)[0].important
                 found |= {Use(ReservedId(Series.RULE, rule.id.number), name) for rule in rules}
     return frozenset(found)
-
-
-def _spec(path: str, folder: str) -> int | None:
-    """The number of the spec at path; None for a file that is no spec of the folder"""
-    file = PurePosixPath(path)
-    ours = file.parent == PurePosixPath(folder) and spec_format.is_spec(file.name)
-    return int(file.name.partition("-")[0]) if ours else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +127,7 @@ class Counted:
 
 
 @dataclass(frozen=True, slots=True)
-class Known:
+class InUse:
     """What a repo knows of its numbers, its log and specs at places"""
 
     repo: Repo
@@ -140,7 +143,7 @@ class Known:
 class Reserving:
     """Numbers each reserved on GitHub before it is given. `connect` reaches the repo, once a number is asked for"""
 
-    connect: Callable[[], Known]
+    connect: Callable[[], InUse]
 
     def take(self, series: Series, held: Iterable[int]) -> Taken:
         known = _naming_the_way_out(self.connect)
@@ -156,11 +159,14 @@ def _naming_the_way_out[T](step: Callable[[], T]) -> T:
     try:
         return step()
     except ShipmillError as error:
-        refusals = reported(error).refusals
-        raise Refused([replace(r, fix=ALONE if r.fix is None else f"{r.fix}, or {ALONE}") for r in refusals]) from error
+        again = "run it again, which takes the next number" if isinstance(error, Unsettled) else None
+        refusals = [
+            replace(r, fix=" or ".join(filter(None, (again or r.fix, ALONE)))) for r in reported(error).refusals
+        ]
+        raise Refused(refusals) from error
 
 
-def reserve(known: Known, ids: Sequence[ReservedId]) -> tuple[tuple[ReservedId, ...], tuple[ReservedId, ...]]:
+def reserve(known: InUse, ids: Sequence[ReservedId]) -> tuple[tuple[ReservedId, ...], tuple[ReservedId, ...]]:
     """Reserve ids already written: those reserved now, and those somebody else has, by a ref or on the default
     branch, the one tree of known"""
     ours: list[ReservedId] = []
@@ -170,18 +176,46 @@ def reserve(known: Known, ids: Sequence[ReservedId]) -> tuple[tuple[ReservedId, 
         try:
             free = id.number not in used[id.series] and known.repo.create(id)
         except ShipmillError as error:
-            if not ours:
-                raise
-            done = ", ".join(map(str, ours))
-            refusals = reported(error).refusals
-            raise Refused([replace(r, message=f"{r.message}; reserved before it: {done}") for r in refusals]) from error
+            done = f"; reserved before it: {', '.join(map(str, ours))}" if ours else ""
+            unsure = f"run it again for {id}: if it reads as taken, this run may be what reserved it"
+            fix = unsure if isinstance(error, Unsettled) else None
+            refusals = [replace(r, message=r.message + done, fix=fix or r.fix) for r in reported(error).refusals]
+            raise Refused(refusals) from error
         (ours if free else taken).append(id)
     return tuple(ours), tuple(taken)
 
 
-def added(work: Tree, base: Tree) -> tuple[ReservedId, ...]:
-    """The ids the working tree has and the base lacks, a review rule's by its file"""
-    return tuple(sorted({use.id for use in uses(work, Places()) - uses(base, Places())}))
+class Base(Protocol):
+    """What a change is made against: its merge-base with a ref, and that ref"""
+
+    @property
+    def merged(self) -> Tree:
+        """The merge-base's files"""
+        ...
+
+    @property
+    def tip(self) -> Tree:
+        """The ref's own files, which may hold more by now"""
+        ...
+
+    def had(self, series: Series, file: str, /) -> frozenset[int]:
+        """Every number of the series the ref's history had, a review rule's in that file"""
+        ...
+
+
+def added(work: Tree, base: Base) -> tuple[ReservedId, ...]:
+    """The ids the working tree has and the base lacks, a review rule's by its file. An id that was there before
+    is none of them: one the ref has by now, one its history had, or a rule of a file that moved"""
+    places = Places()
+    new = uses(work, places) - uses(base.merged, places)
+    if not new:
+        return ()
+    before = uses(base.merged, places) | uses(base.tip, places)
+    files = {name for name in work.names() if PurePosixPath(name).name == REVIEW}
+    moved = {use.id for use in before if use.file and use.file not in files}
+    left = {use for use in new - before if not (use.file and use.id in moved)}
+    held = {key: base.had(*key) for key in {(use.id.series, use.file) for use in left}}
+    return tuple(sorted({use.id for use in left if use.id.number not in held[use.id.series, use.file]}))
 
 
 def unreserved(new: Sequence[ReservedId], listed: Callable[[Iterable[Series]], frozenset[ReservedId]]) -> list[str]:

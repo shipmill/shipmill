@@ -151,7 +151,8 @@ so two branches never take the same one (spec 177). They write as the identity `
 exit 2 without writing when they can't reach GitHub or no identity may write. With `--unreserved`
 they count the id from the checkout alone, as in a fork, where another branch may take the same one;
 `shipmill script ids reserve G-27` reserves it later. `shipmill script ids check` in your CI refuses a
-change that adds an id nobody reserved.
+change that adds an id nobody reserved; check out the whole history for it (`fetch-depth: 0`), and pass
+`--base origin/<branch>` where the default branch is not `main`.
 
 Each takes `--repo DIR` (default: the current directory). An edit command exits 2 without
 writing when the file doesn't pass `check` first. Off a terminal, or with `--json`, `check` and the

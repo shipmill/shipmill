@@ -47,15 +47,13 @@ class IdRefs:
 
     def create(self, id: ReservedId) -> bool:
         """Reserve the number; False when its ref is there. Any other failure is raised and never read back:
-        a ref that was created all the same is a gap (docs/retry-policy.md)"""
+        a ref that was created all the same is a gap (docs/retry-policy.md). `Unsettled` says it may have been"""
         route = f"repos/{self._writer.repo}/git/refs"
         fields = json.dumps({"ref": id.ref, "sha": self._sha})
         try:
             self._writer.write(None, ["api", "-X", "POST", route, "--input", "-"], fields)
-        except Unsettled as error:
-            raise ShipmillError(
-                f"reserving {id} failed: {error}", "run it again, which takes the next number"
-            ) from error
+        except Unsettled:
+            raise
         except ShipmillError as error:
             if EXISTS in str(error):
                 return False

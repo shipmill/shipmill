@@ -16,6 +16,7 @@ from shipmill.domain.grammar import GOAL_ID, SPEC_NAME
 from shipmill.domain.items.pull_plan import QUALITY_BAR
 
 NOT_SPECS = frozenset({"TEMPLATE.md", "README.md"})
+LONGEST_SLUG = 200  # a file name holds 255 bytes, the number and `.md` included
 DIRECTION = "docs/product.md"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TITLE = re.compile(r"^# S-(\d{3,}): (\S.*)$")
@@ -381,6 +382,8 @@ def numbers_beside(names: Sequence[str], slug: str, directory: str) -> frozenset
     """The numbers of the specs of a folder that holds the files named; refused when it can't take a spec of the slug"""
     if SLUG.fullmatch(slug) is None:
         raise ShipmillError(f"slug must be lowercase words joined by '-', got {slug!r}")
+    if len(slug) > LONGEST_SLUG:
+        raise ShipmillError(f"slug must be {LONGEST_SLUG} characters or fewer, got {len(slug)}")
     taken = {name: name.removesuffix(".md").partition("-") for name in sorted(names) if is_spec(name)}
     clash = next((name for name, (_, _, used) in taken.items() if used == slug), None)
     if clash is not None:

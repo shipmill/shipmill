@@ -3,6 +3,7 @@ GitHub as a ref, and CI refuses a number nobody reserved. origin is a bare repo 
 lists and fetches, and `replay.Replay` is the GitHub a ref is created on"""
 
 import json
+import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -172,6 +173,45 @@ def test_s177_12_a_single_file_log_gets_the_entry_with_its_reserved_number(world
     assert not (world.root / "docs/decisions").exists()
 
 
+def test_s177_1_a_log_or_folder_given_counts_beside_the_standard_ones(world: World) -> None:
+    """One series for the repo, so a second log doesn't start at D-1 again"""
+    assert world.run(*DECISION, "--file", "adr/log.md").json["decision"] == "D-3"
+    assert world.run(*ADDS["S"], "--dir", "adr/specs").json["path"] == "adr/specs/005-dry-run.md"
+    (world.root / "sub").mkdir()
+    assert world.run("script", "specs", "new", "deeper", "--repo", str(world.root / "sub")).code == 0
+    assert refs(world) == ["D-3", "S-5", "S-6"]
+
+
+def test_s177_1_a_link_is_followed_in_the_working_tree_and_at_the_default_branch(world: World) -> None:
+    git = Git(world.root)
+    for name, target in {LOG: "../adr/log.md", "docs/specs": "../rfcs", "REVIEW.md": "docs/rubric.md"}.items():
+        git.run("rm", "-rq", name)
+        (world.root / name).parent.mkdir(exist_ok=True)
+        (world.root / name).symlink_to(target)
+    held = {
+        "adr/log.md": f"# Log\n\n{entry(7)}",
+        "rfcs/021-old.md": "# S-021: Old\n",
+        "docs/rubric.md": REVIEW.replace("I-3", "I-9"),
+    }
+    commit(world.root, held)
+    git.run("push", "-q", "origin", "main")
+    assert world.run("script", "ids", "reserve", "D-7", "S-21", "I-9").json["taken"] == ["D-7", "S-21", "I-9"]
+    assert world.run(*ADDS["D"]).json["decision"] == "D-8"
+    assert world.run(*ADDS["S"]).json["path"] == "docs/specs/022-dry-run.md"
+    assert check(world).json["unreserved"] == ["D-8", "S-22"]
+
+
+def test_s177_1_a_file_name_that_is_no_utf_8_stops_nothing(world: World) -> None:
+    git = Git(world.root)
+    blob = git.run("hash-object", "-w", "REVIEW.md").strip()
+    listed = f"100644 {blob}\t".encode() + b"caf\xe9.txt\0"  # by git's index, since macOS refuses the name
+    subprocess.run(["git", "-C", str(world.root), "update-index", "-z", "--index-info"], input=listed, check=True)
+    git.run("commit", "-q", "-m", "a name")
+    git.run("push", "-q", "origin", "main")
+    assert [world.run(*ADDS[prefix]).code for prefix in ADDS] == [0, 0, 0, 0]
+    assert check(world).code == 1
+
+
 # -- S-177-2: two callers, two numbers ---------------------------------------------------------------------
 
 
@@ -196,6 +236,10 @@ def test_s177_2_two_callers_that_read_the_same_refs_take_two_numbers(tmp_path: P
         pytest.param(DECISION, {LOG: f"{FILES[LOG]}\n{entry(2)}"}, id="a log that fails its check"),
         pytest.param(("script", "specs", "new", "Bad_Slug"), {}, id="a bad slug"),
         pytest.param(("script", "specs", "new", "old"), {}, id="a slug that is used"),
+        pytest.param(("script", "specs", "new", "a" * 260), {}, id="a slug too long for a file name"),
+        pytest.param((*ADDS["S"], "--dir", LOG), {}, id="a specs folder that is a file"),
+        pytest.param((*DECISION, "--file", "docs/specs"), {}, id="a log that is a folder"),
+        pytest.param((*DECISION, "--file", f"{LOG}/x.md"), {}, id="a log under a file"),
         pytest.param(ADDS["S"], {"docs/specs/TEMPLATE.md": "# <title>\n"}, id="a template without its placeholder"),
         pytest.param(("product", "add", "goals", " padded"), {}, id="a text with whitespace around it"),
         pytest.param(("product", "add", "goals", "Held: x"), {}, id="a text that would fail product check"),
@@ -332,6 +376,12 @@ def test_s177_7_a_failure_names_what_was_reserved_before_it(world: World) -> Non
     assert done.code == 2 and done.json["refusals"][0]["message"].endswith("reserved before it: D-10")
 
 
+def test_s177_7_a_create_that_may_have_landed_says_a_taken_id_may_be_ones_own(world: World) -> None:
+    world.fail(0, "gh: Server Error (HTTP 502)", landed=True)
+    fix = world.run("script", "ids", "reserve", "D-50").json["refusals"][0]["fix"]
+    assert "run it again for D-50" in fix and "this run may be what reserved it" in fix
+
+
 @pytest.mark.parametrize("text", ["D-0", "D-01", "D250", "X-3", "d-3", "D-", "S-000", "G-1 ", f"D-{10**18}", "D-٣"])
 def test_s177_7_a_text_that_is_no_id_is_refused_before_any_call(world: World, text: str) -> None:
     assert world.run("script", "ids", "reserve", "D-5", text).code == 2
@@ -395,6 +445,33 @@ def test_s177_8_the_base_is_the_merge_base_and_can_be_named(world: World) -> Non
     assert check(world).json["new"] == ["S-12"]  # neither main's own, nor one main dropped since
     assert check(world, "--base", "topic").json["new"] == []
     assert check(world, "--base", "nowhere").code == 2
+
+
+def test_s177_8_a_number_that_was_there_before_is_never_asked_about(world: World) -> None:
+    """Section 3: a file that moved, an item a revert brings back, and an entry main has by now"""
+    git = Git(world.root)
+    held = WELL_FORMED.replace("- G-3: Buyers", "- G-6: Back\n- G-3: Buyers")
+    commit(world.root, {"lib/REVIEW.md": "## Important\n\n- I-7: Old\n", DIRECTION: held})
+    commit(world.root, {DIRECTION: WELL_FORMED})
+    git.run("push", "-q", "origin", "main")
+    git.run("switch", "-q", "-c", "topic")
+    (world.root / "pkg").mkdir()
+    git.run("mv", "lib/REVIEW.md", "pkg/REVIEW.md")
+    commit(world.root, {DIRECTION: held, LOG: NEW[LOG]})
+    assert check(world).json["new"] == ["D-5"]
+    git.run("switch", "-q", "main")
+    lands(world, {LOG: NEW[LOG]})
+    git.run("fetch", "-q", "origin")
+    git.run("switch", "-q", "topic")
+    assert check(world).json["new"] == []
+
+
+def test_s177_8_a_base_that_is_missing_names_the_way_on(world: World) -> None:
+    Git(world.root).run("update-ref", "-d", "refs/remotes/origin/main")
+    done = check(world)
+    assert done.code == 2
+    fix = done.json["refusals"][0]["fix"]
+    assert "--base" in fix and "fetch-depth: 0" in fix
 
 
 # -- S-177-9: CI -------------------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ from shipmill.forge.id_refs import IdRefs
 from shipmill.host.line_files import within
 from shipmill.host.spec_folder import DEFAULT_DIR, SpecFolder
 from shipmill.ops import spec_new
-from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, Known, Places, Reserving
+from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, InUse, Places, Reserving
 
 NAME = "script specs new"
 HELP = "write the next spec from the template"
@@ -34,9 +34,11 @@ def run(argv: Sequence[str], at: At[object] = desk) -> Written:
     parser.add_argument(UNRESERVED, action="store_true", help=UNRESERVED_HELP)
     args = parser.parse_args(argv)
 
-    def connect() -> Known:
+    def connect() -> InUse:
         here = at(args.repo, NAME, write=True)
-        return Known(IdRefs(here.top, here.writer, work=True), Places(specs=within(here.top, args.repo / args.dir)))
+        return InUse(
+            IdRefs(here.top, here.writer, work=True), Places().beside(specs=(within(here.top, args.repo / args.dir),))
+        )
 
     folder = SpecFolder(args.repo, args.dir)
     found = spec_new.new(folder, args.slug, args.title, Counted() if args.unreserved else Reserving(connect))

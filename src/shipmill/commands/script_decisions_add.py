@@ -16,7 +16,7 @@ from shipmill.forge.id_refs import IdRefs
 from shipmill.host.decision_file import DecisionFile
 from shipmill.host.line_files import within
 from shipmill.ops import decision_add
-from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, Known, Places, Reserving
+from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, InUse, Places, Reserving
 from shipmill.policy.decide import DecisionPolicy
 from shipmill.policy.table import CONFIG_PATH, Table, raw
 
@@ -84,11 +84,11 @@ def run(argv: Sequence[str], now: dt.datetime | None = None, at: At[object] = de
         zone=zone,
     )
 
-    def connect() -> Known:
+    def connect() -> InUse:
         here = at(args.repo, NAME, write=True)
         logs = LOGS if args.file is None else (args.file,)
-        places = Places(logs=tuple(within(here.top, args.repo / log) for log in logs))
-        return Known(IdRefs(here.top, here.writer, work=True), places)
+        places = Places().beside(logs=tuple(within(here.top, args.repo / log) for log in logs))
+        return InUse(IdRefs(here.top, here.writer, work=True), places)
 
     taken = decision_add.add(
         DecisionFile.to_add(args.repo, args.file), rule, Counted() if args.unreserved else Reserving(connect)

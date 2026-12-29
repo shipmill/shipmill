@@ -541,14 +541,14 @@ def test_s027_5_edit_keeps_the_goals_measure_line(tmp_path: Path) -> None:
 
 def test_s027_5_add_goals_appends_after_the_last_goals_measure_line(tmp_path: Path) -> None:
     root = repo(tmp_path / "inline", {"docs/product.md": WELL_FORMED})
-    assert run(root, "add", "goals", "Widgets ship weekly") == 0
+    assert run(root, "add", "goals", "Widgets ship weekly", "--unreserved") == 0
     expected = WELL_FORMED.replace(
         "  measure: human_touch <= 20%\n", "  measure: human_touch <= 20%\n- G-4: Widgets ship weekly\n"
     )
     assert (root / DIRECTION).read_text() == expected
     assert check(root) == ()
     root = repo(tmp_path / "moved", {"docs/product.md": MOVED, "docs/product/goals.md": GOALS})
-    assert run(root, "add", "goals", "Widgets ship weekly") == 0
+    assert run(root, "add", "goals", "Widgets ship weekly", "--unreserved") == 0
     assert (root / "docs/product/goals.md").read_text() == GOALS.replace(
         "  measure: human_touch <= 20%\n", "  measure: human_touch <= 20%\n- G-4: Widgets ship weekly\n"
     )

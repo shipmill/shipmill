@@ -8,7 +8,7 @@ from shipmill.forge.id_refs import IdRefs
 from shipmill.host import checkout
 from shipmill.host.line_files import review_files
 from shipmill.host.review_files import review_in
-from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, Known, Reserving
+from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, InUse, Reserving
 from shipmill.ops.line_edit import LineAdded, LineText
 from shipmill.ops.rubric_edit import RubricEdit
 
@@ -23,9 +23,9 @@ def run(argv: Sequence[str], at: At[object] = desk) -> LineAdded:
     parser.add_argument(UNRESERVED, action="store_true", help=UNRESERVED_HELP)
     args = parser.parse_args(argv)
 
-    def connect() -> Known:
+    def connect() -> InUse:
         here = at(args.repo, NAME, write=True)
-        return Known(IdRefs(here.top, here.writer, work=True))
+        return InUse(IdRefs(here.top, here.writer, work=True))
 
     root = checkout.top(args.repo)
     edits = RubricEdit(NAME, review_files(root), review_in(root, args.dir))

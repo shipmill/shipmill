@@ -11,7 +11,7 @@ from shipmill.commands import arguments
 from shipmill.forge import id_refs
 from shipmill.host import checkout
 from shipmill.host.git import Git
-from shipmill.host.line_files import CommitTree, WorkTree
+from shipmill.host.line_files import MergeBase, WorkTree
 from shipmill.ops import ids
 
 NAME = "script ids check"
@@ -28,7 +28,7 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class IdsChecked(ops.Result):
-    """The ids the working tree has and its merge-base with the base lacks, those that have no ref, and the
+    """The ids the change adds to its merge-base with the base, those that have no ref, and the
     command that reserves them, null when there is none"""
 
     outcome: Outcome
@@ -44,8 +44,7 @@ def run(argv: Sequence[str]) -> IdsChecked:
     args = parser.parse_args(argv)
     top = checkout.top(args.repo)
     git = Git(top)
-    base = git.run("merge-base", "--end-of-options", args.base, "HEAD").strip()
-    new = ids.added(WorkTree(top), CommitTree(top, base))
+    new = ids.added(WorkTree(top), MergeBase(top, args.base))
     missing = tuple(ids.unreserved(new, functools.partial(id_refs.listed, git)))
     fix = ids.reserve_command(missing) if missing else None
     outcome = Outcome.UNRESERVED if missing else Outcome.PASSED

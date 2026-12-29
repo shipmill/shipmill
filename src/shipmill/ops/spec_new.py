@@ -18,6 +18,10 @@ class SpecFiles(Protocol):
         """The folder, as it was given"""
         ...
 
+    def ready(self) -> None:
+        """Refuse a folder that can't be written in"""
+        ...
+
     def names(self) -> Sequence[str]:
         """Its Markdown files"""
         ...
@@ -41,6 +45,7 @@ class NewSpec:
 
 def new(files: SpecFiles, slug: str, title: str | None, numbers: Numbers) -> NewSpec:
     """Write the next spec, its number and title filled in, the number taken once nothing else can refuse it"""
+    files.ready()
     held = spec_format.numbers_beside(files.names(), slug, str(files.directory))
     heading = title or slug.replace("-", " ").capitalize()
     template, where = files.template(), str(files.directory / "TEMPLATE.md")

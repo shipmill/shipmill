@@ -292,7 +292,7 @@ def test_s105_8_measure_still_writes_and_clears_a_measure_or_a_goal_of_no_kind(t
 
 def test_s105_8_add_and_edit_still_write_a_well_formed_goal(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = repo(tmp_path, {str(DIRECTION): WELL_FORMED})
-    assert run(root, "add", "goals", "Held: it stays up. Threshold: 99%. Source: the probe") == 0
+    assert run(root, "add", "goals", "Held: it stays up. Threshold: 99%. Source: the probe", "--unreserved") == 0
     assert run(root, "edit", "G-3", "Cheap. Check: under a dollar. By: 0.7.0") == 0
     assert capsys.readouterr().out.splitlines() == [
         "- G-5: Held: it stays up. Threshold: 99%. Source: the probe",

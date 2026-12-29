@@ -20,6 +20,10 @@ class LogFile(Protocol):
         """Its text; None before the first entry"""
         ...
 
+    def ready(self) -> None:
+        """Refuse a log that can't be written"""
+        ...
+
     def write(self, text: str) -> None:
         """Write the whole log"""
         ...
@@ -67,6 +71,7 @@ def add(log: LogFile, rule: Rule, numbers: Numbers) -> Taken:
         **({} if rule.zone is None else {"Zone": rule.zone}),
         **({} if rule.supersedes is None else {"Supersedes": rule.supersedes}),
     }
+    log.ready()
     text = log.text_or_none() or PREAMBLE
     entries = decision_log.addable(text, fields, tuple(ZONES))
     taken = numbers.take(Series.DECISION, (entry.number for entry in entries))

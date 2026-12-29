@@ -11,7 +11,7 @@ from shipmill.commands.frame import At, desk
 from shipmill.domain.gate.reserved import ReservedId
 from shipmill.forge.id_refs import IdRefs
 from shipmill.ops import ids
-from shipmill.ops.ids import Known
+from shipmill.ops.ids import InUse
 
 NAME = "script ids reserve"
 HELP = "reserve ids already written, such as D-250; exits 1 when one is taken (spec 177)"
@@ -40,6 +40,6 @@ def run(argv: Sequence[str], at: At[object] = desk) -> IdsReserved:
     args = parser.parse_args(argv)
     asked = [ReservedId.parse(text) for text in args.ids]
     here = at(args.repo, NAME, write=True)
-    ours, taken = ids.reserve(Known(IdRefs(here.top, here.writer, work=False)), asked)
+    ours, taken = ids.reserve(InUse(IdRefs(here.top, here.writer, work=False)), asked)
     outcome = Outcome.TAKEN if taken else Outcome.RESERVED
     return IdsReserved(NAME, outcome, tuple(map(str, ours)), tuple(map(str, taken)))

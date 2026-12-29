@@ -333,7 +333,7 @@ def test_s071_10_retire_removes_a_goal_s_serves_line_and_add_edit_measure_keep_i
         G1 + "- G-2: Partners can page every list\n  serves: G-1\n", ""
     )
     root = repo(tmp_path / "kept", {"docs/product.md": SERVED, ".github/shipmill.toml": COMPONENT})
-    assert run(root, "add", "goals", "Partners see their usage") == 0
+    assert run(root, "add", "goals", "Partners see their usage", "--unreserved") == 0
     assert run(root, "edit", "G-2", "Partners can page and filter every list") == 0
     assert run(root, "measure", "G-2", "lead_time_median < 2d") == 0
     assert run(root, "measure", "G-1", "lead_time_p90 < 2d") == 0

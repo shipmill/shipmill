@@ -2,6 +2,7 @@
 the ids their git history holds. And the trees `ops.ids` counts numbers in (spec 177)"""
 
 import os
+import posixpath
 import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,7 +14,6 @@ from shipmill.domain.gate.reserved import DIRECTION as DIRECTION_IDS
 from shipmill.domain.gate.reserved import ReservedId, Series
 from shipmill.host.checkout import working_tree
 from shipmill.host.git import Git
-from shipmill.host.ref_tree import GitRef, RefTree
 from shipmill.host.review_files import review_text
 from shipmill.policy.direction import DIRECTION, Text
 
@@ -73,13 +73,13 @@ def within(top: Path, path: Path) -> str:
     return whole.relative_to(root).as_posix()
 
 
-def retired(root: Path, series: Series, revs: Sequence[str]) -> frozenset[int]:
-    """Every number of the series the direction's files, or any REVIEW.md, ever held at the revs; none for a
-    decision or a spec, which is never taken out"""
+def retired(root: Path, series: Series, revs: Sequence[str], file: str = "") -> frozenset[int]:
+    """Every number of the series the direction's files, or a REVIEW.md, ever held at the revs: the file named,
+    or any. None for a decision or a spec, which is never taken out"""
     if series in DIRECTION_IDS:
         pathspecs = [f":(literal){DIRECTION}", f":(literal){DIRECTION.with_suffix('')}"]
     elif series is Series.RULE:
-        pathspecs = [f":(glob)**/{REVIEW}"]
+        pathspecs = [f":(literal){file}" if file else f":(glob)**/{REVIEW}"]
     else:
         return frozenset()
     return frozenset[int]().union(*(_history(root, rev, series, pathspecs) for rev in revs))
@@ -87,33 +87,98 @@ def retired(root: Path, series: Series, revs: Sequence[str]) -> frozenset[int]:
 
 @dataclass(frozen=True, slots=True)
 class WorkTree:
-    """The files of a checkout as they are now, one git ignores left out"""
+    """The files of a checkout as they are now, one git ignores left out of `names`"""
 
     root: Path
 
     def names(self) -> tuple[str, ...]:
-        listed = Git(self.root).run("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-        files = ((name, self.root / name) for name in dict.fromkeys(listed) if name)
-        return tuple(name for name, path in files if path.is_file() and not path.is_symlink())
+        listed = Git(self.root).run_bytes("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        names = (os.fsdecode(name) for name in dict.fromkeys(listed.split(b"\0")) if name)
+        return tuple(name for name in names if (self.root / name).is_file())
+
+    def names_in(self, folder: str) -> tuple[str, ...]:
+        path = self.root / folder
+        return tuple(sorted(file.name for file in path.iterdir() if file.is_file())) if path.is_dir() else ()
 
     def text(self, path: str) -> str | None:
-        return working_tree(self.root)(path)
+        """The file's text; None too for one a link leads out of the checkout to"""
+        file = self.root / path
+        if not file.is_file() or not file.resolve().is_relative_to(self.root.resolve()):
+            return None
+        return file.read_bytes().decode("utf-8", errors="replace")
+
+
+_LINK = "120000"  # the git mode of a symbolic link, whose blob is the link's target
+_MAX_LINKS = 40  # links followed for one path before it reads as missing, as the kernel's ELOOP
 
 
 class CommitTree:
-    """The files of a commit of the checkout, named by a ref"""
+    """The files of a commit of the checkout, named by a ref; a link is followed inside the commit's tree"""
 
     def __init__(self, root: Path, rev: str) -> None:
         self._git = Git(root)
-        self._tree = RefTree(self._git, GitRef.resolve(root, rev))
+        listed = self._git.run_bytes("ls-tree", "-r", "-z", "--full-tree", self._git.sha(rev)).split(b"\0")
+        self._blobs: dict[str, str] = {}
+        self._links: dict[PurePosixPath, str] = {}
+        for entry in filter(None, listed):
+            meta, _, name = entry.partition(b"\t")
+            mode, kind, blob = meta.decode().split(" ")
+            if mode == _LINK:
+                self._links[PurePosixPath(os.fsdecode(name))] = blob
+            elif kind == "blob":
+                self._blobs[os.fsdecode(name)] = blob
 
     def names(self) -> tuple[str, ...]:
-        listed = self._git.run("ls-tree", "-r", "-z", self._tree.ref.commit).split("\0")
-        entries = (entry.partition("\t") for entry in listed if entry)
-        return tuple(name for mode, _, name in entries if mode.startswith("100"))  # a file, no symlink or submodule
+        linked = (path.as_posix() for path in self._links if self._followed(path.as_posix()) in self._blobs)
+        return (*self._blobs, *linked)
+
+    def names_in(self, folder: str) -> tuple[str, ...]:
+        real = self._followed(folder)
+        files = map(PurePosixPath, () if real is None else self.names())
+        return tuple(file.name for file in files if file.parent.as_posix() == real)
 
     def text(self, path: str) -> str | None:
-        return self._tree.text(path)
+        blob = self._blobs.get(self._followed(path) or "")
+        return None if blob is None else self._read(blob).decode("utf-8", errors="replace")
+
+    def _read(self, blob: str) -> bytes:
+        return self._git.run_bytes("cat-file", "blob", blob)
+
+    def _followed(self, path: str) -> str | None:
+        """The path with every link on its way followed; None for one that leaves the tree or loops"""
+        at = PurePosixPath(path)
+        for _ in range(_MAX_LINKS):
+            link = next((part for part in (*reversed(at.parents), at) if part in self._links), None)
+            if link is None:
+                return at.as_posix()
+            target = posixpath.join(link.parent, os.fsdecode(self._read(self._links[link])), at.relative_to(link))
+            at = PurePosixPath(posixpath.normpath(target))
+            if at.is_absolute() or at.parts[:1] == ("..",):
+                return None
+        return None
+
+
+class MergeBase:
+    """The base of the change in the checkout at root: its merge-base with a ref, and the ref"""
+
+    def __init__(self, root: Path, ref: str) -> None:
+        git = Git(root)
+        try:
+            tip = git.sha(ref)
+            merged = git.run("merge-base", tip, "HEAD").strip()
+        except ShipmillError as error:
+            raise ShipmillError(
+                f"no merge-base with {ref}: {error}",
+                "name the ref the change is made against with --base, such as origin/master, and fetch the whole "
+                "history first (in actions/checkout, `fetch-depth: 0`)",
+            ) from error
+        self._root = root
+        self._tip = tip
+        self.merged = CommitTree(root, merged)
+        self.tip = CommitTree(root, tip)
+
+    def had(self, series: Series, file: str) -> frozenset[int]:
+        return retired(self._root, series, (self._tip,), file)
 
 
 def direction_files(root: Path) -> LineFiles:
