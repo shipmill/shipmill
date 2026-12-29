@@ -149,6 +149,20 @@ def test_3790_a_copy_that_cant_be_written_leaves_the_change(gate: Git) -> None:
     assert (gate.root / SPEC).read_bytes() == b"amended\n"
 
 
+def test_3790_a_restore_that_fails_names_the_copy_it_kept(gate: Git) -> None:
+    """The copy is written and checked before git restore runs, so a restore that fails says where it is"""
+    (gate.root / "gone.txt").unlink()
+    gate.root.chmod(0o555)  # git can't write gone.txt back
+    said: list[str] = []
+    try:
+        with pytest.raises(ShipmillError, match="the gate needs a clean checkout"):
+            tick(gate, said)
+    finally:
+        gate.root.chmod(0o755)
+    assert "can't be restored" in said[0] and str(folder(gate)) in said[0]
+    assert "gone.txt" in (folder(gate) / "changes.patch").read_text()
+
+
 def test_3790_a_merge_under_way_stays(gate: Git) -> None:
     gate.run("switch", "-q", "-c", "side")
     for branch, text in (("side", b"a\n"), ("other", b"b\n")):
