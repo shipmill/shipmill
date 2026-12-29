@@ -171,6 +171,25 @@ def test_the_version_rule_reads_a_json_version_only() -> None:
     assert named_version('["1.2.0"]') is None
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param('{"version": "1.0.0", "n": ' + "9" * 5000 + "}", id="an integer past Python's digit limit"),
+        pytest.param("[" * BODY_LIMIT, id="nested past Python's stack"),
+    ],
+)
+def test_3840_a_body_python_cannot_read_names_no_version_and_ends_no_pass(
+    setup: tuple[Repo, FakeHttp], body: str
+) -> None:
+    assert named_version(body) is None
+    repo, http = setup
+    http.answer(STAGING, body)
+    assert run(repo, http, minutes(5))["staging"].health == "healthy (HTTP 200), baking 5 of 60 min"
+    http.answer(STAGING, body, status=503)
+    assert run(repo, http, minutes(10))["staging"].health.startswith("unhealthy: HTTP 503")
+    assert staging_writes(repo) == [S.IN_PROGRESS, S.FAILURE]
+
+
 def test_a_version_mismatch_is_unhealthy_and_holds_the_promotion(setup: tuple[Repo, FakeHttp]) -> None:
     repo, http = setup
     http.answer(STAGING, '{"version": "1.0.0"}')  # a stale instance answering 200
