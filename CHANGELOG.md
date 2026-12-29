@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.446.0] - 2026-12-29
+
+### Changed
+
+- The package's old module names are gone: a name such as `shipmill.model.ItemRef` or `shipmill.errors.ReleaseError` is imported from the module of v2 that declares it, and nothing of the CLI, the config or the workflows changes (S-176-2, #3727)
+- The read-only answers in `ops` (`item_answer.py`, `host_checks.py` and the merge gate's rules) stay there, recorded as D-248 and in `docs/v2-architecture.md` section 2; nothing moves and no command's output changes (#3782)
+
 ## [0.445.0] - 2026-12-29
 
 ### Removed
@@ -6482,7 +6489,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.445.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.446.0...HEAD
+[0.446.0]: https://github.com/shipmill/shipmill/compare/v0.445.0...v0.446.0
 [0.445.0]: https://github.com/shipmill/shipmill/compare/v0.444.0...v0.445.0
 [0.444.0]: https://github.com/shipmill/shipmill/compare/v0.443.0...v0.444.0
 [0.443.0]: https://github.com/shipmill/shipmill/compare/v0.442.1...v0.443.0
