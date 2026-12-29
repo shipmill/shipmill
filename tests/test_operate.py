@@ -48,7 +48,7 @@ from shipmill.policy.autonomy import HOLD_LABEL
 from shipmill.policy.callers import BOT_REPO, major_tag, operate_caller_text
 from shipmill.policy.decide import CleanReleases
 from shipmill.reconcile.compare_answers import PROBE_BODY_LIMIT
-from shipmill.reconcile.operate_pass import Report, operate, summary
+from shipmill.reconcile.operate_pass import Pass, Report, operate, summary
 from shipmill.reconcile.release_plan import Planner
 
 from . import releases
@@ -147,10 +147,13 @@ def setup(repo: Repo) -> tuple[Repo, FakeHttp]:
     return repo, http
 
 
-def run(repo: Repo, http: FakeHttp, at: dt.datetime, dry_run: bool = False) -> dict[str, Report]:
+def whole_pass(repo: Repo, http: FakeHttp, at: dt.datetime, dry_run: bool = False) -> Pass:
     repo.github.now = at
-    reports = operate(repo.policy, repo.git, repo.github, http, at, dry_run).reports
-    return {r.environment: r for r in reports}
+    return operate(repo.policy, repo.git, repo.github, http, at, dry_run)
+
+
+def run(repo: Repo, http: FakeHttp, at: dt.datetime, dry_run: bool = False) -> dict[str, Report]:
+    return {r.environment: r for r in whole_pass(repo, http, at, dry_run).reports}
 
 
 def staging_writes(repo: Repo) -> list[DeploymentState]:
@@ -764,8 +767,9 @@ def test_a_queued_rollback_is_not_dispatched_again(failing: tuple[Repo, FakeHttp
     repo.github = refusing
     run(repo, http, minutes(0))
     run(repo, http, minutes(10))
-    with pytest.raises(ShipmillError, match="grant `issues: write`"):
-        run(repo, http, minutes(20))
+    [failed] = whole_pass(repo, http, minutes(20)).failed
+    assert failed.startswith("production: stopped: gh issue create failed: HTTP 403")
+    assert "grant `issues: write`" in failed
     assert refusing.dispatched == [ROLLBACK] and refusing.issues == {}
     assert production_writes(repo) == [S.FAILURE, S.FAILURE]  # the third check isn't recorded: it counts again
     found = run(repo, http, minutes(30))  # the rollback's run is still queued
@@ -1273,14 +1277,14 @@ def test_s084_6_bodies_are_read_only_when_a_difference_holds(probed: Probed) -> 
     assert repo.github.body_reads == []
 
 
-def test_s084_6_a_failed_read_of_a_body_stops_the_run_writing_nothing(probed: Probed) -> None:
+def test_s084_6_a_failed_read_of_a_body_leaves_the_environment_unread_and_unpromoted(probed: Probed) -> None:
     repo, http = probed.repo, probed.http
     land(repo)
     repo.github.bodies = {7: "Changes answers: items"}  # #8, read first, is not found
     http.answer(NEW_AT + ITEMS, HALF)
-    with pytest.raises(ShipmillError, match=r"issues/8 failed: Not Found \(HTTP 404\)"):
-        run(repo, http, minutes(0))
-    # not even staging's health status: the run exits before it writes for the environment
+    done = whole_pass(repo, http, minutes(61))
+    assert done.failed == ("staging: not read: gh api -X GET repos/o/demo/issues/8 failed: Not Found (HTTP 404)",)
+    # not even staging's health status, and no promotion of a tag whose difference nobody read
     assert repo.github.status_writes == [] and repo.github.issues == {} and repo.github.dispatched == []
 
 
@@ -1797,20 +1801,27 @@ def test_approve_rollback_dispatches_with_the_apps_token_when_given(
     assert comment.startswith("Approved: rolled back, started `deploy.yml` with v1.0.0")
 
 
+REFUSED = "gh workflow run failed: HTTP 403: Resource not accessible by integration"
+
+
 @dataclass
 class RefusingDispatch(FakeGitHub):
     """GitHub refusing a dispatch, as for an App installed without Actions: write"""
 
+    asked: list[str] = field(default_factory=list)  # the ref of each dispatch refused
+
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
-        raise ShipmillError("gh workflow run failed: HTTP 403: Resource not accessible by integration")
+        self.asked.append(ref)
+        raise ShipmillError(REFUSED)
 
 
 def test_a_dispatch_the_app_is_refused_names_actions_write(setup: tuple[Repo, FakeHttp]) -> None:
     repo, http = setup
     repo.github.now = minutes(61)
     refusing = RefusingDispatch(runs=repo.github.runs, now=minutes(61))
-    with pytest.raises(ShipmillError, match="give the App in \\[agents\\] app_id Actions: write on this repository"):
-        operate(repo.policy, repo.git, repo.github, http, minutes(61), False, dispatcher=refusing)
+    [failed] = operate(repo.policy, repo.git, repo.github, http, minutes(61), False, dispatcher=refusing).failed
+    assert failed.startswith("production: stopped: gh workflow run failed: HTTP 403")
+    assert "give the App in [agents] app_id Actions: write on this repository" in failed
     assert repo.github.dispatched == []  # no fallback to the workflow token
 
 
@@ -1844,12 +1855,11 @@ def test_cli_dispatches_with_the_dispatch_token_through_gh(failing: tuple[Repo, 
     assert wanted not in repo.github.dispatched
 
 
-def test_a_dispatch_the_workflow_token_is_refused_is_raised_as_it_is(setup: tuple[Repo, FakeHttp]) -> None:
+def test_a_dispatch_the_workflow_token_is_refused_is_told_as_it_is(setup: tuple[Repo, FakeHttp]) -> None:
     repo, http = setup
     refusing = RefusingDispatch(envs=repo.github.envs, statuses=repo.github.statuses, now=minutes(61))
-    with pytest.raises(ShipmillError) as raised:
-        operate(repo.policy, repo.git, refusing, http, minutes(61), False)
-    assert "Actions: write" not in str(raised.value)
+    [failed] = operate(repo.policy, repo.git, refusing, http, minutes(61), False).failed
+    assert failed == f"production: stopped: {REFUSED}"
 
 
 # -- a push environment's rollback and incident (spec 125, #2317) ----------------------------
@@ -2201,3 +2211,236 @@ def test_s125_4_a_dispatch_without_a_tag_passes_no_tag_input(tmp_path: Path) -> 
         f"workflow run deploy.yml --ref {BRANCH} -f environment=production",
         "workflow run deploy.yml --ref v1.0.0 -f tag=v1.0.0 -f environment=production",
     ]
+
+
+# -- a tag environment's refused rollback (#3797) --------------------------------------------
+
+EU = "https://eu.example.com/health"
+EU_ENV = f"""
+[environments.eu]
+from = "staging"
+workflow = "deploy.yml"
+health = "{EU}"
+bake_minutes = 600
+"""
+
+
+def with_eu(repo: Repo, http: FakeHttp) -> int:
+    """A healthy environment the pass reaches after production; its deployment"""
+    repo.write(repo.policy_file, POLICY + ENVIRONMENTS + EU_ENV)
+    http.answer(EU, "ok")
+    return repo.github.deploy("eu", "v1.0.0", minutes(-600), S.IN_PROGRESS, S.SUCCESS)
+
+
+def refusing_dispatch(repo: Repo) -> RefusingDispatch:
+    hub = RefusingDispatch(envs=repo.github.envs, statuses=repo.github.statuses, issues=repo.github.issues)
+    hub.labels = repo.github.labels
+    repo.github = hub
+    return hub
+
+
+def test_3797_a_refused_rollback_opens_the_incident_failing_and_exits_2(failing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = failing
+    with_eu(repo, http)
+    hub = refusing_dispatch(repo)
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    hub.now = minutes(20)
+    argv = ["--repo", str(repo.root), "--now", minutes(20).isoformat()]
+    done = command(operate_command, *argv, environ={}, hub=hub, http=http)
+    assert (done.code, done.err) == (2, "")
+    assert done.out.splitlines()[-1] == f"shipmill: production: rollback not started: {REFUSED}"
+    assert "| eu | v1.0.0 | healthy (HTTP 200) |" in done.out
+    body = incident(repo).body
+    assert said(body) == releases.mark("production", tag="v1.1.0rc1", to="v1.0.0")  # failing
+    assert f"**Rollback**: rollback not started: {REFUSED}." in body
+    assert production_writes(repo) == [S.FAILURE, S.FAILURE, S.FAILURE]
+    # the next pass finds the incident: no second rollback, no second incident, nothing new to fail on
+    later = whole_pass(repo, http, minutes(30))
+    assert hub.asked == ["v1.0.0"] and len(hub.issues) == 1
+    assert (later.not_started, later.failed) == ((), ())
+    assert "open (failing)" in {r.environment: r for r in later.reports}["production"].action
+
+
+def test_3797_a_refused_rollback_of_an_incident_failing_again_is_commented(failing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = failing
+    healthy = releases.incident("production", "healthy", tag="v1.1.0rc1", to="v1.0.0", text="Checks failed.")
+    number = repo.github.create_issue("Incident", healthy, ("incident",))
+    hub = refusing_dispatch(repo)
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    done = whole_pass(repo, http, minutes(20))
+    assert done.not_started == (f"production: rollback not started: {REFUSED}",)
+    [comment] = hub.comments[number]
+    assert f"**Rollback**: rollback not started: {REFUSED}." in comment
+    assert "state=failing" in incident(repo).body
+    run(repo, http, minutes(30))
+    assert hub.asked == ["v1.0.0"] and len(hub.comments[number]) == 1
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_3797_a_compare_incidents_refused_rollback_is_told_and_not_tried_again(probed: Probed, known: bool) -> None:
+    repo, http = probed.repo, probed.http
+    if known:  # an incident of this tag that was healthy again is commented on
+        healthy = releases.incident("staging", "healthy", tag="v1.1.0rc1", to="v1.0.0rc1", text="Checks failed.")
+        repo.github.create_issue("Incident", healthy, ("incident",))
+    hub = refusing_dispatch(repo)
+    http.answer(NEW_AT + ITEMS, HALF)
+    done = whole_pass(repo, http, minutes(0))
+    assert done.not_started == (f"staging: rollback not started: {REFUSED}",)
+    assert [r.environment for r in done.reports] == ["staging", "production"]
+    issue = incident(repo)
+    assert "state=failing cause=compare" in issue.body
+    told = hub.comments[issue.number][0] if known else issue.body
+    assert f"**Rollback**: rollback not started: {REFUSED}." in told
+    assert compare_writes(repo) == [(S.FAILURE, differ("items"))]
+    assert whole_pass(repo, http, minutes(10)).not_started == ()
+    assert hub.asked == ["v1.0.0rc1"] and len(hub.issues) == 1
+
+
+# -- one environment that fails leaves the others their pass (#3798) -------------------------
+
+BAD_GATEWAY = "gh api failed: HTTP 502"
+
+
+@dataclass
+class Unreadable(FakeGitHub):
+    """GitHub failing the calls of one environment or one deployment"""
+
+    environment: str = ""  # whose deployments can't be read
+    unread: int = 0  # the deployment whose statuses can't be read
+    unwritten: int = 0  # the deployment that takes no status
+
+    def deployments(self, environment: str) -> list[Deployment]:
+        if environment == self.environment:
+            raise ShipmillError(BAD_GATEWAY)
+        return super().deployments(environment)
+
+    def deployment_statuses(self, deployment: int) -> list[DeploymentStatus]:
+        if deployment == self.unread:
+            raise ShipmillError(BAD_GATEWAY)
+        return super().deployment_statuses(deployment)
+
+    def create_deployment_status(self, deployment: int, state: DeploymentState, description: str) -> None:
+        if deployment == self.unwritten:
+            raise ShipmillError(BAD_GATEWAY)
+        super().create_deployment_status(deployment, state, description)
+
+
+def unreadable(repo: Repo, environment: str = "", unread: int = 0, unwritten: int = 0) -> Unreadable:
+    hub = Unreadable(
+        envs=repo.github.envs,
+        statuses=repo.github.statuses,
+        environment=environment,
+        unread=unread,
+        unwritten=unwritten,
+    )
+    repo.github = hub
+    return hub
+
+
+def test_3798_an_unread_environment_leaves_the_others_their_rollback(failing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = failing
+    unreadable(repo, "staging")
+    for at in (0, 10, 20):
+        done = whole_pass(repo, http, minutes(at))
+        assert done.failed == (f"staging: not read: {BAD_GATEWAY}",)
+        assert done.reports[0] == Report("staging", "-", "not read", f"not read: {BAD_GATEWAY}")
+    assert production_writes(repo) == [S.FAILURE, S.FAILURE, S.FAILURE]
+    assert repo.github.dispatched == [ROLLBACK]
+    assert "state=rolled-back" in incident(repo).body
+    assert staging_writes(repo) == []
+
+
+def test_3798_the_command_names_the_unread_environment_and_exits_2(setup: tuple[Repo, FakeHttp]) -> None:
+    repo, http = setup
+    hub = unreadable(repo, "staging")
+    argv = ["--repo", str(repo.root), "--now", minutes(0).isoformat()]
+    done = command(operate_command, *argv, environ={}, hub=hub, http=http)
+    assert (done.code, done.err) == (2, "")
+    assert done.out.splitlines()[-1] == f"shipmill: staging: not read: {BAD_GATEWAY}"
+    assert "| production | v1.0.0 | healthy (HTTP 200, version v1.0.0) |" in done.out
+
+
+@pytest.mark.parametrize("level", ["act", "propose"])
+@pytest.mark.parametrize("unread", ["staging", "production"])
+def test_3798_nothing_is_promoted_from_or_to_an_unread_environment(
+    setup: tuple[Repo, FakeHttp], unread: str, level: str
+) -> None:
+    repo, http = setup
+    configure(repo, f'deploy.production = "{level}"\n')
+    hub = unreadable(repo, unread)
+    found = run(repo, http, minutes(61))  # v1.1.0rc1 has baked on staging
+    assert hub.dispatched == [] and hub.issues == {}
+    if unread == "staging":
+        assert "staging failed this run: nothing is promoted from it" in found["production"].action
+    hub.environment = ""
+    run(repo, http, minutes(71))  # read again: the promotion only waited
+    assert (hub.dispatched == [TO_PRODUCTION]) if level == "act" else len(hub.issues) == 1
+
+
+def test_3798_an_unread_rollback_target_is_not_guessed_and_stops_that_environment_alone(
+    failing: tuple[Repo, FakeHttp],
+) -> None:
+    repo, http = failing
+    eu = with_eu(repo, http)
+    [good] = [d.id for d in repo.github.envs["production"] if d.ref == "v1.0.0"]
+    run(repo, http, minutes(0))
+    http.answer(EU, "", status=503)
+    run(repo, http, minutes(10))
+    http.answer(EU, "ok")  # recovered: its success status is due
+    hub = unreadable(repo, unread=good)
+    done = whole_pass(repo, http, minutes(20))
+    assert done.failed == (f"production: stopped: {BAD_GATEWAY}",)
+    assert hub.dispatched == [] and hub.issues == {}
+    assert [d for d, _, _ in hub.status_writes] == [eu]  # not production's: its third check counts again
+    assert [r.environment for r in done.reports] == ["staging", "production", "eu"]
+    hub.unread = 0
+    assert whole_pass(repo, http, minutes(30)).failed == ()
+    assert hub.dispatched == [ROLLBACK] and "state=rolled-back" in incident(repo).body
+
+
+def test_3798_nothing_is_promoted_from_an_environment_whose_turn_stopped(setup: tuple[Repo, FakeHttp]) -> None:
+    repo, http = setup
+    [staging] = repo.github.envs["staging"]
+    run(repo, http, minutes(0))  # baking: its baked status is due at 61
+    hub = unreadable(repo, unwritten=staging.id)
+    done = whole_pass(repo, http, minutes(61))
+    assert done.failed == (f"staging: stopped: {BAD_GATEWAY}",)
+    assert hub.dispatched == []
+
+
+def test_3798_nothing_is_promoted_from_a_stopped_source_the_config_lists_after_its_target(
+    setup: tuple[Repo, FakeHttp],
+) -> None:
+    repo, http = setup
+    staging, production = ENVIRONMENTS.split("[environments.production]")
+    repo.write(repo.policy_file, POLICY + "[environments.production]" + production + staging)
+    [deployment] = repo.github.envs["staging"]
+    run(repo, http, minutes(0))
+    hub = unreadable(repo, unwritten=deployment.id)
+    done = whole_pass(repo, http, minutes(61))
+    assert done.failed == (f"staging: stopped: {BAD_GATEWAY}",)
+    assert hub.dispatched == []
+    assert [r.environment for r in done.reports] == ["production", "staging"]  # the config's order
+
+
+def test_3798_an_error_of_several_lines_stays_on_one_row() -> None:
+    report = Report("staging", "-", "not read", "not read: gh failed:\n  HTTP 502 | retry")
+    assert summary([report], False).splitlines()[-1] == (
+        "| staging | - | not read | not read: gh failed: HTTP 502 / retry |"
+    )
+
+
+def test_3798_a_refused_rollback_is_told_though_the_next_write_fails(failing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = failing
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    [bad] = [d.id for d in repo.github.envs["production"] if d.ref == "v1.1.0rc1"]
+    unreadable(repo, unwritten=bad)
+    app = RefusingDispatch()
+    repo.github.now = minutes(20)
+    done = operate(repo.policy, repo.git, repo.github, http, minutes(20), False, dispatcher=app)
+    assert len(done.not_started) == 1 and done.failed == (f"production: stopped: {BAD_GATEWAY}",)
+    [production] = [r for r in done.reports if r.environment == "production"]
+    assert production.action.startswith(f"opened incident #{incident(repo).number}; rollback not started: {REFUSED}")

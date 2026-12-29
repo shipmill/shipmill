@@ -2,7 +2,7 @@
 request explains, an incident at once, with the rollback a failed health check makes"""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.answers import Difference, JsonPath
@@ -116,9 +116,10 @@ def _compare_incident(
     known: Sequence[Incident],
     hold: Hold,
     dry_run: bool,
-) -> str:
+) -> Rollback | str:
     """Open the environment's incident for answers that differ, at once, and roll back as a
-    failed health check does; comment on the tag's open incident instead of opening another"""
+    failed health check does; comment on the tag's open incident instead of opening another.
+    What it did, or the rollback it made or tried"""
     assert seen.tag is not None
     env = seen.env.name
     would = "would " if dry_run else ""
@@ -140,11 +141,11 @@ def _compare_incident(
             github.comment_issue(incident.number, "\n".join(text))
             state, to = (rollback.state, rollback.to) if rollback is not None else (incident.state, incident.to)
             github.update_issue(incident.number, incident.issue.title, incident.moved(state, to, Cause.COMPARE))
-        tail = f"; {rollback.text}" if rollback is not None else ""
-        return f"{would}comment on incident #{incident.number}: answers differently{tail}"
+        did = f"{would}comment on incident #{incident.number}: answers differently"
+        return did if rollback is None else replace(rollback, text=f"{did}; {rollback.text}")
     rollback = roll_back(policy, github, dispatcher, seen, tags, hold, dry_run)
     if dry_run:
-        return f"would open an incident; {rollback.text}"
+        return replace(rollback, text=f"would open an incident; {rollback.text}")
     fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
     try:
         number = github.create_issue(
@@ -154,7 +155,7 @@ def _compare_incident(
         )
     except ShipmillError as exc:
         raise ShipmillError(f"{exc}; if GitHub refused it (403): {fix}") from exc
-    return f"opened incident #{number}; {rollback.text}"
+    return replace(rollback, text=f"opened incident #{number}; {rollback.text}")
 
 
 def mark_compared(
@@ -167,14 +168,18 @@ def mark_compared(
     known: Sequence[Incident],
     hold: Hold,
     dry_run: bool,
-) -> str:
+) -> Rollback | str:
     """Write the compare's status, and for a difference no pull request explains, its incident
-    first: if opening it fails, the next run compares again and tries again"""
+    first: if opening it fails, the next run compares again and tries again. What it did, or the
+    rollback its incident made or tried, whose refusal ends the run in exit 2"""
     assert seen.current is not None
     mark = "would mark" if dry_run else "marked"
-    done = [f"{compared.text}, {mark} {compared.state}"]
+    marked = f"{compared.text}, {mark} {compared.state}"
+    did: Rollback | str | None = None
     if compared.state is DeploymentState.FAILURE:
-        done.append(_compare_incident(policy, github, dispatcher, seen, compared, tags, known, hold, dry_run))
+        did = _compare_incident(policy, github, dispatcher, seen, compared, tags, known, hold, dry_run)
     if not dry_run:
         github.create_deployment_status(seen.current.id, compared.state, compared.description)
-    return "; ".join(done)
+    if isinstance(did, Rollback):
+        return replace(did, text=f"{marked}; {did.text}")
+    return marked if did is None else f"{marked}; {did}"

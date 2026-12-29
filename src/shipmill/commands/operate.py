@@ -37,11 +37,13 @@ mints a token without `actions: write` never hands operate one it can't dispatch
 
 @dataclass(frozen=True, slots=True)
 class Operated(ops.Result):
-    """`said`: the pass's report, or what an approval did. `not_started`: GitHub refused a push environment's
-    rollback, and the last lines of `said` name each refusal (S-125-9)"""
+    """`said`: the pass's report, or what an approval did. `not_started`: GitHub refused a rollback, and
+    the last lines of `said` name each refusal (S-125-9, #3797). `failed`: that, or an environment the pass
+    couldn't read or stopped on, which the last lines name too (#3798)"""
 
     said: str
     not_started: bool = False
+    failed: bool = False
 
 
 def run(
@@ -94,6 +96,7 @@ def run(
     else:
         github = writes(environ)
     refused: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
     if args.approve:
         report = approve(policy, github, args.approve, args.dry_run, app(DISPATCH_TOKEN))
     elif args.approve_rollback:
@@ -103,6 +106,7 @@ def run(
         done = operate(
             policy, Git(top), github, http or UrllibHttp(), now, args.dry_run, app(PROPOSAL_TOKEN), app(DISPATCH_TOKEN)
         )
-        report, refused = summary(done.reports, args.dry_run).rstrip("\n"), done.not_started
+        report, refused, failed = summary(done.reports, args.dry_run).rstrip("\n"), done.not_started, done.failed
     github_output.append_summary(args.step_summary, report)
-    return Operated(NAME, "\n".join([report, *(f"shipmill: {why}" for why in refused)]), bool(refused))
+    told = [f"shipmill: {' '.join(why.split())}" for why in (*refused, *failed)]
+    return Operated(NAME, "\n".join([report, *told]), bool(refused), bool(refused or failed))

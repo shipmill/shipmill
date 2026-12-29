@@ -39,6 +39,7 @@ class Rollback:
     state: IncidentState
     text: str  # a sentence for the incident and the summary
     how: tuple[str, ...] = ()  # the approve lines, for a proposed rollback
+    refused: str = ""  # GitHub's refusal of the dispatch, which ends the run in exit 2
 
 
 def _last_good(github: OperateHub, seen: Observed, tags: Sequence[Tag]) -> Version | None:
@@ -76,6 +77,8 @@ def roll_back(
     hold: Hold,
     dry_run: bool,
 ) -> Rollback:
+    """A tag environment's rollback, under the rollback autonomy and the hold; a refused dispatch is
+    caught, so the incident still opens and every environment is reported (#3797)"""
     to = _last_good(github, seen, tags)
     if to is None:
         return Rollback(None, IncidentState.FAILING, "no rollback: no earlier tag reached success here")
@@ -89,7 +92,10 @@ def roll_back(
             return Rollback(to, IncidentState.ROLLED_BACK, f"rollback to {to.tag} started already ({started})")
         if dry_run:
             return Rollback(to, IncidentState.ROLLED_BACK, f"would roll back: start {env.workflow} with {to.tag}")
-        url = start_workflow(github, dispatcher, env, to.tag, to.tag)
+        try:
+            url = start_workflow(github, dispatcher, env, to.tag, to.tag)
+        except ShipmillError as exc:
+            return Rollback(to, IncidentState.FAILING, f"rollback not started: {exc}", refused=str(exc))
         run = f": {url}" if url else ""
         return Rollback(to, IncidentState.ROLLED_BACK, f"rolled back: started {env.workflow} with {to.tag}{run}")
     cause = policy.autonomy.cause(stage, hold)

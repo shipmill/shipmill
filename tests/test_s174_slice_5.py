@@ -279,7 +279,7 @@ def test_s174_13_a_refused_app_never_falls_back_to_the_workflows_token(setup: tu
 
     environ = {**JOB, operate.DISPATCH_TOKEN: APP_TOKEN}
     done = command(operate, "--repo", str(repo.root), *at(61), environ=environ, gh=gh, http=http)
-    assert done.code == 2 and "Actions: write on this repository" in done.err
+    assert done.code == 2 and "Actions: write on this repository" in done.out
     assert not any(w.startswith("workflow run") for w in answers.by(TOKEN))
 
 

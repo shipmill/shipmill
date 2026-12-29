@@ -54,14 +54,24 @@ Its incident names commits (`commit=` on the hidden line), one per environment a
 commit, and its rollback target is the newest earlier commit that reached success there with
 no failed last health status. A rollback moves shipmill's own branch `shipmill/rollback/<env>`
 to that commit and starts the environment's workflow on it with `environment=<env>` alone
-(D-143), under the same autonomy, hold, and started-once rules as a tag's. When GitHub refuses
-either write, the incident opens in state `failing` naming the refusal, and the run exits 2
-once every environment is reported."""
+(D-143), under the same autonomy, hold, and started-once rules as a tag's.
+
+When GitHub refuses a rollback, a tag's or a push environment's, the incident opens in state
+`failing` naming the refusal, and the run exits 2 once every environment is reported. Later runs
+find that incident and start no second rollback.
+
+One environment's failure is its own (#3798). When its deployments, its health history or a pull
+request's body its compare needs can't be read, nothing is written for it; when a call fails while
+the run acts on it, the run goes no further there. Either way it is reported with the error, the
+others get their checks, promotions, rollbacks and incidents, nothing is promoted from it or to it,
+and the run exits 2 naming it. What every environment needs (the tags, the hold, the incidents) stops
+the whole run when it can't be read."""
 
 import datetime as dt
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.release.deployment import (
     DESCRIPTION_LIMIT,
@@ -81,7 +91,7 @@ from shipmill.ops.observed import Observed, observe, running, started_run
 from shipmill.ops.operate_approve import PUSH_RELEASE
 from shipmill.ops.operate_hub import OperateHub, ReleaseGit, Starts
 from shipmill.ops.release_proposal import ProposalHub
-from shipmill.ops.rollback import CommitRollback
+from shipmill.ops.rollback import CommitRollback, Rollback
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import Environment
 from shipmill.policy.settings import Settings
@@ -101,11 +111,13 @@ class Report:
 
 @dataclass(frozen=True, slots=True)
 class Pass:
-    """`not_started`: each push environment's rollback GitHub refused, `<env>: rollback not started: <why>`. The
-    pass reports every environment first (S-125-9)"""
+    """`not_started`: each rollback GitHub refused, `<env>: rollback not started: <why>`. The pass reports every
+    environment first (S-125-9, #3797). `failed`: each environment that couldn't be read, `<env>: not read: <why>`,
+    or whose turn an error ended, `<env>: stopped: <why>` (#3798)"""
 
     reports: tuple[Report, ...]
     not_started: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
 
 
 def _minutes(span: dt.timedelta) -> int:
@@ -171,13 +183,17 @@ def _wanted(
     tags: Sequence[Tag],
     now: dt.datetime,
     differing: frozenset[str],
+    failed: Collection[str],
 ) -> Wanted | str:
     """The deploy this environment waits for, or why none; differing names the environments
-    whose current deployment answers differently from its previous release (spec 084)"""
+    whose current deployment answers differently from its previous release (spec 084), and
+    failed those this run couldn't read or stopped on, which nothing is promoted from"""
     env = seen.env
     if env.push:
         return PUSH_RELEASE
     if env.source is not None:
+        if env.source in failed:
+            return f"{env.source} failed this run: nothing is promoted from it"
         source = observed[env.source]
         if source.current is None:
             return f"{env.source} has no deployment to promote"
@@ -222,6 +238,34 @@ def _branch(ref: str, tags: Sequence[Tag]) -> bool:
     return ref.removeprefix("refs/heads/") not in {t.name for t in tags}
 
 
+def _sources_first(environments: Mapping[str, Environment]) -> list[str]:
+    """The environments in the order the run acts on them: each after the one it is promoted
+    from, so a source whose turn stopped is known before its target's promotion is weighed
+    (#3798); otherwise in the config's order, which the report keeps"""
+    order: list[str] = []
+
+    def place(name: str) -> None:
+        if name in order:
+            return
+        source = environments[name].source
+        if source is not None and source in environments:
+            place(source)
+        order.append(name)
+
+    for name in environments:
+        place(name)
+    return order
+
+
+def _told(name: str, did: Rollback | CommitRollback | str, refused: list[str]) -> str:
+    """What an incident's step did, for the report; a rollback GitHub refused is added to refused"""
+    if isinstance(did, str):
+        return did
+    if did.refused:
+        refused.append(f"{name}: rollback not started: {did.refused}")
+    return did.text
+
+
 def operate(
     policy: Settings,
     git: ReleaseGit,
@@ -241,11 +285,20 @@ def operate(
     environments = policy.environments
     tags = git.tags()
     hold = Hold.read(github) if environments else Hold()
-    observed = {name: observe(github, http, env, tags, now) for name, env in environments.items()}
     rollback_after = policy.operate.rollback_after
-    # every compare before any write: a failed read of a pull request's body stops the run
-    # with nothing written for its environment, and a promotion sees a difference found now
-    compares = {name: compare(git, github, http, seen, tags) for name, seen in observed.items()}
+    observed: dict[str, Observed] = {}
+    compares: dict[str, Compared | str | None] = {}
+    failures: dict[str, str] = {}  # why this run couldn't read an environment, or stopped on it (#3798)
+    # every read and compare before any write: a promotion sees a difference found now, and an
+    # environment with a failed read, a pull request's body included, has nothing written for it
+    for name, env in environments.items():
+        try:
+            seen = observe(github, http, env, tags, now)
+            compares[name] = compare(git, github, http, seen, tags)
+        except ShipmillError as exc:
+            failures[name] = f"not read: {exc}"
+        else:
+            observed[name] = seen
     failed = {
         name
         for name, found in compares.items()
@@ -258,60 +311,72 @@ def operate(
     found = incidents(policy, github) if checked or failed or unchecked else []
     known = [i for i in found if isinstance(i, Incident)]
     commits = [i for i in found if isinstance(i, CommitIncident)]
-    reports = []
-    refused = []  # GitHub's refusals of a push environment's rollback, by environment (S-125-9)
-    for name, seen in observed.items():
+    reports: dict[str, Report] = {}
+    refused: list[str] = []  # GitHub's refusals of a rollback, by environment (S-125-9, #3797)
+    for name in _sources_first(environments):
+        if name not in observed:
+            reports[name] = Report(name, "-", "not read", failures[name])
+            continue
+        seen = observed[name]
         target = _bake_target(seen.env, environments)
-        actions = []
-        status = _status(seen, target, rollback_after, now)
-        # the incident before the status: if opening it fails, the next run still counts
-        # this check, and tries again
-        if seen.env.push:
-            pushed = push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
-            if isinstance(pushed, CommitRollback):
-                if pushed.refused:
-                    refused.append(f"{name}: rollback not started: {pushed.refused}")
-                incident: str | None = pushed.text
-            else:
-                incident = pushed
-        else:
-            incident = tag_incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
-        if status is not None:
-            assert seen.current is not None  # a status is only wanted for a current deployment
-            if not dry_run:
-                github.create_deployment_status(seen.current.id, *status)
-            actions.append(f"{'would mark' if dry_run else 'marked'} {status[0]}")
-        if incident is not None:
-            actions.append(incident)
-        # after the health status: the compare follows a check this run passed
-        compared = compares[name]
-        if isinstance(compared, Compared):
-            actions.append(mark_compared(policy, github, starts, seen, compared, tags, known, hold, dry_run))
-        elif compared is not None:
-            actions.append(compared)
-        wanted = _wanted(seen, observed, tags, now, differing)
-        waits = False  # a deploy waits: its proposal is updated, not closed
-        if isinstance(wanted, str):
-            actions.append(wanted)
-        elif (tried := seen.tried(wanted.tag)) is not None:
-            states = github.deployment_statuses(tried.id)
-            state = states[-1].state if states else DeploymentState.PENDING
-            actions.append(f"{wanted.tag.tag} was deployed here already ({state}); shipmill doesn't deploy it again")
-        elif (started := started_run(github, seen.env, wanted.tag, wanted.since)) is not None:
-            # a deploy job makes its deployment only when it starts, after the jobs it needs and
-            # a wait for a runner: until then the run is the only sign the tag was dispatched
-            actions.append(
-                f"{seen.env.workflow} already ran with {wanted.tag.tag} ({started.status}, run {started.id});"
-                " shipmill doesn't deploy it again"
+        actions: list[str] = []
+        try:
+            status = _status(seen, target, rollback_after, now)
+            # the incident before the status: if opening it fails, the next run still counts
+            # this check, and tries again
+            incident = (
+                push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
+                if seen.env.push
+                else tag_incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
             )
-        else:
-            waits = True
-            actions.append(act(policy, github, proposer or github, starts, seen.env, wanted, hold, dry_run))
-        if not waits and (closed := close_deployed(policy, github, seen, dry_run)) is not None:
-            actions.append(closed)
+            if incident is not None:  # told before the next write, whose failure would lose it
+                actions.append(_told(name, incident, refused))
+            if status is not None:
+                assert seen.current is not None  # a status is only wanted for a current deployment
+                if not dry_run:
+                    github.create_deployment_status(seen.current.id, *status)
+                actions.insert(0, f"{'would mark' if dry_run else 'marked'} {status[0]}")
+            # after the health status: the compare follows a check this run passed
+            compared = compares[name]
+            if isinstance(compared, Compared):
+                did = mark_compared(policy, github, starts, seen, compared, tags, known, hold, dry_run)
+                actions.append(_told(name, did, refused))
+            elif compared is not None:
+                actions.append(compared)
+            wanted = _wanted(seen, observed, tags, now, differing, failures)
+            waits = False  # a deploy waits: its proposal is updated, not closed
+            if isinstance(wanted, str):
+                actions.append(wanted)
+            elif (tried := seen.tried(wanted.tag)) is not None:
+                states = github.deployment_statuses(tried.id)
+                state = states[-1].state if states else DeploymentState.PENDING
+                actions.append(
+                    f"{wanted.tag.tag} was deployed here already ({state}); shipmill doesn't deploy it again"
+                )
+            elif (started := started_run(github, seen.env, wanted.tag, wanted.since)) is not None:
+                # a deploy job makes its deployment only when it starts, after the jobs it needs and
+                # a wait for a runner: until then the run is the only sign the tag was dispatched
+                actions.append(
+                    f"{seen.env.workflow} already ran with {wanted.tag.tag} ({started.status}, run {started.id});"
+                    " shipmill doesn't deploy it again"
+                )
+            else:
+                waits = True
+                actions.append(act(policy, github, proposer or github, starts, seen.env, wanted, hold, dry_run))
+            if not waits and (closed := close_deployed(policy, github, seen, dry_run)) is not None:
+                actions.append(closed)
+        except ShipmillError as exc:
+            failures[name] = f"stopped: {exc}"
+            actions.append(failures[name])
         health = _health_text(seen, target, rollback_after, now)
-        reports.append(Report(name, running(seen), health, "; ".join(actions)))
-    return Pass(tuple(reports), tuple(refused))
+        reports[name] = Report(name, running(seen), health, "; ".join(actions))
+    told = tuple(f"{name}: {failures[name]}" for name in environments if name in failures)
+    return Pass(tuple(reports[name] for name in environments), tuple(refused), told)
+
+
+def _cell(text: str) -> str:
+    """The text as one table cell: on one line, with no bar"""
+    return " ".join(text.split()).replace("|", "/")
 
 
 def summary(reports: Sequence[Report], dry_run: bool) -> str:
@@ -323,7 +388,5 @@ def summary(reports: Sequence[Report], dry_run: bool) -> str:
         "| Environment | Tag | Health | Action |",
         "|---|---|---|---|",
     ]
-    lines += [
-        f"| {r.environment} | {r.tag} | {r.health.replace('|', '/')} | {r.action.replace('|', '/')} |" for r in reports
-    ]
+    lines += [f"| {r.environment} | {r.tag} | {_cell(r.health)} | {_cell(r.action)} |" for r in reports]
     return "\n".join(lines) + "\n"

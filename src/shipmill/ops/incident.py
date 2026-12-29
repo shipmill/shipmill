@@ -207,8 +207,10 @@ def tag_incident(
     hold: Hold,
     now: dt.datetime,
     dry_run: bool,
-) -> str | None:
-    """Open, comment on, or roll back for this environment's incident; what it did"""
+) -> Rollback | str | None:
+    """Open, comment on, or roll back for this environment's incident; what it did, or the
+    rollback of an incident it opened or commented on, whose refusal ends the run in exit 2
+    once every environment is reported"""
     if seen.current is None or seen.tag is None:
         return None
     if seen.env.health is None:
@@ -253,7 +255,7 @@ def tag_incident(
     if incident is None:
         rollback = roll_back(policy, github, dispatcher, seen, tags, hold, dry_run)
         if dry_run:
-            return f"would open an incident; {rollback.text}"
+            return replace(rollback, text=f"would open an incident; {rollback.text}")
         fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
         try:
             number = github.create_issue(
@@ -263,7 +265,7 @@ def tag_incident(
             )
         except ShipmillError as exc:
             raise ShipmillError(f"{exc}; if GitHub refused it (403): {fix}") from exc
-        return f"opened incident #{number}; {rollback.text}"
+        return replace(rollback, text=f"opened incident #{number}; {rollback.text}")
     if incident.tag == seen.tag:
         if incident.state is not IncidentState.HEALTHY:
             return f"incident #{incident.number} open ({incident.state})"
@@ -274,7 +276,7 @@ def tag_incident(
             github.comment_issue(incident.number, "\n".join(text))
             moved = incident.moved(rollback.state, rollback.to)
             github.update_issue(incident.number, incident.issue.title, moved)
-        return f"{would}comment on incident #{incident.number}: failing again; {rollback.text}"
+        return replace(rollback, text=f"{would}comment on incident #{incident.number}: failing again; {rollback.text}")
     # the environment runs the rollback's tag, and that fails its checks too
     if incident.state is IncidentState.STOPPED:
         return f"incident #{incident.number}: the rollback to {seen.tag.tag} fails too; waiting for a person"
