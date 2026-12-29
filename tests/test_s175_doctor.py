@@ -143,7 +143,7 @@ def test_s175_24_a_removed_key_is_one_fail_row_that_names_its_upgrade_beside_eve
         {
             "status": "FAIL",
             "name": "refused",
-            "detail": "[agents] notify is no key shipmill reads (spec 166); delete it;"
+            "detail": "[agents] notify was removed (spec 166); delete it;"
             f" `{cli_command()} upgrade --apply drop-agents-notify` takes it out",
         }
     ]

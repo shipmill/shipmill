@@ -298,12 +298,14 @@ A removed key is a key shipmill doesn't know, with no deprecation first (spec 17
 reads the config stops with exit 2 and names the key, as it does for a typo. A repository whose
 config still holds one releases nothing until the key is taken out, since the release's own commands
 read the config the same way. The merge gate, `shipmill gh pr merge` and the writes read past the
-key, go by the rest of the config and say which key they dropped (D-234), and `doctor` has a `FAIL`
-row for it, naming its upgrade where it has one. `shipmill upgrade` still runs on such a config and
+key, go by the rest of the config and say which key they dropped (D-234, D-247), and `doctor` has a
+`FAIL` row for it, naming its upgrade where it has one. A key of `[agents]` that no release knew stops
+a write: it may be a mistyped key that says whom the write goes out as. `shipmill upgrade` still runs on such a config and
 lists the edit. Removing a key needs a new major version, and its upgrade ships first or with it.
 
 A bad value of a key shipmill knows can turn off that key alone: a malformed `[agents.sandbox]` key
-is dropped and named, and the session runs narrower, never wider (D-243).
+is dropped and named, and the session runs narrower, never wider; `[agents] self_found_held_since`
+without `app_id` is dropped and named, and its hold is off (D-250).
 
 These upgrades retire old keys outright, keeping every other line of the config:
 `shipmill upgrade --apply drop-agents-prs` deletes `[agents] prs` and adds nothing, and

@@ -122,7 +122,7 @@ def test_s040_9_prs_in_the_config_is_a_refused_row_and_changes_no_level(repo: Re
     text = POLICY + agents("triage {repo}") + f"prs = {value}\n" + f'\n[autonomy]\nland = "{land}"\n'
     repo.write(repo.policy_file, text)
     found = doctor(repo.root, repo.github)
-    assert [c.detail.split(" is ")[0] for c in found if c.name == REFUSED] == ["[agents] prs"]
+    assert [c.detail.split(" was ")[0] for c in found if c.name == REFUSED] == ["[agents] prs"]
     repo.write(repo.policy_file, POLICY + agents("triage {repo}") + f'\n[autonomy]\nland = "{land}"\n')
     others = [c for c in found if c.name not in (REFUSED, "upgrade")]  # drop-agents-prs is offered beside them
     assert [c for c in doctor(repo.root, repo.github) if c.name != "upgrade"] == others

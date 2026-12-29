@@ -169,8 +169,8 @@ have happened.
 
 ## Acceptance criteria
 
-- S-003-1: `AgentsConfig` reads `notify` as true, `remind_hours` as 4, and `max_wait_minutes` as 15 when the `[agents]` section omits them, and the values given when present
-- S-003-2: the config is refused with exit 2 naming the key when `notify` isn't a boolean, `remind_hours` isn't an integer in 1..168, `max_wait_minutes` isn't an integer in 0..10080, or `[agents]` holds a key outside `prompt`, `prs`, `retry_hours`, `notify`, `remind_hours`, and `max_wait_minutes`
+- S-003-1: (since #3712 `notify` and `remind_hours` are removed keys, S-175-27; `max_wait_minutes` holds) `AgentsConfig` reads `notify` as true, `remind_hours` as 4, and `max_wait_minutes` as 15 when the `[agents]` section omits them, and the values given when present
+- S-003-2: (since #3712 `notify`, `remind_hours` and `prs` are removed keys, refused like any other the settings don't know, S-175-27) the config is refused with exit 2 naming the key when `notify` isn't a boolean, `remind_hours` isn't an integer in 1..168, `max_wait_minutes` isn't an integer in 0..10080, or `[agents]` holds a key outside `prompt`, `prs`, `retry_hours`, `notify`, `remind_hours`, and `max_wait_minutes`
 - S-003-3: on a tick where no gate session of the repo is blocked, `gate()` reads no config, runs no notifier, stops no session, and leaves no entry in `waiting.json`; its decision is the one it makes today
 - S-003-4: the first tick that sees a session blocked, with `notify = true`, records it in `waiting.json` with `since` set to that tick, sends one notification titled `shipmill <owner/repo>` whose body names the session id and `claude attach <id>`, and still returns WAITING with exit 0
 - S-003-5: a later tick while the same session stays blocked sends no notification until `remind_hours` have passed since the last one sent, then sends one and updates `notified`

@@ -254,7 +254,7 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - D-16: a due subject's prompt names only digits the gate parsed, and a fork's pull request
   names no item for the change check to read
 - D-58: the change check, which this spec gives one more read under D-111
-- D-242 (supersedes D-63): a config without the new keys keeps loading
+- D-249 (supersedes D-63): a config without the new keys keeps loading
 - D-87: idle subjects; D-111 refines it with the read of what they wait on and the one hand
   after `idle_days`
 - D-100: the waits-on marker this spec records and reads in the change check

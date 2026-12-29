@@ -153,7 +153,7 @@ approved the work, never an outside author of a request.
 - S-051-1: A config whose `[agents] author` is neither `"app"` nor `"decider"`, or that sets `author` without `app_id`, fails to load with exit 2 naming the key and both values
 - S-051-2: A config that sets neither `author` nor `credit` merges through `shipmill gh pr merge` with gh's arguments unchanged and every write as the App, as before this spec
 - S-051-3: With `author = "app"`, `shipmill gh pr merge` names the decider in `Co-authored-by` as `credit = "decider"` does, whatever `credit` says, and `shipmill doctor` WARNs that `author` replaces `credit` when both are set
-- S-051-4: A config that sets `credit` and not `author` merges by spec 049, and `shipmill doctor` WARNs that `credit` is deprecated, naming `author = "app"`
+- S-051-4: (since #3712 `credit` alone changes no merge, S-175-27, and `doctor` names it in a `FAIL` row, S-175-24) A config that sets `credit` and not `author` merges by spec 049, and `shipmill doctor` WARNs that `credit` is deprecated, naming `author = "app"`
 - S-051-5: `shipmill app-login` stores the user access token and refresh token from GitHub's device flow in `~/.config/shipmill/user-<app_id>-<login>.json` with mode `0600`, prints the login and exits 0, and exits 2 naming the setting when the App has device flow off
 - S-051-6: `shipmill app-logout <login>` deletes the stored file and revokes the token, and says how to revoke it in GitHub's settings when the revoke fails
 - S-051-7: With `author = "decider"`, `shipmill gh pr merge`, `pr create`, and `issue create --decided-in <n>` run gh with the decider's stored user access token, the decider taken from spec 049's sources in its order for the record each names, and `--decided-in` never reaches gh
@@ -186,7 +186,7 @@ approved the work, never an outside author of a request.
 - D-54
 - D-61
 - D-62
-- D-242 (supersedes D-63)
+- D-249 (supersedes D-63)
 - D-65
 - D-170 (supersedes D-133)
 

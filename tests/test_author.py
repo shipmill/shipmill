@@ -22,7 +22,7 @@ from shipmill.store.person_files import save_user_token
 
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
-from .refused_keys import unread
+from .refused_keys import removed
 from .test_app import APP_ID, REPO
 from .test_app_gh_merge import connected, pinned_to
 from .test_credit import (
@@ -131,8 +131,8 @@ def test_s051_3_author_names_the_decider_in_co_authored_by_whatever_credit_says(
     # S-051-9: author = "decider" writes as the App when the decider stored no token, saying so
     fallback = "" if author == "app" else f"author: the App; `@octocat` has not run {cli_command()} app-login\n"
     # S-175-27: no parser reads credit, so the merge says it reads past it
-    removed = "" if credit is None else f"shipmill: refused: {unread('[agents]', 'credit').message}\n"
-    assert runner.stderr == [f"{removed}credit: `@octocat` approved the pull request\n{fallback}"]
+    named = "" if credit is None else f"shipmill: refused: {removed('[agents]', 'credit').message}\n"
+    assert runner.stderr == [f"{named}credit: `@octocat` approved the pull request\n{fallback}"]
     [env] = runner.envs
     assert env["GH_TOKEN"] == "token-1"
 
@@ -160,7 +160,7 @@ def test_s175_27_credit_without_author_names_no_decider_and_says_the_key_was_rem
     assert gh(repo, tmp_path, key, MERGE, runner, reader) == 0
     [argv] = runner.calls
     assert body_of(argv) == UNCREDITED
-    assert "refused: [agents] credit is no key shipmill reads" in "".join(runner.stderr) + capsys.readouterr().err
+    assert "refused: [agents] credit was removed" in "".join(runner.stderr) + capsys.readouterr().err
 
 
 def test_s051_4_credit_off_without_author_merges_with_its_origin_alone(

@@ -1,8 +1,8 @@
 """The settings (spec 166 section 6): the whole of .github/shipmill.toml read into one typed
 `Settings`, which was `policy.Policy` and keeps that name. `load` reads strictly (R-2, R-4): a key
 no parser declares, at any level, fails with `Invalid` naming the key and the fix; [autonomy]
-alone sets the levels (R-9); a malformed [agents.sandbox] key is a `RefusedKey` in `refused`, and
-the rest loads (O-10, R-5)"""
+alone sets the levels (R-9); a malformed [agents.sandbox] key, or [agents] self_found_held_since with
+no app_id, is a `RefusedKey` in `refused`, and the rest loads (O-10, R-5, D-250)"""
 
 import sys
 from collections.abc import Callable, Collection, Mapping

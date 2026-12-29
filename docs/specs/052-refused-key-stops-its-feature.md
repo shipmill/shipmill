@@ -107,7 +107,7 @@ behaviour.
 - S-052-9: `shipmill status` on a config with a refused key prints a FAIL row for it whose fix is the entry's fix (since S-175-27 a removed key stops `status` with exit 2 naming it; the row holds for a key the settings refuse by themselves, a malformed `[agents.sandbox]` one)
 - S-052-10: A gate tick on a config that can't be read, one that sets `plugin_update` or another key shipmill doesn't know, or one that isn't TOML, starts and stops nothing: it exits 2 naming the key or the line and the fix, and `tick.json` records an ERROR tick. A session already running goes on, and the first tick after the config in the gate's own checkout is mended finds it running. With `--refresh`, a tick with no live session refreshes the checkout once and reads the config again before it refuses, so the first tick after the fix is merged on the default branch runs; what keeps the checkout still (a live session, tracked changes) is said beside the refusal (changed by S-175-27, whose loader is strict; until then the tick launched as without the key and named the refusal)
 - S-052-11: A command whose `--json` output is an object carries a `"refused"` list of `{"key", "spec", "off", "fix"}` on a config with a refused key, and an empty list without one (since S-175-27 this holds in part. For a key shipmill doesn't know, a removed one included: `decide classify`, `window`, `app install`, `upgrade --apply` and `roles` without `--config` list it; `decide levels`, `autonomy`, `plan`, `status` and `milestones` stop with exit 2 naming it; `factory` and `gate` give an empty list and say it as an error of their own. For a key the settings refuse by themselves, a malformed `[agents.sandbox]` one, it holds as written)
-- S-052-12: dropped in #3729, see D-242 and D-243 (the page says how a removed key is met now): `docs/release-lanes.md` says a refused key turns off only its feature, that refusing a key is a maintainer's decision under D-63 no sooner than 14 days after its deprecating release, and that a refusal is an entry in `src/shipmill/refused.py`
+- S-052-12: dropped in #3729, see D-249 and D-250 (the page says how a removed key is met now): `docs/release-lanes.md` says a refused key turns off only its feature, that refusing a key is a maintainer's decision under D-63 no sooner than 14 days after its deprecating release, and that a refusal is an entry in `src/shipmill/refused.py`
 - S-052-13: Spec 029 marks S-029-9 and spec 031 marks S-031-22 dropped, each naming the criteria of this spec that replace it
 
 ## Out of scope
@@ -120,8 +120,8 @@ behaviour.
 ## Decisions relied on
 
 - D-4: settings live in `.github/shipmill.toml`
-- D-242 (supersedes D-63): a config that loaded keeps loading; a refusal is the maintainer's decision on evidence
-- D-243 (supersedes D-64): a refused key stops only its feature, and is refused no sooner than 14 days after its deprecation
+- D-249 (supersedes D-63): a config that loaded keeps loading; a refusal is the maintainer's decision on evidence
+- D-250 (supersedes D-64): a refused key stops only its feature, and is refused no sooner than 14 days after its deprecation
 
 ## Issues
 

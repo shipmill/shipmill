@@ -54,9 +54,10 @@ def test_3550_window_and_roles_list_a_key_shipmill_doesnt_know_and_answer(repo: 
 def test_3550_the_text_form_names_the_key(repo: Repo, name: str) -> None:
     config, key = STRAYS[name]
     commit(repo, config)
+    why = "was removed" if "removed" in name else "is no key shipmill reads"
     classify = ran(repo, decide_classify, "--files", "a.py", "--text")
     for found in (classify, ran(repo, roles, "--text")):
-        assert f"refused: {key} is no key shipmill reads; " in text(found)
+        assert f"refused: {key} {why}; " in text(found)
     assert key in text(ran(repo, window, "--text"))
 
 

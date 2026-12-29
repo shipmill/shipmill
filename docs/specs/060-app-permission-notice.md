@@ -180,7 +180,7 @@ no longer needs to carry the owner's steps: the item does.
 - D-16: an issue the gate's App opened is trusted, so an unattended session hands it off
 - D-54: without the App, nothing is written
 - D-62: the item carries the agent marker, so it is no filing of the maintainer's
-- D-242 (supersedes D-63): a required permission stays out of this; a new one goes to the optional table
+- D-249 (supersedes D-63): a required permission stays out of this; a new one goes to the optional table
 - D-79 (superseding D-76): an issue with a `## Check` closed as completed with no verified comment reads VERIFY_CLOSED, so its check runs
 - D-77: the optional table names what each permission serves, and the warnings stay
 - D-171: the notice runs once per gate version, not on every sweep, with its own installation read (#2503)

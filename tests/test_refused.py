@@ -50,10 +50,7 @@ def test_s052_5_app_login_says_the_refusal_once(repo: Repo) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS + "plugin_update = true\n")
     done = shipmill(repo, "app-login")
     assert done.returncode == 2
-    assert (
-        done.stderr.count("shipmill: refused: [agents] plugin_update is no key shipmill reads (spec 166); delete it\n")
-        == 1
-    )
+    assert done.stderr.count("shipmill: refused: [agents] plugin_update was removed (spec 166); delete it\n") == 1
     assert "app-login needs [agents] app_id" in done.stdout
 
 

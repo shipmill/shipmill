@@ -159,6 +159,7 @@ def test_a_refused_proposal_is_its_own_error_which_the_gates_check_shows_with_th
     assert any(line.startswith("  upgrades") and error in line for line in check.lines())
 
 
+# proves: S-047-20
 @pytest.mark.parametrize(
     ("config", "ids"),
     [

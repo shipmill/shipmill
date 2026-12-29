@@ -1,5 +1,5 @@
 """Spec 176, the config keys shipmill took out: each is a key it doesn't know, which a command that reads the
-config refuses and the merge gate's reads drop and name (S-176-7, D-242), and no code but its upgrade reads it"""
+config refuses and the merge gate's reads drop and name (S-176-7, D-249), and no code but its upgrade reads it"""
 
 import ast
 import tomllib

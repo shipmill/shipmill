@@ -142,7 +142,7 @@ merges without waiting, adds that a lane in `veto_lanes` holds its release inste
 - D-39: a bot's hand start is no person's decision, as for a breaking stable release
 - D-48: a `notify` pull request still merges without waiting; the release waits
 - D-62: a veto that carries the agent marker is no person's
-- D-242 (supersedes D-63): a config that doesn't set the new key behaves as before
+- D-249 (supersedes D-63): a config that doesn't set the new key behaves as before
 
 ## Issues
 

@@ -205,7 +205,7 @@ A slice that touches a file another session is changing waits for that one to la
   `uv run --no-project python`; each names its `uvx shipmill==<version>` command. `CLAUDE.md`'s
   checks and `.github/workflows/ci.yml` run `uv run shipmill script specs check` and
   `uv run shipmill script specs coverage`
-- S-148-4: `gh_call.py`'s logic is in `src/shipmill/scripts/gh_call.py`; the script holds only the
+- S-148-4: (since #3729 `scripts/gh_call.py` is gone: the logic is in `src/shipmill/forge/gh_call.py`, and the skill's script is a guard and a command) `gh_call.py`'s logic is in `src/shipmill/scripts/gh_call.py`; the script holds only the
   guard and the shim, and a script that loads it by its path gets the package module's names as
   the same objects, private ones included
 - S-148-5: `triage_state.py` moves to `src/shipmill/state/triage.py` as S-148-4 says;

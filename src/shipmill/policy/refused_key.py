@@ -1,9 +1,10 @@
 """A key the settings drop with a coded refusal (spec 166 section 6, O-10, R-5): `RefusedKey`,
-which was `refused.Refusal`, each with its code. D-64 as D-220 rewords it keeps a coded refusal
-for a bad value of a key the settings know, the malformed `[agents.sandbox]` keys (spec 087): the
-config loads, the key is dropped, and only its feature is off. The refusals are a field of the
+which was `refused.Refusal`, each with its code. D-250 keeps a coded refusal for a bad
+value of a key the settings know, a malformed `[agents.sandbox]` key (spec 087) and `[agents]
+self_found_held_since` without `app_id` (spec 165): the config loads, the key is dropped, and only its
+feature is off. The refusals are a field of the
 settings, which a command's result carries. So is a key no parser declares, where the merge
-gate's reads and the writes read past it (D-234)"""
+gate's reads and the writes read past it (D-234, D-247)"""
 
 from dataclasses import dataclass, field
 from enum import StrEnum

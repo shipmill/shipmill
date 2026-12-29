@@ -248,7 +248,7 @@ spec follows the recommendation; an answer that takes another option revises it.
 - D-15: a hold starts no session, and sessions already running finish, all of them
 - D-17: each headless session is tracked by its own recorded pid and start time
 - D-58: a tick checks for change first and walks the tiers in order (refined by Q-1)
-- D-242 (supersedes D-63): the default of 1 changes nothing for a repo upgrading shipmill alone
+- D-249 (supersedes D-63): the default of 1 changes nothing for a repo upgrading shipmill alone
 - D-87: the gate hands an item's subjects one by one, recorded in `handed.json`; the state folder
   stays a cache of the gate's own launches (N-2)
 - D-212: whoever creates a worktree removes it (D-12's rule, carried by D-24, D-91 and D-212), so the

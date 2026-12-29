@@ -234,8 +234,8 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - D-5: this spec merges before its build
 - D-54: the migration's and `chains.py`'s writes, the label's included, run through `shipmill gh` as the App; without the App they stop before their first write
 - D-60: no component item waits on a home-repo item, so no migrated pair crosses from a component to its home, and `--product` never links a listed issue as blocked by a home one (kept by D-163)
-- D-242 (supersedes D-63): the `blocked` label is a deprecated reading: it keeps its reading while `doctor` warns
-- D-243 (supersedes D-64): refusing it is its own decision, no sooner than 14 days after the deprecating release
+- D-249 (supersedes D-63): the `blocked` label is a deprecated reading: it keeps its reading while `doctor` warns
+- D-250 (supersedes D-64): refusing it is its own decision, no sooner than 14 days after the deprecating release
 - D-87: the state directory decides no hand, so a `line` blocker read into `listed.json` decides none by itself
 - D-154 (D-142 as D-154 restates it): the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one existed, refined it until D-242 (the maintainer's decisions of 2026-12-07)
 - D-242: no label marks a recorded wait, and the list read takes it from the item cache (supersedes D-149)

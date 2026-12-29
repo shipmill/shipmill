@@ -79,7 +79,7 @@ def test_s131_10_doctor_names_the_key_and_the_upgrade_that_takes_it_out(repo: Re
     text = agents_config(f"state_labels = {value}\n")
     repo.write(repo.policy_file, text)
     [found] = [c for c in doctor(repo.root, repo.github) if c.name == REFUSED]
-    assert found.status == "FAIL" and found.detail.startswith("[agents] state_labels is no key shipmill reads")
+    assert found.status == "FAIL" and found.detail.startswith("[agents] state_labels was removed")
     assert found.detail.endswith("upgrade --apply drop-agents-state-labels` takes it out")
 
 

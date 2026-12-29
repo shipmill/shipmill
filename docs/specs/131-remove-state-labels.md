@@ -123,9 +123,9 @@ print no label), after the build issue.
 
 ## Acceptance criteria
 
-- S-131-1: with `[agents] state_labels` unset, false, or true, a gate's walk that reaches tier 4 reads the list once and, with no item due, reads neither tier 4 nor tier 6, names neither among the tiers it read, and hands an item of a later tier; a source that can't list reads both tiers and no list
+- S-131-1: (since #3712 a config with `state_labels` doesn't load, S-175-27; the rest holds) with `[agents] state_labels` unset, false, or true, a gate's walk that reaches tier 4 reads the list once and, with no item due, reads neither tier 4 nor tier 6, names neither among the tiers it read, and hands an item of a later tier; a source that can't list reads both tiers and no list
 - S-131-2: an item is due when there is no `listed.json`, the change check is forced, the tick sweeps, or a claim lapsed; when an open item's `updatedAt` is at or after `listed.json`'s `at`, whatever a `labels.json` in the state directory holds; when an open issue's blocker closed at or after `at`, or an item `listed.json` holds open is no longer on the list; when a hand keyed by fingerprint is past `retry_hours`; and when a hand of a tier 4 or 6 subject of an open item is past `retry_hours` and not idle, idle and due after `idle_days`, or idle and waiting on an item unread or updated after the hand; with one due the walk reads both tiers
-- S-131-3: with `[agents] state_labels = false` or unset, a real tick whose walk read tiers 4 and 6 and handed from neither writes `listed.json` as S-123-6 says
+- S-131-3: (since #3712 a config with `state_labels` doesn't load, S-175-27; the rest holds) with `[agents] state_labels = false` or unset, a real tick whose walk read tiers 4 and 6 and handed from neither writes `listed.json` as S-123-6 says
 - S-131-4: no tick, sweep tick included, runs a command that adds, removes, or creates a label whose name starts with `holder:`, `step:`, or `zone:`, and no tick writes or reads `labels.json`
 - S-131-5: `shipmill labels` exits 2 as a command shipmill doesn't know, `shipmill --help` names no `labels` command, and `src/shipmill/state_labels.py` and `src/shipmill/label_reconcile.py` no longer exist
 - S-131-6: `decision answer`, `goal-plan answer`, `project`, and `opportunity` run no label command, and print no state line (D-192, #2889), whatever `[agents] state_labels` says
@@ -149,8 +149,8 @@ print no label), after the build issue.
 ## Decisions relied on
 
 - D-154: no state label is written or read; every walk skips tiers 4 and 6 by the list read. This spec's pull request records it; it supersedes D-142 and keeps its tier skip and `listed.json`
-- D-242 (supersedes D-63): the deprecated key keeps loading, warns, and is refused only by its own decision
-- D-243 (supersedes D-64): that refusal comes no sooner than 14 days after the deprecating release
+- D-249 (supersedes D-63): the deprecated key keeps loading, warns, and is refused only by its own decision
+- D-250 (supersedes D-64): that refusal comes no sooner than 14 days after the deprecating release
 - D-87: `listed.json` is a cache of what the gate read and decides no hand
 - D-242: no label marks a recorded wait (at the time of this spec, `text-wait` did, written with the link change and never by a reconcile)
 - D-58: the change check is the tick's one question about change; the list read is asked only by a walk that reaches tier 4

@@ -155,7 +155,7 @@ row name the setting. `docs/release-lanes.md`'s config reference describes `[rel
 - D-14: no fallback to another identity when the App's can't be set up
 - D-50: the order of the publish and the references doesn't change
 - D-54: agents still write as the App in `[agents] app_id`
-- D-242 (supersedes D-63): a config without the key behaves as before
+- D-249 (supersedes D-63): a config without the key behaves as before
 - D-90: `move-major-tag.yml` still asks for `contents: write` alone
 - D-234: the key isn't in `[land]`, where any key but `window` stops the merge gate
 

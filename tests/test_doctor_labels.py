@@ -142,7 +142,7 @@ def test_s128_8_open_items_carrying_a_deprecated_label_warn_naming_its_spec_and_
     repo.github.repo_labels = set(EVERY)
     repo.github.labelled = {"blocked": (9, 4)}
     assert block(repo, deprecating_blocked()) == [
-        a_row("WARN", "labels", "2 open items carry the blocked label, deprecated by spec 126 (#2351, D-63): #4, #9")
+        a_row("WARN", "labels", "2 open items carry the blocked label, deprecated by spec 126 (#2351, D-249): #4, #9")
     ]
     assert repo.github.labelled_reads == ["blocked"] * 2  # the deprecated label's and S-126-16's, none for the rest
 

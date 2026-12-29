@@ -208,7 +208,7 @@ until it reads none, then decide.
 - S-047-15: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations` with no `--repo` or `--fleet` reads the repos of this
   host's gate jobs, and `--fleet` reads github-ship-watch's fleet file format
 - S-047-16: dropped in #3729, see S-176-5 (`shipmill deprecations` and its catalogue are gone): `shipmill deprecations --json` prints the shape given above
-- S-047-17: dropped in #3729, see D-242 (the page's steps to remove a key end with a new major version): `docs/release-lanes.md` gives the steps to retire a config key, ending with
+- S-047-17: dropped in #3729, see D-249 (the page's steps to remove a key end with a new major version): `docs/release-lanes.md` gives the steps to retire a config key, ending with
   `shipmill deprecations <id>` reading none before the decision
 - S-047-18: `upgrade --apply drop-agents-prs` on a config whose `[agents]` sets `prs` deletes
   that line, keeps every other line byte for byte, and adds none; the upgrade then reads
@@ -247,7 +247,7 @@ until it reads none, then decide.
 - D-10: the maintainer accepts or declines; shipmill proposes
 - D-14, D-54: the gate writes as the App, and without it shipmill writes nothing
 - D-58: the gate's timed sections run on its sweep (it supersedes D-57)
-- D-242 (supersedes D-63): a deprecated key is refused only once no connected repo relies on it
+- D-249 (supersedes D-63): a deprecated key is refused only once no connected repo relies on it
 - D-171: the proposal runs once per gate version and config, not on every sweep (#2503)
 
 ## Issues

@@ -19,6 +19,6 @@ PLUGIN_UPDATE = RefusedKey(
 )
 
 
-def unread(table: str, key: str) -> RefusedKey:
-    """A key no parser of the settings declares, as they name it; `top level` for one of no table"""
-    return RefusedKey(table, key, "166", NOTHING, "delete it", why="is no key shipmill reads")
+def removed(table: str, key: str) -> RefusedKey:
+    """A key shipmill took out, as the settings name one they read past; `top level` for one of no table"""
+    return RefusedKey(table, key, "166", NOTHING, "delete it")

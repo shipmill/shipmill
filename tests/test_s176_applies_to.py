@@ -31,10 +31,10 @@ def gone(log: list[LogEntry], root: Path) -> list[str]:
 def test_s176_8_a_standing_decision_names_no_module_that_is_gone(tmp_path: Path) -> None:
     log = entries()
     assert gone(log, ROOT) == []
-    assert "D-242: src/shipmill/policy/settings.py" in gone(log, tmp_path)
+    assert "D-249: src/shipmill/policy/settings.py" in gone(log, tmp_path)
 
 
 # proves: S-176-8
 def test_s176_8_the_two_decisions_on_deprecated_keys_are_superseded() -> None:
     by = {entry.number: entry.fields.get("Superseded by") for entry in entries()}
-    assert (by[63], by[64]) == ("D-242", "D-243")
+    assert (by[63], by[64]) == ("D-249", "D-250")

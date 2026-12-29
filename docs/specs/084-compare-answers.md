@@ -201,7 +201,7 @@ Touched areas: `src/shipmill/environments.py` (`[environments.<name>.probes]`),
 - D-6
 - D-8
 - D-31
-- D-242 (supersedes D-63)
+- D-249 (supersedes D-63)
 - D-96
 
 ## Issues

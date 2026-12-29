@@ -110,7 +110,7 @@ def self_found_of(table: Table, app_id: int | None) -> tuple[dt.date | None, tup
     """S-165-1: [agents] self_found_held_since, a TOML date: None and no refusal without the key;
     a value that is no date (a date and time included) exits 2 naming the key. Without app_id the
     key is dropped with a refusal naming it and why, and the rest of the config loads, so only
-    the hold stops (D-64)"""
+    the hold stops (D-250)"""
     if SELF_FOUND not in table.raw:
         return None, ()
     value = table.raw[SELF_FOUND]

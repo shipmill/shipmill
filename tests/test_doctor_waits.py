@@ -46,7 +46,7 @@ def test_s126_16_warns_on_each_open_item_labelled_blocked_naming_it_and_shipmill
     assert found[0] == a_row(
         "WARN",
         "blocked",
-        "#1 carries the blocked label, a deprecated way to mark a hold (D-63, spec 126):"
+        "#1 carries the blocked label, a deprecated way to mark a hold (D-249, spec 126):"
         f" link the wait with `{cli_command()} link #1 --blocked-by <owner/repo#M>`, then remove the label",
     )
     assert len(found) == LABELLED_LIMIT + 1

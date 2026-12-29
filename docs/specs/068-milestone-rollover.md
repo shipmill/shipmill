@@ -143,7 +143,7 @@ issue read in `github.py`; nothing else is read.
 - D-32: a milestone is the maintainer's list; nothing proposes or creates one on its own
 - D-38: an accepted goal plan may create the milestone it names
 - D-50: a release publishes before it moves its references; the milestone write comes after both
-- D-242 (supersedes D-63): a new behaviour applies only to a config that sets its key
+- D-249 (supersedes D-63): a new behaviour applies only to a config that sets its key
 - D-95: a lane's `close_milestone` lets its release close the milestone and move what's left
 
 ## Issues

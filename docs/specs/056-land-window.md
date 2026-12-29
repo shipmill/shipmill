@@ -146,7 +146,7 @@ place of a line in `[agents] prompt`.
 - D-31
 - D-51
 - D-58
-- D-242 (supersedes D-63)
+- D-249 (supersedes D-63)
 
 ## Issues
 

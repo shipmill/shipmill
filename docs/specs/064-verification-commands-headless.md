@@ -171,7 +171,7 @@ tells three failures apart, so a question names the right cause and the right fi
 - D-16: the list is read from the default branch, never from a pull request
 - D-17: the check runs where headless sessions run, with their environment
 - D-55: a host-side failure is reported on the host, not filed on GitHub
-- D-243 (supersedes D-64): a failing command turns off only its own check
+- D-250 (supersedes D-64): a failing command turns off only its own check
 - D-82: the hook step runs the same `uv run` rule a gate session meets
 
 ## Issues

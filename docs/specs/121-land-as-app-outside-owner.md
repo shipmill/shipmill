@@ -223,7 +223,7 @@ is, so it reads true in both places.
 - D-14: no fallback to the workflow token when the App's key can't be read
 - D-50: the copy keeps `land.yml`'s order of publish and reference moves, byte for byte
 - D-54: land pushes the protected branches as the App
-- D-242 (supersedes D-63): a repository changes behaviour only by running init, never by upgrading shipmill alone
+- D-249 (supersedes D-63): a repository changes behaviour only by running init, never by upgrading shipmill alone
 - D-80: the copy keeps `land.yml`'s pinned uv, and its `tool` input floats on `@v0`
 
 ## Issues

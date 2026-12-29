@@ -283,7 +283,7 @@ The first three are the maintainer's. The rest are technical.
   it exits 1 exactly when a row is `FAIL`
 - S-175-24: a removed key in the config is one `FAIL` row that names its upgrade, and the other rows are still there
 - S-175-25: `doctor` writes nothing on GitHub, in the checkout or in the gate's state folder
-- S-175-26: `commands.MOVED` holds every command but `deprecations` and `script gh-call`, and `ALLOWED` has no entry
+- S-175-26: (since #3729 `deprecations`, `script gh-call` and `ALLOWED` are gone, S-176-5 and S-176-6) `commands.MOVED` holds every command but `deprecations` and `script gh-call`, and `ALLOWED` has no entry
   but those of `commands/entry.py` and `policy/legacy.py`
 - S-175-27: no v2 module calls the old settings reader, and each command reads the config through `policy.load`,
   `policy.judged` or `policy.raw`. `shipmill gh`, the writes' identity and the reads' come from the

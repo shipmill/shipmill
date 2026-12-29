@@ -459,7 +459,7 @@ decisions section 3 retires or rewords there:
   `domain`, `policy` and `ops`; when a `forge` or `store` module imports `ops`'s operations or the
   other adapter; and when `present` imports a result type or anything but its `Result` and
   `views.View`
-- S-166-5: the import test fails when a v2 module imports an old flat module, `cli.py` included,
+- S-166-5: (since #3729 there is no `ALLOWED`: a v2 module imports no module outside the packages, with no entry to allow one, S-176-6) the import test fails when a v2 module imports an old flat module, `cli.py` included,
   that no entry of `ALLOWED` names, and when an entry of `ALLOWED` matches no import
 - S-166-6: the import test fails when a module outside `RE_ALLOWED` imports `re`, and when a
   module outside `policy/` and `TOML_ALLOWED` imports `tomllib`; `present` is on neither list
@@ -505,7 +505,7 @@ decisions section 3 retires or rewords there:
   and no read in `store` or `forge` takes a `marker` parameter (S-3, S-8, S-9)
 - S-166-24: `GitHubReads`, `GitHubDirection`, `item_list` and `item_facts` are in `forge/`
   (S-1)
-- S-166-25: `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
+- S-166-25: (since #3729 `gh_call.run` and `scripts/gh_call.py` are gone: callers use `forge.call`, which keeps the rest) `gh_call.run` calls `forge.call`, which runs the budget once per attempt, and
   `scripts/gh_call.py` holds a guard and a call alone (F-2, F-6)
 - S-166-26: `forge` imports nothing of `app_gh` or `store.credential_pauses`, and `app_gh` imports
   `is_read` and `api_endpoint` from `forge` (F-4, F-5)
@@ -544,8 +544,8 @@ decisions section 3 retires or rewords there:
 
 - D-5
 - D-62
-- D-242 (supersedes D-63)
-- D-243 (supersedes D-64)
+- D-249 (supersedes D-63)
+- D-250 (supersedes D-64)
 - D-124
 - D-185
 - D-187

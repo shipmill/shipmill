@@ -29,7 +29,7 @@ def test_s175_24_doctor_refuses_credit_and_says_off(repo: Repo, credit: str) -> 
     configure(repo, AGENTS + f'credit = "{credit}"\n')
     assert credit_rows(repo) == [a_row("PASS", "credit", "off")]  # read by nothing, as a config without it
     [refused] = [c for c in doctor(repo.root, repo.github) if c.name == REFUSED]
-    assert refused.status == "FAIL" and refused.detail.startswith("[agents] credit is no key shipmill reads")
+    assert refused.status == "FAIL" and refused.detail.startswith("[agents] credit was removed")
 
 
 def test_s049_11_doctor_says_off_when_credit_is_unset(repo: Repo) -> None:

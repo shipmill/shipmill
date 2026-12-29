@@ -112,7 +112,7 @@ person decided the change, which is not a claim they wrote it.
 
 ## Acceptance criteria
 
-- S-049-1: A config whose `[agents] credit` is neither `"decider"` nor `"off"` fails to load with exit 2, naming the key and both values; with no key, credit reads as off
+- S-049-1: (since #3712 the settings know no `credit`: any value of it is a removed key, S-175-27) A config whose `[agents] credit` is neither `"decider"` nor `"off"` fails to load with exit 2, naming the key and both values; with no key, credit reads as off
 - S-049-2: With credit off, `shipmill gh pr merge` hands gh its arguments unchanged and reads no review, comment, issue, or label of the pull request
 - S-049-3: With credit on, a pull request whose latest review by a trusted person is `APPROVED` is merged with a `--body` ending in `Co-authored-by: <name> <<id>+<login>@users.noreply.github.com>` for that person, `<name>` the profile name or the login when the profile has none
 - S-049-4: With credit on, the author of a trusted answer to a needs-decision question on the pull request, on an issue it closes, or on that issue's parent, and the login named by an App comment starting `Decision by @<login>` or ``Decision by `@<login>` ``, each get the trailer; a reply from an untrusted account, or a comment before the question's marker, gives none

@@ -22,7 +22,7 @@ from . import test_app_install
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
 from .moved_commands import answer
-from .refused_keys import MIN_SOAK_DAYS, PLUGIN_UPDATE, unread
+from .refused_keys import MIN_SOAK_DAYS, PLUGIN_UPDATE, removed
 from .test_decide_cli import classified, commit
 from .test_refused import AGENTS, soaked
 from .test_s169_status import Reads, checkout, shipmill
@@ -32,7 +32,7 @@ from .upgrading import upgraded
 
 PLUGIN = "plugin_update = true\n"
 BOTH = (MIN_SOAK_DAYS, PLUGIN_UPDATE)  # as a tick of an older release recorded them
-SOAK, UPDATE = unread("[lanes.stable]", "min_soak_days"), unread("[agents]", "plugin_update")  # as the settings do
+SOAK, UPDATE = removed("[lanes.stable]", "min_soak_days"), removed("[agents]", "plugin_update")  # as the settings do
 TAKES_OUT = {SOAK: "stable-every-batch", UPDATE: "drop-agents-plugin-update"}
 # each refused key alone and both together, then the config each reads as without them
 CASES = [
@@ -81,7 +81,7 @@ def test_s052_8_doctor_prints_a_refused_fail_row_a_pass_policy_row_and_every_oth
 def test_s052_8_the_rows_read_as_the_settings_say(repo: Repo) -> None:
     repo.write(repo.policy_file, soaked() + AGENTS + PLUGIN)
     rows = [f"{c.status} {c.name}: {c.detail}" for c in doctor(repo.root, repo.github) if c.name == REFUSED]
-    fix = f"is no key shipmill reads (spec 166); delete it; `{cli_command()} upgrade --apply"
+    fix = f"was removed (spec 166); delete it; `{cli_command()} upgrade --apply"
     assert rows == [
         f"FAIL refused: [lanes.stable] min_soak_days {fix} stable-every-batch` takes it out",
         f"FAIL refused: [agents] plugin_update {fix} drop-agents-plugin-update` takes it out",

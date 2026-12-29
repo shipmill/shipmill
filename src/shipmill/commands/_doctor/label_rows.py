@@ -17,7 +17,7 @@ from shipmill.policy.wanted_labels import wanted_labels
 
 
 def blocked_rows(hub: Hub | None, cli: str) -> list[Row]:
-    """A WARN per open item labelled blocked, the deprecated reading (D-63), naming the fix (S-126-16).
+    """A WARN per open item labelled blocked, the deprecated reading (D-249), naming the fix (S-126-16).
     None (no gh) checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
     if hub is None:
         return []
@@ -30,7 +30,7 @@ def blocked_rows(hub: Hub | None, cli: str) -> list[Row]:
         Row(
             Status.WARN,
             BLOCKED,
-            f"#{number} carries the {BLOCKED} label, a deprecated way to mark a hold (D-63, spec 126):"
+            f"#{number} carries the {BLOCKED} label, a deprecated way to mark a hold (D-249, spec 126):"
             f" link the wait with `{link} #{number} --blocked-by <owner/repo#M>`, then remove the label",
         )
         for number in sorted(held.numbers)
@@ -180,7 +180,7 @@ def label_rows(settings: Settings, hub: Hub | None, registry: Registry, cli: str
             detail = (
                 f"{found.total} open {'item carries' if found.total == 1 else 'items carry'} the {name} label,"
                 " deprecated by spec"
-                f" {record.deprecated.spec} (#{record.deprecated.issue}, D-63): {shown}"
+                f" {record.deprecated.spec} (#{record.deprecated.issue}, D-249): {shown}"
                 + (f" and {more} more" if more > 0 else "")
             )
             rows.append(Row(Status.WARN, LABELS_ROW, detail))

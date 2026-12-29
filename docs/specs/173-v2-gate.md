@@ -397,7 +397,7 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
   and `docs/gate-walk.md` names both cases
 - S-173-34: no command reads or writes the `text-wait` label, and an issue that carries it waits on what
   its relations and marks name
-- S-173-35: `ALLOWED` has no entry marked for 4.3
+- S-173-35: (since #3729 there is no `ALLOWED`; what this says holds for the starts of a process, `STARTS_ALLOWED`) `ALLOWED` has no entry marked for 4.3
 - S-173-36: the modules of section 4's first list are gone
 - S-173-37: `tests/tick_cases.py`, `tests/golden/gate/` and the old whole-tick tests are gone, each case
   held by a test `docs/v2-cases/gate.md` names or struck there with a reason, and

@@ -4,7 +4,7 @@ Each `Label` record names a label (or a prefix whose names it covers, or the con
 names it), says what an item carrying it is, who writes it and who reads it, whether
 `docs/install.md` names it to users, the color and description it is created with, the
 descriptions a released shipmill gave it before, when a repository wants it, and whether it is
-deprecated (D-63). The records follow the spec's survey of main ("What is on main today"), and
+deprecated (D-249). The records follow the spec's survey of main ("What is on main today"), and
 `rollout:high` and `full-ci` are records too, as examples of a repository's own labels.
 
 Every module in `src/shipmill/` that names a label takes its name, color and description from
@@ -166,7 +166,7 @@ NOBODY = Writer(frozenset(), ())
 
 @dataclass(frozen=True, slots=True)
 class Deprecation:
-    """The spec and issue that deprecated a label (D-63)"""
+    """The spec and issue that deprecated a label (D-249)"""
 
     spec: str
     issue: int
