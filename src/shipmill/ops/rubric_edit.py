@@ -8,10 +8,12 @@ from pathlib import PurePosixPath
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.reserved import Series
 from shipmill.domain.grammar import LARGEST, PROTECTED_AREA
 from shipmill.domain.items.plan_section import Section, sections
 from shipmill.ops.direction_edit import listed
-from shipmill.ops.line_edit import Act, Document, Files, LineEdited, LineText
+from shipmill.ops.ids import Numbers
+from shipmill.ops.line_edit import Act, Document, Files, LineAdded, LineEdited, LineText
 from shipmill.policy import rubric
 from shipmill.policy.rubric import CAP, IMPORTANT, NITS, PROTECTED, RULE, STRUCTURED, Glob, Rubric, RuleId
 
@@ -24,11 +26,14 @@ class RubricEdit:
     files: Files
     file: str
 
-    def add_rule(self, text: LineText) -> LineEdited:
-        """Append `- I-n: <text>` to Important, n one above any id the file ever held"""
+    def add_rule(self, text: LineText, numbers: Numbers) -> LineAdded:
+        """Append `- I-n: <text>` to Important, n above any id the file ever held"""
         document, found = self._editable()
         held = self.files.numbers((PurePosixPath(self.file),), "I") | {rule.id.number for rule in found.important}
-        return self._append(document, IMPORTANT, f"- {RuleId(max(held, default=0) + 1)}: {text}")
+        self.files.ready(self.file)
+        taken = numbers.take(Series.RULE, held)
+        edited = self._append(document, IMPORTANT, f"- {RuleId(taken.id.number)}: {text}")
+        return LineAdded.of(edited, taken.reserved)
 
     def protect(self, glob: Glob, why: LineText) -> LineEdited:
         """Append ``- `<glob>`: <why>`` to Protected areas; a glob already listed is refused"""

@@ -204,4 +204,8 @@ Files, besides the ones added: `src/shipmill/commands/script_decisions_add.py`,
 
 ## Issues
 
+- shipmill/shipmill#3803: S-177-1, S-177-2, S-177-3, S-177-4, S-177-5, S-177-6, S-177-7, S-177-8, S-177-9, S-177-10, S-177-12
+- shipmill/shipmill#3804: S-177-11, S-177-13, S-177-14, S-177-15, S-177-16, S-177-17, S-177-18, S-177-19
+- shipmill/shipmill#3805: S-177-20, S-177-21, S-177-22
+
 ## Verification

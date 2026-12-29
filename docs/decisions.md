@@ -2113,3 +2113,11 @@ entry that supersedes it, never by editing an old one.
 - Why: At `max_sessions = 1` a session starts in the gate's checkout, and `shipmill spec open` leaves the spec it pushed changed there; a session a usage limit ends leaves whatever it had. Each such edit stopped its gate until a person cleaned the folder, four times in December 2026, once for five days. Having `spec open` clean up covers no session that ends early, and a worktree per session at `max_sessions = 1` changes how every gate starts. What it costs: the copies wait for a person, and the next session doesn't take up an unfinished edit
 - Applies to: src/shipmill/ops/checkout.py, src/shipmill/host/gate_checkout.py, src/shipmill/commands/gate.py, src/shipmill/store/gate_job.py, src/shipmill/ops/host_checks.py, src/shipmill/commands/status.py, skills/github-issue-triage/references/spec-gate.md, the gate's checkout
 - Enforced by: tests/test_gate_saved_edits.py; review for the skill
+
+## D-252: A number is reserved as a ref on GitHub, which is never moved or deleted
+
+- Decided: 2026-12-29, in shipmill/shipmill#2296
+- Rule: The number of a new decision, spec, direction item or review rule is taken by creating `refs/shipmill/ids/<prefix>-<n>` before its file is written, and a create refused because the ref is there takes the next number. No command and no sweep moves or deletes such a ref: a number is used up for good, and one whose branch was abandoned is a gap. A command that can't create the ref stops, and counts the number from the checkout alone only when `--unreserved` asks for it
+- Why: The maintainer's answer on the issue. Two branches cut from one `main` took the same number from their files, and the second to land was renumbered after its text was approved. GitHub creates a ref of one name once, so the first caller has the number. A ref given back would let a number mean two things
+- Applies to: src/shipmill/domain/gate/reserved.py, src/shipmill/ops/ids.py, src/shipmill/forge/id_refs.py, src/shipmill/ops/claim.py, `refs/shipmill/ids/`, ids of decisions, specs, direction items and review rules
+- Enforced by: `tests/test_s177_reserved_numbers.py`, and `script ids check` in CI

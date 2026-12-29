@@ -16,7 +16,7 @@ import pytest
 from shipmill import commands, ops, present
 from shipmill.commands import Words, entry
 from shipmill.ops import Failure, Result
-from shipmill.ops.line_edit import LineEdited
+from shipmill.ops.line_edit import LineAdded, LineEdited
 from shipmill.views import Exits, Rows, View
 
 from .moved_commands import Run, moved
@@ -75,7 +75,7 @@ def test_s169_3_views_holds_one_module_per_moved_command() -> None:
     shared = {name for name in commands.MOVED.values() if hasattr(entry.load_module(name), "relay_arguments")}
     shared |= {"unlink", "script_chains_link", "script_chains_unlink"}
     shared |= {f"script_changelog__guard_{form}" for form in ("check", "move", "union")}
-    edits = {name for name in commands.MOVED.values() if returned(name) is LineEdited}
+    edits = {name for name in commands.MOVED.values() if returned(name) in (LineEdited, LineAdded)}
     assert len(edits) == 13
     shared |= edits
     held = {path.stem for path in VIEWS.glob("*.py")} - {"__init__", "base"}

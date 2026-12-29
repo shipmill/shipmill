@@ -46,7 +46,9 @@ def commit(root: Path, files: dict[str, str], message: str) -> None:
 
 
 def run(root: Path, *args: str) -> int:
+    """The command, a new number counted from the checkout alone (spec 177)"""
     area, *rest = args
+    rest += ["--unreserved"] if rest[0] in ("add", "add-rule") else []
     return {"product": moved_commands.product, "review": moved_commands.review}[area](root, *rest)
 
 

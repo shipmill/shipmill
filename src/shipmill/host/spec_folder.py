@@ -23,6 +23,23 @@ def read_text(path: Path, shown: Path) -> str:
         raise ShipmillError(f"{shown} is not UTF-8 text: {exc}") from None
 
 
+def ready(target: Path, shown: Path, *, folder: bool = False) -> None:
+    """Refuse a target nothing can be written at, before its number is used up: one of the other kind, one under
+    a file, or one in a folder this user can't write to"""
+    if target.exists() and target.is_dir() is not folder:
+        raise ShipmillError(f"{shown} is {'a file, not a folder' if folder else 'a folder, not a file'}")
+    above = (target, *target.absolute().parents)
+    if broken := next((path for path in above if path.is_symlink() and not path.exists()), None):
+        if folder or broken != target or not target.resolve().parent.is_dir():
+            raise ShipmillError(f"{shown} can't be written: {broken.name} is a link to nothing")
+        above = (target.resolve().parent,)  # the write makes the file the link names
+    there = next(path for path in above if path.exists())
+    if there != target and not there.is_dir():
+        raise ShipmillError(f"{shown} is under {there.name}, which is a file")
+    if not os.access(there, os.W_OK):
+        raise ShipmillError(f"{shown} can't be written: no permission")
+
+
 class SpecFolder:
     """The specs folder of the checkout at root; every path it names is directory's, as it was given"""
 
@@ -37,6 +54,10 @@ class SpecFolder:
         """The template a spec is written from: the folder's TEMPLATE.md, or the built-in one"""
         path = self._folder / "TEMPLATE.md"
         return read_text(path, self.directory / path.name) if path.is_file() else TEMPLATE
+
+    def ready(self) -> None:
+        """Refuse a folder no spec can be written in"""
+        ready(self._folder, self.directory, folder=True)
 
     def names(self) -> tuple[str, ...]:
         """The folder's Markdown files, none without the folder"""

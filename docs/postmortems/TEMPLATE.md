@@ -50,8 +50,8 @@ agent's instructions were involved.
 
 Each action is either a rule or a piece of work, never both:
 
-- A rule the team now follows is a decision: propose it here as `D-n` (the next number in
-  docs/decisions.md), then record it with `decisions.py add` in its own pull request
+- A rule the team now follows is a decision: propose it here without a number, then record it
+  with `decisions.py add`, which reserves its `D-n`, in its own pull request
 - Any other action is an issue: link it (`owner/repo#N`) once it is open
 
 | Action | Kind | Link |

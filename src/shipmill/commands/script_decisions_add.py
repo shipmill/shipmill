@@ -1,6 +1,6 @@
 """`shipmill script decisions add`: a rule the maintainers settled, appended to the decisions log, which its first
 entry creates. With --zone it is a rule an agent set at the notify level (spec 030, D-48), whose Zone line says
-until when it may be vetoed"""
+until when it may be vetoed. Its number is reserved on GitHub (spec 177)"""
 
 import datetime as dt
 from collections.abc import Sequence
@@ -9,9 +9,14 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
+from shipmill.commands.frame import At, desk
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.decision_log import LOGS
+from shipmill.forge.id_refs import IdRefs
 from shipmill.host.decision_file import DecisionFile
+from shipmill.host.line_files import within
 from shipmill.ops import decision_add
+from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, InUse, Places, Reserving
 from shipmill.policy.decide import DecisionPolicy
 from shipmill.policy.table import CONFIG_PATH, Table, raw
 
@@ -21,9 +26,10 @@ HELP = "append a rule to the decisions log, and mark the one it supersedes"
 
 @dataclass(frozen=True, slots=True)
 class Added(ops.Result):
-    """The new entry's id"""
+    """The new entry's id, and whether its number is reserved on GitHub"""
 
     decision: str
+    reserved: bool
 
 
 def policy(path: Path, shown: Path) -> DecisionPolicy:
@@ -47,7 +53,7 @@ def moment(given: str) -> dt.datetime:
     return found
 
 
-def run(argv: Sequence[str], now: dt.datetime | None = None) -> Added:
+def run(argv: Sequence[str], now: dt.datetime | None = None, at: At[object] = desk) -> Added:
     parser = arguments(NAME, f"{HELP.capitalize()}; print its id.")
     parser.add_argument("--file", type=Path, help="the log (default: DECISIONS.md or docs/decisions.md)")
     for flag in ("title", "rule", "why", "applies", "enforced"):
@@ -58,11 +64,12 @@ def run(argv: Sequence[str], now: dt.datetime | None = None) -> Added:
     parser.add_argument("--zone", help="the zone of a rule set at notify (spec 030); writes its Zone line")
     parser.add_argument("--config", type=Path, default=CONFIG_PATH, help="with --zone: the config holding [decisions]")
     parser.add_argument("--decided-at", help="with --zone: when it was decided, ISO 8601 with its zone (default: now)")
+    parser.add_argument(UNRESERVED, action="store_true", help=UNRESERVED_HELP)
     args = parser.parse_args(argv)
-    at = now or dt.datetime.now().astimezone()
+    today = now or dt.datetime.now().astimezone()
     zone = None
     if args.zone is not None:
-        decided = at if args.decided_at is None else moment(args.decided_at)
+        decided = today if args.decided_at is None else moment(args.decided_at)
         levels = policy(args.repo / args.config, args.config)
         zone = decision_add.zone_field(args.zone, levels, str(args.config), decided)
     rule = decision_add.Rule(
@@ -72,8 +79,18 @@ def run(argv: Sequence[str], now: dt.datetime | None = None) -> Added:
         applies=args.applies,
         enforced=args.enforced,
         source=args.source,
-        date=args.date or at.date().isoformat(),
+        date=args.date or today.date().isoformat(),
         supersedes=args.supersedes,
         zone=zone,
     )
-    return Added(NAME, decision_add.add(DecisionFile.to_add(args.repo, args.file), rule))
+
+    def connect() -> InUse:
+        here = at(args.repo, NAME, write=True)
+        logs = LOGS if args.file is None else (args.file,)
+        places = Places().beside(logs=tuple(within(here.top, args.repo / log) for log in logs))
+        return InUse(IdRefs(here.top, here.writer, work=True), places)
+
+    taken = decision_add.add(
+        DecisionFile.to_add(args.repo, args.file), rule, Counted() if args.unreserved else Reserving(connect)
+    )
+    return Added(NAME, str(taken.id), taken.reserved)

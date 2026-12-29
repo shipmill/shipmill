@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import Protocol
+from typing import Protocol, Self
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.ops.result import Result
@@ -21,6 +21,9 @@ class Files(Protocol):
 
     def text(self, path: str, /) -> str | None:
         """The file's text, its line endings kept; None when there is no such file"""
+
+    def ready(self, path: str, /) -> None:
+        """Refuse a file that can't be written"""
 
     def write(self, path: str, text: str, /) -> None:
         """The file with this text, all of it or nothing"""
@@ -46,6 +49,17 @@ class LineEdited(Result):
     file: str | None
     line: int | None
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class LineAdded(LineEdited):
+    """The line of a new item, and whether its number is reserved on GitHub (spec 177)"""
+
+    reserved: bool
+
+    @classmethod
+    def of(cls, edited: LineEdited, reserved: bool) -> Self:
+        return cls(edited.command, edited.act, edited.file, edited.line, edited.text, reserved)
 
 
 @dataclass(frozen=True, slots=True)

@@ -154,14 +154,17 @@ def zone_problem(value: str, zones: Sequence[str]) -> str | None:
 
 
 def check(entries: Sequence[LogEntry], zones: Sequence[str]) -> list[str]:
-    """What is wrong across the entries: ids 1..n in order, every required field, a Decided that reads, a
-    Zone that names one of zones, and supersede links that agree both ways"""
+    """What is wrong across the entries: an id there twice, a missing field, a Decided that doesn't read, a
+    Zone that names none of zones, and supersede links that don't agree both ways. A gap or another order is
+    no problem: a number is reserved, and one whose branch was abandoned is never given back (spec 177)"""
     problems = []
-    by_number = {e.number: e for e in entries}
-    for i, entry in enumerate(entries, 1):
+    by_number: dict[int, LogEntry] = {}
+    for entry in entries:
+        first = by_number.setdefault(entry.number, entry)
+        if first is not entry:
+            problems.append(f"D-{entry.number} (line {entry.line}): the id is there twice, first on line {first.line}")
+    for entry in entries:
         tag = f"D-{entry.number} (line {entry.line})"
-        if entry.number != i:
-            problems.append(f"{tag}: expected D-{i}; ids run 1..n in order")
         problems += [f"{tag}: missing '{name}'" for name in REQUIRED if name not in entry.fields]
         decided = entry.fields.get("Decided")
         if decided is not None and not DECIDED.fullmatch(decided):
@@ -194,14 +197,12 @@ def render(entry: LogEntry) -> str:
     return "\n".join(lines) + "\n"
 
 
-def appended(text: str, title: str, fields: Mapping[str, str], zones: Sequence[str]) -> tuple[int, str]:
-    """The next entry's number and the log's text with it at the end, the entry its `Supersedes` names marked;
-    refused when the log doesn't pass `check` or the entry wouldn't"""
+def addable(text: str, fields: Mapping[str, str], zones: Sequence[str]) -> list[LogEntry]:
+    """The log's entries; refused when the log doesn't pass `check`, or it wouldn't with an entry of these fields"""
     entries, problems = parse(text)
     problems += check(entries, zones)
     if problems:
         raise ShipmillError(f"the log must pass check before an add: {problems[0]}")
-    number = len(entries) + 1
     if not DECIDED.fullmatch(fields["Decided"]):
         raise ShipmillError("--source must be owner/repo#N and --date YYYY-MM-DD")
     supersedes = fields.get("Supersedes")
@@ -211,10 +212,20 @@ def appended(text: str, title: str, fields: Mapping[str, str], zones: Sequence[s
             raise ShipmillError(f"--supersedes {supersedes} names no entry")
         if not old.active:
             raise ShipmillError(f"{supersedes} is already superseded by {old.fields['Superseded by']}")
+    return entries
+
+
+def appended(text: str, number: int, title: str, fields: Mapping[str, str]) -> str:
+    """The text of a log the entry is `addable` to, with it at the end and the one its `Supersedes` names marked"""
+    supersedes = fields.get("Supersedes")
+    if supersedes is not None:
+        entries = parse(text)[0]
+        at = next(i for i, e in enumerate(entries) if e.number == number_of(supersedes))
+        old = entries[at]
         lines = text.splitlines()
-        end = next((e.line - 1 for e in entries if e.number == old.number + 1), len(lines))
+        end = entries[at + 1].line - 1 if at + 1 < len(entries) else len(lines)
         while end > old.line and not lines[end - 1].strip():
             end -= 1
         lines.insert(end, f"- Superseded by: D-{number}")
         text = "\n".join(lines) + "\n"
-    return number, text.rstrip("\n") + "\n\n" + render(LogEntry(number, title, 0, dict(fields)))
+    return text.rstrip("\n") + "\n\n" + render(LogEntry(number, title, 0, dict(fields)))

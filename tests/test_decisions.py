@@ -30,6 +30,7 @@ def add(cwd: Path, title: str, applies: str, *extra: str) -> subprocess.Complete
         "--enforced", "review",
         "--source", "romamo/demo#12",
         "--date", "2026-10-03",
+        "--unreserved",
         *extra,
     )  # fmt: skip
 
@@ -67,7 +68,7 @@ def test_check_reports_each_problem(tmp_path: Path) -> None:
     (tmp_path / "DECISIONS.md").write_text(
         "# Decisions\n\n## D-1: First\n\n- Decided: yesterday\n- Rule: r\n- Rule: again\n"
         "- Why: w\n- Applies to: x\n\n## D-3: Gap\n\n- Decided: 2026-10-03, in o/r#1\n- Rule: r\n"
-        "- Why: w\n- Applies to: x\n- Enforced by: review\n- Supersedes: D-1\n## Notes\n"
+        "- Why: w\n- Applies to: x\n- Enforced by: review\n- Supersedes: D-1\n## Notes\n## D-1: Again\n"
     )
     out = decisions(tmp_path, "check")
     assert out.returncode == 1
@@ -75,7 +76,7 @@ def test_check_reports_each_problem(tmp_path: Path) -> None:
         "repeats 'Rule'",
         "D-1 (line 3): missing 'Enforced by'",
         "Decided must read",
-        "expected D-2",
+        "D-1 (line 20): the id is there twice, first on line 3",
         "lacks 'Superseded by: D-3'",
         "a heading that isn't",
     ):
