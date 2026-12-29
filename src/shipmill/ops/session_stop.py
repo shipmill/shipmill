@@ -50,6 +50,8 @@ def stop_stalled(
         return StallStop(f"would stop it; {fix}")
     if stop is None:
         raise ShipmillError(f"session {last.session} is stalled, but no way to stop it was given; nothing is stopped")
+    if last.starting:  # its pid is the tick's that started it (#3809)
+        return StallStop(f"its pid isn't on record, so nothing is stopped; fix: end the process `lsof {log}` lists")
     if not last.runs(started) or not stop(last.process.pid):
         return StallStop(f"it ended before the gate stopped it; {fix}")
     # a later tick sends SIGTERM again

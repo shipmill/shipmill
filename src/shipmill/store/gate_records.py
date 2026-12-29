@@ -90,11 +90,17 @@ from shipmill.policy.refused_key import RefusedKey
 
 def write(path: Path, data: object, ordered: bool = True) -> None:
     """Written to a temporary file and moved into place, so a tick never leaves half a file;
-    ordered, its keys sorted"""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ordered, its keys sorted. One the disk refuses is a shipmill error, and the file stays as it was"""
+    text = json.dumps(data, indent=2, sort_keys=ordered) + "\n"
     temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(data, indent=2, sort_keys=ordered) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_text(text, encoding="utf-8")
+        os.replace(temp, path)
+    except OSError as exc:  # a full disk, say (#3809)
+        raise ShipmillError(
+            f"{path} can't be written: {exc}", f"make room on its disk, or make {path.parent} writable"
+        ) from exc
 
 
 def malformed(path: Path, exc: Exception) -> ShipmillError:
