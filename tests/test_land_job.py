@@ -21,6 +21,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.land_job import LOCAL_LAND, generated
 from shipmill.host import land_job
+from shipmill.policy.callers import major_tag
 
 from .conftest import POLICY, Repo
 from .connecting import main
@@ -35,7 +36,7 @@ from .test_ruleset import CI
 ROOT = Path(__file__).resolve().parents[1]
 LAND = ROOT / ".github" / "workflows" / "land.yml"
 OTHER = "someone/app"
-BOT_USES = "shipmill/shipmill/.github/workflows/land.yml@v0"
+BOT_USES = f"shipmill/shipmill/.github/workflows/land.yml@{major_tag()}"
 LOCAL_USES = "./.github/workflows/shipmill-land.yml"
 REFRESH = f"{cli_command()} init --caller --land-as-app --force"
 CALLING = OPTED_IN.replace(BOT_USES, LOCAL_USES)  # a land job calling the local land job, opted in
@@ -83,7 +84,7 @@ def test_s121_1_another_owner_gets_the_local_land_job_and_a_land_job_calling_it(
     # the same with: inputs, land-environment, secrets: inherit, and permissions; only uses: differs
     assert written == bot.replace(f"uses: {BOT_USES}", f"uses: {LOCAL_USES}")
     assert f"uses: {LOCAL_USES}\n" in written and BOT_USES not in written
-    assert "uses: shipmill/shipmill/.github/workflows/prepare.yml@v0" in written
+    assert f"uses: shipmill/shipmill/.github/workflows/prepare.yml@{major_tag()}" in written
     assert repo.read(str(LOCAL_LAND)) == land_job.text()
     assert f"wrote {CALLER}" in out and f"wrote {LOCAL_LAND}" in out
     assert "SHIPMILL_LAND_KEY" in out and f"refresh shipmill-land.yml with `{REFRESH}`" in out

@@ -13,11 +13,10 @@ from shipmill.domain.release.caller import CALLER, OPERATE_CALLER
 from shipmill.policy.callers import RunsOn, operate_caller_text
 
 from .conftest import Repo
-from .connecting import main
+from .connecting import golden, main
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-GOLDEN = Path(__file__).parent / "golden" / "release.yml"
 EXPRESSION = "${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}"
 SETTLE_GROUP = "${{ github.event_name == 'push' && 'shipmill-settle' || format('shipmill-settle-{0}', github.run_id) }}"
 
@@ -60,10 +59,10 @@ def test_s015_1_the_repos_own_release_workflow_keeps_the_default() -> None:
 def _unscheduled() -> str:
     """The pinned file without its hourly tick: since spec 029 the policy init writes needs no
     tick (S-029-11), so init writes no schedule; every other byte is the one written before"""
-    golden = GOLDEN.read_text(encoding="utf-8")
+    text = golden()
     tick = '  schedule:\n    - cron: "7 * * * *" # hourly: the policy decides whether a lane\'s window is open\n'
-    assert tick in golden
-    return golden.replace(tick, "")
+    assert tick in text
+    return text.replace(tick, "")
 
 
 def test_s015_2_init_without_runs_on_writes_the_release_workflow_it_wrote_before(repo: Repo) -> None:

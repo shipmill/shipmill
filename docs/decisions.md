@@ -685,6 +685,7 @@ entry that supersedes it, never by editing an old one.
 - Why: With no version, setup-uv installed the newest uv on every run, so a broken uv release would stop every connected repo's release at once; floating @v0 and tool stay, since a caller on @v0 takes each stable release on purpose
 - Applies to: .github/workflows/*.yml, astral-sh/setup-uv, docs/release-lanes.md
 - Enforced by: tests/test_uv_pin.py
+- Superseded by: D-253
 
 ## D-81: A trusted answer approving a spec survives a format-only change
 
@@ -2113,3 +2114,12 @@ entry that supersedes it, never by editing an old one.
 - Why: At `max_sessions = 1` a session starts in the gate's checkout, and `shipmill spec open` leaves the spec it pushed changed there; a session a usage limit ends leaves whatever it had. Each such edit stopped its gate until a person cleaned the folder, four times in December 2026, once for five days. Having `spec open` clean up covers no session that ends early, and a worktree per session at `max_sessions = 1` changes how every gate starts. What it costs: the copies wait for a person, and the next session doesn't take up an unfinished edit
 - Applies to: src/shipmill/ops/checkout.py, src/shipmill/host/gate_checkout.py, src/shipmill/commands/gate.py, src/shipmill/store/gate_job.py, src/shipmill/ops/host_checks.py, src/shipmill/commands/status.py, skills/github-issue-triage/references/spec-gate.md, the gate's checkout
 - Enforced by: tests/test_gate_saved_edits.py; review for the skill
+
+## D-253: The workflows and their tool default float with the current major tag, and v0 stays on the last 0.x release
+
+- Decided: 2026-12-29, in shipmill/shipmill#3731
+- Rule: As D-80, the reusable workflows pin uv to one exact version, bumped by a reviewed pull request here. The workflow ref a caller pins and the `tool` default of prepare.yml, land.yml, operate.yml and downstream.yml float with the major tag of the current major version, `@v1` from 1.0.0 on, which only ever names a version PyPI serves (D-50). A new major version gets a new tag, and the change that starts it moves the `tool` defaults and the docs to that tag. The tag of an older major stays on its last release for good: `v0` on the last 0.x. What D-50 says of `@v0` is read as the current major tag, and the rest of D-50 stands
+- Why: Moving `v0` to 1.x would change the releases of other repositories without their owners (spec 176, section 6). D-80 and D-50 name `@v0`, the only major tag when they were written. The uv pin stays, since a broken uv release would stop the release of every connected repo at once
+- Applies to: .github/workflows/*.yml, astral-sh/setup-uv, docs/release-lanes.md, docs/install.md
+- Enforced by: tests/test_uv_pin.py, tests/test_s176_major_tag.py
+- Supersedes: D-80

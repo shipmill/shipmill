@@ -9,6 +9,7 @@ from shipmill.domain.release.changelog import fragment_entries
 from shipmill.host.checkout import required
 from shipmill.host.git import Git
 from shipmill.policy import Lane, Style
+from shipmill.policy.callers import major_tag
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade_catalogue import FRAGMENTS_README
 
@@ -61,7 +62,7 @@ def test_init_writes_a_policy_doctor_accepts(repo: Repo) -> None:
     )
     caller = written[1].read_text(encoding="utf-8")
     assert "uses: ./.github/workflows/ci.yml" in caller
-    assert "shipmill/shipmill/.github/workflows/prepare.yml@v0" in caller
+    assert f"shipmill/shipmill/.github/workflows/prepare.yml@{major_tag()}" in caller
     # the prepare job lists the release workflow's runs to replace an orphaned work branch (#175)
     prepare_job = caller[caller.index("  prepare:") : caller.index("  ci:")]
     assert "      actions: read #" in prepare_job

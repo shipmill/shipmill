@@ -313,7 +313,7 @@ measure the real saving once it runs.
 
 - D-28
 - D-75
-- D-80
+- D-253 (supersedes D-80)
 - D-119
 - D-151
 - D-208

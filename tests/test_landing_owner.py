@@ -11,6 +11,7 @@ import pytest
 
 from shipmill.commands._doctor.row import Row
 from shipmill.domain.release.caller import CALLER
+from shipmill.policy.callers import major_tag
 
 from .conftest import Repo
 from .connecting import main
@@ -19,7 +20,9 @@ from .test_doctor_landing import CALLER_TEXT, OPTED_IN, WITH_APP, FakeRules, rul
 from .test_land_environment import APP_POLICY, KEY_STEP, _bash
 
 OTHER = "someone/app"
-LOCAL_COPY = OPTED_IN.replace("shipmill/shipmill/.github/workflows/land.yml@v0", "./.github/workflows/land.yml")
+LOCAL_COPY = OPTED_IN.replace(
+    f"shipmill/shipmill/.github/workflows/land.yml@{major_tag()}", "./.github/workflows/land.yml"
+)
 
 
 def _rows(repo: Repo, slug: str, caller: str, config: str = WITH_APP) -> tuple[list[Row], FakeRules]:

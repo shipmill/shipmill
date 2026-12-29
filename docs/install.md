@@ -73,7 +73,7 @@ release; the commits merged since wait for the next one. `doctor`, `status`, and
 compare an install against that ref.
 
 shipmill is published to PyPI on each stable and hotfix release, as `shipmill`, the same
-releases `@v0` follows. It needs Python 3.14: `uv tool install` and `uvx` fetch that
+releases `@v1` follows; `@v0` stays on the last 0.x release. It needs Python 3.14: `uv tool install` and `uvx` fetch that
 interpreter when you don't have it, while `pip install shipmill` on an older Python fails
 to find a version that fits.
 

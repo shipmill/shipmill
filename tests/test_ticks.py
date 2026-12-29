@@ -20,7 +20,7 @@ from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.ticks import HOURLY, Tick, Ticks, crons, missing, needed
 
 from .conftest import POLICY, Repo
-from .connecting import init_caller, main
+from .connecting import golden, init_caller, main
 from .doctoring import doctor
 from .moved_commands import text
 from .release_commands import release as released
@@ -28,7 +28,6 @@ from .release_commands import release as released
 # a Friday, sixteen days before Europe/Kyiv leaves summer time
 TODAY = dt.date(2026, 10, 9)
 HEAD = POLICY.split("[lanes.dev]", 1)[0]
-GOLDEN = Path(__file__).parent / "golden" / "release.yml"
 
 
 def _policy(repo: Repo, lanes: str, head: str = HEAD) -> None:
@@ -72,7 +71,7 @@ def test_s015_5_a_trigger_that_needs_polling_gets_the_hourly_tick(repo: Repo, la
 def test_s015_7_the_starting_policy_needs_no_tick_so_init_writes_none(repo: Repo) -> None:
     """init derives the schedule from the policy it writes, whose lanes since spec 029 are a
     stable lane on quiet_minutes and the hotfix lane: no schedule, else the file init always wrote"""
-    unscheduled = re.sub(r"  schedule:\n    - cron: .*\n", "", GOLDEN.read_text(encoding="utf-8"))
+    unscheduled = re.sub(r"  schedule:\n    - cron: .*\n", "", golden())
     assert main(["--repo", str(repo.root), "init", "--force"]) == 0
     assert (repo.root / CALLER).read_text(encoding="utf-8") == unscheduled
     assert main(["--repo", str(repo.root), "init", "--caller", "--force"]) == 0
@@ -157,8 +156,8 @@ def test_s015_7_a_push_driven_policy_gets_no_schedule_key(repo: Repo, lanes: str
     for name in ("lane", "dry-run", "hotfix-prs", "hotfix-from"):
         assert f"      {name}:\n        description:" in text.split("workflow_dispatch:", 1)[1].split("permissions:")[0]
     # apart from the schedule block and the branch, the file is the one init always wrote
-    golden = GOLDEN.read_text(encoding="utf-8").replace("branches: [main]", "branches: [trunk]")
-    assert text == re.sub(r"  schedule:\n    - cron: .*\n", "", golden)
+    trunk = golden().replace("branches: [main]", "branches: [trunk]")
+    assert text == re.sub(r"  schedule:\n    - cron: .*\n", "", trunk)
 
 
 def _ours(path: Path) -> bool:
@@ -216,8 +215,7 @@ def test_s015_8_init_caller_exits_2_with_operate_or_no_fragments(repo: Repo, fla
 
 def _release(*lines: str) -> str:
     schedule = "".join(f'    - cron: "{line}"\n' for line in lines)
-    golden = GOLDEN.read_text(encoding="utf-8")
-    return re.sub(r"  schedule:\n    - cron: .*\n", f"  schedule:\n{schedule}" if lines else "", golden)
+    return re.sub(r"  schedule:\n    - cron: .*\n", f"  schedule:\n{schedule}" if lines else "", golden())
 
 
 def test_s015_9_doctor_warns_naming_each_missing_cron_and_the_fix(repo: Repo) -> None:

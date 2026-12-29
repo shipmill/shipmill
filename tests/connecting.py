@@ -14,6 +14,7 @@ from typing import Any
 from shipmill import commands
 from shipmill.commands import app__create, app__install, entry, launchd
 from shipmill.commands import init as init_command
+from shipmill.policy.callers import major_tag
 from shipmill.views import View
 
 from .upgrading import with_git
@@ -23,6 +24,15 @@ PLACES: dict[str, tuple[Any, Any]] = {
     "app__install": (app__install.run, app__install.Place),
     "launchd": (launchd.run, launchd.Place),
 }
+
+
+GOLDEN = Path(__file__).parent / "golden" / "release.yml"
+
+
+def golden() -> str:
+    """The Release workflow `init` writes, as `tests/golden/release.yml` holds it, on the major tag this
+    shipmill pins (S-175-20)"""
+    return GOLDEN.read_text(encoding="utf-8").replace("@v0", f"@{major_tag()}")
 
 
 def main(argv: Sequence[str], *github: Any, **seams: Any) -> int:

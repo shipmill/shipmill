@@ -26,7 +26,7 @@ blocker_label = "release-blocker"
 blocker_lanes = ["stable"]
 
 # A stable release after every batch of merges, and hotfixes by hand. Each publishes before it
-# moves its references (D-50): move-major-tag.yml points @v0 and the marketplace ref at the
+# moves its references (D-50): move-major-tag.yml points @v1 and the marketplace ref at the
 # release only once publish.yml's run passed and PyPI serves the version
 [lanes.stable]
 quiet_minutes = 30

@@ -278,7 +278,7 @@ From GitHub's documentation, unless marked:
 - D-50: the tag and the lane's dispatches keep their order; no tag push starts a workflow
 - D-54: shipmill writes to GitHub as the App, a separate identity
 - D-249 (supersedes D-63): a repository that doesn't opt in lands exactly as today
-- D-80: the land job keeps its pinned uv
+- D-253 (supersedes D-80): the land job keeps its pinned uv
 
 ## Issues
 

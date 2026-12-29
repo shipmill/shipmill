@@ -249,7 +249,8 @@ def test_s175_12_it_changes_shipmills_uses_lines_and_nothing_else(tmp_path: Path
     assert not (top / LOCAL_LAND).exists()
     again = stopped(run(top, "--apply", "workflows-major", at=ONE))
     assert "upgrade workflows-major doesn't apply" in again
-    assert "doesn't apply" in stopped(run(checkout(tmp_path / "b", workflows=FILES), "--apply", "workflows-major"))
+    below = checkout(tmp_path / "b", workflows=FILES)
+    assert "doesn't apply" in stopped(run(below, "--apply", "workflows-major", at=Version(0, 423, 0)))
 
 
 def test_s175_12_crlf_stays_and_an_exact_tag_a_sha_and_a_branch_are_no_pin() -> None:

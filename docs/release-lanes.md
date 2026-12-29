@@ -87,14 +87,16 @@ only where something is observed during it, as `bake_minutes` does for
 
 `.github/shipmill.toml`, read on every run. The shipmill CLI your Release workflow runs
 comes from the `tool` input of `prepare.yml` and `land.yml` (default
-`git+https://github.com/shipmill/shipmill@v0`), not from the `uses:` ref, so pinning
+`git+https://github.com/shipmill/shipmill@v1`), not from the `uses:` ref, so pinning
 shipmill means setting both the `uses:` refs and `tool:`.
 
-A caller on `@v0` takes each stable release on purpose: `@v0` and the default `tool` float
-together, and `@v0` only ever names a version PyPI serves (D-50). The `uv` those workflows
+A caller on `@v1` takes each stable release on purpose: `@v1` and the default `tool` float
+together, and `@v1` only ever names a version PyPI serves (D-50). `@v0` stays on the last 0.x
+release for good and gets no fix, so a caller that still pins it moves to `@v1`
+([Retired keys](#retired-keys) has the upgrade that does it). The `uv` those workflows
 run is not left floating: every `astral-sh/setup-uv` step pins one exact uv version, and this
-repo bumps it in a reviewed pull request (D-80), so a broken uv release doesn't stop the
-releases of every repo on `@v0` at once.
+repo bumps it in a reviewed pull request (D-253), so a broken uv release doesn't stop the
+releases of every repo on `@v1` at once.
 
 The keys:
 
@@ -329,7 +331,7 @@ A comment at the end of a removed key's line goes with it. The sweeps propose ea
 a config sets its key. Accept them: the commands stop on any of these keys.
 
 One upgrade edits workflows instead of the config. A shipmill whose major version is above the one a
-workflow pins (`uses: shipmill/shipmill/.github/workflows/land.yml@v0`) offers `workflows-major`:
+workflow pins offers `workflows-major`: a 1.x does for `@v0`, which stays on the last 0.x release.
 `shipmill upgrade --apply workflows-major` moves those `uses:` lines to its own major version, writes
 `.github/workflows/shipmill-land.yml` anew where a workflow calls it, and changes nothing else. No
 0.x release offers it, and an exact tag, a commit or a branch after the `@` is left alone.
@@ -394,7 +396,7 @@ under `with:` in both the `prepare` and the `land` job of `release.yml`:
 
 ```yaml
   prepare:
-    uses: shipmill/shipmill/.github/workflows/prepare.yml@v0
+    uses: shipmill/shipmill/.github/workflows/prepare.yml@v1
     with:
       runs-on: '["self-hosted","linux"]'
 ```
@@ -1004,7 +1006,7 @@ written. A repository owned by `shipmill`, or a checkout with no known origin, k
 shipmill generates the copy from the `land.yml` its wheel ships: the line `name: shipmill
 land`, a marker line naming the shipmill that wrote it and the SHA-256 of that `land.yml`,
 comment lines saying not to edit it by hand, then `land.yml` from its `on:` line to its end,
-byte for byte. Its `tool` input floats on `@v0` as `land.yml`'s does, so a change to the CLI
+byte for byte. Its `tool` input floats on `@v1` as `land.yml`'s does, so a change to the CLI
 alone reaches it without a refresh. Nothing rewrites the copy behind your back: when a
 shipmill release changes `land.yml`, `shipmill doctor`'s `landing` row fails on the stale
 copy, and you refresh it with `shipmill init --caller --land-as-app --force` on a branch,

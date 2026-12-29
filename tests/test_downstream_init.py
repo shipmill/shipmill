@@ -8,7 +8,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import DOWNSTREAM_CALLER
-from shipmill.policy.callers import downstream_caller_text
+from shipmill.policy.callers import downstream_caller_text, major_tag
 from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo
@@ -33,14 +33,14 @@ permissions:
   pull-requests: read
 jobs:
   downstream:
-    uses: shipmill/shipmill/.github/workflows/downstream.yml@v0
+    uses: shipmill/shipmill/.github/workflows/downstream.yml@MAJOR
     with:
       pr: ${{ github.event.pull_request.number || inputs.pr }}
       sha: ${{ inputs.sha }}
       collect: ${{ inputs.collect }}
     secrets:
       downstream-key: ${{ secrets.SHIPMILL_DOWNSTREAM_KEY }}
-"""
+""".replace("@MAJOR", f"@{major_tag()}")
 
 
 def _with_downstream(repo: Repo) -> None:

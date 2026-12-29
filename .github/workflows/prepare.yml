@@ -27,7 +27,7 @@ on:
       tool:
         description: "Where uvx installs shipmill from"
         type: string
-        default: "git+https://github.com/shipmill/shipmill@v0"
+        default: "git+https://github.com/shipmill/shipmill@v1"
       runs-on:
         description: "The runner for every job: a label, or a JSON list of labels"
         type: string

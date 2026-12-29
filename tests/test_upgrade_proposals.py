@@ -25,7 +25,7 @@ from shipmill.domain.release.version import Version
 from shipmill.domain.release.workflow_run import Forbidden
 from shipmill.forge.labelled_issues import parse_labelled
 from shipmill.policy import Style, VersionFiles
-from shipmill.policy.callers import Detected, caller_text
+from shipmill.policy.callers import Detected, caller_text, major_tag
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
@@ -386,17 +386,17 @@ def test_s014_8_a_failed_read_names_the_pending_upgrades(repo: Repo) -> None:
 LAND_JOB = """\
 jobs:
   prepare:
-    uses: shipmill/shipmill/.github/workflows/prepare.yml@v0
+    uses: shipmill/shipmill/.github/workflows/prepare.yml@MAJOR
     permissions:
       contents: write
       issues: write
   land:
-    uses: shipmill/shipmill/.github/workflows/land.yml@v0
+    uses: shipmill/shipmill/.github/workflows/land.yml@MAJOR
     permissions:
       contents: write
       actions: write
       issues: {issues}
-"""
+""".replace("MAJOR", major_tag())  # current, so no `workflows-major` waits beside what a test sets
 
 
 def upgrade_checks(repo: Repo) -> list[Row]:

@@ -1,4 +1,4 @@
-"""#1001: every setup-uv step in the reusable workflows pins one exact uv (D-80)"""
+"""#1001: every setup-uv step in the reusable workflows pins one exact uv (D-253)"""
 
 import re
 from pathlib import Path

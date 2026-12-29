@@ -15,18 +15,19 @@ from shipmill.domain.release.branch_rules import Classic, Unreadable, ref_matche
 from shipmill.domain.release.caller import CALLER
 from shipmill.forge.branch_rules import GhRules
 from shipmill.ops.landing import ACTIONS_BOT, ACTIONS_ID
+from shipmill.policy.callers import major_tag
 
 from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
 
 REPO = "shipmill/demo"
 APP = 42
-CALLER_TEXT = """\
+CALLER_TEXT = f"""\
 jobs:
   prepare:
-    uses: shipmill/shipmill/.github/workflows/prepare.yml@v0
+    uses: shipmill/shipmill/.github/workflows/prepare.yml@{major_tag()}
   land:
-    uses: shipmill/shipmill/.github/workflows/land.yml@v0
+    uses: shipmill/shipmill/.github/workflows/land.yml@{major_tag()}
     with:
       tag: v1
 """

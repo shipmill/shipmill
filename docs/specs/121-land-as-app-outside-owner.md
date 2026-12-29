@@ -224,7 +224,7 @@ is, so it reads true in both places.
 - D-50: the copy keeps `land.yml`'s order of publish and reference moves, byte for byte
 - D-54: land pushes the protected branches as the App
 - D-249 (supersedes D-63): a repository changes behaviour only by running init, never by upgrading shipmill alone
-- D-80: the copy keeps `land.yml`'s pinned uv, and its `tool` input floats on `@v0`
+- D-253 (supersedes D-80): the copy keeps `land.yml`'s pinned uv, and its `tool` input floats on the current major tag
 
 ## Issues
 

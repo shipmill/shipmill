@@ -4,21 +4,22 @@
 from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.plan import Event
 from shipmill.policy import Lane
+from shipmill.policy.callers import major_tag
 
 from .conftest import POLICY, Repo, at_day
 from .doctoring import doctor
 from .test_lanes import plan, release
 from .upgrading import upgraded
 
-NO_GRANTS = """\
+NO_GRANTS = f"""\
 jobs:
   prepare:
-    uses: shipmill/shipmill/.github/workflows/prepare.yml@v0
+    uses: shipmill/shipmill/.github/workflows/prepare.yml@{major_tag()}
     permissions:
       contents: write
       issues: read
   land:
-    uses: shipmill/shipmill/.github/workflows/land.yml@v0
+    uses: shipmill/shipmill/.github/workflows/land.yml@{major_tag()}
     permissions:
       contents: write
       actions: write

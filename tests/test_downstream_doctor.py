@@ -13,7 +13,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import DOWNSTREAM_CALLER
 from shipmill.domain.release.downstream import SECRET, Found, UnreadableDownstream
 from shipmill.forge.downstream_app import app_on_host
-from shipmill.policy.callers import downstream_caller_text
+from shipmill.policy.callers import downstream_caller_text, major_tag
 from shipmill.policy.downstream import Downstream
 from shipmill.policy.table import CONFIG_PATH
 
@@ -133,7 +133,10 @@ def test_s032_15_a_missing_caller_fails_naming_init_downstream_force(repo: Repo)
     ("cut", "named"),
     [
         ("  pull_request_target:\n    types: [opened, synchronize, reopened]\n", "the pull_request_target trigger"),
-        ("    uses: shipmill/shipmill/.github/workflows/downstream.yml@v0\n", "the call to shipmill/shipmill"),
+        (
+            f"    uses: shipmill/shipmill/.github/workflows/downstream.yml@{major_tag()}\n",
+            "the call to shipmill/shipmill",
+        ),
         ("  actions: write          # start this workflow's collect run\n", "actions: write"),
         ("  checks: write           # write one check per downstream on the pull request's head\n", "checks: write"),
     ],

@@ -168,10 +168,13 @@ Once step 6 has pushed the tag `v1.0.0` nothing can be taken back whole, and `pu
 that. So step 3 checks, on `main`'s head under the hold:
 
 - CI is green on it, and slice 3's release has held for two days: a stable release after it, the gates ticking, and
-  no open `release-blocker` or `shipmill-hold` issue but the one of step 3
+  no open `release-blocker` issue but the one opened before slice 4 merged, which closes once `v1.0.0rc1` is pushed and
+  before the dry run, and no open `shipmill-hold` issue but the one of step 3
 - the wheel built from it, installed in an empty environment, answers `--version` and `--help`, loads every command,
   and runs `status` and `items show` on shipmill/shipmill
-- the commit differs from the last release only in what slice 4 changed and the marketplace's `ref`
+- outside `docs/`, `tests/` and `changelog.d/`, the commit differs from the last release only in what slice 4 changed
+  and the marketplace's `ref`. Workflows, hooks, skills and `.claude-plugin` are checked: the plugin installs the
+  repository at the tag, and callers run its workflows
 - PyPI has no 1.0.0 (it had none of 1.x on 2026-12-26), and there is no tag `v1.0.0` or `v1`
 
 | What goes wrong | The way back |

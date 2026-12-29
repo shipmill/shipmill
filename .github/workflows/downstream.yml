@@ -32,7 +32,7 @@ on:
       tool:
         description: "Where uvx installs shipmill from"
         type: string
-        default: "git+https://github.com/shipmill/shipmill@v0"
+        default: "git+https://github.com/shipmill/shipmill@v1"
     secrets:
       downstream-key:
         description: "The private key of the App in [downstream] app_id"

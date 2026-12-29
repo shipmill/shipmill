@@ -114,7 +114,7 @@ def test_only_the_key_step_reads_a_secret_and_the_app_steps_run_only_when_the_in
     assert reading == [KEY_STEP]
     setup_uv = [s for s in STEPS if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
     assert [s.get("if") for s in setup_uv] == [OPTED_IN]
-    assert setup_uv[0]["with"] == {"version": "0.13.7"}  # D-80: land.yml's pin
+    assert setup_uv[0]["with"] == {"version": "0.13.7"}  # D-253: land.yml's pin
     for name in (KEY_STEP, CHECK_STEP, APP_STEP):
         assert _step(name)["if"] == OPTED_IN
     # the push steps read no key and no token: the App's credential reaches git through GITHUB_ENV
