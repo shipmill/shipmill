@@ -94,11 +94,13 @@ def prepare(
         if (stop := _held(runs, run)) is not None:
             return Prepared(changed, sha, False, found, stop)
         # the lease deletes the branch only while it is still the commit no run owns
-        if error := git.push(f"--force-with-lease=refs/heads/{work}:{found}", f":refs/heads/{work}"):
+        error = git.push(f"--force-with-lease=refs/heads/{work}:{found}", f":refs/heads/{work}")
+        if error and git.remote_branch(work) is not None:  # gone: it landed although git reported an error
             raise ShipmillError(f"deleting the orphaned {work} at {found[:12]} was rejected: {error}")
     elif git.remote_branch(BLOCKING_BRANCH) is not None:
         raise ShipmillError(blocked(work))
-    if error := git.push(f"{sha}:refs/heads/{work}"):
+    error = git.push(f"{sha}:refs/heads/{work}")
+    if error and git.remote_branch(work) != sha:  # at sha: it landed although git reported an error
         raise ShipmillError(f"pushing {work} was rejected: {error}")
     return Prepared(changed, sha, True, found or "")
 

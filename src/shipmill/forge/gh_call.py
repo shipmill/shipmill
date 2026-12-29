@@ -32,6 +32,7 @@ from shipmill.forge.gh_output import GH_CLIENT_ERROR as GH_CLIENT_ERROR
 from shipmill.forge.gh_output import GH_LIMIT_NAMED as GH_LIMIT_NAMED
 from shipmill.forge.gh_output import GH_STATUS_LINE as GH_STATUS_LINE
 from shipmill.forge.gh_output import GH_TRANSIENT as GH_TRANSIENT
+from shipmill.host import git
 
 GH_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")  # make gh api POST unless -X says otherwise
 GH_PAUSE = 5.0  # seconds before the one rerun
@@ -273,9 +274,13 @@ def spawn(
 ) -> subprocess.CompletedProcess[str]:
     """The command run once, its output read as UTF-8, as gh writes it whatever the locale. A
     single-page gh api read runs with --include and comes back a Response, its stdout the body
-    alone (S-011-21)"""
+    alone (S-011-21). git's network commands end after their limit, or timeout when given, as a
+    failure and never TimeoutExpired (#3799)"""
     words = list(cmd)
     given = placed(env)
+    if words[:1] == ["git"] and git.is_network(words[1:]):
+        limits = git.LIMITS if timeout is None else {words[1]: timeout}
+        return git.run_git_text((), words[1:], env=given, cwd=placed_cwd(cwd), limits=limits)
     proc = subprocess.run(
         included(words),
         cwd=placed_cwd(cwd),

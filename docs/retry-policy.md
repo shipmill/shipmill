@@ -14,7 +14,7 @@ the code disagree, the code wins and the page is the bug: open an issue.
 
 | Class | How it is told |
 |---|---|
-| transient network | a timeout, `deadline exceeded`, a reset or refused connection, a cut-off response (`unexpected EOF`) |
+| transient network | a timeout, `deadline exceeded`, a reset or refused connection, a cut-off response (`unexpected EOF`); a git network command stopped at its limit (below) |
 | 5xx | GitHub answered `HTTP 5xx` |
 | rate limit | GitHub answered 403 or 429 with its rate-limit headers, or `API rate limit exceeded`, or `secondary rate limit`; or shipmill's own budget holds the call at its reserve (spec 114) |
 | refused auth | 401, or a 403 without the rate-limit headers; for Claude, a refused credential, or its API's 403 refusing the account |
@@ -35,6 +35,27 @@ the code disagree, the code wins and the page is the bug: open an issue.
 A write runs again only after a failure that proves it did not land: GitHub's limit refusal of
 a one-request write, or a read of the ref that shows it unchanged. After any other failure it
 may have landed, and it never runs again, save an idempotent write (below).
+
+**How long a git command may take (#3799).** A connection that hangs without closing never fails
+by itself, so git's network commands end after a limit (`host/git.py`). A limit ends what
+will never answer; it is no measure of speed, since one that cut a slow command that works would
+cut it again on every tick:
+
+- **A stalled HTTP read** ends by git's own low-speed limit (`LOW_SPEED`): under 1 byte/s for
+  300 s. A transfer that moves at all goes on. A value the environment sets
+  (`GIT_HTTP_LOW_SPEED_LIMIT`, `GIT_HTTP_LOW_SPEED_TIME`) is kept. It is never set for a push,
+  which is quiet while git packs and while origin's hooks run
+- **The whole command** ends after `LIMITS`, over ssh too, which has no low-speed limit: 5 min for
+  `git ls-remote`, which gets a list of refs; 60 min for `git fetch`, which may bring a whole large
+  repository; 60 min for `git push`, which runs the checkout's own `pre-push` hook first
+- **A local git command** has no limit: it waits on nobody, and one stopped half way could leave
+  the checkout broken
+
+git and every process under it get SIGTERM, on which git removes its lock files, and after 10 s
+(`GRACE`) SIGKILL. A fetch or `ls-remote` ended by either limit is a transient network failure: it
+runs once more, so a read that hangs over ssh ends a tick after at most twice its limit and
+`GIT_PAUSE`. A push ended so may have landed: it is never run again by `Git.push`, its error ends
+with `PUSH_UNSURE`, and the release's pushes read the ref on origin before they call it rejected.
 
 **Kinds under the budget (spec 155, D-188).** Every gh call shipmill's own code makes runs
 through `forge/gh_call.run`, a shim over `forge.call`, and the budget's `call_ran`, which sorts it by
@@ -59,7 +80,7 @@ through `forge/gh_call.run`, a shim over `forge.call`, and the budget's `call_ra
 | Class | Kind | Retries and waits | Longest wait | When they run out |
 |---|---|---|---|---|
 | transient network, 5xx | read | 1 rerun after 5 s (`GH_PAUSE`; a git read, `GIT_PAUSE`) | 5 s | the command's stderr ends `transient GitHub API error: rerun` (`GH_RERUN`); a git read's error reads `git <args> failed, run again after 5 s: <git's error>` |
-| transient network, 5xx | conditional write | a claim's write: none. A release's push (`ops/release_land.py`): the tag's push runs again after 2, 5, then 10 s (`TAG_RETRY_WAITS`), each time only once `git ls-remote` shows no tag on origin; the sync commit's push to the default branch runs up to 5 times (`SYNC_ATTEMPTS`), each rebuilt on a fresh fetch, until the branch's rules refuse it; a sync that landed although git reported an error is found on the fetched branch and not pushed again; the release commit's push to its branch: none, and one that landed although git reported an error is found on origin and counts as pushed | 10 s for a tag | a failed move (`updateRefs`) reads the ref back: its new commit there is written, another writer's is taken, the old tip is the command's error naming the ref (`forge/claim_refs._move`); a failed `create_ref` is the command's error; a tag found on origin at the release commit counts as pushed, one at another commit is the release's error, and so is a fourth failed tag push or a fifth failed sync push |
+| transient network, 5xx | conditional write | a claim's write: none. A release's push (`ops/release_land.py`): the tag's push runs again after 2, 5, then 10 s (`TAG_RETRY_WAITS`), each time only once `git ls-remote` shows no tag on origin; the sync commit's push to the default branch runs up to 5 times (`SYNC_ATTEMPTS`), each rebuilt on a fresh fetch, until the branch's rules refuse it; a sync that landed although git reported an error is found on the fetched branch and not pushed again; the release commit's push to its branch: none, and one that landed although git reported an error is found on origin and counts as pushed; so do the work branch's push and the delete of an orphaned one (`ops/release_prepare.py`), each run once | 10 s for a tag | a failed move (`updateRefs`) reads the ref back: its new commit there is written, another writer's is taken, the old tip is the command's error naming the ref (`forge/claim_refs._move`); a failed `create_ref` is the command's error; a tag found on origin at the release commit counts as pushed, one at another commit is the release's error, and so is a fourth failed tag push or a fifth failed sync push |
 | transient network, 5xx | plain write | none: never run twice; under the budget, an idempotent write runs again after 5 s, then 15 s (`AMBIGUOUS_WAITS`), and a rerun that fails only because the first run landed (a `DELETE` answered 404, a merge answered 405 or 422 for a pull request read merged at the pinned head) is done; a marked write is read back after 5 s (`GH_PAUSE`): the item's comments, the repo's issues, or its pull requests since the first run's start less 60 s (`forge.marked.BACK_SINCE`), and its `call` marker found ends the call `landed`, exit 0, printing what gh would have; not found, it runs once more with the same marker | 15 s; a marked write's 5 s | the command's error is gh's; under `shipmill gh`, the session's gh helper, a tick's gh shim, and `forge/gh_call.run` it ends with a line saying the write was not run again and may have gone through, naming the reads to check it with first (`forge.gh_kind.WRITE_UNSURE`); so does a marked write whose read back fails, or whose second run fails too |
 | rate limit (primary) | read, idempotent write, one-request write | under the budget, the call waits for the reset its answer's headers carry (`Retry-After`, or `X-RateLimit-Reset` once `X-RateLimit-Remaining` is 0), else the reset the probes read: GraphQL's own `rateLimit` (`RATE_QUERY`) for graphql, never REST `/rate_limit`'s, and REST's for core; then 0 to 5 s for a write or 5 to 15 s for a read, and runs again; a reset already past waits 5 to 15 s (`PAST_RESET_SPREAD`); at most 4 runs in all (`LIMIT_TRIES`). Outside the budget, a single-page `gh api` read waits up to 60 s (`GH_LIMIT_WAIT`) and runs once more | 5 min (`WAIT_MAX`); a `session` call's waits 90 s in all (`SESSION_WAIT`) | a reset beyond the bound exits 75 with `GitHub's <resource> limit of <bucket> is spent until <time>` (`GH_SPENT`), the reset saved in the bucket's record so the next call is refused by admission; outside the budget, `rate limited: resets in <n> s` (`GH_LIMITED`) |
 | rate limit (secondary) | read | under the budget, runs again after 60 s, then 120 s (`forge.budget.SECONDARY_WAITS`), 180 s in all; a `report` read (`script metrics`, `script retro`) after 60, 120, then 240 s (`REPORT_SECONDARY_WAITS`, S-112-10), 420 s in all, and metrics adds none; a `session` call stops at its 90 s | 240 s | gh's error; under the budget, the bucket's ledger is read again |
@@ -165,7 +186,8 @@ is rebuilt on a fresh fetch, unless that fetch shows the sync landed; the releas
 | a conditional write read back, never run twice | `ops/claim.py` `swap` (spec 102) | `shipmill claim`, the gate's claims |
 | a release's tag push run again after 2, 5, then 10 s, each only once origin shows no tag; a sync commit's push run up to 5 times, each from a fresh fetch | `ops/release_land.py` `_push_tag`, `TAG_RETRY_WAITS`, `_sync_main`, `SYNC_ATTEMPTS` | `shipmill land` |
 | a publish run GitHub named but answers 404 for (#1467), and PyPI's no answer or any answer but 200 for the release, read again every 15 s until 30 min after the publish wait began, then the release's error | `ops/publish_wait.py` `PublishWait.run`, `PublishWait.index`, `PUBLISH_POLL`, `PUBLISH_TIMEOUT` (D-50) | `shipmill land` |
-| a `git fetch` or `git ls-remote` whose stderr reads a transient network failure (an unresolved host, a reset, refused, or timed-out connection, the remote hanging up, a cut-off pack, a 5xx) runs once more after 5 s; one that reads refused auth or a missing repository or ref runs once, whatever else git printed; when the rerun fails too, the tick ends `ERROR` naming git's error (D-66 holds: a failed catch-up never fails the tick) | `host/git.py` `Git.run`, `Git.ok`, `GIT_READS`, `GIT_TRANSIENT`, `GIT_REFUSED`, `GIT_PAUSE` (#2491) | every `Git` read: the tick's refresh, the default branch's `ls-remote --symref`, the catch-up's and the prune's fetches, and the package's other git reads; never a push, a write: `Git.push` runs git once, and `ops/release_land.py`'s pushes keep their own rule above |
+| a `git fetch` or `git ls-remote` whose stderr reads a transient network failure (an unresolved host, a reset, refused, or timed-out connection, the remote hanging up, a cut-off pack, a 5xx, a stop at its limit) runs once more after 5 s; one that reads refused auth or a missing repository or ref runs once, whatever else git printed; when the rerun fails too, the tick ends `ERROR` naming git's error (D-66 holds: a failed catch-up never fails the tick) | `host/git.py` `Git.run`, `Git.ok`, `GIT_READS`, `GIT_TRANSIENT`, `GIT_REFUSED`, `GIT_PAUSE` (#2491) | every `Git` read: the tick's refresh, the default branch's `ls-remote --symref`, the catch-up's and the prune's fetches, and the package's other git reads; never a push, a write: `Git.push` runs git once, and `ops/release_land.py`'s pushes keep their own rule above |
+| git's network commands end after a limit, with every process they started; a push ended so, or by any transient network failure, reads as unsure | `host/git.py` `run_git`, `LIMITS`, `LOW_SPEED`, `GRACE`, `Git.push`, `PUSH_UNSURE` (#3799) | every `Git` command; the watch's `git fetch` and `git ls-remote` (`forge/gh_call.py` `spawn`) and the merge gate's fetch of a commit (`host/merge_base.py`), which end at the limit and don't run again |
 | `uvx` when the package index can't be reached: uv retries on its own, 8 times (about a minute of backoff) in the gate's launchd job, whose environment sets `UV_HTTP_RETRIES` (uv's default is 3, about 7 s); when they run out uv fails before shipmill starts, so the tick never runs, writes no `tick.json`, and the job's next interval tries again. A job written before #848 gets the variable once `shipmill launchd` runs again, which writes the whole job anew | `domain/gate/launchd_job.py` `UV_HTTP_RETRIES`, `job` (#848, #2491) | the gate's launchd job; a `uvx` run outside it, by hand or by another scheduler, gets uv's default |
 | the tick's switch to the plugin's version: a `uvx shipmill==<plugin version> --version` probe or re-exec that fails (the index unreachable, a version uv won't resolve) is not run again; the tick runs on its own version and records the error under `switched`, and the next tick tries again | `domain/gate/plugin_install.py` `switch` (D-164) | a gate tick's start |
 | a launch preflight's `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) pauses the bucket on the host; every tick reads the pause before any GitHub read, and GitHub is asked again at most every 5 min across the host (`PROBE_EVERY`) until it answers | `store/preflight_pauses.py` `github_held`; `domain/gate/preflight_pause.py` `PROBE_EVERY` (D-167) | every gate on the host |
@@ -181,6 +203,8 @@ is rebuilt on a fresh fetch, unless that fetch shows the sync landed; the releas
 
 **Gaps.** A path found not to follow this page is its own issue, listed here until it is fixed:
 
+- gh itself has no limit unless its caller passes a `timeout`, nor has the git that
+  `gh repo clone` starts for `script fleet` (#3822)
 - a marked write the session's gh helper or a tick's shim runs (`python -m
   shipmill.forge.budget run`) carries no `call` pair, so it runs as a once write, and so do
   `shipmill gh`'s own reads and its writes not fed held stdin (`forge.gh_run.run_gh`, `_spawn`,

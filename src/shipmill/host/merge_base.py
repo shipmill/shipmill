@@ -4,7 +4,7 @@ settings (`policy.merge_base`), each read once per ref. It runs git and never Gi
 
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TextIO
 
@@ -12,6 +12,7 @@ from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.protected import REVIEW, Protected, areas_over
+from shipmill.host.git import is_network, run_git_text
 from shipmill.policy import direction, merge_base, table
 from shipmill.policy.merge_base import BaseSettings
 
@@ -37,7 +38,9 @@ def quiet(checkout: str, *args: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def _git(checkout: str, args: Iterable[str]) -> subprocess.CompletedProcess[str]:
+def _git(checkout: str, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    if is_network(args):
+        return run_git_text(("-C", checkout), args)
     return subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, encoding="utf-8", check=False)
 
 
