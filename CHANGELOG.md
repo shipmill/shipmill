@@ -7,6 +7,45 @@ bot.
 
 ## [Unreleased]
 
+## [0.449.0] - 2026-12-29
+
+### Fixed
+
+- `shipmill operate`: when GitHub refuses to start a tag environment's rollback, the incident now opens as failing and names GitHub's error, for failed health checks and for answers that differ; every environment is reported, the run exits 2, and no later run tries the rollback again. Before, no incident opened and the run stopped there on every pass (#3797)
+- `shipmill operate`: one environment that can't be read, or that an error stops, no longer ends the pass for the others. It is reported with its error, nothing is promoted from it or to it, the others get their checks, promotions, rollbacks and incidents, and the run still exits 2, now naming the environment. The error is on the report's last lines rather than on stderr, and `--json` gains `failed` (#3798)
+- From version 1.0.0 `shipmill status` and the gate's upgrade proposal no longer crash with an internal error when they read the repository's committed workflow files; no 0.x reads them. A committed workflow that isn't UTF-8 is an error that names the file (#3806)
+- Merge gate: a person's Request changes now withdraws that person's own earlier approval, so the pull request needs
+  a review again. Before, the approval still counted, and only GitHub's branch protection could hold the merge. A
+  new approval counts again; a comment, or another person's review, withdraws nothing, and the App's review record
+  counts as before (#3807)
+- Merge gate: a config on the default branch whose table is named almost `[agents]` or `[environments]` (at most
+  two one-letter edits away, whatever the case, such as `[agnets]`) now stops the gate, naming the key and the
+  table it was meant to be. Before, the gate dropped the table without a word and with it the questions for the
+  zones, or the hold for an open incident. What to do: rename the table; the maintainer merges that fix by hand,
+  since the gate reads the config too. Any other unknown table still stops nothing (#3816)
+- Roles: a role of `[agents.roles]` named almost `maintainer`, such as `mantainer` or `maintainers`, is now refused
+  by every command that reads the table, and stops the merge gate. Before, it loaded as another role, and the gate
+  took every admin of the repository for the maintainer. What to do: rename the role to `maintainer`, or give a
+  role that is meant to be another one a name more than two letters away. Other role names load as before (#3838)
+- Merge gate: `**/` in a Protected areas glob of `REVIEW.md` now matches no folder too, as git reads it, at the
+  glob's start and inside it. `**/*.sql` covers `schema.sql` at the repository's root, and `src/**/auth.py` covers
+  `src/auth.py`; before, a change to such a file passed without the question. Everything a glob matched it still
+  matches. A pull request that changes such a file now asks the maintainer. A glob of `[decisions.paths]` matches
+  the same way, so its level now holds for the root's files too: check a `**/` glob there that sets a level below
+  its zone's (#3829)
+- Gate: emptying `tmp/` before a headless launch keeps a worktree at any depth under it with its files, not only one on the first level; `tmp/reviews/pr-1` was deleted with its uncommitted work (#3836)
+- Gate: a change of the machine's time zone no longer makes a running headless session read as ended, which removed its clean worktree and freed its place for a second session; a session an older release recorded is still found after the upgrade (#3837)
+
+### Added
+
+- `script decisions add`, `script specs new`, `product add` and `review add-rule` reserve their number on GitHub, as the ref `refs/shipmill/ids/<prefix>-<n>`, before they write their file, so two branches never take the same one; their result says `reserved`. They now need a GitHub origin and an identity that may write, and exit 2 without them; `--unreserved` counts the number from the checkout alone, as before (#3803)
+- `script ids reserve <id>...` reserves numbers already written, such as a fork's (#3803)
+- `script ids check [--base <ref>]` exits 1 naming each number a change adds that nobody reserved; add it to your CI, with the whole history checked out (`fetch-depth: 0`) and `--base` where the default branch is not `main` (#3803)
+
+### Changed
+
+- `script decisions check` accepts a gap and ids out of order, and refuses an id that is there twice (#3803)
+
 ## [0.448.5] - 2026-12-29
 
 ### Fixed
@@ -6531,7 +6570,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.5...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.449.0...HEAD
+[0.449.0]: https://github.com/shipmill/shipmill/compare/v0.448.5...v0.449.0
 [0.448.5]: https://github.com/shipmill/shipmill/compare/v0.448.4...v0.448.5
 [0.448.4]: https://github.com/shipmill/shipmill/compare/v0.448.3...v0.448.4
 [0.448.3]: https://github.com/shipmill/shipmill/compare/v0.448.2...v0.448.3
