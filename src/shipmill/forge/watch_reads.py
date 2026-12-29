@@ -138,21 +138,25 @@ def work_branches(read: ReadIn, repo_dir: Path) -> dict[str, str]:
 
 
 def version_tags(read: ReadIn, repo_dir: Path) -> list[Tag]:
+    """The checkout's version tags, newest first, each with its commit's first parent: an annotated tag's
+    peeled commit's (%(*parent)), a lightweight one's (%(parent)); a failed release run's tag is the one
+    whose release commit land made on the run's head (#2393)"""
     out = read(
         [
             "git",
             "for-each-ref",
             "--sort=-creatordate",
-            "--format=%(refname:short)%00%(creatordate:iso-strict)",
+            "--format=%(refname:short)%00%(creatordate:iso-strict)%00%(*parent)%00%(parent)",
             "refs/tags",
         ],
         repo_dir,
     )
     tags = []
     for line in out.splitlines():
-        name, _, created = line.partition("\x00")
+        name, created, *parents = line.split("\x00")
         if VERSION_TAG.match(name):
-            tags.append(Tag(name, parse_time(created)))
+            first = next((p.split()[0] for p in parents if p.strip()), "")
+            tags.append(Tag(name, parse_time(created), first))
     return tags
 
 
@@ -380,13 +384,14 @@ def fetch_jobs(answer: Answer, checked: Checked, repo: str, run_id: int) -> list
         if not isinstance(j, dict) or not isinstance(j.get("name"), str) or not isinstance(j.get("status"), str):
             raise WatchRefused(f"{shown_command(cmd)} listed a job without a name and a status: {line}")
         started = j.get("started_at")
-        conclusion = j.get("conclusion")
+        conclusion, head = j.get("conclusion"), j.get("head_sha")
         found.append(
             Job(
                 j["name"],
                 j["status"],
                 parse_time(started) if isinstance(started, str) else None,
                 conclusion if isinstance(conclusion, str) else "",
+                head if isinstance(head, str) else "",
             )
         )
     return found

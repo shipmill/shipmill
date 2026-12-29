@@ -25,7 +25,7 @@ STEPS = LandSteps("main", ("app 0.259.0", False), ("publish.yml",), ("move-major
 PUBLISH = "gh workflow run publish.yml --ref main -f tag=v0.259.0 -R o/r"
 AFTER = "once v0.259.0 is published, gh workflow run move-major-tag.yml --ref main -f tag=v0.259.0 -R o/r"
 LEAD = "v0.259.0 is on origin already, so land refuses a rerun of run 60; finish the release instead: "
-TAIL = "land's error in gh run view 60 --log-failed -R o/r names any other step left"
+TAIL = "gh run view 60 --log-failed -R o/r shows where land stopped"
 
 
 def run(status: str, conclusion: str, minutes_ago: int) -> Run:
@@ -178,10 +178,11 @@ def test_s011_4_a_run_that_failed_before_its_tag_reached_origin_keeps_the_rerun(
     asked: list[str] = []
     assert fix(reads(tags=(OLDER,), asked=asked)) == RERUN
     assert asked == []
-    # a tag created after a newer run started is that run's, not the failed one's
-    newer = [run("in_progress", "", 40), *RUNS]
-    assert fix(reads(asked=asked), newer) == RERUN
-    assert asked == []
+    # a tag whose release commit was made on another run's head is that run's, not the failed one's
+    other = [Job("land / land", "completed", None, "failure", "b" * 40)]
+    assert fix(reads(tags=(Tag("v0.259.0", LANDED.created, "a" * 40),), jobs=other, asked=asked)) == RERUN
+    assert asked == ["jobs 60"]
+    asked.clear()
     # without the landed reads (the sweep, which reads no tag) the rerun
     assert fix(None) == RERUN
     # OPERATE_FAILED keeps its rerun whatever the release tags say

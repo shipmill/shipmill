@@ -120,7 +120,7 @@ from shipmill.host.thread_output import Pool, captured
 from shipmill.ops import gate_review as review_rules
 from shipmill.policy import role_table
 from shipmill.policy.autonomy import AGENT_STAGES, Autonomy, EnvironmentName, Hold, Stage, StageKind
-from shipmill.policy.environments import Environment
+from shipmill.policy.environments import Environment, deployed_from
 from shipmill.policy.release import Mode
 from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH, raw
@@ -557,19 +557,23 @@ def tag_runs(repo: str) -> Callable[[str], list[Run]]:
 
 
 def land_steps(settings: Settings | None, tag: str) -> LandSteps | None:
-    """What land publishes for tag, from the rules of the lanes the policy enables that cut it (#2393); a
-    stable version's stable lane and hotfix, when both are enabled, give each workflow once, in their order"""
+    """What land publishes for tag, from the rules of the lanes the policy enables that cut it and their
+    [environments] deploys (#2393); a stable version's stable lane and hotfix, when both are enabled, give
+    each workflow and deploy once, in their order"""
     if settings is None:
         return None
-    rules = [settings.lanes[lane] for lane in watch_tiers.tag_lanes(tag) if lane in settings.lanes]
-    if not rules:
+    lanes = [lane for lane in watch_tiers.tag_lanes(tag) if lane in settings.lanes]
+    if not lanes:
         return None
+    rules = [settings.lanes[lane] for lane in lanes]
     version = Version.of_tag(tag)
     title = settings.release_title.format(name=settings.name, version=version)
     release = (title, not version.is_stable) if any(rule.github_release for rule in rules) else None
     dispatch = tuple(dict.fromkeys(name for rule in rules for name in rule.dispatch))
     after = tuple(dict.fromkeys(name for rule in rules for name in rule.after_publish))
-    return LandSteps(settings.branch, release, dispatch, after)
+    envs = (env for lane in lanes for env in deployed_from(settings.environments, lane))
+    deploys = tuple(dict.fromkeys((env.name, env.workflow) for env in envs))
+    return LandSteps(settings.branch, release, dispatch, after, deploys)
 
 
 def landed_reads(
