@@ -54,9 +54,11 @@ Its incident names commits (`commit=` on the hidden line), one per environment a
 commit, and its rollback target is the newest earlier commit that reached success there with
 no failed last health status. A rollback moves shipmill's own branch `shipmill/rollback/<env>`
 to that commit and starts the environment's workflow on it with `environment=<env>` alone
-(D-143), under the same autonomy, hold, and started-once rules as a tag's. When GitHub refuses
-either write, the incident opens in state `failing` naming the refusal, and the run exits 2
-once every environment is reported."""
+(D-143), under the same autonomy, hold, and started-once rules as a tag's.
+
+When GitHub refuses a rollback, a tag's or a push environment's, the incident opens in state
+`failing` naming the refusal, and the run exits 2 once every environment is reported. Later runs
+find that incident and start no second rollback."""
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
@@ -81,7 +83,7 @@ from shipmill.ops.observed import Observed, observe, running, started_run
 from shipmill.ops.operate_approve import PUSH_RELEASE
 from shipmill.ops.operate_hub import OperateHub, ReleaseGit, Starts
 from shipmill.ops.release_proposal import ProposalHub
-from shipmill.ops.rollback import CommitRollback
+from shipmill.ops.rollback import CommitRollback, Rollback
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import Environment
 from shipmill.policy.settings import Settings
@@ -101,8 +103,8 @@ class Report:
 
 @dataclass(frozen=True, slots=True)
 class Pass:
-    """`not_started`: each push environment's rollback GitHub refused, `<env>: rollback not started: <why>`. The
-    pass reports every environment first (S-125-9)"""
+    """`not_started`: each rollback GitHub refused, `<env>: rollback not started: <why>`. The pass reports every
+    environment first (S-125-9, #3797)"""
 
     reports: tuple[Report, ...]
     not_started: tuple[str, ...] = ()
@@ -222,6 +224,15 @@ def _branch(ref: str, tags: Sequence[Tag]) -> bool:
     return ref.removeprefix("refs/heads/") not in {t.name for t in tags}
 
 
+def _told(name: str, did: Rollback | CommitRollback | str, refused: list[str]) -> str:
+    """What an incident's step did, for the report; a rollback GitHub refused is added to refused"""
+    if isinstance(did, str):
+        return did
+    if did.refused:
+        refused.append(f"{name}: rollback not started: {did.refused}")
+    return did.text
+
+
 def operate(
     policy: Settings,
     git: ReleaseGit,
@@ -259,34 +270,30 @@ def operate(
     known = [i for i in found if isinstance(i, Incident)]
     commits = [i for i in found if isinstance(i, CommitIncident)]
     reports = []
-    refused = []  # GitHub's refusals of a push environment's rollback, by environment (S-125-9)
+    refused: list[str] = []  # GitHub's refusals of a rollback, by environment (S-125-9, #3797)
     for name, seen in observed.items():
         target = _bake_target(seen.env, environments)
         actions = []
         status = _status(seen, target, rollback_after, now)
         # the incident before the status: if opening it fails, the next run still counts
         # this check, and tries again
-        if seen.env.push:
-            pushed = push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
-            if isinstance(pushed, CommitRollback):
-                if pushed.refused:
-                    refused.append(f"{name}: rollback not started: {pushed.refused}")
-                incident: str | None = pushed.text
-            else:
-                incident = pushed
-        else:
-            incident = tag_incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
+        incident = (
+            push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
+            if seen.env.push
+            else tag_incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
+        )
         if status is not None:
             assert seen.current is not None  # a status is only wanted for a current deployment
             if not dry_run:
                 github.create_deployment_status(seen.current.id, *status)
             actions.append(f"{'would mark' if dry_run else 'marked'} {status[0]}")
         if incident is not None:
-            actions.append(incident)
+            actions.append(_told(name, incident, refused))
         # after the health status: the compare follows a check this run passed
         compared = compares[name]
         if isinstance(compared, Compared):
-            actions.append(mark_compared(policy, github, starts, seen, compared, tags, known, hold, dry_run))
+            did = mark_compared(policy, github, starts, seen, compared, tags, known, hold, dry_run)
+            actions.append(_told(name, did, refused))
         elif compared is not None:
             actions.append(compared)
         wanted = _wanted(seen, observed, tags, now, differing)

@@ -37,8 +37,8 @@ mints a token without `actions: write` never hands operate one it can't dispatch
 
 @dataclass(frozen=True, slots=True)
 class Operated(ops.Result):
-    """`said`: the pass's report, or what an approval did. `not_started`: GitHub refused a push environment's
-    rollback, and the last lines of `said` name each refusal (S-125-9)"""
+    """`said`: the pass's report, or what an approval did. `not_started`: GitHub refused a rollback, and
+    the last lines of `said` name each refusal (S-125-9, #3797)"""
 
     said: str
     not_started: bool = False
