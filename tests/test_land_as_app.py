@@ -120,7 +120,7 @@ def _expected(shape: str, tag: str, sha: str, protected: tuple[tuple[str, str], 
         *branch,
         ((f"refs/tags/{tag}",), ()),
         *synced,
-        ((f":refs/heads/{work}",), ()),
+        ((f"--force-with-lease=refs/heads/{work}:{sha}", f":refs/heads/{work}"), ()),  # cleanup's, leased (#3800)
     ]
 
 
