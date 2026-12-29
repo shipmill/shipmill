@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 # their state functions, plan state and counts are most of each, and a read outside them that
 # the check finds is listed in KEPT with why it stays
 READERS = (
-    "state/triage.py",
+    "commands/state_triage.py",
     # spec 169: the triage read's rules and facts, moved out of it into domain/ and forge/
     "domain/items/triage_text.py",
     "domain/items/closed_rules.py",

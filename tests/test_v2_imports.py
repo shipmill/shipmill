@@ -877,7 +877,7 @@ def test_s166_3_a_domain_module_importing_domain_passes(tmp_path: Path) -> None:
         ("ops/base.py", "from shipmill.forge import call\n", "ops module shipmill.ops.base imports shipmill.forge"),
         ("ops/base.py", "from shipmill.store import Kept\n", "ops module shipmill.ops.base imports shipmill.store"),
         ("ops/base.py", "from shipmill import views\n", "ops module shipmill.ops.base imports shipmill.views"),
-        ("ops/base.py", "from shipmill import operations\n", "imports the old module shipmill.operations"),
+        ("ops/base.py", "from shipmill import refused\n", "imports the old module shipmill.refused"),
         (
             "forge/reads.py",
             "from shipmill.ops import Refused\n",

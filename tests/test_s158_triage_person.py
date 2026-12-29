@@ -10,13 +10,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import reference
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item, item_rules, item_text, kind, readings, triage_text
 from shipmill.domain.marks import codec, question_family
 from shipmill.domain.marks import verdicts as marks_verdicts
 from shipmill.domain.marks.agent_marker import marked
+from shipmill.forge import item_facts
 from shipmill.ops.relay import relay_body
 from shipmill.store.codec import encode
 

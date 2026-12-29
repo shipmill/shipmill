@@ -16,8 +16,8 @@ Moved from skills/github-ship-watch/scripts/gh_call.py, as it was, into shipmill
 (spec 148, S-148-4), and from there into forge, as it was (spec 166, F-6), its patterns into
 `forge.gh_output` (F-9). The skill's file keeps the guard and a shim, and so does
 shipmill.scripts.gh_call, which is this module: a skill script that loads it by its path,
-registered as `shipmill_gh_call`, gets this module's names as the same objects, and the package
-reaches it through shipmill.gh_call, so the rule and its tests live in one place.
+gets this module's names as the same objects, and the package reaches it through
+`forge.call`, so the rule and its tests live in one place.
 docs/retry-policy.md (D-174) is the policy its retries and waits follow.
 """
 

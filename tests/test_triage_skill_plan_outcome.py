@@ -2,12 +2,7 @@
 never triage's with the parent's close comment"""
 
 from pathlib import Path
-from types import ModuleType
 from typing import Any
-
-import pytest
-
-from shipmill.state import triage as triage_state
 
 from . import triage_rules, verdicts
 
@@ -19,11 +14,6 @@ BOT = "shipmill-app[bot]"
 NOTE = "work closed; product intake reports the outcome"
 PLAN = verdicts.verdict("plan", ". Proposed for G-6; the maintainer accepts or declines it.")
 FILED = verdicts.filed("W-1 #13, W-2 #14")
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def comment(body: str, author: str = BOT, association: str = "NONE") -> dict[str, Any]:

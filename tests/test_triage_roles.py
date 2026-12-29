@@ -3,13 +3,12 @@
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import closed_rules, triage_rows
-from shipmill.state import triage as triage_state
+from shipmill.policy import role_table
 
 from . import triage_rules
 from .given import some
@@ -19,11 +18,6 @@ from .test_triage_state import first_page, forward
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 MAINTAINER = {"maintainer": (("maria",), ())}
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def classify(
@@ -72,8 +66,8 @@ def test_s036_6_a_malformed_or_incomplete_role_set_exits_2_naming_role(tmp_path:
     assert proc.stdout == ""
 
 
-def test_s036_6_a_well_formed_role_set_parses(ts: ModuleType) -> None:
-    roles = ts.parse_roles(["maintainer=maria", "infra=maria,hu-bot", "legal=@example-org/legal"])
+def test_s036_6_a_well_formed_role_set_parses() -> None:
+    roles = role_table.parsed(["maintainer=maria", "infra=maria,hu-bot", "legal=@example-org/legal"])
     assert roles == {
         "maintainer": (("maria",), ()),
         "infra": (("maria", "hu-bot"), ()),

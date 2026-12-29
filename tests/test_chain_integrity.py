@@ -3,12 +3,9 @@ no state reads it"""
 
 import json
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
-
-from shipmill.state import triage as triage_state
 
 from . import threads, triage_rules, verdicts
 from .test_triage_human import run_script
@@ -31,11 +28,6 @@ PROSE_LINES = [
     "Depends on: acme/api#129 deployed; D1 (decisions D1–D5: acme/home#32)",
     "Depends on: the classifier deployed and decision D4 on #32",
 ]
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def triaged(body: str, number: int = 7) -> dict[str, Any]:

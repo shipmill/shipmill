@@ -17,7 +17,6 @@ import pytest
 from shipmill.commands import state_triage
 from shipmill.domain.items import item_rules, triage_rows
 from shipmill.domain.items.triage_states import issue_bucket
-from shipmill.state import triage as triage_state
 
 from . import items, verdicts, watch_out
 from .conftest import at_origin_head
@@ -42,11 +41,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

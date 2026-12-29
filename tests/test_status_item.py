@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
@@ -14,7 +13,6 @@ from shipmill.commands.status import Issue, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.item_status import TRIAGE_VERDICTS, parse_issues
 from shipmill.domain.items import triage_rows, triage_text
-from shipmill.state import triage as triage_names
 from tests.test_status_picture import REPO, VERSION_JSON, facts
 from tests.triage_out import answer_triage_out, answering
 
@@ -44,10 +42,6 @@ def spec_thread(*comments: dict[str, object], files: list[str] | None = None) ->
     }
     found: dict[str, object] = threads.read_typed(node, BOT, "romamo")  # with an App and without
     return found
-
-
-def triage_state() -> ModuleType:
-    return triage_names
 
 
 class Fake:

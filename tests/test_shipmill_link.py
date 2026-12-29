@@ -24,7 +24,6 @@ from .test_chain_integrity import triaged
 from .test_chains_show import no_permission
 from .test_s153_chains_model import Forge
 from .test_status_comment_readers import BOT, HOLDS, by_bot, day, issue, said
-from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
 from .test_status_picture import REPO
 from .test_triage_state import backward, first_page

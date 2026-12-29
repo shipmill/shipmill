@@ -8,15 +8,13 @@ import sys
 import threading
 import time
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import item_rules
-from shipmill.forge import triage_queries
+from shipmill.forge import triage_answers, triage_queries
 from shipmill.forge.triage_ahead import RevisitsAhead
-from shipmill.state import triage as triage_state
 
 from . import items, tag_reads, threads, triage_rules, verdicts
 from .gh_fakes import ARGS
@@ -83,11 +81,6 @@ TAGS = [
     ("v1.3.0", "2026-10-01T10:00:00Z"),
 ]
 NOBODY = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation": "OWNER"}
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def comment(body: str, at: str = "2026-09-10T10:00:00Z") -> dict[str, Any]:
@@ -253,9 +246,9 @@ class Gh:
 
 
 @pytest.mark.parametrize("seed", ["a", "b", "c"])
-def test_1469_fetch_reads_the_same_data_with_its_calls_started_ahead(ts: ModuleType, seed: str) -> None:
+def test_1469_fetch_reads_the_same_data_with_its_calls_started_ahead(seed: str) -> None:
     alone = Gh(answers(), seed)
-    one_by_one = triage_rules.fetch("o/r", 20, run=lambda q, v: ts.gh_graphql(q, v, alone))
+    one_by_one = triage_rules.fetch("o/r", 20, run=lambda q, v: triage_answers.gh_graphql(q, v, alone))
     together = Gh(answers(), seed)
     ahead = triage_rules.ahead(together)
     fetched = triage_rules.fetch("o/r", 20, run=ahead.graphql, ahead=ahead)

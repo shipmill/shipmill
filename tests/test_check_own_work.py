@@ -3,13 +3,9 @@ merged (a linked PR of its own); with none, its holds all closed (merged PRs amo
 work to build and reads UNBLOCKED (#1027). Parents read as spec 042 says, unchanged"""
 
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
-import pytest
-
 from shipmill.forge import item_facts
-from shipmill.state import triage as triage_state
 
 from . import threads, triage_rules
 from .test_parent_check import CHECK, CLOSED_2, both_closed, parent, part, parted, waiting
@@ -21,11 +17,6 @@ BOT = "shipmill-gate[bot]"
 BUILD = f"Depends on o/r#30\n\n{CHECK}"
 STATES = {("o", "r", 30): "CLOSED"}
 CLOSES = {("o", "r", 30): CLOSED_2}
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def read(item: dict[str, Any], states: dict[Any, str] = STATES) -> tuple[str, str]:

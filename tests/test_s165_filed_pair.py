@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import gh_identity_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.origin import GATE_ENV, Origin
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.agent_marker import carries, marked
 from shipmill.domain.marks.codec import FILED_KIND, Marker
+from shipmill.host.checkout import gh_identity
 from shipmill.ops.refusal import Code, Refused
 from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy.agents import AgentsConfig
@@ -95,7 +95,7 @@ def test_s165_1_a_value_that_is_no_date_is_refused_naming_the_key(value: str) ->
 
 def test_s165_1_shipmill_gh_still_reads_its_identity_from_a_config_whose_key_is_refused(tmp_path: Path) -> None:
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\nself_found_held_since = 2026-12-12\n')
-    assert gh_identity_of(root).identity.value == "host"
+    assert gh_identity(root).identity.value == "host"
 
 
 # -- S-165-2: the pair, where it goes ----------------------------------------------------------

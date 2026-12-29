@@ -1,6 +1,6 @@
 """Spec 169 slice 7 (S-169-18): the triage read derives its lines in `domain` and reads GitHub in
 `forge`, and prints what it printed, save an issue a waits-on comment holds with no `text-wait`
-label. `state/triage.py` keeps the command and each name its importers use."""
+label."""
 
 import datetime as dt
 import json
@@ -10,10 +10,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import closed_rules, item_rules, state, triage_rows
-from shipmill.forge import triage_facts, triage_reads
+from shipmill.forge import item_facts, triage_facts, triage_reads
 
 from . import tag_reads, threads
 from .test_s158_triage_context import project, started_check

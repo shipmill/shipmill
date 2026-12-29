@@ -10,7 +10,6 @@ import sys
 import threading
 import time
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -18,7 +17,6 @@ import pytest
 from shipmill.domain.items import item_rules
 from shipmill.forge import triage_answers
 from shipmill.forge.triage_ahead import RevisitsAhead
-from shipmill.state import triage as triage_state
 
 from . import tag_reads, triage_rules
 from .intake_out import intake_run
@@ -294,11 +292,6 @@ OLDER = [
 PAGE = "?per_page=100&page=1"
 
 
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
-
-
 class Gh:
     """An Execute: each read's answer from ``data`` by its kind, after ``delay``, its call
     logged with when it started and ended"""
@@ -357,9 +350,7 @@ def start_ahead(ahead: Any, item: dict[str, Any], steered: bool) -> None:
     started.start([item], "postponed", None, history_read=False)
 
 
-def classify(
-    ts: ModuleType, gh: Gh, item: dict[str, Any], ahead_of: bool, direction: bool = False, started: int = 2
-) -> Any:
+def classify(gh: Gh, item: dict[str, Any], ahead_of: bool, direction: bool = False, started: int = 2) -> Any:
     """The postponed issue's state, read one call after another, or with the run's reads
     started ahead first (as main starts them), waiting for ``started`` reads to start
     without the run asking"""
@@ -377,23 +368,23 @@ def classify(
     return triage_rules.classify_open(item, "Triage:", "postponed", {}, stable, ("o", "r"), revisits=revisits)
 
 
-def test_2287_triage_pages_older_tags_and_their_compare_ahead(ts: ModuleType) -> None:
+def test_2287_triage_pages_older_tags_and_their_compare_ahead() -> None:
     item = postponed(12, "2026-08-10T10:00:00Z", "src/a/**")
     alone = Gh(answers(), delay=0.0)
-    serial = classify(ts, alone, item, ahead_of=False)
+    serial = classify(alone, item, ahead_of=False)
     assert serial == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed")
     together = Gh(answers(), delay=0.0)
-    assert classify(ts, together, item, ahead_of=True) == serial
+    assert classify(together, item, ahead_of=True) == serial
     assert together.reads() == alone.reads() == ["repos/o/r/compare/v1.1.0...v1.3.0" + PAGE, "tags c0"]
 
 
-def test_2287_triage_reads_the_direction_history_ahead(ts: ModuleType) -> None:
+def test_2287_triage_reads_the_direction_history_ahead() -> None:
     item = postponed(12, "2026-08-10T10:00:00Z", "docs/product.md", "src/a/**")
     alone = Gh(answers(), delay=0.0)
-    serial = classify(ts, alone, item, ahead_of=False, direction=True)
+    serial = classify(alone, item, ahead_of=False, direction=True)
     assert serial == ("REVISIT", "direction changed in abcdef1 after the postpone")
     together = Gh(answers(), delay=0.0)
-    assert classify(ts, together, item, ahead_of=True, direction=True) == serial
+    assert classify(together, item, ahead_of=True, direction=True) == serial
     assert "direction" in together.reads()
     assert alone.reads() == ["direction"]
 
@@ -407,13 +398,11 @@ def test_2287_triage_starts_no_direction_read_the_run_makes_none_of() -> None:
     assert "direction" not in gh.reads()
 
 
-def test_2287_triage_a_failed_older_tags_page_fails_where_the_run_reads_it(
-    ts: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_2287_triage_a_failed_older_tags_page_fails_where_the_run_reads_it(capsys: pytest.CaptureFixture[str]) -> None:
     item = postponed(12, "2026-08-10T10:00:00Z", "src/a/**")
     data = answers()
     data["tags c0"] = [1, {}]
     for ahead_of in (False, True):
         with pytest.raises(item_rules.RulesFailed) as exc:
-            classify(ts, Gh(data, delay=0.0), item, ahead_of=ahead_of, started=1)
+            classify(Gh(data, delay=0.0), item, ahead_of=ahead_of, started=1)
         assert str(exc.value).strip() == "gh: refused tags c0"

@@ -3,23 +3,16 @@ shipmill's own body, never a "Part of #N" line or sentence, so #1631's build lin
 #1675's "its build #1631 saying Part of #1620" does not, wherever such a sentence stands"""
 
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import item_text
-from shipmill.state import triage as triage_state
 
 from . import items
 from .test_parent_check import WAITED, classify, parted, waiting
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.mark.parametrize(

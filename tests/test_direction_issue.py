@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import triage_text
-from shipmill.state import triage as triage_state
 
 from . import configs, watch_out
 
@@ -30,11 +29,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

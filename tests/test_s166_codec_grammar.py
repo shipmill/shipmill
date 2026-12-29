@@ -234,6 +234,11 @@ def test_3354_a_number_the_grammar_wont_read_back_is_refused_when_it_is_written(
             write(grammar.LARGEST + 1)
 
 
+def journalled(row: Finding) -> tuple[int, ...]:
+    (kept,) = noted([row])
+    return kept.numbers
+
+
 def test_3354_the_gates_own_rows_name_no_number_over_the_bound() -> None:
     """#3354: the journal's numbers and a walk's subjects, neither of which takes an overlong one's head"""
     long = grammar.LARGEST + 1

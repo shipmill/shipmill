@@ -2,14 +2,11 @@
 shared types, the one JSON shape of a result and a refusal, a refusal per code, and
 `decision veto`. No test reaches the network: GitHub is MintApi, gh a FakeGh"""
 
-import json
 from pathlib import Path
 
 import pytest
 
-from shipmill import operations
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.reference import ItemRef
 from shipmill.ops.refusal import Code, Next, Refusal, Refused
 
 from .test_app_gh import host
@@ -179,14 +176,6 @@ def test_3242_no_code_names_a_superseded_rule() -> None:
     entries = {entry.partition(":")[0]: entry for entry in decisions.split("\n## ")[1:]}
     named = {code: code.rule for code in Code if code.rule is not None and code.rule.startswith("D-")}
     assert {code: rule for code, rule in named.items() if "\n- Superseded by:" in entries[rule]} == {}
-
-
-def test_s143_3_a_failure_after_the_relay_names_what_it_wrote() -> None:
-    found = json.loads(operations.as_json("project focus", "o/r#7", ShipmillError("label failed"), "https://x/1"))
-    assert (found["ok"], found["written"], found["refusals"][0]["code"]) == (False, "https://x/1", "FAILED")
-    written = operations.Written("needs-decision is still on", "https://x/2", touched=(ItemRef("o/r", 7),))
-    assert json.loads(operations.as_json("project hold", "o/r#7", written))["written"] == "https://x/2"
-    assert "written" not in json.loads(operations.as_json("project hold", "o/r#7", ShipmillError("read failed")))
 
 
 # -- S-143-10: the skills name the operations ------------------------------------------------

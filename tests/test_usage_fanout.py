@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import gh_identity_of
 from shipmill.commands import MOVED
 from shipmill.commands import usage as usage_command
 from shipmill.domain.errors import ShipmillError
@@ -168,11 +167,9 @@ def test_s157_10_a_value_not_a_whole_number_from_1_to_100_is_refused_naming_the_
     assert str(refused.value) == f"shipmill.toml [agents]: {message}"
 
 
-def test_s157_10_shipmill_gh_and_usage_read_the_key_and_a_bad_one_stops_usage(
+def test_s157_10_a_bad_key_stops_usage(
     tmp_path: Path,
 ) -> None:
-    assert gh_identity_of(checkout(tmp_path / "set", "fanout_usage = 80\n")).fanout_usage == 80
-    assert gh_identity_of(checkout(tmp_path / "unset", "")).fanout_usage is None
     claude = Claude(USAGE)
     said = refused_by(usage(tmp_path / "bad", "fanout_usage = 0\n", claude, "--json"))
     assert "[agents]: fanout_usage must be in 1..100, got 0" in said

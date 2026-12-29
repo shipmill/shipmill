@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import refused
-from shipmill.agents import PLUGIN_UPDATE_REMOVED, gh_identity_of
 from shipmill.config import config_path
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.plan import Event
+from shipmill.host.checkout import gh_identity
 from shipmill.policy import SOAK_REMOVED, Lane, Policy
 from shipmill.policy.agents import AgentsConfig, Author
 from shipmill.policy.table import Table
@@ -72,9 +72,9 @@ def test_s052_1_the_catalogue_lists_both_refused_keys_with_what_they_turn_off_an
 
 def test_s052_1_each_message_is_todays_line_then_what_it_turns_off() -> None:
     assert MIN_SOAK_DAYS.removed == SOAK_REMOVED  # the line a load raised before spec 052
-    assert PLUGIN_UPDATE.removed == PLUGIN_UPDATE_REMOVED == "[agents] plugin_update was removed (spec 031); delete it"
+    assert PLUGIN_UPDATE.removed == "[agents] plugin_update was removed (spec 031); delete it"
     assert MIN_SOAK_DAYS.message == SOAK_OFF
-    assert PLUGIN_UPDATE.message == PLUGIN_UPDATE_REMOVED  # it turns nothing off
+    assert PLUGIN_UPDATE.message == PLUGIN_UPDATE.removed  # it turns nothing off
     assert PLUGIN_UPDATE.named == "[agents] plugin_update (spec 031)"
 
 
@@ -121,17 +121,17 @@ def test_s052_3_agents_config_parse_alone_drops_it_too(value: str) -> None:
 def test_s052_3_author_beside_plugin_update_reads_and_only_plugin_update_is_refused(repo: Repo) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS + 'app_id = 7\nauthor = "decider"\nplugin_update = true\n')
     refused.begin()
-    identity = gh_identity_of(repo.root)
+    identity = gh_identity(repo.root)
     assert (identity.app_id, identity.author) == (7, Author.DECIDER)
     assert repo.policy.refused == (PLUGIN_UPDATE,)
 
 
 def test_s052_5_app_login_says_the_refusal_once(repo: Repo) -> None:
-    # app-login reads [agents] app_id through gh_identity_of; without app_id it exits 2 as before
+    # app-login reads [agents] app_id through gh_identity; without app_id it exits 2 as before
     repo.write(repo.policy_file, POLICY + AGENTS + "plugin_update = true\n")
     done = shipmill(repo, "app-login")
     assert done.returncode == 2
-    assert done.stderr.count(f"shipmill: refused: {PLUGIN_UPDATE_REMOVED}\n") == 1
+    assert done.stderr.count(f"shipmill: refused: {PLUGIN_UPDATE.removed}\n") == 1
     assert "app-login needs [agents] app_id" in done.stdout
 
 
@@ -188,13 +188,13 @@ def test_s052_5_a_command_loading_the_config_twice_says_each_refusal_once(
     for _ in range(2):
         Policy.load(config_path(repo.root))
         AgentsConfig.load(repo.root)
-    assert capsys.readouterr().err == f"shipmill: refused: {SOAK_OFF}\nshipmill: refused: {PLUGIN_UPDATE_REMOVED}\n"
+    assert capsys.readouterr().err == f"shipmill: refused: {SOAK_OFF}\nshipmill: refused: {PLUGIN_UPDATE.removed}\n"
     for _ in range(2):  # each command says it again, once
         refused.begin()  # as the gate and the old CLI begin one
         Policy.load(config_path(repo.root))
         AgentsConfig.load(repo.root)
         captured = capsys.readouterr()
-        assert captured.err == f"shipmill: refused: {SOAK_OFF}\nshipmill: refused: {PLUGIN_UPDATE_REMOVED}\n"
+        assert captured.err == f"shipmill: refused: {SOAK_OFF}\nshipmill: refused: {PLUGIN_UPDATE.removed}\n"
         assert captured.out == ""
 
 

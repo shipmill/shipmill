@@ -2,14 +2,12 @@
 
 import json
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.forge import triage_answers, triage_queries
-from shipmill.state import triage as triage_state
 
 from . import triage_rules, verdicts
 from .given import some
@@ -21,11 +19,6 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 TRIAGED = comment(verdicts.verdict("implement"))
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def build(own: str | None, goal: str | None, parent_repo: str = "o/r", parent: bool = True) -> dict[str, Any]:

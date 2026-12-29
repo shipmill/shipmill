@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import author as domain_author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
@@ -21,6 +20,7 @@ from shipmill.domain.items.item_marks import HOME
 from shipmill.domain.marks import codec, verdicts
 from shipmill.domain.release import veto
 from shipmill.domain.release.hub_items import IssueComment
+from shipmill.forge import item_facts
 from shipmill.forge.release_reads import parse_shipped_pulls
 
 from . import reviews, source_tree, threads

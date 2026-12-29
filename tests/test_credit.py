@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import gh_identity_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import FileChange
 from shipmill.domain.items.credit import (
@@ -51,7 +50,7 @@ from shipmill.forge.credit_reads import (
 )
 from shipmill.forge.gh_merge import with_body
 from shipmill.policy.agents import AgentsConfig, Credit
-from shipmill.policy.table import CONFIG_PATH, Table
+from shipmill.policy.table import Table
 
 from . import questions
 from .conftest import POLICY, Repo, guarded_home
@@ -255,19 +254,11 @@ def test_s049_1_a_credit_that_isnt_a_string_fails_to_load() -> None:
         AgentsConfig.parse(Table({"prompt": "/t", "credit": True}, "x"))
 
 
-def test_s049_1_credit_reads_as_off_without_the_key_and_as_set_with_it(tmp_path: Path) -> None:
+def test_s049_1_credit_reads_as_off_without_the_key_and_as_set_with_it() -> None:
     assert AgentsConfig.parse(agents(None)).credit is None  # unset reads as off; spec 051's doctor warns when set
     assert AgentsConfig.parse(agents(None)).trailer is None
     assert AgentsConfig.parse(agents("off")).credit is Credit.OFF
     assert AgentsConfig.parse(agents("decider")).credit is Credit.DECIDER
-    (tmp_path / CONFIG_PATH).parent.mkdir()
-    (tmp_path / CONFIG_PATH).write_text(POLICY + '\n[agents]\nprompt = "/t"\n', encoding="utf-8")
-    assert gh_identity_of(tmp_path).credit is None
-    (tmp_path / CONFIG_PATH).write_text(POLICY + OFF, encoding="utf-8")
-    assert gh_identity_of(tmp_path).credit is Credit.DECIDER
-    (tmp_path / CONFIG_PATH).write_text(POLICY + OFF.replace("decider", "yes"), encoding="utf-8")
-    with pytest.raises(ShipmillError, match=r"\[agents\] credit must be \"off\" \(the default\) or \"decider\""):
-        gh_identity_of(tmp_path)
 
 
 # -- S-049-2: credit off -----------------------------------------------------------------------

@@ -21,7 +21,6 @@ import pytest
 from shipmill.domain.items import item_rules, triage_rows, triage_text, upstream_reports
 from shipmill.domain.items.upstream_reports import Child
 from shipmill.domain.marks import agent_marker
-from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 from .test_pr_gate import (
@@ -99,11 +98,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")
@@ -556,7 +550,7 @@ COMMENT_NODES = re.compile(r"comments\([^)]*\)\s*\{.*?nodes\s*\{(?P<fields>[^}]*
 @pytest.mark.parametrize("name", list(READERS))
 def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> None:
     # triage_state.py's logic is the package's since S-148-5, the script a guard and a shim
-    source = ROOT / "src" / "shipmill" / "state" / "triage.py" if name == "triage_state.py" else READERS[name]
+    source = ROOT / "src" / "shipmill" / "commands" / "state_triage.py" if name == "triage_state.py" else READERS[name]
     text = source.read_text(encoding="utf-8")
     if name == "triage_state.py":  # #3113: the triage read's item codec (issue_fields, edited_at) moved there
         text += (ROOT / "src" / "shipmill" / "forge" / "item_facts.py").read_text(encoding="utf-8")

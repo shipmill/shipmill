@@ -26,7 +26,6 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import triage_context, triage_rows
 from shipmill.forge import triage_reads
 from shipmill.reconcile.walk import Rows
-from shipmill.state import triage as triage_state
 
 from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr
@@ -56,11 +55,6 @@ def load(path: Path, name: str) -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def person(login: str) -> dict[str, str]:

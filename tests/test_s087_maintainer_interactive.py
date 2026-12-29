@@ -4,11 +4,10 @@ headless session to work it: triage_state.py reads it only in a person's states,
 session answers with a comment, never in a state a session builds or lands"""
 
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-from shipmill.state import triage as triage_state
+from shipmill.policy import role_table
 
 from . import triage_rules
 from .test_triage_human import classify, handoff, person, said
@@ -22,11 +21,6 @@ PERSON_STATES = frozenset(
     {"ASSIGN_DUE", "NO_ASSIGNEE", "HANDOFF_DUE", "WITH_PERSON", "VERIFY_DUE", "BLOCKED", "STALE_HANDOFF"}
 )
 MAINTAINER_LABELS = ("role:maintainer", "human", "Role:Maintainer", "HUMAN")
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def test_s087_28_the_hand_off_of_a_maintainer_item_names_the_interactive_command() -> None:
@@ -48,7 +42,7 @@ def test_s087_28_the_hand_off_of_a_maintainer_item_names_the_interactive_command
 
 
 @pytest.mark.parametrize("label", MAINTAINER_LABELS)
-def test_s087_28_the_gate_hands_a_maintainer_item_to_no_session_that_works_it(ts: ModuleType, label: str) -> None:
+def test_s087_28_the_gate_hands_a_maintainer_item_to_no_session_that_works_it(label: str) -> None:
     labels = (label,)
     verdict = said("Triage: implement. The fix is in gate.py.", "2026-09-01T10:00:00Z")
     pr = {"nodes": [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]}
@@ -61,7 +55,7 @@ def test_s087_28_the_gate_hands_a_maintainer_item_to_no_session_that_works_it(ts
     with_merged["timelineItems"] = merged
     handed = person([handoff("2026-09-05T10:00:00Z")], labels=labels)
     nobody = person(people=(), labels=labels)
-    roles = ts.parse_roles(["maintainer=maria"])
+    roles = role_table.parsed(["maintainer=maria"])
     reads = [
         classify(untriaged),
         classify(triaged),

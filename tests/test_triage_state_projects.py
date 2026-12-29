@@ -10,11 +10,9 @@ import pytest
 from shipmill.forge import triage_queries
 
 from . import items, threads, triage_rules, verdicts
-from .test_triage_state import BOT, MAINTAINER, REPO, depends_read, forward, open_issue, run_script, ts
+from .test_triage_state import BOT, MAINTAINER, REPO, depends_read, forward, open_issue, run_script
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
-
-__all__ = ["ts"]  # the module fixture
 
 CHECK = items.checked("Run the release and see the page.")  # as project check files it
 

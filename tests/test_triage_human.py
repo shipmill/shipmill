@@ -11,11 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import closed_rules, item_rules, triage_rows
 from shipmill.domain.reference import ItemRef
-from shipmill.state import triage as triage_state
+from shipmill.forge import item_facts
 
 from . import threads, triage_rules, watch_out
 from .given import some
@@ -45,11 +44,6 @@ def read(item: dict[str, Any], by: str = BOT) -> dict[str, Any]:
     if named:
         keys["depends"] = named
     return threads.read_body(item, by, repo="o/r", **keys) if keys else item
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def said(body: str, at: str, by: str = "shipmill-gate", association: str = "NONE", bot: bool = True) -> dict[str, Any]:
@@ -267,7 +261,7 @@ def test_s017_15_closes_that_owe_no_check_read_neither() -> None:
         assert closed_rules.classify_closed(item, "release-blocker", "incident", BOT) is None
 
 
-def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: ModuleType) -> None:
+def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close() -> None:
     # the first query's last five comments, all after the close: read back to it
     item = closed_by_hand([said(f"+1 ({i})", f"2026-09-07T1{i + 1}:00:00Z", **by("ana")) for i in range(5)])
     item["comments"]["nodes"] = item["comments"]["nodes"][-5:]
@@ -275,7 +269,6 @@ def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: 
     before = said("working on it", "2026-09-06T10:00:00Z", **by("ana"))
     reading = said(threads.reading(None, "2026-09-01T10:00:00Z", repo="o/r"), "2026-09-01T10:00:00Z")
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[item]),
             ("COMMENTS_PAGE", 9, None): {"issue": {"comments": backward([after], "c1")}},
@@ -420,7 +413,7 @@ def unread_done(who: dict[str, Any]) -> dict[str, Any]:
 
 def held(item: dict[str, Any]) -> tuple[str, str]:
     """classify's reading with the item's texts read once (prose_held, S-160-13)"""
-    facts = item_facts.issue_facts({**item, "timelineItems": forward([])}, REPO, "Triage:", BOT)
+    facts = item_facts.issue_facts({**item, "timelineItems": forward([])}, REPO, BOT)
     found: tuple[str, str] = item_rules.prose_held(classify(item), facts, BOT, None)
     return found
 

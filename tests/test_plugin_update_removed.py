@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import PLUGIN_UPDATE_REMOVED, app_id_of
 from shipmill.config import config_path
+from shipmill.host.checkout import gh_identity
 from shipmill.policy import Policy
 from shipmill.policy.agents import AgentsConfig
 from shipmill.refused import PLUGIN_UPDATE
@@ -27,15 +27,15 @@ VALUES = ["true", "false", '"yes"', "1"]  # either bool, and a value of the wron
 
 
 def test_the_refusal_keeps_spec_031s_words() -> None:
-    assert PLUGIN_UPDATE_REMOVED == REMOVED  # the line the docs quote
+    assert PLUGIN_UPDATE.removed == REMOVED  # the line the docs quote
 
 
 @pytest.mark.parametrize("value", VALUES)
 def test_every_reader_of_agents_drops_the_key(repo: Repo, value: str) -> None:
-    # the policy (doctor), the gate's and launchd's [agents] alone, and app_id_of
+    # the policy (doctor), the gate's and launchd's [agents] alone, and `shipmill gh`'s identity
     repo.write(repo.policy_file, POLICY + AGENTS + f"plugin_update = {value}\n")
     assert AgentsConfig.load(repo.root).refused == (PLUGIN_UPDATE,)
-    assert app_id_of(repo.root) is None
+    assert gh_identity(repo.root).app_id is None
     assert Policy.load(config_path(repo.root)).refused == (PLUGIN_UPDATE,)
 
 

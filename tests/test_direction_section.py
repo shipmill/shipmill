@@ -4,25 +4,16 @@ DIRECTION_PENDING row: open the direction issue, ask its question, take up the a
 import re
 import textwrap
 from pathlib import Path
-from types import ModuleType
-
-import pytest
 
 from shipmill.domain.items import triage_text
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.measures import thread_answers
 from shipmill.policy.decide import ZONES
-from shipmill.state import triage as triage_state
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-ship-watch" / "SKILL.md"
 SPEC = ROOT / "docs" / "specs" / "034-direction-missing.md"
 GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def raw_section() -> str:

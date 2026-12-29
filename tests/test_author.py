@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.agents import gh_identity_of
 from shipmill.commands._doctor.row import Row
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.person_token import UserLogin, UserToken
 from shipmill.forge.gh_merge import with_body
+from shipmill.host.checkout import gh_identity
 from shipmill.host.client_secret import client_secret_file
 from shipmill.policy.agents import AgentsConfig, Author
 from shipmill.policy.table import CONFIG_PATH, Table
@@ -84,10 +84,10 @@ def test_s051_1_author_reads_as_set_and_as_none_without_the_key(tmp_path: Path) 
     assert AgentsConfig.parse(agents(app_id=APP_ID, author="decider")).author is Author.DECIDER
     (tmp_path / CONFIG_PATH).parent.mkdir()
     (tmp_path / CONFIG_PATH).write_text(POLICY + WITH_APP + 'author = "decider"\n', encoding="utf-8")
-    assert gh_identity_of(tmp_path).author is Author.DECIDER
+    assert gh_identity(tmp_path).author is Author.DECIDER
     (tmp_path / CONFIG_PATH).write_text(POLICY + '\n[agents]\nprompt = "/t"\nauthor = "app"\n', encoding="utf-8")
     with pytest.raises(ShipmillError, match=r"needs \[agents\] app_id"):  # every reader refuses it, gh too
-        gh_identity_of(tmp_path)
+        gh_identity(tmp_path)
 
 
 # -- S-051-2: neither key ----------------------------------------------------------------------

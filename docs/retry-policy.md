@@ -137,16 +137,15 @@ until `retry_hours` pass.
 
 ## Where each rule is built
 
-One function runs gh for shipmill's own code: `shipmill.forge.call`, which
-`shipmill.gh_call.run` is a shim over, passing it the host's budget folder (spec 155, D-188;
-spec 166, F-2, F-5). A gh call runs through spec 114's budget exactly once: in process by
+One function runs gh for shipmill's own code: `shipmill.forge.call`, whose
+caller passes it the host's budget folder (spec 155, D-188; spec 166, F-2, F-5). A gh call runs through spec 114's budget exactly once: in process by
 `forge.budget.call_ran` on the bucket `SHIPMILL_GH_BUCKET` names, else `host`; spawned once when
 gh is the session's gh helper or a tick's shim, whose own call runs the policy; as given, once,
 inside another budget call. The rules of `gh_call.py` (`src/shipmill/forge/gh_call.py` since
 spec 166 lifted it there, F-6, its patterns in `forge/gh_output.py`, F-9;
 `shipmill.scripts.gh_call` is that module, and `skills/github-ship-watch/scripts/gh_call.py`,
 which every skill script loads, is the guard and a shim that hands them that module) hand a gh
-call run without a runner of its own to `shipmill.gh_call.run`, and keep their own rules for a
+call run without a runner of its own to `shipmill.forge.call`, and keep their own rules for a
 caller's own runner. A
 path that retries on its own joins them rather than adding a second mechanism. One path
 predates this page and keeps its own: `ops/release_land.py`'s pushes, which are git's, not gh's, and never

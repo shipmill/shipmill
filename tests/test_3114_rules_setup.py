@@ -1,6 +1,6 @@
 """#3114: `items show`'s `triage_rules` builds the rules' typed Setup from the policy directly, with no flag
 strings parsed between. The Setup refuses an empty bot login, a home that isn't owner/name and parked days
-out of range; and `triage.roles_table` checks typed roles as `triage.parse_roles` checks the --role flags"""
+out of range; and `role_table.table` checks typed roles as `role_table.parsed` checks the --role flags"""
 
 import ast
 import datetime as dt
@@ -15,8 +15,8 @@ import pytest
 from shipmill.commands import item_read
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
+from shipmill.policy import role_table
 from shipmill.policy.triage_settings import TriageSettings
-from shipmill.state import triage
 
 BOT = "shipmill-app[bot]"
 RETRY = dt.timedelta(hours=4)
@@ -73,7 +73,7 @@ def test_a_setup_takes_what_the_flags_took() -> None:
 
 def test_roles_table_checks_typed_roles_as_the_flags_are() -> None:
     given = [("maintainer", ["amy"]), ("design", ["dee", "@o/designers", "Dee"])]
-    assert triage.roles_table(given) == triage.parse_roles(["maintainer=amy", "design=dee,@o/designers,Dee"])
+    assert role_table.table(given) == role_table.parsed(["maintainer=amy", "design=dee,@o/designers,Dee"])
     for wrong, why in (
         ([("design", ["dee"])], "must include maintainer"),
         ([("maintainer", [])], "has no fillers"),
@@ -81,5 +81,5 @@ def test_roles_table_checks_typed_roles_as_the_flags_are() -> None:
         ([("maintainer", ["not a login"])], "neither a GitHub login nor @org/team"),
         ([("Bad Name", ["amy"])], "NAME must match"),
     ):
-        with pytest.raises(ValueError, match=why):
-            triage.roles_table(wrong)
+        with pytest.raises(ShipmillError, match=why):
+            role_table.table(wrong)

@@ -7,13 +7,13 @@ import copy
 import dataclasses
 import datetime as dt
 import json
+import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_facts, operations
 from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import answers, item, label, link, readings
@@ -26,10 +26,12 @@ from shipmill.domain.items.source import Known, Unread
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_facts
 from shipmill.forge.issue_gh import GhCli, WriteThrough
 from shipmill.host.origin_head import state_folder
 from shipmill.store.cache import Cache, Reads
 from shipmill.store.codec import EXTRACTION
+from shipmill.store.follow import follow
 
 from . import items, questions, threads
 from . import test_s158_triage_facts as nodes
@@ -84,7 +86,7 @@ def opened(folder: Path, reads: Reads, login: str | None = BOT, **more: Any) -> 
 
 def facts_of(node: dict[str, Any]) -> ItemFacts:
     """An issue's facts as the item cache's full read extracts them with the App's login"""
-    return item_facts.issue_facts(copy.deepcopy(node), nodes.REPO, "Triage:", BOT)
+    return item_facts.issue_facts(copy.deepcopy(node), nodes.REPO, BOT)
 
 
 def row(folder: Path, ref: ItemRef) -> ItemFacts | None:
@@ -250,9 +252,9 @@ def test_s158_32_a_pull_requests_wait_comment_drops_its_row_as_its_waits_on_move
     after = copy.deepcopy(before)
     body = threads.waits_on("o/r#12", "the schema", repo=REPO)
     after["comments"]["nodes"].append(pr_depends.comment(body, login=BOT.removesuffix("[bot]")))
-    full = item_facts.pull_facts(copy.deepcopy(after), nodes.REPO, "Triage:", BOT)
+    full = item_facts.pull_facts(copy.deepcopy(after), nodes.REPO, BOT)
     assert full.waits_on == (ItemRef(REPO, 12),)
-    stored(tmp_path, item_facts.pull_facts(copy.deepcopy(before), nodes.REPO, "Triage:", BOT))
+    stored(tmp_path, item_facts.pull_facts(copy.deepcopy(before), nodes.REPO, BOT))
     url = f"https://github.com/{REPO}/pull/7#issuecomment-501"
     assert applied(tmp_path, [items_change.Commented(SEVEN, 501, APP, body, at(90), url)]) == frozenset()
     assert row(tmp_path, SEVEN) is None
@@ -386,16 +388,14 @@ def test_s158_34_a_filed_issue_whose_answer_lacks_a_fact_gets_no_row(tmp_path: P
 def test_s158_34_a_write_the_table_doesnt_name_drops_the_rows_it_touched(tmp_path: Path) -> None:
     """an item a Done touched with no change naming it (an unnamed write) is forgotten, while the
     one its change names is written"""
-    warm(tmp_path)
-    stored(tmp_path, dataclasses.replace(facts_of(base()), ref=ItemRef(REPO, 8)))
-    done = operations.Done("u", False, False, touched=(SEVEN, ItemRef(REPO, 8)), wrote=(labelled(base()),))
-    cache = opened(tmp_path, NoReads())
-    try:
-        operations.settle(done, cache)
-    finally:
-        cache.close()
-    seven = row(tmp_path, SEVEN)
-    assert seven is not None and "held" in seven.labels and row(tmp_path, ItemRef(REPO, 8)) is None
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    folder = state_folder(tmp_path)
+    assert folder is not None
+    warm(folder)
+    stored(folder, dataclasses.replace(facts_of(base()), ref=ItemRef(REPO, 8)))
+    follow(lambda: folder, lambda: LOCAL, "issue edit", (SEVEN, ItemRef(REPO, 8)), (labelled(base()),), lambda: BOT)
+    seven = row(folder, SEVEN)
+    assert seven is not None and "held" in seven.labels and row(folder, ItemRef(REPO, 8)) is None
 
 
 # -- S-158-35: the kept listing follows the write ----------------------------------------------
@@ -681,7 +681,8 @@ def test_s158_34_a_ghcli_write_whose_answer_cant_be_read_drops_the_row(tmp_path:
         dropped.append(unnamed)
         cache = opened(folder, NoReads())
         try:
-            operations.settle(operations.Done(None, False, False, touched=tuple(unnamed), wrote=tuple(changes)), cache)
+            cache.apply(changes)
+            cache.forget(unnamed)
         finally:
             cache.close()
 

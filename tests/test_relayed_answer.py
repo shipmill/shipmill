@@ -18,7 +18,6 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.marks import question_family
 from shipmill.ops.decision_ask import RelayRefused
-from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 from .test_direction_rows import BOT as DIRECTION_BOT
@@ -48,11 +47,6 @@ LEGACY = (
     f"Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1{AGENT}",
 )
 NOW = dt.datetime(2026, 10, 31, 12, 0, tzinfo=dt.UTC)
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

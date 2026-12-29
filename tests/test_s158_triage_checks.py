@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import author, reference
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item, item_marks, item_rules
@@ -23,7 +22,7 @@ from shipmill.domain.marks import codec, thread_marks
 from shipmill.domain.marks import verdicts as marks_verdicts
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.thread_marks import CheckKind, CheckMark
-from shipmill.forge import triage_facts
+from shipmill.forge import item_facts, triage_facts
 from shipmill.store.codec import encode
 
 from . import threads, triage_rules, verdicts

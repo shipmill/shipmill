@@ -1,9 +1,7 @@
 """Spec 148, slice 3 (S-148-5) and spec 169, slice 8 (S-169-19): triage_state.py runs `shipmill state
-triage`, whose module is shipmill.commands.state_triage; the package's old callers import the
-names shipmill.state.triage keeps, with no load from a file"""
+triage`, whose module is shipmill.commands.state_triage, with no load from a file"""
 
 import importlib.util
-import inspect
 import json
 import re
 import subprocess
@@ -14,7 +12,6 @@ from types import ModuleType
 import pytest
 
 from shipmill.domain.items import item_rules, triage_states
-from shipmill.state import triage as package
 
 from . import source_tree
 from .moved_commands import ran
@@ -37,14 +34,6 @@ def by_path(name: str, register: bool) -> ModuleType:
     finally:
         sys.modules.pop(name, None)
     return loaded
-
-
-def test_s169_19_the_old_modules_functions_are_its_readers_own() -> None:
-    """The module the old readers import: its functions are its own, the rules a domain module's"""
-    for name in ("capture", "gh_graphql", "parse_roles", "roles_table"):
-        assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
-    assert item_rules.held_by.__module__ == item_rules.__name__  # #3114: the rules, a model module
-    assert not hasattr(package, "main")  # the command is shipmill.commands.state_triage
 
 
 @pytest.mark.parametrize("register", [True, False], ids=["registered first", "never registered"])

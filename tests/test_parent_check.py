@@ -11,7 +11,6 @@ import pytest
 from shipmill.domain.items import closed_rules, triage_rows, triage_text
 from shipmill.domain.items.link import LinkKind
 from shipmill.forge import item_facts, triage_queries
-from shipmill.state import triage as triage_state
 
 from . import chains_out, items, threads, triage_rules, verdicts
 from .linking import ADD, PARENT
@@ -29,11 +28,6 @@ FAILED = threads.check_failed()
 VERIFIED = threads.verified()
 TRIAGED = said(verdicts.verdict("implement", ", a feature issue of S-042"), "2026-09-01T10:00:00Z")
 CLOSED_2, CLOSED_3 = "2026-09-03T10:00:00Z", "2026-09-04T10:00:00Z"
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def parent(
@@ -293,11 +287,10 @@ def windowed(item: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def test_965_fetch_reads_a_closed_leaf_s_comments_back_to_its_close(ts: ModuleType) -> None:
+def test_965_fetch_reads_a_closed_leaf_s_comments_back_to_its_close() -> None:
     item = windowed(closed_parent(PR, children=0, comments=FULL))
     after = said(f"{VERIFIED}\nThe check returned `colour`.", "2026-09-08T10:00:00Z")
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[item]),
             ("COMMENTS_PAGE", 1, None): {"issue": {"comments": backward([after])}},
@@ -314,11 +307,10 @@ def test_s042_6_only_the_native_query_asks_a_closed_issue_for_sub_issues() -> No
     assert "subIssues" not in triage_queries.TEXT_QUERY
 
 
-def test_s042_6_fetch_reads_a_closed_parent_s_comments_back_to_its_close(ts: ModuleType) -> None:
+def test_s042_6_fetch_reads_a_closed_parent_s_comments_back_to_its_close() -> None:
     item = windowed(closed_parent(PR, comments=FULL))
     after = said(f"{VERIFIED}\nThe check returned `colour`.", "2026-09-08T10:00:00Z")
     gh = FakeGitHub(
-        ts,
         {
             ("QUERY", None, None): first_page([], closed_nodes=[item]),
             ("COMMENTS_PAGE", 1, None): {"issue": {"comments": backward([after])}},

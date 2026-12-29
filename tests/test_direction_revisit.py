@@ -3,13 +3,11 @@
 import json
 import subprocess
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.forge import repo_reads
-from shipmill.state import triage as triage_state
 
 from . import tag_reads, triage_rules, verdicts
 from .conftest import inited_checkout
@@ -25,11 +23,6 @@ STRANGER = {"author": {"__typename": "User", "login": "eve"}, "authorAssociation
 TAGS = [("v1.2.0", "2026-09-01T10:00:00Z"), ("v1.3.0", "2026-10-01T10:00:00Z")]
 OID = "abcdef1234567890abcdef1234567890abcdef12"
 WAITS = ("POSTPONED", "waits on docs/product.md, docs/product/**")
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def tags() -> dict[str, Any]:

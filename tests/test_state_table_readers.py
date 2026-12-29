@@ -17,7 +17,6 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import item_rules, triage_rows
-from shipmill.state import triage as triage_state
 
 from . import watch_out
 from .given import some
@@ -61,11 +60,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # its dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")

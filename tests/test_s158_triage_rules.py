@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import author as domain_author
 from shipmill.domain import reference
 from shipmill.domain.errors import ShipmillError
@@ -24,7 +23,7 @@ from shipmill.domain.items import label as items_label
 from shipmill.domain.items import source as items_source
 from shipmill.domain.items import state as items_state
 from shipmill.domain.marks import codec
-from shipmill.forge import triage_facts
+from shipmill.forge import item_facts, triage_facts
 from shipmill.store.codec import decode, encode
 
 from . import questions, threads, triage_rules, verdicts

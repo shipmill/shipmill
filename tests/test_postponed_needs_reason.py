@@ -8,10 +8,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-import pytest
-
-from shipmill.state import triage as triage_state
-
 from . import triage_rules, verdicts
 from .test_intake_state import Fake, states
 from .test_intake_state import issue as request
@@ -34,11 +30,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def said(body: str, at: str, login: str, association: str, bot: bool = False) -> dict[str, Any]:

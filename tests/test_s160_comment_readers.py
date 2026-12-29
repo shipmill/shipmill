@@ -11,7 +11,6 @@ import datetime as dt
 import json
 from typing import Any, cast
 
-from shipmill import item_facts
 from shipmill.domain import reference
 from shipmill.domain.items import (
     intake_answers,
@@ -26,7 +25,7 @@ from shipmill.domain.items import (
 )
 from shipmill.domain.items import item as items_item
 from shipmill.domain.marks import codec
-from shipmill.forge import watch_reads
+from shipmill.forge import item_facts, watch_reads
 
 from . import plans, threads
 from .text_rules import label_kept
@@ -180,7 +179,7 @@ def facts_of(node: dict[str, Any], repo: tuple[str, str], marker: str, bot: str)
     """The triage read's facts of node, read with no timeline"""
     from .test_triage_state import forward
 
-    return item_facts.issue_facts({**node, "timelineItems": forward([])}, repo, marker, bot)
+    return item_facts.issue_facts({**node, "timelineItems": forward([])}, repo, bot)
 
 
 def by_app(body: str, hour: int) -> dict[str, Any]:

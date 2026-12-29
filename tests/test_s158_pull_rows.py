@@ -30,7 +30,7 @@ from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.ops.label_move import WITHDRAWN
-from shipmill.state import triage
+from shipmill.policy import role_table
 from shipmill.store.answers import ANSWER_AGE, StoredReads
 from shipmill.store.cache import Cache, Mode
 
@@ -438,7 +438,7 @@ def status_row(number: int, case: Case) -> items_state.PullRow:
     name = None if found is None or found[0] not in items_state.WAITING else found[0]
     refs = [] if found is None else re.findall(r"[\w.-]+/[\w.-]+#[1-9]\d*", found[1])
     values = [v for f, v in zip(case.flags, case.flags[1:], strict=False) if f == "--role"]
-    roles = triage.parse_roles(values) if values else None
+    roles = role_table.parsed(values) if values else None
     mine = set() if roles is None else {u.casefold() for u in (*roles["maintainer"][0], *roles["maintainer"][1])}
     return items_state.PullRow(
         name,

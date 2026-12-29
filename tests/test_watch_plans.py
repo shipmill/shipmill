@@ -16,7 +16,6 @@ from shipmill.domain.gate import walk_order
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.state import triage as triage_state
 
 from . import plans, triage_rules, verdicts, watch_out
 from .test_intake_plans import Fake, issue, plan
@@ -43,11 +42,6 @@ def load(path: Path, name: str) -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def goal_row(goal: str, state: str, note: str = "no-work", number: int | None = None) -> str:

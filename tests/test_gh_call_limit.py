@@ -12,10 +12,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import gh_call as bridge
 from shipmill.domain.gate import bucket
 from shipmill.domain.grammar import RepoName
-from shipmill.forge import budget, finding_reads
+from shipmill.forge import budget, finding_reads, gh_call
 from shipmill.forge.graphql_pages import gh_graphql
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +26,7 @@ SECONDARY = "gh: You have exceeded a secondary rate limit (HTTP 403)"
 
 @pytest.fixture(scope="module")
 def gc() -> ModuleType:
-    return bridge.module()
+    return gh_call
 
 
 Answer = tuple[int, int | None, dict[str, str], str]  # exit, status, headers, stderr

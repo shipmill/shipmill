@@ -21,8 +21,8 @@ from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.release.version import Version
+from shipmill.forge.gh_call import GH_PAUSE
 from shipmill.forge.landing_branch import landing_branch, read_branch
-from shipmill.gh_call import pause_seconds
 from shipmill.host.gate_checkout import read_main
 from shipmill.host.git import Git
 from shipmill.ops import host_checks
@@ -413,7 +413,7 @@ def test_s011_11_status_reruns_a_transient_gh_read_once(read: str) -> None:
     got = read_pulls(REPO, answers, answers.pause) if read == "pulls" else read_branch(REPO, answers, answers.pause)
     assert got == ([] if read == "pulls" else "main")
     assert len(answers.ran) == 2 and answers.ran[0] == answers.ran[1]
-    assert answers.paused == [pause_seconds()]
+    assert answers.paused == [GH_PAUSE]
 
 
 @pytest.mark.parametrize("read", ["pulls", "branch"])

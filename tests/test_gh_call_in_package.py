@@ -13,7 +13,6 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import gh_call as bridge
 from shipmill import script_commands
 from shipmill.forge import gh_call
 from shipmill.scripts import gh_call as package
@@ -106,8 +105,7 @@ def test_s148_4_a_private_name_and_a_rebinding_are_seen_through_both() -> None:
 
 
 def test_s148_4_the_package_and_every_script_in_one_process_share_the_package_module() -> None:
-    assert bridge.module() is package and sys.modules["shipmill_gh_call"] is package
-    assert bridge.pause_seconds() == gh_call.GH_PAUSE
+    assert package is gh_call and sys.modules["shipmill.scripts.gh_call"] is gh_call
 
 
 def test_s148_4_run_as_a_program_the_script_calls_the_modules_main() -> None:

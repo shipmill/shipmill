@@ -8,12 +8,12 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import item_facts
 from shipmill.domain.gate import walk_order
 from shipmill.domain.items import holder, item_rules, readings, triage_rows, walk
 from shipmill.domain.items import state as items_state
 from shipmill.domain.items.clause import UNHELD
 from shipmill.domain.marks.codec import CommentRef
+from shipmill.forge import item_facts
 
 from . import test_pr_gate as gate
 from . import threads, triage_rules, verdicts

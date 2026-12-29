@@ -11,11 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import reference
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item, item_rules, kind
-from shipmill.forge import triage_facts
+from shipmill.forge import item_facts, triage_facts
 from shipmill.store.codec import encode
 
 from . import questions, threads, triage_rules, verdicts

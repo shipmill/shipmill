@@ -3,14 +3,12 @@
 import json
 import subprocess
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import item_rules
 from shipmill.forge import repo_reads
-from shipmill.state import triage as triage_state
 
 from . import tag_reads, triage_rules, verdicts
 from .in_process import gh_answering, triage_run
@@ -28,11 +26,6 @@ TAGS = [
     ("v1.3.0.dev1", "2026-09-15T10:00:00Z"),
     ("v1.3.0", "2026-10-01T10:00:00Z"),
 ]
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def tag(name: str, date: str) -> dict[str, Any]:

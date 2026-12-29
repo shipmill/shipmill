@@ -13,14 +13,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
 from shipmill.domain import author as domain_author
 from shipmill.domain import reference
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item, item_rules, item_text, readings, state, triage_text
 from shipmill.domain.marks import codec, question_family
 from shipmill.domain.marks.agent_marker import carries, marked
-from shipmill.forge import triage_facts
+from shipmill.forge import item_facts, triage_facts
 from shipmill.host.origin_head import state_folder
 from shipmill.ops.label_move import WITHDRAWN
 from shipmill.ops.relay import relay_body
