@@ -2,6 +2,7 @@
 the files restored, so they don't stop every tick after it"""
 
 import datetime as dt
+import shutil
 from collections.abc import Collection
 from pathlib import Path
 
@@ -14,7 +15,9 @@ from shipmill.host.git import Git
 from shipmill.ops.checkout import refresh
 from shipmill.ops.host_checks import gate_check
 from shipmill.store.gate_job import with_tick
-from tests.test_status_picture import GATE
+from tests.test_s169_status import Reads, checkout, shipmill
+from tests.test_s169_status import host as status_host
+from tests.test_status_picture import GATE, PASSED, VERSION_ROW
 
 NOW = dt.datetime(2026, 10, 4, 12, 0, tzinfo=dt.UTC)
 SPEC = "docs/specs/004 post-deploy-check.md"  # a space: paths are read with -z
@@ -249,3 +252,31 @@ def test_3790_the_gate_check_names_each_copy_until_it_is_deleted(gate: Git) -> N
     check = gate_check(read, "acme/web", NOW, "shipmill")
     assert check.ok
     assert any("saved edits" in line and "read it, then delete" in line for line in check.lines())
+
+
+def test_3790_status_names_each_copy_in_its_text_and_json_and_never_what_it_holds(tmp_path: Path) -> None:
+    """D-251: `shipmill status` names each saved copy, as `shipmill factory` does, its path alone, with no delete
+    command an agent could run, until a person deletes it"""
+    root = checkout(tmp_path / "repo")
+    copy = root / ".git" / "worktrees" / "gate" / "shipmill-displaced" / "20261004T120000Z-edits"
+    (copy / "files").mkdir(parents=True)
+    (copy / "files" / "secret.txt").write_bytes(b"what the session wrote\n")
+    named = str(copy.resolve())
+    line = f"  saved edits    {named}: read it, then delete the folder"
+
+    def status(*flags: str) -> tuple[str, dict[str, object]]:
+        ran = shipmill(status_host(tmp_path, Reads((PASSED, VERSION_ROW))), "--repo", str(root), "status", *flags)
+        return ran.out, ran.answer if "--json" in flags else {}
+
+    text, _ = status("--text")
+    assert line in text.splitlines()
+    out, answer = status("--json")
+    assert answer["saved_edits"] == [named]
+    assert line in answer["lines"]  # type: ignore[operator]
+    for shown in (text, out):
+        assert "what the session wrote" not in shown and "rm " not in shown and "secret.txt" not in shown
+
+    shutil.rmtree(copy)  # a person read it
+    text, _ = status("--text")
+    _, answer = status("--json")
+    assert "saved edits" not in text and answer["saved_edits"] == []

@@ -93,6 +93,7 @@ from shipmill.ops.host_checks import guarded as guarded
 from shipmill.ops.host_checks import load_fix as load_fix
 from shipmill.ops.host_checks import prune_check as prune_check
 from shipmill.ops.host_checks import row_fix as row_fix
+from shipmill.ops.host_checks import saved_edits as saved_edits
 from shipmill.ops.host_checks import sessions_check as sessions_check
 from shipmill.ops.host_checks import shipmill_check as shipmill_check
 from shipmill.policy import requires, role_table
@@ -1071,6 +1072,12 @@ def factory_lines(facts: Facts) -> list[str]:
     return with_fixes(line_of("factory", factory_value(checks, facts.command)), fixes)
 
 
+def saved_edits_lines(facts: Facts) -> list[str]:
+    """D-251: after the factory line, each copy of tracked changes the gate set aside, until it is deleted; its
+    path alone, never what it holds"""
+    return [line_of(d.label, d.value) for d in saved_edits(facts.gate)]
+
+
 def agent_as_person_lines(facts: Facts) -> list[str]:
     """S-012-7: a WARN row when agent-marked items went out under a person's login, its fix on
     an indented `fix:` line (S-011-12); a warning beside the verdict, not a reason for it"""
@@ -1097,6 +1104,7 @@ def report(facts: Facts) -> Report:
         count_line("pull requests", len(facts.pulls), f"{github(facts.repo)}/pulls"),
         *agents_lines(facts),
         *factory_lines(facts),
+        *saved_edits_lines(facts),
         *refused_lines(facts),
         *agent_as_person_lines(facts),
     ]
@@ -1221,6 +1229,7 @@ class Status(ops.Result):
     checks: tuple[Mapping[str, object], ...]
     notes: tuple[str, ...]
     refused: tuple[Mapping[str, str], ...] = ()  # S-052-11: the config's refused keys, as autonomy gives them
+    saved_edits: tuple[str, ...] = ()  # D-251: the folders of tracked changes the gate set aside, until deleted
 
     @property
     def heading(self) -> str:
@@ -1337,6 +1346,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         tuple(c.record() for c in host_checks(facts)),
         tuple(notes),
         tuple(key.record() for key in facts.refused),
+        tuple(str(path) for path in facts.gate.saved_edits),
     )
 
 
