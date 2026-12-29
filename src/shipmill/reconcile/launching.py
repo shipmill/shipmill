@@ -47,7 +47,6 @@ from shipmill.ops.session_start import (
 from shipmill.ops.verify_commands import Verifier, verify_due
 from shipmill.policy.agents import sessions_cap
 from shipmill.reconcile.deciding import Ready as TickReady
-from shipmill.reconcile.deciding import unsettled
 from shipmill.reconcile.pausing import refused_by_limit
 from shipmill.reconcile.ready import after_death, still_due
 from shipmill.reconcile.running import naming
@@ -266,8 +265,8 @@ class Launcher[Box]:
 
     def failed(self, put_back: Callable[[], None]) -> None:
         """#3665: a launch that raised leaves the change unread, so the next tick walks to its item again: the walk's
-        files and precheck.json as the tick found them, save the hands of the sessions that did start, beside a
-        cursor that has lapsed, which keeps what changed since it"""
+        files as the tick found them, save the hands of the sessions that did start, beside a cursor that has lapsed,
+        which keeps what changed since it. precheck.json isn't marked read yet (`launch_all`)"""
         if self.cap > 1 or self.begun:  # at 1 nothing is written before a session starts
             put_back()
         if self.begun:
@@ -275,7 +274,6 @@ class Launcher[Box]:
             lapsed = None if cursor is None else replace(cursor, claims_until=self.given.now)
             walked = replace(self.ready.walked, handed=self.handed, cursor=lapsed, listed=None, unlisted=False)
             self.ports.files.keep_walk(walked)
-        unsettled(self.ports, self.ready, self.ready.decision)
 
     def hands(self, session: str, handing: Handing) -> Handed:
         pulls, woke = self.ready.walked.changes.pulls, [n for n, _ in handing.idle]  # spec 092: a hand on its wake
@@ -382,9 +380,9 @@ def refused_launch(ready: TickReady, reason: str, given: Given) -> TickDecision:
 def launch_all[Box](
     ports: Ports, launch: LaunchPorts[Box], given: Given, ready: TickReady, begun: list[SessionBegun] | None = None
 ) -> TickLaunch:
-    """A session for each item, in walk order. With none started, precheck.json is as the tick found it, so the
-    next one walks again (#2200). begun: the sessions it started, for a caller that records them when a later one
-    raises (#3675)"""
+    """A session for each item, in walk order. The change is marked read once every launch is done and one started a
+    session; with none started, or one GitHub's limit refused, the next tick walks again (#2200, #3810). begun: the
+    sessions it started, for a caller that records them when a later one raises (#3675)"""
     started = [] if begun is None else begun
     step = Launcher(ports, launch, given, ready, ready.walked.handed, live_beside(ports, ready), begun=started)
     put_back = launch.files.put_back()
@@ -394,8 +392,9 @@ def launch_all[Box](
         step.failed(put_back)
         raise
     chosen = together(done)
-    if chosen.session is None:
-        unsettled(ports, ready, chosen.decision)
+    refused = any(one.decision.action is Action.PAUSED for one in done)
+    if chosen.session is not None and not refused:
+        ready.keep_read(ports, given)
     return TickLaunch(chosen, tuple(step.begun), tuple(step.waits))
 
 
