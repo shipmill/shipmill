@@ -171,7 +171,8 @@ jobs:
         env:
           TOOL: ${{ inputs.tool }}
           VERSION: ${{ inputs.version }}
-        run: uvx --from "$TOOL" shipmill cleanup --version "$VERSION"
+          SHA: ${{ inputs.sha }}
+        run: uvx --from "$TOOL" shipmill cleanup --version "$VERSION" --sha "$SHA"
 
   # Spec 014: after a release landed, one shipmill-upgrade issue per config upgrade this repo
   # hasn't decided ([autonomy] upgrade; none under observe), and the issue of each upgrade the

@@ -14,7 +14,7 @@ from shipmill.host.release_files import ReleaseFiles
 from shipmill.ops import release_land, release_prepare
 from shipmill.ops.publish_wait import Waiting
 from shipmill.ops.release_land import TAG_RETRY_WAITS, Landed
-from shipmill.ops.release_prepare import Prepared, cleanup
+from shipmill.ops.release_prepare import Prepared
 from shipmill.policy.settings import Settings
 
 from .conftest import FakeGitHub
@@ -57,6 +57,11 @@ def prepare(
     return release_prepare.prepare(
         git, files, policy, lane, version, base, day, merges, prs, commit=commit, push=push, runs=github, run=run
     )
+
+
+def cleanup(git: Git, version: Version) -> bool:
+    """Whether cleanup deleted the version's work branch"""
+    return release_prepare.cleanup(git, version).deleted
 
 
 def land(

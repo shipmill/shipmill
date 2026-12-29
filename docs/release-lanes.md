@@ -1467,7 +1467,7 @@ The workflows call these; you can run them locally too.
 | `land` | Push, tag, sync main, and publish a release commit that passed CI; only in a GitHub Actions job, with its token |
 | `close-proposal` | Close the lane's proposal issue once its release landed, under `release = "propose"` or on a stable lane that can hold a breaking change |
 | `close-milestone` | Close the milestone titled a stable release once it landed, first moving its open issues to the next stable milestone, on a lane with `close_milestone`; exit 1 naming the command of a write left undone |
-| `cleanup` | Delete a release commit's work branch |
+| `cleanup` | Delete a release commit's work branch, with `--sha` only while it is at that commit |
 | `sync` | Bring a stable release made off main into main, to recover a failed sync |
 | `notes` | Print a release's notes |
 | `settle-minutes` | Print how long to wait after a push: the longest `quiet_minutes`, 0 when `mode = "off"` |
