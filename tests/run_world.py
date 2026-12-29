@@ -323,6 +323,9 @@ class Branch:
     def displace(self, files: Sequence[str], now: dt.datetime) -> Path:
         raise AssertionError("a catch-up refreshes nothing")
 
+    def set_aside(self, now: dt.datetime) -> Path:
+        raise AssertionError("a catch-up refreshes nothing")
+
     def detach(self, branch: str) -> None:
         raise AssertionError("a catch-up refreshes nothing")
 

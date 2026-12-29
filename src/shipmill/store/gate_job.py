@@ -11,6 +11,7 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity, default_key
+from shipmill.domain.gate.checkout import DISPLACED, EDITS
 from shipmill.domain.gate.launchd_job import label, plist_of
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.release.version import Version
@@ -175,9 +176,12 @@ def gate_of(
 def with_tick(gate: Gate, state: Path | None) -> Gate:
     """Spec 048: the gate's last real tick, tick.json in its state folder, and spec 047: its last
     sweep's config-upgrade proposal, from sweep.json, for the gate check; one that can't be read is
-    that check's error, never the report's end (D-55). A folder outside git keeps neither"""
+    that check's error, never the report's end (D-55). And the tracked changes its ticks set aside (D-251), in the
+    private git dirs of the repo's worktrees, beside the state folder. A folder outside git keeps none"""
     if state is None:
         return gate
+    saved = sorted(state.parent.glob(f"worktrees/*/{DISPLACED}/*{EDITS}"))
+    gate = dataclasses.replace(gate, saved_edits=tuple(saved))
     try:
         gate = dataclasses.replace(gate, tick=load_tick(state / TICK))
     except CHECK_FAILURES as exc:

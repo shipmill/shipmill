@@ -4,10 +4,11 @@ the catch-up of the local branch (#886, D-66).
 Each tick, unless [agents] catch_up = false, catches that branch up by fast-forward only, where that
 can't lose work, from origin/<b> as the tick fetched it once, or found it current (D-158). Anything
 else changes nothing and stays reported by `shipmill status` (D-55). Nothing here switches, stashes,
-resets, or rebases a person's checkout, or forces a ref"""
+resets, or rebases a person's checkout, or forces a ref. In the gate's own linked worktree a tick saves
+the tracked changes an ended session left and restores the files (D-251)"""
 
 import datetime as dt
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Detached, in_the_way
@@ -48,8 +49,32 @@ def require_dedicated(checkout: Checkout, default: str, detach: bool = False) ->
     )
 
 
+def set_aside(
+    checkout: Checkout, now: Callable[[], dt.datetime], say: Callable[[str], None], live: Callable[[], Collection[str]]
+) -> None:
+    """D-251: save the tracked changes a session left in the gate's own linked worktree and restore its files, so
+    they don't stop every tick after it. Where a session is live, or the changes can't be saved whole, they stay,
+    with one line why, for require_dedicated to refuse"""
+    if not checkout.linked() or not (changed := list(checkout.changed())):
+        return
+    kept = "shipmill: the tracked changes in the gate's checkout stay there"
+    try:
+        if running := sorted(live()):
+            say(f"{kept}: session {', '.join(running)} is live")
+            return
+        folder = checkout.set_aside(now())
+    except ShipmillError as exc:
+        say(f"{kept}: {first_line(exc)}")
+        return
+    say(f"shipmill: saved the tracked changes left in the gate's checkout ({_shown(changed)}) to {folder}")
+
+
 def refresh(
-    checkout: Checkout, now: Callable[[], dt.datetime], say: Callable[[str], None], detach: bool = False
+    checkout: Checkout,
+    now: Callable[[], dt.datetime],
+    say: Callable[[str], None],
+    detach: bool = False,
+    live: Callable[[], Collection[str]] | None = None,
 ) -> Detached | None:
     """Move a dedicated gate checkout to the head of the branch releases land on (the config's
     `branch`, else origin's default branch, #694), so the session reads the current [agents]
@@ -57,8 +82,11 @@ def refresh(
     worktree a session left on a branch is detached the same way, and returned. Untracked files the
     checkout would refuse to overwrite are moved aside in the gate's own linked worktree, with one
     line said about it, and refused in the main working tree, a person's, where nothing is moved
-    (#956)"""
+    (#956). live, which a tick alone gives, names the gate's sessions that still run: with none, tracked
+    changes in the linked worktree are set aside too (D-251)"""
     default = checkout.landing_branch()
+    if live is not None:
+        set_aside(checkout, now, say, live)
     branch = require_dedicated(checkout, default, detach)
     checkout.track(default)  # once a tick, shared with the catch-up and the walk (D-158)
     added = checkout.added(default)

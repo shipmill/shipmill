@@ -72,6 +72,8 @@ class Gate:
     upgrades: Proposals | None = None  # the last sweep's config-upgrade proposal, from sweep.json (spec 047)
     sweep_error: str | None = None  # spec 047: sweep.json's read failed, the gate check's error
 
+    saved_edits: tuple[Path, ...] = ()  # the folders of tracked changes the gate set aside, until deleted (D-251)
+
     @property
     def login(self) -> str | None:
         """The App bot's login: whose needs-decision questions are the gate's (spec 005)"""

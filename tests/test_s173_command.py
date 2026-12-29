@@ -221,6 +221,30 @@ def test_s173_25_a_dry_run_leaves_the_gates_worktree_on_its_branch(tmp_path: Pat
     assert git(linked.checkout, "branch", "--show-current") == "fix/1-thing"
 
 
+def test_3790_a_tick_saves_what_an_ended_session_left_changed_and_launches_the_next(tmp_path: Path) -> None:
+    """D-251: beside the live session the change stays; the tick that finds it ended saves it and goes on"""
+    made = World.made(tmp_path)
+    git(made.checkout, "worktree", "add", "-q", "--detach", str(tmp_path / "gate"))
+    world = OfWorktree(tmp_path)
+    state = made.state
+    assert world.gate("--refresh").returncode == 0
+    left = world.checkout / "CHANGELOG.md"
+    before = left.read_text(encoding="utf-8")
+    left.write_text("the session's edit\n", encoding="utf-8")
+    ran = world.gate("--refresh")
+    assert "RUNNING: " in ran.stdout and left.read_text(encoding="utf-8") == "the session's edit\n"
+
+    [log] = (state / "sessions").glob("*.log")
+    world.end()
+    world.until(lambda: '"result"' in log.read_text(encoding="utf-8"))
+    ran = world.gate("--refresh")
+    assert ran.returncode == 0 and "LAUNCH: " in ran.stdout, ran.stderr
+    assert "saved the tracked changes left in the gate's checkout (CHANGELOG.md) to " in ran.stderr
+    [copy] = made.checkout.glob(".git/worktrees/gate/shipmill-displaced/*-edits/files/CHANGELOG.md")
+    assert copy.read_text(encoding="utf-8") == "the session's edit\n"
+    assert left.read_text(encoding="utf-8") == before
+
+
 # -- a session whose log went silent
 
 

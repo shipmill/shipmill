@@ -549,6 +549,8 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
         value = f"{'; '.join(p.shown for p in problems) or 'OK'}, {schedule}"
     auth = auth_detail(gate)
     details = [] if auth is None else [auth]
+    # D-251: no fix, which an agent could run: a person reads the copy before it is deleted
+    details += [Detail("saved edits", f"{path}: read it, then delete the folder") for path in gate.saved_edits]
     failed = None if gate.upgrades is None else gate.upgrades.error
     if failed is not None:  # S-047-9: the last sweep's proposal failed
         value += "; upgrade proposal failed"
