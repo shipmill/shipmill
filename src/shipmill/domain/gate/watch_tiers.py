@@ -165,6 +165,14 @@ def only_after_land(jobs: list[Job] | None) -> bool:
     return bool(failed) and all(j.name.rpartition(" / ")[2] in AFTER_LAND for j in failed)
 
 
+def land_never_ran(jobs: list[Job] | None) -> bool:
+    """Whether the run's jobs show its land never ran (skipped, as when prepare or CI failed, or absent), so
+    it pushed no tag, whichever run's head the tag was made on; jobs unread (None) is never a guess that"""
+    if jobs is None:
+        return False
+    return not any(j.name.rpartition(" / ")[2] == "land" and j.conclusion not in {"", "skipped"} for j in jobs)
+
+
 def started(workflows: Sequence[str], branch: str, tag: str, repo: str) -> list[str]:
     """The commands that start workflows on branch with -f tag=<tag>, as land starts them"""
     return [f"gh workflow run {name} --ref {branch} -f tag={tag} -R {repo}" for name in workflows]
@@ -239,7 +247,7 @@ def bot_failed_fix(failed: Run, repo: str, landed: LandedReads | None) -> str:
     if landed is None or not candidates:
         return rerun_fix(repo, failed.url)
     jobs = landed.jobs(int(run_id(failed.url)))
-    tag = None if only_after_land(jobs) else landed_tag(candidates, jobs)
+    tag = None if only_after_land(jobs) or land_never_ran(jobs) else landed_tag(candidates, jobs)
     if tag is None:
         return rerun_fix(repo, failed.url)
     return landed_fix(repo, failed.url, tag.name, landed)

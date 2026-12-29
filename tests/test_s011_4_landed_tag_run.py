@@ -139,6 +139,26 @@ def test_s011_4_a_newer_run_that_failed_in_ci_keeps_its_own_rerun() -> None:
     assert asked == ["jobs 50"]  # only the jobs, which carry B's head; no release or publish read
 
 
+def test_s011_4_a_run_whose_land_never_ran_keeps_its_rerun_on_a_shared_head() -> None:
+    """Two runs on one head commit, as a workflow_dispatch beside a push or a second dispatch makes: the older
+    tagged v0.259.0 and passed, the newer failed before its land ran (prepare failed, or CI did and land's job
+    was skipped). The newer one pushed no tag, so it keeps its rerun though its head is the tag's parent"""
+    newer = run("completed", "failure", 50)
+    a_done = run("completed", "success", 70)
+    tag = Tag("v0.259.0", NOW - dt.timedelta(minutes=30), HEAD_A)
+    prepare_failed = [
+        Job("prepare / prepare", "completed", None, "failure", HEAD_A),
+        Job("land", "completed", None, "skipped", HEAD_A),
+    ]
+    assert fix(reads(tags=(tag,), jobs=prepare_failed), [newer, a_done], newer) == "gh run rerun 50 --failed -R o/r"
+    ci_red = [
+        Job("prepare / prepare", "completed", None, "success", HEAD_A),
+        Job("ci / test", "completed", None, "failure", HEAD_A),
+        Job("land / land", "completed", None, "skipped", HEAD_A),
+    ]
+    assert fix(reads(tags=(tag,), jobs=ci_red), [newer, a_done], newer) == "gh run rerun 50 --failed -R o/r"
+
+
 def test_s011_4_a_tag_older_than_the_run_reads_nothing() -> None:
     """G-15: a failed run with no tag created since it started keeps the rerun and reads no job"""
     old = Tag("v0.258.0", NOW - dt.timedelta(minutes=400), "d" * 40)
