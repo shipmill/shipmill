@@ -115,6 +115,31 @@ def test_s175_5_decisions_check_fails_on_a_conflict_marker(tmp_path: Path, marke
     assert f"a git conflict marker, {marker[:7]}" in done.stdout
 
 
+CONFLICTED = "<<<<<<< HEAD\nOne line.\n=======\nAnother line.\n>>>>>>> main\n"
+
+
+@pytest.mark.parametrize("fence", ["", "```\n"], ids=["in the text", "in a code block"])
+def test_3794_specs_check_fails_on_a_conflict_marker_with_its_file_and_line(tmp_path: Path, fence: str) -> None:
+    """In a code block too: git leaves a conflict there as anywhere"""
+    text = spec("001", behaviour=f"{fence}{CONFLICTED}{fence}", issues="")
+    root = repo(tmp_path, **{"001-dry-run.md": text})
+    done = script(root, "specs", "check")
+    assert done.returncode == 1
+    lines = text.splitlines()
+    for marker in ("<<<<<<< HEAD", "=======", ">>>>>>> main"):
+        at = lines.index(marker) + 1
+        assert f"docs/specs/001-dry-run.md:{at}: a git conflict marker, {marker[:7]}; settle" in done.stdout
+
+
+def test_3794_an_indented_conflict_marker_is_an_example_and_passes(tmp_path: Path) -> None:
+    shown = "".join(f"  {line}\n" for line in CONFLICTED.splitlines())
+    text = spec("001", behaviour=f"```\n{shown}```\nA `=======` in a line, and one longer:\n\n==========\n", issues="")
+    root = repo(tmp_path, **{"001-dry-run.md": text})
+    assert "conflict marker" not in script(root, "specs", "check").stdout
+    (root / "docs/decisions.md").write_text(DECISIONS.replace("\n## D-2", f"\n{shown}\n## D-2"), encoding="utf-8")
+    assert "conflict marker" not in script(root, "decisions", "check").stdout
+
+
 def test_s175_5_decisions_find_reads_a_path_in_backticks(tmp_path: Path) -> None:
     root = repo(tmp_path)  # 3063
     scopes = "`src/a.py`, `src/b/*` (its readers, too), src/c/, the CLI (flags, names)"
