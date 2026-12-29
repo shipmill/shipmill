@@ -322,7 +322,9 @@ def operate(
     checked = any(seen.probe is not None for seen in observed.values())
     # without a health check, a compared environment's deployment success may end its compare incident
     unchecked = any(s.env.health is None and s.env.probes and s.current is not None for s in observed.values())
-    found = incidents(policy, github) if checked or failed or unchecked else []
+    # a rollback's mark is answered by the incidents, whatever the environment runs now (#3814)
+    marked = any((s.env.health or s.env.probes) and s.current is not None for s in observed.values())
+    found = incidents(policy, github) if checked or failed or unchecked or marked else []
     reports: dict[str, Report] = {}
     refused: list[str] = []  # GitHub's refusals of a rollback, by environment (S-125-9, #3797)
     unopened: list[str] = []  # and of an incident, whose rollback started all the same (#3814)

@@ -2647,6 +2647,24 @@ def test_3814_a_refused_incident_opens_though_a_newer_release_runs(failing: tupl
     assert len(hub.issues) == 1
 
 
+def test_3814_a_late_incident_is_not_opened_again_while_no_release_tag_runs(failing: tuple[Repo, FakeHttp]) -> None:
+    """With no tag running anywhere no health check is made, so the incidents must still be read before a mark
+    is answered: else every pass opens the marked rollback's incident once more"""
+    repo, http = failing
+    repo.github = hub = Faulty(envs=repo.github.envs, statuses=repo.github.statuses, issues_refused=1)
+    fail_three_times(repo, http)
+    hub.deploy("production", "v1.0.0", minutes(25), S.IN_PROGRESS, S.SUCCESS)
+    http.answer(PRODUCTION, "ok")
+    run(repo, http, minutes(30))
+    assert len(hub.issues) == 1
+    # a person deploys a branch to both environments: neither runs a release tag
+    hub.deploy("production", "main", minutes(32), S.IN_PROGRESS, S.SUCCESS)
+    hub.deploy("staging", "main", minutes(32), S.IN_PROGRESS, S.SUCCESS)
+    run(repo, http, minutes(40))
+    run(repo, http, minutes(50))
+    assert len(hub.issues) == 1
+
+
 def test_3814_an_incident_whose_answer_was_lost_is_found_not_opened_twice(rolling: Rolling) -> None:
     rolling.hub.issue_answer_lost = True
     assert rolling.passes().failed == ()
