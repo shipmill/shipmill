@@ -192,6 +192,14 @@ def test_3790_an_unmerged_index_stays_and_leaves_no_half_copy(gate: Git) -> None
     kept_as_it_was(gate, [], "can't be saved whole")
 
 
+def test_3790_a_change_git_diff_doesnt_list_stays_and_leaves_no_empty_copy(gate: Git) -> None:
+    """git status shows an intent-to-add entry whose file is gone, git diff doesn't: no copy is made each tick"""
+    (gate.root / "new.txt").write_bytes(b"new\n")
+    gate.run("add", "-N", "new.txt")
+    (gate.root / "new.txt").unlink()
+    kept_as_it_was(gate, [], "git diff lists none of them")
+
+
 def test_3790_a_folder_in_a_files_place_stays(gate: Git) -> None:
     (gate.root / "both.txt").unlink()
     (gate.root / "both.txt").mkdir()

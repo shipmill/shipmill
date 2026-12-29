@@ -94,7 +94,8 @@ class GitCheckout:
     def set_aside(self, now: dt.datetime) -> Path:
         """`files/` holds each changed file as it is, changes.patch all of it against HEAD, deletions and modes
         included, and staged.patch the index where it is neither HEAD's nor the files'"""
-        names = self._apart()
+        if not (names := self._apart()):  # such as an intent-to-add entry whose file is gone: no empty copy a tick
+            raise ShipmillError("git status shows changes, but git diff lists none of them")
         folder = self._displaced(now)
         folder = folder.with_name(folder.name + EDITS)
         try:
