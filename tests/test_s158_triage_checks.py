@@ -220,6 +220,45 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
     assert read("postponed by the owner", STABLE) == ("REVISIT", "postponed before v1.2.0")
 
 
+BOB_WAITS = threads.check_waiting("Over to `@bob`", who="bob")
+CHECK_WAITS = (
+    "WITH_PERSON",
+    "check waiting on @bob since 2026-12-15T09:40:00Z children 2/2 closed o/r#4:closed(child) o/r#5:closed(child)",
+)
+
+
+def held_state(*comments: dict[str, Any]) -> tuple[str, str]:
+    """A parent's state with its ## Check waiting on @bob since minute 40, its unread texts read last"""
+    node = parent(said(BOB_WAITS, BOT, "NONE", 40), *comments)
+    facts = facts_of(node, BOT)
+    return item_rules.prose_held(classify(node, BOT, None, item_rules.checks_facts(facts, BOT)), facts, BOT, None)
+
+
+@pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
+def test_3812_a_trusted_reply_to_a_waiting_check_is_read_before_the_wait(association: str) -> None:
+    reply = {**said("Checked, close it", "bob", association, 50), "databaseId": 77}
+    state, note = held_state(reply)
+    assert state == "UNREAD" and "@bob's comment 77" in note
+
+
+def test_3812_a_waiting_check_nobody_trusted_replied_to_still_waits() -> None:
+    assert held_state() == CHECK_WAITS
+    for association in ("NONE", "CONTRIBUTOR"):
+        assert held_state({**said("Checked, close it", "eve", association, 50), "databaseId": 77}) == CHECK_WAITS
+
+
+def test_3812_a_reply_already_read_leaves_the_check_waiting() -> None:
+    reply = {**said("I look at it on Monday", "bob", "OWNER", 50), "databaseId": 77}
+    reading = said(threads.reading(77, reply["createdAt"], repo="o/r"), BOT, "NONE", 51)
+    assert held_state(reply, reading) == CHECK_WAITS
+
+
+def test_3812_a_reply_to_an_earlier_waiting_check_does_not_answer_the_newest() -> None:
+    """As with a person's newest hand-off: what came before the check that waits now is no reply to it"""
+    reply = {**said("Not yet", "bob", "OWNER", 45), "databaseId": 77}
+    assert held_state(reply, said(BOB_WAITS, BOT, "NONE", 50))[0] == "WITH_PERSON"
+
+
 def test_the_facts_carry_the_checks_as_markers() -> None:
     facts = facts_of(NODES["a check waiting on a person it names"], BOT)
     assert item_marks.check_of(facts, BOT)
