@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.448.5] - 2026-12-29
+
+### Fixed
+
+- `land.yml`'s cleanup deletes a release's work branch only while it is at the run's own release commit: `shipmill cleanup` takes it as `--sha` and pushes the delete with a lease. A branch another run replaced meanwhile is left alone, the job's log says so, and the job passes; before, a re-run of an old run's failed jobs deleted the newer run's branch, and that release was skipped until a later run planned it again (#3800)
+
 ## [0.448.4] - 2026-12-29
 
 ### Fixed
@@ -6525,7 +6531,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.4...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.5...HEAD
+[0.448.5]: https://github.com/shipmill/shipmill/compare/v0.448.4...v0.448.5
 [0.448.4]: https://github.com/shipmill/shipmill/compare/v0.448.3...v0.448.4
 [0.448.3]: https://github.com/shipmill/shipmill/compare/v0.448.2...v0.448.3
 [0.448.2]: https://github.com/shipmill/shipmill/compare/v0.448.1...v0.448.2
