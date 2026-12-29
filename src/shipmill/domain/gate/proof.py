@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.spec_text import proof_script
 from shipmill.domain.grammar import path_glob
 from shipmill.domain.items import plan_section
 from shipmill.domain.items.plan_section import PlanField
@@ -112,7 +113,7 @@ class Tests:
         *dirs, name = path.split("/")
         if any(d in TEST_DIRS for d in dirs):
             return True
-        if SOURCE_ROOT in dirs and fnmatch.fnmatchcase(name, TEST_MODULE):
+        if proof_script(path) or (SOURCE_ROOT in dirs and fnmatch.fnmatchcase(name, TEST_MODULE)):
             return False
         return any(fnmatch.fnmatchcase(name, p) for p in TEST_NAMES)
 
