@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.445.0] - 2026-12-29
+
+### Removed
+
+- Internal: the lists of the old tests' cases, `docs/v2-cases/`, and the test that checked them (spec 176) (#3726)
+
 ## [0.444.0] - 2026-12-29
 
 ### Changed
@@ -6476,7 +6482,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.444.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.445.0...HEAD
+[0.445.0]: https://github.com/shipmill/shipmill/compare/v0.444.0...v0.445.0
 [0.444.0]: https://github.com/shipmill/shipmill/compare/v0.443.0...v0.444.0
 [0.443.0]: https://github.com/shipmill/shipmill/compare/v0.442.1...v0.443.0
 [0.442.1]: https://github.com/shipmill/shipmill/compare/v0.442.0...v0.442.1
