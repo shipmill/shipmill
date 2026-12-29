@@ -96,6 +96,9 @@ The reads:
 - `gh secret` `list`; `gh variable` `list`, `get`; `gh cache` `list`
 - `gh ruleset` `list`, `view`, `check`; `gh gist` `list`, `view`; `gh org` `list`
 - `gh project` `list`, `view`, `field-list`, `item-list`
+- `gh event` `listen`, `subscription list`, `subscription view`; `listen` makes or reuses a
+  subscription of the account it runs as, which ends after 24 hours, and writes nothing in a
+  repository (#3808)
 - `gh auth` `status`, `token`; `gh config` `get`, `list`; `gh alias` `list`; `gh extension` `list`
 - `gh api` when it is a read by the rule below
 

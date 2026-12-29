@@ -23,8 +23,9 @@ the code disagree, the code wins and the page is the bug: open an issue.
 
 **Operation kinds**
 
-- **read**: changes nothing on GitHub. `gh ... list` and `gh ... view`, `gh api` with GET (its
-  default without a field), a GraphQL query, `git fetch`, `git ls-remote`
+- **read**: changes nothing in a repository. `gh ... list` and `gh ... view`, `gh api` with GET (its
+  default without a field), a GraphQL query, `git fetch`, `git ls-remote`, and `gh event listen`,
+  which waits for minutes and so takes no write turn (#3808)
 - **conditional write**: lands only if the state it read still holds, so its outcome can be
   read back. A claim's compare-and-swap (spec 102): `create_ref` that GitHub refuses with 422
   when the ref exists, and `updateRefs` from the tip it read; the create of a number's ref
