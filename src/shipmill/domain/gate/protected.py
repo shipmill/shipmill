@@ -2,7 +2,8 @@
 `domain.items.plan_section.sections`, the one splitter of a text's headings and fences"""
 
 import fnmatch
-from collections.abc import Iterable, Mapping
+import itertools
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.gate.merge_verdict import GateError
@@ -48,7 +49,19 @@ def protected_areas(text: str, file: str) -> list[Protected]:
 
 
 def matches(glob: str, path: str) -> bool:
-    """fnmatch, where `*` also matches `/`, or the path sits under the glob's directory"""
+    """fnmatch, where `*` also matches `/`, or the path sits under the glob's directory; `**/` matches no folder
+    at all too, as git reads it, so `**/*.sql` covers the root's files (#3829)"""
+    return any(_matches(reading, path) for reading in _readings(glob))
+
+
+def _readings(glob: str) -> Iterator[str]:
+    """The glob as it is written, then with each `**/` that is a whole folder of it left out, in every mix"""
+    *folders, name = glob.split("/")
+    for kept in itertools.product(*((f"{folder}/", "") if folder == "**" else (f"{folder}/",) for folder in folders)):
+        yield "".join(kept) + name
+
+
+def _matches(glob: str, path: str) -> bool:
     stem = glob.rstrip("*").rstrip("/")
     return path == glob or fnmatch.fnmatchcase(path, glob) or (bool(stem) and path.startswith(stem + "/"))
 

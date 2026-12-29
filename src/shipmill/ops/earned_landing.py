@@ -41,8 +41,8 @@ _DEPENDENCY_FILES = (
     "pnpm-lock.yaml", "yarn.lock", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock",
 )  # fmt: skip
 
-# The ceiling kinds' paths, matched as spec 057 matches parts; a glob starting `**/` matches at
-# the root too. Extending the table is a contract tweak, not a change to spec 083
+# The ceiling kinds' paths, matched as spec 057 matches parts. Extending the table is a contract
+# tweak, not a change to spec 083
 CEILING: tuple[tuple[Kind, tuple[str, ...]], ...] = (
     (
         Kind.CONTROLS,
@@ -78,16 +78,10 @@ CEILING: tuple[tuple[Kind, tuple[str, ...]], ...] = (
     (Kind.DEPENDENCIES, (".github/dependabot.yml", *(f"**/{name}" for name in _DEPENDENCY_FILES))),
 )
 
-_ANYWHERE = "**/"
-
-
-def _matches(glob: str, path: str) -> bool:
-    return matches(glob, path) or (glob.startswith(_ANYWHERE) and matches(glob[len(_ANYWHERE) :], path))
-
 
 def ceiling_kind(path: str) -> Kind | None:
     """The ceiling kind of a path, the table's first that matches, or None"""
-    return next((kind for kind, globs in CEILING if any(_matches(g, path) for g in globs)), None)
+    return next((kind for kind, globs in CEILING if any(matches(g, path) for g in globs)), None)
 
 
 @dataclass(frozen=True, slots=True)
