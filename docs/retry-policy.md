@@ -100,6 +100,15 @@ run one at a time, at least 1 s apart (`WRITE_GAP`); a write waits up to 5 min f
 read the budget runs gets no second wait from `gh_call.py` (S-011-23, S-155-14), and a call's
 `timeout` bounds each run of gh, a run it kills read as an ambiguous failure (`TIMED_OUT`).
 
+**One `shipmill gh` call.** Every wait of one `shipmill gh` call ends within 90 s of its start
+(`SESSION_WAIT`), under Claude Code's 2 min Bash timeout: its admission's, each of its gh calls', the
+session's gh helper's, and a write's for its turn. It hands that moment to its gh calls in
+`SHIPMILL_GH_WAIT_UNTIL` (`gh_call.WAIT_UNTIL_ENV`), and a wait that would go past it isn't taken: a
+reset further away exits 75 naming its time, and a write whose turn doesn't come by then is not sent
+and exits 75 saying so (`forge.budget.NO_TURN`), or ends with the may-have-gone-through line when an
+earlier run of it may have landed. Exit 75 means nothing was written: run the command again. A write
+outside `shipmill gh`, such as a tick's or a release's, keeps the 5 min turn.
+
 **What a call leaves.** Each call writes one line to the host's call ledger,
 `$XDG_STATE_HOME/shipmill/host/github/calls/<bucket>/<YYYY-MM-DD>.jsonl`, kept 7 days
 (`forge.call_ledger.CALLS_DAYS`): its bucket, priority, kind, command words (no field value or query

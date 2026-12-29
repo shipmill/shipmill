@@ -48,6 +48,7 @@ class Why(StrEnum):
     SECONDARY = "secondary"
     AMBIGUOUS = "ambiguous"
     TRANSIENT = "transient"
+    TURN = "turn"  # a write's, for its bucket's turn, inside a `shipmill gh` call (#3842)
 
 
 class Result(StrEnum):
