@@ -3,9 +3,10 @@
 import datetime as dt
 import os
 import re
+import signal
 import subprocess
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
@@ -22,8 +23,9 @@ _MERGED = re.compile(r"^Merge pull request #([1-9][0-9]*)\b")  # a merge commit'
 GIT_READS = frozenset({"fetch", "ls-remote"})  # the only commands Git.read runs: a push may have landed
 GIT_PAUSE = 5.0  # seconds before the one rerun, as gh_call.GH_PAUSE
 GIT_TRANSIENT = re.compile(
-    r"could not resolve host|connection (?:reset|refused|timed out)|operation timed out|failed to connect to"
-    r"|the remote end hung up|early EOF|unexpected disconnect|returned error: 5\d\d|\bHTTP 5\d\d\b",
+    r"could not resolve host|connection (?:reset|refused|timed out)|operation (?:timed out|too slow)"
+    r"|failed to connect to|the remote end hung up|early EOF|unexpected disconnect|returned error: 5\d\d"
+    r"|\bHTTP 5\d\d\b",
     re.IGNORECASE,
 )
 GIT_REFUSED = re.compile(  # never transient, whatever else git printed beside it
@@ -32,6 +34,18 @@ GIT_REFUSED = re.compile(  # never transient, whatever else git printed beside i
     r"|returned error: 4\d\d|\bHTTP 4\d\d\b",
     re.IGNORECASE,
 )
+
+PUSH_UNSURE = "the push may have landed: read the ref on origin before pushing it again"
+
+# #3799: a connection that hangs without closing never fails by itself, and a gate's tick waits as long as its
+# git does, so git's network commands end after a limit (docs/retry-policy.md)
+LIMITS: Mapping[str, float] = {"ls-remote": 300.0, "fetch": 3600.0, "push": 3600.0}
+"""Seconds a network command may take in all. They end what will never answer, so each is far past a slow
+command that works: ls-remote gets a list of refs, a fetch may bring a whole large repository, and a push
+runs the checkout's own pre-push hook first"""
+LOW_SPEED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1", "GIT_HTTP_LOW_SPEED_TIME": "300"}
+"""git's own limit over HTTP, which ends a stalled read long before LIMITS: under 1 byte/s for 300 s"""
+GRACE = 10.0  # seconds git has after SIGTERM to remove its lock files before SIGKILL
 
 
 def transient(stderr: str) -> bool:
@@ -52,11 +66,132 @@ def pull_numbers(subjects: list[str]) -> list[int]:
     return found
 
 
+def is_network(args: Sequence[str]) -> bool:
+    """Whether git's arguments, its subcommand first, are one of the commands with a limit"""
+    return bool(args) and args[0] in LIMITS
+
+
+def run_git(
+    before: Sequence[str],
+    args: Sequence[str],
+    *,
+    stdin: bytes | None = None,
+    env: Mapping[str, str] | None = None,
+    cwd: str | os.PathLike[str] | None = None,
+    limits: Mapping[str, float] = LIMITS,
+    grace: float = GRACE,
+) -> subprocess.CompletedProcess[bytes]:
+    """`git <before> <args>`, args starting at the subcommand, in env (None: this process's). One stopped at
+    its limit is a failure whose stderr names the command and reads a timeout; every process it started is
+    stopped with it"""
+    given = dict(os.environ if env is None else env)
+    if list(args[:1]) != ["push"] and not LOW_SPEED.keys() & given.keys():
+        # never on a push, which is quiet while git packs and while origin's hooks run. A local command
+        # has it too, since in a partial clone it may fetch
+        given.update(LOW_SPEED)
+    cmd = ["git", *before, *args]
+    limit = limits.get(args[0]) if args else None
+    if limit is None:
+        return subprocess.run(cmd, input=stdin, capture_output=True, env=given, cwd=cwd, check=False)
+    with subprocess.Popen(
+        cmd,
+        stdin=None if stdin is None else subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=given,
+        cwd=cwd,
+    ) as proc:
+        try:
+            out, err = proc.communicate(stdin, timeout=limit)
+        except subprocess.TimeoutExpired:
+            out, err = _stopped(proc, grace)
+            if proc.returncode != 0:  # 0: it finished just as it was stopped
+                err += f"\ngit {args[0]} gave no answer in {limit:g} s and was stopped: operation timed out".encode()
+        except BaseException:  # as subprocess.run: an interrupt leaves no git behind
+            proc.kill()
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def run_git_text(
+    before: Sequence[str],
+    args: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: str | os.PathLike[str] | None = None,
+    limits: Mapping[str, float] = LIMITS,
+) -> subprocess.CompletedProcess[str]:
+    """run_git with its output as UTF-8 text"""
+    done = run_git(before, args, env=env, cwd=cwd, limits=limits)
+    out, err = done.stdout.decode("utf-8"), done.stderr.decode("utf-8", errors="replace")
+    return subprocess.CompletedProcess(done.args, done.returncode, out, err)
+
+
+def _stopped(proc: subprocess.Popen[bytes], grace: float) -> tuple[bytes, bytes]:
+    """Stop git and every process under it, and return what it had written. git's own helpers outlive a git
+    that is killed alone (git-remote-https, ssh), so the tree is read first; it is no process group, whose
+    git could neither ask a person for a password nor end with the job that started it. SIGTERM lets git
+    remove its lock files, which would fail every later fetch"""
+    tree = _under({proc.pid}, _processes())
+    proc.terminate()
+    _signal(tree, signal.SIGTERM)
+    try:
+        out, err = proc.communicate(timeout=grace)
+    except subprocess.TimeoutExpired:
+        out, err = b"", b""
+    now = _processes()
+    left = {pid: name for pid, name in tree.items() if now.get(pid, (0, ""))[1] == name}
+    _signal(left | _under(set(left), now), signal.SIGKILL)
+    proc.kill()  # nothing once it has ended
+    proc.wait()
+    return out, err
+
+
+def _processes() -> dict[int, tuple[int, str]]:
+    """Each process's parent and program by its pid, as `ps` tells them; none where ps can't run, and then
+    git alone is stopped"""
+    try:
+        listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, check=False)
+    except OSError:
+        return {}
+    found = {}
+    for line in listed.stdout.decode(errors="replace").splitlines():
+        pid, parent, name = line.split(None, 2)
+        found[int(pid)] = (int(parent), name)
+    return found
+
+
+def _under(roots: set[int], processes: Mapping[int, tuple[int, str]]) -> dict[int, str]:
+    """The processes started under roots, at any depth, with their programs"""
+    found: dict[int, str] = {}
+    parents = set(roots)
+    while parents:
+        children = {pid: name for pid, (parent, name) in processes.items() if parent in parents and pid not in found}
+        found |= children
+        parents = set(children)
+    return found
+
+
+def _signal(pids: Mapping[int, str], number: signal.Signals) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            continue  # it has ended
+
+
 class Git:
     def __init__(
-        self, root: Path, name: str = "", email: str = "", sleep: Callable[[float], None] = time.sleep
+        self,
+        root: Path,
+        name: str = "",
+        email: str = "",
+        sleep: Callable[[float], None] = time.sleep,
+        limits: Mapping[str, float] = LIMITS,
+        grace: float = GRACE,
     ) -> None:
         self.root = root
+        self._limits, self._grace = limits, grace  # the network commands' (#3799); a test passes its own
         self._sleep = sleep  # the wait before a network read's rerun (#2491); a test passes its own
         self._identity = ("-c", f"user.name={name}", "-c", f"user.email={email}") if name else ()
         self.env: dict[str, str] = {}  # extra environment for git, such as GIT_COMMITTER_DATE
@@ -79,12 +214,13 @@ class Git:
     def _proc(
         self, args: tuple[str, ...], stdin: bytes | None = None, extra: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[bytes]:
-        added = {**self.env, **(extra or {})}
-        return subprocess.run(
-            ["git", "-C", str(self.root), *self._identity, *args],
-            input=stdin,
-            capture_output=True,
-            env={**os.environ, **added} if added else None,
+        return run_git(
+            ("-C", str(self.root), *self._identity),
+            args,
+            stdin=stdin,
+            env={**os.environ, **self.env, **(extra or {})},
+            limits=self._limits,
+            grace=self._grace,
         )
 
     def _attempt(self, args: tuple[str, ...], stdin: bytes | None) -> tuple[subprocess.CompletedProcess[bytes], bool]:
@@ -268,10 +404,12 @@ class Git:
 
     def push(self, *refspecs: str, config: tuple[tuple[str, str], ...] = ()) -> str:
         """Push to origin; git's error when the remote rejected it (such as a ref that
-        moved), else ''. config holds git settings for this push alone, passed through
-        GIT_CONFIG_* in git's environment, never its arguments, so a credential in them
-        appears in no process argument (spec 054); they follow any GIT_CONFIG_* entries
-        the environment already holds, which keep applying"""
+        moved), else ''. An error that reads a network failure, a push stopped at its limit
+        among them, ends with PUSH_UNSURE (#3799): it runs once, and may have landed. config
+        holds git settings for this push alone, passed through GIT_CONFIG_* in git's
+        environment, never its arguments, so a credential in them appears in no process
+        argument (spec 054); they follow any GIT_CONFIG_* entries the environment already
+        holds, which keep applying"""
         extra: dict[str, str] = {}
         if config:
             count = {**os.environ, **self.env}.get("GIT_CONFIG_COUNT", "0")
@@ -283,7 +421,10 @@ class Git:
                 extra[f"GIT_CONFIG_KEY_{index}"] = key
                 extra[f"GIT_CONFIG_VALUE_{index}"] = value
         proc = self._proc(("push", "-q", REMOTE, *refspecs), extra=extra)
-        return "" if proc.returncode == 0 else proc.stderr.decode(errors="replace").strip()
+        if proc.returncode == 0:
+            return ""
+        error = proc.stderr.decode(errors="replace").strip()
+        return f"{error}; {PUSH_UNSURE}" if transient(error) else error
 
     def dirty(self) -> bool:
         return bool(self.run("status", "--porcelain").strip())
