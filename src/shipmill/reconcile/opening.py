@@ -22,6 +22,7 @@ from shipmill.reconcile.running import (
     WalkPast,
     alone,
     naming,
+    renew_paused,
 )
 from shipmill.reconcile.tick_ports import Ended, Given, Ports
 
@@ -114,11 +115,12 @@ class Found:
 
 
 def before_reads(ports: Ports, given: Given, opened: Opened) -> Found | Ended:
-    """Steps 6 to 11: the bucket's pause before any GitHub read (S-114-9), a session running alone, the host's
-    own pauses, the pre-check and the hold"""
+    """Steps 6 to 11: the bucket's pause before any GitHub read (S-114-9), save the renewal of a working session's
+    claims (D-238), a session running alone, the host's own pauses, the pre-check and the hold"""
     host, step = ports.pauses.host, opened.step
     early = None if host is None else host.bucket()
     if early is not None:
+        renew_paused(step, opened.sessions)
         return paused_early(ports, given, opened, early)
     stall = alone(step, opened.sessions)
     if stall is not None and stall.action is Action.RUNNING and step.past.stops(stall):

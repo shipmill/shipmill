@@ -22,19 +22,34 @@ type Timed = Callable[[str], AbstractContextManager[None]]
 @dataclass(slots=True)
 class TickClaims:
     """The claims of one tick. make: the refs' reader and writer, asked for at the first use, None where the
-    repo has no writer"""
+    repo has no writer; urgent: the same refs read and written at the write's reserve (D-238), for a renewal on
+    a tick the bucket's pause ends, make's where it is None"""
 
     make: Callable[[], ClaimsHub | None]
     timed: Timed
     now: dt.datetime
     dry_run: bool = False
+    urgent: Callable[[], ClaimsHub | None] | None = None
     _hub: list[ClaimsHub | None] = field(default_factory=list, init=False)  # () until made
+    _urgent: list[ClaimsHub | None] = field(default_factory=list, init=False)
     _reads: list[ClaimRead] | None = field(default=None, init=False)
 
     def hub(self) -> ClaimsHub | None:
         if not self._hub:
             self._hub.append(self.make())
         return self._hub[0]
+
+    def urgent_hub(self) -> ClaimsHub | None:
+        if self.urgent is None:
+            return self.hub()
+        if not self._urgent:
+            self._urgent.append(self.urgent())
+        return self._urgent[0]
+
+    def due(self, launch: Launch, minutes: Callable[[], int]) -> bool:
+        """S-102-9: whether a renewal of the launch's claims is due, GitHub unread"""
+        held = launch.claims
+        return held is not None and not self.dry_run and held.due(self.now, minutes())
 
     def reads(self) -> list[ClaimRead]:
         """Read once, by the first step that needs them"""
@@ -73,17 +88,17 @@ class TickClaims:
         except ShipmillError:
             return
 
-    def renew(self, launch: Launch, minutes: Callable[[], int]) -> Launch:
+    def renew(self, launch: Launch, minutes: Callable[[], int], *, urgent: bool = False) -> Launch:
         """S-102-9, S-116-15: a working session's claims, renewed once less than half of claim_minutes is left:
         the launch with its new until, the same one when none was due. minutes is asked only of a launch with
-        claims, GitHub only when a renewal is due"""
+        claims, GitHub only when a renewal is due; urgent, through the hub at the write's reserve (D-238)"""
         held = launch.claims
         if held is None or self.dry_run:
             return launch
         lease = minutes()
         if not held.due(self.now, lease):
             return launch
-        hub = self.hub()
+        hub = self.urgent_hub() if urgent else self.hub()
         if hub is None:
             return launch
         span = dt.timedelta(minutes=lease)

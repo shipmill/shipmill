@@ -1138,7 +1138,7 @@ def main(
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", allow_abbrev=False, help="run gh through a bucket's budget")
     run.add_argument("--bucket", required=True, type=Bucket)
-    run.add_argument("--priority", required=True, type=Priority, choices=[p for p in ORDER if p is not Priority.WRITE])
+    run.add_argument("--priority", required=True, type=Priority, choices=ORDER)  # write: D-238's renewal reads
     run.add_argument("gh", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     gh = list(args.gh[1:] if args.gh[:1] == ["--"] else args.gh)
