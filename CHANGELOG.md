@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.443.0] - 2026-12-29
+
+### Changed
+
+- Three of the closed read's helpers in `domain` read typed values instead of GitHub's issue node: `person_item` reads an item's labels, `workflow_upgrade` its opener's login, whether a Bot, its labels and body (forge's `upgrade_node` reads them off a node), and `closed_vetoed` the comments and whether each is owed a reading; the closed query's page size `CLOSED_COMMENTS_CAP` moved to `forge/triage_facts.py`. `state triage` prints the same rows (#3430)
+
 ## [0.442.1] - 2026-12-29
 
 ### Fixed
@@ -6454,7 +6460,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.442.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.443.0...HEAD
+[0.443.0]: https://github.com/shipmill/shipmill/compare/v0.442.1...v0.443.0
 [0.442.1]: https://github.com/shipmill/shipmill/compare/v0.442.0...v0.442.1
 [0.442.0]: https://github.com/shipmill/shipmill/compare/v0.441.0...v0.442.0
 [0.441.0]: https://github.com/shipmill/shipmill/compare/v0.440.3...v0.441.0
