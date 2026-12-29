@@ -2410,6 +2410,21 @@ def test_3798_nothing_is_promoted_from_an_environment_whose_turn_stopped(setup: 
     assert hub.dispatched == []
 
 
+def test_3798_nothing_is_promoted_from_a_stopped_source_the_config_lists_after_its_target(
+    setup: tuple[Repo, FakeHttp],
+) -> None:
+    repo, http = setup
+    staging, production = ENVIRONMENTS.split("[environments.production]")
+    repo.write(repo.policy_file, POLICY + "[environments.production]" + production + staging)
+    [deployment] = repo.github.envs["staging"]
+    run(repo, http, minutes(0))
+    hub = unreadable(repo, unwritten=deployment.id)
+    done = whole_pass(repo, http, minutes(61))
+    assert done.failed == (f"staging: stopped: {BAD_GATEWAY}",)
+    assert hub.dispatched == []
+    assert [r.environment for r in done.reports] == ["production", "staging"]  # the config's order
+
+
 def test_3798_an_error_of_several_lines_stays_on_one_row() -> None:
     report = Report("staging", "-", "not read", "not read: gh failed:\n  HTTP 502 | retry")
     assert summary([report], False).splitlines()[-1] == (

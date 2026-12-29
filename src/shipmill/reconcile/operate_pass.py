@@ -238,6 +238,25 @@ def _branch(ref: str, tags: Sequence[Tag]) -> bool:
     return ref.removeprefix("refs/heads/") not in {t.name for t in tags}
 
 
+def _sources_first(environments: Mapping[str, Environment]) -> list[str]:
+    """The environments in the order the run acts on them: each after the one it is promoted
+    from, so a source whose turn stopped is known before its target's promotion is weighed
+    (#3798); otherwise in the config's order, which the report keeps"""
+    order: list[str] = []
+
+    def place(name: str) -> None:
+        if name in order:
+            return
+        source = environments[name].source
+        if source is not None and source in environments:
+            place(source)
+        order.append(name)
+
+    for name in environments:
+        place(name)
+    return order
+
+
 def _told(name: str, did: Rollback | CommitRollback | str, refused: list[str]) -> str:
     """What an incident's step did, for the report; a rollback GitHub refused is added to refused"""
     if isinstance(did, str):
@@ -292,11 +311,11 @@ def operate(
     found = incidents(policy, github) if checked or failed or unchecked else []
     known = [i for i in found if isinstance(i, Incident)]
     commits = [i for i in found if isinstance(i, CommitIncident)]
-    reports = []
+    reports: dict[str, Report] = {}
     refused: list[str] = []  # GitHub's refusals of a rollback, by environment (S-125-9, #3797)
-    for name in environments:
+    for name in _sources_first(environments):
         if name not in observed:
-            reports.append(Report(name, "-", "not read", failures[name]))
+            reports[name] = Report(name, "-", "not read", failures[name])
             continue
         seen = observed[name]
         target = _bake_target(seen.env, environments)
@@ -350,8 +369,9 @@ def operate(
             failures[name] = f"stopped: {exc}"
             actions.append(failures[name])
         health = _health_text(seen, target, rollback_after, now)
-        reports.append(Report(name, running(seen), health, "; ".join(actions)))
-    return Pass(tuple(reports), tuple(refused), tuple(f"{name}: {why}" for name, why in failures.items()))
+        reports[name] = Report(name, running(seen), health, "; ".join(actions))
+    told = tuple(f"{name}: {failures[name]}" for name in environments if name in failures)
+    return Pass(tuple(reports[name] for name in environments), tuple(refused), told)
 
 
 def _cell(text: str) -> str:
