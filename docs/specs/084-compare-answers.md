@@ -110,8 +110,9 @@ the `issues` permission operate already has. A line of a body
 Changes answers: items, orders
 ```
 
-explains a difference on each probe it names. A read that fails stops the run with the
-error (Q-1), writing nothing for that environment.
+explains a difference on each probe it names. A read that fails writes nothing for that
+environment: it is reported as not read with the error, nothing is promoted from it or to it,
+the other environments get their pass, and the run exits 2 naming it (Q-1, #3798).
 
 The outcome is one deployment status on the current deployment, written with
 `auto_inactive=false` as operate's other statuses are:
