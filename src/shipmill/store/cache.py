@@ -943,6 +943,14 @@ class NoReads:
         return {ref: Unread(ref, f"this item cache only writes: it reads no item ({ref})") for ref in refs}
 
 
+def _unwritten(why: object, stale: Sequence[ItemRef]) -> str:
+    """Why `record` wrote nothing more, on one line, with the items whose rows it was to drop and didn't"""
+    said = " ".join(str(why).split())
+    if not stale:
+        return said
+    return f"{said}; not dropped, so a row an earlier read left may be stale: {', '.join(map(str, stale))}"
+
+
 def record(
     folder: Path,
     facts: Iterable[ItemFacts],
@@ -954,18 +962,26 @@ def record(
 ) -> str | None:
     """Spec 158: a reader's full reads written to the cache in folder, each in its own short
     transaction, a write the cache refuses (S-158-29) left out, and the rows of the items whose
-    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None.
+    facts the read refused dropped, so none is served stale (#2915); why it couldn't write, or None:
+    a damaged or locked cache costs its caller nothing but the write (#3815), and the reason names
+    the refused items whose rows it couldn't drop.
     login is the --bot-login the facts were extracted with, which each row records (S-158-31)"""
-    cache = Cache(folder, NoReads(), listed_mounts=mounts, login=lambda: login)
+    stale = list(refused)
+    try:
+        cache = Cache(folder, NoReads(), listed_mounts=mounts, login=lambda: login)
+    except (OSError, ShipmillError) as error:
+        return _unwritten(error, stale)
     try:
         if cache.mode is not Mode.WRITE:
-            return cache.why
-        dropped = list(refused)
-        if dropped:
-            cache.forget(dropped)
+            return _unwritten(cache.why, stale)
+        if stale:
+            cache.forget(stale)
+            stale = []
         for found in facts:
             cache.write(found, read_at)
         return None
+    except (OSError, ShipmillError) as error:
+        return _unwritten(error, stale)
     finally:
         cache.close()
 
