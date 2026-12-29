@@ -109,3 +109,25 @@ def test_3806_a_committed_workflow_that_is_not_utf_8_is_an_error_that_names_it(t
     push(tmp_path / "seed")
     with pytest.raises(ShipmillError, match=r"^\.github/workflows/release\.yml is not UTF-8 "):
         workflow_files.at_landing_head(Git(root))
+
+
+def commit_named(root: Path, names: list[bytes]) -> str:
+    """A commit whose .github/workflows holds a file by each raw name, which a checkout on macOS can't write"""
+
+    def out(*args: str, stdin: bytes = b"") -> bytes:
+        return subprocess.run(["git", *args], cwd=root, input=stdin, check=True, capture_output=True).stdout.strip()
+
+    blob = out("hash-object", "-w", "--stdin", stdin=CI.encode())
+    tree = out("mktree", "-z", stdin=b"".join(b"100644 blob " + blob + b"\t" + name + b"\0" for name in names))
+    for folder in (b"workflows", b".github"):
+        tree = out("mktree", "-z", stdin=b"040000 tree " + tree + b"\t" + folder + b"\0")
+    return out("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", tree.decode(), "-m", "names").decode()
+
+
+def test_3806_a_committed_workflow_whose_name_is_not_utf_8_is_an_error_that_names_it(root: Path) -> None:
+    """Beside a file that is no workflow, such a name is skipped as the file is"""
+    beside = commit_named(root, [b"ci.yaml", b"caf\xe9.md"])
+    assert workflow_files.at(Git(root), beside) == {".github/workflows/ci.yaml": CI}
+    named = commit_named(root, [b"ci.yaml", b"caf\xe9.yml"])
+    with pytest.raises(ShipmillError, match=r"^\.github/workflows/caf�\.yml at [0-9a-f]+ has a name that is not "):
+        workflow_files.at(Git(root), named)
