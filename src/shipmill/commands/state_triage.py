@@ -892,7 +892,7 @@ class Run:
         # S-158-31: the login it extracted with
         why = cache.record(folder, whole, self.now, refused, login=self.asked.setup.bot_login, mounts=mounts())
         if why is not None:
-            self.say(f"item cache: read-only: {why}")
+            self.say(f"item cache: not written: {why}")
 
     def open_states(self, read: OpenRead, opportunities: Mapping[int, Ref | None]) -> States:
         """The state of each item the open issues' holds name, and of each grouped request's

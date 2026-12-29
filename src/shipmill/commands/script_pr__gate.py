@@ -765,7 +765,7 @@ def record_pull(
         folder, [facts], read_at, login=bot_login, mounts=mounts()
     )  # S-158-31: the login it extracted with
     if why is not None:
-        notes.write(f"item cache: read-only: {why}\n")
+        notes.write(f"item cache: not written: {why}\n")
 
 
 type Kept = tuple[VerdictKey, StoredVerdict]
