@@ -226,6 +226,15 @@ def near_miss(name: str, names: Iterable[str]) -> str | None:
     return found if found is not None and edits[found] <= NEAR else None
 
 
+def lost_table(found: Mapping[str, Any], declared: Iterable[str], guards: Iterable[str]) -> str | None:
+    """Why a table of found that isn't declared would lose one of guards unseen: its name is a near miss of the
+    guard's (D-234), None without one. A key that is no table sets no guard, so it is passed over"""
+    for name in sorted(set(found) - set(declared)):
+        if isinstance(found[name], dict) and (meant := near_miss(name, guards)):
+            return f"[{name}] is no table shipmill knows; did you mean [{meant}]?"
+    return None
+
+
 def _edits(one: str, other: str) -> int:
     """The Levenshtein distance"""
     row = list(range(len(other) + 1))
