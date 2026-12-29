@@ -197,9 +197,10 @@ def item_roles(issue: dict[str, Any]) -> list[str]:
     return label_roles(issue_labels(issue))
 
 
-def person_item(issue: dict[str, Any]) -> bool:
-    """A person's item: labelled human or role:<name> (spec 017, spec 036)"""
-    return bool(item_roles(issue))
+def person_item(labels: Labels) -> bool:
+    """A person's item, by its labels: labelled human or role:<name> (spec 017, spec 036). #3430:
+    it reads the labels its caller read from the node (issue_labels) or the facts"""
+    return bool(label_roles(labels))
 
 
 def unique(names: list[str]) -> tuple[str, ...]:
@@ -1589,6 +1590,13 @@ def unread_after_decided(issue: Mapping[str, Any], bot_login: str | None) -> str
     person's (may_veto) is owed one"""
     comments = comment_tuples(issue, bot_login)
     owing = readings.node_unread(issue["comments"]["nodes"], item_marks.HOME, bot_login)
+    return unread_owed(comments, owing, bot_login)
+
+
+def unread_owed(comments: Sequence[Comment], owing: Sequence[bool | None], bot_login: str | None) -> str | None:
+    """unread_decided over an item's comments and whether each is owed a reading
+    (readings.node_unread, by its place): one read without its databaseId (None) can bind no
+    reading, so a person's (may_veto) is owed one (#3430: the typed half of unread_after_decided)"""
     return unread_decided(
         comments,
         bot_login,
@@ -2034,7 +2042,7 @@ def stale_handoff(issue: dict[str, Any], bot_login: str | None) -> tuple[str, st
     comment (still_waits) came after the parent's close; with no close time, no comment can be
     dated after it"""
     parent = issue.get("parent")
-    if not parent or parent.get("state") != "CLOSED" or not person_item(issue):
+    if not parent or parent.get("state") != "CLOSED" or not person_item(issue_labels(issue)):
         return None
     closed = parent.get("closedAt")
     if closed and still_waits(issue["comments"]["nodes"], bot_login, timestamp(closed)):

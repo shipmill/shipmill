@@ -1,6 +1,7 @@
 """The triage read's nodes as `domain.ItemFacts`: a closed issue's, a related item's, and each item
 source over what one read holds (ReadItems, RelationNodes) or over GitHub's states (StateReads);
-and how far back a closed issue's comments are read (check_due, reading_due, closed_comments_due).
+and how far back a closed issue's comments are read (check_due, reading_due, closed_comments_due,
+CLOSED_COMMENTS_CAP).
 
 Lifted from `state/triage.py` (spec 169, slice 7).
 """
@@ -13,7 +14,6 @@ from typing import Any
 from shipmill.domain.author import app_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_marks, readings
-from shipmill.domain.items.closed_rules import CLOSED_COMMENTS_CAP
 from shipmill.domain.items.item import Closed, CloseEvent, ItemFacts
 from shipmill.domain.items.item_rules import DECISION_LABEL, UPSTREAM_LABEL, person_item, timestamp
 from shipmill.domain.items.item_text import UTC, Ref, by_agent, dig, fold, issue_labels, login, ref_of, trusted
@@ -213,6 +213,8 @@ def readable_closed(issue: dict[str, Any], repo: tuple[str, str], bot_login: str
 # the facts are built: GitHub's answer is forge's to read, so these moved here as they were from
 # `domain/items/closed_rules.py`
 
+CLOSED_COMMENTS_CAP = 5  # comments(last: 5) of a closed issue in CLOSED_AND_TAGS
+
 
 def check_due(issue: dict[str, Any]) -> bool:
     """fetch's read, before the --bot-login is known, of whether a closed issue owes a check
@@ -223,7 +225,8 @@ def check_due(issue: dict[str, Any]) -> bool:
     (reading_due)"""
     if issue["stateReason"] != "COMPLETED":
         return False
-    if not person_item(issue) and UPSTREAM_LABEL in issue_labels(issue):
+    labels = issue_labels(issue)
+    if not person_item(labels) and UPSTREAM_LABEL in labels:
         return False
     body = str(issue.get("body") or "")
     if not by_agent(body):
@@ -257,7 +260,7 @@ def reading_due(issue: dict[str, Any]) -> bool:
     asks = DECISION_LABEL in labels and UPSTREAM_LABEL not in labels
     if not asks and (issue["stateReason"] != "COMPLETED" or by_agent(str(issue.get("body") or ""))):
         return False
-    if not asks and not person_item(issue) and UPSTREAM_LABEL in labels:
+    if not asks and not person_item(labels) and UPSTREAM_LABEL in labels:
         return False
     nodes = dig(issue, "comments", "nodes")
     if not isinstance(nodes, list) or len(nodes) < CLOSED_COMMENTS_CAP:

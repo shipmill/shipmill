@@ -244,6 +244,7 @@ from shipmill.domain.items.item_rules import unlinked_of as unlinked_of
 from shipmill.domain.items.item_rules import unowned_facts as unowned_facts
 from shipmill.domain.items.item_rules import unread_after_decided as unread_after_decided
 from shipmill.domain.items.item_rules import unread_decided as unread_decided
+from shipmill.domain.items.item_rules import unread_owed as unread_owed
 from shipmill.domain.items.item_rules import unread_reply as unread_reply
 from shipmill.domain.items.item_rules import upgrade_issue as upgrade_issue
 from shipmill.domain.items.item_rules import upstream_note as upstream_note

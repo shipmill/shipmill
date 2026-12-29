@@ -18,6 +18,7 @@ from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_text
+from shipmill.forge import item_facts
 from shipmill.state import triage as triage_state
 
 from . import configs, questions, threads, triage_rules, verdicts, watch_out
@@ -286,7 +287,7 @@ def upgrade(
 def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_trusted() -> None:
     item = upgrade()
     assert item["author"] == {"__typename": "Bot", "login": "github-actions"}
-    assert triage_text.workflow_upgrade(item)
+    assert item_facts.upgrade_node(item)
     assert state(item, trusted_only=True) == "NEW"
     assert state(item, bot_login=BOT, trusted_only=True) == "NEW"
     assert state(upgrade(body=f"{UPGRADE_LINE}\r\nbody"), trusted_only=True) == "NEW"
@@ -311,7 +312,7 @@ def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_truste
 )
 def test_d30_any_other_workflow_issue_stays_untrusted(body: str, labels: tuple[str, ...]) -> None:
     item = upgrade(body=body, labels=labels)
-    assert not triage_text.workflow_upgrade(item)
+    assert not item_facts.upgrade_node(item)
     assert state(item, trusted_only=True) == "UNTRUSTED"
     assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", f"opened by @{WORKFLOW} (none)")
 
@@ -330,8 +331,24 @@ def test_d30_any_other_workflow_issue_stays_untrusted(body: str, labels: tuple[s
 def test_d30_only_the_github_actions_bot_counts(author: dict[str, str] | None) -> None:
     item = upgrade()
     item["author"] = author
-    assert not triage_text.workflow_upgrade(item)
+    assert not item_facts.upgrade_node(item)
     assert state(item, trusted_only=True) == "UNTRUSTED"
+
+
+def test_d30_gated_reads_an_outsiders_issue_untrusted_before_its_labels_and_body() -> None:
+    """#3430: gated asks D-30 of a Bot's issue alone, as upgrade_node does, so a person's
+    untrusted issue reads UNTRUSTED by its author alone, its labels and body unread"""
+    item = {"author": {"__typename": "User", "login": "eve"}, "authorAssociation": "NONE"}
+    assert not item_facts.upgrade_node(item)
+    assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", "opened by @eve (none)")
+
+
+def test_d30_another_bots_issue_reads_untrusted_before_its_labels_and_body() -> None:
+    """#3430: D-30 reads labels and body of github-actions[bot]'s issue alone, as before the
+    typed rule, so another Bot's untrusted issue reads UNTRUSTED by its author alone"""
+    item = {"author": {"__typename": "Bot", "login": "dependabot"}, "authorAssociation": "NONE"}
+    assert not item_facts.upgrade_node(item)
+    assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", "opened by @dependabot[bot] (none)")
 
 
 # -- watch_state.py's intake rows

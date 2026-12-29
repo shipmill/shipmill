@@ -35,7 +35,7 @@ from shipmill.domain.items.item_rules import (
     settled,
     timestamp,
     turns,
-    unread_after_decided,
+    unread_owed,
     upstream_note,
     vetoed,
     waiting_rule,
@@ -109,7 +109,7 @@ def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str, bot_l
     (item_depends) and the forge's relations; None for one neither triaged nor a person's item,
     which has none"""
     triaged = bool(triage_comments(issue["comments"]["nodes"], bot_login))
-    if not (triaged or person_item(issue)):
+    if not (triaged or person_item(issue_labels(issue))):
         return None
     return [*item_depends(issue, repo, bot_login), *native_holds(issue)]
 
@@ -158,15 +158,16 @@ def waits_on_decision(
 
 
 def closed_vetoed(
-    issue: dict[str, Any], bot_login: str | None, maintainers: Maintainers = None
+    comments: Sequence[Comment], owing: Sequence[bool | None], bot_login: str | None, maintainers: Maintainers = None
 ) -> tuple[str, str] | None:
     """VETOED for a closed issue labelled decided (the query picks those updated in the veto
     window) that holds an unanswered trusted veto, a maintainer's relayed one too (D-103); None
-    otherwise, which reports nothing"""
-    who = vetoed(comment_tuples(issue, bot_login), bot_login, maintainers)
+    otherwise, which reports nothing. #3430: it reads the issue's comments (comment_tuples) and
+    whether each is owed a reading (readings.node_unread), as its caller read them"""
+    who = vetoed(comments, bot_login, maintainers)
     if who is not None:
         return "VETOED", f"closed, vetoed by @{who}"
-    waiting = unread_after_decided(issue, bot_login)
+    waiting = unread_owed(comments, owing, bot_login)
     return None if waiting is None else ("VETOED", f"closed, @{waiting}'s comment unread, maybe a veto")
 
 
@@ -182,16 +183,22 @@ def unread_upgrade(body: str) -> bool:
     return config_marks.unread(body, config_marks.UPGRADE)
 
 
-def workflow_upgrade(issue: dict[str, Any]) -> bool:
+def workflow_opener(who: str, bot: bool) -> bool:
+    """D-30's opener: the Bot github-actions[bot], a User of a like name never; asked before an
+    issue's labels and body are read, so only its issue's are (#3430)"""
+    return bot and same_login(who, WORKFLOW_BOT)
+
+
+def workflow_upgrade(who: str, bot: bool, labels: Labels, body: str | None) -> bool:
     """D-30: an issue the release workflow opened for a config upgrade, which an unattended
     session takes up too: authored by the Bot github-actions[bot] (a User of a like name
     never counts), labelled shipmill-upgrade, opened by the upgrade pair. Any other
-    github-actions[bot] issue stays untrusted, a legacy one with no pair too"""
-    author = issue.get("author")
-    if not author or author.get("__typename") != "Bot" or not same_login(login(author), WORKFLOW_BOT):
+    github-actions[bot] issue stays untrusted, a legacy one with no pair too. #3430: it reads
+    its opener's login (as login() spells it) and whether a Bot, its labels and its body, as the
+    caller read them (forge's upgrade_node over a node)"""
+    if not workflow_opener(who, bot):
         return False
-    labels = issue_labels(issue)
-    return UPGRADE_LABEL in labels and upgrade_id(issue["body"]) is not None
+    return UPGRADE_LABEL in labels and body is not None and upgrade_id(body) is not None
 
 
 def direction_issue(issue: dict[str, Any], bot_login: str | None) -> bool:
@@ -350,7 +357,12 @@ def gated(
     facts read from it, such as one read without its comments' times. Each state as gate_rule
     says; tests/test_s158_triage_facts.py holds the two equal"""
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-    if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
+    bot = (issue.get("author") or {}).get("__typename") == "Bot"
+    if (
+        trusted_only
+        and not trusted(author, association, bot_login)
+        and not (workflow_opener(author, bot) and workflow_upgrade(author, bot, issue_labels(issue), issue.get("body")))
+    ):
         return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
     labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:

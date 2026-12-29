@@ -12,7 +12,16 @@ import json
 from typing import Any, cast
 
 from shipmill import item_facts, item_rules, model
-from shipmill.domain.items import intake_answers, intake_rows, item_text, plan_answers, plan_rule, triage_text
+from shipmill.domain.items import (
+    intake_answers,
+    intake_rows,
+    item_marks,
+    item_text,
+    plan_answers,
+    plan_rule,
+    readings,
+    triage_text,
+)
 from shipmill.forge import watch_reads
 
 from . import plans, threads
@@ -307,13 +316,47 @@ def test_s160_21_a_closed_decided_items_typed_veto_holds_until_read() -> None:
     read it, read without its databaseId too; its reading says whether it is a veto"""
     unread = ("VETOED", "closed, @amy's comment unread, maybe a veto")
     typed = decided(said("veto: keep it open", 11))
-    assert triage_text.closed_vetoed(typed, BOT) == unread
+    assert (
+        triage_text.closed_vetoed(
+            item_rules.comment_tuples(typed, BOT),
+            readings.node_unread(typed["comments"]["nodes"], item_marks.HOME, BOT),
+            BOT,
+        )
+        == unread
+    )
     numbered = decided({**said("veto: keep it open", 11), "databaseId": 77})
-    assert triage_text.closed_vetoed(numbered, BOT) == unread
-    assert triage_text.closed_vetoed(read(typed, 1, veto="yes"), BOT) == ("VETOED", "closed, vetoed by @amy")
-    assert triage_text.closed_vetoed(read(typed, 1, done="yes"), BOT) is None
+    assert (
+        triage_text.closed_vetoed(
+            item_rules.comment_tuples(numbered, BOT),
+            readings.node_unread(numbered["comments"]["nodes"], item_marks.HOME, BOT),
+            BOT,
+        )
+        == unread
+    )
+    assert triage_text.closed_vetoed(
+        item_rules.comment_tuples(read(typed, 1, veto="yes"), BOT),
+        readings.node_unread(read(typed, 1, veto="yes")["comments"]["nodes"], item_marks.HOME, BOT),
+        BOT,
+    ) == ("VETOED", "closed, vetoed by @amy")
+    assert (
+        triage_text.closed_vetoed(
+            item_rules.comment_tuples(read(typed, 1, done="yes"), BOT),
+            readings.node_unread(read(typed, 1, done="yes")["comments"]["nodes"], item_marks.HOME, BOT),
+            BOT,
+        )
+        is None
+    )
     # an outsider's typed veto is owed no reading and holds nothing
-    assert triage_text.closed_vetoed(decided(said("veto", 11, author="eve", association="NONE")), BOT) is None
+    assert (
+        triage_text.closed_vetoed(
+            item_rules.comment_tuples(decided(said("veto", 11, author="eve", association="NONE")), BOT),
+            readings.node_unread(
+                decided(said("veto", 11, author="eve", association="NONE"))["comments"]["nodes"], item_marks.HOME, BOT
+            ),
+            BOT,
+        )
+        is None
+    )
 
 
 def test_s160_21_a_trusted_reply_carrying_a_pasted_agent_line_is_read_before_the_wait() -> None:
@@ -340,7 +383,14 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     bound = item_rules.comment_tuples(vetoing, BOT)[-1].read
     assert bound is not None and set(bound.values) == {"of", "edited", "v", "done"}
     assert item_rules.vetoed(item_rules.comment_tuples(vetoing, BOT), BOT, frozenset()) is None
-    assert triage_text.closed_vetoed(vetoing, BOT) is None
+    assert (
+        triage_text.closed_vetoed(
+            item_rules.comment_tuples(vetoing, BOT),
+            readings.node_unread(vetoing["comments"]["nodes"], item_marks.HOME, BOT),
+            BOT,
+        )
+        is None
+    )
     thread = {**vetoing, "closingIssuesReferences": {"nodes": []}, "repository": {"nameWithOwner": REPO}}
     assert gate_vetoes.vetoes_of(5, thread, {}, (), BOT, frozenset()) == ()
     holding = read({**item(said("waiting on #12", 11, **eve)), **assignee}, 0, holds=(model.ItemRef(REPO, 12),))
