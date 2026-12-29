@@ -3118,3 +3118,28 @@ def test_3835_a_failure_from_before_the_health_checks_failed_is_said_too(rolling
     rolling.passes(10)
     [comment] = told_of_failure(rolling)
     assert url in comment and rolling.recorded() == rolling.said("proposed")
+
+
+def test_3835_an_approved_rollback_that_succeeds_while_the_pass_reads_did_not_fail(rolling: Rolling) -> None:
+    """The first rollback's deployment failed; the approved one ends, its deployment made, between the reads"""
+    rolling.passes()
+    rolling.target_deploys(2, S.IN_PROGRESS, S.FAILURE)
+    run_ends(rolling, "failure")
+    rolling.passes(5)
+    assert rolling.recorded() == rolling.said("proposed") and len(told_of_failure(rolling)) == 1
+    rolling.hub.now = minutes(rolling.at + 6)
+    approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
+    old = rolling.hub
+    hub = Finishing(
+        envs=old.envs,
+        statuses=old.statuses,
+        issues=old.issues,
+        labels=old.labels,
+        runs=old.runs,
+        comments=old.comments,
+        dispatched=old.dispatched,
+    )
+    rolling.hub = rolling.repo.github = hub
+    hub.during = rolling
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("rolled-back") and len(told_of_failure(rolling)) == 1

@@ -95,8 +95,10 @@ def rollback_started(
     ref = rollback_branch(env.name) if env.push else to
     runs = [r for r in github.workflow_runs(env.workflow, ref) if r.created_at >= since]
     found = target_deployments(env, deployments, bad, to)
-    if not found and runs and runs[0].status == "completed":
-        # the deployments were read before the runs: one that ended in between made its deployment since
+    made = {d.id: d.created_at for d in deployments}
+    if runs and runs[0].status == "completed" and not any(made[d] >= runs[0].created_at for d in found):
+        # the deployments were read before the runs: one that ended in between made its deployment since,
+        # though an earlier attempt's shows already
         found = target_deployments(env, github.deployments(env.name), bad, to)
     if found:
         how = f"deployment {found[0]}"
