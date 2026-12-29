@@ -7,7 +7,7 @@ from functools import cached_property
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate import decision_log, spec_format, spec_names
+from shipmill.domain.gate import spec_format, spec_names
 from shipmill.domain.gate.decision_log import Superseded
 from shipmill.domain.gate.spec_format import Spec
 from shipmill.host.decision_file import DecisionFile
@@ -99,7 +99,7 @@ def log_states(root: Path, given: Path | None) -> tuple[str, Mapping[int, Supers
     """The working tree's decisions log, so a D-n a spec's pull request adds counts: its path and what
     superseded each; None without a log"""
     log = DecisionFile.found(root, given)
-    return None if log is None else (log.path.as_posix(), decision_log.states(log.text()))
+    return None if log is None else (log.path.as_posix(), log.log().states())
 
 
 def contradictions(

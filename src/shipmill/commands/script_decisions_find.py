@@ -9,7 +9,7 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.gate import decision_log
-from shipmill.host.decision_file import DecisionFile
+from shipmill.host.decision_file import LOG_HELP, DecisionFile
 
 NAME = "script decisions find"
 HELP = "the active decisions a path or a word falls under; exits 1 when the log has none"
@@ -42,14 +42,14 @@ class Applying(ops.Result):
 
 def run(argv: Sequence[str]) -> Applying:
     parser = arguments(NAME, f"Print {HELP}. A path matches a path, glob or folder of an entry's Applies to.")
-    parser.add_argument("--file", type=Path, help="the log (default: DECISIONS.md or docs/decisions.md)")
+    parser.add_argument("--file", type=Path, help=LOG_HELP)
     parser.add_argument("--all", action="store_true", help="include superseded entries")
     parser.add_argument("terms", nargs="+", metavar="TERM")
     args = parser.parse_args(argv)
     log = DecisionFile.found(args.repo, args.file)
     if log is None:
         return Applying(NAME, Outcome.NO_LOG, ())
-    entries, _ = decision_log.parse(log.text())
+    entries, _ = log.log().read()
     found = tuple(
         Decision(f"D-{entry.number}", entry.title, entry.fields.get("Rule", ""))
         for entry in entries

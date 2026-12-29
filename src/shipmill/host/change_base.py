@@ -4,10 +4,11 @@ from pathlib import PurePosixPath
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.decision_log import LOGS
+from shipmill.domain.gate.decision_log import log_files
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.protected import REVIEW, Protected, protected_areas
 from shipmill.domain.release.workflow_file import is_workflow
+from shipmill.host.decision_file import blobs
 from shipmill.host.git import Git
 from shipmill.policy import rubric
 from shipmill.policy.change_base import ChangeBase
@@ -37,5 +38,7 @@ def read(git: Git, ref: str, settings: Settings) -> ChangeBase:
             protected[name] = tuple(protected_areas(text(name), name))
         except GateError as error:
             raise ShipmillError(f"{error} (at {ref})") from error
-    log = next((text(name) for name in LOGS if name in names), None)
+    files = log_files(names)
+    texts = blobs(git.root, [f"{ref}:{name}" for name in files])
+    log = "\n".join((found or b"").decode("utf-8") for found in texts) if files else None
     return ChangeBase(settings, protected, log, {name: text(name) for name in filter(is_workflow, names)})

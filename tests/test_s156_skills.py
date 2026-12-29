@@ -7,6 +7,8 @@ from pathlib import Path
 
 from shipmill.domain.gate.command_rules import substitutions
 
+from . import own_log
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 RESOLVE = SKILLS / "github-issue-resolve" / "SKILL.md"
@@ -107,7 +109,7 @@ def test_s156_12_pr_opens_text_flags_are_shown_in_single_quotes() -> None:
 
 
 def test_s156_13_d189_refines_d187_with_the_opening_of_a_pull_request() -> None:
-    text = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    text = own_log.text()
     entry = text[text.index("## D-189:") :]
     entry = entry[: entry.index("\n## ", 1)]
     assert entry.startswith("## D-189: An agent's pull request is opened by shipmill pr open")

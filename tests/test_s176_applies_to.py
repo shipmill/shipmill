@@ -6,12 +6,14 @@ from pathlib import Path
 
 from shipmill.domain.gate.decision_log import LogEntry, parse
 
+from . import own_log
+
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = "src/shipmill/"
 
 
 def entries() -> list[LogEntry]:
-    found, problems = parse((ROOT / "docs" / "decisions.md").read_text(encoding="utf-8"))
+    found, problems = parse(own_log.text())
     assert problems == []
     return list(found)
 

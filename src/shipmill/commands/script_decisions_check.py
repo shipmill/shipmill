@@ -1,4 +1,5 @@
-"""`shipmill script decisions check`: the decisions log is well formed. No id is there twice, its supersede links agree
+"""`shipmill script decisions check`: the decisions log is well formed. No id is there twice, each entry
+of a folder is in the file named by its id, its supersede links agree
 both ways, each Zone names a zone of the decision policy (spec 030), and no git conflict marker is left in it"""
 
 from collections.abc import Sequence
@@ -9,8 +10,8 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate import decision_log
-from shipmill.host.decision_file import DecisionFile
+from shipmill.domain.gate.decision_log import NO_LOG
+from shipmill.host.decision_file import LOG_HELP, DecisionFile
 from shipmill.policy.decide import ZONES
 
 NAME = "script decisions check"
@@ -26,7 +27,7 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class LogChecked(ops.Result):
-    """The log's file and each problem in it"""
+    """The log's file or folder, and each problem in it"""
 
     outcome: Outcome
     file: str
@@ -35,11 +36,10 @@ class LogChecked(ops.Result):
 
 def run(argv: Sequence[str]) -> LogChecked:
     parser = arguments(NAME, f"Check {HELP}.")
-    parser.add_argument("--file", type=Path, help="the log (default: DECISIONS.md or docs/decisions.md)")
+    parser.add_argument("--file", type=Path, help=LOG_HELP)
     args = parser.parse_args(argv)
     log = DecisionFile.found(args.repo, args.file)
     if log is None:
-        raise ShipmillError(f"no {' or '.join(decision_log.LOGS)}: nothing has been decided yet")
-    entries, problems = decision_log.parse(log.text())
-    problems += decision_log.check(entries, tuple(ZONES))
+        raise ShipmillError(f"{NO_LOG}: nothing has been decided yet")
+    problems = log.log().problems(tuple(ZONES))
     return LogChecked(NAME, Outcome.PROBLEMS if problems else Outcome.PASSED, str(log.path), tuple(problems))

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Keep a repo's decisions log, the rules the maintainers settled: `shipmill script decisions <command>`, run with
-this script's arguments. `check`, `find` and `add` each have their own `--help`.
+this script's arguments. `check`, `find`, `add` and `split` each have their own `--help`.
 
 This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
 library only.

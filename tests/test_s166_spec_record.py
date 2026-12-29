@@ -6,8 +6,9 @@ import json
 import re
 from pathlib import Path
 
+from . import own_log
+
 ROOT = Path(__file__).resolve().parent.parent
-DECISIONS = ROOT / "docs" / "decisions.md"
 BUILD_LINES = Path(__file__).resolve().parent / "fixtures" / "s166_34_build_lines.json"
 
 BUILDS = {
@@ -28,7 +29,7 @@ built it; the last (#3277) states its lines in its own body"""
 
 def decision(number: int) -> str:
     """The text of `D-<number>`'s entry in the decisions log"""
-    text = DECISIONS.read_text(encoding="utf-8")
+    text = own_log.text()
     start = text.index(f"\n## D-{number}:")
     end = text.find("\n## D-", start + 1)
     return text[start : end if end != -1 else len(text)]

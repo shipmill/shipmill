@@ -24,7 +24,7 @@ def run(argv: Sequence[str], at: At[object] = desk) -> ops.Effect[SpecOpened]:
         action="append",
         default=[],
         metavar="PATH",
-        help="another file for the same commit, such as docs/decisions.md (repeatable)",
+        help="another file for the same commit, such as docs/decisions/D-7.md (repeatable)",
     )
     add("--body-file", type=Path, metavar="FILE", help="text for the body, after its `Spec for #N` line")
     add(

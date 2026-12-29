@@ -15,6 +15,7 @@ from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.reconcile.state_read import StateRead, WatchState
 
+from . import own_log
 from . import watch_out as watch
 from .test_sweep_reads import printed, upgrade_host
 from .test_watch_tiers import FAKE_GH, HEAD, NOW, known, pr
@@ -135,7 +136,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_s148_13_the_rule_is_recorded_in_two_places_and_the_310_rule_holds_the_guard_and_command_alone() -> None:
-    decisions = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    decisions = own_log.text()
     assert "## D-185: A skill script holds no logic" in decisions
     model = (ROOT / "docs" / "state-model.md").read_text(encoding="utf-8")
     assert "Where a rule lives is one of two places (D-185): **code**" in model and "or **prose**" in model
