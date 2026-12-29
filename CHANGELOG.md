@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.448.3] - 2026-12-29
+
+### Fixed
+
+- The gate no longer stops on every tick when an ended session left a tracked file changed in the gate's own checkout: with no session running, the tick saves the changes under the worktree's git dir (`shipmill-displaced/<UTC stamp>-edits/`), checks the copy, restores the files, says where the copy is and goes on. `shipmill status` and `shipmill factory` name each copy until you delete it. A person's main working tree is never touched, and when the changes can't be saved whole the tick stops as before (#3790)
+
 ## [0.448.2] - 2026-12-29
 
 ### Fixed
@@ -6513,7 +6519,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.3...HEAD
+[0.448.3]: https://github.com/shipmill/shipmill/compare/v0.448.2...v0.448.3
 [0.448.2]: https://github.com/shipmill/shipmill/compare/v0.448.1...v0.448.2
 [0.448.1]: https://github.com/shipmill/shipmill/compare/v0.448.0...v0.448.1
 [0.448.0]: https://github.com/shipmill/shipmill/compare/v0.447.0...v0.448.0
