@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Protocol
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, End, Handed, Running
 from shipmill.domain.gate.launch import Launch, Launches
 from shipmill.domain.gate.live_sessions import LiveChecked, LiveSessions, StallStop
@@ -170,6 +171,38 @@ def alone(step: RunningStep, sessions: Sequence[Session]) -> Holding | None:
     if found.action is Action.RUNNING and is_of(found, last) and last is not None:
         step.renew(last)
     return found
+
+
+def renew_paused(step: RunningStep, sessions: Sequence[Session]) -> None:
+    """D-238: a tick the bucket's pause ends still renews the claims of each of its sessions found working, the
+    newest's and the live ones' (S-102-9, S-116-15), at the write's reserve. A session's process is read only for
+    a renewal that is due; it stops no stalled session and records no end. A renewal GitHub refuses leaves those
+    claims to lapse, and the tick ends PAUSED all the same"""
+    claims = step.claims
+    launches = None if claims is None or step.dry_run else step.record.load()
+    if claims is None or launches is None:
+        return
+    minutes = step.lease.claim_minutes
+
+    def kept(launch: Launch, listed: bool) -> Launch:
+        if not claims.due(launch, minutes) or not (listed or works(step.machine, launch)):
+            return launch
+        try:
+            return claims.renew(launch, minutes, urgent=True)
+        except ShipmillError:
+            return launch
+
+    newest = kept(launches.newest, any(s.running and s.id == launches.newest.session for s in sessions))
+    others = tuple(kept(o, False) for o in launches.others)
+    if newest is not launches.newest and others == launches.others:
+        step.record.newest(newest)
+    elif others != launches.others:
+        step.record.save(Launches(newest, others))
+
+
+def works(machine: Machine, launch: Launch) -> bool:
+    found = machine.still_runs(launch)
+    return found is not None and not found.stalled
 
 
 def still(machine: Machine, last: Launch | None) -> Holding | None:

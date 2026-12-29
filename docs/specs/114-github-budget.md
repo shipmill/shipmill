@@ -126,6 +126,7 @@ counts no attempt, as S-095-4 says. A `disk` pause keeps spec 095's place in the
 - S-114-7: A write holds an exclusive flock on its bucket's lock file while gh runs and starts at least one second after the bucket's last write: two writes on one bucket at once run one after the other
 - S-114-8: A `github_limit` end writes `host/github_limit/<bucket>.json` for the gate's bucket with `resets_at` read with that bucket's own token; the pause lifts when that bucket's probe shows room, else by the clock, and holds no gate of another bucket: a session that ends on an installation's limit while the host login has room keeps that installation's gates paused until the installation's reset
 - S-114-9: While the gate's bucket has a holding `github_limit` pause or its ledger shows a resource at or below the `tick` reserve with its reset ahead, a tick makes no GitHub read, reads `PAUSED` naming the bucket, and starts no session
+  - Its one exception (D-238): such a tick, and one that reads GitHub's outage, still renews its working sessions' claims when due (S-102-9), their read and write at the `write` priority's reserve (through a shim at `write` priority on the tick's bucket and read token); a renewal GitHub refuses leaves the claim to lapse, and the tick still reads `PAUSED`
 - S-114-10: `watch_state.py` prints one `GATE_PAUSED github_limit` row per bucket whose pause holds, naming the bucket, and none for a lifted one
 
 ## Out of scope
