@@ -326,15 +326,28 @@ def _spent(kept: KeptTokens, token: UserToken, path: Path) -> UserToken | None:
     return None
 
 
+def _failed(answer: Answer) -> str | None:
+    """#3813: why an answer to the refresh neither grants nor refuses it, or None: a 5xx, a 429, a
+    body that isn't a JSON object, or another error status that names no OAuth error"""
+    status = f"status {answer.status}"
+    if answer.status >= 500 or answer.status == 429:
+        return status
+    try:
+        data = _object(answer, f"POST {ACCESS_TOKEN}")
+    except ShipmillError:
+        return "an answer that isn't a JSON object" if answer.status == 200 else status
+    return status if answer.status != 200 and _error(data) is None else None
+
+
 def refreshed(kept: KeptTokens, token: UserToken, home: Path, web: Web, now: dt.datetime) -> UserToken:
     """S-051-8: the token refreshed with its refresh token and stored again in home's file,
     atomically and 0600. A refresh token that is gone or expired, and a refresh GitHub refuses,
     delete the stored file and raise AsApp, unless another process stored a newer token in the
     file meanwhile (refresh tokens are single-use, so a concurrent refresh spends this one):
-    then that token is returned and the file kept. GitHub out of reach raises AsApp and keeps the
-    file. The App's client secret goes with the request when its file is in home
-    (client_secret_file); a secret file that can't be used raises AsApp before any request and
-    keeps the stored file"""
+    then that token is returned and the file kept. GitHub out of reach, or an answer that refuses
+    nothing (_failed), raises AsApp and keeps the file. The App's client secret goes with the
+    request when its file is in home (client_secret_file); a secret file that can't be used raises
+    AsApp before any request and keeps the stored file"""
     login = token.login
     path = user_file(token.app_id, login, home)
     if token.refresh_token is None or (
@@ -357,9 +370,14 @@ def refreshed(kept: KeptTokens, token: UserToken, home: Path, web: Web, now: dt.
         answer = web.send("POST", ACCESS_TOKEN, headers, urllib.parse.urlencode(fields).encode())
     except Unreachable:
         raise AsApp(f"GitHub couldn't be reached to refresh `@{login}`'s expired token") from None
+    if (failed := _failed(answer)) is not None:
+        raise AsApp(
+            f"GitHub failed to refresh `@{login}`'s expired token ({failed}); its stored file is kept, "
+            "and the next write tries again"
+        )
     try:
         data = _object(answer, f"POST {ACCESS_TOKEN}")
-        error = _error(data) if answer.status == 200 else f"status {answer.status}"
+        error = _error(data)
         granted = None if error is not None else _granted(data, now)
     except ShipmillError:  # an answer with no token in it: the refresh token may be spent, so the file is no use
         error, granted = "no token in its answer", None
