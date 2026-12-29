@@ -25,6 +25,7 @@ from .tick_world import NOW, World, calm, claims, config, issue, moved, ready
 
 FIRST, SECOND, THIRD = (str(uuid.UUID(int=n << 96 | 4 << 76 | 8 << 60)) for n in (1, 2, 3))
 STARTED = "Sun Oct  4 12:00:00 2026"
+TICK = Process(77, "Sun Oct  4 11:59:58 2026")  # the tick's own
 
 
 @dataclass
@@ -58,6 +59,9 @@ class Starts:
 
     def process(self, pid: int) -> Process:
         return Process(pid, STARTED if self.process_read else None)
+
+    def own(self) -> Process:
+        return TICK
 
     def stop(self, session: str) -> None:
         self.seen.append(f"stop {session}")

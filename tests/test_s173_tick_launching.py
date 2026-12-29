@@ -79,6 +79,7 @@ def test_s173_23_a_headless_session_starts_after_its_sandbox_claims_and_snapshot
         "clear the drafts",
         "write snapshot.json",
         "stop old",
+        "write gate.json",
         f"start {FIRST}",
         "write gate.json",
         "write the walk",
