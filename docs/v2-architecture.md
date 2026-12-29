@@ -93,7 +93,8 @@ A test reads every v2 module's imports (an AST walk, no new dependency) and hold
   protocols `domain` declares (`ItemSource`, `Hub`, `VerdictStore`), so an operation is tested
   with a fake and no network. It also holds the answers computed from the same facts that write nothing,
   such as `item_answer.py`, `host_checks.py` and the merge gate's rules: a module's folder says what it may
-  import, not that it writes
+  import, not that it writes. They stay in `ops`, not in `domain` or a package of their own, and a new
+  answer of that kind goes there too (D-248)
 - `forge`, `store` and `host` implement those protocols and hold no rule. `store` and `host` import
   neither each other nor `forge`; `forge` may import `host`, which it asks what a push would send
 - `reconcile` and `commands` call `ops` and read through `domain`'s protocols; neither writes
