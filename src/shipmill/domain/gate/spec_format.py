@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePath
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.decision_log import Superseded
+from shipmill.domain.gate.decision_log import Superseded, conflict_marker
 from shipmill.domain.gate.same_spec import SECTIONS
 from shipmill.domain.gate.spec_text import CRITERION, PROVEN_ID, STATUS
 from shipmill.domain.grammar import GOAL_ID, SPEC_NAME
@@ -111,6 +111,9 @@ def parse(path: PurePath, text: str) -> tuple[Spec | None, list[str]]:
     current: str | None = None
     seen: list[str] = []
     for n, line in enumerate(text.splitlines(), 1):
+        if (marker := conflict_marker(line)) is not None:
+            problem(n, marker)
+            continue
         if line.startswith("## "):
             current = line[3:].strip()
             if current not in SECTIONS:

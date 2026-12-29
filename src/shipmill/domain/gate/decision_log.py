@@ -59,13 +59,21 @@ def _bare(item: str) -> str:
     return text
 
 
+def conflict_marker(line: str) -> str | None:
+    """The problem with a line git left where a merge conflicted, in the log and in a spec alike (#3794), or
+    None. Inside a code block too, where git leaves one as anywhere; an example of one is indented"""
+    if CONFLICT.fullmatch(line) is None:
+        return None
+    return f"a git conflict marker, {line[:7]}; settle the conflict and take it out, or indent an example of one"
+
+
 def parse(text: str) -> tuple[list[LogEntry], list[str]]:
     """The entries, and every format problem found"""
     entries: list[LogEntry] = []
     problems: list[str] = []
     for n, line in enumerate(text.splitlines(), 1):
-        if CONFLICT.fullmatch(line):
-            problems.append(f"line {n}: a git conflict marker, {line[:7]}; settle the conflict and take it out")
+        if (marker := conflict_marker(line)) is not None:
+            problems.append(f"line {n}: {marker}")
             continue
         heading = HEADING.match(line)
         if heading:
