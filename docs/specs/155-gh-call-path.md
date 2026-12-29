@@ -153,6 +153,12 @@ take a `session` call past 90 s in all is not taken: so a `session` call gets th
 limit's 60 s wait and not its 120 s one, and an admission whose reset is further away than what is
 left of 90 s exits 75 as S-114-5's refusal does.
 
+One `shipmill gh` call makes several gh calls, some in the session's gh helper, so its bound is a
+moment: `SESSION_WAIT` after it starts, which it hands to each of them in `SHIPMILL_GH_WAIT_UNTIL`.
+No wait of any of them goes past it, a write's wait for its bucket's turn (S-114-7) included: a write
+whose turn doesn't come by then isn't sent, and the call exits 75 and says so, or ends with
+`WRITE_UNSURE` when an earlier run of it may have gone through (#3842).
+
 A call runs at most `LIMIT_TRIES` (4) times in all. A limit whose reset is beyond the call's bound
 is not waited out: the call exits `REFUSED_EXIT` (75) and its stderr ends
 `GitHub's <resource> limit of <bucket> is spent until <time>` (`GH_SPENT`), and the reset is saved
@@ -235,7 +241,7 @@ start), written with `O_APPEND` in one write, so concurrent writers never interl
 | `remaining`, `reset` | the resource's after the call, null when unknown |
 | `result` | `ok`, `failed`, `spent`, `refused` (admission), `unsure`, `landed` (a marker read back) |
 | `exit` | gh's last exit code, or 75 |
-| `waits` | each wait in order: `{"s": <seconds>, "why": "reserve" \| "primary" \| "past_reset" \| "secondary" \| "ambiguous" \| "transient"}` |
+| `waits` | each wait in order: `{"s": <seconds>, "why": "reserve" \| "primary" \| "past_reset" \| "secondary" \| "ambiguous" \| "transient" \| "turn"}`; `turn` is a write's wait for its bucket's turn inside a `shipmill gh` call, the only one the ledger holds |
 | `runs` | how many times gh ran |
 
 A ledger line that can't be written prints one stderr line and never stops gh. The first line of

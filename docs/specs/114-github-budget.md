@@ -63,12 +63,15 @@ folder, which its gh helper writes:
 A call through it sets `SHIPMILL_GH_BUDGET` to its bucket in gh's environment, and a call that
 finds it set runs gh as given, so a nested call never waits on its own lock. `shipmill gh` in a
 session is admitted twice, by itself and by the helper its gh is, and holds no lock while the
-helper takes the write turn.
+helper takes the write turn. Where a budget call runs behind it, the helper's or `forge.call`'s, its
+own admission only refuses, and leaves a reset within the bound for that call to wait out (#3842).
 
 A ledger file that can't be read or written (a full disk, an unwritable folder) costs one stderr
 line and holds no call back: gh still runs, a write without its turn. A write waits at most 5
 minutes for its bucket's turn (`TURN_WAIT`) and then runs without it, saying so, so a hung write
-stalls no other. A call whose gh reads its stdin (`-`, `@-`) isn't run again after the
+stalls no other. A write inside a `shipmill gh` call waits for its turn only within that call's 90
+seconds (spec 155, The bound); when the turn doesn't come by then the write isn't sent, and the call
+exits 75 saying so (#3842). A call whose gh reads its stdin (`-`, `@-`) isn't run again after the
 secondary limit, since its input went to the first attempt. A dry run of the gate writes no
 ledger record.
 
