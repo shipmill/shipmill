@@ -25,8 +25,8 @@ def in_checkout(root: Path) -> Mapping[str, str]:
 
 def at(git: Git, rev: str) -> Mapping[str, str]:
     """Those committed at rev, never the working tree's"""
-    listed = git.read("ls-tree", "-z", "--name-only", rev, "--", f"{WORKFLOWS_DIR}/").split("\0")
-    found = {path: git.show(rev, path) for path in sorted(listed) if is_workflow(path)}
+    listed = git.run("ls-tree", "-z", "--name-only", rev, "--", f"{WORKFLOWS_DIR}/").split("\0")
+    found = {path: _committed(git, rev, path) for path in sorted(listed) if is_workflow(path)}
     return {path: text for path, text in found.items() if text is not None}
 
 
@@ -43,11 +43,22 @@ def at_landing_head(git: Git) -> Mapping[str, str]:
     return at(git, f"refs/remotes/{REMOTE}/{branch}")
 
 
+def _committed(git: Git, rev: str, path: str) -> str | None:
+    try:
+        return git.show(rev, path)
+    except UnicodeDecodeError as exc:
+        raise _not_utf8(path, exc) from None
+
+
 def _text(data: bytes, path: Path) -> str:
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise ShipmillError(f"{path.as_posix()} is not UTF-8 ({exc}), so its jobs can't be read") from None
+        raise _not_utf8(path.as_posix(), exc) from None
+
+
+def _not_utf8(path: str, exc: UnicodeDecodeError) -> ShipmillError:
+    return ShipmillError(f"{path} is not UTF-8 ({exc}), so its jobs can't be read")
 
 
 def package_scripts(root: Path, working_directory: str | None) -> Scripts | None:
