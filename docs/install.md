@@ -971,8 +971,16 @@ naming it.
 
    ```
    Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
+   Read(~/.claude/plugins/cache/shipmill/**)
    Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
    ```
+
+   The `Read(...)` rule lets a session read the installed shipmill plugin's skills and
+   scripts, with the Read tool or a shell read such as `sed -n` or `grep`, and never write
+   them (#2221). A launch in the gate's checkout where setup puts it adds one more read-only
+   rule for that checkout alone, `Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)`, so a
+   session in its own worktree (`max_sessions` above 1) can run `git -C` on the checkout
+   around it; it never names another gate's checkout.
 
    Beside it, `HEADLESS_DENIED` is always denied, with `--sandbox` too (D-162): the tools an
    unattended session must never call, even when your user settings allow them:

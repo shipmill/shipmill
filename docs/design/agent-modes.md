@@ -132,12 +132,19 @@ section is what that takes.
 
 ```
 Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
+Read(~/.claude/plugins/cache/shipmill/**)
 Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
 ```
 
 These are the tools the skills call: the file tools, the skills and subagents they
 dispatch, peer messages, and `gh`, `git`, the skill scripts, and the checks run through
-`uv` or `uvx`. It keeps a prompt from blocking the session; it is not a sandbox, since
+`uv` or `uvx`. The `Read(...)` rule reads the installed shipmill plugin's skills and scripts
+outside the working directories, with the Read tool or a shell read, and writes nothing
+there; #2236's probe showed the rule lifts the path check for `ls`, `sed -n`, and `grep` too
+(#2221). A launch in the gate's checkout at `~/.local/share/shipmill/gates/<owner>/<repo>`,
+or in a session worktree under it, adds `Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)`
+for that repo alone (D-14), built from the checkout it starts in, never `gates/**`, which
+would reach every gate's checkout on the host. It keeps a prompt from blocking the session; it is not a sandbox, since
 `git`, `gh`, and `uv run` can each run arbitrary code (the trust filter below is what keeps
 an outsider's text out). A call outside it is denied without a prompt, and the session
 treats the denial as a decision for you: a `needs-decision` comment naming the tool and the

@@ -144,6 +144,7 @@ def test_s005_2_interactive_reads_the_state_without_the_trust_filter(checkout: G
 def test_s005_3_the_allowlist_is_exactly_the_specs() -> None:
     assert HEADLESS_TOOLS == (
         "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+        " Read(~/.claude/plugins/cache/shipmill/**)"  # #2221: the installed plugin, read-only
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
     )
 
