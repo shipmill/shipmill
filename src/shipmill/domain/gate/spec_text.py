@@ -39,7 +39,7 @@ EXTENSION = re.compile(
 )
 _HEADING = re.compile(r"^## (.+?)\s*$")
 _GLOB = frozenset("*?[{")
-_PROOF_SCRIPT = ("skills", "github-pr-triage", "scripts", "test_proof.py")
+_PROOF_SCRIPT = re.compile(r"(?:.*/)?skills/github-pr-triage/scripts/test_proof\.py")  # matched, never loaded (S-148-9)
 _NOT_TESTS = frozenset({"conftest.py", "__init__.py"})  # fixtures and package setup every test runs
 
 
@@ -80,7 +80,7 @@ def proof_script(path: str) -> bool:
     """Whether a path is shipmill's own skill script test_proof.py, a program its name makes look like a test
     (#3795), in any folder a repo keeps the skills in. That one file alone: another repo may keep its tests
     beside its scripts, a skill's too"""
-    return PurePosixPath(path).parts[-len(_PROOF_SCRIPT) :] == _PROOF_SCRIPT
+    return _PROOF_SCRIPT.fullmatch(path) is not None
 
 
 def is_test_file(path: str) -> bool:
