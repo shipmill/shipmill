@@ -45,13 +45,13 @@ def stop_stalled(
     and says it would"""
     if last.process is None:
         raise ValueError("an interactive session is never STALLED")
+    if last.starting:  # its pid is the tick's that started it (#3809), so no run stops it, dry or not
+        return StallStop(f"its pid isn't on record, so nothing is stopped; fix: end the process `lsof {log}` lists")
     fix = f"fix: tail -n 20 {log}"
     if dry_run:
         return StallStop(f"would stop it; {fix}")
     if stop is None:
         raise ShipmillError(f"session {last.session} is stalled, but no way to stop it was given; nothing is stopped")
-    if last.starting:  # its pid is the tick's that started it (#3809)
-        return StallStop(f"its pid isn't on record, so nothing is stopped; fix: end the process `lsof {log}` lists")
     if not last.runs(started) or not stop(last.process.pid):
         return StallStop(f"it ended before the gate stopped it; {fix}")
     # a later tick sends SIGTERM again

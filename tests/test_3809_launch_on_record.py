@@ -179,7 +179,8 @@ def test_a_session_outlives_the_process_that_started_it_and_still_holds_its_log(
         os.kill(int(tick.stdout), signal.SIGKILL)
 
 
-def test_a_stalled_session_whose_pid_isnt_on_record_is_never_signalled(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dry_run", [False, True])  # a dry run says what a real one does
+def test_a_stalled_session_whose_pid_isnt_on_record_is_never_signalled(tmp_path: Path, dry_run: bool) -> None:
     path = starting(tmp_path, Process(os.getpid(), start_time(os.getpid())))
     found, signalled = load_launch(path), list[int]()
 
@@ -188,7 +189,7 @@ def test_a_stalled_session_whose_pid_isnt_on_record_is_never_signalled(tmp_path:
         return True
 
     assert found is not None
-    said = stop_stalled(found, tmp_path / "x.log", start_time, stop, NOW, False)
+    said = stop_stalled(found, tmp_path / "x.log", start_time, stop, NOW, dry_run)
     assert signalled == [] and said.first is None and "nothing is stopped" in said.said
 
 
