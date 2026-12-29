@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.448.1] - 2026-12-29
+
+### Fixed
+
+- A gate tick paused on its GitHub bucket (a holding `github_limit` pause, the bucket at its tick reserve, or GitHub's outage) still renews its working session's claims when due, their read and write at the write's reserve, then ends `PAUSED` as before, so a claim no longer lapses while its session works and a second holder can't take the item (D-238) (#3666)
+
 ## [0.448.0] - 2026-12-29
 
 ### Removed
@@ -6501,7 +6507,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.1...HEAD
+[0.448.1]: https://github.com/shipmill/shipmill/compare/v0.448.0...v0.448.1
 [0.448.0]: https://github.com/shipmill/shipmill/compare/v0.447.0...v0.448.0
 [0.447.0]: https://github.com/shipmill/shipmill/compare/v0.446.0...v0.447.0
 [0.446.0]: https://github.com/shipmill/shipmill/compare/v0.445.0...v0.446.0
