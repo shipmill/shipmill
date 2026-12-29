@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.errors import ReleaseError
-from shipmill.model import Holder
-from shipmill.status import Facts, Issue, parse_issues
+from shipmill.commands.status import Facts, Issue
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.item_status import parse_issues
+from shipmill.domain.items.holder import Holder
 from tests.test_status_picture import facts
 from tests.test_triage_human import handoff, person, run_script
 from tests.test_triage_state import first_page
@@ -74,7 +75,7 @@ def test_2485_status_parses_the_script_s_holder(tmp_path: Path) -> None:
 @pytest.mark.parametrize("value", ["boss", 3])
 def test_2485_a_holder_no_holder_names_is_refused(value: object) -> None:
     line = {"number": 5, "state": "WITH_PERSON", "note": "", "assignees": ["ana"], "holder": value}
-    with pytest.raises(ReleaseError, match="holder"):
+    with pytest.raises(ShipmillError, match="holder"):
         parse_issues(json.dumps(line) + "\n")
 
 

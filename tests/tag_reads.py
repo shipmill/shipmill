@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Callable
 from typing import Any
 
-from shipmill import item_rules
+from shipmill.domain.items import item_rules
 from shipmill.forge.triage_reads import RunReads
 
 from .triage_rules import stable_tag

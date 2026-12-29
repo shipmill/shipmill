@@ -2,7 +2,6 @@
 closed pull requests and the rule proposals so far (spec 077), a proposal's body checked before it is
 filed, and each proposed title against the repo's issues (D-10), from fixtures"""
 
-import ast
 import datetime as dt
 import io
 import json
@@ -14,22 +13,18 @@ from typing import Any
 import pytest
 
 from shipmill import commands, present, script_commands
-from shipmill.agent_marker import marked
 from shipmill.commands import entry
 from shipmill.commands import script_retro_dedupe as dedupe_command
 from shipmill.commands import script_retro_findings as findings_command
 from shipmill.commands import script_retro_proposal as proposal_command
 from shipmill.commands._script_retro import proposal_titles, proposals
 from shipmill.commands.script_retro_findings import Findings, Sources
-from shipmill.domain import grammar
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measures import thread_answers
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import finding_reads, gh_call
 from shipmill.forge.graphql_pages import gh_graphql
 from shipmill.ops.result import Result
-from shipmill.policy import role_flags
-from shipmill.scripts import retro as old
 from shipmill.views import View
 
 from . import asks, reviews
@@ -88,22 +83,13 @@ def ran(*argv: str) -> tuple[int, dict[str, Any]]:
 # -- the move (S-169-25) -----------------------------------------------------------------------------
 
 
-def test_s169_25_the_rest_of_script_retro_runs_from_commands_and_the_old_module_holds_imports_alone() -> None:
-    """S-169-25: findings, proposal and dedupe are moved commands, the script table names no retro, and
-    scripts/retro.py holds the lines importing what pr_gate.py and the others read an item's thread with,
-    the same objects as their new places' (D-182)"""
+def test_s169_25_the_rest_of_script_retro_runs_from_commands() -> None:
+    """S-169-25: findings, proposal and dedupe are moved commands, and the script table names no retro"""
     for word in ("findings", "proposal", "dedupe"):
         found = commands.find(["script", "retro", word, REPO])
         assert found is not None and found.module == f"script_retro_{word}", word
     assert "retro" not in script_commands.COMMANDS[script_commands.SCRIPT]
     assert "retro" not in script_commands.MOVED[script_commands.SCRIPT]
-    source = ROOT / "src" / "shipmill" / "scripts" / "retro.py"
-    body = ast.parse(source.read_text(encoding="utf-8")).body
-    assert isinstance(body[0], ast.Expr)  # the docstring
-    assert all(isinstance(node, ast.ImportFrom) for node in body[1:])
-    assert old.takes is thread_answers.takes and old.readings_of is thread_answers.readings_of
-    assert old.live is thread_answers.live and old.answered_before is thread_answers.answered_before
-    assert old.OPTION is grammar.OPTION and old.maintainer_logins is role_flags.maintainer_logins
 
 
 def test_s169_25_role_flags_with_no_maintainer_are_each_repos_error_in_the_fleets_queue(

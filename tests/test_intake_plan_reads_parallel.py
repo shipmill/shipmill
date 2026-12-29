@@ -16,10 +16,10 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows
 from shipmill.domain.items import plan_rows as plan_rows_live
 from shipmill.domain.items.intake_text import IntakeStopped
+from shipmill.forge import gh_call as forge_gh_call
 from shipmill.forge import intake_reads
 from shipmill.forge import plan_reads as plan_reads_live
 from shipmill.forge.intake_runs import graphql_or_unreadable
-from shipmill.scripts import gh_call
 
 from . import plans
 from .test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, carrier, full_plan, open_plan, owner
@@ -132,6 +132,6 @@ def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(tmp_path: Path) -
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"}
     env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: its gh runs on the test's own ledger
     # called in this process; its gh found on env's PATH (#3141)
-    with gh_call.environment(env), pytest.raises(IntakeStopped) as stopped:
-        graphql_or_unreadable(gh_call.run, "query { viewer { login } }", {})
+    with forge_gh_call.environment(env), pytest.raises(IntakeStopped) as stopped:
+        graphql_or_unreadable(forge_gh_call.run, "query { viewer { login } }", {})
     assert str(stopped.value) == "gh: HTTP 401\n"

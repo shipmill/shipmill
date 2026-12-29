@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.fragments import read
-from shipmill.errors import ReleaseError
 from shipmill.host.fragments import InCheckout
 from shipmill.policy import Style
 
@@ -382,7 +382,7 @@ def test_s013_14_a_fragment_that_fails_to_read_fails_as_shipmill_reads_it(
     assert done.code == 1, done.out + done.err
     assert error in done.out
     # shipmill's reader refuses the same file in the same words
-    with pytest.raises(ReleaseError, match=f"^{re.escape(error)}"):
+    with pytest.raises(ShipmillError, match=f"^{re.escape(error)}"):
         read(InCheckout(root), FOLDER, Style.KEEP_A_CHANGELOG)
 
 
@@ -394,7 +394,7 @@ def test_s013_14_dash_style_fragments_read_as_shipmill_reads_them(tmp_path: Path
     done = guard(root, "check", "--base", "main")
     error = "changelog.d/13-bad.md:1: text outside a '### ' entry: 'Prose first'"
     assert done.code == 1 and error in done.out
-    with pytest.raises(ReleaseError, match=f"^{re.escape(error)}"):
+    with pytest.raises(ShipmillError, match=f"^{re.escape(error)}"):
         read(InCheckout(root), FOLDER, Style.DASH)
 
 

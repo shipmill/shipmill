@@ -7,7 +7,7 @@ import pytest
 
 from shipmill.commands._doctor.row import Row
 from shipmill.commands.doctor import REFUSED
-from shipmill.config import CONFIG_PATH
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import a_row, doctor

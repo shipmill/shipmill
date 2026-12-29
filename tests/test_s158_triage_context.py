@@ -14,10 +14,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_marks, item_rules, model
-from shipmill.agent_marker import marked
-from shipmill.domain.items import item_text, triage_context, triage_text
+from shipmill import item_facts
+from shipmill.domain import reference
+from shipmill.domain.items import item as items_item
+from shipmill.domain.items import item_marks, item_rules, item_text, kind, triage_context, triage_text
+from shipmill.domain.items import source as items_source
 from shipmill.domain.items.item_text import Ref
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import triage_facts, triage_queries, triage_reads
 
 from . import items, threads, triage_rules, verdicts
@@ -92,9 +95,9 @@ def part_of(pr: int, state: str, merged_at: str | None = None) -> dict[str, Any]
     }
 
 
-def facts_of(issues: Sequence[dict[str, Any]], folder: Path | None) -> dict[int, model.ItemFacts | None]:
+def facts_of(issues: Sequence[dict[str, Any]], folder: Path | None) -> dict[int, items_item.ItemFacts | None]:
     """Each open issue's facts as the triage read reads them, through the cache's row when ``folder``"""
-    found: dict[int, model.ItemFacts | None] = {}
+    found: dict[int, items_item.ItemFacts | None] = {}
     for item in issues:
         facts = triage_facts.readable_facts(item, REPO)
         found[int(item["number"])] = facts if facts is None or folder is None else round_trip(folder, facts)
@@ -226,7 +229,7 @@ def test_grouped_requests_read_from_the_facts(tmp_path: Path) -> None:
 def test_an_opportunitys_evidence_is_its_facts() -> None:
     facts = item_facts.issue_facts(GROUPED[0], REPO)
     assert item_marks.evidence_of(facts) == tuple(
-        model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")
+        reference.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")
     ), "each once, itself none"
 
 
@@ -408,17 +411,17 @@ def test_3387_a_part_no_reader_could_read_is_open() -> None:
         facts = item_facts.issue_facts(item, REPO, bot_login=BOT)
         known[facts.ref] = facts
     for number in (9, 61):  # closed parts the reader holds; #8 it doesn't
-        ref = model.ItemRef("o/r", number)
-        known[ref] = model.ItemFacts(
+        ref = reference.ItemRef("o/r", number)
+        known[ref] = items_item.ItemFacts(
             ref,
-            model.Kind.ISSUE,
+            kind.Kind.ISSUE,
             open=False,
             updated_at=CLOSED_AT,
             closed_at=CLOSED_AT,
-            closed_as=model.Closed.COMPLETED,
+            closed_as=items_item.Closed.COMPLETED,
         )
     source = item_rules.KnownItems(known, T0)
-    heads = {n: item_rules.project_facts(known[model.ItemRef("o/r", n)], {}, BOT, source) for n in (7, 50)}
+    heads = {n: item_rules.project_facts(known[reference.ItemRef("o/r", n)], {}, BOT, source) for n in (7, 50)}
     started = item_rules.started_rule(heads, REPO)
     assert (started[50].done, started[50].progress) == (False, "(1 of 3 parts open)")
 
@@ -558,8 +561,10 @@ def test_a_closed_parent_keeps_its_milestone_when_it_is_also_a_blocker(tmp_path:
 def test_the_read_answers_unread_for_a_refused_issue_and_one_outside_it() -> None:
     refused = node(5, refused=True)
     source = triage_facts.ReadItems([refused], {5: None}, REPO, T0)
-    found = source.read([model.ItemRef("o/r", 5), model.ItemRef("o/r", 6)], max_age=item_rules.CONTEXT_AGE)
+    found = source.read([reference.ItemRef("o/r", 5), reference.ItemRef("o/r", 6)], max_age=item_rules.CONTEXT_AGE)
     assert found == {
-        model.ItemRef("o/r", 5): model.Unread(model.ItemRef("o/r", 5), "its facts are refused, it reads its text"),
-        model.ItemRef("o/r", 6): model.Unread(model.ItemRef("o/r", 6), "not in the read"),
+        reference.ItemRef("o/r", 5): items_source.Unread(
+            reference.ItemRef("o/r", 5), "its facts are refused, it reads its text"
+        ),
+        reference.ItemRef("o/r", 6): items_source.Unread(reference.ItemRef("o/r", 6), "not in the read"),
     }

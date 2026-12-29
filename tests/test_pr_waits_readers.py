@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import WaitedItem
-from shipmill.errors import ReleaseError
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import PAGE, waited_items, waited_query
 from shipmill.forge.triage_reads import read_states
 from shipmill.host.git import Git, state_dir
-from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 
 from .test_gate import checkout
@@ -116,7 +116,7 @@ def test_s137_6_each_items_closed_at_is_read_with_no_query_added() -> None:
 
 def test_s137_6_a_closed_item_without_its_closed_at_is_refused() -> None:
     graphql = Answers({"o/r#1": {"updatedAt": UPDATED, "closed": True, "closedAt": None}})
-    with pytest.raises(ReleaseError, match="o/r#1 closed with no closedAt"):
+    with pytest.raises(ShipmillError, match="o/r#1 closed with no closedAt"):
         waited_items([ItemRef("o/r", 1)], graphql)
 
 

@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.items import triage_rows, triage_text
-from shipmill.errors import ReleaseError
 from shipmill.forge import triage_queries
 from shipmill.state import triage as triage_state
 
@@ -243,7 +243,7 @@ def test_1313_closing_a_parent_with_an_open_persons_sub_issue_exits_2(
     tmp_path: Path, host: Host, found: list[tuple[str, list[str]]]
 ) -> None:
     subs = SubIssues(found)
-    with pytest.raises(ReleaseError, match=r"has an open sub-issue that is a person's item.*Close each first") as err:
+    with pytest.raises(ShipmillError, match=r"has an open sub-issue that is a person's item.*Close each first") as err:
         close(tmp_path, host, ["issue", "close", "12", "--reason", "completed"], subs)
     item = "romamo/demo#13 (role:maintainer)" if found[0][1] == ["role:maintainer"] else "acme/lib#2 (Human)"
     assert item in str(err.value)
@@ -264,7 +264,7 @@ def test_1313_closing_a_parent_with_no_open_persons_sub_issue_runs(
 
 def test_1313_sub_issues_that_cant_be_read_refuse_the_close(tmp_path: Path, host: Host) -> None:
     runner = Runner()
-    with pytest.raises(ReleaseError, match="sub_issues exited 1, so the write didn't run"):
+    with pytest.raises(ShipmillError, match="sub_issues exited 1, so the write didn't run"):
         close(tmp_path, host, ["issue", "close", "12"], SubIssues(code=1), runner=runner)
     assert runner.calls == []
 
@@ -279,5 +279,5 @@ def test_1313_as_the_host_the_close_reads_no_sub_issue(tmp_path: Path, host: Hos
 
 @pytest.mark.parametrize("targets", [[], ["12", "13"], ["main"]])
 def test_1313_a_close_naming_no_one_issue_exits_2(tmp_path: Path, host: Host, targets: list[str]) -> None:
-    with pytest.raises(ReleaseError, match="one issue by its number or URL"):
+    with pytest.raises(ShipmillError, match="one issue by its number or URL"):
         close(tmp_path, host, ["issue", "close", *targets], SubIssues())

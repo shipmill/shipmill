@@ -3,7 +3,7 @@
 from typing import Any
 
 from shipmill.commands import autonomy
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 
 from .conftest import POLICY, Repo
 from .doctoring import doctor
@@ -94,7 +94,7 @@ def test_s040_4_a_hold_that_cannot_be_read_stops_it(repo: Repo) -> None:
 
     class Unreadable:
         def open_issues(self, label: str) -> list[str]:
-            raise ReleaseError(f"gh issue list --label {label}: HTTP 502")
+            raise ShipmillError(f"gh issue list --label {label}: HTTP 502")
 
     found = command(autonomy, "--repo", str(repo.root), issues=lambda _root: Unreadable())
     assert "HTTP 502" in refused_by(found)

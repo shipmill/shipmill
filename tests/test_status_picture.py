@@ -12,40 +12,37 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
-from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.commands.factory import config_of
-from shipmill.commands.status import Host, LoginOf
+from shipmill.commands.status import (
+    CLOSED_STATES,
+    Described,
+    Facts,
+    Host,
+    Issue,
+    LoginOf,
+    Pull,
+    Report,
+    Row,
+    host_checks,
+    report,
+)
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity, default_key
+from shipmill.domain.gate.checkout import Main
+from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.items import triage_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
+from shipmill.domain.items.triage_states import states as table
 from shipmill.host.claude import HOST, TokenFs, inspect
-from shipmill.status import (
-    CLOSED_STATES,
-    Described,
-    Facts,
-    Gate,
-    Issue,
-    Job,
-    JobFiles,
-    Main,
-    Pull,
-    Report,
-    Row,
-    Verdict,
-    host_checks,
-    parse_issues,
-    parse_job,
-    parse_waketime,
-    report,
-)
-from shipmill.store.gate_job import Runner, gate_of
+from shipmill.ops.host_checks import Verdict
+from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
+from shipmill.policy.gate_job import Gate, Job, JobFiles
+from shipmill.store.gate_job import Runner, gate_of, parse_job, parse_waketime
 from shipmill.store.gates import app_login
-from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
-from shipmill.triage_states import states as table
 from tests import test_app
 from tests.test_s169_status import Reads, checkout, shipmill
 from tests.test_s169_status import host as new_host
@@ -490,7 +487,7 @@ def test_s009_27_a_refused_login_read_says_so_and_reads_as_before(tmp_path: Path
     reads = Reads()
 
     def login(app_id: int, key: Path) -> str:
-        raise ReleaseError("GitHub refused the JWT: Bad credentials")
+        raise ShipmillError("GitHub refused the JWT: Bad credentials")
 
     ran = shipmill(app_host(tmp_path, home, reads, no_check, login), "--repo", str(root), "status", "--rows")
     assert ran.code == 1
@@ -506,7 +503,7 @@ def test_s009_27_a_failed_app_check_still_reads_with_the_bot_login(tmp_path: Pat
     reads = Reads((PASSED, VERSION_ROW))
 
     def check(app_id: int, key: Path) -> Identity:
-        raise ReleaseError(f"app demo-agent is not installed on {test_app.REPO}")
+        raise ShipmillError(f"app demo-agent is not installed on {test_app.REPO}")
 
     host = app_host(tmp_path, home, reads, check, lambda app_id, key: test_app.BOT)
     ran = shipmill(host, "--repo", str(root), "status", "--text")
@@ -804,7 +801,7 @@ def test_s009_24_open_pull_requests_are_listed_to_land_newest_first() -> None:
 
 
 def test_s009_24_an_unreadable_pull_request_row_fails() -> None:
-    with pytest.raises(ReleaseError, match="PRS_OPEN row is unreadable"):
+    with pytest.raises(ShipmillError, match="PRS_OPEN row is unreadable"):
         report(facts(Row("PRS_OPEN", REPO, "#408, #409", False)))
 
 
@@ -888,7 +885,7 @@ def test_853_a_persons_pull_request_is_parked_with_whom_it_waits_on_not_to_land(
     ]
     assert not any("160" in line for line in text if "to land" in line) and "PRS_PARKED" not in "\n".join(text)
     for detail in ("#160 (@romamo)", "WITH_PERSON #160", "WITH_PERSON #160 (@romamo) trailing", "WITH_PERSON #1 (x y)"):
-        with pytest.raises(ReleaseError, match="PRS_PARKED row is unreadable"):
+        with pytest.raises(ShipmillError, match="PRS_PARKED row is unreadable"):
             lines(facts(Row("PRS_PARKED", REPO, detail, False)))
 
 
@@ -939,7 +936,7 @@ def test_status_reads_a_with_person_lines_assignees_and_refuses_one_without() ->
     malformed: list[dict[str, object]] = [{}, {"assignees": []}, {"assignees": ["ann", "a b"]}, {"assignees": "ann"}]
     for bad in malformed:
         raw = {"number": 7, "state": "WITH_PERSON", "title": "t", "note": "", **bad}
-        with pytest.raises(ReleaseError, match="WITH_PERSON line without its assignees"):
+        with pytest.raises(ShipmillError, match="WITH_PERSON line without its assignees"):
             parse_issues(json.dumps(raw) + "\n")
 
 

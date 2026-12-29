@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.operations import Code, Refused
+from shipmill.ops.refusal import Code, Refused
 
 from . import threads
 from . import writes as wt

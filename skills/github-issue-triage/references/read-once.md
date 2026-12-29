@@ -49,8 +49,8 @@ A pull request's closing keywords are GitHub's closing references, so they get n
 A triage verdict comment opens with its `verdict` pair, the visible line and the marker line, and its `Triage:` text follows for people: the readers read the pair alone, and a verdict without it counts for nothing. `shipmill triage verdict <n> implement` writes an implement verdict, with its `Files:` line; `shipmill marker render` and `shipmill gh` refuse one by hand. For any other verdict you post through `shipmill gh`, print the pair with `shipmill marker render verdict word=<word> [key=value...]` and put it first, for example:
 
 ```
-Triage verdict: postponed; revisit on src/shipmill/gate.py.
-<!-- shipmill:verdict word=postponed revisit=src/shipmill/gate.py -->
+Triage verdict: postponed; revisit on src/shipmill/commands/gate.py.
+<!-- shipmill:verdict word=postponed revisit=src/shipmill/commands/gate.py -->
 ```
 
 The words are `opportunity`, `feature`, `clarify`, `needs-decision`, `plan`, `postponed`, `wont-fix`, `duplicate` and `upstream`. The other keys are optional:

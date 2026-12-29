@@ -6,9 +6,9 @@ import ast
 import datetime as dt
 from pathlib import Path
 
-from shipmill import model
 from shipmill.commands import gate as gate_command
-from shipmill.model import ItemRef
+from shipmill.domain.items import label
+from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import CURSOR_OVERLAP, Cache
 
 from .test_gate_walk import checkout as checkout  # noqa: F401  (a fixture)
@@ -17,7 +17,7 @@ from .test_s158_item_cache import LOCAL, T0, Clock, Forge, issue
 REPO = "romamo/demo"  # the gate's repo in the tick tests
 BOT = "shipmill-demo[bot]"
 STARTED = T0 + dt.timedelta(minutes=1)  # when the tick's list read began
-HOLD = model.Labels.of(["shipmill-hold"])
+HOLD = label.Labels.of(["shipmill-hold"])
 
 
 def ref(number: int) -> ItemRef:

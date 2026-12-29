@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, model
-from shipmill.domain.items import closed_rules, item_rules
-from shipmill.errors import ReleaseError
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import closed_rules, item, item_marks, item_rules, kind
 from shipmill.forge import triage_facts
 from shipmill.store.codec import encode
 
@@ -71,7 +71,7 @@ def read_check(body: str) -> list[dict[str, Any]]:
     return [{**said(threads.reading(None, OPENED, repo="o/r", check="yes"), BOT, "NONE", 1), "databaseId": 9007}]
 
 
-def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
+def facts_of(node: dict[str, Any], bot: str | None) -> item.ItemFacts:
     """node's facts as the read without --bot-login extracts them, the rule applying trust, its
     body's check among them: a body's reading counts by who may write it, which the rule reads for
     bot (D-62, spec 160, S-160-18)"""
@@ -121,7 +121,7 @@ NODES: dict[str, dict[str, Any]] = {
 BOTS = (None, BOT)
 
 
-def classify(node: dict[str, Any], bot: str | None, facts: model.ItemFacts | None = None) -> tuple[str, str] | None:
+def classify(node: dict[str, Any], bot: str | None, facts: item.ItemFacts | None = None) -> tuple[str, str] | None:
     return closed_rules.classify_closed(node, HOLD, closed_rules.INCIDENT_LABEL, bot, facts)
 
 
@@ -181,18 +181,18 @@ def test_a_close_with_no_time_fails_as_the_text_does() -> None:
 def test_the_facts_carry_the_close_as_references() -> None:
     commit = triage_facts.closed_facts(NODES["closed by a commit"], REPO, bot_login=BOT)  # the App's reading counts
     at = T0 + dt.timedelta(minutes=CLOSED_AT)
-    assert commit.close == model.CloseEvent(at, "amy", commit="abc1234")
+    assert commit.close == item.CloseEvent(at, "amy", commit="abc1234")
     assert (commit.open, commit.closed_as, item_marks.check_of(commit, BOT), commit.child_count) == (
         False,
-        model.Closed.COMPLETED,
+        item.Closed.COMPLETED,
         True,
         None,
     )
-    assert triage_facts.closed_facts(NODES["closed by a pull request"], REPO).close == model.CloseEvent(
+    assert triage_facts.closed_facts(NODES["closed by a pull request"], REPO).close == item.CloseEvent(
         at, "amy", pull=8
     )
     parent = triage_facts.closed_facts(NODES["a parent closed by the bot"], REPO)
-    assert (parent.close, parent.child_count) == (model.CloseEvent(at, BOT), 2)
+    assert (parent.close, parent.child_count) == (item.CloseEvent(at, BOT), 2)
     assert triage_facts.closed_facts(NODES["closed with no close event"], REPO).close is None
 
 
@@ -213,15 +213,15 @@ def test_a_closer_the_read_doesnt_take_reads_by_its_text() -> None:
 
 
 def test_the_model_refuses_what_is_no_close() -> None:
-    ref = model.ItemRef("o/r", 7)
+    ref = reference.ItemRef("o/r", 7)
     for bad in (
-        lambda: model.CloseEvent(dt.datetime(2026, 12, 15, 9), "amy"),
-        lambda: model.CloseEvent(T0, "not a login"),
-        lambda: model.CloseEvent(T0, "amy", pull=0),
-        lambda: model.CloseEvent(T0, "amy", commit="Fixes #7"),
-        lambda: model.CloseEvent(T0, "amy", pull=8, commit="abc1234"),
-        lambda: model.ItemFacts(ref, model.Kind.ISSUE, close=model.CloseEvent(T0, "amy")),
-        lambda: model.ItemFacts(ref, model.Kind.ISSUE, open=False, child_count=-1),
+        lambda: item.CloseEvent(dt.datetime(2026, 12, 15, 9), "amy"),
+        lambda: item.CloseEvent(T0, "not a login"),
+        lambda: item.CloseEvent(T0, "amy", pull=0),
+        lambda: item.CloseEvent(T0, "amy", commit="Fixes #7"),
+        lambda: item.CloseEvent(T0, "amy", pull=8, commit="abc1234"),
+        lambda: item.ItemFacts(ref, kind.Kind.ISSUE, close=item.CloseEvent(T0, "amy")),
+        lambda: item.ItemFacts(ref, kind.Kind.ISSUE, open=False, child_count=-1),
     ):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             bad()

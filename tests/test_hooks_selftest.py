@@ -12,13 +12,13 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.hook_test import REFUSED
 from shipmill.domain.gate.plugin_install import CACHE, Installed, Scope
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.host.hook_test import HookRun, HookTest, Which, run_hook, self_test
 from shipmill.host.plugin import listed_installs
-from shipmill.version import Version
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import a_row, doctor, main
@@ -59,7 +59,7 @@ class Host:
         self.calls.append(cmd)
         if cmd[:3] == ["claude", "plugin", "list"]:
             if self.unreadable:
-                raise ReleaseError("claude plugin list --json exited 1")
+                raise ShipmillError("claude plugin list --json exited 1")
             if not self.installed:
                 return "[]"
             entry: dict[str, str] = {"id": "shipmill@shipmill", "scope": "user", "version": self.version}
@@ -260,7 +260,7 @@ def test_s026_15_no_sh_on_path_warns(agents_repo: Repo, tmp_path: Path) -> None:
 
 def test_s026_15_a_checkout_git_cant_read_warns(agents_repo: Repo, tmp_path: Path) -> None:
     def no_git(cmd: list[str], cwd: Path) -> str:
-        raise ReleaseError("git rev-parse exited 128")
+        raise ShipmillError("git rev-parse exited 128")
 
     found = self_test(agents_repo.root, no_git, run_hook, which(), tmp_path / "home", os.environ)
     assert found.unread and not found.failed
@@ -308,7 +308,7 @@ def test_s026_15_origin_head_unset_warns(agents_repo: Repo) -> None:
 def test_s026_15_the_listing_reads_install_path() -> None:
     text = '[{"id": "shipmill@shipmill", "scope": "user", "version": "0.52.0", "installPath": "/c/0.52.0"}]'
     assert listed_installs(text) == [Installed(Scope.USER, None, Version.parse("0.52.0"), Path("/c/0.52.0"))]
-    with pytest.raises(ReleaseError, match="installPath is 3"):
+    with pytest.raises(ShipmillError, match="installPath is 3"):
         listed_installs('[{"id": "shipmill@shipmill", "scope": "user", "version": "0.52.0", "installPath": 3}]')
 
 

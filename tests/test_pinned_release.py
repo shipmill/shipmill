@@ -16,15 +16,15 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import UVX, requires
+from shipmill import UVX
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_release import marketplace_release
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.forge.plugin_release import READ_MARKETPLACE, latest_release, loaded
 from shipmill.host.git import Git
 from shipmill.host.release_files import ReleaseFiles
 from shipmill.ops.stamp import write_version
-from shipmill.policy import Policy
-from shipmill.version import Version
+from shipmill.policy import Policy, requires
 
 from . import watch_out as watch
 
@@ -121,7 +121,7 @@ def test_shipmills_own_config_requires_a_release_that_knows_after_publish() -> N
     raw = tomllib.loads((ROOT / ".github" / "shipmill.toml").read_text(encoding="utf-8"))
     # #617: 0.70.0 brought after_publish; an upgrade may raise the bound past it (#684)
     assert requires.check(raw, Version.parse(version())) is not None
-    with pytest.raises(ReleaseError, match=re.escape("this is 0.69.0")):
+    with pytest.raises(ShipmillError, match=re.escape("this is 0.69.0")):
         requires.check(raw, Version.parse("0.69.0"))
 
 
@@ -173,7 +173,7 @@ def test_s031_2_the_cli_reads_the_marketplace_from_the_default_branch_not_gh_rel
 
 @pytest.mark.parametrize("text", BAD_ENTRIES)
 def test_s031_2_an_entry_without_a_github_source_and_a_vxyz_ref_is_refused(text: str, ws: ModuleType) -> None:
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         marketplace_release(text)
     said = str(raised.value)
     assert "shipmill/shipmill:.claude-plugin/marketplace.json" in said and "plugins entry 'shipmill'" in said
@@ -185,7 +185,7 @@ def test_s031_2_an_entry_without_a_github_source_and_a_vxyz_ref_is_refused(text:
 
 @pytest.mark.parametrize("text", UNREADABLE)
 def test_s031_2_a_marketplace_without_one_shipmill_entry_is_refused_naming_the_file(text: str, ws: ModuleType) -> None:
-    with pytest.raises(ReleaseError, match=r"shipmill/shipmill:\.claude-plugin/marketplace\.json"):
+    with pytest.raises(ShipmillError, match=r"shipmill/shipmill:\.claude-plugin/marketplace\.json"):
         marketplace_release(text)
     with pytest.raises(ws.Refused) as refused:
         ws.marketplace_release(text)

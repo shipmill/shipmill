@@ -16,6 +16,7 @@ import pytest
 
 from shipmill import commands
 from shipmill.commands import downstream_collect, downstream_start, entry
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.downstream import (
     CheckRun,
     CommitSha,
@@ -25,7 +26,6 @@ from shipmill.domain.release.downstream import (
     Written,
     declares_sha,
 )
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.downstream_app import AppDispatcher, key_problem
 from shipmill.forge.downstream_library import GhLibrary, parse_check, parse_pull
@@ -77,7 +77,7 @@ class FakeLibrary:
 
     def pull(self, number: int) -> Pull:
         if self.answer is None:
-            raise ReleaseError(f"gh api repos/{{owner}}/{{repo}}/pulls/{number} failed: Not Found (HTTP 404)")
+            raise ShipmillError(f"gh api repos/{{owner}}/{{repo}}/pulls/{number} failed: Not Found (HTTP 404)")
         return replace(self.answer, number=number)
 
     def find_check(self, sha: str, name: str) -> int | None:
@@ -90,14 +90,14 @@ class FakeLibrary:
 
     def create_check(self, sha: str, check: CheckRun) -> int:
         if self.refuse_writes:
-            raise ReleaseError("gh api -X POST repos/{owner}/{repo}/check-runs failed: (HTTP 403)")
+            raise ShipmillError("gh api -X POST repos/{owner}/{repo}/check-runs failed: (HTTP 403)")
         self.created += 1
         self.checks[self.created] = (sha, check)
         return self.created
 
     def update_check(self, check_id: int, check: CheckRun) -> None:
         if self.refuse_writes:
-            raise ReleaseError("gh api -X PATCH failed: (HTTP 403)")
+            raise ShipmillError("gh api -X PATCH failed: (HTTP 403)")
         self.checks[check_id] = (self.checks[check_id][0], check)
 
     def dispatch_collect(self, ref: str, pr: int, sha: str) -> None:
@@ -207,7 +207,7 @@ class LibraryGh:
         self.tokens.add(env.get("GH_TOKEN"))
         try:
             return subprocess.CompletedProcess(args, 0, json.dumps(self.answer(args, stdin)), "")
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             return subprocess.CompletedProcess(args, 1, "", str(exc))
 
     def answer(self, args: list[str], stdin: str | None) -> object:
@@ -400,7 +400,7 @@ def test_start_refuses_a_downstream_that_is_the_librarys_own_repository(tmp_path
     """Spec 032, The config: a downstream's repo is not the library's own when origin tells it"""
     library, api = FakeLibrary(), DownstreamApi()
     own = DownstreamConfig(APP, 30, (REQUIRED, replace(REPORT_ONLY, name="itself", repo=LIBRARY)))
-    with pytest.raises(ReleaseError, match=r"\[downstream.itself\] names example-org/library, this library's own"):
+    with pytest.raises(ShipmillError, match=r"\[downstream.itself\] names example-org/library, this library's own"):
         run(library, api, key_file(tmp_path), origin="Example-Org/Library", config=own)
     assert library.checks == {} and api.dispatched == []
 
@@ -529,7 +529,7 @@ def test_s032_12_a_persons_start_dispatches_a_forks_pull_request_and_updates_its
 def test_s032_12_a_bots_start_on_a_forks_pull_request_writes_nothing_and_exits_2(tmp_path: Path) -> None:
     library, api = FakeLibrary(answer=FORK), DownstreamApi()
     with pytest.raises(
-        ReleaseError, match=r"^a fork's downstream run is started by a person, not shipmill-app\[bot\]$"
+        ShipmillError, match=r"^a fork's downstream run is started by a person, not shipmill-app\[bot\]$"
     ):
         run(library, api, key_file(tmp_path), actor="shipmill-app[bot]")
     assert library.checks == {} and api.dispatched == []
@@ -605,7 +605,7 @@ def test_s032_19_a_dispatched_start_without_a_full_sha_exits_2_and_writes_nothin
 
 def test_s032_19_start_itself_refuses_a_persons_start_without_a_sha(tmp_path: Path) -> None:
     library, api = FakeLibrary(), DownstreamApi()
-    with pytest.raises(ReleaseError, match="shipmill init --downstream --force"):
+    with pytest.raises(ShipmillError, match="shipmill init --downstream --force"):
         run(library, api, key_file(tmp_path), actor="maintainer", sha=None)
     assert library.checks == {} and api.dispatched == []
 
@@ -626,7 +626,7 @@ def test_s032_19_a_pull_request_target_start_needs_no_sha(tmp_path: Path) -> Non
 def test_s032_19_a_commit_sha_is_40_lowercase_hexadecimal_characters() -> None:
     assert str(CommitSha(SHA)) == SHA
     for bad in ("", SHA[:39], SHA.upper(), SHA + "a", " " + SHA[1:]):
-        with pytest.raises(ReleaseError, match="40 lowercase hexadecimal characters"):
+        with pytest.raises(ShipmillError, match="40 lowercase hexadecimal characters"):
             CommitSha(bad)
 
 
@@ -688,7 +688,7 @@ def test_s032_20_a_sha_only_in_a_comment_or_under_with_is_not_declared() -> None
 
 def test_s032_20_a_checkout_without_the_caller_refuses_the_collect_dispatch(tmp_path: Path) -> None:
     calls = gh_library(tmp_path)
-    with pytest.raises(ReleaseError, match="no .github/workflows/downstream.yml in the checkout"):
+    with pytest.raises(ShipmillError, match="no .github/workflows/downstream.yml in the checkout"):
         library_at(tmp_path).dispatch_collect("main", 12, SHA)
     assert not (tmp_path / "calls.jsonl").exists() or calls() == []
 
@@ -798,14 +798,14 @@ def test_s032_13_start_exits_2_when_the_config_names_no_downstream(tmp_path: Pat
 
 def test_s032_13_start_exits_2_when_the_pull_request_cant_be_read(tmp_path: Path) -> None:
     library, api = FakeLibrary(answer=None), DownstreamApi()
-    with pytest.raises(ReleaseError, match="HTTP 404"):
+    with pytest.raises(ShipmillError, match="HTTP 404"):
         run(library, api, key_file(tmp_path))
     assert api.dispatched == []
 
 
 def test_s032_13_start_exits_2_when_a_check_cant_be_written(tmp_path: Path) -> None:
     library, api = FakeLibrary(refuse_writes=True), DownstreamApi()
-    with pytest.raises(ReleaseError, match="check-runs failed"):
+    with pytest.raises(ShipmillError, match="check-runs failed"):
         run(library, api, key_file(tmp_path))
     assert api.dispatched == []
 
@@ -815,7 +815,7 @@ def test_s032_13_an_empty_key_writes_every_check_with_the_reason_and_exits_2(tmp
     key.write_bytes(b"")
     key.chmod(0o600)
     library, api = FakeLibrary(), DownstreamApi()
-    with pytest.raises(ReleaseError, match="is empty"):
+    with pytest.raises(ShipmillError, match="is empty"):
         run(library, api, key)
     required, report_only = library.check("consumer-app"), library.check("private-app")
     assert (required.status, required.conclusion) == (Status.COMPLETED, Conclusion.FAILURE)
@@ -829,12 +829,12 @@ def test_s032_13_a_key_that_isnt_a_private_key_writes_every_check_and_exits_2(tm
     @dataclass
     class Refusing:
         def sign(self, key: Path, data: bytes) -> bytes:
-            raise ReleaseError(f"openssl could not sign with the App private key {key}: unable to load key")
+            raise ShipmillError(f"openssl could not sign with the App private key {key}: unable to load key")
 
     key = key_file(tmp_path)
     library, api = FakeLibrary(), DownstreamApi()
     dispatcher = AppDispatcher(APP, key, Refusing(), api, clock)
-    with pytest.raises(ReleaseError, match="could not sign"):
+    with pytest.raises(ShipmillError, match="could not sign"):
         start(CONFIG, library, dispatcher, key_problem(APP, key, Refusing(), api, clock), 12, None, LIBRARY, clock)
     assert library.check("consumer-app").conclusion is Conclusion.FAILURE
     assert library.check("private-app").conclusion is Conclusion.NEUTRAL
@@ -844,7 +844,7 @@ def test_s032_13_a_key_that_isnt_a_private_key_writes_every_check_and_exits_2(tm
 
 def test_s032_13_a_key_github_refuses_writes_every_check_and_exits_2(tmp_path: Path) -> None:
     library, api = FakeLibrary(), DownstreamApi(app_status=401)
-    with pytest.raises(ReleaseError, match="GitHub refused the JWT"):
+    with pytest.raises(ShipmillError, match="GitHub refused the JWT"):
         run(library, api, key_file(tmp_path))
     assert library.check("consumer-app").conclusion is Conclusion.FAILURE
     assert api.dispatched == []
@@ -853,7 +853,7 @@ def test_s032_13_a_key_github_refuses_writes_every_check_and_exits_2(tmp_path: P
 def test_start_records_an_unexpected_dispatch_error_on_the_check_before_exit_2(tmp_path: Path) -> None:
     library = FakeLibrary()
     api = DownstreamApi(statuses={REQUIRED.repo: 500})
-    with pytest.raises(ReleaseError, match="answered 500"):
+    with pytest.raises(ShipmillError, match="answered 500"):
         run(library, api, key_file(tmp_path))
     required = library.check("consumer-app")
     assert (required.conclusion, required.title) == (Conclusion.FAILURE, "couldn't start")
@@ -864,7 +864,7 @@ def test_start_still_collects_the_runs_it_started_before_an_unexpected_dispatch_
     so its in-progress check doesn't hold the pull request with nothing to conclude it"""
     library = FakeLibrary()
     api = DownstreamApi(statuses={REPORT_ONLY.repo: 500})
-    with pytest.raises(ReleaseError, match="answered 500"):
+    with pytest.raises(ShipmillError, match="answered 500"):
         run(library, api, key_file(tmp_path))
     assert library.check("consumer-app").status is Status.IN_PROGRESS
     assert library.collects == [("main", 12, SHA)]
@@ -897,9 +897,9 @@ def test_parse_pull_reads_the_head_and_the_base() -> None:
 def test_parse_pull_refuses_a_short_sha_or_another_number() -> None:
     short = pull_answer({"full_name": LIBRARY})
     short["head"] = {"sha": SHA[:12], "repo": {"full_name": LIBRARY}}
-    with pytest.raises(ReleaseError, match="no full head SHA"):
+    with pytest.raises(ShipmillError, match="no full head SHA"):
         parse_pull(short, 12)
-    with pytest.raises(ReleaseError, match="no matching number"):
+    with pytest.raises(ShipmillError, match="no matching number"):
         parse_pull(pull_answer(), 13)
 
 

@@ -12,22 +12,12 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from shipmill import model, present
+from shipmill import present
 from shipmill.commands.items_show import ItemsShown
-from shipmill.model import (
-    Action,
-    Answer,
-    Because,
-    Detail,
-    Edge,
-    EdgeType,
-    Holder,
-    ItemGraph,
-    ItemRef,
-    Kind,
-    Node,
-    Take,
-)
+from shipmill.domain.items.graph import Action, Answer, Because, Detail, Edge, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 from shipmill.views import items_show as graph_view
 
@@ -198,11 +188,6 @@ def test_s162_18_present_imports_nothing_that_reads() -> None:
         "shipmill.present.result",
         "shipmill.views",
     }
-    model_tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
-    model_imports = {n.module or "" for n in ast.walk(model_tree) if isinstance(n, ast.ImportFrom)}
-    # spec 166: domain/, which reads nothing (tests/test_v2_imports.py), holds what model lifted into it
-    shipmill_imports = {m for m in model_imports if m.startswith("shipmill.") and not m.startswith("shipmill.domain.")}
-    assert not shipmill_imports - {"shipmill.errors"}
 
 
 # proves: S-161-19 (amended by S-162-16)
@@ -225,8 +210,6 @@ def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() ->
 
 # proves: S-161-20, S-161-21, S-161-31 (amended by S-162-20 and S-162-18)
 def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
-    for name in ("ItemAnswer", "GoalAnswer", "KeptOpen", "ItemLine", "StartAnswer"):
-        assert not hasattr(model, name), name
     for name in (
         "conditions_of",
         "children_of",

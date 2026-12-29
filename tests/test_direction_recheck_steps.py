@@ -12,13 +12,13 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
 from shipmill.domain.gate import gate_records, walk_order
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import intake_rows
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.reconcile import walk as v2_walk
 
 from . import intake_out, watch_out

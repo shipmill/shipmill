@@ -17,9 +17,9 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.commands._doctor.row import Row
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.land_job import LOCAL_LAND, generated
-from shipmill.errors import ReleaseError
 from shipmill.host import land_job
 
 from .conftest import POLICY, Repo
@@ -106,7 +106,7 @@ def test_s121_3_no_app_id_exits_2_naming_it_and_writes_nothing(repo: Repo) -> No
     assert main(["--repo", str(repo.root), "init", "--force"]) == 0
     before = (repo.root / CALLER).read_bytes()
     _origin(repo, OTHER)
-    with pytest.raises(ReleaseError, match=r"sets no \[agents\] app_id.*Nothing was written"):
+    with pytest.raises(ShipmillError, match=r"sets no \[agents\] app_id.*Nothing was written"):
         _caller(repo, "--force", "--land-as-app")
     assert (repo.root / CALLER).read_bytes() == before
     assert not (repo.root / LOCAL_LAND).exists()
@@ -124,12 +124,12 @@ def test_s121_3_a_file_already_there_without_force_exits_2_naming_it_and_writes_
     _with_app(repo)
     _origin(repo, OTHER)
     before = (repo.root / CALLER).read_bytes()
-    with pytest.raises(ReleaseError, match=r"release\.yml exists; pass --force"):
+    with pytest.raises(ShipmillError, match=r"release\.yml exists; pass --force"):
         _caller(repo, "--land-as-app")
     assert (repo.root / CALLER).read_bytes() == before and not (repo.root / LOCAL_LAND).exists()
     (repo.root / CALLER).unlink()
     repo.write(str(LOCAL_LAND), "hand-written\n")
-    with pytest.raises(ReleaseError, match=r"shipmill-land\.yml exists; pass --force"):
+    with pytest.raises(ShipmillError, match=r"shipmill-land\.yml exists; pass --force"):
         _caller(repo, "--land-as-app")
     assert not (repo.root / CALLER).exists() and repo.read(str(LOCAL_LAND)) == "hand-written\n"
     # with --force both are overwritten

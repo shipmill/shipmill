@@ -10,8 +10,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import PAIR, marked
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
@@ -22,9 +20,11 @@ from shipmill.domain.items.text_write import Act, LabelMove, TextWrite
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.items.upstream_reports import ReportState
 from shipmill.domain.items.upstream_reports import decision as upstream_decision
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import PAIR, marked
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
-from shipmill.model import CommentRef
 from shipmill.ops import label_move
 
 from . import questions, threads

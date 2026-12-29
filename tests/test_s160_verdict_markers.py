@@ -4,15 +4,16 @@ prints a session's pair, and `shipmill gh` refuses a text holding a malformed pa
 
 import pytest
 
-from shipmill import item_rules, marker_text
-from shipmill import verdicts as verdict_marks
-from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
 from shipmill.domain.gate.spec_file import SpecHead, SpecPath
-from shipmill.domain.items import triage_text
+from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
-from shipmill.model import GoalRef, ItemRef, Marker
-from shipmill.operations import Code, Refused
+from shipmill.domain.marks import codec
+from shipmill.domain.marks import verdicts as marks_verdicts
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Marker
+from shipmill.domain.reference import GoalRef, ItemRef
+from shipmill.ops.refusal import Code, Refused
 from shipmill.ops.spec_open import verdict
 from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
@@ -23,8 +24,8 @@ from .text_rules import checked
 REPO = "o/r"
 
 
-def read(body: str) -> verdict_marks.Verdict:
-    found = verdict_marks.read(body, REPO)
+def read(body: str) -> marks_verdicts.Verdict:
+    found = marks_verdicts.read(body, REPO)
     assert found is not None
     return found
 
@@ -79,7 +80,7 @@ def test_s160_7_a_verdict_reads_every_key_from_its_pair() -> None:
 
 def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
     legacy = marked("Triage: **implement**. Serves: G-1.\n\nKept open until: never\n\nRevisit on: `src/a.py`")
-    assert verdict_marks.read(legacy, REPO) is None
+    assert marks_verdicts.read(legacy, REPO) is None
     assert threads.kind(legacy) is None
     assert triage_text.triage_verdict(issue(legacy), "Triage:") is None
     assert not item_rules.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), None)
@@ -88,15 +89,15 @@ def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
 def test_a_person_typed_verdict_pair_counts_for_nothing() -> None:
     """D9: a verdict a person types by hand is prose with no reading key, so it counts for nothing"""
     typed = f"{verdicts.pair('implement')}\nTriage: **implement**."
-    assert verdict_marks.read(typed, REPO) is None
+    assert marks_verdicts.read(typed, REPO) is None
     assert triage_text.triage_verdict(issue(typed), "Triage:") is None
 
 
 def test_a_quoted_or_malformed_pair_makes_no_verdict() -> None:
     quoted = marked(f"Looking back at the old verdict:\n\n{verdicts.pair('feature')}")
-    assert verdict_marks.read(quoted, REPO) is None
+    assert marks_verdicts.read(quoted, REPO) is None
     wrong = verdicts.pair("feature").replace("Triage verdict: feature.", "Triage verdict: implement.")
-    assert verdict_marks.read(marked(f"{wrong}\n{verdicts.pair('implement')}"), REPO) is None
+    assert marks_verdicts.read(marked(f"{wrong}\n{verdicts.pair('implement')}"), REPO) is None
 
 
 def test_the_triage_read_takes_the_newest_verdicts_word_from_its_pair() -> None:
@@ -116,7 +117,7 @@ def test_s160_3_marker_render_prints_a_pair_that_reads_back() -> None:
     keys = ["word=postponed", "revisit=docs/product.md,src/a b/**", "kept=a team asks", "grouped=#12"]
     printed = pair_printed("verdict", *keys, "-R", REPO)
     visible, line = printed.splitlines()
-    assert (visible, line) == marker_text.render(
+    assert (visible, line) == codec.render(
         Marker.of(
             "verdict",
             REPO,
@@ -160,8 +161,8 @@ def test_s150_12_marker_render_refuses_an_implement_verdict() -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        f"{verdict_marks.pair(REPO, 'implement', serves=['G-1'])}\n\nWill fix this in the parser.",
-        verdict_marks.pair(REPO, "implement"),
+        f"{marks_verdicts.pair(REPO, 'implement', serves=['G-1'])}\n\nWill fix this in the parser.",
+        marks_verdicts.pair(REPO, "implement"),
     ],
     ids=["pair-and-prose", "pair-alone"],
 )
@@ -172,7 +173,7 @@ def test_s150_12_shipmill_gh_refuses_an_implement_verdict_pair_by_hand(body: str
 
 
 def test_s150_12_a_plan_verdict_pair_by_hand_passes() -> None:
-    checked(comment(verdict_marks.pair(REPO, "plan", serves=["G-1"])))
+    checked(comment(marks_verdicts.pair(REPO, "plan", serves=["G-1"])))
 
 
 # -- shipmill gh's write check -------------------------------------------------------------------

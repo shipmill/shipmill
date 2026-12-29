@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 
 from shipmill.commands import script_pr__gate as pr_gate
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge.merge_settings import MergeMethods
-from shipmill.operations import Code
+from shipmill.ops.refusal import Code
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
@@ -176,7 +176,7 @@ def test_s171_40_the_merge_apis_put_is_refused_before_any_token_naming_shipmill_
 ) -> None:
     key = connected(repo, tmp_path)
     gate, reader, runner = FakeGate(), Reader(FakeReads((CODE,))), Runner()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2, as the release did
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2, as the release did
         gh(repo, tmp_path, key, ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"], reader, runner, gate=gate)
     assert "gh pr merge 7 --squash` instead" in str(raised.value)
     assert (gate.calls, runner.calls, reader.envs) == ([], [], [])

@@ -5,9 +5,9 @@ import json
 import re
 from collections.abc import Mapping
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.start_record import parse_start
 from shipmill.domain.gate.watch_row import HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, PRS_OPEN, WatchRow
-from shipmill.errors import ReleaseError
 
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
 LISTED = re.compile(r"(?:#[1-9][0-9]*(?: #[1-9][0-9]*)*)?")
@@ -20,30 +20,30 @@ def parse_findings(text: str) -> list[WatchRow]:
         try:
             row = json.loads(line)
         except json.JSONDecodeError as exc:
-            raise ReleaseError(f"watch_state.py printed {line[:200]!r}, not JSON: {exc}") from None
+            raise ShipmillError(f"watch_state.py printed {line[:200]!r}, not JSON: {exc}") from None
         if not isinstance(row, dict):
-            raise ReleaseError(f"watch_state.py printed {line[:200]!r}, not a row")
+            raise ShipmillError(f"watch_state.py printed {line[:200]!r}, not a row")
         texts = [row.get(key) for key in ("state", "subject", "detail")]
         if not all(isinstance(t, str) for t in texts) or not isinstance(row.get("agent"), bool):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"watch_state.py printed {line[:200]!r}: a row needs string state, subject, and detail,"
                 " and a boolean agent"
             )
         heads = parse_heads(row, line) if "heads" in row else ()
         fix = row.get("fix")
         if fix is not None and not isinstance(fix, str):
-            raise ReleaseError(f"watch_state.py printed {line[:200]!r}: a row's fix must be a string or null")
+            raise ShipmillError(f"watch_state.py printed {line[:200]!r}: a row's fix must be a string or null")
         expedite = row.get("expedite", False)
         if not isinstance(expedite, bool):
-            raise ReleaseError(f"watch_state.py printed {line[:200]!r}: a row's expedite must be true or false")
+            raise ShipmillError(f"watch_state.py printed {line[:200]!r}: a row's expedite must be true or false")
         impact = parse_impact(row["impact"], line) if "impact" in row else ()
         if "start" in row and row["state"] not in (ISSUES, HELD_ISSUES):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"watch_state.py printed {line[:200]!r}: only an {ISSUES} or {HELD_ISSUES} row has start"
             )
         start = parse_start(row["start"]) if "start" in row else ()
         if row["state"] == IN_PROGRESS_ISSUES and (row["agent"] or LISTED.fullmatch(row["detail"]) is None):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"watch_state.py printed {line[:200]!r}: an {IN_PROGRESS_ISSUES} row lists #N only and needs no agent"
             )
         state, subject, detail, weighed = row["state"], row["subject"], row["detail"], "impact" in row
@@ -61,7 +61,7 @@ def parse_impact(found: object, line: str) -> tuple[tuple[int, int], ...]:
     anything else is refused"""
     pairs = found if isinstance(found, list) else None
     if pairs is None or not all(isinstance(p, list) and len(p) == 2 and whole(p[0]) and whole(p[1]) for p in pairs):
-        raise ReleaseError(
+        raise ShipmillError(
             f"watch_state.py printed {line[:200]!r}: a row's impact must be a list of [number, held] pairs"
             " of positive whole numbers"
         )
@@ -74,16 +74,16 @@ def parse_heads(row: Mapping[str, object], line: str) -> tuple[tuple[int, str], 
     found = row["heads"]
     shown = f"watch_state.py printed {line[:200]!r}"
     if row["state"] != PRS_OPEN:
-        raise ReleaseError(f"{shown}: only a {PRS_OPEN} row has heads")
+        raise ShipmillError(f"{shown}: only a {PRS_OPEN} row has heads")
     if not isinstance(found, dict):
-        raise ReleaseError(f"{shown}: heads must be an object of pull request numbers to head SHAs")
+        raise ShipmillError(f"{shown}: heads must be an object of pull request numbers to head SHAs")
     heads = []
     for key, sha in found.items():
         if re.fullmatch(r"[1-9][0-9]*", key) is None or not isinstance(sha, str) or HEAD_SHA.fullmatch(sha) is None:
-            raise ReleaseError(f"{shown}: heads maps {key[:50]!r} to {str(sha)[:50]!r}, not a number to a head SHA")
+            raise ShipmillError(f"{shown}: heads maps {key[:50]!r} to {str(sha)[:50]!r}, not a number to a head SHA")
         heads.append((int(key), sha))
     listed = re.fullmatch(r"#[0-9]+(?: #[0-9]+)*", str(row["detail"]))
     numbers = {int(n) for n in re.findall(r"#([0-9]+)", str(row["detail"]))} if listed else None
     if numbers != {number for number, _ in heads}:
-        raise ReleaseError(f"{shown}: heads must name exactly the pull requests its detail lists")
+        raise ShipmillError(f"{shown}: heads must name exactly the pull requests its detail lists")
     return tuple(sorted(heads))

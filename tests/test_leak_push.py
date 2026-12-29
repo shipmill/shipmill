@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.leaks import LeakRefused
 from shipmill.host.git import Git
 from shipmill.host.push import PUSH_FIX, Push, outgoing
-from shipmill.leaks import PRIVATE_FILE, LeakRefused
+from shipmill.policy.private_file import PRIVATE_FILE
 
 from .conftest import TEMPLATES, no_auto_maintenance
 from .leak_commands import failed, found, public, ran
@@ -383,7 +384,7 @@ class Offline(Git):
             self.listed.append(url)
             if not url.startswith(("/", "file://")):
                 if self.listing is None:
-                    raise ReleaseError(f"git {' '.join(args)} failed: fatal: unable to access '{url}': no network")
+                    raise ShipmillError(f"git {' '.join(args)} failed: fatal: unable to access '{url}': no network")
                 return self.listing
         return super().run(*args, stdin=stdin)
 
@@ -465,7 +466,7 @@ def test_1931_a_url_whose_refs_cant_be_read_refuses_without_its_credentials(box:
     refusal doesn't repeat the URL's userinfo"""
     box.commit({"notes.md": "one\n"})
     url = f"https://{CREDENTIALS}@git.example.com/acme/elsewhere.git"
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         outgoing(Offline(box.root), Push(url, ("main",)))
     assert not isinstance(caught.value, LeakRefused)
     said = str(caught.value)

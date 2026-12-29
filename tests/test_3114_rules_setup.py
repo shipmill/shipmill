@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
 from shipmill.commands import item_read
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item_rules
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.state import triage
 
@@ -62,7 +62,7 @@ def test_no_argparse_runs_on_the_typed_path() -> None:
     ],
 )
 def test_a_setup_refuses_what_the_flags_refused(given: dict[str, Any], refused: str) -> None:
-    with pytest.raises(ReleaseError, match=re.escape(refused)):
+    with pytest.raises(ShipmillError, match=re.escape(refused)):
         item_rules.Setup(**given)
 
 

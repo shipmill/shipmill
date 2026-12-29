@@ -8,21 +8,15 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from shipmill import (
-    deprecations,
-    deprecations_report,
-    operations,
-    script_commands,
-)
+from shipmill import deprecations, deprecations_report, script_commands
 from shipmill.commands import entry
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.item_rules import RulesFailed
+from shipmill.domain.leaks import LeakRefused
 from shipmill.forge import gh_call
 from shipmill.forge.gh_call import Execute
-from shipmill.item_rules import RulesFailed
-from shipmill.leaks import (
-    LeakRefused,
-)
+from shipmill.ops import refusal
 from shipmill.store.launchd_jobs import gate_repos
 
 
@@ -68,12 +62,12 @@ def main(
         return script_commands.run(*direct)
     args = _parser().parse_args(argv)
     if args.command in script_commands.COMMANDS:  # after an option, such as `--repo PATH state ...`
-        raise ReleaseError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
+        raise ShipmillError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
     user_home = home if home is not None else Path.home()
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
         reads = deprecation_reads or deprecations_report.GhReads(state or _run_gh)
         return _deprecations(args, reads, user_home, today or dt.datetime.now(dt.UTC).date())
-    raise ReleaseError(f"no command {args.command!r}")  # the parser lets no other through
+    raise ShipmillError(f"no command {args.command!r}")  # the parser lets no other through
 
 
 def _run_gh(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -106,14 +100,14 @@ def run(argv: Sequence[str] | None = None) -> None:
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
         code = 2
-    except operations.Refused as exc:  # spec 143: each refusal's line starts with its code
+    except refusal.Refused as exc:  # spec 143: each refusal's line starts with its code
         for line in exc.lines():
             print(f"shipmill: {line}", file=sys.stderr)
         code = 2
     except RulesFailed as exc:  # #3114: as the triage read's fail wrote it when the rules lived there
         print(f"error: {exc}", file=sys.stderr)
         code = 2
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)
         code = 2
     sys.exit(code)

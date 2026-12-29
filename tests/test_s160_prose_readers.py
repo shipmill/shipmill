@@ -10,15 +10,14 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import marker_text
-from shipmill import question_family as qf
-from shipmill import verdicts as verdict_marks
-from shipmill.agent_marker import marked
 from shipmill.commands._doctor import label_rows
 from shipmill.domain.items import intake_answers, item_rules
+from shipmill.domain.items.labelled_issue import LabelledIssue
+from shipmill.domain.marks import codec, question_family
+from shipmill.domain.marks import verdicts as marks_verdicts
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.forge import item_facts
-from shipmill.github import Issue
-from shipmill.model import CommentRef
 from shipmill.ops import item_answer
 
 from . import source_tree, threads, verdicts
@@ -43,7 +42,7 @@ def stamp(minute: int) -> str:
 
 
 def relay(minute: int, id: int, **keys: Any) -> dict[str, Any]:
-    return app(marked(qf.relay_pair(HERE, by="amy", **keys) + "\n\nRelayed by Claude Code."), id, minute)
+    return app(marked(question_family.relay_pair(HERE, by="amy", **keys) + "\n\nRelayed by Claude Code."), id, minute)
 
 
 def node(*comments: dict[str, Any], **fields: Any) -> dict[str, Any]:
@@ -62,7 +61,7 @@ def test_d62_a_pasted_verdict_counts_for_nothing_where_the_app_is_set() -> None:
     assert (mine.agent, mine.opening, mine.marks) == (False, None, ())
     as_person = next(c for c in item_facts.issue_facts(node(pasted), REPO).comments if c.id == 31)
     assert (
-        as_person.agent and verdict_marks.of(as_person.opening) is not None
+        as_person.agent and marks_verdicts.of(as_person.opening) is not None
     )  # where shipmill writes as a person, D-16 decides
     by_app = app(verdicts.verdict("implement", repo=HERE), 32, 5)
     assert next(c for c in item_facts.issue_facts(node(by_app), REPO, bot_login=BOT).comments if c.id == 32).agent
@@ -145,7 +144,7 @@ def test_s160_24_s160_31_no_state_reader_reads_a_relays_line() -> None:
 
 
 def test_s160_32_the_retros_relayed_answer_is_its_option_key() -> None:
-    body = marked(qf.relay_pair(qf.REPO, by="amy", question=CommentRef(5), option=2))
+    body = marked(question_family.relay_pair(question_family.REPO, by="amy", question=CommentRef(5), option=2))
     reply = {"body": body, "author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")}}
     assert threads.answer_to(reply, frozenset({BOT}), MAINTAINERS, "5") == "2"
     assert threads.answer_to(reply, frozenset({BOT}), MAINTAINERS, "6") is None  # another question's
@@ -155,22 +154,22 @@ def test_s160_32_the_retros_relayed_answer_is_its_option_key() -> None:
 
 
 class Labelled:
-    def __init__(self, found: dict[str, list[Issue]]) -> None:
+    def __init__(self, found: dict[str, list[LabelledIssue]]) -> None:
         self.found = found
 
-    def open_labelled_issues(self, label: str) -> list[Issue]:
+    def open_labelled_issues(self, label: str) -> list[LabelledIssue]:
         return self.found.get(label, [])
 
 
 def test_3010_doctor_warns_of_a_legacy_upgrade_or_permission_issue() -> None:
-    from shipmill import config_marks
+    from shipmill.domain.marks import config_marks
 
     upgrade = marked(config_marks.upgrade_pair(config_marks.UpgradeMark("lanes", "0.300.0")))
     legacy = "<!-- shipmill-upgrade: lanes 0.200.0 -->\nUpgrade the config."
     found = Labelled(
         {
-            "shipmill-upgrade": [Issue(4, "upgrade", upgrade), Issue(3, "upgrade", legacy)],
-            "shipmill-permission": [Issue(9, "permission", marked("Grant it."))],
+            "shipmill-upgrade": [LabelledIssue(4, "upgrade", upgrade), LabelledIssue(3, "upgrade", legacy)],
+            "shipmill-permission": [LabelledIssue(9, "permission", marked("Grant it."))],
         }
     )
     checks = label_rows.legacy_rows(found)  # type: ignore[arg-type]
@@ -178,7 +177,7 @@ def test_3010_doctor_warns_of_a_legacy_upgrade_or_permission_issue() -> None:
     assert checks[0].detail.startswith("#3 is open with the shipmill-upgrade label and no upgrade pair")
     assert checks[1].detail.startswith("#9 is open with the shipmill-permission label and no permission pair")
     assert label_rows.legacy_rows(None) == []
-    assert marker_text.signed(upgrade)
+    assert codec.signed(upgrade)
 
 
 # -- pr_gate: a thread read in part holds the pull request (fail closed) ---------------------------------

@@ -15,12 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Plugin
-from shipmill.config import CONFIG_PATH, Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import APP_KEY, Identity
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_installation import app_check
+from shipmill.policy.agents import AgentsConfig, Plugin
+from shipmill.policy.table import CONFIG_PATH, Table
 from shipmill.store.session_helpers import Helpers, session_env
 
 from .conftest import Repo, guarded_home
@@ -73,7 +73,7 @@ def test_s033_1_plugin_reads_host_by_default_and_repo_when_given() -> None:
 
 @pytest.mark.parametrize("line", BAD_PLUGINS)
 def test_s033_1_any_other_plugin_exits_2_naming_the_key_and_both_values(line: str) -> None:
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         agents(line + "\n")
     message = str(raised.value)
     assert '[agents] plugin must be "host" (the default) or "repo"' in message
@@ -196,7 +196,7 @@ def test_s033_11_no_key_exits_2_saying_the_app_isnt_available_and_never_runs_gh(
     root = checkout(tmp_path, WITH_APP)
     api, signer, runner = MintApi(), FakeSigner(), Runner()
     environ = host.env() if named is None else host.env(**{APP_KEY: named})
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         main(["--repo", str(root), "gh", "pr", "create"], api=api, signer=signer, environ=environ, home=host.home)
     path = named or str(host.home / ".config" / "shipmill" / f"app-{APP_ID}.pem")
     first, second = str(raised.value).split("\n")
@@ -404,7 +404,7 @@ def test_s033_16_check_exits_2_naming_the_path_and_the_variable(
 ) -> None:
     root = checkout(tmp_path, WITH_APP)
     home = tmp_path / "home"
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         check(root, environ, home)
     path = home / ".config" / "shipmill" / f"app-{APP_ID}.pem"
     assert str(raised.value) == f"the App {APP_ID} isn't available here: no key at {path} and no SHIPMILL_APP_KEY"
@@ -416,7 +416,7 @@ def test_s033_16_check_without_app_id_exits_2_naming_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str | None
 ) -> None:
     root = checkout(tmp_path, config)
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         check(root, {APP_KEY: "/k.pem"}, tmp_path)
     first, choices, setup = str(raised.value).split("\n")  # S-082-6: the three choices and setup's line
     assert first == f"the App isn't available here: no [agents] app_id in {root / '.github' / 'shipmill.toml'}"
@@ -431,12 +431,12 @@ def test_s033_16_check_without_app_id_exits_2_naming_it(
 )
 def test_s033_16_check_takes_nothing_else(tmp_path: Path, extra: list[str]) -> None:
     root = checkout(tmp_path, WITH_APP)
-    with pytest.raises(ReleaseError, match="app-token --check takes no"):
+    with pytest.raises(ShipmillError, match="app-token --check takes no"):
         main(["--repo", str(root), "app-token", "--check", *extra], api=NoNetwork(), signer=NoSigner(), environ={})
 
 
 def test_s033_16_without_check_a_token_still_needs_the_repo_and_the_app_id(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="app-token needs owner/name and --app-id, or --check alone"):
+    with pytest.raises(ShipmillError, match="app-token needs owner/name and --app-id, or --check alone"):
         main(["--repo", str(tmp_path), "app-token", REPO], api=NoNetwork(), signer=NoSigner(), environ={})
 
 

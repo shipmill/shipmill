@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.forge.budget import Priority, write_shim
 from shipmill.forge.gh_run import feed_gh, run_gh
-from shipmill.github_budget import Priority, write_shim
 
 from .test_github_budget import APP
 from .test_github_budget_retry import GH as BUDGETED_GH
@@ -198,7 +198,7 @@ def test_2490_from_a_terminal_a_read_runs_once_as_before(tmp_path: Path, gh: Pat
 @pytest.fixture
 def helper(tmp_path: Path) -> Path:
     """The session's gh helper as a gate writes it (spec 114): the stand-in gh run through
-    `python -m shipmill.github_budget run`, which runs it by the retry policy (#2670)"""
+    `python -m shipmill.forge.budget run`, which runs it by the retry policy (#2670)"""
     stand_in = tmp_path / "real" / "gh"
     stand_in.parent.mkdir()
     stand_in.write_text(BUDGETED_GH, encoding="utf-8")

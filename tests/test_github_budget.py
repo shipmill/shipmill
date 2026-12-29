@@ -17,35 +17,33 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.bucket import HOST, Bucket
 from shipmill.domain.gate.gate_records import End
 from shipmill.domain.gate.host_pause import HostPause, Rate
-from shipmill.errors import ReleaseError
-from shipmill.forge.gh_run import admitted
-from shipmill.forge.host_rate import rate_of, rate_probe
-from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
-from shipmill.github_budget import (
+from shipmill.forge.budget import (
     BUDGET_ENV,
-    HOST,
     PRIORITY_ENV,
     REFUSED_EXIT,
     STALE,
     TURN_WAIT,
     WRITE_GAP,
-    Bucket,
     Budget,
+    BudgetRecord,
     Clock,
-    Ledger,
     Priority,
     Ran,
     Record,
     call_ran,
-    ledger_dir,
     priority_of,
     reading_of,
     shim_text,
     spends,
     write_shim,
 )
+from shipmill.forge.gh_run import admitted, budget_folder
+from shipmill.forge.host_rate import rate_of, rate_probe
+from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.host.sandbox import Where, write_scope
 from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.host_pause import HostSeams, host_paused, load_host_pause, noted_host, save_host_pause
@@ -119,12 +117,12 @@ class FakeGh:
         return self.results.pop(0) if len(self.results) > 1 else self.results[0]
 
 
-def ledger(tmp_path: Path) -> Ledger:
-    return Ledger(tmp_path / "host" / "github")
+def ledger(tmp_path: Path) -> BudgetRecord:
+    return BudgetRecord(tmp_path / "host" / "github")
 
 
 def through(
-    found: Ledger,
+    found: BudgetRecord,
     gh: FakeGh,
     argv: Sequence[str],
     fake: FakeClock,
@@ -146,7 +144,7 @@ def test_s114_1_a_bucket_is_the_hosts_or_an_apps_installation_on_an_owner() -> N
     assert Bucket.of_gate(5209412, "Shipmill/shipmill") == APP
     assert Bucket.of_gate(None, "Shipmill/shipmill") == HOST
     for bad in ("", "app", "app-0-x", "app-1-", "app-1-Owner", "host/../x", "bob"):
-        with pytest.raises(ReleaseError, match="bucket"):
+        with pytest.raises(ShipmillError, match="bucket"):
             Bucket(bad)
 
 
@@ -154,7 +152,9 @@ def test_s114_1_a_bucket_is_the_hosts_or_an_apps_installation_on_an_owner() -> N
 
 
 def test_s114_2_the_ledger_keeps_one_record_per_bucket_read_from_rate_limit(tmp_path: Path) -> None:
-    assert ledger_dir({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host" / "github"
+    assert (
+        budget_folder({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host" / "github"
+    )
     found = ledger(tmp_path)
     assert found.load(APP) is None
     reset = NOW + dt.timedelta(minutes=30)
@@ -204,7 +204,7 @@ def test_s114_2_a_record_shipmill_doesnt_write_is_refused(tmp_path: Path) -> Non
         json.dumps({"bucket": "app-1-x", "core": {}, "graphql": {}}),
     ):
         found.path(HOST).write_text(bad)
-        with pytest.raises(ReleaseError, match="malformed"):
+        with pytest.raises(ShipmillError, match="malformed"):
             found.load(HOST)
     assert reading_of(json.dumps({"resources": {"core": {"remaining": -1, "limit": 1, "reset": 1}}}), HOST, NOW) is None
 
@@ -219,7 +219,7 @@ def test_s114_3_a_write_goes_first_and_a_read_keeps_its_priority_as_the_env_lowe
     assert priority_of(READ[1:], Priority.SESSION, {PRIORITY_ENV: "report"}) is Priority.REPORT
     assert priority_of(READ[1:], Priority.REPORT, {PRIORITY_ENV: "session"}) is Priority.REPORT  # never raised
     assert priority_of(WRITE[1:], Priority.TICK, {PRIORITY_ENV: "report"}) is Priority.WRITE
-    with pytest.raises(ReleaseError, match=PRIORITY_ENV):
+    with pytest.raises(ShipmillError, match=PRIORITY_ENV):
         priority_of(READ[1:], Priority.TICK, {PRIORITY_ENV: "urgent"})
     assert spends(["api", "graphql", "-f", "query=q"]) == ("graphql",)
     assert spends(["api", "-H", "Accept: x", "repos/o/r"]) == ("core",)
@@ -260,7 +260,7 @@ def test_s114_3_a_shim_runs_the_real_gh_through_the_budget(tmp_path: Path) -> No
     done = subprocess.run(["gh", "issue", "list"], env=env, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stderr) == (0, "")
     assert calls.read_text() == "issue list budget=app-5209412-shipmill token=t\n"
-    found = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    found = BudgetRecord(tmp_path / "state" / "shipmill" / "host" / "github")
     assert found.load(APP) is None  # S-155-11: a missing record is seeded by headers, not probed
     an_hour = dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)
     found.save(rate_record(APP, 4000, an_hour, dt.datetime.now(dt.UTC) - 2 * STALE))  # stale: probed
@@ -561,7 +561,7 @@ def test_s114_8_a_pause_record_names_its_bucket(tmp_path: Path) -> None:
         HostPause(End.DISK, "s1", NOW, bucket=HOST)
     save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", NOW, bucket=APP))
     (folder / "github_limit" / "host.json").write_text((folder / "github_limit" / f"{APP}.json").read_text())
-    with pytest.raises(ReleaseError, match="malformed"):
+    with pytest.raises(ShipmillError, match="malformed"):
         load_host_pause(folder, End.GITHUB_LIMIT, HOST)
 
 
@@ -601,7 +601,7 @@ def test_s114_2_a_ledger_that_cant_be_written_holds_no_call_back(
 ) -> None:
     blocked = tmp_path / "host"
     blocked.write_text("a file where the folder would be")
-    found = Ledger(blocked / "github")
+    found = BudgetRecord(blocked / "github")
     gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))])
     assert through(found, gh, WRITE, FakeClock()) == 0 and gh.calls == [WRITE]  # a write without its turn
     assert "gh runs without it" in capsys.readouterr().err

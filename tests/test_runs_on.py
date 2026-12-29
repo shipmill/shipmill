@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER, OPERATE_CALLER
-from shipmill.errors import ReleaseError
 from shipmill.policy.callers import RunsOn, operate_caller_text
 
 from .conftest import Repo
@@ -145,7 +145,7 @@ INVALID = [
 def test_s015_4_init_refuses_a_malformed_runner_and_writes_nothing(repo: Repo, value: str, flags: list[str]) -> None:
     (repo.root / ".github" / "shipmill.toml").unlink()
     before = sorted(p.relative_to(repo.root) for p in repo.root.rglob("*") if ".git" not in p.parts)
-    with pytest.raises(ReleaseError, match=re.escape(f"--runs-on {value!r}")):
+    with pytest.raises(ShipmillError, match=re.escape(f"--runs-on {value!r}")):
         main(["--repo", str(repo.root), "init", *flags, "--runs-on", value])
     after = sorted(p.relative_to(repo.root) for p in repo.root.rglob("*") if ".git" not in p.parts)
     assert after == before

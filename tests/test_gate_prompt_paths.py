@@ -12,9 +12,9 @@ from pathlib import Path
 
 from shipmill.domain.gate.plugin_install import Installed, Scope
 from shipmill.domain.gate.prompt import StateScripts, headless_paragraph
+from shipmill.domain.release.version import Version
 from shipmill.policy.plugin import Loaded
-from shipmill.requires import running
-from shipmill.version import Version
+from shipmill.policy.requires import running
 
 from .prompt_text import bot_line, details_line, role_line
 from .tick_parts import state_scripts

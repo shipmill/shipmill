@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import marked
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.item_marks import HOME
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.release.hub_items import IssueComment, ShippedIssue, ShippedPull
 from shipmill.domain.release.plan import Decision, Event
-from shipmill.errors import ReleaseError
 from shipmill.forge.release_reads import parse_shipped_pulls
-from shipmill.item_marks import HOME
 from shipmill.policy import Lane
 
 from . import questions, threads
@@ -299,7 +299,7 @@ def test_s059_9_a_trusted_marker_past_168_hours_exits_2_naming_the_item(rc: tupl
     repo, _, second = rc
     late = decided(dt.datetime(2026, 10, 14, 8, tzinfo=dt.UTC))
     repo.github.shipped = [pull(2, second, comment(late, NOW - dt.timedelta(hours=1)))]
-    with pytest.raises(ReleaseError, match="^#2: the decided marker of @shipmill's comment at 2026-10-07 07:00 UTC"):
+    with pytest.raises(ShipmillError, match="^#2: the decided marker of @shipmill's comment at 2026-10-07 07:00 UTC"):
         _plan(repo)
     done = released(repo, "plan", "--event", "schedule", "--now", NOW.isoformat())
     assert (done.code, done.out) == (2, "") and done.err.startswith("shipmill: #2: ")
@@ -372,7 +372,7 @@ def test_s059_3_the_shipped_read_parses_the_pull_requests_and_the_issues_they_cl
 
 def test_s059_3_the_shipped_read_refuses_more_comments_than_it_reads() -> None:
     # a decided marker past the comments read would release inside its window
-    with pytest.raises(ReleaseError, match="#2 has 101 comments, over the 100"):
+    with pytest.raises(ShipmillError, match="#2 has 101 comments, over the 100"):
         parse_shipped_pulls(_page([_node(2, _comments("hi", total=101), [])]))
 
 

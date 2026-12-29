@@ -14,13 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import lanes, model, ops, present, version, views
+from shipmill import ops, present, views
 from shipmill.commands import items_show
 from shipmill.commands.items_show import ItemsShown, shown
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import goal, goal_state, graph, graph_filter
-from shipmill.domain.release import lane
-from shipmill.domain.release import version as domain_version
-from shipmill.errors import ReleaseError
+from shipmill.domain.release import version
 from shipmill.policy import direction
 from shipmill.store import codec
 
@@ -55,16 +54,16 @@ FILTERS = (
 )
 
 
-def met() -> model.ItemGraph:
+def met() -> graph.ItemGraph:
     """A goal root whose facts ended met, as `items show G-n` gives them"""
-    facts = model.GoalFacts(GOAL, "Releases go out", MET, "2026-09-30", True)
-    return dataclasses.replace(goal_root(), detail=model.Detail(by="2026-09-30", facts=facts))
+    facts = goal.GoalFacts(GOAL, "Releases go out", MET, "2026-09-30", True)
+    return dataclasses.replace(goal_root(), detail=graph.Detail(by="2026-09-30", facts=facts))
 
 
-def dropped() -> model.ItemGraph:
+def dropped() -> graph.ItemGraph:
     """A goal root whose facts ended dropped, for a reason"""
-    facts = model.GoalFacts(GOAL, "Releases go out", DROPPED, "v2.0")
-    return dataclasses.replace(goal_root(), detail=model.Detail(by="v2.0", facts=facts))
+    facts = goal.GoalFacts(GOAL, "Releases go out", DROPPED, "v2.0")
+    return dataclasses.replace(goal_root(), detail=graph.Detail(by="v2.0", facts=facts))
 
 
 def graph_json(shown: ItemsShown) -> str:
@@ -96,14 +95,13 @@ def test_s166_8_goal_facts_hold_the_end_as_typed_fields() -> None:
     assert [f.name for f in dataclasses.fields(goal.GoalEnd)] == ["on", "reason"]
     assert typing.get_type_hints(goal.GoalFacts)["end"] == goal.GoalEnd | None
     assert typing.get_type_hints(goal.GoalEnd) == {"on": dt.date, "reason": str | None}
-    assert goal.GoalEnd is model.GoalEnd
     assert direction.parse_end(". Met: 2026-10-01") == MET
     assert direction.parse_end(". Dropped: 2026-10-01: no demand") == DROPPED
     assert (MET.state, DROPPED.state) == ("met", "dropped")
-    assert model.GoalFacts(GOAL, "x", MET).state == "met" and model.GoalFacts(GOAL, "x").state is None
+    assert goal.GoalFacts(GOAL, "x", MET).state == "met" and goal.GoalFacts(GOAL, "x").state is None
     with pytest.raises(ValueError, match="end is None or a"):
-        model.GoalFacts(GOAL, "x", "Met: 2026-10-01")  # type: ignore[arg-type]
-    with pytest.raises(ReleaseError, match="a dropped goal names its reason"):
+        goal.GoalFacts(GOAL, "x", "Met: 2026-10-01")  # type: ignore[arg-type]
+    with pytest.raises(ShipmillError, match="a dropped goal names its reason"):
         direction.parse_end(". Dropped: 2026-10-01")
 
 
@@ -111,12 +109,12 @@ def test_s166_8_the_cache_keeps_a_goals_end_as_its_typed_fields() -> None:
     """S-166-8 (M-1): a goal row keeps the end's date and reason, not its sentence, and reads them
     back to the same facts"""
     for end in (None, MET, DROPPED):
-        facts = model.GoalFacts(GOAL, "ship it", end, "2026-09-30", False)
+        facts = goal.GoalFacts(GOAL, "ship it", end, "2026-09-30", False)
         record = codec.goal_record(facts)
         assert "Met:" not in json.dumps(record) and "Dropped:" not in json.dumps(record)
         assert codec.goal_of(json.dumps(record)) == facts
-    with pytest.raises(ReleaseError, match="malformed"):
-        codec.goal_of(json.dumps(codec.goal_record(model.GoalFacts(GOAL, "x")) | {"end": "Met: 2026-10-01"}))
+    with pytest.raises(ShipmillError, match="malformed"):
+        codec.goal_of(json.dumps(codec.goal_record(goal.GoalFacts(GOAL, "x")) | {"end": "Met: 2026-10-01"}))
 
 
 def text_tests(path: Path) -> list[str]:
@@ -179,10 +177,10 @@ def test_s166_8_domain_holds_no_met_or_dropped_pattern_or_prefix_test() -> None:
 
 
 @pytest.mark.parametrize("module", list(MOVED))
-def test_model_imports_each_moved_name_back(module: object) -> None:
-    """Spec 166 section 2: `model` imports each name build 4 moved back, as the same object"""
+def test_domain_holds_each_moved_name(module: object) -> None:
+    """Spec 166 section 2: each name build 4 moved is in its `domain` module"""
     for name in MOVED[module]:  # type: ignore[index]
-        assert getattr(model, name) is getattr(module, name), name
+        assert hasattr(module, name), name
 
 
 def test_present_imports_the_filters_back_and_views_declares_none() -> None:
@@ -205,11 +203,7 @@ def test_items_show_refuses_an_unknown_view() -> None:
 
 
 def test_lane_and_version_are_the_domains() -> None:
-    """The lane and the version are `domain`'s, imported back by `lanes` and `version`, and a
-    version's refusal is still a `ReleaseError`"""
-    assert lanes.Lane is lane.Lane
-    for name in ("PATTERN", "TAG_PREFIX", "ZERO", "Part", "Version", "_PRE_RANK", "_SEMVER_PRE"):
-        assert getattr(version, name) is getattr(domain_version, name), name
+    """The version is `domain`'s, and its refusal is the one error base"""
     assert str(version.Version.parse("1.4.0rc2.dev7")) == "1.4.0rc2.dev7"
-    with pytest.raises(ReleaseError, match="not an X.Y.Z"):
+    with pytest.raises(ShipmillError, match="not an X.Y.Z"):
         version.Version.parse("1.4")

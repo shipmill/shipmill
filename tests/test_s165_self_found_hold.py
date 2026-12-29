@@ -17,12 +17,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_marks, model, plan_marks
+from shipmill import item_facts
+from shipmill.domain import reference
 from shipmill.domain.gate import start
 from shipmill.domain.gate.start_record import Hold, Start, parse_start
-from shipmill.domain.items import item_rules, triage_context
+from shipmill.domain.items import graph, holder, item, item_marks, item_rules, triage_context
+from shipmill.domain.items import state as items_state
 from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.items.origin import GATE_ENV
+from shipmill.domain.marks import plan_marks
 from shipmill.forge import triage_queries
 
 from . import pairs, questions, threads, triage_rules, verdicts
@@ -89,7 +92,7 @@ def node(
     return found
 
 
-def facts_of(*nodes: dict[str, Any]) -> dict[model.ItemRef, model.ItemFacts]:
+def facts_of(*nodes: dict[str, Any]) -> dict[reference.ItemRef, item.ItemFacts]:
     found = [item_facts.issue_facts(n, REPO, bot_login=BOT) for n in nodes]
     return {f.ref: f for f in found}
 
@@ -283,7 +286,7 @@ def test_s165_5_only_thumbs_up_is_asked() -> None:
 def test_s165_5_the_cache_keeps_the_logins_and_reads_the_same_state(tmp_path: Path) -> None:
     facts = item_facts.issue_facts(node(filed(), reactions=["amy"], blocking=[("x/lib", 4, "OPEN")]), REPO, BOT)
     kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept.accepted_by == ("amy",) and kept.blocking == (model.ItemRef("x/lib", 4),)
+    assert kept.accepted_by == ("amy",) and kept.blocking == (reference.ItemRef("x/lib", 4),)
     assert kept == facts
 
 
@@ -293,7 +296,7 @@ def test_s165_5_the_cache_keeps_the_logins_and_reads_the_same_state(tmp_path: Pa
 def start_of(*nodes: dict[str, Any]) -> dict[str, Any] | None:
     known = facts_of(*nodes)
     first = next(iter(known.values()))
-    return rules().start(first, model.Derivation(known, NOW, {}))
+    return rules().start(first, items_state.Derivation(known, NOW, {}))
 
 
 def test_s165_6_a_self_found_candidate_carries_a_found_hold_and_start_holds_returns_found_last() -> None:
@@ -331,12 +334,12 @@ def test_s165_6_the_walk_hands_no_row_for_it() -> None:
 def test_s165_6_items_show_names_the_clause_and_its_holder() -> None:
     record = Start("NEEDS_PR", (Hold(Kind.FOUND, "o/r#7", HoldState.OPEN),))
     subject = start.IssueTake(
-        model.ItemRef("o/r", 7), True, "BLOCKED", candidate=start.Candidate(7, record), facts=start.Facts("o/r")
+        reference.ItemRef("o/r", 7), True, "BLOCKED", candidate=start.Candidate(7, record), facts=start.Facts("o/r")
     )
     took = start.take(subject, NOW)
-    assert took.answer is model.Answer.NO
+    assert took.answer is graph.Answer.NO
     ((because),) = took.because
-    assert (because.clause, because.who, because.on) == ("found", model.Holder.MAINTAINER, None)
+    assert (because.clause, because.who, because.on) == ("found", holder.Holder.MAINTAINER, None)
     assert because.clears == "the maintainer's +1 on #7"
 
 

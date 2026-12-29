@@ -5,11 +5,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
 from shipmill.commands import project_add, project_focus, project_hold
 from shipmill.commands.frame import Desk, desk
 from shipmill.domain.items import intake_answers, project_rows
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.ops.moves import MoveHub
 from shipmill.ops.project_moves import Heads
 

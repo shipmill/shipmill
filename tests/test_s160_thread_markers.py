@@ -10,15 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_rules, marker_text, thread_marks
-from shipmill.agent_marker import marked
 from shipmill.commands.marker_render import render
 from shipmill.domain.gate.app_permissions import OPTIONAL_PERMISSIONS
+from shipmill.domain.items import item_rules
+from shipmill.domain.marks import codec, thread_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Malformed, Marker
+from shipmill.domain.marks.thread_marks import CheckKind, CheckMark, HandOffMark
 from shipmill.domain.measures import thread_answers
-from shipmill.model import ItemRef, Malformed, Marker
-from shipmill.operations import Code, Refused
+from shipmill.domain.reference import ItemRef
 from shipmill.ops.permission_issue import verified
-from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
+from shipmill.ops.refusal import Code, Refused
 
 from . import threads
 from .text_rules import checked
@@ -117,7 +119,7 @@ def test_s160_3_render_refuses_a_check_after_without_its_time_or_a_who_beside_an
 
 def test_s160_1_a_check_after_without_its_time_parses_malformed_and_reads_no_check() -> None:
     hand = marked("Check after.\n<!-- shipmill:check state=after -->\nThe deploy lands then.")
-    found = marker_text.opening(hand, REPO)
+    found = codec.opening(hand, REPO)
     assert len(found) == 1 and isinstance(found[0], Malformed)
     assert thread_marks.check(hand) is None and thread_marks.kind(hand) is None
 
@@ -126,7 +128,7 @@ def test_s160_7_an_after_beside_another_state_is_not_read() -> None:
     """The registry's rules leave `after` free beside failed or waiting; the reader reads it only
     for a check-after, so the CheckMark never holds a time it can't use"""
     body = marked("Check failed 2026-09-20T06:16:00Z.\n<!-- shipmill:check state=failed after=2026-09-20T06:16:00Z -->")
-    found = marker_text.opening(body, REPO)
+    found = codec.opening(body, REPO)
     if found and isinstance(found[0], Marker):
         assert thread_marks.check(body) == CheckMark(CheckKind.FAILED)
     else:

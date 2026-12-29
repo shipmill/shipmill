@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Flight, InFlight, Landed, LastResult, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
-from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import check
 from shipmill.store.gate_records import TICK, save_tick
 
@@ -72,10 +72,10 @@ def test_s048_21_a_later_page_asks_for_no_history() -> None:
 def test_s048_21_an_unreadable_commit_fails_the_check(commit: dict[str, Any]) -> None:
     answer = graphql_answer()
     answer["data"]["repository"]["defaultBranchRef"]["target"]["history"]["nodes"] = [commit]
-    with pytest.raises(ReleaseError, match="for a commit of the default branch"):
+    with pytest.raises(ShipmillError, match="for a commit of the default branch"):
         changed(answer)
     del answer["data"]["repository"]["defaultBranchRef"]["target"]["history"]
-    with pytest.raises(ReleaseError, match="no history for the default branch"):
+    with pytest.raises(ShipmillError, match="no history for the default branch"):
         changed(answer)
 
 
@@ -92,7 +92,7 @@ def test_s048_22_open_pull_requests_group_by_their_heads_rollup() -> None:
     assert found.flight == Flight(
         (771, 773, 775), (772,), (774, 778), None, drafts=(776,), default_branch="main"
     )  # #914: a draft is open
-    with pytest.raises(ReleaseError, match="check rollup 'NEW'"):
+    with pytest.raises(ShipmillError, match="check rollup 'NEW'"):
         changed(graphql_answer(pulls=[pull(9, rollup="NEW")]))
 
 
@@ -126,7 +126,7 @@ def test_s048_25_tick_json_round_trips_in_flight(tmp_path: Path) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     data["in_flight"]["ci"] = ["#771"]
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"tick\.json is malformed \(in_flight\.ci must be a pull request number\)"):
+    with pytest.raises(ShipmillError, match=r"tick\.json is malformed \(in_flight\.ci must be a pull request number\)"):
         load_tick(path)
 
 
@@ -155,7 +155,7 @@ def test_853_tick_json_round_trips_with_person_and_reads_one_written_before_it(t
     assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, result=None)
     data["in_flight"]["with_person"] = [{"number": 160, "assignees": ["not a login"]}]
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"in_flight\.with_person\.assignees must be a list of logins"):
+    with pytest.raises(ShipmillError, match=r"in_flight\.with_person\.assignees must be a list of logins"):
         load_tick(path)
 
 
@@ -192,7 +192,7 @@ def test_914_an_enterprise_managed_users_pull_request_never_fails_the_change_che
     assert json.loads(json.dumps(found.known))["prs"][0]["author"] == {"login": "octocat_acme", "is_bot": False}
     for odd in ("app/shipmill-app", "", "-amy", "amy_"):
         emu["author"] = {"__typename": "User", "login": odd}
-        with pytest.raises(ReleaseError, match="#5's author as something other than a login"):
+        with pytest.raises(ShipmillError, match="#5's author as something other than a login"):
             changed(graphql_answer(pulls=[emu]))
 
 
@@ -209,7 +209,7 @@ def test_914_tick_json_round_trips_drafts_and_reads_one_written_before_it(tmp_pa
     assert loaded is not None and loaded.in_flight == InFlight((), (), (), None, result=None)
     data["in_flight"]["drafts"] = ["#912"]
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"in_flight\.drafts must be a pull request number"):
+    with pytest.raises(ShipmillError, match=r"in_flight\.drafts must be a pull request number"):
         load_tick(path)
 
 
@@ -270,11 +270,11 @@ def test_2131_an_unknown_mergeable_state_is_not_a_conflict() -> None:
 
 
 def test_2131_a_missing_or_unexpected_mergeable_state_fails_the_change_check() -> None:
-    with pytest.raises(ReleaseError, match="mergeable state 'MAYBE' for #5"):
+    with pytest.raises(ShipmillError, match="mergeable state 'MAYBE' for #5"):
         changed(graphql_answer(pulls=[pull(5, mergeable="MAYBE")]))
     missing = pull(5)
     del missing["mergeable"]
-    with pytest.raises(ReleaseError, match="mergeable state None for #5"):
+    with pytest.raises(ShipmillError, match="mergeable state None for #5"):
         changed(graphql_answer(pulls=[missing]))
 
 
@@ -308,10 +308,10 @@ def test_2131_tick_json_round_trips_decision_and_conflicting_and_reads_one_writt
     assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, result=None)
     data["in_flight"]["conflicting"] = [2035]  # a conflict with no branch to name
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"in_flight\.conflicting needs default_branch"):
+    with pytest.raises(ShipmillError, match=r"in_flight\.conflicting needs default_branch"):
         load_tick(path)
     del data["in_flight"]["conflicting"]
     data["in_flight"]["decision"] = ["#1991"]
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"in_flight\.decision must be a pull request number"):
+    with pytest.raises(ShipmillError, match=r"in_flight\.decision must be a pull request number"):
         load_tick(path)

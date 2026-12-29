@@ -11,8 +11,8 @@ from typing import Any
 
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_records import Head
+from shipmill.domain.reference import ItemRef
 from shipmill.host.git import Git, state_dir
-from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 
 from .test_gate import checkout

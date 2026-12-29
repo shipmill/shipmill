@@ -1,6 +1,5 @@
-"""Spec 169 slice 4a (S-169-37): eight of the modules that read shipmill's marks are declared in `domain/`,
-and each old module imports its names back. What each reader answers is held by the tests written before the lift,
-which reach it by its old name"""
+"""Spec 169 slice 4a (S-169-37): eight of the modules that read shipmill's marks are declared in `domain/`.
+What each reader answers is held by the tests written before the lift"""
 
 import ast
 import importlib
@@ -12,7 +11,6 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import question_family
 from shipmill.domain import grammar
 from shipmill.domain.errors import ShipmillError
 
@@ -73,26 +71,10 @@ def declared(path: str) -> set[str]:
 
 
 @pytest.mark.parametrize("name", LIFTED)
-def test_s169_37_the_old_module_holds_import_lines_alone(name: str) -> None:
-    """S-169-37: the old module declares nothing and takes its names from `domain`"""
-    assert declared(f"{name}.py") == set()
-    targets = {imp.target for imp in imports(SRC, SRC / f"{name}.py")}
-    assert targets and all(under(target, ("shipmill.domain",)) for target in targets), targets
-
-
-@pytest.mark.parametrize("name", LIFTED)
-def test_s169_37_the_reader_is_the_domains_and_imported_back(name: str) -> None:
-    """S-169-37: every public name the module declares in `domain` is the old module's as the same
-    object, and the module imports nothing of shipmill's outside `domain`, through no `ALLOWED`
-    entry"""
-    old = importlib.import_module(f"shipmill.{name}")
-    new = importlib.import_module(f"shipmill.domain.{AREA[name]}.{name}")
-    names = {
-        one for one in declared(f"domain/{AREA[name]}/{name}.py") if one.isidentifier() and not one.startswith("_")
-    }
-    assert names
-    for one in names:
-        assert getattr(old, one) is getattr(new, one), one
+def test_s169_37_the_reader_is_the_domains(name: str) -> None:
+    """S-169-37: the module declares its names in `domain` and imports nothing of shipmill's outside it,
+    through no `ALLOWED` entry"""
+    assert any(one.isidentifier() and not one.startswith("_") for one in declared(f"domain/{AREA[name]}/{name}.py"))
     ours = {
         i.target for i in imports(SRC, SRC / "domain" / AREA[name] / f"{name}.py") if under(i.target, ("shipmill",))
     }
@@ -103,15 +85,13 @@ def test_s169_37_the_reader_is_the_domains_and_imported_back(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(READS))
 @pytest.mark.parametrize("body", BROKEN)
 def test_s169_37_a_broken_text_says_nothing(name: str, body: str) -> None:
-    """S-169-37: a broken marker is none of a reader's, by the reader's old name and its new one"""
-    for where in ("shipmill", f"shipmill.domain.{AREA[name]}"):
-        assert READS[name](importlib.import_module(f"{where}.{name}"), body)
+    """S-169-37: a broken marker is none of a reader's"""
+    assert READS[name](importlib.import_module(f"shipmill.domain.{AREA[name]}.{name}"), body)
 
 
 def test_s169_37_the_legacy_relays_line_is_the_grammars() -> None:
     """S-169-37, S-166-9: the write guard's pattern moved beside the login it is built from, since
     of `domain` a reader of marks imports no `re`"""
-    assert question_family.DECISION_BY_NAMED is grammar.DECISION_BY_NAMED
     assert grammar.DECISION_BY_NAMED.match("Decision by `@amy`: 1")
     assert not grammar.DECISION_BY_NAMED.match("Decision by amy: 1")
 
@@ -134,4 +114,4 @@ def test_s169_37_a_refusal_is_the_error_it_was() -> None:
     """S-169-37: a reader's refusal is the one error base, so each `except ReleaseError` still
     catches it"""
     with pytest.raises(ShipmillError, match="is no thread kind"):
-        importlib.import_module("shipmill.thread_marks").pair("nothing")
+        importlib.import_module("shipmill.domain.marks.thread_marks").pair("nothing")

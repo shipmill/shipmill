@@ -19,14 +19,16 @@ from typing import Any
 
 import pytest
 
-from shipmill import commands, present, question_family
-from shipmill.agent_marker import marked
+from shipmill import commands, present
 from shipmill.commands import entry
 from shipmill.commands import script_retro_gather as retro
 from shipmill.commands.script_metrics import PLAIN, Counted
 from shipmill.commands.script_retro_gather import Asked, Decisions, Gathered, Sources
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.measures import decision_tally, retro_weeks
 from shipmill.domain.measures import weekly as measures
 from shipmill.domain.measures.decision_tally import Asked as AskedCount
@@ -39,7 +41,6 @@ from shipmill.domain.measures.weekly import Durations, Measure, Unit
 from shipmill.forge import gh_call
 from shipmill.forge import retro_reads as reads
 from shipmill.host.origin_head import state_folder
-from shipmill.model import CommentRef
 from shipmill.policy import direction, goal_report
 from shipmill.policy.decide import zones
 from shipmill.policy.direction import Comparison, Metric

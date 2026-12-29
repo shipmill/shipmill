@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import thread_marks
-from shipmill.agent_marker import marked
 from shipmill.domain.items import triage_patch, triage_rows
+from shipmill.domain.marks import thread_marks
+from shipmill.domain.marks.agent_marker import marked
 
 from . import threads, triage_rules, verdicts
 from .test_parent_check import (

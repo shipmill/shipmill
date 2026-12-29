@@ -10,7 +10,7 @@ import pytest
 
 from shipmill import UVX
 from shipmill.forge.merge_settings import MergeMethods
-from shipmill.operations import Code, Next, Refusal, Refused
+from shipmill.ops.refusal import Code, Next, Refusal, Refused
 
 from .conftest import POLICY, Repo
 from .test_app_gh_merge import (

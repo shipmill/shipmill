@@ -6,11 +6,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
 from shipmill.domain.items import item_rules
-from shipmill.domain.marks import thread_marks
-from shipmill.item_rules import comment_tuples
+from shipmill.domain.items.item_rules import comment_tuples
+from shipmill.domain.marks import question_family, thread_marks
+from shipmill.domain.marks.agent_marker import marked
 
 from . import questions, threads
 from .write_world import BOT, REPO, World, comment

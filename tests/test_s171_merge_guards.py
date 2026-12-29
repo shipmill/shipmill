@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import APP_KEY
-from shipmill.errors import ReleaseError
 from shipmill.forge.budget import REFUSED_EXIT, Bucket, Budget, BudgetRecord, Record
-from shipmill.github_budget import ledger_dir
-from shipmill.operations import Code
+from shipmill.forge.gh_run import budget_folder
+from shipmill.ops.refusal import Code
 
 from . import test_pr_gate as pg
 from .conftest import Repo, guarded_home
@@ -187,7 +187,7 @@ def test_s171_40_a_merge_whose_text_holds_a_secret_is_refused_and_gh_never_runs(
     key, body, runner = connected(repo, tmp_path), tmp_path / "body.md", Exits()
     body.write_text(f"Use {TOKEN}\n", encoding="utf-8")
     given = ["pr", "merge", "7", *(arg.replace("{file}", str(body)) for arg in args)]
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         merge(repo, tmp_path, key, given, runner, gate=FakeGate(), stdin=f"Use {TOKEN}\n")
     assert "GitHub token (ghp_…)" in str(raised.value) and TOKEN not in str(raised.value)
     assert runner.calls == []
@@ -212,7 +212,7 @@ def test_s171_40_a_verdict_that_isnt_ready_under_exit_0_is_gate_not_ready(
 def test_s171_40_a_pull_request_gh_names_off_github_is_refused(repo: Repo, tmp_path: Path, host: str) -> None:
     key = connected(repo, tmp_path)
     reads, gate, runner = FakeReads((CODE,), url=f"https://{host}/{REPO}/pull/7"), FakeGate(), Exits()
-    with pytest.raises(ReleaseError, match="not a github.com pull request URL"):
+    with pytest.raises(ShipmillError, match="not a github.com pull request URL"):
         merge(repo, tmp_path, key, ["pr", "merge", "feat/x", "--squash"], runner, gate=gate, reads=reads)
     assert (reads.selectors, reads.numbers, gate.calls, runner.calls) == (["feat/x"], [], [], [])
 
@@ -258,5 +258,5 @@ def spend_the_apps_budget(tmp_path: Path) -> None:
     """The host's ledger, where `assisted` keeps it, saying the App has no call left for an hour"""
     now = dt.datetime.now(dt.UTC)
     none = Budget(0, 5000, now + dt.timedelta(hours=1), now)
-    ledger = BudgetRecord(ledger_dir({"XDG_STATE_HOME": str(tmp_path / "host-state")}, tmp_path / "home"))
+    ledger = BudgetRecord(budget_folder({"XDG_STATE_HOME": str(tmp_path / "host-state")}, tmp_path / "home"))
     ledger.save(Record(Bucket.app(APP_ID, REPO.partition("/")[0]), {"core": none, "graphql": none}))

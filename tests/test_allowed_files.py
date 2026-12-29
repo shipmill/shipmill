@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
+from shipmill.domain.marks import question_family
 from shipmill.ops import gate_files
 from shipmill.ops.gate_answer import NO_HEAD
 from shipmill.policy import merge_base

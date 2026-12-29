@@ -6,10 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import plan_marks
-from shipmill.agent_marker import marked
 from shipmill.domain.items import goal_state_rows, item_rules, label_registry, project_rows
-from shipmill.domain.marks import intake_marks
+from shipmill.domain.marks import intake_marks, plan_marks
+from shipmill.domain.marks.agent_marker import marked
 
 from . import plans
 

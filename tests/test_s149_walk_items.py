@@ -9,7 +9,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from shipmill import model
+import shipmill
 from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.tick_items import still_items, tick_items
@@ -17,9 +17,13 @@ from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import PLAN_ROWS
 from shipmill.domain.gate.walk_records import ListedMark, Snapshot
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.item_list import Blocker, Listing
-from shipmill.item_list import Listed as ListedItem
-from shipmill.model import Holder, Kind, Labels, Reading, Walk
+from shipmill.domain.items import state, walk
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Blocker, Listing
+from shipmill.domain.items.listing import Listed as ListedItem
+from shipmill.domain.items.walk import Reading, Walk
 from shipmill.store.gate_snapshot import snapshot_of, snapshot_roles
 from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.views.gate import lines
@@ -34,7 +38,7 @@ from .test_status_plan_waits import BOT
 from .test_watch_goal_states import plan, spec106_lines
 from .test_watch_goal_states import ws as ws
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 LISTING = ("domain/gate/listing.py", "domain/gate/tick_items.py")
 PLAN = 60  # a goal plan waiting on the maintainer's accept
 ANSWER_BY = "2026-12-01"
@@ -84,7 +88,7 @@ def test_s149_7_a_held_candidates_record_carries_its_clause_and_its_own(tmp_path
     assert (held["walk"], held["clause"]) == ("held", "blocker")
     # a blocker clause gives no holder of its own: own is the waiting one, and the chain places it
     facts_own = next(r for r in found.readings if r.number == 12).item
-    assert held["own"] == model.waiting_holder(facts_own, held_by=Holder(held["own"])).value
+    assert held["own"] == state.waiting_holder(facts_own, held_by=Holder(held["own"])).value
     assert (held["holder"], held["chain"], held["root"]) == ("maintainer", [40], "#40")
     assert all(r["clause"] is None for n, r in items.items() if n != 12)
 
@@ -163,8 +167,8 @@ def test_s149_9_next_frees_what_moves_behind_the_maintainers_root() -> None:
     readings = blocked_behind_a_question(
         Reading(facts(10, waits_on=(f"acme/widget#{11}",)), own=Holder.POSTPONED, walk=Walk.WAITING, reason="BLOCKED")
     )
-    placed = model.chain(readings, "acme/widget")
-    found = model.next_of(readings, placed, ())
+    placed = walk.chain(readings, "acme/widget")
+    found = walk.next_of(readings, placed, ())
     assert found.record() == {"takes": [], "frees": [{"root": "#12", "frees": ["#11", "#10"]}]}
     assert found.lines() == ["  next: takes nothing", "  after #12 moves, #11 and #10 move"]
 
@@ -231,7 +235,7 @@ def test_s149_4_no_module_places_a_holder_through_links_but_model_chain() -> Non
                 func = node.func
                 called = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
                 assert called not in {"placed", "carrier"}, (name, node.lineno)
-            if isinstance(node, ast.ImportFrom) and node.module in ("shipmill.model", "shipmill.domain.items.holder"):
+            if isinstance(node, ast.ImportFrom) and node.module == "shipmill.domain.items.holder":
                 assert not {a.name for a in node.names} & {"placed", "carrier"}, (name, node.lineno)
     walk_calls = {
         node.func.id

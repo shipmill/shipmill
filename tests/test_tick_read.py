@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import ProductConfig
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_permissions import PERMISSIONS, TICK_READ_PERMISSIONS
 from shipmill.domain.gate.app_tokens import CACHE, TICK_CACHE, ProductToken
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_tokens import OtherOwner
 from shipmill.forge.tick_read import tick_repos, tick_token
+from shipmill.policy.agents import ProductConfig
 from shipmill.store.app_files import load_product_token, save_product_token
 from shipmill.store.token_files import TokenFiles
 
@@ -163,7 +163,7 @@ def test_s093_4_an_answer_broader_than_asked_refuses_the_token_unreturned_and_un
     tmp_path: Path, answer: dict[str, object], message: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     api = TickApi(answer=answer)
-    with pytest.raises(ReleaseError, match=message) as raised:
+    with pytest.raises(ShipmillError, match=message) as raised:
         token(tmp_path, api)
     assert "token-1" not in str(raised.value)
     assert no_token_files(tmp_path)
@@ -172,7 +172,7 @@ def test_s093_4_an_answer_broader_than_asked_refuses_the_token_unreturned_and_un
 
 def test_s093_4_an_installation_lacking_a_read_refuses_before_any_mint(tmp_path: Path) -> None:
     api = TickApi(granted={"contents": "write", "metadata": "read"})
-    with pytest.raises(ReleaseError, match="lacks these permissions"):
+    with pytest.raises(ShipmillError, match="lacks these permissions"):
         token(tmp_path, api)
     assert api.posts == []
 

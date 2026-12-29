@@ -6,10 +6,12 @@ import datetime as dt
 from collections import Counter
 from collections.abc import Mapping
 
-from shipmill import model
 from shipmill.commands.item_read import start_of
-from shipmill.domain.items import item_rules
-from shipmill.model import GateRecord, ItemFacts, ItemRef, PullRow, Triaged
+from shipmill.domain.items import graph, item_rules
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.state import PullRow, Triaged
+from shipmill.domain.items.walk import GateRecord
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache
@@ -44,7 +46,7 @@ class Counting(item_rules.TriageRules):
         return super().pull(facts, known, now)
 
 
-def shown(cache: Cache, number: int, rules: Counting) -> model.ItemGraph:
+def shown(cache: Cache, number: int, rules: Counting) -> graph.ItemGraph:
     return item_answer.answer(
         cache,
         ref(number),

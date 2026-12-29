@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.autonomy import Autonomy
 from shipmill.commands.state_watch import Watch
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Handed
@@ -21,7 +20,7 @@ from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.walked import Walked
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.chain import ChainScope
-from shipmill.errors import ReleaseError
+from shipmill.policy.autonomy import Autonomy
 from shipmill.reconcile.walk import Rows
 
 from . import chains_out, watch_out
@@ -172,7 +171,7 @@ def test_s086_10_impact_joins_no_fingerprint_or_item_key(ws: ModuleType) -> None
 )
 def test_s086_10_a_malformed_impact_fails_the_read(impact: Any) -> None:
     line = json.dumps({"state": "ISSUES", "subject": "o/r", "detail": "NEW #2", "agent": True, "impact": impact})
-    with pytest.raises(ReleaseError, match="impact must be a list of"):
+    with pytest.raises(ShipmillError, match="impact must be a list of"):
         parse_findings(line)
 
 

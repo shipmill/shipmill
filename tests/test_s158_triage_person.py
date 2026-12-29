@@ -10,11 +10,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_rules, model, question_family
-from shipmill import verdicts as verdict_marks
-from shipmill.agent_marker import marked
-from shipmill.domain.items import item_text, readings, triage_text
-from shipmill.errors import ReleaseError
+from shipmill import item_facts
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item, item_rules, item_text, kind, readings, triage_text
+from shipmill.domain.marks import codec, question_family
+from shipmill.domain.marks import verdicts as marks_verdicts
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.ops.relay import relay_body
 from shipmill.store.codec import encode
 
@@ -283,26 +285,26 @@ def test_the_facts_carry_a_persons_item_with_no_text() -> None:
     read = readings.remark_readings(facts.comments, BOT)
     assert [readings.says(read.get(r.id or 0), "done") for r in facts.comments[:-1]] == [False, True]
     assert item_facts.issue_facts(NODES["in another milestone"], REPO).milestone == "1.6.0"
-    plan = verdict_marks.of(item_facts.issue_facts(NODES["a goal's plan"], REPO).comments[1].opening)
+    plan = marks_verdicts.of(item_facts.issue_facts(NODES["a goal's plan"], REPO).comments[1].opening)
     assert plan is not None and plan.plan and plan.word == "plan"
-    planned = verdict_marks.of(item_facts.issue_facts(NODES["a postponed verdict, no plan"], REPO).comments[1].opening)
+    planned = marks_verdicts.of(item_facts.issue_facts(NODES["a postponed verdict, no plan"], REPO).comments[1].opening)
     assert planned is not None and not planned.plan
 
 
 def test_the_facts_parent_must_match_its_read() -> None:
     facts = item_facts.issue_facts(NODES["parent closed"], REPO)
-    with pytest.raises(ReleaseError, match="parent"):
+    with pytest.raises(ShipmillError, match="parent"):
         item_text.person_facts(facts, BOT, None)
     alone = item_facts.issue_facts(NODES["assigned, not handed off"], REPO)
-    with pytest.raises(ReleaseError, match="parent"):
+    with pytest.raises(ShipmillError, match="parent"):
         item_text.person_facts(alone, BOT, item_text.Parent("OPEN", None, None))
 
 
 def test_model_refuses_what_is_no_person_or_decision_fact() -> None:
-    ref = model.ItemRef("o/r", 7)
-    with pytest.raises(ReleaseError, match="assignees"):
-        model.ItemFacts(ref, model.Kind.ISSUE, assignees=("not a login",))
-    with pytest.raises(ReleaseError, match="milestone"):
-        model.ItemFacts(ref, model.Kind.ISSUE, milestone="")
-    with pytest.raises(ReleaseError):
-        model.Marker.of("relay", "o/r", by="amy", option=1, refused="the answer's words")
+    ref = reference.ItemRef("o/r", 7)
+    with pytest.raises(ShipmillError, match="assignees"):
+        item.ItemFacts(ref, kind.Kind.ISSUE, assignees=("not a login",))
+    with pytest.raises(ShipmillError, match="milestone"):
+        item.ItemFacts(ref, kind.Kind.ISSUE, milestone="")
+    with pytest.raises(ShipmillError):
+        codec.Marker.of("relay", "o/r", by="amy", option=1, refused="the answer's words")

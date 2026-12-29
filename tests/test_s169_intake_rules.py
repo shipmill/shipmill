@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.domain.items import intake_rows, intake_text
 from shipmill.domain.marks import intake_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import intake_runs, plan_filing
 
 BOT = "shipmill-app"

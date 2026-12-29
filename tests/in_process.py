@@ -10,14 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from shipmill import cli, operations, script_commands
+from shipmill import cli, script_commands
 from shipmill.commands import state_triage
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
-from shipmill.errors import ReleaseError
+from shipmill.domain.leaks import LeakRefused
+from shipmill.forge import gh_call as forge_gh_call
 from shipmill.forge import triage_ahead, triage_facts
 from shipmill.host import thread_output
-from shipmill.leaks import LeakRefused
-from shipmill.scripts import gh_call
+from shipmill.ops import refusal
 
 from .triage_out import triage_lines
 
@@ -58,11 +59,11 @@ def cli_run(*argv: str) -> subprocess.CompletedProcess[str]:
         except LeakRefused as exc:
             print(exc, file=sys.stderr)
             code = 2
-        except operations.Refused as exc:
+        except refusal.Refused as exc:
             for line in exc.lines():
                 print(f"shipmill: {line}", file=sys.stderr)
             code = 2
-        except ReleaseError as exc:
+        except ShipmillError as exc:
             print(f"shipmill: {exc}", file=sys.stderr)
             code = 2
         except SystemExit as exc:
@@ -96,7 +97,7 @@ def triage_run(
     """`shipmill state triage <words>` reading the checkout cwd, its gh and uvx run by execute, in this
     process (#3141), as its old readers take it: a JSON line per row and the notes on stderr;
     test_script_commands runs the script as a process"""
-    with gh_call.executing(execute):
+    with forge_gh_call.executing(execute):
         return triage_lines(cwd, words)
 
 
@@ -124,6 +125,6 @@ def keep_facts(
     asked = state_triage.Asked("/".join(repo), item_rules.Setup("Triage:", "postponed", bot_login), re.compile("v"))
     facts = {n["number"]: triage_facts.readable_facts(n, repo, bot_login) for n in nodes}
     with ThreadPoolExecutor(max_workers=1) as pool:
-        run = state_triage.Run(asked, checkout, now, triage_ahead.Ahead(gh_call.run, pool))
+        run = state_triage.Run(asked, checkout, now, triage_ahead.Ahead(forge_gh_call.run, pool))
         run.keep_facts(nodes, facts)
     assert run.notes == []

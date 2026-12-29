@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import CALLER
-from shipmill.errors import ReleaseError
 from shipmill.policy import Lane, Policy
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.ticks import HOURLY, Ticks, needed
 
 from .conftest import POLICY, Repo
@@ -50,7 +50,7 @@ BAD = {
 
 @pytest.mark.parametrize("value", BAD.values(), ids=BAD.keys())
 def test_s059_1_a_value_not_a_list_of_releasing_lanes_exits_2_naming_the_key(value: str, tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="veto_lanes"):
+    with pytest.raises(ShipmillError, match="veto_lanes"):
         _parse(POLICY + _gates(value))
     path = tmp_path / CONFIG_PATH
     path.parent.mkdir()

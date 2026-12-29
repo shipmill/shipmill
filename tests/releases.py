@@ -4,13 +4,12 @@ issue's body opening with its `incident` pair, a lane or deploy proposal's body 
 is the one `release_marks` renders, and each text is marked as shipmill posts it, so a reader counts
 it (D-62). A test that checks a marker's grammar itself keeps its own text"""
 
-from shipmill import marker_text
-from shipmill.agent_marker import marked
-from shipmill.domain.marks import intake_marks
+from shipmill.domain.marks import codec, intake_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Marker
 from shipmill.domain.release import release_marks
 from shipmill.domain.release.release_marks import Cause, IncidentMark, IncidentState
-from shipmill.model import Marker
-from shipmill.version import Version
+from shipmill.domain.release.version import Version
 
 
 def _text(pairs: str, text: str) -> str:
@@ -64,7 +63,7 @@ def deploy_proposal(env: str, tag: str | None, text: str = "") -> str:
     """A deploy proposal's body: its `propose deploy=` and `tag` pairs, then text; with no tag,
     the `propose` pair alone, as a proposal that names none"""
     if tag is None:
-        visible, line = marker_text.render(Marker.of(release_marks.PROPOSE, release_marks.REPO, deploy=env))
+        visible, line = codec.render(Marker.of(release_marks.PROPOSE, release_marks.REPO, deploy=env))
         return _text(f"{visible}\n{line}", text)
     return _text(release_marks.deploy_pairs(env, Version.of_tag(tag)), text)
 

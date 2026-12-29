@@ -10,10 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import carries, marked
-from shipmill.agents import AgentsConfig, Credit, gh_identity_of
-from shipmill.config import CONFIG_PATH, Table
+from shipmill.agents import gh_identity_of
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import FileChange
 from shipmill.domain.items.credit import (
     Account,
@@ -37,7 +35,9 @@ from shipmill.domain.items.credit import (
     default_body,
     with_trailers,
 )
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.label import Labels
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import carries, marked
 from shipmill.forge.app_api import Answer
 from shipmill.forge.credit_reads import (
     CLOSES_QUERY,
@@ -50,7 +50,8 @@ from shipmill.forge.credit_reads import (
     review_of,
 )
 from shipmill.forge.gh_merge import with_body
-from shipmill.model import Labels
+from shipmill.policy.agents import AgentsConfig, Credit
+from shipmill.policy.table import CONFIG_PATH, Table
 
 from . import questions
 from .conftest import POLICY, Repo, guarded_home
@@ -242,7 +243,7 @@ def agents(credit: str | None) -> Table:
 
 @pytest.mark.parametrize("value", ["on", "Decider", "", "approver"])
 def test_s049_1_any_other_credit_fails_to_load_naming_the_key_and_both_values(value: str) -> None:
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         AgentsConfig.parse(agents(value))
     message = str(raised.value)
     assert "[agents] credit" in message and '"off"' in message and '"decider"' in message
@@ -250,7 +251,7 @@ def test_s049_1_any_other_credit_fails_to_load_naming_the_key_and_both_values(va
 
 
 def test_s049_1_a_credit_that_isnt_a_string_fails_to_load() -> None:
-    with pytest.raises(ReleaseError, match=r"\[agents\] credit must be"):
+    with pytest.raises(ShipmillError, match=r"\[agents\] credit must be"):
         AgentsConfig.parse(Table({"prompt": "/t", "credit": True}, "x"))
 
 
@@ -265,7 +266,7 @@ def test_s049_1_credit_reads_as_off_without_the_key_and_as_set_with_it(tmp_path:
     (tmp_path / CONFIG_PATH).write_text(POLICY + OFF, encoding="utf-8")
     assert gh_identity_of(tmp_path).credit is Credit.DECIDER
     (tmp_path / CONFIG_PATH).write_text(POLICY + OFF.replace("decider", "yes"), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=r"\[agents\] credit must be \"off\" \(the default\) or \"decider\""):
+    with pytest.raises(ShipmillError, match=r"\[agents\] credit must be \"off\" \(the default\) or \"decider\""):
         gh_identity_of(tmp_path)
 
 
@@ -473,7 +474,7 @@ def test_s049_8_a_stdin_body_already_naming_the_decider_still_reaches_gh(
 def test_s049_8_a_missing_body_file_exits_2(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError, match="--body-file .*missing.md can't be read"):
+    with pytest.raises(ShipmillError, match="--body-file .*missing.md can't be read"):
         gh(repo, tmp_path, key, ["pr", "merge", "7", "-s", "-F", str(tmp_path / "missing.md")], runner, credit)
     assert runner.calls == []
 
@@ -583,7 +584,7 @@ def test_s049_8_without_a_method_or_a_body_the_default_cant_be_told(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError, match="names no method.*add --squash"):
+    with pytest.raises(ShipmillError, match="names no method.*add --squash"):
         gh(repo, tmp_path, key, ["pr", "merge", "7"], runner, credit)
     assert runner.calls == []
 
@@ -610,7 +611,7 @@ def test_s049_8_flags_gh_refuses_exit_2(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         gh(repo, tmp_path, key, args, runner, credit)
     assert runner.calls == []
 
@@ -652,7 +653,7 @@ def test_s049_10_with_credit_on_the_apis_merge_exits_2_naming_the_pr_merge(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, runner, credit)
     assert "gh pr merge 7 --squash` instead" in str(raised.value)
     assert '[agents] author = "app"' in str(raised.value)
@@ -664,7 +665,7 @@ def test_s049_10_the_never_zone_hold_still_comes_first(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError, match="has a never zone"):
+    with pytest.raises(ShipmillError, match="has a never zone"):
         gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash"], runner, credit, files=(DIRECTION,))
     assert (runner.calls, credit.envs) == ([], [])
 
@@ -823,7 +824,7 @@ def test_s049_4_a_merge_exits_2_when_the_apps_login_cant_be_read(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
-    with pytest.raises(ReleaseError, match="needs the App's bot login, which can't be read: .*gave no slug"):
+    with pytest.raises(ShipmillError, match="needs the App's bot login, which can't be read: .*gave no slug"):
         gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash"], runner, credit, api=NoSlugApi())
     assert runner.calls == []
 
@@ -988,7 +989,7 @@ def test_s049_5_closing_references_parse_with_parents_in_the_repo_only() -> None
     ],
 )
 def test_s049_5_a_malformed_or_cut_closing_reference_answer_exits_2(found: dict[str, object]) -> None:
-    with pytest.raises(ReleaseError, match="closing issues"):
+    with pytest.raises(ShipmillError, match="closing issues"):
         closes_of(found, 7)
 
 
@@ -1042,7 +1043,7 @@ def test_s049_3_gh_reads_the_pull_request_its_reviews_commits_accounts_and_setti
 
 
 def test_s049_8_an_unknown_merge_message_setting_exits_2() -> None:
-    with pytest.raises(ReleaseError, match="squash_merge_commit_message as 'NEW'"):
+    with pytest.raises(ShipmillError, match="squash_merge_commit_message as 'NEW'"):
         messages_of({"squash_merge_commit_message": "NEW", "merge_commit_message": "PR_TITLE"})
 
 

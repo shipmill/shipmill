@@ -8,7 +8,7 @@ import pytest
 
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.watch_snapshot import printed, snapshot_rows
-from shipmill.requires import running
+from shipmill.policy.requires import running
 
 from .prompt_text import details_line
 from .test_gate_walk import PRS, REPO

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts
+from shipmill.domain.items import item_text
 
 from . import fleet_out, plans
 from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, run_queue
@@ -78,7 +78,7 @@ def test_s098_11_a_hold_not_met_or_malformed_on_a_plan_open_line(fl: ModuleType)
 
 
 def test_s098_11_a_plan_given_its_met_at_waits_since_the_later_of_the_two(fl: ModuleType) -> None:
-    found = fl.queue_item("o/r", fl.PLAN, plan_item(30, 20), BOT, item_facts.timestamp(ago(days=3)))
-    assert found is not None and found.since == item_facts.timestamp(ago(days=3))
-    early = fl.queue_item("o/r", fl.PLAN, plan_item(30, 2), BOT, item_facts.timestamp(ago(days=3)))
-    assert early is not None and early.since == item_facts.timestamp(ago(days=2))
+    found = fl.queue_item("o/r", fl.PLAN, plan_item(30, 20), BOT, item_text.timestamp(ago(days=3)))
+    assert found is not None and found.since == item_text.timestamp(ago(days=3))
+    early = fl.queue_item("o/r", fl.PLAN, plan_item(30, 2), BOT, item_text.timestamp(ago(days=3)))
+    assert early is not None and early.since == item_text.timestamp(ago(days=2))

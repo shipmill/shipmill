@@ -8,14 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import marker_text
-from shipmill.agent_marker import marked
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.readings import bodies
-from shipmill.domain.marks import review_marks
+from shipmill.domain.marks import codec, review_marks
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import MARKS, Marker, MarkKind, Writer
 from shipmill.domain.marks.hand import OPERATION_WRITES
-from shipmill.errors import ReleaseError
-from shipmill.model import MARKS, Marker, MarkKind, Writer
-from shipmill.operations import Code, Refused
+from shipmill.ops.refusal import Code, Refused
 
 from . import reviews
 from .test_app import REPO
@@ -40,7 +39,7 @@ def sample(name: str) -> str:
         first = kind.key(kind.one_of[0])
         assert first is not None
         values[first.name] = _value(first, 0)
-    visible, line = marker_text.render(Marker(name, values, REPO))
+    visible, line = codec.render(Marker(name, values, REPO))
     return f"{visible}\n{line}"
 
 
@@ -213,5 +212,5 @@ def test_s160_3_a_pending_reviews_submission_with_a_hand_pair_is_refused(tmp_pat
         assert code_of(raised) is Code.WRITER_BY_OPERATION
     plain = ["api", "-X", "POST", route, "-f", "event=COMMENT", "-f", "body=Looks right."]
     checked(plain)
-    with pytest.raises(ReleaseError, match="reading its body from stdin is refused"):
+    with pytest.raises(ShipmillError, match="reading its body from stdin is refused"):
         checked(["api", "-X", "POST", route, "-F", "body=@-"])

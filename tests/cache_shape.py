@@ -5,9 +5,16 @@ import typing
 from dataclasses import fields
 from enum import StrEnum
 
-from shipmill import model
-from shipmill.model import ItemFacts, StoredVerdict, VerdictKey
+from shipmill.domain.items import goal
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.verdict import StoredVerdict, VerdictKey
 from shipmill.store.codec import TABLES
+
+
+def own_types(hint: object) -> list[type]:
+    """The classes of shipmill's own a resolved hint names, at any depth"""
+    found = [hint] if isinstance(hint, type) and hint.__module__.startswith("shipmill.") else []
+    return found + [one for arg in typing.get_args(hint) for one in own_types(arg)]
 
 
 def fingerprint() -> list[str]:
@@ -15,7 +22,7 @@ def fingerprint() -> list[str]:
     every table's columns: a test pins it to SCHEMA, so a change fails until SCHEMA is raised"""
     found: list[str] = [f"table: {table}" for table in TABLES]
     # S-161 section 8: a goal row's facts too; S-159-7: a verdicts row's key and verdict
-    todo: list[type] = [ItemFacts, model.GoalFacts, VerdictKey, StoredVerdict]
+    todo: list[type] = [ItemFacts, goal.GoalFacts, VerdictKey, StoredVerdict]
     seen: set[type] = set()
     while todo:
         record = todo.pop(0)
@@ -29,10 +36,9 @@ def fingerprint() -> list[str]:
             # move changes no shape
             shown = re.sub(r"shipmill\.(?:model|domain(?:\.[a-z_]\w*)+)\.", "", str(hints[f.name]))
             found.append(f"{record.__name__}.{f.name}: {shown}")
-            for name in re.findall(r"[A-Z]\w+", str(hints[f.name])):
-                nested = getattr(model, name, None)
-                if isinstance(nested, type) and hasattr(nested, "__dataclass_fields__"):
+            for nested in own_types(hints[f.name]):
+                if hasattr(nested, "__dataclass_fields__"):
                     todo.append(nested)
-                elif isinstance(nested, type) and issubclass(nested, StrEnum):
-                    found.append(f"{name}: {sorted(v.value for v in nested)}")
+                elif issubclass(nested, StrEnum):
+                    found.append(f"{nested.__name__}: {sorted(v.value for v in nested)}")
     return sorted(set(found))

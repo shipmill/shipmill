@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
 from shipmill.domain.items import intake_answers, intake_rows
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 
 from . import questions, threads
 from .write_world import BOT, CONFIG, REPO, World, comment, landed

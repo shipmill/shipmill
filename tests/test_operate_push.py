@@ -8,8 +8,8 @@ import datetime as dt
 import pytest
 
 from shipmill.commands import operate as operate_command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.deployment import STATUS_PREFIX, DeploymentState
-from shipmill.errors import ReleaseError
 from shipmill.ops.operate_approve import PUSH_RELEASE, approve
 from shipmill.reconcile.operate_pass import summary
 
@@ -85,7 +85,7 @@ def test_s125_10_nothing_is_promoted_to_a_push_environment_or_caught_up(pushed: 
     found = run(repo, http, minutes(120))["production"]
     assert PUSH_RELEASE in found.action
     assert repo.github.dispatched == [] and repo.github.issues == {}
-    with pytest.raises(ReleaseError, match=f"production {PUSH_RELEASE}"):
+    with pytest.raises(ShipmillError, match=f"production {PUSH_RELEASE}"):
         approve(repo.policy, repo.github, "production", dry_run=False)
 
 

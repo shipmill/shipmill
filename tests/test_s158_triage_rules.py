@@ -15,9 +15,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, model
-from shipmill.domain.items import item_rules, item_text
-from shipmill.errors import ReleaseError
+from shipmill import item_facts
+from shipmill.domain import author as domain_author
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import holder, item, item_rules, item_text, walk
+from shipmill.domain.items import label as items_label
+from shipmill.domain.items import source as items_source
+from shipmill.domain.items import state as items_state
+from shipmill.domain.marks import codec
 from shipmill.forge import triage_facts
 from shipmill.store.codec import decode, encode
 
@@ -222,20 +228,20 @@ def run_read(tmp_path: Path, group: Group) -> dict[int, dict[str, Any]]:
     return {int(r["number"]): r for r in rows if "number" in r}
 
 
-def held_facts(group: Group, now: dt.datetime, folder: Path | None) -> list[model.ItemFacts]:
+def held_facts(group: Group, now: dt.datetime, folder: Path | None) -> list[item.ItemFacts]:
     """The facts a reader holds of the group's items, each through the item cache's row in
     ``folder`` (as read with None): each open issue's own, each item the forge relates to one as
     its node gave it, and each other item its holds name as GitHub's states_query gives it"""
     opened = {int(n["number"]): item_facts.issue_facts(n, REPO, bot_login=BOT) for n in group.nodes}
     source = triage_facts.ReadItems(group.nodes, dict(opened), REPO, now)
-    known: dict[model.ItemRef, model.ItemFacts] = {f.ref: f for f in opened.values()}
+    known: dict[reference.ItemRef, item.ItemFacts] = {f.ref: f for f in opened.values()}
     related = [r for f in opened.values() for r in (*f.blocked_by, *f.children, *([f.parent] if f.parent else []))]
     for ref, answer in source.read(related, max_age=item_rules.HOLD_AGE).items():
-        if isinstance(answer, model.Known) and ref not in known:
+        if isinstance(answer, items_source.Known) and ref not in known:
             known[ref] = answer.facts
     for key, node in group.states.items():
         repo, _, number = key.partition("#")
-        ref = model.ItemRef(repo, int(number))
+        ref = reference.ItemRef(repo, int(number))
         facts = None if node is None else triage_facts.state_facts(ref, node)
         if facts is not None and ref not in known:
             known[ref] = facts
@@ -269,10 +275,10 @@ def test_s158_6_derive_gives_the_triage_reads_states(tmp_path: Path, name: str) 
     rows = run_read(tmp_path, group)
     now = dt.datetime.now(UTC)
     held = held_facts(group, now, tmp_path / "shipmill")
-    _, triaged = model.derive(held, model.GateRecord(), now, rules(group))
+    _, triaged = walk.derive(held, walk.GateRecord(), now, rules(group))
     assert set(rows) == {int(n["number"]) for n in group.nodes}
     for number, row in rows.items():
-        found = triaged[model.ItemRef("o/r", number)]
+        found = triaged[reference.ItemRef("o/r", number)]
         assert (found.state, found.held_by.value) == (row["state"], row["holder"]), (number, row, found)
         assert same_note(row["state"], row["note"], found.note), (number, row["note"], found.note)
         assert (found.row, found.tier) == (item_rules.STATE_ROWS[row["state"]].row, row["tier"])
@@ -294,7 +300,7 @@ def test_the_groups_reach_the_states_the_rule_gives(tmp_path: Path) -> None:
     now = dt.datetime.now(UTC)
     reached: set[str] = set()
     for i, group in enumerate(GROUPS.values()):
-        _, triaged = model.derive(held_facts(group, now, tmp_path / str(i)), model.GateRecord(), now, rules(group))
+        _, triaged = walk.derive(held_facts(group, now, tmp_path / str(i)), walk.GateRecord(), now, rules(group))
         reached |= {t.state for r, t in triaged.items() if r.number in {int(n["number"]) for n in group.nodes}}
     assert reached >= {
         "NEW", "NEEDS_PR", "IN_PROGRESS", "BLOCKED", "UNBLOCKED", "TRIAGED", "POSTPONED", "REVISIT",
@@ -313,22 +319,22 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
     now = dt.datetime(2026, 12, 15, 12, tzinfo=UTC)
     node = holds.held(body="Depends on #5", depends=("#5",))
     facts = item_facts.issue_facts(node, REPO, bot_login=BOT)
-    _, triaged = model.derive(
+    _, triaged = walk.derive(
         [facts],
-        model.GateRecord(),
+        walk.GateRecord(),
         now,
         item_rules.TriageRules(item_rules.Setup(bot_login=BOT), triage_rules.Answers(), RETRY),
     )
     blocked = item_rules.STATE_ROWS["BLOCKED"]
-    held_by = model.Holder(blocked.holder)
-    assert triaged[facts.ref] == model.Triaged("BLOCKED", "o/r#5:unknown", held_by, blocked.row, blocked.tier)
+    held_by = holder.Holder(blocked.holder)
+    assert triaged[facts.ref] == items_state.Triaged("BLOCKED", "o/r#5:unknown", held_by, blocked.row, blocked.tier)
 
 
 def test_a_verdict_names_no_goal_it_hits_and_serves_alike() -> None:
     """#2924: a verdict's goals and its Won't fix hit are its marker's keys (spec 160); one can't name
     a goal as a non-goal it hits"""
-    with pytest.raises(ReleaseError, match="no nongoal"):
-        model.Marker.of("verdict", "o/r", word="wont-fix", hits="G-1")
+    with pytest.raises(ShipmillError, match="no nongoal"):
+        codec.Marker.of("verdict", "o/r", word="wont-fix", hits="G-1")
 
 
 DIRECTION = json.dumps({"goals": [{"id": "G-2"}, {"id": "G-3", "state": "dropped"}], "non_goals": [{"id": "N-1"}]})
@@ -369,13 +375,13 @@ def test_spec_092s_parking_reads_the_facts_as_the_text(tmp_path: Path, name: str
         )
 
 
-def s149_3() -> list[model.ItemFacts]:
+def s149_3() -> list[item.ItemFacts]:
     """S-149-3's fixture as facts: an issue its owner postponed, waiting on a blocker that waits on
     an open pull request"""
-    owner = model.Author("amy", model.Association.OWNER)
+    owner = domain_author.Author("amy", domain_author.Association.OWNER)
     postpone = threads.remark(verdicts.verdict("postponed", repo=cached.REPO), owner, T0, repo=cached.REPO, id=40)
     return [
-        cached.issue(4, waits_on=(cached.ref(5),), labels=model.Labels.of(["postponed"]), comments=(postpone,)),
+        cached.issue(4, waits_on=(cached.ref(5),), labels=items_label.Labels.of(["postponed"]), comments=(postpone,)),
         cached.issue(5, waits_on=(cached.ref(6),)),
         cached.pull(6),
     ]
@@ -388,7 +394,7 @@ def test_s158_22_the_round_trip_gives_equal_facts_and_the_same_readings(tmp_path
     for i, (name, (read, rule)) in enumerate(reads.items()):
         tripped = [round_trip(tmp_path / str(i), f) for f in read]
         assert tripped == read, name
-        assert model.derive(tripped, model.GateRecord(), now, rule) == model.derive(read, model.GateRecord(), now, rule)
+        assert walk.derive(tripped, walk.GateRecord(), now, rule) == walk.derive(read, walk.GateRecord(), now, rule)
 
 
 @pytest.mark.parametrize(
@@ -404,7 +410,7 @@ def test_s158_22_a_value_its_type_refuses_is_refused_on_read(column: str, value:
     row, links = encoded.row, encoded.links
     rows = [dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)) for link in links]
     assert decode(row, rows).facts.waits_on == (cached.ref(9),)
-    with pytest.raises((ReleaseError, ValueError), match=refused):
+    with pytest.raises((ShipmillError, ValueError), match=refused):
         decode({**row, column: value}, rows)
 
 
@@ -413,15 +419,15 @@ def test_s158_22_a_link_its_type_refuses_is_refused_on_read(key: str, value: str
     encoded = encode(cached.issue(7, waits_on=(cached.ref(9),)), T0)
     row, links = encoded.row, encoded.links
     rows = [{**dict(zip(("src", "dst", "kind", "seq", "dst_ref"), link, strict=True)), key: value} for link in links]
-    with pytest.raises((ReleaseError, ValueError)):
+    with pytest.raises((ShipmillError, ValueError)):
         decode(row, rows)
 
 
 @pytest.mark.parametrize("label", ["", None, 7])
 def test_s158_22_a_label_its_type_refuses_is_refused_on_read(label: object) -> None:
-    row = encode(cached.issue(7, labels=model.Labels.of(["bug"])), T0).row
+    row = encode(cached.issue(7, labels=items_label.Labels.of(["bug"])), T0).row
     facts = str(row["facts"]).replace('"bug"', json.dumps(label), 1)
-    with pytest.raises((ReleaseError, ValueError)):
+    with pytest.raises((ShipmillError, ValueError)):
         decode({**row, "facts": facts}, [])
 
 
@@ -450,16 +456,16 @@ def test_live_reads_read_the_tags_and_decided_pulls_only_when_an_issue_needs_the
     plain = item_facts.issue_facts(issue(said(verdicts.verdict("implement"))), REPO)
     run = Recorded([STABLE_TAG], veto_window(now))
     rules_set = triage_rules.rules(tmp_path, RETRY, run, no_execute, item_rules.Setup(bot_login=BOT))
-    _, triaged = model.derive([plain], model.GateRecord(), now, rules_set)
+    _, triaged = walk.derive([plain], walk.GateRecord(), now, rules_set)
     assert (triaged[plain.ref].state, run.asked) == ("NEEDS_PR", [])
     postponed = item_facts.issue_facts(checks.NODES["postponed by the owner"], REPO)
     build = item_facts.issue_facts(context.BUILDS[0], REPO)
-    _, triaged = model.derive([postponed, build], model.GateRecord(), now, rules_set)
+    _, triaged = walk.derive([postponed, build], walk.GateRecord(), now, rules_set)
     assert triaged[postponed.ref].state == "REVISIT"  # postponed before the stable tag
-    assert triaged[build.ref] == model.Triaged(
+    assert triaged[build.ref] == items_state.Triaged(
         "BLOCKED",
         f"veto window of #90 until {iso(now + dt.timedelta(days=2))}",
-        model.Holder(item_rules.STATE_ROWS["BLOCKED"].holder),
+        holder.Holder(item_rules.STATE_ROWS["BLOCKED"].holder),
         item_rules.STATE_ROWS["BLOCKED"].row,
         item_rules.STATE_ROWS["BLOCKED"].tier,
     )

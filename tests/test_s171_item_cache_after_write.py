@@ -13,7 +13,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain import ShipmillError
-from shipmill.model import AS_IS, ItemFacts, ItemRef, Known, Unread
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.source import AS_IS, Known, Unread
+from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import MARK_KEPT, Cache, read_listing, verdict_store
 from shipmill.store.files import NAME
 

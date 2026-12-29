@@ -9,14 +9,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import MARKER, marked
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import IssueParent, SpecIssue
+from shipmill.domain.items.label import Labels
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import MARKER, marked
 from shipmill.domain.release.workflow_run import Missing
-from shipmill.errors import ReleaseError
 from shipmill.forge.plan_reads import read_plan_state
 from shipmill.forge.pull_gh import PullGh, issue_parent_of
-from shipmill.model import Labels
 
 from . import items, plans, threads
 from .conftest import POLICY, Repo
@@ -220,9 +220,9 @@ def test_s122_6_a_parent_field_github_gives_no_readable_value_for_reads_as_none(
     assert issue_parent_of(answer(None), 12) is None
     more = {"pageInfo": {"hasNextPage": True}, "nodes": [{"name": "opportunity"}]}
     assert issue_parent_of(answer({"number": 5, "labels": more}), 12) == IssueParent(5, None, None, None)
-    with pytest.raises(ReleaseError, match="no number"):
+    with pytest.raises(ShipmillError, match="no number"):
         issue_parent_of(answer({"state": "OPEN"}), 12)
-    with pytest.raises(ReleaseError, match="no issue"):
+    with pytest.raises(ShipmillError, match="no issue"):
         issue_parent_of({"data": {"repository": {"issue": None}}}, 12)
 
 

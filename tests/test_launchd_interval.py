@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.launchd_job import OLD_TOOL
-from shipmill.errors import ReleaseError
 from shipmill.store.launchd_jobs import cli_fix
 
 from .connecting import printed_job
@@ -29,7 +29,7 @@ def test_both_names_write_the_same_start_interval(tmp_path: Path, flag: str) -> 
 @pytest.mark.parametrize("flag", ["--interval", "--check-every"])
 @pytest.mark.parametrize("minutes", ["0", "1441", "-1"])
 def test_both_names_refuse_the_same_out_of_range_values(tmp_path: Path, flag: str, minutes: str) -> None:
-    with pytest.raises(ReleaseError, match="--interval must be 1..1440 minutes"):
+    with pytest.raises(ShipmillError, match="--interval must be 1..1440 minutes"):
         start_interval(tmp_path, [flag, minutes])
 
 

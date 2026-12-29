@@ -11,16 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_permissions import LAND_PERMISSIONS
 from shipmill.domain.release.app_push import AppPush
 from shipmill.domain.release.plan import Decision, Event, Hotfix
-from shipmill.errors import ReleaseError
 from shipmill.forge.land_app import mint_land
 from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.writer import AppReach
 from shipmill.host.git import Git
 from shipmill.policy import Lane
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.token_files import TokenFiles
 
 from .conftest import Repo, Repos, at_day
@@ -184,7 +184,7 @@ def test_s054_6_the_apps_settings_append_to_git_config_entries_already_in_the_en
 def test_s054_6_a_malformed_git_config_count_in_the_environment_fails_naming_it(repo: Repo) -> None:
     git = Git(repo.root)
     git.env = {"GIT_CONFIG_COUNT": "two"}
-    with pytest.raises(ReleaseError, match="GIT_CONFIG_COUNT is 'two', not a count"):
+    with pytest.raises(ShipmillError, match="GIT_CONFIG_COUNT is 'two', not a count"):
         git.push("HEAD:refs/heads/pushed", config=AS_APP)
 
 
@@ -310,7 +310,7 @@ def test_s054_5_a_missing_key_exits_2_naming_it_with_no_push(tmp_path: Path, rep
 
 
 def test_s054_5_mint_land_never_falls_back(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="readable by group or others; fix: chmod 600"):
+    with pytest.raises(ShipmillError, match="readable by group or others; fix: chmod 600"):
         mint_land(APP_ID, REPO, key_file(tmp_path, 0o644), dt.datetime.now(dt.UTC), FakeSigner(), MintApi())
 
 
@@ -360,7 +360,7 @@ def test_s054_9_a_push_the_rules_refuse_names_doctor_and_the_docs(
 ) -> None:
     repo, decision = repos.after(tmp_path, SHAPES[shape])
     _refuse_branch(repo, branch, refusal.format(branch=branch))
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         _land(repo, decision, app)
     said = str(caught.value)
     assert said.startswith("pushing ") and f" to {branch} was rejected: " in said
@@ -371,7 +371,7 @@ def test_s054_9_a_push_the_rules_refuse_names_doctor_and_the_docs(
 def test_s054_9_a_sync_the_rules_refuse_fails_at_once_naming_the_fix(tmp_path: Path, repos: Repos) -> None:
     repo, decision = repos.after(tmp_path, _stable_moved)
     _refuse_branch(repo, "main", GH013.format(branch="main"))
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         _land(repo, decision, APP)
     said = str(caught.value)
     assert said.startswith("pushing the sync of 1.1.0 to main was rejected: ")
@@ -381,7 +381,7 @@ def test_s054_9_a_sync_the_rules_refuse_fails_at_once_naming_the_fix(tmp_path: P
 def test_s054_9_any_other_refusal_keeps_todays_message(tmp_path: Path, repos: Repos) -> None:
     repo, decision = repos.after(tmp_path, _stable_unmoved)
     _refuse_branch(repo, "main", "refused for another reason")
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         _land(repo, decision, None)
     said = str(caught.value)
     assert said.startswith("pushing ") and " to main was rejected: " in said
@@ -392,5 +392,5 @@ def test_s054_9_any_other_refusal_keeps_todays_message(tmp_path: Path, repos: Re
 def test_s054_9_a_sync_refused_otherwise_still_retries(tmp_path: Path, repos: Repos) -> None:
     repo, decision = repos.after(tmp_path, _stable_moved)
     _refuse_branch(repo, "main", "refused for another reason")
-    with pytest.raises(ReleaseError, match="main kept moving: the sync of 1.1.0 failed 5 times"):
+    with pytest.raises(ShipmillError, match="main kept moving: the sync of 1.1.0 failed 5 times"):
         _land(repo, decision, None)

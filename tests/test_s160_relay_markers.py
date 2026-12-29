@@ -8,14 +8,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import marker_text
-from shipmill import question_family as qf
-from shipmill.agent_marker import marked
 from shipmill.domain.items import answers, triage_text
+from shipmill.domain.marks import codec, question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Marker
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.domain.measures.thread_answers import relay_refused
-from shipmill.model import Marker
 from shipmill.ops.decision_answer import Basis
 
 from . import questions, source_tree, threads
@@ -32,11 +31,11 @@ def at(minute: int) -> str:
 
 def keys(body: str) -> dict[str, str]:
     """The keys of the one relay marker that opens body, as its line spells them"""
-    found = [m for m in marker_text.opening(marked(body), REPO) if isinstance(m, Marker)]
-    relays = [m for m in found if m.kind == qf.RELAY_KIND]
-    assert len(relays) == 1 and found[0].kind == qf.RELAY_KIND
+    found = [m for m in codec.opening(marked(body), REPO) if isinstance(m, Marker)]
+    relays = [m for m in found if m.kind == question_family.RELAY_KIND]
+    assert len(relays) == 1 and found[0].kind == question_family.RELAY_KIND
     assert sum(line.startswith("<!-- shipmill:relay") for line in body.splitlines()) == 1
-    return marker_text.spelled(relays[0])
+    return codec.spelled(relays[0])
 
 
 # proves: S-160-31
@@ -63,7 +62,10 @@ def test_s160_24_pr_gates_answer_and_refusal_come_from_the_relay_marker(
     relay: dict[str, Any], answer_: str | None, refusal: str | None
 ) -> None:
     bots = frozenset({BOT})
-    reply = {"author": {"login": BOT}, "body": marked(qf.relay_pair(REPO, by="amy", **relay) + "\n\n1. Land it")}
+    reply = {
+        "author": {"login": BOT},
+        "body": marked(question_family.relay_pair(REPO, by="amy", **relay) + "\n\n1. Land it"),
+    }
     said = threads.answer_to(reply, bots, {"amy"})
     assert (said or None) == answer_
     assert relay_refused(reply, bots) == refusal
@@ -102,9 +104,9 @@ def test_s160_24_parse_relay_and_the_legacy_note_reader_have_no_caller_in_the_pa
 # proves: S-160-32
 def test_s160_32_decision_note_writes_its_marker_and_triage_reads_its_decided() -> None:
     body = questions.note("keep the flags", until="the 1.0 release")
-    found = [m for m in marker_text.opening(body, qf.REPO) if isinstance(m, Marker)]
-    assert found[0].kind == qf.NOTE_KIND
-    assert marker_text.spelled(found[0]) == {
+    found = [m for m in codec.opening(body, question_family.REPO) if isinstance(m, Marker)]
+    assert found[0].kind == question_family.NOTE_KIND
+    assert codec.spelled(found[0]) == {
         "by": questions.MAINTAINER,
         "choice": "keep%20the%20flags",
         "until": "the%201.0%20release",
@@ -145,14 +147,15 @@ def _bot(body: str, minute: int, cid: int) -> dict[str, Any]:
 
 
 def _relay(**keys: Any) -> str:
-    return marked(qf.relay_pair(REPO, by="amy", **keys) + "\n\nRelayed by Claude Code.")
+    return marked(question_family.relay_pair(REPO, by="amy", **keys) + "\n\nRelayed by Claude Code.")
 
 
 # proves: S-160-32
 def test_s160_32_the_retros_counts_take_a_relays_option() -> None:
     def asked(answer_: str | None = None) -> str:
         extra = {} if answer_ is None else {"answer": answer_}
-        return marked(f"{qf.pair(qf.QUESTION_KIND, zone='scope', to='amy', **extra)}\n@amy Decision needed: x")
+        question = question_family.pair(question_family.QUESTION_KIND, zone="scope", to="amy", **extra)
+        return marked(f"{question}\n@amy Decision needed: x")
 
     threads = [
         Talk("issue", 1, [_bot(asked(), 0, 1), _bot(_relay(question="1", option=1), 1, 2)]),

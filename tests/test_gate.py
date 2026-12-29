@@ -13,8 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.gate_records import Action
@@ -23,7 +22,6 @@ from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged
-from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import parse_launched, parse_sessions
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
@@ -31,7 +29,8 @@ from shipmill.host.sandbox import Sandbox
 from shipmill.host.skills import skills_dir
 from shipmill.ops.checkout import refresh
 from shipmill.policy import Policy
-from shipmill.policy.autonomy import Levels
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, Levels
 
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
@@ -223,7 +222,7 @@ def test_only_this_repos_background_sessions_count() -> None:
 def test_launch_output_gives_the_session_id() -> None:
     out = "Started.\n  claude attach c2277175    open in this terminal\n  claude logs c2277175\n"
     assert parse_launched(out) == "c2277175"
-    with pytest.raises(ReleaseError, match="no session id"):
+    with pytest.raises(ShipmillError, match="no session id"):
         parse_launched("Workspace not trusted.")
 
 
@@ -249,7 +248,7 @@ def test_watch_rows_parse() -> None:
     ],
 )
 def test_a_watch_row_without_a_boolean_agent_is_refused(line: str) -> None:
-    with pytest.raises(ReleaseError, match="watch_state.py printed"):
+    with pytest.raises(ShipmillError, match="watch_state.py printed"):
         parse_findings(line)
 
 
@@ -320,7 +319,7 @@ def test_s011_20_quiet_with_no_pull_request_waiting_reads_as_before() -> None:
 
 
 def test_an_unreadable_open_prs_row_is_refused_not_counted() -> None:
-    with pytest.raises(ReleaseError, match="PRS_OPEN row is unreadable"):
+    with pytest.raises(ShipmillError, match="PRS_OPEN row is unreadable"):
         decide([Finding("PRS_OPEN", "romamo/demo", "#3 and more", False)], [], None, NOW, DAY, OBSERVE)
 
 
@@ -378,7 +377,7 @@ def test_546_a_row_without_heads_fingerprints_as_before() -> None:
     ],
 )
 def test_546_malformed_heads_are_refused(line: str) -> None:
-    with pytest.raises(ReleaseError, match="heads"):
+    with pytest.raises(ShipmillError, match="heads"):
         parse_findings(line)
 
 
@@ -435,12 +434,12 @@ def test_the_agents_section_loads_without_release_keys(tmp_path: Path) -> None:
 )
 def test_a_bad_agents_section_fails(tmp_path: Path, text: str, message: str) -> None:
     write_config(tmp_path, text)
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         AgentsConfig.load(tmp_path)
 
 
 def test_no_config_file_names_the_gate(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="add an \\[agents\\] section"):
+    with pytest.raises(ShipmillError, match="add an \\[agents\\] section"):
         AgentsConfig.load(tmp_path)
 
 
@@ -454,7 +453,7 @@ def test_no_config_file_names_the_gate(tmp_path: Path) -> None:
 def test_s040_9_a_malformed_autonomy_stops_the_gate(tmp_path: Path, autonomy: str, match: str) -> None:
     # a land level the gate can't read never falls back to a default that starts sessions
     write_config(tmp_path, '[agents]\nprompt = "/t merge when green"\n' + autonomy)
-    with pytest.raises(ReleaseError, match=match):
+    with pytest.raises(ShipmillError, match=match):
         AgentsConfig.load(tmp_path)
 
 
@@ -470,7 +469,7 @@ def test_the_release_policy_accepts_and_checks_agents() -> None:
     policy = Policy.parse(tomllib.loads(POLICY + '\n[agents]\nprompt = "/t"\n'), "policy")
     assert policy.agents == AgentsConfig("/t", None, 24)
     assert Policy.parse(tomllib.loads(POLICY), "policy").agents is None
-    with pytest.raises(ReleaseError, match="unknown keys"):
+    with pytest.raises(ShipmillError, match="unknown keys"):
         Policy.parse(tomllib.loads(POLICY + '\n[agents]\nprompt = "/t"\nwhen = 1\n'), "policy")
 
 
@@ -538,14 +537,14 @@ def test_refresh_refuses_a_working_copy(gate_checkout: tuple[Git, Path]) -> None
     git.run("checkout", "-q", "main")
     switch = re.escape(f"`git -C {git.root} switch --detach origin/main`")
     for detach in (False, True):
-        with pytest.raises(ReleaseError, match=rf"is on branch main \(detach it with {switch}, or give the gate") as e:
+        with pytest.raises(ShipmillError, match=rf"is on branch main \(detach it with {switch}, or give the gate") as e:
             refreshed(git, detach=detach)
         assert "git worktree add --detach <path> origin/main" in str(e.value)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     git.run("checkout", "-q", "--detach")
     (git.root / "tracked.txt").write_text("x", encoding="utf-8")
     git.run("add", "tracked.txt")
-    with pytest.raises(ReleaseError, match=r"has tracked changes \(tracked.txt\): commit them on a branch or remove"):
+    with pytest.raises(ShipmillError, match=r"has tracked changes \(tracked.txt\): commit them on a branch or remove"):
         refreshed(git)
 
 
@@ -556,7 +555,7 @@ def test_refresh_offers_a_worktree_for_a_dirty_working_copy(gate_checkout: tuple
     git.run("checkout", "-q", "main")
     (git.root / "wip.txt").write_text("x", encoding="utf-8")
     git.run("add", "wip.txt")
-    with pytest.raises(ReleaseError, match=r"has tracked changes \(wip.txt\)") as e:
+    with pytest.raises(ShipmillError, match=r"has tracked changes \(wip.txt\)") as e:
         refreshed(git, detach=True)
     assert "git worktree add --detach <path> origin/main" in str(e.value)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
@@ -672,7 +671,7 @@ def test_956_refresh_moves_nothing_in_the_main_working_tree(gate_checkout: tuple
     (git.root / SPEC).write_text("mine", encoding="utf-8")
     head = git.run("rev-parse", "HEAD")
     in_the_way = rf"untracked files are in the way of origin/main \({re.escape(SPEC)}\)"
-    with pytest.raises(ReleaseError, match=in_the_way) as e:
+    with pytest.raises(ShipmillError, match=in_the_way) as e:
         refreshed(git, clock=lambda: NOW, say=lambda line: pytest.fail(line))
     assert "git worktree add --detach <path> origin/main" in str(e.value)
     assert e.value.fix is not None and "git worktree add --detach <path> origin/main" in e.value.fix
@@ -710,7 +709,7 @@ def test_889_refresh_passes_the_branch_to_git_only_inside_a_refspec(gate_checkou
 def test_refresh_without_detach_refuses_a_linked_worktree_on_a_branch(linked_gate: tuple[Git, Path]) -> None:
     """`launchd` installs on a detached checkout only; the fix is to detach it, not a new worktree"""
     git, _ = linked_gate
-    with pytest.raises(ReleaseError, match="is on branch fix/1-thing") as e:
+    with pytest.raises(ShipmillError, match="is on branch fix/1-thing") as e:
         refreshed(git)
     assert str(e.value).endswith(f"(detach it with `git -C {git.root} switch --detach origin/main`)")
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "fix/1-thing"
@@ -721,6 +720,6 @@ def test_refresh_refuses_a_dirty_linked_worktree_naming_the_files(linked_gate: t
     for name in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt"):
         (git.root / name).write_text("x", encoding="utf-8")
     git.run("add", "a.txt", "b.txt", "c.txt", "d.txt", "e.txt")
-    with pytest.raises(ReleaseError, match=r"has tracked changes \(a.txt, b.txt, c.txt and 2 more\): commit them"):
+    with pytest.raises(ShipmillError, match=r"has tracked changes \(a.txt, b.txt, c.txt and 2 more\): commit them"):
         refreshed(git, detach=True)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "fix/1-thing"

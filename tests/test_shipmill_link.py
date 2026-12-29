@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands.status import Row, parked
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
 from shipmill.domain.items import triage_rows
-from shipmill.errors import ReleaseError
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import CONNECTIONS
-from shipmill.model import ItemRef
-from shipmill.status import Row, parked
 
 from . import chains_out, questions, threads, triage_rules, verdicts
 from .test_chain_integrity import triaged
@@ -121,17 +121,17 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
     found = parked([Row("PRS_PARKED", REPO, "WITH_PERSON #4 (@a); TO_MERGE #12; WAITS_ON #115 (o/r#116)", False)])
     assert found.people == [(4, "@a")] and found.merge == [12] and found.waits == [(115, ("o/r#116",))]
     for bad in ("WAITS_ON #115", "WAITS_ON #115 (o/r#116); TO_MERGE #12", "WAITS_ON #1 (x)"):
-        with pytest.raises(ReleaseError, match="unreadable"):
+        with pytest.raises(ShipmillError, match="unreadable"):
             parked([Row("PRS_PARKED", REPO, bad, False)])
 
 
 def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:
-    from shipmill.state import triage
+    from shipmill.forge import item_facts
 
     from . import watch_out as watch
 
     # S-160-23: what binds its body's reading, and its comments, from which it passes depends
-    assert triage.PULL_DEPENDS in CONNECTIONS["pulls"][1]
+    assert item_facts.PULL_DEPENDS in CONNECTIONS["pulls"][1]
     assert "body" not in watch.PR_FIELDS.split(",") and "depends" in watch.KNOWN_PR_FIELDS
 
 
@@ -278,7 +278,7 @@ def test_s041_23_the_script_reads_a_hold_comment_on_an_issue_and_on_a_pull_reque
 
 
 def test_s041_23_the_watch_status_and_gate_count_it_as_a_triage_action(ws: ModuleType) -> None:
-    from shipmill import triage_states
+    from shipmill.domain.items import triage_states
 
     assert "HOLD_UNLINKED" in ws.TRIAGE_ACTION
     assert triage_states.issue_bucket("HOLD_UNLINKED") == "to triage"

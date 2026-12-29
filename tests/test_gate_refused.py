@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import InFlight, LastResult, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.refused import PLUGIN_UPDATE
 from shipmill.store.gate_records import TICK
@@ -44,7 +44,7 @@ def test_s052_10_a_tick_json_refusal_must_be_well_formed(tmp_path: Path) -> None
     record = TickRecord(AT, "QUIET", "no change", None, None, refused=(PLUGIN_UPDATE,)).record()
     for bad in ({**RECORDED, "key": "plugin_update"}, {"key": "[agents] plugin_update"}, "plugin_update"):
         path.write_text(json.dumps({**record, "refused": [bad]}), encoding="utf-8")
-        with pytest.raises(ReleaseError, match="malformed"):
+        with pytest.raises(ShipmillError, match="malformed"):
             load_tick(path)
 
 

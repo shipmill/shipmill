@@ -12,22 +12,16 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.deprecations import CATALOGUE, DeprecationId, find
-from shipmill.deprecations_report import (
-    GhReads,
-    RepoName,
-    StateKind,
-    UpgradeState,
-    fleet_repos,
-    report,
-    upgrade_state,
-)
+from shipmill.deprecations_report import GhReads, StateKind, UpgradeState, fleet_repos, report, upgrade_state
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.launchd_job import DEFAULT_TOOL, label
 from shipmill.domain.gate.worktrees import BranchPull
+from shipmill.domain.grammar import RepoName
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
-from shipmill.errors import ReleaseError
-from shipmill.github import UPGRADE_LATER_LABEL, Issue
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.label_registry import UPGRADE_LATER
+from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.host.launchd import build
-from shipmill.model import Labels
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find as find_upgrade
 from shipmill.policy.upgrade_issue import body
@@ -48,29 +42,29 @@ PRS = PLAIN + "prs = true\n"
 CREDIT = PLAIN + 'credit = "off"\n'  # agents-credit
 
 
-def proposal(number: int, *labels: str, closed: bool = False, upgrade: Upgrade = UPGRADE) -> Issue:
+def proposal(number: int, *labels: str, closed: bool = False, upgrade: Upgrade = UPGRADE) -> LabelledIssue:
     """The upgrade's shipmill-upgrade issue, as upgrade --propose writes it, marked as GhCli posts it"""
     text = configs.marked(body(upgrade))
-    return Issue(number, "t", text, CLOSED if closed else None, Labels.of(("shipmill-upgrade", *labels)))
+    return LabelledIssue(number, "t", text, CLOSED if closed else None, Labels.of(("shipmill-upgrade", *labels)))
 
 
 @dataclass
 class Fake:
     """Each repo's config text (an exception: the read fails), upgrade issues, and open pulls"""
 
-    configs: dict[str, str | ReleaseError]
-    issues: dict[str, list[Issue]] = field(default_factory=dict)
+    configs: dict[str, str | ShipmillError]
+    issues: dict[str, list[LabelledIssue]] = field(default_factory=dict)
     pulls: dict[str, list[BranchPull]] = field(default_factory=dict)
     seen: list[tuple[str, str]] = field(default_factory=list)
 
     def config(self, repo: RepoName) -> str:
         self.seen.append(("config", str(repo)))
         found = {name.lower(): text for name, text in self.configs.items()}[repo.key]  # GitHub ignores case
-        if isinstance(found, ReleaseError):
+        if isinstance(found, ShipmillError):
             raise found
         return found
 
-    def upgrade_issues(self, repo: RepoName) -> Sequence[Issue]:
+    def upgrade_issues(self, repo: RepoName) -> Sequence[LabelledIssue]:
         self.seen.append(("issues", str(repo)))
         return self.issues.get(str(repo), [])
 
@@ -132,7 +126,7 @@ def test_s047_12_id_prints_that_deprecations_block_alone(tmp_path: Path, capsys:
 
 def test_s047_12_an_unknown_id_names_the_known_ones(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fake = Fake({"acme/web": PRS})
-    with pytest.raises(ReleaseError, match="unknown deprecation nope; known: agents-prs, agents-prompt-land"):
+    with pytest.raises(ShipmillError, match="unknown deprecation nope; known: agents-prs, agents-prompt-land"):
         run(["nope", "--repo", "acme/web"], fake, tmp_path, capsys)
     assert fake.seen == []
 
@@ -142,7 +136,7 @@ def test_s047_12_an_unknown_id_names_the_known_ones(tmp_path: Path, capsys: pyte
     [
         ([proposal(12)], [], PRS, "issue #12 open"),
         ([proposal(12, DECISION_LABEL)], [], PRS, "asked, waiting"),
-        ([proposal(12, UPGRADE_LATER_LABEL)], [], PRS, "not now"),
+        ([proposal(12, UPGRADE_LATER)], [], PRS, "not now"),
         ([proposal(12, closed=True)], [], PRS, "declined"),
         ([proposal(12)], [BranchPull(30, BRANCH)], PRS, "pull request #30 open"),
         ([], [BranchPull(31, BRANCH)], PRS, "pull request #31 open"),
@@ -153,7 +147,7 @@ def test_s047_12_an_unknown_id_names_the_known_ones(tmp_path: Path, capsys: pyte
 def test_s047_13_the_upgrade_state_comes_from_its_issues_and_pull_requests(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    issues: list[Issue],
+    issues: list[LabelledIssue],
     pulls: list[BranchPull],
     config: str,
     wanted: str,
@@ -176,7 +170,9 @@ def test_s047_13_an_entry_with_no_upgrade_reads_not_proposed_without_reading_iss
 
 def test_s047_13_the_first_open_issue_counts_and_another_upgrades_issue_doesnt() -> None:
     autonomy = find_upgrade(UpgradeId("agent-autonomy"))
-    other = Issue(5, "t", configs.upgrade("changelog-fragments", "0.37.0"), None, Labels.of(["shipmill-upgrade"]))
+    other = LabelledIssue(
+        5, "t", configs.upgrade("changelog-fragments", "0.37.0"), None, Labels.of(["shipmill-upgrade"])
+    )
     raw = {"agents": {"prompt": "/t", "prs": True}}
     issues = [other, proposal(14, DECISION_LABEL, upgrade=autonomy), proposal(12, upgrade=autonomy)]
     assert upgrade_state(autonomy, raw, issues, []) == UpgradeState(StateKind.ISSUE_OPEN, 12)
@@ -191,16 +187,16 @@ def test_s047_13_the_first_open_issue_counts_and_another_upgrades_issue_doesnt()
 @pytest.mark.parametrize(
     ("config", "said"),
     [
-        (ReleaseError("gh api failed (exit 1): gh: Not Found (HTTP 404)"), "HTTP 404"),
+        (ShipmillError("gh api failed (exit 1): gh: Not Found (HTTP 404)"), "HTTP 404"),
         ('name = "x"\n[agents\n', "acme/api"),  # not TOML
         (PLAIN + "nope = 1\n", "nope"),  # a key no shipmill knew: the config doesn't parse
     ],
 )
 def test_s047_14_a_repo_that_cant_be_read_exits_2_naming_it_and_prints_no_report(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str | ReleaseError, said: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str | ShipmillError, said: str
 ) -> None:
     fake = Fake({"acme/web": PRS, "acme/api": config})
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         run(["--repo", "acme/web", "--repo", "acme/api"], fake, tmp_path, capsys)
     message = str(raised.value)
     assert message.startswith("can't read 1 of 2 repos, and an unread repo never counts as relying on nothing")
@@ -210,17 +206,17 @@ def test_s047_14_a_repo_that_cant_be_read_exits_2_naming_it_and_prints_no_report
 
 def test_s047_14_a_failed_issue_read_is_an_unread_repo_too() -> None:
     class Broken(Fake):
-        def upgrade_issues(self, repo: RepoName) -> Sequence[Issue]:
-            raise ReleaseError("gh issue list failed (exit 1): HTTP 403")
+        def upgrade_issues(self, repo: RepoName) -> Sequence[LabelledIssue]:
+            raise ShipmillError("gh issue list failed (exit 1): HTTP 403")
 
-    with pytest.raises(ReleaseError, match=r"\n  acme/web: gh issue list failed"):
+    with pytest.raises(ShipmillError, match=r"\n  acme/web: gh issue list failed"):
         report([RepoName("acme/web")], CATALOGUE, Broken({"acme/web": PRS}))
 
 
 def test_s047_14_no_gate_job_and_no_repo_named_exits_2_saying_so(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with pytest.raises(ReleaseError, match="no repos to read: no gate job on this host, and no --repo or --fleet"):
+    with pytest.raises(ShipmillError, match="no repos to read: no gate job on this host, and no --repo or --fleet"):
         run([], Fake({}), tmp_path, capsys)
 
 
@@ -254,7 +250,7 @@ def test_s047_15_a_gate_job_naming_another_repo_is_refused(tmp_path: Path) -> No
     gate_job(tmp_path, "acme/web")
     folder = tmp_path / "Library" / "LaunchAgents"
     (folder / f"{label('acme/web')}.plist").rename(folder / f"{label('acme/api')}.plist")
-    with pytest.raises(ReleaseError, match="runs the gate for acme/web, whose job is dev.shipmill.gate.acme.web"):
+    with pytest.raises(ShipmillError, match="runs the gate for acme/web, whose job is dev.shipmill.gate.acme.web"):
         gate_repos(tmp_path)
 
 
@@ -263,7 +259,7 @@ def test_s047_15_a_gate_job_that_isnt_a_plist_is_refused(tmp_path: Path, text: b
     folder = tmp_path / "Library" / "LaunchAgents"
     folder.mkdir(parents=True)
     (folder / f"{label('acme/web')}.plist").write_bytes(text)
-    with pytest.raises(ReleaseError, match="is not a plist"):  # never a traceback's exit 1, which reads as relying
+    with pytest.raises(ShipmillError, match="is not a plist"):  # never a traceback's exit 1, which reads as relying
         gate_repos(tmp_path)
 
 
@@ -304,7 +300,7 @@ def test_s047_15_fleet_reads_github_ship_watchs_fleet_file_as_fleet_py_does(
 def test_s047_15_a_fleet_file_fleet_py_refuses_is_refused(tmp_path: Path, text: str) -> None:
     path = tmp_path / "fleet.toml"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(ReleaseError, match=str(path)):
+    with pytest.raises(ShipmillError, match=str(path)):
         fleet_repos(path)
 
 

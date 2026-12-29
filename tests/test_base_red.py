@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill.commands import script_base__red
-from shipmill.scripts import gh_call
+from shipmill.forge import gh_call as forge_gh_call
 
 from . import asks, items
 from .moved_commands import command
@@ -185,7 +185,7 @@ def in_process(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[s
     """`script base-red` run in this process (#3136), as text unless args ask for JSON; every gh it starts
     gets env. test_s079_5_the_default_branch_is_read_without_branch runs the script itself"""
     how = () if "--json" in args else ("--text",)
-    with gh_call.environment(env):
+    with forge_gh_call.environment(env):
         done = command(script_base__red, *args, *how)
     return subprocess.CompletedProcess(args, done.code, done.out, done.err)
 

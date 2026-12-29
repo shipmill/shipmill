@@ -15,14 +15,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import status as shipmill_status
-from shipmill.autonomy import AutonomyPolicy, Hold
 from shipmill.commands import state_watch
-from shipmill.config import Table
+from shipmill.domain import grammar
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.items.upstream_reports import ReportRow, ReportState
 from shipmill.domain.measures.drift import Drift, Series, Tier, reported
 from shipmill.host.child import child
+from shipmill.policy.autonomy import AutonomyPolicy, Hold
+from shipmill.policy.table import Table
 
 from . import chains_out, configs, questions, releases, triage_rules, watch_out
 from . import threads as thread_texts
@@ -540,7 +540,7 @@ def test_s011_11_a_transient_postmortem_listing_says_rerun(ws: ModuleType) -> No
 
 
 def test_status_reads_a_person_items_logins_as_the_watch_does(ws: ModuleType) -> None:
-    assert shipmill_status.LOGIN.pattern == ws.LOGIN.pattern
+    assert grammar.LOGIN.pattern == ws.LOGIN.pattern
 
 
 def test_the_template_names_no_incident(ws: ModuleType) -> None:

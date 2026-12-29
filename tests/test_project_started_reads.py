@@ -15,8 +15,8 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import project_rows
 from shipmill.domain.items.item_links import local_holds, waiters
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import intake_queries, product_counts, project_reads
-from shipmill.model import ItemRef
 
 from . import items, threads
 from .given import some

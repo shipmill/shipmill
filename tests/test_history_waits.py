@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import history as command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import gate_history
 from shipmill.domain.gate.gate_records import SessionEnd, TickLine
 from shipmill.domain.gate.launchd_job import label
-from shipmill.errors import ReleaseError
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
 
 from .host_commands import main, refused
@@ -180,7 +180,7 @@ def test_s136_9_the_cli_prints_the_sessions_at_once_from_sessions_jsonl(
 def test_s136_10_until_takes_the_forms_of_since_naming_itself() -> None:
     assert command.since_of("2h", NOW, "--until") == NOW - 2 * HOUR
     assert command.since_of(NOW.isoformat(), NOW, "--until") == NOW
-    with pytest.raises(ReleaseError, match="--until 'tomorrow' is not a time"):
+    with pytest.raises(ShipmillError, match="--until 'tomorrow' is not a time"):
         command.since_of("tomorrow", NOW, "--until")
 
 

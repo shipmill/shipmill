@@ -12,11 +12,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules, question_family
-from shipmill.agent_marker import marked
-from shipmill.domain.items import closed_rules, triage_rows, triage_text
-from shipmill.model import Holder, Step
-from shipmill.scripts import gh_call
+from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_text
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.step import Step
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.forge import gh_call as forge_gh_call
 from shipmill.state import triage as triage_state
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids
@@ -161,7 +162,7 @@ def failing_gh(tmp_path: Path) -> Callable[[list[str]], subprocess.CompletedProc
 
 def states(tmp_path: Path, *flags: str) -> Ran:
     """`shipmill state triage --states` in this process (#3141), its gh logging and failing"""
-    with gh_call.executing(failing_gh(tmp_path)):
+    with forge_gh_call.executing(failing_gh(tmp_path)):
         return ran("state", "triage", "--repo", str(tmp_path), "--states", *flags)
 
 

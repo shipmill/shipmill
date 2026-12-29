@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import UVX, item_marks
-from shipmill.agent_marker import marked
+from shipmill import UVX
 from shipmill.domain.gate import merge_verdict
+from shipmill.domain.items import item_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.ops import gate_specs
 from shipmill.ops.gate_reason import Reason
 

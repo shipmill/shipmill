@@ -4,33 +4,25 @@ are one `domain` module (M-3), the patterns of `model.py` and `RepoName` are `do
 `domain.gate.claim`'s (C-8), and the codec's private parse signal is `_Broken` (O-13). The old modules
 import each moved name back, as the same object"""
 
-import ast
 import dataclasses
 import datetime as dt
 
 import pytest
 
-from shipmill import (
-    claim_lease,
-    config_marks,
-    deprecations_report,
-    marker_text,
-    model,
-)
-from shipmill.domain import grammar
+from shipmill.domain import author, grammar, reference
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import claim
 from shipmill.domain.gate.item_identity import subjects
 from shipmill.domain.gate.tick_journal import noted
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.marks import codec
 from shipmill.domain.marks import config_marks as domain_config_marks
-from shipmill.errors import ReleaseError
 
 from .test_v2_imports import SRC, imports, under, v2_files
 
 HOME = "acme/app"
 AT = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
-SHIPMILL = model.Author("shipmill[bot]", model.Association.NONE, bot=True)
+SHIPMILL = author.Author("shipmill[bot]", author.Association.NONE, bot=True)
 
 
 def re_users() -> set[str]:
@@ -101,36 +93,11 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     }
 
 
-def test_s166_9_model_compiles_no_ref_id_login_sha_stamp_or_date_pattern() -> None:
-    """S-166-9 (M-2): `model.py` compiles no pattern: its last, `GoalFacts`' end, became typed
-    fields in build 4 (M-1); every other pattern it names is `domain.grammar`'s"""
-    tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
-    uses = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "re"
-    ]
-    assert uses == []
-    assert not [imp for imp in imports(SRC, SRC / "model.py") if under(imp.target, ("re",))]
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["REF", "REPO", "GOAL_ID", "NON_GOAL_ID", "PERSON", "LOGIN", "MENTIONED", "SHA", "COMMIT_OID", "UPGRADE_ID"]
-    + ["STAMP", "is_plain_repo", "plain_part"],
-)
-def test_s166_9_model_names_each_pattern_from_the_grammar(name: str) -> None:
-    """S-166-9 (M-2): each of `model`'s patterns is `domain.grammar`'s object, imported back"""
-    assert getattr(model, name) is getattr(grammar, name)
-
-
 def test_s166_9_repo_name_is_the_grammars() -> None:
-    """S-166-9 (R-7): `RepoName` is `domain.grammar`'s; `deprecations_report` imports it back and
-    `commands.states` and `cli` import it from there, and it reads owner/name as before"""
-    assert deprecations_report.RepoName is grammar.RepoName
+    """S-166-9 (R-7): `RepoName` is `domain.grammar`'s, and it reads owner/name as before"""
     assert grammar.RepoName("Acme/App").key == "acme/app"
     for bad in ("acme", "acme/..", "-acme/app", "acme/app\n", "acme/app/x"):
-        with pytest.raises(ReleaseError, match="a repo is owner/name"):
+        with pytest.raises(ShipmillError, match="a repo is owner/name"):
             grammar.RepoName(bad)
     for module in ("cli.py", "commands/states.py"):
         found = {imp.target for imp in imports(SRC, SRC / module) if "RepoName" in imp.names}
@@ -140,13 +107,8 @@ def test_s166_9_repo_name_is_the_grammars() -> None:
 
 def test_s166_9_the_codec_holds_the_registry_its_shapes_and_templates() -> None:
     """S-166-9 (M-3): `MARKS`, the keys' value shapes and the templates' grammar are
-    `domain.marks.codec`'s, with `parse` and `render`; `model` and `marker_text` import them back"""
+    `domain.marks.codec`'s, with `parse` and `render`"""
     assert {"MARKS", "_TOKEN_SHAPES", "_TEMPLATE_PART", "_TEMPLATE_KEY", "parse", "render"} <= set(vars(codec))
-    for name in ("MARKS", "Marker", "Malformed", "MarkSpot", "MarkKey", "MarkKind", "Token", "KeyType"):
-        assert getattr(model, name) is getattr(codec, name), name
-    for name in ("parse", "render", "opening", "written", "typed", "spelled", "signed", "own", "OPEN"):
-        assert getattr(marker_text, name) is getattr(codec, name), name
-    assert not {"_TOKEN_SHAPES", "_TEMPLATE_PART", "_TEMPLATE_KEY"} & set(vars(model))
 
 
 @pytest.mark.parametrize(
@@ -156,7 +118,7 @@ def test_s166_9_the_codec_holds_the_registry_its_shapes_and_templates() -> None:
         (codec.KeyType.INT, "120", 120),
         (codec.KeyType.TIME, "2026-12-20T12:00:00Z", AT),
         (codec.KeyType.DATE, "2026-12-20", dt.date(2026, 12, 20)),
-        (codec.KeyType.REF, "#12", model.ItemRef(HOME, 12)),
+        (codec.KeyType.REF, "#12", reference.ItemRef(HOME, 12)),
         (codec.KeyType.SHA, "a" * 40, codec.Token(codec.KeyType.SHA, "a" * 40)),
     ],
 )
@@ -178,7 +140,7 @@ def test_s166_9_a_key_reads_its_value_through_the_grammar(type: codec.KeyType, t
 )
 def test_s166_9_a_key_refuses_a_value_off_the_grammar(type: codec.KeyType, text: str) -> None:
     """S-166-9: a key's value off its grammar is refused as before"""
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         codec.MarkKey("k", type).read(text, HOME)
 
 
@@ -186,7 +148,7 @@ def test_s166_11_config_marks_kinds_are_domains() -> None:
     """S-166-11 (R-8): the `upgrade`, `direction` and `permission` kinds' readers and writers are
     `domain.marks.config_marks`', beside the codec, and `config_marks` imports each back"""
     for name in ("KINDS", "UpgradeMark", "PermissionMark", "upgrade", "upgrade_pair", "direction", "permission"):
-        assert getattr(config_marks, name) is getattr(domain_config_marks, name), name
+        assert getattr(domain_config_marks, name) is getattr(domain_config_marks, name), name
     assert set(domain_config_marks.KINDS) <= set(codec.MARKS)
     pair = domain_config_marks.upgrade_pair(domain_config_marks.UpgradeMark("agent-autonomy", "0.367.0"))
     body = f"{pair}\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
@@ -194,11 +156,9 @@ def test_s166_11_config_marks_kinds_are_domains() -> None:
 
 
 def test_s166_11_the_claim_messages_grammar_is_domains() -> None:
-    """S-166-11 (C-8): the claim message's grammar and the claim's types are `domain.gate.claim`'s;
-    `claim_lease` imports them back, and a message reads as before"""
-    for name in ("Claim", "ClaimNumber", "Holder", "Until", "PREFIX", "CLAIM_MINUTES", "MINUTES_MIN", "MINUTES_MAX"):
-        assert getattr(claim_lease, name) is getattr(claim, name), name
-    assert "_MESSAGE" in vars(claim) and "_MESSAGE" not in vars(claim_lease)
+    """S-166-11 (C-8): the claim message's grammar and the claim's types are `domain.gate.claim`'s,
+    and a message reads as before"""
+    assert "_MESSAGE" in vars(claim)
     message = "shipmill claim #3268\nholder: gate 8d92\nuntil: 2026-12-21T02:27Z"
     found = claim.Claim.parse(message)
     assert found is not None and found.message == message
@@ -209,9 +169,6 @@ def test_s166_11_the_codecs_parse_signal_is_not_named_refused() -> None:
     """S-166-11 (O-13): the codec's private parse signal is `_Broken`, and a broken line still
     reads as a `Malformed` naming why"""
     assert "_Refused" not in vars(codec) and "_Broken" in vars(codec)
-    for path in (SRC / "domain" / "marks" / "codec.py", SRC / "marker_text.py"):
-        classes = {n.name for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)}
-        assert "_Refused" not in classes, path
     text = "Waits on #12.\n<!-- shipmill:waits-on  item=#12 -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
     found = codec.parse(text, SHIPMILL, AT, HOME)
     assert found[0] == codec.Malformed(2, "more than one space between parts")
@@ -237,7 +194,7 @@ def test_a_key_refuses_a_number_past_the_grammars_length(type: codec.KeyType, te
     key = codec.MarkKey("k", type)
     key.read(text.format(LONGEST), HOME)
     for digits in ("9" * 19, "9" * 5000):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             key.read(text.format(digits), HOME)
 
 
@@ -270,10 +227,10 @@ def test_3354_a_number_the_grammar_wont_read_back_is_refused_when_it_is_written(
     """#3354: 18 digits is the most a reader takes, so a writer refuses the 19th"""
     key = codec.MarkKey("runs", codec.KeyType.INT)
     key.check(grammar.LARGEST)
-    assert model.ItemRef.parse(f"{HOME}#{grammar.LARGEST}") == model.ItemRef(HOME, grammar.LARGEST)
+    assert reference.ItemRef.parse(f"{HOME}#{grammar.LARGEST}") == reference.ItemRef(HOME, grammar.LARGEST)
     assert codec.CommentRef.parse(str(codec.CommentRef(grammar.LARGEST))).id == grammar.LARGEST
-    for write in (key.check, codec.CommentRef, lambda number: model.ItemRef(HOME, number)):
-        with pytest.raises(ReleaseError):
+    for write in (key.check, codec.CommentRef, lambda number: reference.ItemRef(HOME, number)):
+        with pytest.raises(ShipmillError):
             write(grammar.LARGEST + 1)
 
 

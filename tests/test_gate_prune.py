@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
-from shipmill.config import Table
+from shipmill.commands.status import host_checks, report
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
 from shipmill.domain.gate.worktrees import Judged, TreeVerdict
-from shipmill.errors import ReleaseError
-from shipmill.status import Verdict as StatusVerdict
-from shipmill.status import host_checks, report
+from shipmill.ops.host_checks import Verdict as StatusVerdict
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.table import Table
 from shipmill.store.gate_records import PRUNE, load_prune, save_prune
 
 from .test_factory import fake_host, run_checks, tree
@@ -58,7 +58,7 @@ def test_s045_5_prune_hours_defaults_to_6_and_accepts_0_to_168() -> None:
 
 @pytest.mark.parametrize("value", [-1, 169, "6", 1.5, True])
 def test_s045_5_the_config_refuses_a_prune_hours_that_is_not_an_integer_from_0_to_168(value: object) -> None:
-    with pytest.raises(ReleaseError, match="prune_hours"):
+    with pytest.raises(ShipmillError, match="prune_hours"):
         agents(prune_hours=value)
 
 
@@ -73,7 +73,7 @@ def test_s045_8_prune_json_records_each_attempt_and_the_first_failure(tmp_path: 
         return [removed, removed]
 
     def fails(now: dt.datetime, dry_run: bool) -> list[Judged]:
-        raise ReleaseError("gh api graphql -F failed: possible nodes\nmore")
+        raise ShipmillError("gh api graphql -F failed: possible nodes\nmore")
 
     hour = dt.timedelta(hours=1)
     assert prune_step(path, lambda: 0, fails, NOW, False)[0] == PruneRun(
@@ -160,7 +160,7 @@ def test_s045_10_factory_prints_a_prune_line_after_worktrees() -> None:
     )
 
     def unreadable() -> PruneRecord | None:
-        raise ReleaseError("/x/prune.json is malformed (expected exactly at, error); delete it to start over\nmore")
+        raise ShipmillError("/x/prune.json is malformed (expected exactly at, error); delete it to start over\nmore")
 
     (check,) = [c for c in run_checks(dataclasses.replace(fake_host(), prune=unreadable)) if c.check == "prune"]
     assert check.lines() == [

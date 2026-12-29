@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge.gh_merge import unlabel_args
-from shipmill.operations import Refused
+from shipmill.ops.refusal import Refused
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
@@ -89,7 +89,7 @@ def merge(
     reader, ran = Reader(FakeReads((CODE,), labels=labels)), runner or Runner()
     try:
         return ran, gh(repo, tmp_path, key, args, reader, ran, gate=gate, capture=capture)
-    except ReleaseError as exc:  # cli.run prints it and exits 2
+    except ShipmillError as exc:  # cli.run prints it and exits 2
         return ran, str(exc)
 
 

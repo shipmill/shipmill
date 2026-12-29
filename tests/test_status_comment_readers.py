@@ -18,9 +18,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import agent_marker, item_rules
-from shipmill.domain.items import triage_rows, triage_text, upstream_reports
+from shipmill.domain.items import item_rules, triage_rows, triage_text, upstream_reports
 from shipmill.domain.items.upstream_reports import Child
+from shipmill.domain.marks import agent_marker
 from shipmill.state import triage as triage_state
 
 from . import questions, threads, triage_rules, verdicts, watch_out

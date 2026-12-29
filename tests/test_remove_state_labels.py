@@ -14,7 +14,7 @@ import pytest
 from shipmill.cli import _parser, main
 from shipmill.commands.doctor import REFUSED
 from shipmill.commands.gate import STATE_FILES, Tick
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Policy
 
 from . import source_tree
@@ -103,7 +103,7 @@ def test_s131_10_a_config_without_the_key_gets_no_warning(repo: Repo) -> None:
 
 @pytest.mark.parametrize("bad", ['"true"', "1", '["true"]'])
 def test_s131_10_a_value_that_isnt_a_boolean_is_refused(bad: str) -> None:
-    with pytest.raises(ReleaseError, match="state_labels"):
+    with pytest.raises(ShipmillError, match="state_labels"):
         Policy.parse(tomllib.loads(agents_config(f"state_labels = {bad}\n")), "shipmill.toml")
 
 

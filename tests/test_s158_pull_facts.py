@@ -11,9 +11,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks, item_facts, model
-from shipmill.domain.items import item_rules
-from shipmill.errors import ReleaseError
+from shipmill import item_facts
+from shipmill.domain import author as domain_author
+from shipmill.domain import reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import command_marks, item, item_rules, kind
 from shipmill.host.origin_head import state_folder
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.codec import encode
@@ -237,13 +239,17 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
     """Each pull request's link, spec line, author and draft, and a revert's marker"""
     spec = item_facts.issue_facts(NODES["an open spec"], REPO).pulls
     assert spec == (
-        model.LinkedPull(
-            20, model.PullState.OPEN, model.PullLink.PART, True, model.Author("amy", model.Association.OWNER)
+        item.LinkedPull(
+            20,
+            item.PullState.OPEN,
+            item.PullLink.PART,
+            True,
+            domain_author.Author("amy", domain_author.Association.OWNER),
         ),
     )
     hand = item_facts.issue_facts(NODES["linked by hand and as a part"], REPO).pulls[0]
-    assert hand.link is model.PullLink.WHOLE and hand.merged_at == at(2) and hand.author is not None
-    assert hand.author.association is model.Association.OWNER  # the cross-reference's, not the hand link's NONE
+    assert hand.link is item.PullLink.WHOLE and hand.merged_at == at(2) and hand.author is not None
+    assert hand.author.association is domain_author.Association.OWNER  # the cross-reference's, not the hand link's NONE
     mention = item_facts.issue_facts(NODES["a mention alone"], REPO).pulls[0]
     assert mention.link is None and not mention.spec
     assert item_facts.issue_facts(NODES["another repo's closer"], REPO).pulls == ()
@@ -251,7 +257,7 @@ def test_the_facts_carry_what_only_the_text_said_before() -> None:
     assert (
         draft.draft
         and "needs-decision" in draft.labels
-        and draft.author == model.Author(BOT, model.Association.NONE, True)
+        and draft.author == domain_author.Author(BOT, domain_author.Association.NONE, True)
     )
     comments = item_facts.issue_facts(NODES["a standing revert"], REPO).comments[:-1]  # less body_read
     marks = [command_marks.reverted_of(r.opening, "o/r") for r in comments]
@@ -271,17 +277,17 @@ def test_the_facts_hold_no_text_of_a_pull_request(tmp_path: Path) -> None:
 
 
 def test_model_linked_pull_refuses_what_is_no_fact() -> None:
-    with pytest.raises(ReleaseError):
-        model.LinkedPull(0, model.PullState.OPEN)
-    with pytest.raises(ReleaseError):
-        model.LinkedPull(1, model.PullState.MERGED, merged_at="yesterday")
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
+        item.LinkedPull(0, item.PullState.OPEN)
+    with pytest.raises(ShipmillError):
+        item.LinkedPull(1, item.PullState.MERGED, merged_at="yesterday")
+    with pytest.raises(ShipmillError):
         command_marks.RevertMark(20, 0)
-    twice = (model.LinkedPull(1, model.PullState.OPEN), model.LinkedPull(1, model.PullState.OPEN))
-    with pytest.raises(ReleaseError, match="each once"):
-        model.ItemFacts(model.ItemRef("o/r", 7), model.Kind.ISSUE, pulls=twice)
-    with pytest.raises(ReleaseError, match="only an issue"):
-        model.ItemFacts(model.ItemRef("o/r", 7), model.Kind.PULL, pulls=twice[:1])
+    twice = (item.LinkedPull(1, item.PullState.OPEN), item.LinkedPull(1, item.PullState.OPEN))
+    with pytest.raises(ShipmillError, match="each once"):
+        item.ItemFacts(reference.ItemRef("o/r", 7), kind.Kind.ISSUE, pulls=twice)
+    with pytest.raises(ShipmillError, match="only an issue"):
+        item.ItemFacts(reference.ItemRef("o/r", 7), kind.Kind.PULL, pulls=twice[:1])
 
 
 def test_the_triage_read_prints_the_states_its_rows_pull_requests_give(tmp_path: Path) -> None:
@@ -302,7 +308,7 @@ def test_the_triage_read_prints_the_states_its_rows_pull_requests_give(tmp_path:
     cache = Cache(folder, NoReads(), lambda: T0, listed_mounts=LOCAL)
     try:
         for node in nodes:
-            known = cache.known(model.ItemRef("o/r", node["number"]))
+            known = cache.known(reference.ItemRef("o/r", node["number"]))
             assert known is not None
             assert item_rules.pulls_rule(known.facts, BOT) == item_rules.pulls_read(node, REPO, BOT)
     finally:

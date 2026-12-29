@@ -11,6 +11,7 @@ import pytest
 
 from shipmill import cli
 from shipmill.commands import launchd
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import (
     KEY_ENV,
     KEY_FLAG,
@@ -20,7 +21,6 @@ from shipmill.domain.gate.credential import (
 )
 from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
 from shipmill.domain.gate.launchd_job import SANDBOX_FLAG
-from shipmill.errors import ReleaseError
 from shipmill.host.claude import inspect, key_source, read_key
 from shipmill.host.launchd import build
 from shipmill.store.launchd_jobs import cli_fix
@@ -173,7 +173,7 @@ def test_s100_22_launchd_refuses_the_key_without_the_sandbox_writing_no_plist(
     path = key_file(tmp_path / "files", mode=mode).resolve()
     argv = ["--repo", str(tmp_path), REPO, KEY_FLAG, str(path), *(["--print"] if printed else [])]
     before = sorted(tmp_path.rglob("*"))
-    with pytest.raises(ReleaseError) as refused:  # exit 2, before the key file or the checkout is read
+    with pytest.raises(ShipmillError) as refused:  # exit 2, before the key file or the checkout is read
         launchd.run(argv)
     said = str(refused.value)
     assert f"{KEY_FLAG} needs {SANDBOX_FLAG}" in said and "can't be read" not in said

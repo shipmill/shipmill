@@ -8,11 +8,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.measures import thread_answers
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
-from shipmill.model import CommentRef
 
 from . import threads as thread_texts
 from .test_pr_gate import (

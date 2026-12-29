@@ -12,15 +12,20 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, model
+from shipmill.domain.items import change, label
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.change import Labelled
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import LabelName
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import TextRecord, Went
 from shipmill.domain.items.thread import Thread
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.gh_route import RouteWrite, route_write
 from shipmill.forge.gh_text import text_call
 from shipmill.forge.item_hub import read_thread
 from shipmill.host.origin_head import state_folder
-from shipmill.model import ItemFacts, ItemRef, Kind, Labelled, LabelName
 from shipmill.ops.text_write import text_write
 from shipmill.store import cache as store_cache
 from shipmill.store.cache import Cache, Reads
@@ -55,7 +60,7 @@ class RouteGh(settle.Gh):
         return super().__call__(argv, env)
 
 
-def warm(root: Path, login: str | None = None, waits: Sequence[item_list.Blocker] = ()) -> Path:
+def warm(root: Path, login: str | None = None, waits: Sequence[items_listing.Blocker] = ()) -> Path:
     """The checkout's cache holding rows of 7 (waiting on waits in the listing) and 8 that login
     extracted (None: no App's, as the host's settle opens it), and the repo's listing of both just kept"""
     folder = state_folder(root)
@@ -70,7 +75,7 @@ def warm(root: Path, login: str | None = None, waits: Sequence[item_list.Blocker
                 Kind.ISSUE,
                 title=f"issue {ref.number}",
                 updated_at="2026-12-15T08:00:00Z",
-                labels=model.Labels.of(labels),
+                labels=label.Labels.of(labels),
                 child_count=0,
             )
             assert cache.write(facts, READ_AT)
@@ -79,14 +84,14 @@ def warm(root: Path, login: str | None = None, waits: Sequence[item_list.Blocker
     return folder
 
 
-def settle_reads(waits: Sequence[item_list.Blocker] = ()) -> Reads:
+def settle_reads(waits: Sequence[items_listing.Blocker] = ()) -> Reads:
     from .test_s158_write_through import NoReads
 
     reads = NoReads()
-    reads.listings[REPO] = item_list.Listing(
+    reads.listings[REPO] = items_listing.Listing(
         {
-            7: item_list.Listed(7, Kind.ISSUE, "issue 7", READ_AT, model.Labels.of(["focus"]), tuple(waits)),
-            8: item_list.Listed(8, Kind.ISSUE, "issue 8", READ_AT, model.Labels.of([])),
+            7: items_listing.Listed(7, Kind.ISSUE, "issue 7", READ_AT, label.Labels.of(["focus"]), tuple(waits)),
+            8: items_listing.Listed(8, Kind.ISSUE, "issue 8", READ_AT, label.Labels.of([])),
         }
     )
     return reads
@@ -100,7 +105,7 @@ def rows(folder: Path, login: str | None = None) -> dict[ItemRef, ItemFacts]:
         cache.close()
 
 
-def kept(folder: Path, login: str | None = None) -> item_list.Listing | None:
+def kept(folder: Path, login: str | None = None) -> items_listing.Listing | None:
     cache = Cache(folder, store_cache.NoReads(), login=lambda: login, listed_mounts=LOCAL)
     try:
         found = cache.kept_listing(REPO)
@@ -125,7 +130,7 @@ def run(root: Path, host: Host, gh: RouteGh, args: Sequence[str], printed: str =
 
 
 def routed(
-    tmp_path: Path, host: Host, args: Sequence[str], printed: str = "", waits: Sequence[item_list.Blocker] = ()
+    tmp_path: Path, host: Host, args: Sequence[str], printed: str = "", waits: Sequence[items_listing.Blocker] = ()
 ) -> tuple[Path, RouteGh]:
     root = checkout(tmp_path, settle.HOST_CONFIG)
     folder = warm(root, waits=waits)
@@ -140,10 +145,10 @@ def test_s158_37_issue_edits_labels_update_the_row_and_the_listing(tmp_path: Pat
     folder, _ = routed(tmp_path, host, ["issue", "edit", "7", "--add-label", "held", "--remove-label", "focus"])
     found = rows(folder)
     assert set(found) == {SEVEN, EIGHT}
-    assert found[SEVEN].labels == model.Labels.of(["held"])
+    assert found[SEVEN].labels == label.Labels.of(["held"])
     listing = kept(folder)
-    assert listing is not None and listing.items[7].labels == model.Labels.of(["held"])
-    assert listing.items[8].labels == model.Labels.of([])
+    assert listing is not None and listing.items[7].labels == label.Labels.of(["held"])
+    assert listing.items[8].labels == label.Labels.of([])
 
 
 # proves: S-158-37
@@ -270,7 +275,7 @@ def test_s158_37_a_create_whose_url_wasnt_read_drops_the_listing(tmp_path: Path,
 
 # proves: S-158-37
 def test_s158_37_a_comment_on_an_issue_with_a_recorded_wait_drops_the_listing(tmp_path: Path, host: Host) -> None:
-    waits = (item_list.Blocker("x/y", 9, False, None, item_list.Source.LINE),)
+    waits = (items_listing.Blocker("x/y", 9, False, None, items_listing.Source.LINE),)
     folder, _ = routed(tmp_path, host, ["issue", "comment", "7", "--body", "Rebased"], waits=waits)
     assert set(rows(folder)) == {EIGHT} and kept(folder) is None  # its blockers are its records
 
@@ -305,7 +310,7 @@ class Hub:
     def record(self, path: str) -> TextRecord:
         return TextRecord("Before.", None, SEVEN)
 
-    def steps(self, ref: ItemRef) -> list[tuple[ItemRef, model.Labels]]:
+    def steps(self, ref: ItemRef) -> list[tuple[ItemRef, label.Labels]]:
         raise AssertionError(ref)
 
     def author(self, decided: int | None) -> str | None:
@@ -319,7 +324,7 @@ class Failed(Hub):
     went = Went(1)
 
 
-CLOSED = (model.ItemClosed(SEVEN, None, None),)
+CLOSED = (change.ItemClosed(SEVEN, None, None),)
 # What an operation's Done and result name for each case: touched, wrote, unlisted, texts
 WRITES: dict[str, tuple[Hub, list[str], tuple[object, ...]]] = {
     "comment": (Hub(), ["issue", "comment", "7", "-b", "x"], ((SEVEN,), (), (), (SEVEN,))),
@@ -386,7 +391,9 @@ def test_s158_37_a_list_read_begun_before_an_unlist_keeps_no_listing(tmp_path: P
     cache = Cache(folder, store_cache.NoReads(), lambda: later, listed_mounts=LOCAL)
     try:
         cache.unlist([REPO])
-        listing = item_list.Listing({8: item_list.Listed(8, Kind.ISSUE, "issue 8", READ_AT, model.Labels.of([]))})
+        listing = items_listing.Listing(
+            {8: items_listing.Listed(8, Kind.ISSUE, "issue 8", READ_AT, label.Labels.of([]))}
+        )
         assert not cache.keep(REPO, listing, READ_AT, None)  # its read began before the write
         assert cache.kept_listing(REPO) is None
     finally:

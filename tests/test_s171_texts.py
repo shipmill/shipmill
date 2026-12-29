@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.leaks import LeakRefused
-from shipmill.errors import ReleaseError
-from shipmill.operations import Refused
+from shipmill.ops.refusal import Refused
 
 from .gh_main import main
 from .test_s171_replay import CLI
@@ -68,7 +68,7 @@ def branch(args: list[str], folder: Path, broken: bool) -> dict[str, Any]:
                 gh_feed=feed,
                 gh_tee=tee,
             )
-        except ReleaseError as exc:  # as `cli.run` prints it
+        except ShipmillError as exc:  # as `cli.run` prints it
             code = 2
             lines = exc.lines() if isinstance(exc, Refused) else [exc if isinstance(exc, LeakRefused) else str(exc)]
             for line in lines:

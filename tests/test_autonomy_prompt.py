@@ -9,15 +9,16 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command
-from shipmill.agents import AgentsConfig
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.commands.doctor import REFUSED
-from shipmill.config import CONFIG_PATH
-from shipmill.errors import ReleaseError
-from shipmill.github import UPGRADE_LABEL
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import UPGRADE
+from shipmill.domain.items.stage import StageKind
 from shipmill.ops.config_zones import stage_policy
 from shipmill.ops.upgrade_issue import propose
 from shipmill.policy import Policy, load
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, Stage
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, title
@@ -137,7 +138,7 @@ def test_d63_a_config_from_before_spec_040_keeps_loading(tmp_path: Path, value: 
 
 ROOT = Path(__file__).parent.parent
 _TELLS_THE_PROMPT_READING = (
-    ROOT / "src" / "shipmill" / "autonomy.py",
+    ROOT / "src" / "shipmill" / "policy" / "autonomy.py",
     ROOT / "src" / "shipmill" / "commands" / "doctor.py",
     ROOT / "src" / "shipmill" / "policy" / "upgrade_catalogue.py",
     ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py",
@@ -217,7 +218,7 @@ def test_s040_7_apply_writes_the_three_keys_and_keeps_every_other_byte(
     assert after == text.replace(anchor, anchor + added, 1)  # after the table's last line, the comment below it kept
     autonomy = Policy.parse(tomllib.loads(after), "shipmill.toml").autonomy
     assert (autonomy.triage, autonomy.fix, autonomy.land) == (Autonomy.ACT, Autonomy.ACT, Autonomy.PROPOSE)
-    with pytest.raises(ReleaseError, match="agent-autonomy is already decided"):
+    with pytest.raises(ShipmillError, match="agent-autonomy is already decided"):
         upgraded(tmp_path, "--apply", "agent-autonomy")
 
 
@@ -248,14 +249,14 @@ def test_s040_7_apply_adds_autonomy_beside_a_sub_table_only(tmp_path: Path) -> N
 
 def test_s040_7_apply_refuses_a_config_without_agents(tmp_path: Path) -> None:
     write(tmp_path, FRAGMENTS)
-    with pytest.raises(ReleaseError, match=r"agent-autonomy doesn't apply: \.github/shipmill\.toml has no \[agents\]"):
+    with pytest.raises(ShipmillError, match=r"agent-autonomy doesn't apply: \.github/shipmill\.toml has no \[agents\]"):
         upgraded(tmp_path, "--apply", "agent-autonomy")
 
 
 def test_s040_7_a_decided_issue_closes_naming_the_key_the_config_sets() -> None:
     upgrade = find(UpgradeId("agent-autonomy"))
     github = FakeGitHub()
-    number = github.create_issue(title(upgrade), body(upgrade), (UPGRADE_LABEL,))
+    number = github.create_issue(title(upgrade), body(upgrade), (UPGRADE,))
     raw = tomllib.loads(FRAGMENTS + agents("triage {repo}") + '\n[autonomy]\nland = "propose"\n')
     assert [p.issue for p in propose(raw, Autonomy.PROPOSE, github, "")] == [number]
     assert github.closed[number] == (

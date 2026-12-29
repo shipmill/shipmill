@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import triage_context
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import triage_reads
-from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 
 from . import threads, verdicts

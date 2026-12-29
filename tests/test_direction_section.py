@@ -8,8 +8,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.domain.items import triage_text
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.measures import thread_answers
 from shipmill.policy.decide import ZONES
 from shipmill.state import triage as triage_state

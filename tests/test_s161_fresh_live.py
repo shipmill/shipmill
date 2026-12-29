@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import model
 from shipmill.commands import items_show
+from shipmill.domain.items import source
 from shipmill.store.answers import ANSWER_AGE, StoredReads
 from shipmill.store.cache import Cache
 
@@ -63,7 +63,7 @@ def test_s161_40_fresh_serves_no_kept_answer_of_the_rules_repo_reads(tmp_path: P
     try:
         StoredReads(cache, ANSWER_AGE).through(run)("{ tags }", {})
         clock.at += dt.timedelta(minutes=1)
-        assert StoredReads(cache, model.AS_IS).through(run)("{ tags }", {}) == {"data": {"n": 1}}
+        assert StoredReads(cache, source.AS_IS).through(run)("{ tags }", {}) == {"data": {"n": 1}}
         assert StoredReads(cache, dt.timedelta(0)).through(run)("{ tags }", {}) == {"data": {"n": 2}}
     finally:
         cache.close()

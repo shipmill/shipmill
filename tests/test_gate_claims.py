@@ -8,10 +8,10 @@ import uuid
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder, Until
 from shipmill.domain.gate.launch import Claimed, Launch, Process
 from shipmill.domain.gate.walk_records import Cursor
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
 from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.walk_records import CURSOR, load_cursor, save_cursor
@@ -78,5 +78,5 @@ def test_s102_9_gate_json_refuses_malformed_claims(checkout: Git) -> None:
         {"holder": GATE, "numbers": [1]},
     ):
         path.write_text(json.dumps(data | {"claims": bad}), encoding="utf-8")
-        with pytest.raises(ReleaseError, match="malformed"):
+        with pytest.raises(ShipmillError, match="malformed"):
             load_launch(path)

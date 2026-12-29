@@ -7,8 +7,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import status
-from shipmill.status import Issue, Verdict, report
+from shipmill.commands import status
+from shipmill.commands.status import Issue, report
+from shipmill.ops.host_checks import Verdict
 
 from . import watch_out
 from .test_status_picture import facts, lines

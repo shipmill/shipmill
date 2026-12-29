@@ -14,11 +14,13 @@ from pathlib import Path
 import pytest
 
 from shipmill import refused
-from shipmill.agents import PLUGIN_UPDATE_REMOVED, AgentsConfig, Author, gh_identity_of
-from shipmill.config import Table, config_path
+from shipmill.agents import PLUGIN_UPDATE_REMOVED, gh_identity_of
+from shipmill.config import config_path
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.plan import Event
-from shipmill.errors import ReleaseError
 from shipmill.policy import SOAK_REMOVED, Lane, Policy
+from shipmill.policy.agents import AgentsConfig, Author
+from shipmill.policy.table import Table
 from shipmill.refused import CATALOGUE, MIN_SOAK_DAYS, PLUGIN_UPDATE
 
 from .conftest import POLICY, Repo, at_day
@@ -249,7 +251,7 @@ def test_s052_7_a_stable_release_by_hand_exits_2_with_the_message(repo: Repo) ->
     release(repo, plan(repo, at_day(1)))  # rc1, which a hand start would promote without the key
     assert plan(repo, at_day(1, 9), event=Event.MANUAL, lane=Lane.STABLE).action == "release"
     repo.write(repo.policy_file, soaked())
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         plan(repo, at_day(1, 9), event=Event.MANUAL, lane=Lane.STABLE)
     assert str(caught.value) == f"stable: off: {SOAK_OFF}"
     done = shipmill(repo, "plan", "--lane", "stable", "--event", "workflow_dispatch", "--dry-run")

@@ -7,21 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import (
-    agents,
-    command_marks,
-    item_facts,
-    question_family,
-    status,
-)
-from shipmill.agent_marker import marked
+from shipmill import item_facts
 from shipmill.commands.gate import host_login
+from shipmill.domain import grammar
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.person_token import UserLogin
+from shipmill.domain.items import command_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.mention import bare_mention
-from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import assignee_logins
 from shipmill.ops.composed import nobody
-from shipmill.state import triage
+from shipmill.policy import agents as policy_agents
 
 from . import threads
 from . import watch_out as ws
@@ -40,13 +36,13 @@ SERVED = ("amy-", "amy--b", "amy_ab12")
 
 @pytest.mark.parametrize("login", SERVED)
 def test_a_role_holder_may_be_any_login_github_serves(login: str) -> None:
-    assert str(agents.Login(login)) == login
+    assert str(policy_agents.Login(login)) == login
 
 
 @pytest.mark.parametrize("login", ("amy[bot]", "@org/team", "amy b", ""))
 def test_a_role_holder_is_still_no_bot_team_or_text(login: str) -> None:
-    with pytest.raises(ReleaseError):
-        agents.Login(login)
+    with pytest.raises(ShipmillError):
+        policy_agents.Login(login)
 
 
 @pytest.mark.parametrize("login", SERVED)
@@ -91,22 +87,22 @@ def test_a_revert_marker_naming_pull_request_0_is_no_revert() -> None:
 @pytest.mark.parametrize("form", ("`@{}`, relayed by shipmill", "@{}, relayed by shipmill", "@{}"))
 def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> None:
     line = "Decision by " + form.format(login)
-    credited = question_family.DECISION_BY_NAMED.match(line)
+    credited = grammar.DECISION_BY_NAMED.match(line)
     assert credited is not None and login in (credited["bare"], credited["span"])
 
 
 @pytest.mark.parametrize("login", SERVED)
 def test_a_mention_of_any_login_github_serves_is_read(login: str) -> None:
     # a check-waiting's login is its pair's `who` now, no mention read from prose (spec 160 part 3d)
-    assert triage.USER.fullmatch(login) is not None
+    assert grammar.PERSON.fullmatch(login) is not None
 
 
 @pytest.mark.parametrize("login", SERVED)
 def test_the_remaining_login_checks_take_any_login_github_serves(login: str) -> None:
     assert str(UserLogin(login)) == login
-    assert ws.LOGIN.fullmatch(login) is not None and status.LOGIN.fullmatch(login) is not None
+    assert ws.LOGIN.fullmatch(login) is not None and grammar.LOGIN.fullmatch(login) is not None
 
 
 def test_a_user_login_is_still_no_bot() -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         UserLogin("amy[bot]")

@@ -8,10 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import triage_states
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, TickRecord, WalkRun
-from shipmill.domain.items import triage_patch
-from shipmill.errors import ReleaseError
+from shipmill.domain.items import triage_patch, triage_states
 from shipmill.store import triage_snapshot
 from shipmill.store.gate_records import STATES, TICKS, append, load_ticks
 from shipmill.store.gate_snapshot import SNAPSHOT
@@ -140,5 +139,5 @@ def test_s129_1_history_reads_lines_with_and_without_states(tmp_path: Path) -> N
 def test_s129_1_a_malformed_states_fails_naming_the_line(tmp_path: Path, states: object) -> None:
     line = {"at": NOW.isoformat(), "ended": LATER.isoformat(), "action": "QUIET", "reason": "r", "states": states}
     append(tmp_path / TICKS, line)
-    with pytest.raises(ReleaseError, match="line 1 is malformed"):
+    with pytest.raises(ShipmillError, match="line 1 is malformed"):
         load_ticks(tmp_path / TICKS)

@@ -74,12 +74,13 @@ from shipmill.domain.gate.watch_row import GateRead, WatchRow
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.reference import ItemRef
+from shipmill.domain.release.version import Version
 from shipmill.forge.auth_preflight import GitHubAuth
 from shipmill.forge.change_check import ChangeReads, through_gh
 from shipmill.forge.command import run_command
+from shipmill.forge.issue_gh import GhCli
 from shipmill.forge.open_pulls import open_pulls
 from shipmill.forge.tick_read import TickReads
-from shipmill.github import GhCli
 from shipmill.ops import gate_prune
 from shipmill.policy.agents import AgentsConfig, Mode
 from shipmill.policy.autonomy import Autonomy, Hold
@@ -101,7 +102,6 @@ from shipmill.store.host_pause import HostSeams
 from shipmill.store.preflight_pauses import EndSeams, end_reads, held_by_end, noted_by_end
 from shipmill.store.session_log import SessionLog
 from shipmill.store.tick_reads import ReadsFolder
-from shipmill.version import Version
 from shipmill.views import gate as view
 
 

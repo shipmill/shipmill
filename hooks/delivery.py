@@ -2094,7 +2094,7 @@ def proof_command(cmd: Simple) -> Simple | None:
 
 
 # The programs a headless gate session's allowlist runs as a Bash call of their own: the
-# Bash(<program> *) rules of HEADLESS_TOOLS in src/shipmill/gate.py, which the hook can't import;
+# Bash(<program> *) rules of HEADLESS_TOOLS in src/shipmill/domain/gate/session_launch.py, which the hook can't import;
 # a test keeps the two equal (#1406). Matched against the word as written, as the allowlist
 # matches it, so /bin/sh, ./git, env, and NAME=value are none of them
 HEADLESS_PROGRAMS = frozenset({"gh", "git", "uv", "uvx"})
@@ -2339,8 +2339,8 @@ LEAKS_FLAGS = ("--all", "--branches", "--tags", "--mirror")  # the push's flags 
 LEAKS_WARNING = "shipmill leaks: warning:"
 # How the check's exit 2 says why (#1542), as the pinned CLI writes it; a test keeps each equal to
 # the package's: findings open with the refusal line of shipmill.domain.leaks.refusal for
-# shipmill.forge.push.COMMAND, and a source ref that names no commit says
-# shipmill.forge.push.MISSING_REF. Any other exit 2 is a check that couldn't read the push
+# `leaks push`, and a source ref that names no commit says
+# shipmill.host.push.MISSING_REF. Any other exit 2 is a check that couldn't read the push
 LEAKS_FOUND = "shipmill leaks push: refused, nothing was sent ("
 LEAKS_MISSING_REF = "doesn't exist in this checkout yet"
 LEAKS_ERROR = "shipmill: "  # the CLI's prefix for an error that isn't a finding

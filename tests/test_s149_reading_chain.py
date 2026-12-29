@@ -9,13 +9,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import model
+import shipmill
+from shipmill.domain.items import state, walk
 from shipmill.domain.items.clause import Clause
-from shipmill.model import ClauseHold, Holder, Item, ItemFacts, ItemRef, Kind, Placement, Reading, Walk, chain
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import Item, ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.walk import ClauseHold, Placement, Reading, Walk, chain
+from shipmill.domain.reference import ItemRef
 
 from . import source_tree
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 REPO = "acme/widget"
 ISSUE, BLOCKER, PULL = 10, 11, 12
 QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
@@ -67,13 +72,9 @@ def test_s149_1_reading_holds_the_item_and_declares_none_of_its_fields() -> None
 
 
 def test_s149_1_no_module_but_model_declares_an_item_record_or_a_walk_status_enum() -> None:
-    # spec 166: Item is lifted into domain.items.item, Reading and Walk into domain.items.walk; model imports each back
+    # spec 166: Item is lifted into domain.items.item, Reading and Walk into domain.items.walk
     domain = source_tree.SRC / "domain" / "items"
-    declared = {source_tree.SRC / "model.py", domain / "item.py", domain / "walk.py"}
-    assert (model.Item.__module__, model.Reading.__module__) == (
-        "shipmill.domain.items.item",
-        "shipmill.domain.items.walk",
-    )
+    declared = {domain / "item.py", domain / "walk.py"}
     for path in source_tree.files():
         if path in declared:
             continue
@@ -180,16 +181,16 @@ class NeedsPr:
 
     retry = dt.timedelta(hours=4)
 
-    def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[ItemRef, model.Triaged]:
-        return {r: model.Triaged("NEEDS_PR", MERGED_PART, Holder.AGENT, "ISSUES", 6) for r in known}
+    def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[ItemRef, state.Triaged]:
+        return {r: state.Triaged("NEEDS_PR", MERGED_PART, Holder.AGENT, "ISSUES", 6) for r in known}
 
-    def pull(self, facts: ItemFacts, known: object, now: dt.datetime) -> model.PullRow:
+    def pull(self, facts: ItemFacts, known: object, now: dt.datetime) -> state.PullRow:
         raise AssertionError("no pull request here")
 
 
 def test_s149_3_a_derived_needs_pr_issue_names_no_merged_pull_as_what_clears_it() -> None:
     now = dt.datetime(2026, 12, 19, 12, tzinfo=dt.UTC)
-    (reading,), _ = model.derive([ItemFacts(ItemRef(REPO, ISSUE), Kind.ISSUE)], model.GateRecord(), now, NeedsPr())
+    (reading,), _ = walk.derive([ItemFacts(ItemRef(REPO, ISSUE), Kind.ISSUE)], walk.GateRecord(), now, NeedsPr())
     placed = chain([reading], REPO)[ISSUE]
     for clears in (reading.clears, placed.clears, reading.item.why):
         assert clears and "#3104" not in clears, clears
@@ -205,12 +206,12 @@ def test_s149_3_a_clause_item_also_waited_on_is_one_link() -> None:
         reason="held",
         clause=ClauseHold(Clause.BLOCKER, BLOCKER),
     )
-    assert model.links(held, REPO, frozenset({ISSUE, BLOCKER, PULL})) == (BLOCKER,)
+    assert walk.links(held, REPO, frozenset({ISSUE, BLOCKER, PULL})) == (BLOCKER,)
 
 
 def test_s149_3_chain_places_with_placed_and_carrier_alone() -> None:
     # spec 166: chain is lifted into domain.items.walk, and model imports it back
-    assert model.chain.__module__ == "shipmill.domain.items.walk"
+    assert walk.chain.__module__ == "shipmill.domain.items.walk"
     tree = ast.parse((SRC / "domain" / "items" / "walk.py").read_text(encoding="utf-8"))
     (function,) = (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "chain")
     called = {n.func.id for n in ast.walk(function) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}

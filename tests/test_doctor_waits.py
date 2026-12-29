@@ -2,10 +2,10 @@
 
 from shipmill import cli_command
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.repo_labels import LabelledItems
-from shipmill.errors import ReleaseError
 from shipmill.forge.doctor_hub import LABELLED_LIMIT
+from shipmill.policy.table import CONFIG_PATH
 
 from . import triage_rules
 from .conftest import FakeGitHub, Repo
@@ -31,7 +31,7 @@ def test_s126_16_no_row_without_agents_or_gh(repo: Repo) -> None:
 
 class Unreadable(FakeGitHub):
     def open_labelled(self, label: str) -> LabelledItems:
-        raise ReleaseError("gh api search/issues failed: HTTP 502")
+        raise ShipmillError("gh api search/issues failed: HTTP 502")
 
 
 def test_s126_16_a_failed_read_warns() -> None:

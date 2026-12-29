@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
-from shipmill.operations import Code, Refused
-from shipmill.question_family import relay_pair
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.question_family import relay_pair
+from shipmill.ops.refusal import Code, Refused
 
 from .gh_main import main
 from .test_app import BOT, FakeSigner, key_file

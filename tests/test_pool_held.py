@@ -12,11 +12,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks
-from shipmill.agent_marker import marked
-from shipmill.domain.items import pool_held
-from shipmill.model import ItemRef
-from shipmill.operations import Refused
+from shipmill.domain.items import item_marks, pool_held
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
+from shipmill.ops.refusal import Refused
 from tests import pool_world
 from tests.pool_world import NOW, RECORD, REPO, Forge, Hub, Settings, codes, gnode, pnode, reader, settings, take
 

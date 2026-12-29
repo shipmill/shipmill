@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import PAIR
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label import LabelName
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import PAIR
 from shipmill.forge.gh_text import text_call
 from shipmill.ops.label_move import WITHDRAWN as WITHDRAWN_PAIR
 
@@ -119,7 +119,7 @@ def refused_as_app(
     """exit 2 (cli.run prints a ReleaseError and exits 2), gh never ran"""
     comments = Comments(thread, code)
     runner = Runner()
-    with pytest.raises(ReleaseError, match=match):
+    with pytest.raises(ShipmillError, match=match):
         main(
             ["--repo", str(checkout(tmp_path, WITH_APP)), "gh", "--app-key", str(key_file(tmp_path)), *args],
             api=MintApi(),

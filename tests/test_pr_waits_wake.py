@@ -8,14 +8,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, Swept
 from shipmill.domain.gate.walked import Live
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.model import ItemRef
+from shipmill.domain.reference import ItemRef
+from shipmill.policy.autonomy import Autonomy
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import CURSOR, save_cursor
 

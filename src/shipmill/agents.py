@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill import refused as catalogue
-from shipmill.claim_lease import CLAIM_MINUTES
-from shipmill.config import CONFIG_PATH, Table, config_path, read
+from shipmill.config import config_path, read
+from shipmill.domain.gate.claim import CLAIM_MINUTES
 from shipmill.policy.agents import _IDLE_DAYS as _IDLE_DAYS
 from shipmill.policy.agents import _MAX_DAYS as _MAX_DAYS
 from shipmill.policy.agents import _MAX_HOURS as _MAX_HOURS
@@ -52,6 +52,7 @@ from shipmill.policy.agents import plugin_of as plugin_of
 from shipmill.policy.agents import read_agents as read_agents
 from shipmill.policy.agents import trailer_setting as trailer_setting
 from shipmill.policy.agents import verify_of as verify_of
+from shipmill.policy.table import CONFIG_PATH, Table
 
 # deprecated and ignored in 0.60.0 (S-031-21), refused since: dropped on load, it turns nothing
 # off (spec 052, D-64)

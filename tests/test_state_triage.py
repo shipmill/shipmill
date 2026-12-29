@@ -13,7 +13,7 @@ import pytest
 
 from shipmill.commands import script_fleet_queue, state_triage
 from shipmill.domain.items.item_rules import STATE_ROWS
-from shipmill.scripts import gh_call
+from shipmill.forge import gh_call as forge_gh_call
 
 from . import verdicts
 from .conftest import at_origin_head, inited_checkout
@@ -40,7 +40,7 @@ def answering_page(opened: list[dict[str, Any]], closed: list[dict[str, Any]] | 
 
 
 def run(tmp_path: Path, execute: Execute, *words: str) -> Ran:
-    with gh_call.executing(execute):
+    with forge_gh_call.executing(execute):
         return ran("state", "triage", "o/r", "--repo", str(tmp_path), *words)
 
 
@@ -145,7 +145,7 @@ def test_s169_19_a_bad_argument_is_refused_before_any_read(words: tuple[str, ...
     def never(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         raise AssertionError(cmd)
 
-    with gh_call.executing(never):
+    with forge_gh_call.executing(never):
         assert said in refused("state", "triage", *words)
 
 

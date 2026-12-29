@@ -18,11 +18,11 @@ import pytest
 
 from shipmill.commands import app__login
 from shipmill.commands.app__login import LoginStored, Place
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.person_token import UserLogin, user_file
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.person_login import ACCESS_TOKEN, CLIENT_SECRET, DEVICE_CODE, DeviceFlowOff, Unreachable
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.present import Format, render
 from shipmill.store.person_files import load_user_token
 
@@ -246,28 +246,28 @@ def test_s051_5_device_flow_off_on_a_poll_names_the_setting_too(tmp_path: Path, 
 def test_s051_5_a_refused_poll_exits_2_and_stores_nothing(
     tmp_path: Path, home: Path, key: Path, error: str, said: str
 ) -> None:
-    with pytest.raises(ReleaseError, match=said):
+    with pytest.raises(ShipmillError, match=said):
         login(checkout(tmp_path), home, key, FakeApi(), FakeWeb(polls=[{"error": error}]))
     assert not (home / ".config").exists()
 
 
 def test_s051_5_polling_stops_when_the_code_expires(tmp_path: Path, home: Path, key: Path) -> None:
     web = FakeWeb(polls=[{"error": "authorization_pending"}])
-    with pytest.raises(ReleaseError, match=r"the code expired after 900 seconds"):
+    with pytest.raises(ShipmillError, match=r"the code expired after 900 seconds"):
         login(checkout(tmp_path), home, key, FakeApi(), web)
     assert len([u for _, u, _, _ in web.sent if u == ACCESS_TOKEN]) == 900 // 5
 
 
 def test_s051_5_a_config_without_app_id_exits_2(tmp_path: Path, home: Path, key: Path) -> None:
     root = checkout(tmp_path, f'{POLICY}\n[agents]\nprompt = "/t"\n')
-    with pytest.raises(ReleaseError, match=r"app-login needs \[agents\] app_id"):
+    with pytest.raises(ShipmillError, match=r"app-login needs \[agents\] app_id"):
         main(["--repo", str(root), "app-login"], api=FakeApi(), web=FakeWeb(), signer=FakeSigner(), home=home)
-    with pytest.raises(ReleaseError, match=r"app-logout needs \[agents\] app_id"):
+    with pytest.raises(ShipmillError, match=r"app-logout needs \[agents\] app_id"):
         main(["--repo", str(root), "app-logout", "octocat"], web=FakeWeb(), home=home, environ={})
 
 
 def test_s051_5_no_token_reaches_an_error_message(tmp_path: Path, home: Path, key: Path) -> None:
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         login(checkout(tmp_path), home, key, FakeApi(user_status=401), FakeWeb())
     assert str(raised.value) == "GET /user with the new user access token answered 401"
     assert not (home / ".config").exists()
@@ -349,9 +349,9 @@ def test_s051_6_a_failed_revoke_still_deletes_the_file_and_says_where_to_revoke(
 
 def test_s051_6_app_logout_of_a_login_with_no_file_exits_2(tmp_path: Path, home: Path) -> None:
     root = checkout(tmp_path)
-    with pytest.raises(ReleaseError, match=r"no stored user token for `@octocat`"):
+    with pytest.raises(ShipmillError, match=r"no stored user token for `@octocat`"):
         main(["--repo", str(root), "app-logout", "octocat"], web=FakeWeb(), home=home, environ={})
-    with pytest.raises(ReleaseError, match=r"is not a GitHub user's login"):
+    with pytest.raises(ShipmillError, match=r"is not a GitHub user's login"):
         main(["--repo", str(root), "app-logout", "../evil"], web=FakeWeb(), home=home, environ={})
 
 
@@ -360,7 +360,7 @@ def test_s051_6_a_malformed_file_is_named_and_never_quoted(tmp_path: Path, home:
     path = user_file(APP_ID, UserLogin("octocat"), home)
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"access_token": ACCESS}), encoding="utf-8")
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         main(["--repo", str(root), "app-logout", "octocat"], web=FakeWeb(), home=home, environ={})
     assert str(path) in str(raised.value) and ACCESS not in str(raised.value)
 

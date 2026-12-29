@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.walk_order import EXPEDITED, order, tier_of
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.items.label import Labels
 from shipmill.domain.release.hub_items import (
     Closing,
     IssueComment,
@@ -23,9 +25,7 @@ from shipmill.domain.release.hub_items import (
     ShippedPull,
 )
 from shipmill.domain.release.plan import BREAKING, Decision, Event
-from shipmill.errors import ReleaseError
 from shipmill.forge.release_reads import parse_expedite_outcomes
-from shipmill.model import Labels
 
 from . import questions
 from .conftest import Repo, Repos, at_day
@@ -304,7 +304,7 @@ def test_s070_5_with_no_class_label_every_lanes_plan_is_as_before(stable: tuple[
 def test_a_failed_expedite_read_fails_the_plan_rather_than_release(stable: tuple[Repo, str]) -> None:
     repo, _ = stable
     repo.github.outcomes_error = "HTTP 502"
-    with pytest.raises(ReleaseError, match="HTTP 502"):
+    with pytest.raises(ShipmillError, match="HTTP 502"):
         _plan(repo)
 
 
@@ -383,18 +383,18 @@ def test_s070_7_the_read_finds_the_merge_that_closed_the_last_sub_issue() -> Non
 
 
 def test_s070_7_the_read_refuses_a_list_longer_than_it_reads() -> None:
-    with pytest.raises(ReleaseError, match="more than 100 open issues labelled expedite"):
+    with pytest.raises(ShipmillError, match="more than 100 open issues labelled expedite"):
         parse_expedite_outcomes(_answer(more=True))
     many = _opportunity(40, {"__typename": "User", "login": "amy"})
     many["subIssues"]["totalCount"] = 101
-    with pytest.raises(ReleaseError, match="#40 with more than 100 sub-issues"):
+    with pytest.raises(ShipmillError, match="#40 with more than 100 sub-issues"):
         parse_expedite_outcomes(_answer(many))
-    with pytest.raises(ReleaseError, match="errors or no object"):
+    with pytest.raises(ShipmillError, match="errors or no object"):
         parse_expedite_outcomes({"errors": [{"message": "Bad credentials"}]})
 
 
 def test_s070_7_the_read_refuses_a_label_event_without_its_label() -> None:
     malformed = _opportunity(40, {"__typename": "User", "login": "amy"})
     malformed["labelled"]["nodes"][0]["label"] = "expedite"
-    with pytest.raises(ReleaseError, match="#40 without its label events"):
+    with pytest.raises(ShipmillError, match="#40 without its label events"):
         parse_expedite_outcomes(_answer(malformed))

@@ -15,11 +15,12 @@ from typing import Any
 import pytest
 
 from shipmill.commands import state_watch
+from shipmill.commands.status import Pull, Row, report
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.items.item import MergeState
 from shipmill.ops import gate_review
-from shipmill.status import Pull, Row, Verdict, report
+from shipmill.ops.host_checks import Verdict
 
 from . import reviews, watch_out
 from .test_status_picture import REPO as STATUS_REPO

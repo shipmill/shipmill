@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import FileChange, PullChange
 from shipmill.domain.release.branch_rules import Classic
-from shipmill.errors import ReleaseError
 from shipmill.forge.pull_gh import PullGh
 
 from .conftest import POLICY, Repo
@@ -68,7 +68,7 @@ class Pull(FakePulls):
 class Rules(FakeRules):
     """The default branch's ruleset requires `check`, whose job runs pytest"""
 
-    rules: list[dict[str, Any]] | ReleaseError = field(default_factory=lambda: [checks_rule(1, "check")])
+    rules: list[dict[str, Any]] | ShipmillError = field(default_factory=lambda: [checks_rule(1, "check")])
     sets: dict[int, dict[str, Any]] = field(default_factory=lambda: {1: {"name": "main"}})
 
 
@@ -173,11 +173,11 @@ def test_s083_9_201_lines_over_max_lines_200_keeps_ask(repo: Repo) -> None:
         (Rules(rules=[], classic=Classic(True, None)), "main requires no status check"),
         (Rules(rules=[checks_rule(1, "build")]), "no check main requires proves (`build` build only)"),
         (
-            Rules(rules=ReleaseError("gh api rules failed: HTTP 502")),
+            Rules(rules=ShipmillError("gh api rules failed: HTTP 502")),
             "the required checks can't be read: can't read main's rulesets: gh api rules failed: HTTP 502",
         ),
         (
-            Rules(classic=ReleaseError("GET protection answered 403")),
+            Rules(classic=ShipmillError("GET protection answered 403")),
             "the required checks can't be read: can't read main's classic protection: GET protection answered 403",
         ),
     ],

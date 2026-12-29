@@ -13,14 +13,21 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_list, model, operations
-from shipmill.agent_marker import marked
-from shipmill.domain.items import answers, readings
+from shipmill import item_facts, operations
+from shipmill.domain import author
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import answers, item, label, link, readings
+from shipmill.domain.items import change as items_change
+from shipmill.domain.items import listing as items_listing
 from shipmill.domain.items.change import Rewritten
-from shipmill.errors import ReleaseError
-from shipmill.github import GhCli, WriteThrough
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.source import Known, Unread
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
+from shipmill.forge.issue_gh import GhCli, WriteThrough
 from shipmill.host.origin_head import state_folder
-from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 from shipmill.store.cache import Cache, Reads
 from shipmill.store.codec import EXTRACTION
 
@@ -36,7 +43,7 @@ from .test_triage_state import forward, open_issue
 
 REPO = "o/r"
 BOT = nodes.BOT
-APP = model.Author(BOT, model.Association.NONE, True)
+APP = author.Author(BOT, author.Association.NONE, True)
 READ_AT = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 LATER = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)  # the write, after the row was read
 DAY = dt.timedelta(days=1)
@@ -49,7 +56,7 @@ def at(minute: int) -> dt.datetime:
 
 
 def iso(when: dt.datetime) -> str:
-    return model.github_time(when)
+    return items_change.github_time(when)
 
 
 class NoReads:
@@ -60,11 +67,11 @@ class NoReads:
         self.forge = forge or {}
         self.asked: list[list[ItemRef]] = []
         self.listed: list[str] = []
-        self.listings: dict[str, item_list.Listing] = {}
+        self.listings: dict[str, items_listing.Listing] = {}
 
-    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> items_listing.Listing:
         self.listed.append(repo)
-        return self.listings.get(repo, item_list.Listing({}))
+        return self.listings.get(repo, items_listing.Listing({}))
 
     def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
         self.asked.append(list(refs))
@@ -97,7 +104,7 @@ def stored(folder: Path, facts: ItemFacts, login: str | None = BOT, **more: Any)
         cache.close()
 
 
-def applied(folder: Path, changes: Sequence[model.Change], login: str | None = BOT) -> frozenset[ItemRef]:
+def applied(folder: Path, changes: Sequence[items_change.Change], login: str | None = BOT) -> frozenset[ItemRef]:
     cache = opened(folder, NoReads(), login)
     try:
         return cache.apply(changes)
@@ -136,52 +143,58 @@ def blocker(number: int) -> dict[str, Any]:
     }
 
 
-def commented(node: dict[str, Any]) -> model.Change:
+def commented(node: dict[str, Any]) -> items_change.Change:
     body = marked("Decision by `@amy`: option 1.\n<!-- shipmill:relay by=amy option=1 -->")
     node["comments"]["nodes"].append({**nodes.said(body, BOT, "NONE", 90), "databaseId": 7002})
-    return model.Commented(SEVEN, 7002, APP, body, at(90), f"https://github.com/{REPO}/issues/7#issuecomment-7002")
+    return items_change.Commented(
+        SEVEN, 7002, APP, body, at(90), f"https://github.com/{REPO}/issues/7#issuecomment-7002"
+    )
 
 
-def asked(node: dict[str, Any]) -> model.Change:
+def asked(node: dict[str, Any]) -> items_change.Change:
     """A needs-decision question, whose asks the facts keep (S-160-18)"""
     body = questions.question(asked_for=("scope: src/a.py",))
     node["comments"]["nodes"].append({**nodes.said(body, BOT, "NONE", 90), "databaseId": 7002})
-    return model.Commented(SEVEN, 7002, APP, body, at(90), f"https://github.com/{REPO}/issues/7#issuecomment-7002")
+    return items_change.Commented(
+        SEVEN, 7002, APP, body, at(90), f"https://github.com/{REPO}/issues/7#issuecomment-7002"
+    )
 
 
-def edited(node: dict[str, Any]) -> model.Change:
+def edited(node: dict[str, Any]) -> items_change.Change:
     body = marked("Status: green")
     status = next(c for c in node["comments"]["nodes"] if c.get("databaseId") == STATUS)
     status.update(body=body, lastEditedAt=iso(at(95)))
-    return model.CommentEdited(SEVEN, STATUS, body, at(95), f"https://github.com/{REPO}/issues/7#issuecomment-{STATUS}")
+    return items_change.CommentEdited(
+        SEVEN, STATUS, body, at(95), f"https://github.com/{REPO}/issues/7#issuecomment-{STATUS}"
+    )
 
 
-def labelled(node: dict[str, Any]) -> model.Change:
+def labelled(node: dict[str, Any]) -> items_change.Change:
     node["labels"]["nodes"].append({"name": "held"})
     return wt.labelled(REPO, 7, add="held")
 
 
-def unlabelled(node: dict[str, Any]) -> model.Change:
+def unlabelled(node: dict[str, Any]) -> items_change.Change:
     node["labels"]["nodes"] = []
     return wt.labelled(REPO, 7, remove="project")
 
 
-def closed(node: dict[str, Any]) -> model.Change:
+def closed(node: dict[str, Any]) -> items_change.Change:
     node.update(state="CLOSED", closedAt=iso(at(100)), stateReason="NOT_PLANNED")
-    return model.ItemClosed(SEVEN, at(100), BOT, model.Closed.NOT_PLANNED)
+    return items_change.ItemClosed(SEVEN, at(100), BOT, item.Closed.NOT_PLANNED)
 
 
-def linked(node: dict[str, Any]) -> model.Change:
+def linked(node: dict[str, Any]) -> items_change.Change:
     node["blockedBy"]["nodes"].append(blocker(8))
-    return model.Linked(SEVEN, ItemRef(REPO, 8))
+    return items_change.Linked(SEVEN, ItemRef(REPO, 8))
 
 
-def child(node: dict[str, Any]) -> model.Change:
+def child(node: dict[str, Any]) -> items_change.Change:
     node["subIssues"]["nodes"].append(blocker(9))
-    return model.Linked(SEVEN, ItemRef(REPO, 9), model.LinkKind.CHILD)
+    return items_change.Linked(SEVEN, ItemRef(REPO, 9), link.LinkKind.CHILD)
 
 
-WRITES: dict[str, Callable[[dict[str, Any]], model.Change]] = {
+WRITES: dict[str, Callable[[dict[str, Any]], items_change.Change]] = {
     "commented": commented,
     "asked": asked,
     "comment edited": edited,
@@ -203,10 +216,10 @@ def test_s158_32_a_written_row_equals_the_full_read_after_the_write(tmp_path: Pa
     stored(tmp_path / "cache", facts)
     assert applied(tmp_path / "cache", [change]) == {SEVEN}
     expected = facts_of(after)
-    if isinstance(change, model.ItemClosed):
+    if isinstance(change, items_change.ItemClosed):
         # the full read asks no close event; the write's answer names it, as section 11's table says
         assert expected.close is None
-        expected = dataclasses.replace(expected, close=model.CloseEvent(at(100), BOT))
+        expected = dataclasses.replace(expected, close=item.CloseEvent(at(100), BOT))
     got, full = through_row(tmp_path, facts, expected)
     assert got is not None
     assert dataclasses.replace(got, updated_at=full.updated_at) == full
@@ -223,7 +236,7 @@ def test_s158_32_unlinking_gives_the_full_reads_row_too(tmp_path: Path) -> None:
     after = copy.deepcopy(before)
     after["blockedBy"]["nodes"] = []
     stored(tmp_path / "cache", facts_of(before))
-    applied(tmp_path / "cache", [model.Unlinked(SEVEN, ItemRef(REPO, 8))])
+    applied(tmp_path / "cache", [items_change.Unlinked(SEVEN, ItemRef(REPO, 8))])
     got, full = through_row(tmp_path, facts_of(before), facts_of(after))
     assert got is not None and dataclasses.replace(got, updated_at=full.updated_at) == full
 
@@ -241,7 +254,7 @@ def test_s158_32_a_pull_requests_wait_comment_drops_its_row_as_its_waits_on_move
     assert full.waits_on == (ItemRef(REPO, 12),)
     stored(tmp_path, item_facts.pull_facts(copy.deepcopy(before), nodes.REPO, "Triage:", BOT))
     url = f"https://github.com/{REPO}/pull/7#issuecomment-501"
-    assert applied(tmp_path, [model.Commented(SEVEN, 501, APP, body, at(90), url)]) == frozenset()
+    assert applied(tmp_path, [items_change.Commented(SEVEN, 501, APP, body, at(90), url)]) == frozenset()
     assert row(tmp_path, SEVEN) is None
 
 
@@ -252,12 +265,12 @@ def test_s158_32_a_reading_of_the_body_drops_the_row_as_its_depends_moved(tmp_pa
     before = base()
     after = copy.deepcopy(before)
     reading = next(c for c in after["comments"]["nodes"] if c.get("databaseId") == 9007)
-    mark = model.Marker.of(
-        model.READ_KIND,
+    mark = codec.Marker.of(
+        codec.READ_KIND,
         REPO,
-        of=model.CommentRef(None),
+        of=codec.CommentRef(None),
         edited=nodes.stamp(nodes.OPENED),
-        v=model.READ_VERSION,
+        v=codec.READ_VERSION,
         depends=(ItemRef(REPO, 12),),
     )
     body = readings.bodies([mark], REPO)[0]
@@ -265,7 +278,7 @@ def test_s158_32_a_reading_of_the_body_drops_the_row_as_its_depends_moved(tmp_pa
     assert facts_of(after).waits_on == (ItemRef(REPO, 12),)
     stored(tmp_path, facts_of(before))
     url = f"https://github.com/{REPO}/issues/7#issuecomment-9007"
-    assert applied(tmp_path, [model.CommentEdited(SEVEN, 9007, body, at(95), url)]) == frozenset()
+    assert applied(tmp_path, [items_change.CommentEdited(SEVEN, 9007, body, at(95), url)]) == frozenset()
     assert row(tmp_path, SEVEN) is None
 
 
@@ -286,15 +299,15 @@ def filed_node(number: int = 51) -> dict[str, Any]:
     return node
 
 
-def filed(number: int = 51, updated: dt.datetime | None = None) -> model.Created:
+def filed(number: int = 51, updated: dt.datetime | None = None) -> items_change.Created:
     node = filed_node(number)
-    return model.Created(
+    return items_change.Created(
         ItemRef(REPO, number),
         Kind.ISSUE,
         node["title"],
         f"https://github.com/{REPO}/issues/{number}",
         body=node["body"],
-        labels=model.Labels.of(["shipmill-hold"]),
+        labels=label.Labels.of(["shipmill-hold"]),
         author=APP,
         at=at(120),
         updated=updated,
@@ -333,11 +346,11 @@ def test_s158_34_a_row_another_login_or_version_extracted_is_dropped(
     assert row(tmp_path, SEVEN) is None
 
 
-UNAPPLIED: dict[str, model.Change] = {
-    "an edit of a comment the row lacks": model.CommentEdited(SEVEN, 4242, "x", at(95), "https://x/1"),
-    "a reopen": model.Reopened(SEVEN),
-    "a close with no time": model.ItemClosed(SEVEN, None, None, model.Closed.NOT_PLANNED),
-    "a wait comment": model.Commented(
+UNAPPLIED: dict[str, items_change.Change] = {
+    "an edit of a comment the row lacks": items_change.CommentEdited(SEVEN, 4242, "x", at(95), "https://x/1"),
+    "a reopen": items_change.Reopened(SEVEN),
+    "a close with no time": items_change.ItemClosed(SEVEN, None, None, item.Closed.NOT_PLANNED),
+    "a wait comment": items_change.Commented(
         SEVEN, 7002, APP, threads.waits_on("o/r#12", "the schema", repo=REPO), at(110), f"https://github.com/{REPO}/x"
     ),
 }
@@ -388,15 +401,15 @@ def test_s158_34_a_write_the_table_doesnt_name_drops_the_rows_it_touched(tmp_pat
 # -- S-158-35: the kept listing follows the write ----------------------------------------------
 
 
-def entry(number: int, labels: Sequence[str] = (), blockers: Sequence[int] = ()) -> item_list.Listed:
-    waits = tuple(item_list.Blocker(REPO, b, False, None) for b in blockers)
-    return item_list.Listed(number, Kind.ISSUE, f"issue {number}", READ_AT, model.Labels.of(labels), waits)
+def entry(number: int, labels: Sequence[str] = (), blockers: Sequence[int] = ()) -> items_listing.Listed:
+    waits = tuple(items_listing.Blocker(REPO, b, False, None) for b in blockers)
+    return items_listing.Listed(number, Kind.ISSUE, f"issue {number}", READ_AT, label.Labels.of(labels), waits)
 
 
-def listed(folder: Path, *entries: item_list.Listed) -> None:
+def listed(folder: Path, *entries: items_listing.Listed) -> None:
     """The repo's listing kept as a list read at READ_AT keeps it"""
     reads = NoReads()
-    reads.listings[REPO] = item_list.Listing({e.number: e for e in entries})
+    reads.listings[REPO] = items_listing.Listing({e.number: e for e in entries})
     cache = Cache(folder, reads, lambda: READ_AT, listed_mounts=nodes.LOCAL, login=lambda: BOT)
     try:
         cache.refresh(REPO)
@@ -404,7 +417,7 @@ def listed(folder: Path, *entries: item_list.Listed) -> None:
         cache.close()
 
 
-def kept(folder: Path) -> item_list.Listing | None:
+def kept(folder: Path) -> items_listing.Listing | None:
     cache = opened(folder, NoReads())
     try:
         found = cache.kept_listing(REPO)
@@ -416,10 +429,10 @@ def kept(folder: Path) -> item_list.Listing | None:
 # proves: S-158-35
 def test_s158_35_a_close_leaves_the_open_set_and_closes_the_blockers_naming_it(tmp_path: Path) -> None:
     listed(tmp_path, entry(7), entry(8, blockers=(7,)))
-    applied(tmp_path, [model.ItemClosed(SEVEN, at(100), BOT, model.Closed.COMPLETED)])
+    applied(tmp_path, [items_change.ItemClosed(SEVEN, at(100), BOT, item.Closed.COMPLETED)])
     listing = kept(tmp_path)
     assert listing is not None and set(listing.items) == {8}
-    assert listing.items[8].blockers == (item_list.Blocker(REPO, 7, True, at(100)),)
+    assert listing.items[8].blockers == (items_listing.Blocker(REPO, 7, True, at(100)),)
 
 
 # proves: S-158-35
@@ -434,19 +447,19 @@ def test_s158_35_a_filed_hold_enters_the_open_set_with_no_read(tmp_path: Path) -
 # proves: S-158-35
 def test_s158_35_labels_move_the_entry_and_a_link_holds_the_waiting_item(tmp_path: Path) -> None:
     listed(tmp_path, entry(7, ("project",)), entry(8))
-    applied(tmp_path, [wt.labelled(REPO, 7, add="needs-decision"), model.Linked(SEVEN, ItemRef(REPO, 8))])
+    applied(tmp_path, [wt.labelled(REPO, 7, add="needs-decision"), items_change.Linked(SEVEN, ItemRef(REPO, 8))])
     listing = kept(tmp_path)
     assert listing is not None and listing.items[7].asked
-    assert listing.items[7].blockers == (item_list.Blocker(REPO, 8, False, None),)
-    applied(tmp_path, [model.Unlinked(SEVEN, ItemRef(REPO, 8))])
+    assert listing.items[7].blockers == (items_listing.Blocker(REPO, 8, False, None),)
+    applied(tmp_path, [items_change.Unlinked(SEVEN, ItemRef(REPO, 8))])
     listing = kept(tmp_path)
     assert listing is not None and listing.items[7].blockers == ()
 
 
-DROPPING: dict[str, model.Change] = {
+DROPPING: dict[str, items_change.Change] = {
     "a filed issue with no updatedAt": dataclasses.replace(filed(), updated=None),
-    "a close with no closed_at": model.ItemClosed(SEVEN, None, None, model.Closed.NOT_PLANNED),
-    "a reopen": model.Reopened(SEVEN),
+    "a close with no closed_at": items_change.ItemClosed(SEVEN, None, None, item.Closed.NOT_PLANNED),
+    "a reopen": items_change.Reopened(SEVEN),
 }
 
 
@@ -473,17 +486,17 @@ def test_s158_35_a_change_the_listing_cant_follow_drops_it_and_the_next_list_rea
 def test_s158_35_a_move_of_an_issues_recorded_waits_drops_the_listing(tmp_path: Path, by: str) -> None:
     """#3204 review: a wait comment gives an entry a blocker the listing can't state, and any text or link
     of an issue that has one may take it away; an entry with none follows a plain comment"""
-    line = item_list.Blocker("x/y", 9, False, None, item_list.Source.LINE)
+    line = items_listing.Blocker("x/y", 9, False, None, items_listing.Source.LINE)
     plain, waiting = entry(7), dataclasses.replace(entry(7), blockers=(line,))
     listed(tmp_path, plain if by == "a wait comment" else waiting)
     url = f"https://github.com/{REPO}/issues/7#issuecomment-7002"
-    changes: dict[str, model.Change] = {
-        "a wait comment": model.Commented(
+    changes: dict[str, items_change.Change] = {
+        "a wait comment": items_change.Commented(
             SEVEN, 7002, APP, threads.waits_on("o/r#12", "the schema", repo=REPO), at(90), url
         ),
-        "a comment": model.Commented(SEVEN, 7002, APP, "Rebased", at(90), url),
+        "a comment": items_change.Commented(SEVEN, 7002, APP, "Rebased", at(90), url),
         "a body": Rewritten(SEVEN),
-        "an unlink": model.Unlinked(SEVEN, ItemRef("x/y", 9)),
+        "an unlink": items_change.Unlinked(SEVEN, ItemRef("x/y", 9)),
     }
     applied(tmp_path, [changes[by]])
     assert kept(tmp_path) is None
@@ -521,7 +534,7 @@ def test_s158_36_a_list_read_begun_before_the_write_keeps_no_listing_and_the_nex
 ) -> None:
     facts = warm(tmp_path)
     reads = NoReads()
-    reads.listings[REPO] = item_list.Listing({7: entry(7, ("project",))})
+    reads.listings[REPO] = items_listing.Listing({7: entry(7, ("project",))})
     older = Cache(tmp_path, reads, lambda: READ_AT, listed_mounts=nodes.LOCAL, login=lambda: BOT)
     try:
         applied(tmp_path, [labelled(base())])  # lands while the list read is in flight
@@ -530,8 +543,8 @@ def test_s158_36_a_list_read_begun_before_the_write_keeps_no_listing_and_the_nex
         older.close()
     assert kept(tmp_path) is None
     moved = dataclasses.replace(entry(7, ("project", "held")), updated=LATER)
-    reads.listings[REPO] = item_list.Listing({7: moved})
-    reads.forge[SEVEN] = dataclasses.replace(facts, labels=model.Labels.of(["project", "held"]), updated_at=iso(LATER))
+    reads.listings[REPO] = items_listing.Listing({7: moved})
+    reads.forge[SEVEN] = dataclasses.replace(facts, labels=label.Labels.of(["project", "held"]), updated_at=iso(LATER))
     nxt = opened(tmp_path, reads)
     try:
         found = nxt.read([SEVEN], max_age=DAY, list_age=dt.timedelta(0))
@@ -566,8 +579,8 @@ def warm_cli(root: Path, *numbers: int) -> Path:
     folder = state_folder(root)
     assert folder is not None
     reads = NoReads()
-    reads.listings[APP_REPO] = item_list.Listing(
-        {n: item_list.Listed(n, Kind.ISSUE, f"issue {n}", READ_AT, model.Labels.of([])) for n in numbers}
+    reads.listings[APP_REPO] = items_listing.Listing(
+        {n: items_listing.Listed(n, Kind.ISSUE, f"issue {n}", READ_AT, label.Labels.of([])) for n in numbers}
     )
     cache = Cache(folder, reads, lambda: READ_AT, login=lambda: BOT_LOGIN, listed_mounts=LOCAL)
     try:
@@ -615,7 +628,7 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
     )
     script.chmod(0o755)
 
-    def follow(changes: Sequence[model.Change], unnamed: Sequence[ItemRef]) -> None:
+    def follow(changes: Sequence[items_change.Change], unnamed: Sequence[ItemRef]) -> None:
         assert unnamed == ()
         applied(folder, changes)
 
@@ -633,9 +646,11 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
     assert reads.asked == [] and reads.listed == [] and set(listing.items) == {7, 51}
 
 
-def comment(id: int, minute: int) -> model.Commented:
+def comment(id: int, minute: int) -> items_change.Commented:
     body = marked("Decision by `@amy`: option 1.\n<!-- shipmill:relay by=amy option=1 -->")
-    return model.Commented(SEVEN, id, APP, body, at(minute), f"https://github.com/{REPO}/issues/7#issuecomment-{id}")
+    return items_change.Commented(
+        SEVEN, id, APP, body, at(minute), f"https://github.com/{REPO}/issues/7#issuecomment-{id}"
+    )
 
 
 # proves: S-158-32
@@ -644,7 +659,7 @@ def comment(id: int, minute: int) -> model.Commented:
     [comment(STATUS, 90), comment(7003, 5)],
     ids=["a comment the row holds already", "a comment older than the row's newest"],
 )
-def test_s158_32_a_comment_the_row_holds_or_follows_drops_it(tmp_path: Path, late: model.Commented) -> None:
+def test_s158_32_a_comment_the_row_holds_or_follows_drops_it(tmp_path: Path, late: items_change.Commented) -> None:
     """a reader that read the item after the write wrote the comment into the row before settle
     ran, or two settles ran in the other order than their writes: appending would duplicate or
     reorder the thread a full read gives, so the row is dropped (review F-2)"""
@@ -662,7 +677,7 @@ def test_s158_34_a_ghcli_write_whose_answer_cant_be_read_drops_the_row(tmp_path:
     script.chmod(0o755)
     dropped: list[Sequence[ItemRef]] = []
 
-    def follow(changes: Sequence[model.Change], unnamed: Sequence[ItemRef]) -> None:
+    def follow(changes: Sequence[items_change.Change], unnamed: Sequence[ItemRef]) -> None:
         dropped.append(unnamed)
         cache = opened(folder, NoReads())
         try:
@@ -671,7 +686,7 @@ def test_s158_34_a_ghcli_write_whose_answer_cant_be_read_drops_the_row(tmp_path:
             cache.close()
 
     gh = GhCli(tmp_path, gh=str(script), through=WriteThrough(REPO, follow), ledger=tmp_path / "host-ledger")
-    with pytest.raises(ReleaseError, match="no JSON"):
+    with pytest.raises(ShipmillError, match="no JSON"):
         gh.comment_issue(7, "Released v1.0.0.")
     assert dropped == [(SEVEN,)] and row(folder, SEVEN) is None
 
@@ -682,5 +697,5 @@ def test_s158_35_a_link_to_a_blocker_the_listing_cant_tell_is_open_drops_it(tmp_
     """a blocker outside the open set may be closed, so adding it as open would hold the waiting
     entry until the next list read; the listing goes instead (review F-4)"""
     listed(tmp_path, entry(7))
-    applied(tmp_path, [model.Linked(SEVEN, other)])
+    applied(tmp_path, [items_change.Linked(SEVEN, other)])
     assert kept(tmp_path) is None

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.hub_items import CloseReason, IssueClose, IssueComment, Milestone, MilestoneIssues
 from shipmill.domain.release.milestone_goal import GoalError, parse_spec
 from shipmill.domain.release.plan import Decision, Event
-from shipmill.errors import ReleaseError
 from shipmill.forge.release_reads import parse_issue_closes, parse_milestone_issues
 from shipmill.policy import Lane
 from shipmill.reconcile.release_plan import Planner
@@ -264,7 +264,7 @@ def test_a_failed_milestone_read_fails_the_plan_as_on_main(repos: Repos, tmp_pat
     repo, _ = repos.after(tmp_path, rc_cut, {"021-goal.md": spec(21, "built", "#11")})
     repo.merge(2, "Fixed", "Fix B")  # rc would release, were the error spared
     repo.github.milestone_error = "gh api repos/o/demo/milestones failed: HTTP 502"
-    with pytest.raises(ReleaseError, match="HTTP 502") as raised:
+    with pytest.raises(ShipmillError, match="HTTP 502") as raised:
         plan_stable(repo)
     assert not isinstance(raised.value, GoalError)
 
@@ -272,7 +272,7 @@ def test_a_failed_milestone_read_fails_the_plan_as_on_main(repos: Repos, tmp_pat
 def test_a_spec_with_an_unknown_status_in_the_milestone_fails_its_lane(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, rc_cut, {"021-goal.md": spec(21, "done", "#11")})
     in_milestone(repo, (11, "Build"))
-    with pytest.raises(ReleaseError, match=r"021-goal.md says status 'done'"):
+    with pytest.raises(ShipmillError, match=r"021-goal.md says status 'done'"):
         Planner(repo.git, repo.files, repo.policy, repo.github, at_day(5)).plan(Event.SCHEDULE)
 
 
@@ -290,13 +290,13 @@ def test_parse_milestone_issues_is_strict() -> None:
 
     found = parse_milestone_issues([item(3)], "1.1.0")
     assert found == MilestoneIssues("o/demo", ((3, "b"),))
-    with pytest.raises(ReleaseError, match="with the URL"):
+    with pytest.raises(ShipmillError, match="with the URL"):
         parse_milestone_issues([item(4, url=url + "3")], "1.1.0")
     for bad in ({"body": None}, {"state": "open"}, {"title": None}):
-        with pytest.raises(ReleaseError, match="needs a number"):
+        with pytest.raises(ShipmillError, match="needs a number"):
             parse_milestone_issues([item(4, **bad)], "1.1.0")
     for labels in (None, ["hold"], [{"name": 1}]):
-        with pytest.raises(ReleaseError, match="not a list of names"):
+        with pytest.raises(ShipmillError, match="not a list of names"):
             parse_milestone_issues([item(4, labels=labels)], "1.1.0")
 
 
@@ -350,5 +350,5 @@ def test_parse_issue_closes_reads_fixes_and_comments() -> None:
     ],
 )
 def test_parse_issue_closes_refuses_a_misread(answer: object) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         parse_issue_closes(answer, [11])

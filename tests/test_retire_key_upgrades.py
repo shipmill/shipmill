@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX
-from shipmill.config import CONFIG_PATH
 from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
 from shipmill.deprecations_report import StateKind, upgrade_state
-from shipmill.github import UPGRADE_LABEL
+from shipmill.domain.items.label_registry import UPGRADE
 from shipmill.policy import Policy
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.policy.upgrade import Upgrade, UpgradeId
 from shipmill.policy.upgrade_catalogue import find
 from shipmill.policy.upgrade_issue import body, marker
@@ -139,13 +139,13 @@ def test_s047_18_closing_its_issue_unaccepted_keeps_the_key_and_the_listing(
     text = BASE + '\n[agents]\nprompt = "/t"\nprs = true\n'
     path = write_config(tmp_path, text)
     github = FakeGitHub()
-    github.close_issue(github.create_issue("t", f"{marker(DROP_PRS)}\n", (UPGRADE_LABEL,)), "")
+    github.close_issue(github.create_issue("t", f"{marker(DROP_PRS)}\n", (UPGRADE,)), "")
     assert upgraded(tmp_path, "--json", github=github) == 0
     assert json.loads(capsys.readouterr().out) == []  # declined: never proposed again
     assert path.read_text(encoding="utf-8") == text
     policy = Policy.load(path)
     assert find_deprecation(DeprecationId("agents-prs")).relies(policy)  # the warning stays
-    state = upgrade_state(DROP_PRS, tomllib.loads(text), github.labelled_issues(UPGRADE_LABEL), [])
+    state = upgrade_state(DROP_PRS, tomllib.loads(text), github.labelled_issues(UPGRADE), [])
     assert state.kind is StateKind.DECLINED  # listed under agents-prs, declined
 
 

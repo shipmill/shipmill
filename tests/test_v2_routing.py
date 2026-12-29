@@ -130,15 +130,15 @@ def test_s169_1_a_command_not_moved_prints_and_exits_as_the_old_cli(argv: tuple[
     assert "shipmill.cli" in loaded
 
 
-# `cli.main` alone, its ReleaseError read as `cli.run` read it before the entry point changed
+# `cli.main` alone, its ShipmillError read as `cli.run` read it before the entry point changed
 OLD = """
 import sys
 from shipmill import cli
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 sys.argv = ["shipmill", *sys.argv[1:]]
 try:
     code = cli.main(sys.argv[1:])
-except ReleaseError as exc:
+except ShipmillError as exc:
     print(f"shipmill: {exc}", file=sys.stderr)
     code = 2
 sys.exit(code)

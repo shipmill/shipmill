@@ -14,14 +14,15 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.commands import milestones as command
+from shipmill.commands.status import Row, report
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_release
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.hub_items import Milestone, OpenMilestone
 from shipmill.domain.release.milestone_rows import MilestoneRow
-from shipmill.errors import ReleaseError
 from shipmill.forge.release_reads import parse_open_milestones
+from shipmill.ops.host_checks import Verdict
 from shipmill.policy import Lane
-from shipmill.status import Row, Verdict, report
 
 from . import watch_out
 from .conftest import Repo, Repos, at_day, at_origin_head
@@ -395,7 +396,7 @@ def test_parse_open_milestones_is_strict() -> None:
         [{"number": 3, "title": "x", "state": "open", "open_issues": True}],
     ]
     for bad in bad_answers:
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             parse_open_milestones(bad)
-    with pytest.raises(ReleaseError, match="100 open milestones or more"):
+    with pytest.raises(ShipmillError, match="100 open milestones or more"):
         parse_open_milestones([{"number": n, "title": str(n), "state": "open"} for n in range(100)])

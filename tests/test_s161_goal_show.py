@@ -11,10 +11,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import marker_text, model, plan_marks
 from shipmill.commands.item_read import GoalReads
+from shipmill.domain import author as domain_author
+from shipmill.domain.items import goal as items_goal
+from shipmill.domain.items import item, label, source, state, walk
+from shipmill.domain.items.graph import EdgeType, ItemGraph, Node
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.state import Triaged
+from shipmill.domain.marks import codec, plan_marks
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.reads import GitHubDirection
-from shipmill.model import EdgeType, Holder, ItemFacts, ItemGraph, ItemRef, Node, Triaged
 from shipmill.ops import item_answer
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache
@@ -54,8 +61,8 @@ Ship it.
 - Q-1: Every change has a test
 """
 G1 = ItemRef(REPO, goal="G-1")
-AMY = model.Author("amy", model.Association.OWNER)
-APP = model.Author("shipmill-demo[bot]", model.Association.NONE, True)
+AMY = domain_author.Author("amy", domain_author.Association.OWNER)
+APP = domain_author.Author("shipmill-demo[bot]", domain_author.Association.NONE, True)
 
 
 class Direction:
@@ -72,9 +79,9 @@ class Direction:
         self.files[path] = text
         self.commit = f"c{int(self.commit[1:]) + 1}"
 
-    def tree(self, repo: str) -> model.DirectionTree:
+    def tree(self, repo: str) -> items_goal.DirectionTree:
         self.trees += 1
-        return model.DirectionTree(self.commit, {p: f"sha-{hash(t) & 0xFFFF:x}" for p, t in self.files.items()})
+        return items_goal.DirectionTree(self.commit, {p: f"sha-{hash(t) & 0xFFFF:x}" for p, t in self.files.items()})
 
     def text(self, repo: str, commit: str, path: str) -> str | None:
         assert commit == self.commit
@@ -82,22 +89,22 @@ class Direction:
         return self.files.get(path)
 
 
-def body(text: str, author: model.Author = APP) -> model.TextFacts:
+def body(text: str, author: domain_author.Author = APP) -> item.TextFacts:
     """An issue's body as the cache keeps it: shipmill's own text keeps its markers"""
-    visible, line = marker_text.render(model.Marker.of(model.AGENT_KIND, REPO))
+    visible, line = codec.render(codec.Marker.of(codec.AGENT_KIND, REPO))
     text = f"{text}\n\n{visible}\n{line}"  # shipmill's own text (D-62), its agent pair no legacy one
-    parsed = marker_text.parse(text, author, T0, REPO)
-    marks = tuple(m for m in parsed if isinstance(m, model.Marker))
-    return model.TextFacts(model.CommentRef(None), author, T0, None, True, marks)
+    parsed = codec.parse(text, author, T0, REPO)
+    marks = tuple(m for m in parsed if isinstance(m, codec.Marker))
+    return item.TextFacts(codec.CommentRef(None), author, T0, None, True, marks)
 
 
 def plan(
-    number: int, goal: str = "G-1", *, labelled: bool = True, opened: bool = True, author: model.Author = AMY
+    number: int, goal: str = "G-1", *, labelled: bool = True, opened: bool = True, author: domain_author.Author = AMY
 ) -> ItemFacts:
     """A goal plan, the maintainer's by default: trusted to write shipmill's own text without an
     App (D-62)"""
     pair = pairs.pair(plan_marks.PLAN, REPO, goal=goal, rev=1, work=["W-1"])
-    labels = model.Labels.of(["goal-plan"] if labelled else [])
+    labels = label.Labels.of(["goal-plan"] if labelled else [])
     found = issue(number, labels=labels, body=body(f"{pair}\n\n## Work\n\n- W-1 new: the page", author))
     return (
         found if opened else issue(number, labels=labels, body=found.body, open=False, closed_at="2026-12-10T00:00:00Z")
@@ -105,7 +112,7 @@ def plan(
 
 
 def project(number: int, parent: int) -> ItemFacts:
-    return issue(number, labels=model.Labels.of(["project"]), parent=ref(parent))
+    return issue(number, labels=label.Labels.of(["project"]), parent=ref(parent))
 
 
 RULES = Rules(
@@ -133,7 +140,7 @@ def show(
         cache,
         direction,
         ItemRef(REPO, goal=goal),
-        model.GateRecord(),
+        walk.GateRecord(),
         RULES,
         NOW,
         max_age,
@@ -216,10 +223,10 @@ def test_s161_28_as_it_is_the_kept_goal_rows_answer_with_no_tree_read(cache: Cac
     """Amended in #3116 (D-211): by default the kept goal rows answer as they are, so no tree
     read; a goal they don't hold reads the tree to tell a measure from no goal"""
     first = show(cache, direction)
-    again = show(cache, direction, max_age=model.AS_IS)
+    again = show(cache, direction, max_age=source.AS_IS)
     assert direction.trees == 1 and direction.texts == ["docs/product.md"] and again.detail == first.detail
     with pytest.raises(item_answer.NoGoal, match="is a measure"):
-        show(cache, direction, "G-3", max_age=model.AS_IS)
+        show(cache, direction, "G-3", max_age=source.AS_IS)
     assert direction.trees == 2
 
 
@@ -228,7 +235,7 @@ def test_s161_28_as_it_is_a_goal_added_since_the_rows_were_kept_is_read(cache: C
     read and kept, never an answer of no goal"""
     show(cache, direction)
     direction.push("docs/product.md", DIRECTION.replace("- G-4: Plans page ships", "- G-6: Plans page ships"))
-    assert str(top(show(cache, direction, "G-6", max_age=model.AS_IS)).title).startswith("Plans page ships")
+    assert str(top(show(cache, direction, "G-6", max_age=source.AS_IS)).title).startswith("Plans page ships")
     kept = cache.direction(REPO)
     assert kept is not None and ItemRef(REPO, goal="G-6") in {g.ref for g in kept.goals}
 
@@ -283,11 +290,11 @@ def test_s162_15_an_unlabelled_pair_and_an_accept_relay_link_nothing(
     cache: Cache, forge: Forge, direction: Direction
 ) -> None:
     forge.put(plan(40, labelled=False))  # opens `plan goal=G-1` with no goal-plan label
-    relay = model.Marker.of(
-        model.READ_KIND, REPO, of="body", edited="2026-12-14T00:00:00Z", v=1, answer="accept", goal="G-1"
+    relay = codec.Marker.of(
+        codec.READ_KIND, REPO, of="body", edited="2026-12-14T00:00:00Z", v=1, answer="accept", goal="G-1"
     )
-    visible, line = marker_text.render(relay)
-    forge.put(issue(43, labels=model.Labels.of(["goal-plan"]), body=body(f"{visible}\n{line}")))
+    visible, line = codec.render(relay)
+    forge.put(issue(43, labels=label.Labels.of(["goal-plan"]), body=body(f"{visible}\n{line}")))
     found = show(cache, direction)
     assert plans(found) == [] and projects(found) == []
     assert said(found) == ("GOAL_WRITTEN", None, "no open plan")
@@ -318,11 +325,11 @@ def test_s162_10_a_goals_member_is_held_by_the_wip_clause_as_items_show_n_holds_
     """A take reads `start.holds` with the repo's [agents] limits whatever the root: a goal's
     member at the wip limit is held by the wip clause, as `items show N` of it says"""
     forge.put(plan(40))
-    forge.put(issue(60, labels=model.Labels.of(["project"]), parent=ref(40), children=(ref(70),)))  # in progress
+    forge.put(issue(60, labels=label.Labels.of(["project"]), parent=ref(40), children=(ref(70),)))  # in progress
     forge.put(issue(70, parent=ref(60)))  # a build candidate under the project
     record = {"unheld": "NEEDS_PR", "holds": []}
 
-    def start_of(derivation: model.Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
+    def start_of(derivation: state.Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
         return lambda facts: record if facts.number == 70 else None
 
     found = show(cache, direction, start_of=start_of, limits=item_answer.Limits(wip=1))
@@ -403,7 +410,7 @@ def test_s161_28_the_github_reads_take_the_tree_in_one_query_and_a_file_at_its_c
 
     reads = GitHubDirection(graphql)
     tree = reads.tree(REPO)
-    assert tree == model.DirectionTree(
+    assert tree == items_goal.DirectionTree(
         "c9", {"docs/product.md": "b1", "docs/product/goals.md": "b2", "docs/product/more/users.md": "b3"}
     )
     assert len(asked) == 1
@@ -413,7 +420,7 @@ def test_s161_28_the_github_reads_take_the_tree_in_one_query_and_a_file_at_its_c
 
 # -- #3074: the review findings on items show G-n
 
-EVE = model.Author("eve", model.Association.NONE)  # an outsider, who may not write shipmill's own text
+EVE = domain_author.Author("eve", domain_author.Association.NONE)  # an outsider, who may not write shipmill's own text
 
 
 def test_s161_30_without_an_app_a_plan_pair_counts_only_from_an_author_trusted_to_write_it(
@@ -466,8 +473,8 @@ def test_s161_28_the_kept_direction_is_read_in_one_snapshot(
 ) -> None:
     """F-4: a keep_direction by another process between the read of the direction rows and the
     goal rows leaves the answer as one keep wrote it, never the old SHAs with the new goals"""
-    old = (model.GoalFacts(G1, "old"),)
-    new = (model.GoalFacts(ItemRef(REPO, goal="G-2"), "new"),)
+    old = (items_goal.GoalFacts(G1, "old"),)
+    new = (items_goal.GoalFacts(ItemRef(REPO, goal="G-2"), "new"),)
     cache.keep_direction(REPO, {"docs/product.md": "sha-old"}, old, NOW)
     writer = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
     wrote: list[str] = []

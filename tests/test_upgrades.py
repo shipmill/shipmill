@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
-from shipmill.config import CONFIG_PATH, Table
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy import Style
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.policy.table import CONFIG_PATH, Table
 from shipmill.policy.upgrade import UpgradeId
 from shipmill.policy.upgrade_catalogue import CATALOGUE, FRAGMENTS_README, find, fragments_readme_text
 
@@ -65,7 +65,7 @@ def test_catalogue_ids_are_unique_and_found() -> None:
 
 @pytest.mark.parametrize("text", ["", "Plugin-Update", "plugin_update", "-x", "a--b"])
 def test_upgrade_id_is_strict(text: str) -> None:
-    with pytest.raises(ReleaseError, match="an upgrade id is lowercase words joined by '-'"):
+    with pytest.raises(ShipmillError, match="an upgrade id is lowercase words joined by '-'"):
         UpgradeId(text)
 
 
@@ -113,7 +113,7 @@ def test_listing_json_carries_the_proposal_text(repo: Repo, capsys: pytest.Captu
 
 def test_listing_refuses_a_table_that_is_not_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write_config(tmp_path, 'lanes = "yes"\n')
-    with pytest.raises(ReleaseError, match=r"lanes must be a table"):
+    with pytest.raises(ShipmillError, match=r"lanes must be a table"):
         listed(tmp_path, capsys)
 
 
@@ -230,7 +230,7 @@ def test_apply_keeps_an_existing_readme_in_a_dash_repo(tmp_path: Path) -> None:
 def test_apply_refuses_an_unknown_style_and_writes_nothing(tmp_path: Path) -> None:
     text = OFF + '[changelog]\nstyle = "plain"\n'
     path = write_config(tmp_path, text)
-    with pytest.raises(ReleaseError, match=r"style must be one of .*'keep-a-changelog', 'dash'.*got 'plain'"):
+    with pytest.raises(ShipmillError, match=r"style must be one of .*'keep-a-changelog', 'dash'.*got 'plain'"):
         upgraded(tmp_path, "--apply", "changelog-fragments")
     assert path.read_text(encoding="utf-8") == text
     assert not (tmp_path / "changelog.d" / "README.md").exists()
@@ -242,7 +242,7 @@ def test_apply_refuses_an_unknown_style_and_writes_nothing(tmp_path: Path) -> No
 )
 def test_apply_refuses_a_table_without_a_header_line_it_can_edit(tmp_path: Path, text: str) -> None:
     path = write_config(tmp_path, text)
-    with pytest.raises(ReleaseError, match=r"changelog-fragments.*\[changelog\]"):
+    with pytest.raises(ShipmillError, match=r"changelog-fragments.*\[changelog\]"):
         upgraded(tmp_path, "--apply", "changelog-fragments")
     assert path.read_text(encoding="utf-8") == text
     assert not (tmp_path / "changelog.d").exists()
@@ -302,7 +302,7 @@ def test_s014_4_upgrade_autonomy_defaults_to_propose_and_takes_each_level() -> N
 @pytest.mark.parametrize("value", ['"auto"', '"Act"', "true", "1"])
 def test_s014_4_upgrade_autonomy_refuses_other_values_naming_the_allowed(value: str) -> None:
     allowed = r"upgrade must be one of \['observe', 'propose', 'act'\], got "
-    with pytest.raises(ReleaseError, match=allowed):
+    with pytest.raises(ShipmillError, match=allowed):
         upgrade_level(f"upgrade = {value}\n")
 
 

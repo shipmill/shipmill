@@ -7,10 +7,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import MARKER
 from shipmill.commands import decide_classify, decide_levels
 from shipmill.commands.decide_classify import Reads
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import (
     FileChange,
     IssueParent,
@@ -20,12 +19,14 @@ from shipmill.domain.gate.pull_change import (
     RunJob,
     SpecIssue,
 )
-from shipmill.errors import ReleaseError
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.marks.agent_marker import MARKER
 from shipmill.forge.pull_gh import PullGh, spec_issue_of
-from shipmill.model import Kind, Labels
 from shipmill.ops.area_record import RecordReads
 from shipmill.ops.change_zones import Pulls
 from shipmill.ops.required_contexts import RulesReader
+from shipmill.policy.table import CONFIG_PATH
 
 from . import items
 from .conftest import POLICY, Repo
@@ -361,7 +362,7 @@ def test_s030_6_classify_text_form(repo: Repo) -> None:
 
 def test_s030_6_a_path_outside_the_repo_is_refused() -> None:
     for bad in ("/etc/passwd", "../x.py", "", "a//b"):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             RepoPath.given(bad)
 
 
@@ -771,7 +772,7 @@ def test_s067_5_a_field_gh_gives_no_readable_value_for_reads_as_none() -> None:
     assert spec_issue_of({"pull_request": {}, "user": None, "labels": [{"color": "x"}]}, 14) == SpecIssue(
         14, None, None, None, None, None, None, Kind.PULL
     )
-    with pytest.raises(ReleaseError, match="not an issue"):
+    with pytest.raises(ShipmillError, match="not an issue"):
         spec_issue_of([], 14)
 
 

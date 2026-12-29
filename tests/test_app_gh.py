@@ -16,14 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import PAIR, marked
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_tokens import CACHE
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import PAIR, marked
 from shipmill.forge.gh_merge import named_repo
 from shipmill.host.git import Git, state_dir
-from shipmill.operations import Code, Refused
+from shipmill.ops.refusal import Code, Refused
 from shipmill.store.app_files import cache_outside, load_token
 
 from . import questions, threads
@@ -184,12 +183,12 @@ def test_s012_1_inside_a_checkout_the_cache_is_spec_004s(
 def test_s012_1_the_cache_path_never_leaves_the_cache_folder(
     tmp_path: Path, repo: str, environ: dict[str, str], message: str
 ) -> None:
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         cache_outside(repo, environ, tmp_path)
 
 
 def test_a_missing_repo_folder_is_refused(tmp_path: Path, host: Host) -> None:
-    with pytest.raises(ReleaseError, match="is not a folder"):
+    with pytest.raises(ShipmillError, match="is not a folder"):
         main(token_args(tmp_path / "typo", tmp_path), api=MintApi(), signer=FakeSigner(), environ={}, home=host.home)
 
 
@@ -266,7 +265,7 @@ def test_s012_2_the_real_gh_on_path_gets_the_token_and_its_code_is_shipmills(tmp
 def test_s012_2_a_repo_flag_off_github_is_refused(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, WITH_APP)
     runner = Runner()
-    with pytest.raises(ReleaseError, match="owner/name on github.com"):
+    with pytest.raises(ShipmillError, match="owner/name on github.com"):
         gh(root, ["pr", "list", "-R", "ghe.example.com/a/b"], host, MintApi(), runner)
     assert runner.calls == []
 
@@ -285,7 +284,7 @@ def test_s012_2_named_repo_reads_only_the_repo_flag(args: list[str], repo: str |
 
 
 def test_s012_2_a_repo_flag_without_a_value_is_refused() -> None:
-    with pytest.raises(ReleaseError, match="needs a repo"):
+    with pytest.raises(ShipmillError, match="needs a repo"):
         named_repo(["pr", "list", "-R"])
 
 
@@ -311,7 +310,7 @@ def test_s012_3_a_failure_to_get_the_token_exits_2_and_never_runs_gh(
     root = checkout(tmp_path, WITH_APP)
     key = tmp_path / "app.pem" if key_mode is None else key_file(tmp_path, key_mode)
     runner = Runner()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         gh(root, ["--app-key", str(key), "issue", "comment", "1", "--body", "x"], host, api, runner)
     assert cause in str(raised.value)
     assert fix in str(raised.value)
@@ -387,7 +386,7 @@ def test_s012_3_a_checkout_git_cant_read_never_runs_gh_as_the_host(tmp_path: Pat
     app_id; git failing there must not read as "no checkout", which would write as the person"""
     root = broken(checkout(tmp_path, WITH_APP))
     runner = Runner()
-    with pytest.raises(ReleaseError, match="git can't read the checkout"):
+    with pytest.raises(ShipmillError, match="git can't read the checkout"):
         gh(root / ".github", ["issue", "comment", "1", "-R", REPO, "--body", "x"], host, MintApi(), runner)
     assert runner.calls == []
 
@@ -402,7 +401,7 @@ def test_without_app_id_a_checkout_git_cant_read_runs_gh_as_the_host(tmp_path: P
 def test_without_app_id_an_app_key_is_refused(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, None)
     runner = Runner()
-    with pytest.raises(ReleaseError, match="no \\[agents\\] app_id"):
+    with pytest.raises(ShipmillError, match="no \\[agents\\] app_id"):
         gh(root, ["--app-key", "k.pem", "pr", "list"], host, MintApi(), runner)
     assert runner.calls == []
 
@@ -610,7 +609,7 @@ def test_1484_adding_the_label_under_a_question_not_naming_the_head_exits_2(
 ) -> None:
     reads, runner = ItemReads([(BOT, "NONE", question)]), Runner()
     with pytest.raises(
-        ReleaseError, match=rf"{found}.*names {HEAD} in its needs-decision marker's `head` key"
+        ShipmillError, match=rf"{found}.*names {HEAD} in its needs-decision marker's `head` key"
     ) as raised:
         as_app_1484(tmp_path, host, [group, "edit", "41", "--add-label", "needs-decision"], reads, runner=runner)
     assert "decision ask 41" in str(raised.value) and "adds the label" in str(raised.value)  # spec 150

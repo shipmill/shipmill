@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 
 from shipmill import commands, present
-from shipmill.agent_marker import marked
 from shipmill.commands import entry
 from shipmill.commands.script_metrics import Metrics, MetricsTable, bounds, days_of
 from shipmill.domain import ShipmillError
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.measures.deciders import deciders
 from shipmill.domain.measures.measured import (
     Data,
@@ -166,7 +166,7 @@ MARKER = "<!-- shipmill:agent -->"
 
 def relayed(by: str, **keys: object) -> str:
     """The App's relay as its command writes it: its relay marker (spec 160 section 2), the agent marker last"""
-    from shipmill import question_family
+    from shipmill.domain.marks import question_family
 
     return f"{question_family.relay_pair('o/r', by=by, **keys)}\n\nRelayed by Claude Code.\n\n{MARKER}"
 

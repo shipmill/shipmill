@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from shipmill.autonomy import Autonomy
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.gate_records import Hand, Handed, Head
@@ -30,10 +30,10 @@ from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.watch_snapshot import printed
 from shipmill.domain.items import holder
 from shipmill.domain.items.clause import Clause, HoldState, Kind
+from shipmill.domain.items.listing import Blocker, Listing, Source
 from shipmill.domain.reference import ItemRef
-from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import head_branch
-from shipmill.item_list import Blocker, Listing, Source
+from shipmill.policy.autonomy import Autonomy
 
 from .prompt_text import prompt
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
@@ -344,13 +344,13 @@ def test_s130_1_the_gate_reads_a_rows_start_records_and_the_snapshot_prints_them
     ],
 )
 def test_s130_1_a_malformed_start_record_is_refused(found: object) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         parse_start(found)
 
 
 def test_s130_1_only_an_issues_or_issues_open_row_carries_start_records() -> None:
     line = {"state": "PRS_OPEN", "subject": REPO, "detail": "#3", "agent": False, "fix": None, "start": {}}
-    with pytest.raises(ReleaseError, match="only an ISSUES or ISSUES_OPEN row has start"):
+    with pytest.raises(ShipmillError, match="only an ISSUES or ISSUES_OPEN row has start"):
         parse_findings(json.dumps(line))
 
 
@@ -433,7 +433,7 @@ def test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack(branch:
     found = stack_walk(blocked_row((7, STACKED)), pulls={12: pull(branch=branch)})
     assert found.item is None and held_clauses(found) == {7: (Clause.BLOCKER,)}
     if branch is not None:
-        with pytest.raises(ReleaseError, match="no ref-safe name"):
+        with pytest.raises(ShipmillError, match="no ref-safe name"):
             stack_line(12, branch)
 
 
@@ -465,14 +465,14 @@ def test_s130_6_a_stack_note_is_no_subject_and_any_other_word_still_is_refused()
     assert stack_on(row("UNBLOCKED #7 stack on #12 stack on #14")) == (12, 14)
     for detail in ("UNBLOCKED #7 stack on", "UNBLOCKED #7 stack #12", "UNBLOCKED stack on #12"):
         assert subjects(row(detail)) is None, detail
-    with pytest.raises(ReleaseError, match="change check didn.t read"):
+    with pytest.raises(ShipmillError, match="change check didn.t read"):
         stacked(row("UNBLOCKED #7 stack on #12"), {})
 
 
 def test_s130_6_the_change_check_reads_each_open_pull_requests_head_branch() -> None:
     assert head_branch({"number": 12, "headRefName": BRANCH}) == BRANCH
     assert head_branch({"number": 12}) is None  # a source that asks for none
-    with pytest.raises(ReleaseError, match="headRefName"):
+    with pytest.raises(ShipmillError, match="headRefName"):
         head_branch({"number": 12, "headRefName": None})
 
 
@@ -523,7 +523,7 @@ def test_s130_9_without_the_key_the_clause_never_holds() -> None:
 
 
 def test_s130_9_a_wip_walk_refuses_a_tier_6_read_without_its_in_progress_row() -> None:
-    with pytest.raises(ReleaseError, match="ISSUES_IN_PROGRESS"):
+    with pytest.raises(ShipmillError, match="ISSUES_IN_PROGRESS"):
         stack_walk(NEEDS_PR, wip=2)
 
 
@@ -533,7 +533,7 @@ def test_s130_9_the_in_progress_row_is_read_strictly() -> None:
     assert in_progress([row]) == (1, 2) and in_progress([NEEDS_PR]) is None
     assert in_progress(parse_findings(json.dumps({**line, "detail": ""}))) == ()
     for bad in ({"detail": "#1 x"}, {"agent": True}):
-        with pytest.raises(ReleaseError, match="ISSUES_IN_PROGRESS"):
+        with pytest.raises(ShipmillError, match="ISSUES_IN_PROGRESS"):
             parse_findings(json.dumps({**line, **bad}))
 
 

@@ -3,9 +3,9 @@ when [decisions] is set, as nothing reads it then"""
 
 from shipmill import cli_command
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.decide import Zone
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import FakeGitHub, Repo
 from .doctoring import a_row, doctor
@@ -94,7 +94,7 @@ def test_spec151_a_decided_label_made_in_another_case_passes(repo: Repo) -> None
 
 class Unreadable(FakeGitHub):
     def label_names(self) -> frozenset[str]:
-        raise ReleaseError("gh label list failed: HTTP 401: Bad credentials")
+        raise ShipmillError("gh label list failed: HTTP 401: Bad credentials")
 
 
 def test_s030_19_a_failed_label_read_warns(repo: Repo) -> None:

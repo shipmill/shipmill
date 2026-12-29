@@ -6,9 +6,9 @@ import json
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.items.item_links import TITLE_LIMIT, title_of
-from shipmill.errors import ReleaseError
-from shipmill.status import parse_issues
 
 LONG = "Deploy the ledger reader " + "and its migration " * 6  # past TITLE_LIMIT
 
@@ -24,6 +24,6 @@ def test_s104_7_a_title_is_cut_at_80_characters_with_its_control_characters_drop
 
 def test_s104_7_a_title_of_another_type_fails_the_read() -> None:
     line = {"number": 4, "state": "NEW", "title": ["t"], "note": ""}
-    with pytest.raises(ReleaseError, match="title"):
+    with pytest.raises(ShipmillError, match="title"):
         parse_issues(json.dumps(line))
     assert parse_issues(json.dumps(line | {"title": "t"}))[0].title == "t"

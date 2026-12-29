@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.status import OTHER_ROWS, PLACED, Row
+from shipmill.commands.status import OTHER_ROWS, PLACED, Row
 
 from .test_status_picture import facts, lines
 

@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.errors import ReleaseError
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import waited_items
 from shipmill.host.git import Git, state_dir
-from shipmill.model import ItemRef
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 
@@ -77,7 +77,7 @@ def test_s092_2_a_hand_without_idle_never_carries_waits(tmp_path: Path) -> None:
     assert ended.backed_off(NOW, dt.timedelta(hours=24)).waits is None
     path = tmp_path / HANDED
     path.write_text(json.dumps({"PRS_OPEN #3": {"session": "s0", "at": BEFORE.isoformat(), "waits": "o/r#5"}}))
-    with pytest.raises(ReleaseError, match=re.escape(f"{path} is malformed") + ".*only an idle hand has waits"):
+    with pytest.raises(ShipmillError, match=re.escape(f"{path} is malformed") + ".*only an idle hand has waits"):
         load_handed(path)
 
 
@@ -88,7 +88,7 @@ def test_s092_2_a_waits_not_of_the_form_owner_repo_n_fails_to_load_naming_the_pa
     path = tmp_path / HANDED
     entry = {"session": "s0", "at": BEFORE.isoformat(), "idle": True, "waits": waits}
     path.write_text(json.dumps({"ISSUES NEW #3": entry}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=re.escape(f"{path} is malformed") + ".*waits must be <owner/repo>#<N>"):
+    with pytest.raises(ShipmillError, match=re.escape(f"{path} is malformed") + ".*waits must be <owner/repo>#<N>"):
         load_handed(path)
 
 

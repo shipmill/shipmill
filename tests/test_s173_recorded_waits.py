@@ -8,9 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.label import Labels
 from shipmill.domain.items.listing import RecordedWaits
-from shipmill.model import ItemFacts, ItemRef, Labels
+from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 from shipmill.store.cache import Cache, recorded_waits
 from shipmill.store.files import NAME
 
@@ -31,7 +34,7 @@ class Lister(Forge):
         super().__init__()
         self.recorded: list[object] = []
 
-    def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
+    def listing(self, repo: str, recorded: object = None) -> items_listing.Listing:
         self.recorded.append(recorded)
         return super().listing(repo)
 

@@ -15,6 +15,7 @@ import pytest
 
 from shipmill import gh_call as bridge
 from shipmill import script_commands
+from shipmill.forge import gh_call
 from shipmill.scripts import gh_call as package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,7 @@ def by_path(name: str, register: bool) -> ModuleType:
 
 
 def test_s148_4_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim() -> None:
-    assert Path(inspect.getfile(package.run)) == SRC
+    assert Path(inspect.getfile(gh_call.run)) == SRC
     for name in ("run", "spawn", "gh_read", "includes", "limit_wait", "transient", "split_response", "main"):
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
     text = SCRIPT.read_text(encoding="utf-8")
@@ -106,7 +107,7 @@ def test_s148_4_a_private_name_and_a_rebinding_are_seen_through_both() -> None:
 
 def test_s148_4_the_package_and_every_script_in_one_process_share_the_package_module() -> None:
     assert bridge.module() is package and sys.modules["shipmill_gh_call"] is package
-    assert bridge.pause_seconds() == package.GH_PAUSE
+    assert bridge.pause_seconds() == gh_call.GH_PAUSE
 
 
 def test_s148_4_run_as_a_program_the_script_calls_the_modules_main() -> None:
@@ -127,4 +128,4 @@ def test_s148_4_the_command_calls_the_modules_main_loading_no_file(capsys: pytes
     """`script gh-call` still runs: it reads none"""
     assert script_commands.run(script_commands.SCRIPT, ["gh-call", "--help", "x"]) == 0
     assert capsys.readouterr() == ("", "")
-    assert package.main(["anything"]) == 0  # as the script: no command line, nothing printed
+    assert gh_call.main(["anything"]) == 0  # as the script: no command line, nothing printed

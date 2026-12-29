@@ -11,17 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.github_budget import (
-    REFUSED_EXIT,
-    STALE,
-    Bucket,
-    Budget,
-    Ledger,
-    Priority,
-    Record,
-    shim_text,
-    write_shim,
-)
+from shipmill.domain.gate.bucket import Bucket
+from shipmill.forge.budget import REFUSED_EXIT, STALE, Budget, BudgetRecord, Priority, Record, shim_text, write_shim
 
 from .test_app import APP_ID
 from .test_github_budget import APP, FAKE_GH, rate_text
@@ -72,7 +63,7 @@ def test_2801_the_report_shim_stops_at_its_reserve_where_a_tick_read_still_runs(
     real = fake_gh(tmp_path / "real")
     rate, calls = tmp_path / "rate.json", tmp_path / "calls"
     rate.write_text(rate_text(4000, 750, dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)), encoding="utf-8")
-    ledger = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    ledger = BudgetRecord(tmp_path / "state" / "shipmill" / "host" / "github")
     codes = {}
     an_hour = dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)
     gql = tmp_path / "gql"  # spec 155: GraphQL's own rateLimit gives the graphql budget

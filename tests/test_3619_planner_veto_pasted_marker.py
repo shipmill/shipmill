@@ -6,9 +6,9 @@ marker keeps the comment out, as before"""
 import datetime as dt
 from typing import cast
 
+from shipmill.domain.items.item_marks import HOME
 from shipmill.domain.release import veto
 from shipmill.domain.release.hub_items import IssueComment
-from shipmill.item_marks import HOME
 
 from . import questions, threads
 

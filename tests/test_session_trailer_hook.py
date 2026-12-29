@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.config import CONFIG_PATH
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import app_writes, doctor, session_rules

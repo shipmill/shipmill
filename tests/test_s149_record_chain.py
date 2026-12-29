@@ -10,15 +10,20 @@ from typing import Any
 
 import pytest
 
-from shipmill import model
+import shipmill
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
+from shipmill.domain.items import state
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import Item, ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.state import PullRow, waiting_holder
+from shipmill.domain.reference import ItemRef
 
 from .test_gate_walk import REPO, Source
 from .test_gate_walk import checkout as checkout
 from .test_s141_listing import listed, pull, reading, walked
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 ISSUE, BLOCKER, PULL = 4, 11, 9
 # S-149-3's fixture: #4 blocked by #11, whose pull request #9 waits on the maintainer's answer
 ASKED = Finding("NEEDS_DECISION", REPO, f"#{PULL}", False, (), "answer")
@@ -55,7 +60,7 @@ def facts(number: int, kind: Kind) -> Item:
 
 
 def test_s149_2_the_model_holds_spec_141s_waiting_rows() -> None:
-    assert dict(model.WAITING) == ROWS
+    assert dict(state.WAITING) == ROWS
 
 
 @pytest.mark.parametrize(

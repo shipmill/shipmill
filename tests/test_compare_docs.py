@@ -5,7 +5,7 @@ from pathlib import Path
 
 from shipmill.domain.release.deployment import COMPARE_PREFIX
 from shipmill.domain.release.incident_issue import compare_incident_title
-from shipmill.version import Version
+from shipmill.domain.release.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 

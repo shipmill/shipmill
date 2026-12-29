@@ -1,22 +1,23 @@
 """The shared triage verdict fixtures (tests/verdicts.py) are what their readers read: each
-builder's text reads back through the verdict reader (`shipmill.verdicts`) as the verdict it says"""
+builder's text reads back through the verdict reader (`shipmill.domain.marks.verdicts`) as the verdict it says"""
 
-from shipmill import model, question_family
-from shipmill import verdicts as verdict_marks
+from shipmill.domain import reference
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks import verdicts as marks_verdicts
 
 from . import verdicts
 
 REPO = "o/r"
 
 
-def facts(body: str) -> verdict_marks.Verdict:
-    found = verdict_marks.read(body, REPO)
+def facts(body: str) -> marks_verdicts.Verdict:
+    found = marks_verdicts.read(body, REPO)
     assert found is not None
     return found
 
 
-def goals(*ids: str) -> tuple[model.GoalRef, ...]:
-    return tuple(model.GoalRef.parse(goal) for goal in ids)
+def goals(*ids: str) -> tuple[reference.GoalRef, ...]:
+    return tuple(reference.GoalRef.parse(goal) for goal in ids)
 
 
 def test_the_verdict_fixture_reads_as_its_word_and_the_goals_it_serves() -> None:
@@ -41,7 +42,7 @@ def test_the_wont_fix_fixture_reads_as_the_non_goal_it_hits() -> None:
 
 def test_the_grouped_and_kept_fixtures_read_their_opportunity_and_condition() -> None:
     found = facts(verdicts.grouped("#12"))
-    assert (found.word, found.grouped) == ("opportunity", (model.ItemRef("o/r", 12),))
+    assert (found.word, found.grouped) == ("opportunity", (reference.ItemRef("o/r", 12),))
     kept = facts(verdicts.kept_open("a team asks", serves=("G-1",)))
     assert (kept.word, kept.kept, kept.serves) == ("opportunity", "a team asks", goals("G-1"))
 

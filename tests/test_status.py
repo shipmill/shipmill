@@ -15,10 +15,10 @@ from shipmill.commands import status as commands_status
 from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_row import GateRead, GateReadFailed, made
-from shipmill.errors import ReleaseError
 from shipmill.host.skills import skills_dir
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.store.session_helpers import INSTEAD_OF, SSH_REMOTES
@@ -110,7 +110,7 @@ def test_1314_status_passes_the_gates_maintainer_without_reading_the_host_login(
     reads = Reads()
 
     def unreadable() -> str:
-        raise ReleaseError("gh api user -q .login exited 1: HTTP 403")
+        raise ShipmillError("gh api user -q .login exited 1: HTTP 403")
 
     assert status(root, reads, login=unreadable, maintainer="monalisa").code == 1
     assert reads.asked[0].role == ("maintainer=monalisa",)
@@ -277,10 +277,10 @@ def test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr(tmp_p
         ]
 
     with pytest.raises(
-        ReleaseError, match=r"(?s)watch_state\.py --tier 2 failed \(exit 1\): .*URLError: <urlopen error timed out>$"
+        ShipmillError, match=r"(?s)watch_state\.py --tier 2 failed \(exit 1\): .*URLError: <urlopen error timed out>$"
     ):
         read(Script(code=1, stdout="", stderr=trace))
-    with pytest.raises(ReleaseError, match=r"failed \(exit 2\)"):
+    with pytest.raises(ShipmillError, match=r"failed \(exit 2\)"):
         read(Script(code=2, stdout="", stderr="error"))
     assert read(Script(code=1, stdout=ROW)) == ["BOT_FAILED"]
 

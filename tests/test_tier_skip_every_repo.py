@@ -6,14 +6,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import ListedMark, Swept
 from shipmill.domain.gate.walked import Pick, due_items
-from shipmill.item_list import Blocker, Listed
-from shipmill.model import ItemRef
+from shipmill.domain.items.listing import Blocker, Listed
+from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 
 from .test_gate_walk import NEEDS_PR, NOW, changed, graphql_answer, pull
 from .test_gate_walk import checkout as checkout

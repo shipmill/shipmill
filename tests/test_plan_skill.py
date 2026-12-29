@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import plan_marks
-from shipmill.agent_marker import marked
 from shipmill.domain.items import goal_plan
 from shipmill.domain.items.goal import GoalKind
+from shipmill.domain.marks import plan_marks
+from shipmill.domain.marks.agent_marker import marked
 
 from . import items, verdicts
 from . import plans as plan_texts

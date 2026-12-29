@@ -15,13 +15,17 @@ from shipmill.commands import progress as command
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.start import unread_take
+from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.state import Triaged
 from shipmill.domain.items.status_comment import STILL_OPEN, status_text, with_holds
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.gh_status import status_write
 from shipmill.forge.writer import AppReach, OneCall, Writer
 from shipmill.host.git import Git
-from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Triaged
 from shipmill.ops import Refused
 from shipmill.ops.progress import ProgressHub
 from shipmill.policy.private_file import PRIVATE_FILE

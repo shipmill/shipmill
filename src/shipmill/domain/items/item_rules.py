@@ -3,15 +3,14 @@ node's text (classify_open, read_state), the context one read gives it (facts_co
 request's waiting row (pull_row), an item's holder (held_by), the state table (STATES) and
 `domain.items.state.Rules` of this version (TriageRules), with the `*_rule` helpers they read through.
 
-Spec 169 slice 4 lifted it into `domain/` as it was, and `shipmill.item_rules` imports each name
-back. It runs no process, reads no GitHub, no clock and parses no command line: a rule that
-needs the time takes ``now`` from its caller. What the rules read of a repo beyond an item's
-facts comes through a reader its caller passes in (D-208): RuleAnswers, and RevisitReads,
-DirectionIdReads and DirectionHistoryReads for the Revisit on reader, the direction's ids and
-its history. RuleReads derives them from `domain.RepoReads`, whose answers `forge` reads and
-`store` keeps (S-169-15). Input a rule refuses
-raises RulesFailed, which the triage read's main writes as `error: <message>` and exits 2 on, as it
-did when the rules lived there.
+Spec 169 slice 4 lifted it into `domain/` as it was. It runs no process, reads no GitHub, no clock
+and parses no command line: a rule that needs the time takes ``now`` from its caller. What the rules
+read of a repo beyond an item's facts comes through a reader its caller passes in (D-208):
+RuleAnswers, and RevisitReads, DirectionIdReads and DirectionHistoryReads for the Revisit on reader,
+the direction's ids and its history. RuleReads derives them from `domain.RepoReads`, whose answers
+`forge` reads and `store` keeps (S-169-15). Input a rule refuses raises RulesFailed, which the
+triage read's main writes as `error: <message>` and exits 2 on, as it did when the rules lived
+there.
 """
 
 import datetime as dt

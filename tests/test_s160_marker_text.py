@@ -1,6 +1,5 @@
 """Spec 160 part 1: the marker registry `model.MARKS` and its text codec `marker_text`"""
 
-import ast
 import datetime as dt
 import itertools
 import re
@@ -8,16 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import marker_text
 from shipmill.commands import marker_render
-from shipmill.errors import ReleaseError
-from shipmill.model import (
+from shipmill.domain.author import Association, Author
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.codec import (
     MARKS,
-    Association,
-    Author,
     CommentRef,
-    GoalRef,
-    ItemRef,
     KeyRule,
     KeyType,
     Malformed,
@@ -28,7 +24,8 @@ from shipmill.model import (
     MarkValue,
     Writer,
 )
-from shipmill.operations import Code, Refused
+from shipmill.domain.reference import GoalRef, ItemRef
+from shipmill.ops.refusal import Code, Refused
 
 from .moved_commands import pair_printed
 
@@ -47,7 +44,7 @@ def own(*lines: str) -> str:
 
 
 def parsed(text: str, author: Author = BOT, app: str | None = APP) -> tuple[Marker | Malformed, ...]:
-    return marker_text.parse(text, author, AT, REPO, app=app)
+    return codec.parse(text, author, AT, REPO, app=app)
 
 
 def first(text: str) -> Marker | Malformed:
@@ -55,7 +52,7 @@ def first(text: str) -> Marker | Malformed:
 
 
 def pair(marker: Marker) -> str:
-    return "\n".join(marker_text.render(marker))
+    return "\n".join(codec.render(marker))
 
 
 # S-160-1: the grammar
@@ -334,8 +331,8 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
     ],
 )
 def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, values: dict[str, object], why: str) -> None:
-    with pytest.raises(ReleaseError, match=why):
-        marker_text.render(Marker.of(kind, REPO, **values))
+    with pytest.raises(ShipmillError, match=why):
+        codec.render(Marker.of(kind, REPO, **values))
 
 
 @pytest.mark.parametrize(
@@ -349,7 +346,7 @@ def test_s160_3_render_refuses_what_the_registry_does_not_allow(kind: str, value
 )
 def test_s160_3_a_kinds_rules_let_each_word_take_its_keys(values: dict[str, object], visible: str) -> None:
     marker = Marker.of("check", REPO, **values)
-    shown, line = marker_text.render(marker)
+    shown, line = codec.render(marker)
     assert shown == visible
     found = first(own(shown, line))
     assert isinstance(found, Marker) and dict(found.values) == dict(marker.values)
@@ -364,9 +361,9 @@ def test_s160_3_a_kinds_rule_names_a_word_of_its_word_keys_and_optional_keys() -
         (KeyRule("state", "after", needs=("state",)), "not optional in it"),
         (KeyRule("state", "after", only=("who",)), "not optional in it"),
     ):
-        with pytest.raises(ReleaseError, match=why):
+        with pytest.raises(ShipmillError, match=why):
             MarkKind("probe", (state, after), (Writer.SESSION,), "A probe", "Probe {state}[ {after}].", rules=(rule,))
-    with pytest.raises(ReleaseError, match="needs or allows a key"):
+    with pytest.raises(ShipmillError, match="needs or allows a key"):
         KeyRule("state", "after")
 
 
@@ -381,7 +378,7 @@ def test_s160_3_the_new_key_types_read_back() -> None:
     )
     assert isinstance(state, Marker) and str(state.values["open"]) == "0f3a9c2e" and "direction" not in state.values
     rolled = Marker.of("incident", REPO, env="production", commit="1" * 40, to_commit="0" * 40, state="rolled-back")
-    shown, line = marker_text.render(rolled)
+    shown, line = codec.render(rolled)
     assert shown == f"Incident in production at {'1' * 40}, to {'0' * 40}, state rolled-back."
     found = first(own(shown, line))
     assert isinstance(found, Marker) and dict(found.values) == dict(rolled.values)
@@ -428,7 +425,7 @@ def test_s160_3_the_new_key_types_read_back() -> None:
 def test_s160_3_part_3es_keys_read_back(kind: str, values: dict[str, object], visible: str) -> None:
     # part 3e (#2960): shipmill's own `Part of #N`, and a project's or opportunity's typed answer
     marker = Marker.of(kind, REPO, **values)
-    shown, line = marker_text.render(marker)
+    shown, line = codec.render(marker)
     assert visible in shown
     found = first(own(shown, line))
     assert isinstance(found, Marker) and dict(found.values) == dict(marker.values)
@@ -437,13 +434,13 @@ def test_s160_3_part_3es_keys_read_back(kind: str, values: dict[str, object], vi
 def test_s160_3_render_refuses_a_parsed_marker_of_unknown_keys() -> None:
     newer = first(own("Waits on #12.", "<!-- shipmill:waits-on item=#12 since=2026-12-01 -->"))
     assert isinstance(newer, Marker)
-    with pytest.raises(ReleaseError, match="has no keys since"):
-        marker_text.render(newer)
+    with pytest.raises(ShipmillError, match="has no keys since"):
+        codec.render(newer)
 
 
 def test_s160_3_a_marker_is_always_spelled_alike() -> None:
     marker = Marker.of("incident", REPO, state="failing", tag="v1.4.0", env="production")
-    assert marker_text.render(marker) == (
+    assert codec.render(marker) == (
         "Incident in production at v1.4.0, state failing.",
         "<!-- shipmill:incident env=production tag=v1.4.0 state=failing -->",
     )
@@ -647,7 +644,7 @@ def test_s160_6_a_grammar_line_in_a_person_comment_is_no_marker() -> None:
 def test_s160_6_the_agent_marker_must_stand_on_its_own_line() -> None:
     text = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->\nquoting `<!-- shipmill:agent -->`"
     assert parsed(text) == ()
-    assert marker_text.opening(text, REPO) == ()
+    assert codec.opening(text, REPO) == ()
 
 
 def test_s160_6_opening_reads_the_pairs_that_open_a_text_as_parse_does_with_no_spot() -> None:
@@ -661,7 +658,7 @@ def test_s160_6_opening_reads_the_pairs_that_open_a_text_as_parse_does_with_no_s
         "Waits on #14.",
         "<!-- shipmill:waits-on item=#14 -->",
     )
-    found = marker_text.opening(text, REPO)
+    found = codec.opening(text, REPO)
     full = parsed(text)
     assert len(found) == 2 and len(full) == 4  # the pair past the prose is not an opening pair
     assert isinstance(found[0], Malformed) and found[0] == full[0]  # the same grammar, the same refusal
@@ -673,15 +670,15 @@ def test_s160_6_opening_reads_the_pairs_that_open_a_text_as_parse_does_with_no_s
 
 def test_s160_6_opening_leaves_out_a_pair_a_text_quotes() -> None:
     pair = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->"
-    assert marker_text.opening(own("The fixture reads:", "", "```", pair, "```"), REPO) == ()
-    assert marker_text.opening(own("```", pair, "```"), REPO) == ()  # a fence opens it, not the pair
+    assert codec.opening(own("The fixture reads:", "", "```", pair, "```"), REPO) == ()
+    assert codec.opening(own("```", pair, "```"), REPO) == ()  # a fence opens it, not the pair
 
 
 def test_s160_6_opening_checks_no_author_but_needs_the_agent_marker() -> None:
     line = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->"
-    assert marker_text.opening(line, REPO) == ()  # no agent marker: a person's prose
+    assert codec.opening(line, REPO) == ()  # no agent marker: a person's prose
     assert parsed(own(line), author=PERSON) == ()  # parse checks the App wrote it ...
-    kinds = [m.kind for m in marker_text.opening(own(line), REPO) if isinstance(m, Marker)]
+    kinds = [m.kind for m in codec.opening(own(line), REPO) if isinstance(m, Marker)]
     assert kinds == ["waits-on", "agent"]  # ... opening leaves that to its caller
 
 
@@ -689,9 +686,9 @@ def test_s160_6_opening_checks_no_author_but_needs_the_agent_marker() -> None:
 
 
 def test_s160_8_render_puts_the_visible_line_above_the_marker() -> None:
-    visible, line = marker_text.render(Marker.of("waits-on", REPO, item="#12"))
+    visible, line = codec.render(Marker.of("waits-on", REPO, item="#12"))
     assert (visible, line) == ("Waits on #12.", "<!-- shipmill:waits-on item=#12 -->")
-    visible, line = marker_text.render(Marker.of("relay", REPO, by="alice", question="body", own=True))
+    visible, line = codec.render(Marker.of("relay", REPO, by="alice", question="body", own=True))
     assert visible == "Decision by `@alice` on the body: their own answer."
     assert line == "<!-- shipmill:relay by=alice question=body own=yes -->"
 
@@ -728,16 +725,6 @@ def test_s160_9_every_kind_declares_keys_writers_meaning_and_template() -> None:
     for kind in MARKS.values():
         assert kind.writers and kind.meaning and kind.template
         assert all(isinstance(key, MarkKey) for key in kind.keys)
-
-
-def test_s160_9_the_codec_holds_no_kind_key_or_template() -> None:
-    source = (ROOT / "src/shipmill/marker_text.py").read_text(encoding="utf-8")
-    names = set(MARKS) | {key.name for kind in MARKS.values() for key in kind.keys}
-    words = {word for kind in MARKS.values() for key in kind.keys for word in key.words}
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            assert node.value not in names | words, f"marker_text.py names {node.value!r}, a registry entry"
-            assert not any(len(t) > 8 and t in node.value for t in (k.template for k in MARKS.values()))
 
 
 def markers_list() -> str:

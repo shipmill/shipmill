@@ -14,11 +14,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import model, verdict_row
+import shipmill
 from shipmill.commands.item_read import verdict_inputs
-from shipmill.errors import ReleaseError
-from shipmill.model import BaseHead, GateRecord, Rollup
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import verdict as items_verdict
+from shipmill.domain.items.item import Rollup
+from shipmill.domain.items.verdict import BaseHead
+from shipmill.domain.items.walk import GateRecord
 from shipmill.ops import item_answer
+from shipmill.store import verdict_row
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache
 from shipmill.store.files import NAME
@@ -43,7 +47,7 @@ from .test_s159_verdict_store import (
     stored_ready,
 )
 
-ROOT = Path(model.__file__).parent.parent.parent
+ROOT = Path(shipmill.__file__).parent.parent.parent
 SRC = ROOT / "src" / "shipmill"
 SHA7 = "a" * 7  # pull(9)'s head, as NOT_JUDGED names it
 
@@ -52,7 +56,7 @@ def judged(
     tmp_path: Path,
     work: Path | None,
     *args: str,
-    store: model.VerdictStore,
+    store: items_verdict.VerdictStore,
     base: dict[str, Any] | None = None,
     thread: dict[str, Any] | None = None,
 ) -> subprocess.CompletedProcess[str]:
@@ -132,9 +136,9 @@ def test_3076_n1_a_base_rollup_disagreeing_with_its_checks_still_keeps_nothing(t
 def test_3076_f5_a_key_that_is_no_json_object_is_refused_not_read_as_another_schema() -> None:
     row = {"pull": f"{REPO}#7", "key": "{not json"}
     for read in (verdict_row.schema_of, verdict_row.threads):
-        with pytest.raises(ReleaseError, match=f"{REPO}#7"):
+        with pytest.raises(ShipmillError, match=f"{REPO}#7"):
             read(row)
-    with pytest.raises(ReleaseError, match=f"{REPO}#7"):
+    with pytest.raises(ShipmillError, match=f"{REPO}#7"):
         verdict_row.matching({**row, "key": "[1]"}, pull_key())
 
 
@@ -162,7 +166,7 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
     names it rather than the gate not having judged it"""
 
     def graphql(query: str, variables: Any) -> dict[str, Any]:
-        raise ReleaseError("gh api graphql failed: HTTP 502")
+        raise ShipmillError("gh api graphql failed: HTTP 502")
 
     forge = Forge()
     forge.put(pull(9))
@@ -170,7 +174,7 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
     cache = Cache(tmp_path / "shipmill", forge, Clock(NOW), listed_mounts=LOCAL)
     try:
         built = verdict_inputs(clone, unlisted, None, True, graphql, source=lambda: False)
-        with pytest.raises(ReleaseError, match="HTTP 502"):
+        with pytest.raises(ShipmillError, match="HTTP 502"):
             built.base(PULL_REF, "main")
         store = Kept()
         store.put(PULL_REF, pull_key(), stored_ready())
@@ -200,7 +204,7 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
 def test_3076_f5_a_time_that_doesnt_parse_is_refused() -> None:
     assert item_answer.moment_of(None) is None
     assert item_answer.moment_of("2026-12-15T09:00:00+00:00") == dt.datetime(2026, 12, 15, 9, tzinfo=dt.UTC)
-    with pytest.raises(ReleaseError, match="'yesterday'"):
+    with pytest.raises(ShipmillError, match="'yesterday'"):
         item_answer.moment_of("yesterday")
 
 
@@ -256,7 +260,7 @@ def test_3076_f7_a_row_keyed_by_the_old_spelling_just_misses(tmp_path: Path) -> 
     store = Kept()
     judged(tmp_path, None, "--tool", "Shipmill == 0.342.0", store=store)
     [(pulled, found, verdict)] = store.puts
-    typed = model.VerdictKey(
+    typed = items_verdict.VerdictKey(
         found.pull,
         found.head,
         found.checks,

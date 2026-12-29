@@ -11,19 +11,18 @@ from typing import Any
 
 import pytest
 
-from shipmill import marker_text
-from shipmill.agent_marker import marked
 from shipmill.commands._script_retro import proposals
 from shipmill.commands.marker_render import render
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import red_base
 from shipmill.domain.gate.red_base import OpenItem
 from shipmill.domain.items import pool_record
-from shipmill.domain.marks import pool_marks, rule_proposal
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks import codec, pool_marks, rule_proposal
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Malformed
 from shipmill.forge import pool_reads
 from shipmill.forge.merge_reads import open_item
-from shipmill.model import Malformed
-from shipmill.operations import Code, Refused
+from shipmill.ops.refusal import Code, Refused
 
 from . import asks
 from .pool_world import (
@@ -98,7 +97,7 @@ def test_s160_7_a_run_holds_a_utc_minute_and_digests() -> None:
         lambda: pool_marks.Run(AT, None, "0f3a9c2e"),
         lambda: pool_marks.run_pairs(pool_marks.Run(AT)),
     ):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             bad()
 
 
@@ -156,7 +155,7 @@ def test_s160_7_a_rule_proposal_opens_with_its_pair_and_reads_back() -> None:
     legacy = "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->"
     assert rule_proposal.rule_proposal(asks.filed(legacy, "## Rule")) is None  # D3
     assert rule_proposal.PLACES == ("lint", "type", "import", "test", "prose")  # D15: a word of five
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         rule_proposal.RuleProposal((41, 57), "docs")
 
 
@@ -232,5 +231,5 @@ def test_s160_3_a_session_files_its_ask_through_shipmill_gh(head: str) -> None:
 
 
 def test_s160_7_marker_text_reads_the_pools_pairs_alike() -> None:
-    found = marker_text.opening(marked(pool_record.run_comment(AT, "0f3a9c2e", "1b2c3d4e", 0, [])), pool_marks.REPO)
+    found = codec.opening(marked(pool_record.run_comment(AT, "0f3a9c2e", "1b2c3d4e", 0, [])), pool_marks.REPO)
     assert [m.kind for m in found if not isinstance(m, Malformed)] == ["pool-run", "pool-state"]

@@ -9,15 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import model
+import shipmill
 from shipmill.domain.gate import start
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.start import Candidate, Facts, Room
 from shipmill.domain.gate.start_record import Hold, Start
-from shipmill.domain.items import graph_build
+from shipmill.domain.items import graph as items_graph
+from shipmill.domain.items import graph_build, label
+from shipmill.domain.items import verdict as items_verdict
 from shipmill.domain.items.clause import Clause, HoldState, Kind
-from shipmill.item_list import Blocker, Source
-from shipmill.model import EdgeType, Holder, ItemGraph, ItemRef
+from shipmill.domain.items.graph import EdgeType, ItemGraph
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.listing import Blocker, Source
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 from shipmill.store.cache import Cache
 
@@ -32,7 +36,7 @@ from .test_s161_items_show import WIP, answer, candidate
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
 SRC = Path(start.__file__).parent
-MODEL = Path(model.__file__)
+MODEL = Path(shipmill.__file__).parent / "domain" / "items" / "graph.py"
 REPO = "shipmill/shipmill"
 NOW = dt.datetime(2026, 12, 19, 13, 40, tzinfo=dt.UTC)
 HOUR = dt.timedelta(hours=1)
@@ -59,11 +63,11 @@ def subject(*holds: Hold, facts: Facts | None = None, **fields: object) -> start
     return start.IssueTake(N, True, **(found | fields))  # type: ignore[arg-type]
 
 
-def entries(take: model.Take) -> list[tuple[str, ItemRef | None, str, str]]:
+def entries(take: items_graph.Take) -> list[tuple[str, ItemRef | None, str, str]]:
     return [(b.clause, b.on, b.clears, b.who.value) for b in take.because]
 
 
-def row(take: model.Take) -> tuple[str, str]:
+def row(take: items_graph.Take) -> tuple[str, str]:
     return take.answer.value, take.action.value
 
 
@@ -73,7 +77,7 @@ def row(take: model.Take) -> tuple[str, str]:
 def test_s162_9_no_module_but_start_builds_a_take_or_a_because() -> None:
     builders = []
     for path in source_tree.files():
-        if path in (SRC / "start.py", MODEL):  # model.py declares them, start.py builds them
+        if path in (SRC / "start.py", MODEL):  # graph.py declares them, start.py builds them
             continue
         for node in source_tree.nodes(path):
             if not isinstance(node, ast.Call):
@@ -286,7 +290,7 @@ def test_s162_11_ready_queued_and_pending() -> None:
     assert row(pending) == ("no", "land") and [(b.clause, b.who) for b in pending.because] == [("ci", Holder.NOBODY)]
 
 
-@pytest.mark.parametrize("word", sorted(model.VERDICT_WORDS - {"READY", "PENDING"}))
+@pytest.mark.parametrize("word", sorted(items_verdict.VERDICT_WORDS - {"READY", "PENDING"}))
 def test_s162_11_another_word_is_the_maintainers_or_the_gates(word: str) -> None:
     mine = start.take(pulled(verdict=verdict(word, "maintainer", "gate")), NOW)
     assert row(mine) == ("no", "none")
@@ -371,7 +375,7 @@ def invariants(graph: ItemGraph) -> None:
 
 def test_s162_13_needs_and_clears_read_off_the_take_on_items_shows_graphs(cache: Cache, lone: Forge) -> None:
     lone.put(issue(40))
-    lone.put(issue(77, labels=model.Labels.of(["shipmill-hold"])))
+    lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
     base = {"kind": "blocker", "on": f"{REPO_W}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
     record = {"unheld": "NEEDS_PR", "holds": [base]}
     graphs = [

@@ -9,11 +9,11 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import REGISTRY, Deprecation, Registry
 from shipmill.domain.items.repo_labels import LabelledItems, RepoLabel
-from shipmill.errors import ReleaseError
 from shipmill.forge.doctor_hub import parse_labelled_items, parse_repo_labels
-from shipmill.label_registry import REGISTRY, Deprecation, Registry
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import a_row, doctor
@@ -169,16 +169,16 @@ def test_parse_repo_labels_reads_each_page_line_and_fails_on_a_malformed_one() -
         json.dumps(x) for x in ({"name": "bug", "description": None}, {"name": "a b", "description": "d"})
     )
     assert parse_repo_labels(lines + "\n") == (RepoLabel("bug", ""), RepoLabel("a b", "d"))
-    with pytest.raises(ReleaseError, match="no named label"):
+    with pytest.raises(ShipmillError, match="no named label"):
         parse_repo_labels('{"description": "d"}')
 
 
 def test_parse_labelled_items_fails_loudly_on_an_incomplete_or_malformed_answer() -> None:
     answer = {"total_count": 3, "incomplete_results": False, "items": [{"number": 2}, {"number": 1}]}
     assert parse_labelled_items(answer, "blocked") == LabelledItems((2, 1), 3)
-    with pytest.raises(ReleaseError, match="incomplete"):
+    with pytest.raises(ShipmillError, match="incomplete"):
         parse_labelled_items({**answer, "incomplete_results": True}, "blocked")
-    with pytest.raises(ReleaseError, match="no count"):
+    with pytest.raises(ShipmillError, match="no count"):
         parse_labelled_items({"items": []}, "blocked")
-    with pytest.raises(ReleaseError, match="no numbered items"):
+    with pytest.raises(ShipmillError, match="no numbered items"):
         parse_labelled_items({**answer, "items": [{"title": "x"}]}, "blocked")

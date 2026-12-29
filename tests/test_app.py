@@ -12,16 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
 from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Installation, default_key
 from shipmill.domain.gate.app_permissions import PERMISSIONS, Access
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer, jwt
 from shipmill.forge.app_installation import app_check, app_login, installation
 from shipmill.host.app_key import Openssl, check_key
 from shipmill.host.plugin import SWITCHED
+from shipmill.policy.agents import AgentsConfig
 
 from .conftest import inited_checkout
 from .test_gate import NOW, write_config
@@ -97,7 +97,7 @@ def test_s004_1_app_id_is_unset_by_default_and_read_when_given(tmp_path: Path) -
 )
 def test_s004_1_a_bad_app_id_is_refused_naming_the_key(tmp_path: Path, value: str, message: str) -> None:
     write_config(tmp_path, f'[agents]\nprompt = "/t"\napp_id = {value}\n')
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         AgentsConfig.load(tmp_path)
 
 
@@ -109,7 +109,7 @@ def test_s004_2_the_cli_passes_app_key_to_the_gate(tmp_path: Path) -> None:
     write_config(tmp_path, '[agents]\nprompt = "/t"\n')
     inited_checkout(tmp_path, "https://github.com/x/y.git")
     switched = {"PATH": os.environ["PATH"], SWITCHED: "0.0.1"}  # so no plugin is read and nothing re-executes
-    with pytest.raises(ReleaseError, match="not romamo/demo"):
+    with pytest.raises(ShipmillError, match="not romamo/demo"):
         gate_command(
             ["--repo", str(tmp_path), REPO, "--app-key", str(tmp_path / "k.pem")],
             Machine(environ=switched, home=tmp_path / "home"),
@@ -121,7 +121,7 @@ def test_s004_2_without_app_key_the_gate_reads_the_default_path(tmp_path: Path) 
     expected = home / ".config" / "shipmill" / f"app-{APP_ID}.pem"
     assert default_key(APP_ID, home) == expected
     check = app_check(REPO, None, home, FakeSigner(), FakeApi())
-    with pytest.raises(ReleaseError, match=f"no App private key at {expected}"):
+    with pytest.raises(ShipmillError, match=f"no App private key at {expected}"):
         check(APP_ID)
     expected.parent.mkdir(parents=True)
     key_file(expected.parent).rename(expected)
@@ -143,7 +143,7 @@ def test_s004_2_app_key_overrides_the_default_path(tmp_path: Path) -> None:
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o644])
 def test_s004_3_a_key_readable_by_group_or_others_is_refused(tmp_path: Path, mode: int) -> None:
     key = key_file(tmp_path, mode)
-    with pytest.raises(ReleaseError, match=f"{key} is readable by group or others; run `chmod 600 {key}`"):
+    with pytest.raises(ShipmillError, match=f"{key} is readable by group or others; run `chmod 600 {key}`"):
         check_key(key)
 
 
@@ -234,12 +234,12 @@ def test_a_bad_app_answer_is_refused(answer: Answer, message: str) -> None:
         def post(self, path: str, token: str, body: Mapping[str, object]) -> Answer:
             raise AssertionError(f"unexpected POST {path}")
 
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         installation(APP_ID, REPO, "t", Api())
 
 
 def test_an_unknown_access_is_refused() -> None:
-    with pytest.raises(ReleaseError, match="unknown access 'owner'"):
+    with pytest.raises(ShipmillError, match="unknown access 'owner'"):
         installation(APP_ID, REPO, "t", FakeApi(permissions=dict(GRANTED, contents="owner")))
 
 

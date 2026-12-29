@@ -15,16 +15,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
 from shipmill.commands.gate import host_login
-from shipmill.config import Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
-from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import spawn_detached
 from shipmill.host.git import Git, state_dir
 from shipmill.host.launchd import build
 from shipmill.host.processes import start_time
+from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.table import Table
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.session_log import SESSIONS
@@ -115,7 +115,7 @@ def test_s005_1_mode_defaults_to_interactive_and_reads_what_is_given() -> None:
     ],
 )
 def test_s005_1_a_bad_mode_exits_2_naming_the_key(line: str, message: str) -> None:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         agents(line + "\n")
     assert str(caught.value) == f"shipmill.toml [agents]: {message}"
 
@@ -208,7 +208,7 @@ def test_s005_6_the_login_is_read_with_gh_api_user() -> None:
 
 @pytest.mark.parametrize("printed", ["", "\n", "not a login\n", "amy@x\n", "a" * 40 + "\n"])
 def test_s005_6_a_login_that_isnt_one_exits_2(printed: str) -> None:
-    with pytest.raises(ReleaseError, match="not a GitHub login"):
+    with pytest.raises(ShipmillError, match="not a GitHub login"):
         host_login(Path("/w"), lambda cmd, cwd: printed)
 
 
@@ -216,7 +216,7 @@ def test_s005_6_no_gh_exits_2() -> None:
     def missing(cmd: list[str], cwd: Path) -> str:
         raise FileNotFoundError(2, "No such file or directory", "gh")
 
-    with pytest.raises(ReleaseError, match="gh is not on PATH"):
+    with pytest.raises(ShipmillError, match="gh is not on PATH"):
         host_login(Path("/w"), missing)
 
 
@@ -265,7 +265,7 @@ def test_s005_19_the_launch_returns_without_waiting_and_its_start_time_is_read(t
 
 
 def test_s005_19_a_command_that_cant_start_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="could not start"):
+    with pytest.raises(ShipmillError, match="could not start"):
         spawn_detached([str(tmp_path / "no-claude"), "-p"], tmp_path, tmp_path / "x.log", os.environ)
 
 
@@ -290,7 +290,7 @@ def test_s005_20_a_malformed_headless_record_exits_2(checkout: Git, extra: dict[
     path.parent.mkdir(parents=True)
     record = {"fingerprint": "f", "session": str(SESSION), "at": NOW.isoformat(), **extra}
     path.write_text(json.dumps(record), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="is malformed"):
+    with pytest.raises(ShipmillError, match="is malformed"):
         load_launch(path)
 
 
@@ -299,7 +299,7 @@ def test_s005_20_a_headless_record_needs_a_uuid_session(checkout: Git) -> None:
     path.parent.mkdir(parents=True)
     record = {"fingerprint": "f", "session": "s1", "at": NOW.isoformat(), "mode": "headless", "pid": 1, "started": "x"}
     path.write_text(json.dumps(record), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="is malformed"):
+    with pytest.raises(ShipmillError, match="is malformed"):
         load_launch(path)
 
 
@@ -309,7 +309,7 @@ def test_s005_20_a_headless_record_whose_session_isnt_a_string_exits_2(checkout:
     path.parent.mkdir(parents=True)
     record = {"fingerprint": "f", "session": session, "at": NOW.isoformat(), "mode": "headless", "pid": 1}
     path.write_text(json.dumps({**record, "started": "x"}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="is malformed"):
+    with pytest.raises(ShipmillError, match="is malformed"):
         load_launch(path)
 
 

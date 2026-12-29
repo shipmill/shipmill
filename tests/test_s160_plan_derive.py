@@ -13,11 +13,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, model, plan_rule, question_family
-from shipmill.agent_marker import marked
-from shipmill.domain.items import item_rules, plan_rows, readings
+from shipmill import item_facts
+from shipmill.domain.items import item, item_rules, plan_rows, plan_rule, readings, walk
+from shipmill.domain.items import state as items_state
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.walk import GateRecord, Walk, WalkReading
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import Marker
 from shipmill.forge import plan_reads
-from shipmill.model import GateRecord, Holder, Marker, Walk, WalkReading
 from shipmill.store.cache import Cache
 
 from . import answer_shown, plans, triage_rules, verdicts
@@ -139,13 +143,13 @@ def intake_row(issue: dict[str, Any]) -> plan_rows.PlanRow:
     return plan_rows.dated(row, issue, NOW, BOT, MAINTAINERS)
 
 
-def facts_of(issue: dict[str, Any]) -> model.ItemFacts:
+def facts_of(issue: dict[str, Any]) -> item.ItemFacts:
     owner, _, name = REPO.partition("/")
     return item_facts.issue_facts(issue, (owner, name))
 
 
-def derived(*issues: dict[str, Any]) -> dict[int, model.Triaged]:
-    _, found = model.derive(tuple(facts_of(i) for i in issues), GateRecord(), NOW, rules())
+def derived(*issues: dict[str, Any]) -> dict[int, items_state.Triaged]:
+    _, found = walk.derive(tuple(facts_of(i) for i in issues), GateRecord(), NOW, rules())
     return {r.number: t for r, t in found.items()}
 
 
@@ -155,7 +159,7 @@ def test_s160_25_derive_gives_intakes_plan_row_and_answer_date(number: int) -> N
     found = derived(FIXTURE[number])[number]
     assert (row.state, row.answer_by) == EXPECTED[number]
     assert (found.state, found.answer_by) == (row.state, row.answer_by)
-    assert (found.row, found.held_by, found.tier) == (model.PLAN_ROW, Holder.MAINTAINER, None)
+    assert (found.row, found.held_by, found.tier) == (items_state.PLAN_ROW, Holder.MAINTAINER, None)
     assert found.note == f"waits on your accept, answer by {row.answer_by}"
 
 
@@ -166,12 +170,12 @@ def test_s160_25_derive_reads_every_plan_of_the_fixture_at_once() -> None:
 
 def test_s160_25_the_walk_words_a_plans_reason_as_derive_gives_its_note() -> None:
     plan = plan_rule.Open("PLAN_OVERDUE", dt.date(2026, 12, 8))
-    assert f"{model.PLAN_ROW}: {plan.note}" == "PLAN_OPEN: waits on your accept, answer by 2026-12-08"
+    assert f"{items_state.PLAN_ROW}: {plan.note}" == "PLAN_OPEN: waits on your accept, answer by 2026-12-08"
 
 
 def ticked(number: int, row: plan_rows.PlanRow) -> GateRecord:
     """The gate's last tick, which walked the plan waiting on the maintainer"""
-    reason = f"{model.PLAN_ROW}: {model.plan_waits(row.answer_by)}"
+    reason = f"{items_state.PLAN_ROW}: {items_state.plan_waits(row.answer_by)}"
     return GateRecord(NOW, {ref(number): WalkReading(Walk.WAITING, reason, Holder.MAINTAINER)})
 
 
@@ -188,7 +192,7 @@ def test_s160_25_items_show_reads_the_plan_on_its_row(tmp_path: Path, number: in
     finally:
         cache.close()
     assert shown.reading is not None
-    assert (shown.reading.item.state, shown.reading.item.row) == (row.state, model.PLAN_ROW)
+    assert (shown.reading.item.state, shown.reading.item.row) == (row.state, items_state.PLAN_ROW)
 
 
 @pytest.mark.parametrize(("issue", "state"), [(HELD, "PLAN_HELD"), (HELD_ON, "PLAN_HELD")])

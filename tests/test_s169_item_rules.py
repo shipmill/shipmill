@@ -4,7 +4,6 @@ modules import each name back. What each rule answers is held by the tests writt
 which reach it by its old name"""
 
 import datetime as dt
-import importlib
 import inspect
 import json
 import subprocess
@@ -13,7 +12,6 @@ import sys
 import pytest
 
 from shipmill import item_facts
-from shipmill.domain import grammar
 from shipmill.domain.items import item_rules, item_text, triage_states
 from shipmill.forge import item_facts as codec
 
@@ -32,20 +30,9 @@ def names(path: str) -> set[str]:
 
 
 def test_s169_14_the_rules_and_the_state_table_are_domains() -> None:
-    """S-169-14: `domain/items/item_rules.py` declares the rules and `STATES`, and the old module holds
-    import lines alone, each name the same object"""
+    """S-169-14: `domain/items/item_rules.py` declares the rules and `STATES`"""
     ours = names("domain/items/item_rules.py")
     assert {"STATES", "StateRow", "TriageRules", "classify_open", "read_state", "pull_row", "held_by"} <= ours
-    assert declared("item_rules.py") == set()
-    assert {i.target for i in imports(SRC, SRC / "item_rules.py")} == {
-        "shipmill.domain.grammar",
-        "shipmill.domain.items.item_rules",
-        "shipmill.domain.items.item_text",
-    }
-    old = importlib.import_module("shipmill.item_rules")
-    for one in ours:
-        assert getattr(old, one) is getattr(item_rules, one), one
-    assert old.SEGMENT is grammar.SEGMENT and old.glob_regex is grammar.glob_regex
 
 
 def test_s169_14_what_the_rules_read_of_a_text_is_domains() -> None:

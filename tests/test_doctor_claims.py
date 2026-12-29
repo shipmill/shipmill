@@ -4,7 +4,7 @@ import pytest
 
 from shipmill.commands._doctor.agent_rows import CLAIMS
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.launchd_jobs import job_every
 
 from .conftest import Repo

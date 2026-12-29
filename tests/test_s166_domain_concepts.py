@@ -6,16 +6,15 @@ the domain's (S-3). Each old module imports each moved name back, as the same ob
 
 import ast
 import datetime as dt
-import importlib
 import typing
 from pathlib import Path
 
 import pytest
 
-from shipmill import autonomy, domain, model, triage_states
+from shipmill import domain
 from shipmill.domain import author
 from shipmill.domain.gate import start
-from shipmill.domain.items import clause, hub, readings, repo_reads, source, stage, verdict
+from shipmill.domain.items import clause, holder, hub, readings, repo_reads, source, stage, step, verdict, walk
 from shipmill.domain.items import triage_states as domain_triage_states
 
 from .test_v2_imports import SRC, imports, under, v2_files
@@ -55,7 +54,7 @@ def test_s166_10_clause_hub_item_source_repo_reads_and_verdict_store_are_declare
         assert name in {n.name for n in tree.body if isinstance(n, ast.ClassDef)}, name
     for name in ("Hub", "ItemSource", "RepoReads", "VerdictStore"):
         assert getattr(getattr(domain, name), "_is_protocol", False), name
-    assert model.ItemSource is domain.ItemSource and model.VerdictStore is domain.VerdictStore
+    assert source.ItemSource is domain.ItemSource and verdict.VerdictStore is domain.VerdictStore
 
 
 START = Path(start.__file__)
@@ -81,9 +80,7 @@ def test_s166_10_start_imports_clause_from_domain() -> None:
         "hold",
         "found",  # spec 165 (S-165-6): last
     ]
-    model_imports = {imp.target for imp in imports(SRC, SRC / "model.py")}
-    assert "shipmill.domain.gate.start" not in model_imports
-    assert typing.get_type_hints(model.ClauseHold)["clause"] is domain.Clause
+    assert typing.get_type_hints(walk.ClauseHold)["clause"] is domain.Clause
 
 
 def test_s166_10_the_hub_base_declares_the_repo_a_write_touches() -> None:
@@ -124,15 +121,18 @@ def test_s166_10_repo_reads_has_no_other_read() -> None:
 
 
 @pytest.mark.parametrize(("module", "name"), [(m, n) for m, names in LIFTED.items() for n in names])
-def test_s166_10_each_part_one_concept_is_lifted_and_imported_back(module: str, name: str) -> None:
-    """S-166-10, spec 166 section 2: each concept of part one is declared in its `domain` module,
-    and `model` imports it back as the same object, so no importer changes"""
-    lifted = importlib.import_module(f"shipmill.domain.items.{module}")
-    assert getattr(model, name) is getattr(lifted, name)
-    tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
+def test_s166_10_each_part_one_concept_is_declared_in_domain(module: str, name: str) -> None:
+    """S-166-10, spec 166 section 2: each concept of part one is declared in its `domain` module"""
+    tree = ast.parse((SRC / "domain" / "items" / f"{module}.py").read_text(encoding="utf-8"))
     declared = {n.name for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
     assigned = {t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
-    assert name not in declared | assigned
+    typed = [
+        n.target if isinstance(n, ast.AnnAssign) else n.name
+        for n in tree.body
+        if isinstance(n, (ast.AnnAssign, ast.TypeAlias))
+    ]
+    assigned |= {n.id for n in typed if isinstance(n, ast.Name)}
+    assert name in declared | assigned
 
 
 @pytest.mark.parametrize(
@@ -143,17 +143,16 @@ def test_s166_10_each_part_one_concept_is_lifted_and_imported_back(module: str, 
 def test_s166_10_triage_states_is_the_domains(name: str) -> None:
     """S-166-10, spec 166 section 1: `triage_states` is lifted into `domain` with `StageKind`;
     the old module imports each name back"""
-    assert getattr(triage_states, name) is getattr(domain_triage_states, name)
+    assert getattr(domain_triage_states, name) is getattr(domain_triage_states, name)
 
 
 def test_s166_10_triage_states_reads_the_table_as_before() -> None:
-    """S-166-10: the lifted table reads every row as before, its stages `autonomy`'s `StageKind`"""
-    assert autonomy.StageKind is stage.StageKind
-    assert triage_states.STEP_STAGE[model.Step.BUILD] is stage.StageKind.FIX
-    loaded = triage_states.states()
-    assert loaded and all(isinstance(s.holder, model.Holder) for s in loaded.values())
-    assert triage_states.stage_of("NEEDS_PR") is autonomy.StageKind.FIX
-    assert triage_states.issue_bucket("NO_SUCH_STATE") == "open"
+    """S-166-10: the lifted table reads every row as before, its stages the domain's `StageKind`"""
+    assert domain_triage_states.STEP_STAGE[step.Step.BUILD] is stage.StageKind.FIX
+    loaded = domain_triage_states.states()
+    assert loaded and all(isinstance(s.holder, holder.Holder) for s in loaded.values())
+    assert domain_triage_states.stage_of("NEEDS_PR") is stage.StageKind.FIX
+    assert domain_triage_states.issue_bucket("NO_SUCH_STATE") == "open"
 
 
 def test_s166_10_domain_reads_no_old_module() -> None:

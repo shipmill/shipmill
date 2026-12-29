@@ -13,14 +13,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import triage_states
 from shipmill.commands import states
 from shipmill.commands._states import counts as state_counts
-from shipmill.deprecations_report import RepoName
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import RETENTION
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.walk_order import KINDS as TIERS
-from shipmill.errors import ReleaseError
+from shipmill.domain.grammar import RepoName
+from shipmill.domain.items import triage_states
 from shipmill.host.git import Git, state_dir
 from shipmill.present import plain
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, append
@@ -243,10 +243,10 @@ def test_s129_6_a_window_above_30_days_exits_2_naming_the_retention_and_the_defa
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for text in ("31d", "721h", "99999999999d", "1" * 5000 + "d"):  # too long for a timedelta, then for int()
-        with pytest.raises(ReleaseError, match=r"retention: ticks.jsonl and sessions.jsonl keep 30 days \(D-122\)"):
+        with pytest.raises(ShipmillError, match=r"retention: ticks.jsonl and sessions.jsonl keep 30 days \(D-122\)"):
             state_counts.Window.parse(text)
     for text in ("today", "1٠d"):  # the last a non-ASCII digit, never read as 10 days
-        with pytest.raises(ReleaseError, match="<N>d or <N>h"):
+        with pytest.raises(ShipmillError, match="<N>d or <N>h"):
             state_counts.Window.parse(text)
     assert state_counts.Window.parse("720h").span == RETENTION
     assert state_counts.Window.parse("1h").span == dt.timedelta(hours=1)
@@ -442,7 +442,7 @@ def test_s129_9_json_holds_only_repo_and_host_names_windows_and_counts(
 def test_s129_9_json_refuses_a_row_named_by_no_kind(tmp_path: Path) -> None:
     """A row is named by its kind, and anything else might be an item's text, so it never prints"""
     state = gate(tmp_path, [line(at(10), "LAUNCH", "s1", f"#{SECRET} secret", (SECRET,))])
-    with pytest.raises(ReleaseError, match="no kind name"):
+    with pytest.raises(ShipmillError, match="no kind name"):
         report([(REPO, state)])
 
 

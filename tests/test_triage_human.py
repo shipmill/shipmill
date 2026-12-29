@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_rules
+from shipmill import item_facts
 from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.items import closed_rules, triage_rows
-from shipmill.model import ItemRef
+from shipmill.domain.items import closed_rules, item_rules, triage_rows
+from shipmill.domain.reference import ItemRef
 from shipmill.state import triage as triage_state
 
 from . import threads, triage_rules, watch_out

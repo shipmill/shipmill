@@ -6,15 +6,15 @@ from collections.abc import Callable
 
 import pytest
 
-from shipmill import question_family as qf
-from shipmill.agent_marker import marked
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
 
 UNTIL = dt.datetime(2027, 1, 1, tzinfo=dt.UTC)
 HEAD = "a" * 40
-DECIDED = qf.pair(qf.DECIDED_KIND, zone="accepted-spec", until=UNTIL, head=HEAD)
-QUESTION = qf.pair(qf.QUESTION_KIND, zone="accepted-spec", to="amy", head=HEAD)
-WITHDRAWN = qf.pair(qf.WITHDRAWN_KIND)
-REFUSED = qf.pair(qf.REFUSED_KIND, reason="format")
+DECIDED = question_family.pair(question_family.DECIDED_KIND, zone="accepted-spec", until=UNTIL, head=HEAD)
+QUESTION = question_family.pair(question_family.QUESTION_KIND, zone="accepted-spec", to="amy", head=HEAD)
+WITHDRAWN = question_family.pair(question_family.WITHDRAWN_KIND)
+REFUSED = question_family.pair(question_family.REFUSED_KIND, reason="format")
 
 
 def fenced(pair: str) -> str:
@@ -28,37 +28,46 @@ def quoted(pair: str) -> str:
 
 
 def test_s160_8_the_opening_pairs_say_what_a_comment_is() -> None:
-    assert qf.decided(marked(f"{DECIDED}\n@amy Decided without waiting: x")) == qf.Decided("accepted-spec", UNTIL, HEAD)
+    assert question_family.decided(marked(f"{DECIDED}\n@amy Decided without waiting: x")) == question_family.Decided(
+        "accepted-spec", UNTIL, HEAD
+    )
     asked = marked(f"{QUESTION}\n{REFUSED}\nRelay not counted: format\n@amy Decision needed: x")
-    assert (qf.is_question(asked), qf.head(asked)) == (True, HEAD)
-    assert qf.withdrawn(marked(f"{WITHDRAWN}\nNo longer needed."))
+    assert (question_family.is_question(asked), question_family.head(asked)) == (True, HEAD)
+    assert question_family.withdrawn(marked(f"{WITHDRAWN}\nNo longer needed."))
 
 
 @pytest.mark.parametrize("wrap", [fenced, quoted], ids=["fenced", "past-the-first-line"])
 def test_s160_8_a_quoted_decided_pair_is_no_decided_comment(wrap: Callable[[str], str]) -> None:
     body = wrap(DECIDED)
-    assert qf.decided(body) is None and not qf.is_decided(body)
+    assert question_family.decided(body) is None and not question_family.is_decided(body)
 
 
 @pytest.mark.parametrize("wrap", [fenced, quoted], ids=["fenced", "past-the-first-line"])
 def test_s160_8_a_quoted_question_pair_is_no_question(wrap: Callable[[str], str]) -> None:
     body = wrap(QUESTION)
-    assert not qf.is_question(body) and qf.head(body) is None and qf.zone(body) is None
+    assert (
+        not question_family.is_question(body)
+        and question_family.head(body) is None
+        and question_family.zone(body) is None
+    )
 
 
 @pytest.mark.parametrize("wrap", [fenced, quoted], ids=["fenced", "past-the-first-line"])
 def test_s160_8_a_quoted_withdrawn_pair_takes_nothing_back(wrap: Callable[[str], str]) -> None:
-    assert not qf.withdrawn(wrap(WITHDRAWN))
+    assert not question_family.withdrawn(wrap(WITHDRAWN))
 
 
 @pytest.mark.parametrize(
     ("pair", "reads"),
     [
-        (QUESTION, lambda body: qf.is_question(body)),
-        (DECIDED, lambda body: qf.is_decided(body)),
-        (WITHDRAWN, lambda body: qf.withdrawn(body)),
-        (qf.relay_pair("o/r", by="amy", option=1), lambda body: qf.is_relay(body)),
-        (qf.pair(qf.NOTE_KIND, by="amy", choice="keep it"), lambda body: qf.note(body) is not None),
+        (QUESTION, lambda body: question_family.is_question(body)),
+        (DECIDED, lambda body: question_family.is_decided(body)),
+        (WITHDRAWN, lambda body: question_family.withdrawn(body)),
+        (question_family.relay_pair("o/r", by="amy", option=1), lambda body: question_family.is_relay(body)),
+        (
+            question_family.pair(question_family.NOTE_KIND, by="amy", choice="keep it"),
+            lambda body: question_family.note(body) is not None,
+        ),
     ],
     ids=["question", "decided", "withdrawn", "relay", "note"],
 )

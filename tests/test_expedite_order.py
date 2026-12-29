@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import Handed
 from shipmill.domain.gate.gate_session import GateSession
@@ -23,7 +24,6 @@ from shipmill.domain.gate.walk_order import order
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items import triage_context, triage_rows
-from shipmill.errors import ReleaseError
 from shipmill.forge import triage_reads
 from shipmill.reconcile.walk import Rows
 from shipmill.state import triage as triage_state
@@ -322,7 +322,7 @@ def test_s070_4_the_gate_reads_the_expedite_mark_and_its_fingerprint_is_unchange
     (fast,) = parse_findings(json.dumps(row | {"expedite": True}))
     assert (plain.expedite, fast.expedite) == (False, True)
     assert fingerprint([plain]) == fingerprint([fast])
-    with pytest.raises(ReleaseError, match="expedite must be true or false"):
+    with pytest.raises(ShipmillError, match="expedite must be true or false"):
         parse_findings(json.dumps(row | {"expedite": "yes"}))
 
 

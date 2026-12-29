@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 
 from shipmill.commands import window as window_command
-from shipmill.config import Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.window import Hold, queued
-from shipmill.errors import ReleaseError
 from shipmill.forge import held_merges
 from shipmill.ops.refusal import HOLD_CODES
 from shipmill.policy.land_window import LandWindow, WindowState, at, read
+from shipmill.policy.table import Table
 
 from .conftest import POLICY, Repo
 from .doctoring import doctor
@@ -291,7 +291,7 @@ def test_s056_3_a_label_reads_its_next_page_only_while_it_may_hold_a_newer_merge
 def test_s056_3_reads_are_bounded_and_one_that_cant_tell_is_refused() -> None:
     stale = [pr("2026-01-01T00:00:00Z", "2026-11-16T08:30:00Z")] * (held_merges.MERGED_PAGE * held_merges.MERGED_PAGES)
     github = FakeGraphql({"a": [*stale, pr("2026-11-16T08:20:00Z")]})
-    with pytest.raises(ReleaseError, match="can't tell the last held merge"):
+    with pytest.raises(ShipmillError, match="can't tell the last held merge"):
         held_merges.last_held_merge(github, ["a"])
     assert len(github.queries) == held_merges.MERGED_PAGES
 
@@ -317,7 +317,7 @@ def test_s056_3_a_malformed_answer_is_refused(answer: dict[str, Any]) -> None:
         def graphql(self, query: str) -> Any:
             return answer
 
-    with pytest.raises(ReleaseError, match="gh api graphql printed"):
+    with pytest.raises(ShipmillError, match="gh api graphql printed"):
         held_merges.last_held_merge(Answer(), ["a"])
 
 

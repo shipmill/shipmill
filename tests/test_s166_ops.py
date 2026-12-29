@@ -11,7 +11,8 @@ import pytest
 
 from shipmill import operations, ops
 from shipmill.domain import ShipmillError
-from shipmill.model import ItemRef, StoredRefusal, StoredVerdict
+from shipmill.domain.items.verdict import StoredRefusal, StoredVerdict
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer, stored
 from shipmill.ops.result import internal, refused
 

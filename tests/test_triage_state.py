@@ -13,13 +13,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
 from shipmill.commands import state_triage
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items import closed_rules, item_text, triage_patch, triage_rows, triage_text
+from shipmill.domain.items import closed_rules, item_rules, item_text, triage_patch, triage_rows, triage_text
 from shipmill.domain.marks import verdicts as verdict_marks
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import graphql_pages, item_facts, repo_reads, triage_facts, triage_queries
-from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 from shipmill.store import triage_snapshot
 

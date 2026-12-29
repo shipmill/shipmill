@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
-from shipmill.config import Table
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.host.git import Git
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.table import Table
 
 from .test_worktrees import run
 
@@ -80,5 +80,5 @@ def test_886_catch_up_defaults_to_true() -> None:
 
 @pytest.mark.parametrize("value", ["false", 0, 1, "no"])
 def test_886_the_config_refuses_a_catch_up_that_is_not_a_boolean(value: object) -> None:
-    with pytest.raises(ReleaseError, match="catch_up"):
+    with pytest.raises(ShipmillError, match="catch_up"):
         agents(catch_up=value)

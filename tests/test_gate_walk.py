@@ -14,9 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
-from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.config import Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes, Marker, Pull
 from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
@@ -26,12 +24,14 @@ from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, SweepFailed, Swept, sweep_due
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import check
 from shipmill.host.git import Git, state_dir
-from shipmill.model import ItemRef
+from shipmill.policy.agents import AgentsConfig, Mode
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
 from shipmill.policy.land_window import LandWindow, window_change
 from shipmill.policy.land_window import read as read_window
+from shipmill.policy.table import Table
 from shipmill.reconcile.state_read import StateRead
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.launches import RECORD, save_launch
@@ -228,7 +228,7 @@ class Gh:
         self.paths.append(path)
         found = re.fullmatch(rf"repos/{REPO}/actions/(?:workflows/(?P<file>[^/]+)/)?runs\?per_page=(?P<n>\d+)", path)
         if found is None:
-            raise ReleaseError(f"gh api {path} failed: HTTP 404")
+            raise ShipmillError(f"gh api {path} failed: HTTP 404")
         mine = [r for r in self.rest["workflow_runs"] if found["file"] in (None, r["path"].rsplit("/", 1)[-1])]
         newest = sorted(mine, key=lambda r: r["id"], reverse=True)[: int(found["n"])]
         return {"total_count": len(mine), "workflow_runs": newest}
@@ -320,10 +320,10 @@ def test_s046_3_a_watched_workflow_github_doesnt_know_fails_the_check() -> None:
 
     def read(path: str) -> Any:
         if "/workflows/gone.yml/" in path:
-            raise ReleaseError(f"gh api {path} failed: gh: Not Found (HTTP 404)")
+            raise ShipmillError(f"gh api {path} failed: gh: Not Found (HTTP 404)")
         return gh.read(path)
 
-    with pytest.raises(ReleaseError, match=r"workflows/gone\.yml/runs.*HTTP 404"):
+    with pytest.raises(ShipmillError, match=r"workflows/gone\.yml/runs.*HTTP 404"):
         check(REPO, NOW, "incident", ("release.yml", "gone.yml", "ops.yml"), gh.graphql, read, NOW)
 
 
@@ -452,7 +452,7 @@ def test_s046_10_sweep_hours_defaults_to_6_and_is_refused_outside_1_to_168() -> 
     assert read("{}").sweep_hours == 6
     assert read('{"sweep_hours": 168}').sweep_hours == 168
     for bad in ('{"sweep_hours": 0}', '{"sweep_hours": 169}', '{"sweep_hours": "6"}', '{"sweep_hours": 1.5}'):
-        with pytest.raises(ReleaseError, match="sweep_hours"):
+        with pytest.raises(ShipmillError, match="sweep_hours"):
             read(bad)
 
 

@@ -18,8 +18,10 @@ old fields until each operation's result type declares its own in 4.2 (O-3)"""
 import json
 from dataclasses import dataclass
 
-from shipmill.errors import ReleaseError
-from shipmill.model import Change, ItemRef, ItemWrites
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.change import Change
+from shipmill.domain.items.source import ItemWrites
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import Code as Code
 from shipmill.ops import Next as Next
 from shipmill.ops import Refusal as Refusal
@@ -47,9 +49,9 @@ class Done(OpsDone):
     def __post_init__(self) -> None:
         OpsDone.__post_init__(self)
         if self.dry_run and self.touched:
-            raise ReleaseError(f"a dry run writes nothing, so it touches nothing, not {self.touched!r}")
+            raise ShipmillError(f"a dry run writes nothing, so it touches nothing, not {self.touched!r}")
         if self.dry_run and self.wrote:
-            raise ReleaseError(f"a dry run writes nothing, so it names no change, not {self.wrote!r}")
+            raise ShipmillError(f"a dry run writes nothing, so it names no change, not {self.wrote!r}")
 
     def as_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -76,7 +78,7 @@ def settle(done: Done, items: ItemWrites) -> Done:
     return done
 
 
-class Written(ReleaseError):
+class Written(ShipmillError):
     """A step after the relay failed: the comment is on the item, so a retry must not write it
     again; --json names it as `written` beside the FAILED refusal. touched names the items it
     wrote on, as `Done.touched` would have, and wrote the writes it made, as `Done.wrote` would
@@ -87,13 +89,13 @@ class Written(ReleaseError):
     ) -> None:
         super().__init__(message)
         if not touched or not all(isinstance(ref, ItemRef) for ref in touched):
-            raise ReleaseError(f"a write names the items it touched, not {touched!r}")
+            raise ShipmillError(f"a write names the items it touched, not {touched!r}")
         self.comment = comment
         self.touched = touched
         self.wrote = checked(wrote, "Written.wrote")  # spec 158 section 11: the writes before the failure
 
 
-def failure(error: ReleaseError) -> Refused:
+def failure(error: ShipmillError) -> Refused:
     """A failure that is no rule's, such as a GitHub read that failed, as the refusal FAILED
     (S-143-5); a Refused as it is"""
     if isinstance(error, Refused):
@@ -101,7 +103,7 @@ def failure(error: ReleaseError) -> Refused:
     return Refused([Refusal(Code.FAILED, str(error), None, Next.YOU)])
 
 
-def as_json(operation: str, item: str, outcome: Done | ReleaseError, written: str | None = None) -> str:
+def as_json(operation: str, item: str, outcome: Done | ShipmillError, written: str | None = None) -> str:
     """The one JSON object every operation's --json prints (S-143-2, S-143-3). written, or a
     Written outcome's comment, is the relay a failure after it left on the item: the object then
     carries `written`, its URL, so a caller doesn't post the relay again"""

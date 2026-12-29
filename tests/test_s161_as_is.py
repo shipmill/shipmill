@@ -9,11 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, model
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import graph, label
+from shipmill.domain.items import listing as items_listing
+from shipmill.domain.items.source import AS_IS
+from shipmill.domain.items.walk import GateRecord
 from shipmill.forge.app_api import UrllibApi
 from shipmill.host.app_key import Openssl
-from shipmill.model import AS_IS, GateRecord
 from shipmill.ops import item_answer
 from shipmill.store.answers import ANSWER_AGE, StoredReads
 from shipmill.store.cache import Cache
@@ -31,7 +33,7 @@ from .test_s161_items_show import WIP, candidate, held, never, taken
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
 MONTH = dt.timedelta(days=30)
-HOLD = model.Labels.of(["shipmill-hold"])
+HOLD = label.Labels.of(["shipmill-hold"])
 
 
 def show(checkout: Path, forge: Forge, *words: str, now: dt.datetime = NOW) -> int:
@@ -43,7 +45,7 @@ def show(checkout: Path, forge: Forge, *words: str, now: dt.datetime = NOW) -> i
     )
 
 
-def as_is(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
+def as_is(cache: Cache, number: int, **fields: object) -> graph.ItemGraph:
     """N's answer as the CLI asks for it by default: every bound `AS_IS`, the listing kept"""
     return item_answer.answer(
         cache,
@@ -59,7 +61,7 @@ def as_is(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
     )
 
 
-def fresh(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
+def fresh(cache: Cache, number: int, **fields: object) -> graph.ItemGraph:
     """N's answer as the CLI asks for it under --fresh"""
     return item_answer.answer(
         cache,
@@ -162,7 +164,7 @@ def test_s161_33_a_missing_row_reads_that_row_alone(cache: Cache, forge: Forge) 
 
 def test_s161_33_a_kept_row_is_served_however_stale(cache: Cache, forge: Forge) -> None:
     as_is(cache, ISSUE)
-    forge.put(issue(ISSUE, labels=model.Labels.of(["moved"]), waits_on=(ref(BLOCKER),)))
+    forge.put(issue(ISSUE, labels=label.Labels.of(["moved"]), waits_on=(ref(BLOCKER),)))
     del forge.item_reads[:]
     found = as_is(cache, ISSUE)
     assert found.nodes[ref(ISSUE)].labels == () and forge.item_reads == []
@@ -179,7 +181,7 @@ def test_s161_34_a_missing_listing_is_read_once(cache: Cache, forge: Forge) -> N
 
 def test_s161_34_a_kept_listing_reads_back_as_it_was_listed(tmp_path: Path, clock: Clock) -> None:
     forge = Forge()
-    blocker = item_list.Blocker(REPO, 3, True, NOW, item_list.Source.LINE)
+    blocker = items_listing.Blocker(REPO, 3, True, NOW, items_listing.Source.LINE)
     forge.put(issue(ISSUE, labels=HOLD), blockers=(blocker,))
     forge.put(pull(PULL))
     first = Cache(tmp_path / "s", forge, clock, listed_mounts=LOCAL)
@@ -205,7 +207,7 @@ def test_s161_34_a_kept_listing_that_doesnt_parse_is_refused(change: object) -> 
     forge.put(issue(ISSUE))
     record = json.loads(listing_record(forge.listing(REPO)))
     change(record)  # type: ignore[operator]
-    with pytest.raises(ReleaseError, match="kept listing doesn't parse"):
+    with pytest.raises(ShipmillError, match="kept listing doesn't parse"):
         listing_of(json.dumps(record))
 
 
@@ -226,7 +228,7 @@ def test_s161_34_with_no_kept_listing_a_failed_list_read_fails_closed(tmp_path: 
     broken = Cache(tmp_path / "s", gone, clock, listed_mounts=LOCAL)
     broken.read([ref(ISSUE)], max_age=AS_IS)  # N's row kept, its repo never listed
     try:
-        with pytest.raises(ReleaseError, match="the list read of acme/widget failed"):
+        with pytest.raises(ShipmillError, match="the list read of acme/widget failed"):
             as_is(broken, ISSUE, start_of=candidate)
     finally:
         broken.close()
@@ -272,7 +274,6 @@ def test_s161_36_json_and_text_name_no_cache_age(
         assert show(checkout, forge, str(ISSUE), *words, "--text") == 0
         text = capsys.readouterr().out
         assert text.startswith(f"{REPO}#{ISSUE} ") and "cache" not in text, words
-    assert not hasattr(model, "CacheAge") and not hasattr(model, "RowAge")
 
 
 def test_3172_an_empty_cache_with_agents_set_answers_n(
@@ -298,7 +299,7 @@ def test_3172_an_empty_cache_with_agents_set_answers_n(
         def __getattr__(self, name: str) -> object:
             return getattr(forge, name)
 
-        def listing(self, repo: str, recorded: object = None) -> item_list.Listing:
+        def listing(self, repo: str, recorded: object = None) -> items_listing.Listing:
             logins.append(self._bot_login())
             return forge.listing(repo)
 

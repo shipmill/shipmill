@@ -12,13 +12,13 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked, unmarked
-from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_text
+from shipmill.domain.marks.agent_marker import marked, unmarked
 from shipmill.forge import item_facts
+from shipmill.policy.autonomy import Autonomy
 from shipmill.state import triage as triage_state
 
 from . import configs, questions, threads, triage_rules, verdicts, watch_out

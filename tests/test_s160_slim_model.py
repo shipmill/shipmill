@@ -13,12 +13,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import model
+from shipmill.domain import author, reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item as items_item
 from shipmill.domain.items import item_text
-from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts, watch_reads
 from shipmill.forge.reads import GitHubReads
-from shipmill.state import triage
 
 from . import test_s160_pr_depends as pulls
 from . import threads
@@ -26,7 +26,7 @@ from . import watch_out as watch
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, issue, said
 from .text_rules import label_kept
 
-MODEL = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "model.py"
+ITEM = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "domain" / "items" / "item.py"
 GONE = (
     "CommentMark",
     "TriageVerdict",
@@ -48,22 +48,20 @@ PAYLOADS = ("goal", "upgrade", "depends", "check", "builds", "evidence")
 
 
 def test_s160_18_remark_has_its_native_fields_and_its_markers_alone() -> None:
-    assert tuple(f.name for f in dataclasses.fields(model.Remark)) == REMARK_FIELDS
+    assert tuple(f.name for f in dataclasses.fields(items_item.Remark)) == REMARK_FIELDS
 
 
 def test_s160_18_item_facts_has_its_body_and_no_payload_of_a_kind() -> None:
-    names = {f.name for f in dataclasses.fields(model.ItemFacts)}
+    names = {f.name for f in dataclasses.fields(items_item.ItemFacts)}
     assert "body" in names and not names & set(PAYLOADS)
 
 
-def test_s160_18_the_payload_types_are_gone_from_the_model() -> None:
-    for name in GONE:
-        assert not hasattr(model, name), name
-    tree = ast.parse(MODEL.read_text(encoding="utf-8"))
-    defined = {node.name for node in ast.walk(tree) if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
+def test_s160_18_the_items_module_declares_no_payload_type() -> None:
+    nodes = list(ast.walk(ast.parse(ITEM.read_text(encoding="utf-8"))))
+    defined = {node.name for node in nodes if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
     assigned = {
         target.id
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, (ast.Assign, ast.AnnAssign))
         for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if isinstance(target, ast.Name)
@@ -72,11 +70,11 @@ def test_s160_18_the_payload_types_are_gone_from_the_model() -> None:
 
 
 def test_s160_18_a_remark_reads_its_kind_from_its_opening_marker() -> None:
-    app = model.Author(BOT, model.Association.NONE, True)
+    app = author.Author(BOT, author.Association.NONE, True)
     remark = threads.remark(threads.waits_on("o/r#5", repo="o/r"), app, T0, repo="o/r")
     found = remark.opening
     assert found is not None and found.kind == "waits-on" and found.spot is not None and found.spot.head
-    assert model.Remark(model.Author("amy", model.Association.OWNER), T0).opening is None
+    assert items_item.Remark(author.Author("amy", author.Association.OWNER), T0).opening is None
 
 
 # -- #2960: no item's state is read from part of its thread ----------------------------------------
@@ -91,19 +89,19 @@ def test_2960_the_guard_fails_a_reader_handed_a_thread_no_read_completed() -> No
     node = capped(issue(said("Looks right")), True)
     reads: list[Callable[[], object]] = [
         lambda: item_facts.issue_facts(node, REPO, bot_login=BOT),
-        lambda: triage.pull_depends(node, REPO, BOT),
+        lambda: item_facts.pull_depends(node, REPO, BOT),
         lambda: item_facts.own_waits(node, REPO, BOT),
         lambda: item_text.body_depends(node, REPO, BOT),
     ]
     for read in reads:
-        with pytest.raises(ReleaseError, match="o/r#7: its read holds only its newest comments"):
+        with pytest.raises(ShipmillError, match="o/r#7: its read holds only its newest comments"):
             read()
     whole = capped(issue(said("Looks right")), False)
-    assert item_facts.issue_facts(whole, REPO, bot_login=BOT).ref == model.ItemRef("o/r", 7)
+    assert item_facts.issue_facts(whole, REPO, bot_login=BOT).ref == reference.ItemRef("o/r", 7)
 
 
 def test_2960_the_reads_of_an_items_thread_ask_whether_it_holds_more() -> None:
-    assert "pageInfo { hasPreviousPage startCursor }" in triage.PULL_DEPENDS
+    assert "pageInfo { hasPreviousPage startCursor }" in item_facts.PULL_DEPENDS
     assert "pageInfo { hasPreviousPage startCursor }" in item_facts.PULL_FACTS
 
 
@@ -124,12 +122,12 @@ class Forge:
         return {"data": {"repository": {"issueOrPullRequest": found}}}
 
 
-def pasted(login: Callable[[], str | None]) -> model.ItemFacts:
+def pasted(login: Callable[[], str | None]) -> items_item.ItemFacts:
     """An issue's facts as the item cache's read gives them: the App's comment among the older
     comments it pages back to, and a person's comment pasting the agent marker among the newest"""
     node = issue(said(threads.waits_on("o/r#5", repo="o/r")), said(threads.waits_on("o/r#6", repo="o/r"), "amy"))
     forge = Forge(node, 1)
-    facts = GitHubReads(forge, bot_login=login).item(model.ItemRef("o/r", 7))
+    facts = GitHubReads(forge, bot_login=login).item(reference.ItemRef("o/r", 7))
     assert len(forge.queries) == 2 and "pageInfo { hasPreviousPage startCursor }" in forge.queries[0]
     return facts
 

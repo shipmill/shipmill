@@ -14,7 +14,7 @@ from shipmill.commands._doctor.session_rows import SANDBOX_OFF, SANDBOX_ROW
 from shipmill.commands.doctor import REFUSED, Reads, run
 from shipmill.commands.gate import Machine
 from shipmill.commands.gate import run as gate_command
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 from shipmill.host.plugin import SWITCHED
 from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
 from shipmill.policy.sandbox import LINUX_PROBE
@@ -145,7 +145,7 @@ def test_s087_13_a_settings_file_that_isnt_json_fails(tmp_path: Path) -> None:
     root = tmp_path / "demo"
     (root / ".claude").mkdir(parents=True)
     (root / ".claude" / "settings.json").write_text("{ not json", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="doesn't parse as JSON"):
+    with pytest.raises(ShipmillError, match="doesn't parse as JSON"):
         widening(root, tmp_path / "home", scope_of(root))
 
 
@@ -153,7 +153,7 @@ def test_s087_13_a_settings_file_that_isnt_utf8_fails_as_unreadable(tmp_path: Pa
     root = tmp_path / "demo"
     (root / ".claude").mkdir(parents=True)
     (root / ".claude" / "settings.json").write_bytes(b'{"sandbox": "\xff"}')
-    with pytest.raises(ReleaseError, match="can't be read"):
+    with pytest.raises(ShipmillError, match="can't be read"):
         widening(root, tmp_path / "home", scope_of(root))
 
 
@@ -321,7 +321,7 @@ def test_2082_the_sandbox_flag_says_it_is_experimental_once_on_stderr(
     write_config(tmp_path, '[agents]\nprompt = "/t"\n')
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/x/y.git"], check=True)
-    with pytest.raises(ReleaseError, match="x/y"):
+    with pytest.raises(ShipmillError, match="x/y"):
         words = [REPO, *(["--sandbox"] if sandbox else [])]
         if command == "gate":
             gate_command(["--repo", str(tmp_path), *words], Machine(environ={"PATH": "", SWITCHED: "0.0.1"}))

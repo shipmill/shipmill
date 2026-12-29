@@ -8,14 +8,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks
-from shipmill.agent_marker import marked
-from shipmill.command_marks import RevertMark, reverted, reverted_pair
 from shipmill.commands import script_base__red
 from shipmill.domain.gate.incident import is_revert
 from shipmill.domain.gate.red_base import BaseState
+from shipmill.domain.items import item_marks
+from shipmill.domain.items.command_marks import RevertMark, reverted, reverted_pair
 from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.items.pull_text import repairs_of
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import revert_hub
 from shipmill.forge.branch_gh import BranchGh
 from shipmill.host.git import Git

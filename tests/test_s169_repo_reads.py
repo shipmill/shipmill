@@ -12,10 +12,10 @@ from typing import Any
 import pytest
 
 from shipmill import domain
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules
 from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.source import AS_IS
-from shipmill.errors import ReleaseError
 from shipmill.forge.repo_reads import COMPARE_FILES_CAP, GitHubRepoReads
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads
 from shipmill.store.cache import Cache, NoReads
@@ -89,7 +89,7 @@ class GitHub:
     def said(self, name: str, answer: str) -> str:
         self.asked.append(name)
         if self.down:
-            raise ReleaseError("down")
+            raise ShipmillError("down")
         return answer
 
     def direction(self) -> Answer:
@@ -199,7 +199,7 @@ def test_s169_15_a_read_github_refuses_keeps_nothing(cache: Cache, read: Read) -
     github = GitHub()
     kept = KeptRepoReads(cache, github.live(), app_id=12)
     github.down = True
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         read(kept, AS_IS)
     github.down = False
     assert read(kept, AS_IS) == read(GitHub().live(), LIVE)

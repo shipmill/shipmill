@@ -1,5 +1,5 @@
 """Spec 128, "Skill scripts are checked against it": the skill scripts' label constants agree
-with `shipmill.label_registry`. The scripts run on Python
+with `shipmill.domain.items.label_registry`. The scripts run on Python
 3.10 with no dependencies and can't import the registry, so this test holds them to it"""
 
 import ast
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.label_registry import REGISTRY, Registry
+from shipmill.domain.items.label_registry import REGISTRY, Registry
 from shipmill.script_commands import MOVED
 
 ROOT = Path(__file__).resolve().parents[1]

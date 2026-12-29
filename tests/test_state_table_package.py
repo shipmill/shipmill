@@ -9,14 +9,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import status, triage_states
-from shipmill.autonomy import StageKind
-from shipmill.domain.items import item_rules
-from shipmill.errors import ReleaseError
-from shipmill.model import Holder, Step
+import shipmill
+from shipmill.commands.status import CLOSED_STATES, Issue, report
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item_rules, triage_states
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.stage import StageKind
+from shipmill.domain.items.step import Step
+from shipmill.domain.items.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from shipmill.state import triage
-from shipmill.status import CLOSED_STATES, Issue, report
-from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from tests.test_status_picture import facts
 
 # the bucket each state read on main at 6c0df490, status.py's ISSUE_LINES then; any other: open
@@ -55,10 +56,6 @@ PINNED = {
 }
 OPEN_STATES = [s for s in triage_states.states() if s not in CLOSED_STATES]
 # -- S-127-7: the bucket comes from the holder and step ---------------------------------------
-
-
-def test_s127_7_issue_lines_is_gone() -> None:
-    assert not hasattr(status, "ISSUE_LINES")
 
 
 @pytest.mark.parametrize("state", OPEN_STATES)
@@ -117,12 +114,12 @@ def test_s127_8_the_stage_is_the_states_step(state: str) -> None:
 def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() -> None:
     """Since S-148-5 the one reading is the package module itself, imported, loading no file"""
     module = triage
-    assert module.__file__ == str(Path(triage_states.__file__).parent / "state" / "triage.py")
+    assert module.__file__ == str(Path(shipmill.__file__).parent / "state" / "triage.py")
     loaded = triage_states.states()
     assert list(loaded) == [r.name for r in item_rules.STATES]
     assert all(isinstance(s.holder, Holder) for s in loaded.values())
     assert all(s.step is None or isinstance(s.step, Step) for s in loaded.values())
-    package = Path(triage_states.__file__).parent
+    package = Path(shipmill.__file__).parent
     readers = [p.name for p in package.glob("*.py") if '"triage_state.py")' in p.read_text(encoding="utf-8")]
     assert readers == []  # no loader of the script in the package
 
@@ -141,11 +138,11 @@ def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() 
 def test_s127_11_a_row_with_an_unknown_holder_or_step_raises_at_load(change: dict[str, object], fault: str) -> None:
     rows: list[Any] = list(item_rules.STATES)  # a row of any value, as a loader would read one
     rows[0] = dataclasses.replace(rows[0], **change)
-    with pytest.raises(ReleaseError, match=fault):
+    with pytest.raises(ShipmillError, match=fault):
         triage_states.parse(rows)
 
 
 def test_s127_11_a_state_named_twice_raises_at_load() -> None:
     rows = list(item_rules.STATES)
-    with pytest.raises(ReleaseError, match="names a state twice"):
+    with pytest.raises(ShipmillError, match="names a state twice"):
         triage_states.parse([*rows, rows[0]])

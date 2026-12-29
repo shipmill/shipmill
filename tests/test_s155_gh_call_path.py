@@ -13,20 +13,15 @@ from pathlib import Path
 import pytest
 
 from shipmill import gh_call
-from shipmill.call_ledger import CALLS_DAYS, CallLedger, CallLine, CostFrom, Result, Why
-from shipmill.forge.tick_read import AS_APP, TickReads
-from shipmill.forge.writer import as_app
-from shipmill.gh_kind import Kind, kind
-from shipmill.github_budget import (
+from shipmill.domain.gate.bucket import HOST, Bucket
+from shipmill.forge.budget import (
     GH_SPENT,
-    HOST,
     REFUSED_EXIT,
     REPORT_SECONDARY_WAITS,
     STALE,
     TIMED_OUT,
-    Bucket,
     Budget,
-    Ledger,
+    BudgetRecord,
     Priority,
     Ran,
     Record,
@@ -34,6 +29,10 @@ from shipmill.github_budget import (
     rate_budget,
     spawn,
 )
+from shipmill.forge.call_ledger import CALLS_DAYS, CallLedger, CallLine, CostFrom, Result, Why
+from shipmill.forge.gh_kind import Kind, kind
+from shipmill.forge.tick_read import AS_APP, TickReads
+from shipmill.forge.writer import as_app
 
 from .test_github_budget import APP, LIMIT, NOW, FakeClock, rate_text
 
@@ -83,16 +82,16 @@ class Gh:
         return self.graphql_budget
 
 
-def seeded(tmp_path: Path, bucket: Bucket = APP, remaining: int = 4000, read_at: dt.datetime = NOW) -> Ledger:
+def seeded(tmp_path: Path, bucket: Bucket = APP, remaining: int = 4000, read_at: dt.datetime = NOW) -> BudgetRecord:
     """A ledger whose record of bucket was read at read_at, both resources at remaining"""
-    found = Ledger(tmp_path / "host" / "github")
+    found = BudgetRecord(tmp_path / "host" / "github")
     budget = Budget(remaining, LIMIT, AN_HOUR, read_at)
     found.save(Record(bucket, {"core": budget, "graphql": budget}))
     return found
 
 
 def through(
-    found: Ledger,
+    found: BudgetRecord,
     gh: Gh,
     argv: Sequence[str],
     fake: FakeClock,
@@ -113,7 +112,7 @@ def through(
     )
 
 
-def lines(found: Ledger) -> list[CallLine]:
+def lines(found: BudgetRecord) -> list[CallLine]:
     return list(CallLedger(found.folder / "calls").lines(NOW - dt.timedelta(days=1)))
 
 
@@ -152,7 +151,7 @@ def calls_env(tmp_path: Path, gh: Path, **more: str) -> dict[str, str]:
 def test_s155_1_gh_call_run_on_the_real_gh_goes_through_the_bucket_it_names(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     env = calls_env(tmp_path, gh, SHIPMILL_GH_BUCKET=APP.name, SHIPMILL_GH_PRIORITY="tick")
-    found = Ledger(tmp_path / "ledger")  # passed in: the host's folder is never the test's to write
+    found = BudgetRecord(tmp_path / "ledger")  # passed in: the host's folder is never the test's to write
     now = dt.datetime.now(dt.UTC)
     at_reserve = Budget(LIMIT // 20, LIMIT, now + dt.timedelta(hours=1), now)  # 5%: under the tick's 10%
     found.save(Record(APP, {"core": at_reserve, "graphql": at_reserve}))
@@ -170,7 +169,7 @@ def test_2816_an_app_token_naming_no_bucket_is_not_charged_to_host(tmp_path: Pat
     ledger line nor the host's record"""
     gh = fake_gh(tmp_path / "bin")
     env = as_app(calls_env(tmp_path, gh), "ghs_the-apps-token")
-    found = Ledger(tmp_path / "ledger")
+    found = BudgetRecord(tmp_path / "ledger")
     now = dt.datetime.now(dt.UTC)
     spent = Budget(0, LIMIT, now + dt.timedelta(hours=1), now)
     found.save(Record(HOST, {"core": spent, "graphql": spent}))
@@ -208,7 +207,7 @@ def test_s155_a_skill_scripts_gh_call_goes_through_the_packages_run(tmp_path: Pa
     env = calls_env(tmp_path, gh, SHIPMILL_GH_CALLER="skill:metrics")
     done = script.run(["gh", "api", "repos/o/r/issues"], env=env)
     assert done.returncode == 0 and done.stdout.strip() == "[]"
-    found = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
+    found = BudgetRecord(tmp_path / "state" / "shipmill" / "host" / "github")
     (line,) = CallLedger(found.folder / "calls").lines(dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1))
     assert (line.bucket, line.caller, line.command, line.result) == (
         "host",
@@ -578,7 +577,7 @@ def test_s155_10_an_unwritable_ledger_prints_one_line_and_gh_still_runs(
 
 
 def test_s155_11_a_missing_record_is_seeded_by_the_answers_headers_with_no_probe(tmp_path: Path) -> None:
-    found = Ledger(tmp_path / "host" / "github")
+    found = BudgetRecord(tmp_path / "host" / "github")
     headers = {"x-ratelimit-remaining": "321", "x-ratelimit-limit": "5000", "x-ratelimit-reset": stamp(AN_HOUR)}
     gh = Gh([Ran(0, "", "[]", 200, {**headers, "x-ratelimit-resource": "core"})])
     through(found, gh, ["gh", "api", "repos/o/r/issues"], FakeClock())

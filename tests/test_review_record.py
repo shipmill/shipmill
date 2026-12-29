@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import PAIR
 from shipmill.commands import decide_classify
 from shipmill.commands.decide_classify import Reads
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import PullChange
 from shipmill.domain.gate.review_facts import GivenReview
 from shipmill.domain.marks import review_marks
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks.agent_marker import PAIR
 from shipmill.host.git import Git
 from shipmill.ops.change_zones import Pulls
 from shipmill.ops.gate_review import record_of
@@ -62,7 +62,7 @@ class AtHead(Pull):
     """The pull request as `decide classify --pr` reads it, at head; failure raised instead"""
 
     head: str = HEAD
-    failure: ReleaseError | None = None
+    failure: ShipmillError | None = None
 
     def pull_change(self, number: int) -> PullChange:
         if self.failure is not None:
@@ -467,7 +467,7 @@ def test_s171_9_a_stray_key_on_the_default_branch_stops_no_review_record(tmp_pat
     ("pulls", "code", "says"),
     [
         (AtHead(head=OTHER), ("HEAD_MOVED", "S-055-16"), f"--head {HEAD} is not #{PULL}'s current head, {OTHER}"),
-        (AtHead(failure=ReleaseError("gh api failed: HTTP 502")), ("FAILED", None), "HTTP 502"),
+        (AtHead(failure=ShipmillError("gh api failed: HTTP 502")), ("FAILED", None), "HTTP 502"),
     ],
 )
 def test_s083_11_a_landing_that_cant_be_read_at_the_head_writes_nothing(

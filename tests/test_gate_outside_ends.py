@@ -10,14 +10,16 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.commands.status import Pull, Row, report
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.bucket import HOST
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import HostPause, Rate
 from shipmill.domain.items.item import MergeState
-from shipmill.errors import ReleaseError
+from shipmill.forge.budget import Budget
 from shipmill.forge.host_rate import rate_of
-from shipmill.github_budget import HOST, Budget
-from shipmill.status import Pull, Row, Verdict, report
+from shipmill.ops.host_checks import Verdict
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
 from shipmill.store.host_pause import load_host_pause, save_host_pause
 from shipmill.store.host_pauses import host_folder
@@ -88,7 +90,7 @@ def folder(tmp_path: Path) -> Path:
 def test_s095_3_the_host_pause_lives_beside_the_credentials(tmp_path: Path) -> None:
     assert host_folder({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host"
     assert host_folder({}, Path("/home/u")) == Path("/home/u/.local/state/shipmill/host")
-    with pytest.raises(ReleaseError, match="absolute"):
+    with pytest.raises(ShipmillError, match="absolute"):
         host_folder({"XDG_STATE_HOME": "rel"}, Path("/home/u"))
 
 
@@ -113,7 +115,7 @@ def test_s095_3_the_rate_reads_the_latest_reset_of_a_spent_resource() -> None:
 def test_s095_3_a_host_pause_file_shipmill_doesnt_write_is_refused(folder: Path) -> None:
     folder.mkdir(parents=True)
     (folder / "disk.json").write_text(json.dumps({"cause": "github_limit", "session": "s", "at": NOW.isoformat()}))
-    with pytest.raises(ReleaseError, match="malformed"):
+    with pytest.raises(ShipmillError, match="malformed"):
         load_host_pause(folder, End.DISK)
 
 

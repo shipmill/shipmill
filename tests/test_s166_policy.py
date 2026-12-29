@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 
 from shipmill import ops, policy, refused
-from shipmill.agents import AgentsConfig, Credit, MergeMethod
-from shipmill.autonomy import Autonomy
-from shipmill.config import CONFIG_PATH, Table
 from shipmill.domain import ShipmillError
-from shipmill.lanes import Lane
+from shipmill.domain.release.lane import Lane
 from shipmill.policy import KeyCode, Policy, RefusedKey, Settings
+from shipmill.policy.agents import AgentsConfig, Credit, MergeMethod
+from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.release import NoticesConfig
 from shipmill.policy.roadmap import RoadmapConfig
+from shipmill.policy.table import CONFIG_PATH, Table
 
 from .moved_commands import moved
 

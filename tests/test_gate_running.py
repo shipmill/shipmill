@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.launch import Launch, Process
-from shipmill.errors import ReleaseError
 from shipmill.reconcile.running import busy
 from shipmill.store.launches import RECORD, load_launch, save_launch
 from shipmill.store.live_sessions import still_running
@@ -62,7 +62,7 @@ def test_s048_14_a_record_whose_item_isnt_text_exits_2(tmp_path: Path, item: obj
     path = tmp_path / RECORD
     record = {"fingerprint": fingerprint([ISSUES]), "session": "s1", "item": item, "at": NOW.isoformat()}
     path.write_text(json.dumps(record) + "\n", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="is malformed"):
+    with pytest.raises(ShipmillError, match="is malformed"):
         load_launch(path)
 
 

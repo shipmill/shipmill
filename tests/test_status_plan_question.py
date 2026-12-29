@@ -1,7 +1,7 @@
 """#1680: a goal plan that also waits on a needs-decision question is that question's alone
 in `shipmill status`, as fleet.py queue lists an item in QUESTION in no other kind (S-069-6)"""
 
-from shipmill.status import Issue, report
+from shipmill.commands.status import Issue, report
 
 from .test_status_picture import facts, lines
 from .test_status_plan_waits import URL, plan_row

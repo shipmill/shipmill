@@ -5,17 +5,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, model
 from shipmill.commands import claim as command
 from shipmill.commands import item_read
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.items import graph, label, state
+from shipmill.domain.items.source import AS_IS
 from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.writer import AppReach, OneCall, Writer
 from shipmill.host.origin_head import state_folder
-from shipmill.model import AS_IS
 from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
 from shipmill.store.cache import Cache
 from shipmill.store.token_files import TokenFiles
@@ -31,8 +32,8 @@ from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
 from .test_s161_items_show import WIP, candidate
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
-HOLD = model.Labels.of(["shipmill-hold"])
-YES = model.Take(model.Answer.YES, model.Action.BUILD, None, ())
+HOLD = label.Labels.of(["shipmill-hold"])
+YES = graph.Take(graph.Answer.YES, graph.Action.BUILD, None, ())
 MINE = Holder("8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b")
 GATE = Holder("gate 5f1c0d2e")
 
@@ -44,7 +45,7 @@ def no_graphql(top: Path) -> item_list.GraphQL:
     return graphql
 
 
-def reading(forge: Forge, rules: model.Rules = WIP) -> item_read.Sources:
+def reading(forge: Forge, rules: state.Rules = WIP) -> item_read.Sources:
     """What the CLI reads an item's graph through, the start record `candidate`'s"""
     return item_read.Sources(
         lambda top, bot_login: forge,
@@ -104,7 +105,7 @@ class Claims:
         )
         self._reading = reading(forge)
 
-    def start(self, here: Desk[object], item: ItemRef, other: Claim | None) -> model.ItemGraph:
+    def start(self, here: Desk[object], item: ItemRef, other: Claim | None) -> graph.ItemGraph:
         return item_read.live(self._reading, item_read.ReadSettings(), here.top, item, other)
 
     def run(self, *words: str) -> Claimed | ClaimList:
@@ -152,7 +153,7 @@ def test_s161_37_a_start_the_live_read_finds_free_is_claimed_and_its_rows_writte
     claims = Claims(checkout, lone)
     found = claims.build()
     assert (found.outcome, found.holder, str(found.until)) == (Outcome.CLAIMED, MINE, "2026-12-15T10:04Z")
-    assert found.take is not None and found.take.answer is model.Answer.YES and found.take.because == ()
+    assert found.take is not None and found.take.answer is graph.Answer.YES and found.take.because == ()
     (read,) = read_claims(claims.hub)
     assert read.claim is not None and read.claim.holder == MINE
     assert kept(checkout, lone) == (ISSUE, PULL, BLOCKER)

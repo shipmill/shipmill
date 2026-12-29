@@ -14,30 +14,28 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import MARKER
-from shipmill.errors import ReleaseError
-from shipmill.forge.gh_run import feed_gh
-from shipmill.forge.gh_sent import sent_texts, write_repo
-from shipmill.host.git import Git
-from shipmill.leaks import (
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.leaks import (
     FIX,
-    PRIVATE_FILE,
     Destination,
     Detector,
-    Gitleaks,
     LeakRefused,
-    Private,
     Secret,
     Term,
     Text,
     Visibility,
-    account_home,
     dotenv_secrets,
     high_entropy,
     refusal,
     scan,
     warning_lines,
 )
+from shipmill.domain.marks.agent_marker import MARKER
+from shipmill.forge.gh_run import feed_gh
+from shipmill.forge.gh_sent import sent_texts, write_repo
+from shipmill.host.git import Git
+from shipmill.host.gitleaks import Gitleaks
+from shipmill.policy.private_file import PRIVATE_FILE, Private, account_home
 
 from .gh_main import main
 from .test_agent_marker import AGENTS_NO_APP, HOST_IDENTITY
@@ -179,7 +177,7 @@ def refused(
 def failed(root: Path, args: list[str], host: Host, match: str) -> None:
     """exit 2 for another reason than a finding, gh never run"""
     runner = Runner()
-    with pytest.raises(ReleaseError, match=match) as caught:
+    with pytest.raises(ShipmillError, match=match) as caught:
         main(
             ["--repo", str(root), "gh", *args],
             api=MintApi(),
@@ -405,7 +403,7 @@ def test_s081_4_a_file_without_terms_reads_no_visibility(tmp_path: Path, host: H
 def test_s081_4_a_malformed_private_file_fails_every_write(tmp_path: Path, host: Host, text: str, match: str) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
     path = private(host, text)
-    with pytest.raises(ReleaseError, match=match) as caught:
+    with pytest.raises(ShipmillError, match=match) as caught:
         main(
             ["--repo", str(root), "gh", "issue", "comment", "250", "--body", "clean"],
             api=MintApi(),
@@ -433,7 +431,7 @@ def test_s081_4_a_private_file_that_doesnt_parse_names_where_never_its_text(
     path = host.home / PRIVATE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw)
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         main(
             ["--repo", str(root), "gh", "issue", "comment", "250", "--body", "clean"],
             api=MintApi(),
@@ -473,7 +471,7 @@ def test_s081_4_an_unknown_key_names_its_line_never_the_key(tmp_path: Path, host
     path = host.home / PRIVATE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw)
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         main(
             ["--repo", str(root), "gh", "issue", "comment", "250", "--body", "clean"],
             api=MintApi(),
@@ -717,7 +715,7 @@ def test_s081_16_no_config_key_turns_the_check_off(tmp_path: Path, host: Host, c
     root = checkout(tmp_path, config)
     with_term(host)
     runner = Runner()
-    with pytest.raises(ReleaseError, match=match):
+    with pytest.raises(ShipmillError, match=match):
         main(
             ["--repo", str(root), "gh", "issue", "comment", "250", "--body", LEAKED],
             api=MintApi(),
@@ -1546,7 +1544,7 @@ def test_s081_20_a_malformed_repos_entry_fails_naming_the_file_and_key_never_the
     path = home / PRIVATE_FILE
     path.parent.mkdir(parents=True)
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         Private.load(home)
     message = str(caught.value)
     assert message.startswith(f"{path}'s {said}")
@@ -1567,7 +1565,7 @@ def test_s081_16_an_account_the_password_database_does_not_resolve_is_one_line()
     def unresolved(uid: int) -> pwd.struct_passwd:
         raise KeyError(f"getpwuid(): uid not found: {uid}")
 
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         account_home(unresolved)
     message = str(raised.value)
     assert "\n" not in message

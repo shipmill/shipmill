@@ -11,15 +11,17 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill import item_facts, item_rules, marker_text, model, verdicts
+from shipmill import item_facts
+from shipmill.domain import author as domain_author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
-from shipmill.domain.items import readings, triage_rows
+from shipmill.domain.items import holder, item, item_rules, readings, state, triage_rows
 from shipmill.domain.items.clause import UNHELD
+from shipmill.domain.items.item_marks import HOME
+from shipmill.domain.marks import codec, verdicts
 from shipmill.domain.release import veto
 from shipmill.domain.release.hub_items import IssueComment
-from shipmill.errors import ReleaseError
 from shipmill.forge.release_reads import parse_shipped_pulls
-from shipmill.item_marks import HOME
 
 from . import reviews, source_tree, threads
 from . import test_pr_gate as gate
@@ -166,7 +168,7 @@ def test_s160_29_legacy_texts_hold_no_marker_and_owe_no_reading() -> None:
     old = [t for t in texts if t.of.id in (30, 31, 32)]
     assert [(t.legacy, t.marks, t.malformed) for t in old] == [(True, (), ())] * 3
     found = read(node)
-    assert (found.state, found.held_by) == (model.LEGACY, model.Holder.AGENT)
+    assert (found.state, found.held_by) == (state.LEGACY, holder.Holder.AGENT)
     assert found.note is not None and found.note.startswith("legacy: ")
     assert all(f"comment {n}" in found.note for n in (30, 31, 32)), found.note
 
@@ -174,9 +176,9 @@ def test_s160_29_legacy_texts_hold_no_marker_and_owe_no_reading() -> None:
 def test_s160_29_the_walk_hands_legacy_to_triage_after_unread() -> None:
     kinds = walk_order.tiers_from(item_rules.STATES)[6]
     assert kinds[:3] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD", "ISSUES LEGACY")
-    row = item_rules.STATE_ROWS[model.LEGACY]
+    row = item_rules.STATE_ROWS[state.LEGACY]
     assert (row.holder, row.step, row.row) == ("agent", "triage", item_rules.ISSUES_ROW)
-    assert model.LEGACY in triage_rows.ACTION and model.LEGACY not in UNHELD
+    assert state.LEGACY in triage_rows.ACTION and state.LEGACY not in UNHELD
 
 
 # -- S-160-33: a newer verdict lifts LEGACY, an older one doesn't ----------------------------------
@@ -184,7 +186,7 @@ def test_s160_29_the_walk_hands_legacy_to_triage_after_unread() -> None:
 
 def test_s160_33_legacy_holds_until_a_newer_verdict_pair_lifts_it() -> None:
     old_verdict = legacy(LEGACY_VERDICT, 30, 5)
-    assert read(triaged(old_verdict)).state == model.LEGACY  # triaged()'s verdict pair is older
+    assert read(triaged(old_verdict)).state == state.LEGACY  # triaged()'s verdict pair is older
     newer = agent(verdict_texts.verdict("implement", repo=HERE), 41, 40)
     assert read(triaged(old_verdict, newer)).state == "NEEDS_PR"
 
@@ -192,10 +194,10 @@ def test_s160_33_legacy_holds_until_a_newer_verdict_pair_lifts_it() -> None:
 def test_s160_33_a_pull_requests_review_record_lifts_it_only_when_newer() -> None:
     text = readings.item_texts(item_facts.issue_facts(triaged(legacy(LEGACY_VERDICT, 30, 5)), REPO), BOT)
     stamp = max(t.stamp for t in text if t.legacy)
-    held = model.legacy_rule(text, None)
-    assert held is not None and held.state == model.LEGACY
-    assert model.legacy_rule(text, None, (stamp - dt.timedelta(minutes=1),)) is not None
-    assert model.legacy_rule(text, None, (stamp + dt.timedelta(minutes=1),)) is None
+    held = state.legacy_rule(text, None)
+    assert held is not None and held.state == state.LEGACY
+    assert state.legacy_rule(text, None, (stamp - dt.timedelta(minutes=1),)) is not None
+    assert state.legacy_rule(text, None, (stamp + dt.timedelta(minutes=1),)) is None
 
 
 def test_s160_33_the_issue_lift_is_the_verdict_kind() -> None:
@@ -211,37 +213,37 @@ NEWEST_0336 = dt.datetime(2026, 12, 17, 15, 11, 37, tzinfo=dt.UTC)  # #3051's co
 
 def test_s160_36_the_cutoff_is_the_latest_of_the_upload_the_floor_and_the_last_old_text() -> None:
     upload = dt.datetime(2026, 12, 17, 13, 49, 11, 968793, tzinfo=dt.UTC)  # 0.337.0's last file
-    assert model.LEGACY_CUTOFF == max(upload, SET, NEWEST_0336) == SET
+    assert item.LEGACY_CUTOFF == max(upload, SET, NEWEST_0336) == SET
     assert veto.LEGACY_UNTIL == SET + veto.LONGEST
     # the old writer's last text stays legacy; one written on the cutoff no longer is
-    assert model.is_legacy(True, (), NEWEST_0336, None)
-    assert not model.is_legacy(True, (), SET, None)
+    assert item.is_legacy(True, (), NEWEST_0336, None)
+    assert not item.is_legacy(True, (), SET, None)
 
 
 def test_s160_36_a_bare_agent_text_after_the_cutoff_is_malformed_and_unset_legacy() -> None:
     late = {**legacy(LEGACY_VERDICT, 30, 5), "createdAt": "2027-06-01T09:00:00Z"}
-    assert read(triaged(late)).state == model.MARKER_MALFORMED
-    assert model.is_legacy(True, (), dt.datetime(2027, 6, 1, 9, tzinfo=dt.UTC), None, None)
+    assert read(triaged(late)).state == state.MARKER_MALFORMED
+    assert item.is_legacy(True, (), dt.datetime(2027, 6, 1, 9, tzinfo=dt.UTC), None, None)
 
 
 def test_s160_36_a_bare_agent_text_on_or_after_the_cutoff_is_marker_malformed() -> None:
     before, on = CUT - dt.timedelta(seconds=1), CUT
-    assert model.is_legacy(True, (), before, None, CUT)
-    assert not model.is_legacy(True, (), on, None, CUT)
-    assert not model.is_legacy(True, (), before, on, CUT)  # edited on it
+    assert item.is_legacy(True, (), before, None, CUT)
+    assert not item.is_legacy(True, (), on, None, CUT)
+    assert not item.is_legacy(True, (), before, on, CUT)  # edited on it
     # not legacy, its bare agent line is what the codec reads it as: a malformed line
-    found = marker_text.parse(LEGACY_VERDICT, model.Author(BOT, model.Association.NONE, True), on, HERE)
-    assert [type(m) for m in found] == [model.Malformed]
+    found = codec.parse(LEGACY_VERDICT, domain_author.Author(BOT, domain_author.Association.NONE, True), on, HERE)
+    assert [type(m) for m in found] == [codec.Malformed]
 
 
 def test_s160_36_a_bare_agent_text_by_another_author_is_a_persons_prose() -> None:
     pasted = comment(LEGACY_VERDICT, "amy", "OWNER", 30, 5)
-    assert read(triaged(pasted)).state == model.UNREAD
+    assert read(triaged(pasted)).state == state.UNREAD
 
 
 def test_s160_36_the_agent_pair_is_no_legacy_text() -> None:
     paired = issue(agent(verdict_texts.verdict("implement", repo=HERE), 1), by=author(BOT, bot=True))
-    assert read(paired).state != model.LEGACY
+    assert read(paired).state != state.LEGACY
 
 
 # -- S-160-35: a veto of a legacy decision counts until the cutoff plus 168 hours ------------------
@@ -341,7 +343,7 @@ def test_s160_35_the_shipped_read_carries_each_items_labels() -> None:
     [pull] = page.pulls
     assert (pull.labels, pull.closes[0].labels) == (("bug",), ("decided",))
     del node["labels"]  # a decided label missed could ship inside its window: refused
-    with pytest.raises(ReleaseError, match="labels"):
+    with pytest.raises(ShipmillError, match="labels"):
         parse_shipped_pulls({"data": {"repository": {"nameWithOwner": "o/demo", "pullRequests": connection}}})
 
 

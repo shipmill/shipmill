@@ -13,13 +13,18 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_marks, item_rules, model, thread_marks
-from shipmill import verdicts as verdict_marks
-from shipmill.agent_marker import marked
-from shipmill.errors import ReleaseError
+from shipmill import item_facts
+from shipmill.domain import author, reference
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item, item_marks, item_rules
+from shipmill.domain.items import kind as items_kind
+from shipmill.domain.items import source as items_source
+from shipmill.domain.marks import codec, thread_marks
+from shipmill.domain.marks import verdicts as marks_verdicts
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.thread_marks import CheckKind, CheckMark
 from shipmill.forge import triage_facts
 from shipmill.store.codec import encode
-from shipmill.thread_marks import CheckKind, CheckMark
 
 from . import threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, OPENED, REPO, T0, round_trip, said
@@ -60,7 +65,7 @@ def read_check(node: dict[str, Any]) -> dict[str, Any]:
     return node
 
 
-def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
+def facts_of(node: dict[str, Any], bot: str | None) -> item.ItemFacts:
     """node's facts as the read without --bot-login extracts them, the rule applying trust, its
     body's check among them: a body's reading counts by who may write it, which the rule reads for
     bot (D-62, spec 160, S-160-18)"""
@@ -149,7 +154,7 @@ def classify(
     )
 
 
-def relations(facts: model.ItemFacts, node: dict[str, Any]) -> dict[model.ItemRef, tuple[str, str | None]]:
+def relations(facts: item.ItemFacts, node: dict[str, Any]) -> dict[reference.ItemRef, tuple[str, str | None]]:
     return item_rules.relation_reads(facts, triage_facts.RelationNodes(node, T0), item_rules.HOLD_AGE)
 
 
@@ -224,15 +229,15 @@ def test_the_facts_carry_the_checks_as_markers() -> None:
     assert late == CheckMark(CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
     unread = item_facts.issue_facts(NODES["a check after no such time"], REPO).comments[1]
     assert unread.opening is None and len(unread.malformed) == 1
-    verdict = verdict_marks.of(
+    verdict = marks_verdicts.of(
         item_facts.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].opening
     )
     assert verdict is not None and verdict.revisit == ("src/shipmill/parser.py", "docs/**")
-    bad = verdict_marks.of(
+    bad = marks_verdicts.of(
         item_facts.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].opening
     )
     assert bad is not None and bad.revisit == ()
-    plan = verdict_marks.of(item_facts.issue_facts(NODES["a goal's plan"], REPO).comments[0].opening)
+    plan = marks_verdicts.of(item_facts.issue_facts(NODES["a goal's plan"], REPO).comments[0].opening)
     assert plan is not None and plan.plan and plan.word == "plan"
     assert not item_marks.check_of(item_facts.issue_facts(NODES["a parent without a ## Check"], REPO), BOT)
 
@@ -251,18 +256,18 @@ def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
 
 # each fixture that names a related item, by the state and close time the read gives it; the others name none
 HOLD_READS = {
-    "another repo's relation": {model.ItemRef("X/Lib", 3): ("OPEN", None)},
-    "blocked by an issue closed after it": {model.ItemRef("o/r", 4): ("CLOSED", CLOSED_LATE)},
-    "blocked by an issue closed as not planned": {model.ItemRef("o/r", 4): ("NOT_PLANNED", CLOSED_LATE)},
-    "blocked by an issue closed before the verdict": {model.ItemRef("o/r", 4): ("CLOSED", CLOSED_EARLY)},
-    "blocked by an open issue": {model.ItemRef("o/r", 5): ("OPEN", None)},
-    "a sub-issue also blocking": {model.ItemRef("o/r", 5): ("OPEN", None)},
+    "another repo's relation": {reference.ItemRef("X/Lib", 3): ("OPEN", None)},
+    "blocked by an issue closed after it": {reference.ItemRef("o/r", 4): ("CLOSED", CLOSED_LATE)},
+    "blocked by an issue closed as not planned": {reference.ItemRef("o/r", 4): ("NOT_PLANNED", CLOSED_LATE)},
+    "blocked by an issue closed before the verdict": {reference.ItemRef("o/r", 4): ("CLOSED", CLOSED_EARLY)},
+    "blocked by an open issue": {reference.ItemRef("o/r", 5): ("OPEN", None)},
+    "a sub-issue also blocking": {reference.ItemRef("o/r", 5): ("OPEN", None)},
     "a sub-issue open, one closed": {
-        model.ItemRef("o/r", 4): ("CLOSED", CLOSED_EARLY),
-        model.ItemRef("o/r", 5): ("OPEN", None),
+        reference.ItemRef("o/r", 4): ("CLOSED", CLOSED_EARLY),
+        reference.ItemRef("o/r", 5): ("OPEN", None),
     },
-    "named three ways": {model.ItemRef("O/R", 5): ("OPEN", None)},
-    "the agent's hold, linked by the forge": {model.ItemRef("o/r", 9): ("OPEN", None)},
+    "named three ways": {reference.ItemRef("O/R", 5): ("OPEN", None)},
+    "the agent's hold, linked by the forge": {reference.ItemRef("o/r", 9): ("OPEN", None)},
 }
 
 
@@ -275,17 +280,17 @@ def test_a_holds_state_reads_from_its_own_facts(tmp_path: Path, name: str) -> No
 
 
 def test_a_holds_state_reads_how_it_closed() -> None:
-    def closed(kind: model.Kind, how: model.Closed | None) -> model.ItemFacts:
-        return model.ItemFacts(model.ItemRef("o/r", 4), kind, open=False, closed_at=CLOSED_LATE, closed_as=how)
+    def closed(kind: items_kind.Kind, how: item.Closed | None) -> item.ItemFacts:
+        return item.ItemFacts(reference.ItemRef("o/r", 4), kind, open=False, closed_at=CLOSED_LATE, closed_as=how)
 
-    assert item_rules.hold_state(model.ItemFacts(model.ItemRef("o/r", 4), model.Kind.PULL)) == ("OPEN", None)
-    assert item_rules.hold_state(closed(model.Kind.PULL, model.Closed.MERGED)) == ("MERGED", CLOSED_LATE)
-    assert item_rules.hold_state(closed(model.Kind.PULL, model.Closed.UNMERGED)) == ("CLOSED_UNMERGED", CLOSED_LATE)
-    assert item_rules.hold_state(closed(model.Kind.ISSUE, model.Closed.NOT_PLANNED)) == ("NOT_PLANNED", CLOSED_LATE)
-    assert item_rules.hold_state(closed(model.Kind.ISSUE, model.Closed.DUPLICATE)) == ("CLOSED", CLOSED_LATE)
-    assert item_rules.hold_state(closed(model.Kind.ISSUE, None)) == ("CLOSED", CLOSED_LATE)
-    with pytest.raises(ReleaseError, match="whether it merged"):
-        item_rules.hold_state(closed(model.Kind.PULL, None))
+    assert item_rules.hold_state(item.ItemFacts(reference.ItemRef("o/r", 4), items_kind.Kind.PULL)) == ("OPEN", None)
+    assert item_rules.hold_state(closed(items_kind.Kind.PULL, item.Closed.MERGED)) == ("MERGED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(items_kind.Kind.PULL, item.Closed.UNMERGED)) == ("CLOSED_UNMERGED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(items_kind.Kind.ISSUE, item.Closed.NOT_PLANNED)) == ("NOT_PLANNED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(items_kind.Kind.ISSUE, item.Closed.DUPLICATE)) == ("CLOSED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(items_kind.Kind.ISSUE, None)) == ("CLOSED", CLOSED_LATE)
+    with pytest.raises(ShipmillError, match="whether it merged"):
+        item_rules.hold_state(closed(items_kind.Kind.PULL, None))
 
 
 def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
@@ -310,7 +315,7 @@ def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
     }
     refused = item_facts.pull_facts(pull, REPO)
     merged = item_facts.pull_facts({**pull, "state": "MERGED"}, REPO)
-    assert (refused.closed_as, merged.closed_as) == (model.Closed.UNMERGED, model.Closed.MERGED)
+    assert (refused.closed_as, merged.closed_as) == (item.Closed.UNMERGED, item.Closed.MERGED)
     assert round_trip(tmp_path / "shipmill", merged) == merged
     assert item_rules.hold_state(merged) == ("MERGED", CLOSED_LATE)
 
@@ -318,27 +323,28 @@ def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
 def test_a_hold_the_source_cant_read_reads_unknown() -> None:
     node = held(blocked=({k: v for k, v in related(5).items() if k != "state"},))  # read without its state
     facts = item_facts.issue_facts(node, REPO)
-    assert relations(facts, node) == {model.ItemRef("o/r", 5): item_rules.UNREAD_STATE}
+    assert relations(facts, node) == {reference.ItemRef("o/r", 5): item_rules.UNREAD_STATE}
     source = triage_facts.RelationNodes(node, T0)
-    source.forget([model.ItemRef("o/r", 5)])
+    source.forget([reference.ItemRef("o/r", 5)])
     assert isinstance(
-        source.read([model.ItemRef("o/r", 5)], max_age=item_rules.HOLD_AGE)[model.ItemRef("o/r", 5)], model.Unread
+        source.read([reference.ItemRef("o/r", 5)], max_age=item_rules.HOLD_AGE)[reference.ItemRef("o/r", 5)],
+        items_source.Unread,
     )
     assert source.listed_at("o/r") is None
 
 
 def test_the_model_refuses_what_is_no_check_or_close() -> None:
-    ref = model.ItemRef("o/r", 1)
+    ref = reference.ItemRef("o/r", 1)
     for bad in (
         lambda: CheckMark(CheckKind.FAILED, after=T0),
         lambda: CheckMark(CheckKind.AFTER, who="bob"),
         lambda: CheckMark(CheckKind.WAITING, who="not a login"),
-        lambda: model.Remark(
-            model.Author("amy", model.Association.OWNER), T0, marks=(model.Marker.of("check", "o/r", state="failed"),)
+        lambda: item.Remark(
+            author.Author("amy", author.Association.OWNER), T0, marks=(codec.Marker.of("check", "o/r", state="failed"),)
         ),
-        lambda: model.ItemFacts(ref, model.Kind.ISSUE, closed_as=model.Closed.COMPLETED),
-        lambda: model.ItemFacts(ref, model.Kind.ISSUE, open=False, closed_as=model.Closed.MERGED),
-        lambda: model.ItemFacts(ref, model.Kind.PULL, open=False, closed_as=model.Closed.COMPLETED),
+        lambda: item.ItemFacts(ref, items_kind.Kind.ISSUE, closed_as=item.Closed.COMPLETED),
+        lambda: item.ItemFacts(ref, items_kind.Kind.ISSUE, open=False, closed_as=item.Closed.MERGED),
+        lambda: item.ItemFacts(ref, items_kind.Kind.PULL, open=False, closed_as=item.Closed.COMPLETED),
     ):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             bad()

@@ -4,8 +4,8 @@ decide` (`test_decision_decide.py` has its `ADVISORY` rule); `shipmill gh` refus
 
 import pytest
 
-from shipmill import question_family
-from shipmill.operations import Code, Refused
+from shipmill.domain.marks import question_family
+from shipmill.ops.refusal import Code, Refused
 
 from .text_rules import checked
 

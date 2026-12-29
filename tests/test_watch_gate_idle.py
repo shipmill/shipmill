@@ -16,7 +16,7 @@ import pytest
 
 from shipmill.domain.gate.gate_records import Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.model import ItemRef
+from shipmill.domain.reference import ItemRef
 from shipmill.store.gate_records import HANDED, save_handed
 
 from . import watch_out

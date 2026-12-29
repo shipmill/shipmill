@@ -11,9 +11,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import AppRecord, Installation
 from shipmill.domain.gate.app_permissions import Access
 from shipmill.domain.items.label import Labels
+from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.items.permission_item import InstalledRepo, PermissionItem
 from shipmill.domain.marks.config_marks import PermissionMark
-from shipmill.github import Issue
 from shipmill.ops.permission_issue import notice
 from shipmill.ops.upgrade_issue import propose
 from shipmill.policy.autonomy import Autonomy
@@ -27,7 +27,7 @@ NOW = record(
     Parts(
         propose,
         notice,
-        Issue,
+        LabelledIssue,
         Labels.of,
         PermissionItem,
         InstalledRepo,

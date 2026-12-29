@@ -67,7 +67,7 @@ class RuleId:
 
 @dataclass(frozen=True, slots=True)
 class Glob:
-    """A Protected areas path pattern, such as src/shipmill/land.py or skills/**"""
+    """A Protected areas path pattern, such as src/shipmill/ops/merge.py or skills/**"""
 
     value: str
 

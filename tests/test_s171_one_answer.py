@@ -9,8 +9,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_landing, watch_questions
@@ -19,10 +17,12 @@ from shipmill.domain.items.item import Remark
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.thread import Post, Thread
+from shipmill.domain.marks import question_family
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.measures import thread_answers
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
-from shipmill.model import CommentRef
 from shipmill.policy import role_table
 from shipmill.store.codec import encode
 

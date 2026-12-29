@@ -10,9 +10,10 @@ import pytest
 
 from shipmill.commands._doctor.leak_rows import LeakProbe
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
-from shipmill.errors import ReleaseError
-from shipmill.leaks import PRIVATE_FILE, TERM_MIN, Visibility
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.leaks import Visibility
+from shipmill.policy.private_file import PRIVATE_FILE, TERM_MIN
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
 from .doctoring import a_row, doctor
@@ -174,7 +175,7 @@ def test_s081_15_scanner_names_gitleaks_version_or_its_absence(
 
 def test_s081_15_a_gitleaks_that_cant_tell_its_version_warns(agents_repo: Repo, tmp_path: Path) -> None:
     def broken() -> str | None:
-        raise ReleaseError("gitleaks version exited 1: boom")
+        raise ShipmillError("gitleaks version exited 1: boom")
 
     last = block(agents_repo, LeakProbe(tmp_path / "home", broken, lambda: None))[-1]
     assert last == a_row(

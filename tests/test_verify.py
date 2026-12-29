@@ -15,16 +15,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
-from shipmill.config import CONFIG_PATH, Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.command_rules import Allowlist, Part, flag_rules, matches, rules, substitutions
 from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS
 from shipmill.domain.gate.verified import WORKTREES, Result, VerifyEntry
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV, SessionId
-from shipmill.errors import ReleaseError
 from shipmill.forge.command import run_command
 from shipmill.host.verify import PREFIX, TIMEOUT, DeliveryHook, Headless, Ran, Shell, check, run_shell
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.table import CONFIG_PATH, Table
 
 from .conftest import Repo
 
@@ -59,7 +59,7 @@ def test_s064_1_verify_is_a_list_of_commands_and_absent_is_empty() -> None:
     ids=["string", "not-strings", "nested", "empty", "blank", "newline", "duplicate"],
 )
 def test_s064_1_a_malformed_verify_exits_2_naming_the_key(value: str, said: str) -> None:
-    with pytest.raises(ReleaseError) as caught:
+    with pytest.raises(ShipmillError) as caught:
         agents(f"verify = {value}\n")
     assert f"{CONFIG_PATH}: [agents] verify" in str(caught.value)
     assert said in str(caught.value)
@@ -135,7 +135,7 @@ class Recorded:
         self.calls.append((argv, cwd, dict(env)))
         self.heads.append(run_command(["git", "rev-parse", "HEAD"], cwd).strip())
         if self.fail:
-            raise ReleaseError("the run broke")
+            raise ShipmillError("the run broke")
         return Ran(self.code, "")
 
     @property
@@ -298,7 +298,7 @@ def test_s064_5_a_setup_command_leaves_its_files_for_the_next(checkout: Repo, tm
 
 
 def test_s064_5_an_erroring_check_removes_its_worktree(checkout: Repo, tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="the run broke"):
+    with pytest.raises(ShipmillError, match="the run broke"):
         verify(checkout, ["git status"], tmp_path / "home", shell=Recorded(fail=True))
     assert worktrees(checkout) == []
 

@@ -11,7 +11,7 @@ from typing import Any, cast
 import pytest
 
 from shipmill.commands import script_pr__gate as pr_gate
-from shipmill.config import CONFIG_PATH
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import FileChange, IssueParent, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.domain.items.credit import (
     Account,
@@ -25,12 +25,12 @@ from shipmill.domain.items.credit import (
     ThreadComment,
 )
 from shipmill.domain.items.merge import Merge
-from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import merge_flags, merge_of, with_body
 from shipmill.forge.gh_run import GhCapture
 from shipmill.forge.merge_settings import MergeMethods
 from shipmill.ops.refusal import Code, Next
 from shipmill.ops.result import Reported
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import POLICY, Repo, guarded_home
 from .gh_main import main
@@ -200,7 +200,7 @@ class FakeGate:
         prs = tuple(pull_verdict(entry) for entry in found.get("prs", ()) if "lines" in entry and entry["lines"])
         said = [str(r["message"]) for r in found.get("refusals") or () if isinstance(r, dict) and "message" in r]
         if not prs and (said or self.returncode == 2):  # the refusals its JSON names, else its stderr
-            raise ReleaseError("; ".join(said) or self.stderr.strip().removeprefix("pr_gate: ") or "nothing")
+            raise ShipmillError("; ".join(said) or self.stderr.strip().removeprefix("pr_gate: ") or "nothing")
         return pr_gate.PrGate(pr_gate.NAME, cast(pr_gate.Exit, self.returncode), prs)
 
 
@@ -315,7 +315,7 @@ def test_s030_13_a_merge_of_a_never_zone_pr_exits_2_without_running_gh(
 ) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((DIRECTION,))), Runner()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, reader, runner)
     message = str(raised.value)
     assert "#7 in romamo/demo has a never zone (direction: docs/product.md edits the product's direction" in message
@@ -344,7 +344,7 @@ def test_s030_13_a_branch_or_the_current_branch_is_resolved_by_gh(
 ) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((DIRECTION,))), Runner()
-    with pytest.raises(ReleaseError, match="has a never zone"):
+    with pytest.raises(ShipmillError, match="has a never zone"):
         gh(repo, tmp_path, key, args, reader, runner)
     assert (reader.reads.selectors, reader.reads.numbers, runner.calls) == ([selector], [7], [])
 
@@ -362,7 +362,7 @@ def test_s030_13_without_origin_head_a_merge_exits_2_naming_the_fix(repo: Repo, 
     key = connected(repo, tmp_path)
     repo.git.run("remote", "set-head", "origin", "--delete")
     reader, runner = Reader(FakeReads((CODE,))), Runner()
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         gh(repo, tmp_path, key, ["pr", "merge", "7"], reader, runner)
     assert "origin/HEAD is not set" in str(raised.value)
     assert f"`git -C {repo.root} remote set-head origin --auto`" in str(raised.value)
@@ -376,7 +376,7 @@ def test_s030_13_a_base_without_the_config_exits_2_naming_the_fix(repo: Repo, tm
     repo.git.run("update-ref", "refs/remotes/origin/main", "HEAD")  # as a fetch would; origin is on GitHub now
     repo.write(CONFIG, POLICY + WITH_APP)  # app_id is read from the working tree, the levels from the base
     reader, runner = Reader(FakeReads((CODE,))), Runner()
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         gh(repo, tmp_path, key, ["pr", "merge", "7"], reader, runner)
     message = str(raised.value)
     assert f"origin/HEAD has no {CONFIG}" in message
@@ -397,7 +397,7 @@ def test_s030_13_gh_repo_in_host_form_names_the_checkouts_repo(repo: Repo, tmp_p
 def test_s030_13_a_merge_in_another_repo_is_refused(repo: Repo, tmp_path: Path) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((CODE,))), Runner()
-    with pytest.raises(ReleaseError, match="merge it from a checkout of other/repo"):
+    with pytest.raises(ShipmillError, match="merge it from a checkout of other/repo"):
         gh(repo, tmp_path, key, ["pr", "merge", "https://github.com/other/repo/pull/7"], reader, runner)
     assert (runner.calls, reader.reads.numbers) == ([], [])
 
@@ -455,7 +455,7 @@ def test_s030_23_a_merge_of_a_pr_labelled_needs_decision_exits_2_without_running
 ) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((CODE,), labels=("bug", label))), Runner()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, reader, runner)
     message = str(raised.value)
     assert "is refused: #7 in romamo/demo is labelled needs-decision" in message
@@ -494,7 +494,7 @@ def test_s030_24_a_merge_with_a_short_head_sha_exits_2_before_any_token(
 ) -> None:
     key = connected(repo, tmp_path)
     reader, runner, api = Reader(FakeReads((CODE,))), Runner(), MintApi()
-    with pytest.raises(ReleaseError) as raised:  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError) as raised:  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, args, reader, runner, api=api)
     message = str(raised.value)
     assert "is refused: GitHub matches the head commit only by its full 40-character SHA, got " in message
@@ -505,7 +505,7 @@ def test_s030_24_a_merge_with_a_short_head_sha_exits_2_before_any_token(
 def test_s030_24_the_refusal_names_the_value_and_the_branch(repo: Repo, tmp_path: Path) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((CODE,))), Runner()
-    with pytest.raises(ReleaseError) as raised:
+    with pytest.raises(ShipmillError) as raised:
         gh(repo, tmp_path, key, ["pr", "merge", "feat/x", "--match-head-commit", SHORT], reader, runner)
     assert f"got '{SHORT}'" in str(raised.value)
     assert "`gh pr view feat/x --json headRefOid -q .headRefOid`" in str(raised.value)
@@ -514,7 +514,7 @@ def test_s030_24_the_refusal_names_the_value_and_the_branch(repo: Repo, tmp_path
 def test_s030_24_a_short_head_sha_is_refused_as_the_host_too(repo: Repo, tmp_path: Path) -> None:
     connected(repo, tmp_path, POLICY + HOST_IDENTITY)
     reader, runner = Reader(FakeReads((CODE,))), Runner()
-    with pytest.raises(ReleaseError, match="full 40-character SHA"):
+    with pytest.raises(ShipmillError, match="full 40-character SHA"):
         gh(repo, tmp_path, None, ["pr", "merge", "7", "--match-head-commit", SHORT], reader, runner)
     assert runner.calls == []
     assert gh(repo, tmp_path, None, ["pr", "merge", "7", "--match-head-commit", FULL], reader, runner) == 0

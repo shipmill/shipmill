@@ -12,12 +12,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import requires, status
+from shipmill.commands import status
 from shipmill.commands._state_setup import host_rows
 from shipmill.commands.state_watch import Asked
 from shipmill.domain.gate.watch_plugin import USER_INSTALL, USER_UPDATE
 from shipmill.domain.gate.watch_row import ACTION
-from shipmill.requires import Requires
+from shipmill.ops import host_checks
+from shipmill.policy import requires
+from shipmill.policy.requires import Requires
 from tests.conftest import Repo
 from tests.test_status_picture import facts, lines
 
@@ -90,7 +92,7 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(ws:
     assert found[1] == a_row("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {USER_FIX}")
     # status
     row = status.Row(outdated.state, outdated.subject, outdated.detail, False, outdated.fix)
-    assert status.row_fix("o/r", row) == USER_FIX
+    assert host_checks.row_fix("o/r", row) == USER_FIX
     assert f"                 fix: {USER_FIX}" in lines(facts(row)) or any(USER_FIX in x for x in lines(facts(row)))
     # state setup
     (shown, *_) = host_rows.outdated_rows([(r.state, f"{r.subject}: {r.detail}") for r in rows])
@@ -245,7 +247,7 @@ def test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix(ws: ModuleType) -
     (row,) = [r for r in ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE]) if r.state == "PLUGIN_SHADOWING"]
     found = facts(status.Row(row.state, row.subject, row.detail, False, fix=row.fix))
     done = status.report(found)
-    assert done.verdict is status.Verdict.WAITS
+    assert done.verdict is host_checks.Verdict.WAITS
     assert any(r.fix == clean(ws) for r in done.reasons)
     assert "PLUGIN_SHADOWING" in status.YOURS_ROWS
     assert any(clean(ws) in line for line in lines(found))

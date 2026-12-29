@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from shipmill import cli_command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_coverage import Installed, Step, steps
-from shipmill.errors import ReleaseError
 from shipmill.forge.app_api import Answer
 from shipmill.forge.app_coverage import guide
 
@@ -99,7 +99,7 @@ def test_s007_3_a_covered_repo_opens_nothing() -> None:
 
 
 def test_s007_3_another_status_names_the_repo() -> None:
-    with pytest.raises(ReleaseError, match=r"can't tell whether the App covers acme/web"):
+    with pytest.raises(ShipmillError, match=r"can't tell whether the App covers acme/web"):
         run_guide(FakeApp(status={"acme/web": 500}), ["acme/web"])
 
 
@@ -166,19 +166,19 @@ def test_s007_1_the_default_repo_is_origins(tmp_path: Path, key: Path, capsys: p
     app = FakeApp(covered={"acme/web"})
     assert install(root, app, *ours(key)) == 0
     assert capsys.readouterr().out == "already installed on acme/web\n"
-    with pytest.raises(ReleaseError, match=r"is not a GitHub checkout; name the repos"):
+    with pytest.raises(ShipmillError, match=r"is not a GitHub checkout; name the repos"):
         install(tmp_path, app, *ours(key))
 
 
 def test_s007_2_the_app_id_comes_from_the_config_or_the_flag(tmp_path: Path, key: Path) -> None:
     root = checkout(tmp_path / "repo", "https://github.com/acme/web")
-    with pytest.raises(ReleaseError, match=r"pass --app-id"):
+    with pytest.raises(ShipmillError, match=r"pass --app-id"):
         install(root, FakeApp(), "--app-key", str(key))
     (root / ".github").mkdir()
     (root / ".github" / "shipmill.toml").write_text(OFF + '[agents]\nprompt = "/t"\napp_id = 77\n', encoding="utf-8")
     assert install(root, FakeApp(covered={"acme/web"}), "--app-key", str(key)) == 0
     key.chmod(0o644)
-    with pytest.raises(ReleaseError, match=r"chmod 600"):
+    with pytest.raises(ShipmillError, match=r"chmod 600"):
         install(root, FakeApp(), *ours(key))
 
 
@@ -301,10 +301,10 @@ def test_s082_8_check_exits_1_naming_the_repo_and_the_installation_page(
 
 def test_s082_8_check_exits_2_for_a_missing_or_open_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     api = ReachApi(app=CHECK_APP)
-    with pytest.raises(ReleaseError, match=r"no App private key at"):
+    with pytest.raises(ShipmillError, match=r"no App private key at"):
         run_check(tmp_path, api, capsys, app_key=tmp_path / "missing.pem")
     key_file(tmp_path, 0o644)
-    with pytest.raises(ReleaseError, match=r"chmod 600"):
+    with pytest.raises(ShipmillError, match=r"chmod 600"):
         run_check(tmp_path, api, capsys)
     assert api.events == []  # nothing asked of GitHub
 
@@ -320,12 +320,12 @@ def test_s082_8_check_exits_2_for_a_missing_or_open_key(tmp_path: Path, capsys: 
 def test_s082_8_check_exits_2_when_github_cant_answer(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], api: ReachApi
 ) -> None:
-    with pytest.raises(ReleaseError):
+    with pytest.raises(ShipmillError):
         run_check(tmp_path, api, capsys)
 
 
 def test_s082_8_check_takes_one_repo(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(ReleaseError, match=r"--check checks one repo, got 2"):
+    with pytest.raises(ShipmillError, match=r"--check checks one repo, got 2"):
         run_check(tmp_path, ReachApi(app=CHECK_APP), capsys, repos=[REPO, "romamo/other"])
 
 

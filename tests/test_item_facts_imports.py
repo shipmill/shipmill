@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_facts
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item_text
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 
 
-@pytest.mark.parametrize("module", ["shipmill.store.cache", "shipmill.item_list", "shipmill.item_facts"])
+@pytest.mark.parametrize("module", ["shipmill.store.cache", "shipmill.forge.item_list", "shipmill.item_facts"])
 def test_3113_the_cache_path_imports_no_triage_read(module: str) -> None:
     """In a fresh interpreter, importing the module leaves shipmill.state.triage unloaded"""
     probe = f"import sys, {module}; print('shipmill.state.triage' in sys.modules)"
@@ -37,6 +37,6 @@ def test_3113_the_codec_runs_no_process_and_exits_nothing() -> None:
 
 
 def test_3113_a_time_the_codec_refuses_is_a_release_error() -> None:
-    with pytest.raises(ReleaseError, match="without a timezone"):
-        item_facts.timestamp("2026-01-02T03:04:05")
-    assert item_facts.timestamp("2026-01-02T03:04:05Z").tzinfo is not None
+    with pytest.raises(ShipmillError, match="without a timezone"):
+        item_text.timestamp("2026-01-02T03:04:05")
+    assert item_text.timestamp("2026-01-02T03:04:05Z").tzinfo is not None

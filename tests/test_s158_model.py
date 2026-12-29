@@ -11,31 +11,25 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import model, verdicts
+import shipmill
+from shipmill.domain.author import Association, Author
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import item as items_item
+from shipmill.domain.items import source, walk
 from shipmill.domain.items.clause import Clause
-from shipmill.errors import ReleaseError
-from shipmill.model import (
-    Association,
-    Author,
-    ClauseHold,
-    GateRecord,
-    GoalRef,
-    Holder,
-    Item,
-    ItemFacts,
-    ItemRef,
-    Kind,
-    Labels,
-    LinkKind,
-    PullRow,
-    Triaged,
-    Walk,
-    WalkReading,
-)
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import Item, ItemFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.link import LinkKind
+from shipmill.domain.items.state import PullRow, Triaged
+from shipmill.domain.items.walk import ClauseHold, GateRecord, Walk, WalkReading
+from shipmill.domain.marks import codec, verdicts
+from shipmill.domain.reference import GoalRef, ItemRef
 
 from . import source_tree
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 ROOT = SRC.parent.parent
 REPO = "acme/widget"
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.UTC)
@@ -83,8 +77,7 @@ def classes(path: Path) -> set[str]:
 
 def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() -> None:
     # spec 166: GoalRef is lifted into domain.reference with the marker codec (build 2), and the facts,
-    # their relations and the read path's answer into domain.items.item, link and source (build 3); model
-    # imports each back
+    # their relations and the read path's answer into domain.items.item, link and source (build 3)
     domain = source_tree.SRC / "domain"
     lifted = {
         "GoalRef": domain / "reference.py",
@@ -92,12 +85,9 @@ def test_s158_30_no_module_but_model_declares_an_items_facts_or_a_marker_type() 
         "Known": domain / "items" / "source.py",
     }
     lifted |= {name: domain / "items" / "item.py" for name in ("ItemFacts", "Remark", "TextFacts", "PullFacts")}
-    assert classes(source_tree.SRC / "model.py") >= FACT_TYPES - set(lifted)
-    assert all(
-        name in classes(path) and getattr(model, name).__module__ != "shipmill.model" for name, path in lifted.items()
-    )
+    assert all(name in classes(path) for name, path in lifted.items())
     for path in source_tree.files():
-        if path == source_tree.SRC / "model.py" or path in lifted.values():
+        if path in lifted.values():
             continue
         found = {c for c in classes(path) & FACT_TYPES if (path.stem, c) not in OTHER_CONCEPT}
         assert not found, (path.relative_to(source_tree.SRC), found)
@@ -130,10 +120,10 @@ def imports(path: Path) -> set[str]:
 
 def test_s158_24_item_source_is_a_protocol_and_the_model_walk_and_gate_import_no_cache() -> None:
     """The gate is what decides a tick, all of `reconcile`; its command wires the cache in, as cli.py did"""
-    assert model.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(model.ItemSource, "_is_protocol", False)
+    assert source.ItemSource.__mro__[1].__name__ == "Protocol" or getattr(source.ItemSource, "_is_protocol", False)
     decides = [f"reconcile/{path.stem}" for path in sorted((SRC / "reconcile").glob("*.py"))]
     assert "reconcile/tick" in decides
-    for name in ("model", "domain/gate/listing", "domain/gate/tick_items", *decides):
+    for name in ("domain/gate/listing", "domain/gate/tick_items", *decides):
         found = imports(SRC / f"{name}.py")
         assert not found & {"sqlite3", "shipmill.store.cache"}, (name, found & {"sqlite3", "shipmill.store.cache"})
 
@@ -155,22 +145,22 @@ def test_s158_25_goal_ref_is_the_models_and_refuses_what_is_no_goal() -> None:
     assert "GoalRef" not in classes(SRC / "domain" / "gate" / "item_status.py")
     assert GoalRef.parse("G-3") == GoalRef("G-3", "G-3")  # item_status.parse_item went with status --item (#3048)
     for bad in ("G-0", "g-3", "G-3 ", "N-1"):
-        with pytest.raises(ReleaseError):
+        with pytest.raises(ShipmillError):
             GoalRef.parse(bad)
 
 
 def test_s158_2_facts_refuse_what_is_no_fact_of_github() -> None:
-    with pytest.raises(ReleaseError, match="updated_at"):
+    with pytest.raises(ShipmillError, match="updated_at"):
         facts(1, updated_at="yesterday")
-    with pytest.raises(ReleaseError, match="itself"):
+    with pytest.raises(ShipmillError, match="itself"):
         facts(1, waits_on=(ref(1),))
-    with pytest.raises(ReleaseError, match="twice"):
+    with pytest.raises(ShipmillError, match="twice"):
         facts(1, waits_on=(ref(2), ItemRef("ACME/widget", 2)))
-    with pytest.raises(ReleaseError, match="only a pull request"):
-        facts(1, pull=model.PullFacts("a" * 40, "main", False, model.MergeState.CLEAN))
-    with pytest.raises(ReleaseError, match="no GitHub login"):
+    with pytest.raises(ShipmillError, match="only a pull request"):
+        facts(1, pull=items_item.PullFacts("a" * 40, "main", False, items_item.MergeState.CLEAN))
+    with pytest.raises(ShipmillError, match="no GitHub login"):
         Author("not a login", Association.OWNER)
-    with pytest.raises(ReleaseError, match="open item has no closed_at"):
+    with pytest.raises(ShipmillError, match="open item has no closed_at"):
         facts(1, closed_at="2026-12-01T00:00:00Z")
 
 
@@ -179,18 +169,18 @@ def test_s158_2_facts_refuse_what_is_no_fact_of_github() -> None:
 SERVED_LOGINS = ("legacy-", "old--name", "jane_acme", "jane_acme[bot]", "a" * 39)
 
 
-def signed(spot: model.MarkSpot) -> model.Marker:
+def signed(spot: codec.MarkSpot) -> codec.Marker:
     """The agent pair's marker a text of shipmill's own carries since spec 160 (D-199: without it
     a text before model.LEGACY_CUTOFF is a legacy text, its marks none)"""
-    return dataclasses.replace(model.Marker.of(model.AGENT_KIND, "acme/widget"), spot=spot)
+    return dataclasses.replace(codec.Marker.of(codec.AGENT_KIND, "acme/widget"), spot=spot)
 
 
 @pytest.mark.parametrize("login", SERVED_LOGINS)
 def test_model_a_login_github_serves_is_an_author_a_decider_and_a_fact(login: str) -> None:
     author = Author(login, Association.MEMBER)
-    note = model.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
-    spot = model.MarkSpot(2, True, author, NOW)
-    remark = model.Remark(author, NOW, True, marks=(dataclasses.replace(note, spot=spot), signed(spot)))
+    note = codec.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
+    spot = codec.MarkSpot(2, True, author, NOW)
+    remark = items_item.Remark(author, NOW, True, marks=(dataclasses.replace(note, spot=spot), signed(spot)))
     found = facts(1, author=author, comments=(remark,))
     assert found.author == author
     assert found.comments[0].opening is not None and found.comments[0].opening.values == note.values
@@ -200,10 +190,10 @@ def test_model_a_login_github_serves_is_an_author_a_decider_and_a_fact(login: st
     "login", ["", "two words", "tab\there", "line\n", "nul\x00", "@roman", "acme/widget", "a" * 40]
 )
 def test_model_what_cant_be_a_login_is_still_refused(login: str) -> None:
-    with pytest.raises(ReleaseError, match="no GitHub login"):
+    with pytest.raises(ShipmillError, match="no GitHub login"):
         Author(login, Association.MEMBER)
-    with pytest.raises(ReleaseError, match="no login"):
-        model.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
+    with pytest.raises(ShipmillError, match="no login"):
+        codec.Marker.of("decision-note", "acme/widget", by=login, choice="ship it")
 
 
 class Rules:
@@ -236,15 +226,15 @@ class Rules:
         return PullRow(None, draft=facts.pull is not None and facts.pull.draft)
 
 
-def readings(found: tuple[tuple[model.Reading, ...], object]) -> dict[int, model.Reading]:
+def readings(found: tuple[tuple[walk.Reading, ...], object]) -> dict[int, walk.Reading]:
     return {r.number: r for r in found[0]}
 
 
 def test_s158_21_two_rule_sets_derive_their_own_holders_from_the_same_facts() -> None:
     rows = (facts(1, title="one"), facts(2, waits_on=(ref(1),)))
     before = tuple(dataclasses.replace(f) for f in rows)
-    mine = readings(model.derive(rows, GateRecord(), NOW, Rules(Holder.MAINTAINER)))
-    theirs = readings(model.derive(rows, GateRecord(), NOW, Rules(Holder.PEOPLE)))
+    mine = readings(walk.derive(rows, GateRecord(), NOW, Rules(Holder.MAINTAINER)))
+    theirs = readings(walk.derive(rows, GateRecord(), NOW, Rules(Holder.PEOPLE)))
     assert {n: r.own for n, r in mine.items()} == {1: Holder.MAINTAINER, 2: Holder.MAINTAINER}
     assert {n: r.own for n, r in theirs.items()} == {1: Holder.PEOPLE, 2: Holder.PEOPLE}
     assert rows == before  # no row rewritten
@@ -253,12 +243,14 @@ def test_s158_21_two_rule_sets_derive_their_own_holders_from_the_same_facts() ->
 
 def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None:
     triager = Author("roman", Association.OWNER)
-    said = model.Marker.of("verdict", "acme/widget", word="postponed")
-    spot = model.MarkSpot(2, True, triager, NOW - 10 * DAY)
+    said = codec.Marker.of("verdict", "acme/widget", word="postponed")
+    spot = codec.MarkSpot(2, True, triager, NOW - 10 * DAY)
     parked = facts(
         1,
         comments=(
-            model.Remark(triager, NOW - 10 * DAY, True, marks=(dataclasses.replace(said, spot=spot), signed(spot))),
+            items_item.Remark(
+                triager, NOW - 10 * DAY, True, marks=(dataclasses.replace(said, spot=spot), signed(spot))
+            ),
         ),
     )
     idle, handed, held = facts(2), facts(3), facts(4)
@@ -277,7 +269,7 @@ def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None
     )
     rows = (parked, idle, handed, held, veto)
     rules = Rules(Holder.AGENT, parked=30 * DAY, retry=4 * HOUR)
-    today = readings(model.derive(rows, gate, NOW, rules))
+    today = readings(walk.derive(rows, gate, NOW, rules))
     assert today[1].item.state == "POSTPONED" and today[1].own is Holder.POSTPONED
     assert (today[2].walk, today[3].walk, today[4].walk, today[5].walk) == (
         Walk.IDLE,
@@ -285,7 +277,7 @@ def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None
         Walk.HELD,
         Walk.CLAIMED,
     )
-    later = readings(model.derive(rows, gate, NOW + 25 * DAY, rules))
+    later = readings(walk.derive(rows, gate, NOW + 25 * DAY, rules))
     assert later[1].item.state == "NEW" and later[1].own is Holder.AGENT  # parked past parked_days
     for n in (2, 3, 4, 5):  # an idle past idle_days, a hand past retry, a closing veto window, a claim
         assert later[n].walk is None and "lapsed" in (later[n].reason or ""), later[n]
@@ -294,11 +286,11 @@ def test_s158_20_what_lapses_with_the_clock_lapses_from_the_same_facts() -> None
 
 def test_s158_20_a_waiting_walk_reading_takes_the_rules_holder() -> None:
     gate = GateRecord(at=NOW, walked={ref(1): WalkReading(Walk.WAITING, None, Holder.NOBODY)})
-    found = readings(model.derive((facts(1),), gate, NOW, Rules(Holder.MAINTAINER)))
+    found = readings(walk.derive((facts(1),), gate, NOW, Rules(Holder.MAINTAINER)))
     assert (found[1].walk, found[1].own) == (Walk.WAITING, Holder.MAINTAINER)
 
 
 def test_s158_5_derive_reads_only_open_items() -> None:
     closed = facts(1, open=False, closed_at="2026-12-01T00:00:00Z")
-    assert readings(model.derive((closed, facts(2)), GateRecord(), NOW, Rules(Holder.AGENT))).keys() == {2}
+    assert readings(walk.derive((closed, facts(2)), GateRecord(), NOW, Rules(Holder.AGENT))).keys() == {2}
     assert Labels() == facts(2).labels

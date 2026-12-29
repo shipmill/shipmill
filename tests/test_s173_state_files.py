@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.clause import HoldState, Kind
-from shipmill.errors import ReleaseError
 from shipmill.store import gate_snapshot, session_waits, walk_records
 from shipmill.store.gate_records import HANDED
 from shipmill.store.gate_snapshot import SNAPSHOT, kept_links, not_taken, save_snapshot, snapshot_of, state_counts
@@ -135,7 +135,7 @@ def test_s173_12_a_missing_file_is_none_and_a_malformed_one_fails_with_its_fix(
     assert not load(path)  # None, or no entry
     for text in ("{", "[]", '{"of_a_later_release": 1}'):
         path.write_text(text, encoding="utf-8")
-        with pytest.raises(ReleaseError, match="is malformed") as refused:
+        with pytest.raises(ShipmillError, match="is malformed") as refused:
             load(path)
         assert str(path) in str(refused.value) and refused.value.fix == f"rm {path}"
         assert path.read_text(encoding="utf-8") == text  # it stays for a person to read
@@ -189,7 +189,7 @@ def test_s173_12_a_file_whose_values_are_malformed_fails_with_its_path(
     path = tmp_path / "kept.json"
     for data in malformed:
         path.write_text(json.dumps(data), encoding="utf-8")
-        with pytest.raises(ReleaseError, match="is malformed") as refused:
+        with pytest.raises(ShipmillError, match="is malformed") as refused:
             load(path)
         assert str(path) in str(refused.value), data
 

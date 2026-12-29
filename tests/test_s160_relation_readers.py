@@ -6,9 +6,9 @@ keys `depends=` and `part_of=` bound to the body do"""
 
 from typing import Any
 
-from shipmill import item_facts, item_rules
-from shipmill.domain.items import item_text, triage_text
-from shipmill.model import ItemRef
+from shipmill import item_facts
+from shipmill.domain.items import item_rules, item_text, triage_text
+from shipmill.domain.reference import ItemRef
 
 from . import items, threads
 from .test_s158_triage_facts import BOT, OPENED, REPO, author, issue, said

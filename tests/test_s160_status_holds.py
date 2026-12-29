@@ -12,14 +12,16 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks, item_rules, marker_text, model
-from shipmill.agent_marker import marked
-from shipmill.command_marks import RevertMark, Said, WaitMark
-from shipmill.domain.items import readings
+from shipmill.domain import author
+from shipmill.domain.items import command_marks, item_rules, readings, state
+from shipmill.domain.items.command_marks import RevertMark, Said, WaitMark
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef, Marker
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.forge.change_check import waits_on
-from shipmill.model import CommentRef, ItemRef, Marker
-from shipmill.operations import Code, Refused
+from shipmill.ops.refusal import Code, Refused
 
 from . import threads
 from .text_rules import checked
@@ -98,7 +100,7 @@ def test_s160_18_revert_open_writes_the_reverted_pair_and_triage_reads_its_rever
     assert command_marks.reverted(body) == RevertMark(12, 20)
     assert item_rules.reverts(issue(node(body)), BOT) == {12: 20}
     assert item_rules.reverts(issue(node(body, "mallory", "CONTRIBUTOR")), BOT) == {}  # the App's alone
-    elsewhere = marked(marker_text.render(Marker.of("reverted", REPO, pull="o/r#12", by="o/r#20"))[0])
+    elsewhere = marked(codec.render(Marker.of("reverted", REPO, pull="o/r#12", by="o/r#20"))[0])
     assert command_marks.reverted(elsewhere) is None
 
 
@@ -159,13 +161,13 @@ def test_s160_23_a_persons_hold_prose_holds_nothing_and_is_owed_a_reading() -> N
     said = node(HAND, PERSON, "OWNER", id=31)
     assert holds(said) == set() and remark_holds(said) == [()]
     texts = readings.node_texts(issue(said), REPO, BOT)
-    found = model.prose_rule(texts, BOT)
-    assert found is not None and found.state == model.UNREAD
+    found = state.prose_rule(texts, BOT)
+    assert found is not None and found.state == state.UNREAD
     reading = node(threads.reading(31, AT, holds=("#12",)), id=32, at="2026-12-15T10:00:00Z")
     assert holds(said, reading) == {ItemRef(REPO, 12)}
     assert remark_holds(said, reading) == [(ItemRef(REPO, 12),), ()]
     read = readings.node_texts(issue(said, reading), REPO, BOT)
-    assert model.prose_rule(read, BOT) is None
+    assert state.prose_rule(read, BOT) is None
 
 
 def test_s160_23_a_reading_of_an_older_edit_holds_nothing() -> None:
@@ -277,7 +279,7 @@ def test_s147_10_a_waits_on_line_anywhere_is_refused() -> None:
 def test_s160_3_an_edit_that_moves_a_quoted_pair_into_the_opening_run_is_refused() -> None:
     """The edit-position hole of #3004's review: a pair quoted lower in a body counts for nothing,
     and an edit that moves it to the top makes it count, so it is new there"""
-    visible, line = marker_text.render(Marker.of("review", REPO, verdict="merge"))
+    visible, line = codec.render(Marker.of("review", REPO, verdict="merge"))
     pair = f"{visible}\n{line}"
     current = marked(f"The review said:\n\n{pair}\n\nquoted from #3")
     moved = marked(f"{pair}\nThe review said this.")
@@ -298,13 +300,13 @@ def test_s160_23_a_reading_binds_by_id_and_time() -> None:
     reading = threads.reading(31, AT, holds=("#12", "acme/api#4"))
     text = Said(
         reading,
-        model.Author("shipmill-acme", model.Association.NONE, True),
+        author.Author("shipmill-acme", author.Association.NONE, True),
         32,
         dt.datetime(2026, 12, 16, tzinfo=dt.UTC),
     ).text
     assert text is not None
     [facts] = readings.facts([text], REPO, "shipmill-acme", None)
     assert facts.own
-    [read] = model.read_marks([facts])
+    [read] = state.read_marks([facts])
     assert read.values["of"] == CommentRef(31)
     assert read.values["holds"] == (ItemRef(REPO, 12), ItemRef("acme/api", 4))

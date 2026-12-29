@@ -16,10 +16,10 @@ import pytest
 
 from shipmill import UVX
 from shipmill.domain.gate.merge_verdict import Check, Gate
-from shipmill.operations import Code, Next
 from shipmill.ops.gate_lines import lines, refusals
 from shipmill.ops.gate_review import NO_WRITER
 from shipmill.ops.gate_specs import CHANGES_APPROVED
+from shipmill.ops.refusal import Code, Next
 
 from . import gate_command as gate
 from . import reviews, verdicts

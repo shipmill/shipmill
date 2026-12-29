@@ -12,10 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import model, status
+from shipmill.domain.gate import item_status
 from shipmill.domain.gate.triage_line import note_waits, waits_on
-from shipmill.domain.items import item_rules
-from shipmill.model import GateRecord, ItemFacts, ItemRef
+from shipmill.domain.items import item, item_rules, kind
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.walk import GateRecord
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import item_answer
 from shipmill.store.cache import Cache
 
@@ -27,7 +29,7 @@ DAY = dt.timedelta(days=1)
 OTHER = "acme/other"
 
 
-def hold(*on: ItemRef, minute: int = 0) -> tuple[model.Remark, ...]:
+def hold(*on: ItemRef, minute: int = 0) -> tuple[item.Remark, ...]:
     """A trusted author's waits-on comments, one holding the item on each of ``on`` (S-160-23)"""
     at = T0 - dt.timedelta(days=1, minutes=-minute)
     return tuple(threads.remark(threads.waits_on(str(r), repo=REPO), OWNER, at, repo=REPO) for r in on)
@@ -72,7 +74,7 @@ def test_s158_14_an_issue_held_on_an_open_pull_request_chains_through_its_row(tm
 
 def test_s158_14_an_issue_held_on_an_issue_in_progress_chains_through_its_pull_request(tmp_path: Path) -> None:
     forge = Forge()
-    linked = model.LinkedPull(97, model.PullState.OPEN, model.PullLink.WHOLE, author=OWNER)
+    linked = item.LinkedPull(97, item.PullState.OPEN, item.PullLink.WHOLE, author=OWNER)
     forge.put(issue(77, comments=hold(ref(96)), waits_on=(ref(96),)))  # the mark its read records
     forge.put(issue(96, closes=(ref(97),), pulls=(linked,)))
     forge.put(pull(97, ["needs-decision"]))
@@ -99,16 +101,16 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
             comments=remarks,
         )
     )
-    forge.put(ItemFacts(ref(54), model.Kind.ISSUE, open=False, closed_at="2026-12-01T00:00:00Z", parent=ref(4)))
-    forge.put(ItemFacts(done, model.Kind.ISSUE, open=False, closed_at="2026-12-01T00:00:00Z"))
-    forge.put(ItemFacts(ref(6), model.Kind.ISSUE, open=False, closed_at="2026-12-01T00:00:00Z"))
+    forge.put(ItemFacts(ref(54), kind.Kind.ISSUE, open=False, closed_at="2026-12-01T00:00:00Z", parent=ref(4)))
+    forge.put(ItemFacts(done, kind.Kind.ISSUE, open=False, closed_at="2026-12-01T00:00:00Z"))
+    forge.put(ItemFacts(ref(6), kind.Kind.ISSUE, open=False, closed_at="2026-12-01T00:00:00Z"))
     forge.put(
         ItemFacts(
             ref(53),
-            model.Kind.PULL,
+            kind.Kind.PULL,
             open=False,
             closed_at="2026-12-01T00:00:00Z",
-            closed_as=model.Closed.MERGED,
+            closed_as=item.Closed.MERGED,
         )
     )
     found = shown(tmp_path, forge, 4)
@@ -132,4 +134,4 @@ def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
 )
 def test_a_notes_waits_are_the_ones_status_item_reads(state: str, note: str, expected: tuple[ItemRef, ...]) -> None:
     line = json.dumps({"number": 5, "state": state, "note": note})
-    assert note_waits(REPO, state, note) == expected == waits_on(REPO, status.parse_issues(line)[0])
+    assert note_waits(REPO, state, note) == expected == waits_on(REPO, item_status.parse_issues(line)[0])

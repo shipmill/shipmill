@@ -4,8 +4,8 @@ pair, and the permission notice's item with its `permission` pair, each the pair
 renders, and each text marked as shipmill posts it, so a reader counts it (D-62). The legacy
 texts are the spellings shipmill wrote before spec 160, which no reader reads (D-199)"""
 
-from shipmill import config_marks
-from shipmill.agent_marker import marked
+from shipmill.domain.marks import config_marks
+from shipmill.domain.marks.agent_marker import marked
 
 from . import pairs
 

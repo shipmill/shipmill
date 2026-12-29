@@ -10,15 +10,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import End, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import ListedMark, Swept
 from shipmill.domain.gate.walked import Live, Pick, due_items
-from shipmill.errors import ReleaseError
-from shipmill.item_list import Blocker, Listed, Listing
-from shipmill.model import ItemRef, Kind, Labels
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Blocker, Listed, Listing
+from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 from shipmill.reconcile.walking import hands_after
 from shipmill.store.walk_records import LISTED, load_listed
 
@@ -151,14 +153,14 @@ def test_s123_1_the_list_read_is_one_paged_query_of_issues_and_pulls_with_labels
     ],
 )
 def test_s123_1_a_page_of_another_shape_is_refused(bad: dict[str, Any]) -> None:
-    with pytest.raises(ReleaseError, match="the open items' list can't be read"):
+    with pytest.raises(ShipmillError, match="the open items' list can't be read"):
         item_list.read(REPO, Pages([page([bad], [])]))
 
 
 def test_s123_1_an_answer_with_no_repository_or_no_page_info_is_refused() -> None:
-    with pytest.raises(ReleaseError, match="no repository"):
+    with pytest.raises(ShipmillError, match="no repository"):
         item_list.read(REPO, Pages([{"data": None}]))
-    with pytest.raises(ReleaseError, match="nodes and pageInfo"):
+    with pytest.raises(ShipmillError, match="nodes and pageInfo"):
         item_list.read(REPO, Pages([{"data": {"repository": {"issues": {"nodes": []}, "pulls": {"nodes": []}}}}]))
 
 
@@ -350,7 +352,7 @@ def test_s123_6_a_malformed_listed_json_fails_naming_its_path(tmp_path: Path) ->
         '{"at": "2026-10-27T10:00:00Z", "open": [], "more": 1}',
     ):
         path.write_text(text, encoding="utf-8")
-        with pytest.raises(ReleaseError, match=re.escape(str(path))):
+        with pytest.raises(ShipmillError, match=re.escape(str(path))):
             load_listed(path)
 
 

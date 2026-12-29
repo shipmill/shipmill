@@ -10,16 +10,16 @@ from typing import Any
 
 import pytest
 
-from shipmill import github, item_list, model
+import shipmill
+from shipmill.commands.status import Pull, read_pulls
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import pull_change
+from shipmill.domain.items import kind as items_kind
+from shipmill.domain.items import labelled_issue, listing
 from shipmill.domain.items.credit import FiledIssue
-from shipmill.domain.items.pool_item import PoolItem
-from shipmill.domain.release import hub_items
-from shipmill.errors import ReleaseError
-from shipmill.forge.credit_reads import issue_of
-from shipmill.label_registry import (
+from shipmill.domain.items.label import NEEDS_DECISION, LabelName, Labels
+from shipmill.domain.items.label_registry import (
     NAME_LIMIT,
-    NEEDS_DECISION,
     REGISTRY,
     Color,
     Description,
@@ -29,9 +29,11 @@ from shipmill.label_registry import (
     Writer,
     WriterKind,
 )
-from shipmill.model import LabelName, Labels
+from shipmill.domain.items.pool_item import PoolItem
+from shipmill.domain.release import hub_items
+from shipmill.forge import item_list
+from shipmill.forge.credit_reads import issue_of
 from shipmill.policy.land_window import LandWindow
-from shipmill.status import Pull, read_pulls
 
 from . import source_tree
 from .conftest import Repo
@@ -39,7 +41,7 @@ from .test_app_gh_merge import CODE, MERGES, FakeReads, Reader, Runner, connecte
 from .test_gate_walk import changed, graphql_answer, pull
 from .test_land_window import window
 
-SRC = Path(model.__file__).parent
+SRC = Path(shipmill.__file__).parent
 ROOT = SRC.parent.parent
 REPO = "acme/app"
 WHEN = dt.datetime(2026, 12, 13, tzinfo=dt.UTC)
@@ -110,9 +112,9 @@ def record(name: str) -> Label:
 
 
 def test_s151_3_the_registry_declares_no_label_name_and_its_records_hold_the_model_s() -> None:
-    assert "LabelName" not in classes("label_registry")
-    # spec 166: LabelName is lifted into domain.items.label, and model imports it back
-    assert "LabelName" in classes("domain/items/label") and model.LabelName is LabelName
+    assert "LabelName" not in classes("domain/items/label_registry")
+    # spec 166: LabelName is domain.items.label's
+    assert "LabelName" in classes("domain/items/label")
     names = [label.identity for label in REGISTRY if not isinstance(label.identity, Prefix)]
     assert any(type(i) is LabelName for i in names)
     assert REGISTRY.by_name("Needs-Decision") is REGISTRY.by_name(NEEDS_DECISION)
@@ -137,16 +139,6 @@ def imports_of(nodes: list[ast.stmt]) -> set[str]:
         elif isinstance(n, ast.Import):
             imported |= {a.name for a in n.names}
     return {m for m in imported if m.startswith("shipmill")}
-
-
-def test_s151_3_model_imports_nothing_from_the_registry() -> None:
-    body = ast.parse((SRC / "model.py").read_text(encoding="utf-8")).body
-    typing_only = [n for n in body if isinstance(n, ast.If) and ast.unparse(n.test) == "TYPE_CHECKING"]
-    assert not {m for m in imports_of(body) if m.startswith("shipmill.label_registry")}
-    # at run time the model imports nothing but the domain/ it moves into (spec 166) from the
-    # package, which imports nothing outside it (tests/test_v2_imports.py); a type-only import loads nothing
-    loaded = imports_of([n for n in body if n not in typing_only])
-    assert {m for m in loaded if not m.startswith("shipmill.domain.")} == set()
 
 
 # -- S-151-4: status reads ready and maintainer from one Labels --------------------------------
@@ -208,9 +200,9 @@ def test_s151_5_an_updated_issue_labelled_needs_decision_in_any_case_is_asked() 
     assert changed(answer).asked
 
 
-def listed(pull_request: bool, *names: str) -> item_list.Listed:
-    kind = model.Kind.PULL if pull_request else model.Kind.ISSUE  # S-153-2
-    return item_list.Listed(5, kind, "t", WHEN, Labels.of(names))
+def listed(pull_request: bool, *names: str) -> listing.Listed:
+    kind = items_kind.Kind.PULL if pull_request else items_kind.Kind.ISSUE  # S-153-2
+    return listing.Listed(5, kind, "t", WHEN, Labels.of(names))
 
 
 def test_s151_5_the_list_read_s_asked_reads_any_case() -> None:
@@ -223,17 +215,17 @@ def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
     node = {"number": 5, "title": "t", "updatedAt": "2026-12-13T00:00:00Z", "labels": {"nodes": [{"name": "Bug"}]}}
     node |= {"headRefOid": "a" * 40, "commits": {"nodes": []}}  # S-158-27: a pull request's head
     node |= {"headRefName": "fix/x", "isCrossRepository": False}  # S-161-4: its head branch
-    found = item_list.listed(node, model.Kind.PULL)
+    found = item_list.listed(node, items_kind.Kind.PULL)
     assert found.labels == Labels.of(["bug"]) and found.labels.names == ("Bug",)
 
 
 # -- S-151-6: the item declarations carry Labels ------------------------------------------------
 
 DECLARED: list[tuple[type, object]] = [
-    (item_list.Listed, Labels),
+    (listing.Listed, Labels),
     (FiledIssue, Labels),
     (PoolItem, Labels),
-    (github.Issue, Labels),
+    (labelled_issue.LabelledIssue, Labels),
     (hub_items.OpenIssue, Labels),
     (hub_items.Outcome, Labels),
     (pull_change.SpecIssue, Labels | None),
@@ -276,7 +268,7 @@ def test_s151_7_a_merge_as_the_app_of_a_pr_labelled_needs_decision_exits_2(
 ) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((CODE,), labels=("bug", label))), Runner()
-    with pytest.raises(ReleaseError, match="is labelled needs-decision"):  # cli.run prints it and exits 2
+    with pytest.raises(ShipmillError, match="is labelled needs-decision"):  # cli.run prints it and exits 2
         gh(repo, tmp_path, key, MERGES[0], reader, runner)
     assert runner.calls == []
 
@@ -311,7 +303,7 @@ def test_s151_8_a_land_window_holds_and_frees_by_key() -> None:
 
 # -- S-151-9: no module lowercases a label's name itself ----------------------------------------
 
-EXEMPT = {"model.py", "deploy_runner.py", "init.py"}  # the comparison itself, and a runner's labels
+EXEMPT = {"deploy_runner.py", "init.py"}  # a runner's labels
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
 

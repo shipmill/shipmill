@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from shipmill import plan_marks
-from shipmill.agent_marker import marked
 from shipmill.domain.items import goal_plan, plan_answers
+from shipmill.domain.marks import plan_marks
+from shipmill.domain.marks.agent_marker import marked
 
 from . import plans as plans_texts
 

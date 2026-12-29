@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agent_marker import PAIR
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_permissions import PERMISSIONS, PRODUCT_PERMISSIONS
 from shipmill.domain.gate.app_tokens import CACHE, HELPERS, product_cache, with_home
-from shipmill.errors import ReleaseError
+from shipmill.domain.marks.agent_marker import PAIR
 from shipmill.forge.app_api import Answer, Api
 from shipmill.forge.app_installation import app_check
 from shipmill.forge.gh_product import product_refusal
@@ -145,10 +145,10 @@ def test_s038_3_gh_and_app_token_product_exit_2_when_the_config_names_the_checko
 ) -> None:
     root = checkout(tmp_path, WITH_APP + table)
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match="this checkout's own repo; a repo never names itself"):
+    with pytest.raises(ShipmillError, match="this checkout's own repo; a repo never names itself"):
         gh(root, tmp_path, ["issue", "list"], host, api, runner)
     if "repos" in table:
-        with pytest.raises(ReleaseError, match="this checkout's own repo; a repo never names itself"):
+        with pytest.raises(ShipmillError, match="this checkout's own repo; a repo never names itself"):
             token(root, tmp_path, "romamo/api", api, host)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
     assert capsys.readouterr().out == ""
@@ -196,7 +196,7 @@ def test_s038_5_app_token_product_exits_2_without_repos_or_for_a_repo_not_listed
 ) -> None:
     root = checkout(tmp_path, config)
     api = ProductApi()
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         token(root, tmp_path, repo, api, host)
     assert (api.calls, api.posts, capsys.readouterr().out) == ([], [], "")
 
@@ -204,7 +204,7 @@ def test_s038_5_app_token_product_exits_2_without_repos_or_for_a_repo_not_listed
 def test_s038_5_the_product_token_never_answers_git(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOME)
     api = ProductApi()
-    with pytest.raises(ReleaseError, match="never goes to git"):
+    with pytest.raises(ShipmillError, match="never goes to git"):
         token(root, tmp_path, "romamo/api", api, host, "--git-credential", "get")
     assert api.calls == []
 
@@ -213,7 +213,7 @@ def test_s038_5_another_app_id_than_the_configs_is_refused(tmp_path: Path, host:
     root = checkout(tmp_path, HOME)
     api = ProductApi()
     argv = ["--repo", str(root), "app-token", "romamo/api", "--app-id", "99", "--app-key", str(key_file(tmp_path))]
-    with pytest.raises(ReleaseError, match=f"--app-id 99 isn't .* app_id {APP_ID}"):
+    with pytest.raises(ShipmillError, match=f"--app-id 99 isn't .* app_id {APP_ID}"):
         main([*argv, "--product"], api=api, signer=FakeSigner(), environ={}, home=host.home)
     assert api.calls == []
 
@@ -241,7 +241,7 @@ def test_s038_6_a_token_broader_than_asked_is_refused_unprinted_and_uncached(
 ) -> None:
     root = checkout(tmp_path, HOME)
     api = ProductApi(**answer)  # type: ignore[arg-type]
-    with pytest.raises(ReleaseError, match=message) as raised:
+    with pytest.raises(ShipmillError, match=message) as raised:
         token(root, tmp_path, "romamo/api", api, host)
     assert "token-1" not in str(raised.value)
     assert capsys.readouterr().out == ""
@@ -252,7 +252,7 @@ def test_s038_6_a_token_broader_than_asked_is_refused_unprinted_and_uncached(
 def test_s038_6_gh_product_runs_no_gh_with_a_token_broader_than_asked(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOME)
     api, runner = ProductApi(permissions=dict(ASKED, contents="write")), Runner()
-    with pytest.raises(ReleaseError, match="broader than the coordinator asks"):
+    with pytest.raises(ShipmillError, match="broader than the coordinator asks"):
         gh(root, tmp_path, ["--product", "romamo/api", "issue", "list"], host, api, runner)
     assert runner.calls == []
     assert not product_cache_of(root).exists()
@@ -287,7 +287,7 @@ def test_s038_7_app_token_product_names_the_repo_the_app_misses(
 ) -> None:
     root = checkout(tmp_path, HOME)
     github = api()
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         token(root, tmp_path, "romamo/api", github, host)
     assert (github.posts, capsys.readouterr().out) == ([], "")
     assert not product_cache_of(root).exists()
@@ -454,7 +454,7 @@ def test_s038_8_a_malformed_product_cache_exits_2_naming_it(tmp_path: Path, host
     cache = product_cache_of(root)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(text, encoding="utf-8")
-    with pytest.raises(ReleaseError, match=re.escape(f"the App token cache {cache} is malformed")):
+    with pytest.raises(ShipmillError, match=re.escape(f"the App token cache {cache} is malformed")):
         token(root, tmp_path, "romamo/api", ProductApi(), host)
 
 
@@ -489,7 +489,7 @@ def test_s175_27_gh_product_writes_past_no_unknown_agents_key_and_reads_on(
 ) -> None:
     root = checkout(tmp_path, HOME.replace("[agents]\n", '[agents]\nidentiy = "none"\n'))
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match=r"\[agents\] identiy: no key shipmill reads"):
+    with pytest.raises(ShipmillError, match=r"\[agents\] identiy: no key shipmill reads"):
         gh(root, tmp_path, ["--product", "romamo/api", *args], host, api, runner)
     assert (api.posts, runner.calls) == ([], [])  # refused before any mint
     assert gh(root, tmp_path, ["--product", "romamo/api", "issue", "list"], host, api, runner) == 7
@@ -586,7 +586,7 @@ def test_s038_9_gh_product_exits_2_for_a_repo_not_listed_or_of_another_owner(
 ) -> None:
     root = checkout(tmp_path, HOME)
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         gh(root, tmp_path, ["--product", product, *args], host, api, runner)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
 
@@ -594,7 +594,7 @@ def test_s038_9_gh_product_exits_2_for_a_repo_not_listed_or_of_another_owner(
 def test_s038_9_gh_product_exits_2_without_product_repos(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, WITH_APP)
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match="needs \\[product\\] repos"):
+    with pytest.raises(ShipmillError, match="needs \\[product\\] repos"):
         gh(root, tmp_path, ["--product", "romamo/api", "issue", "list"], host, api, runner)
     assert (api.calls, runner.calls) == ([], [])
 
@@ -638,7 +638,7 @@ def test_s038_9_gh_product_refuses_the_commands_that_write_code_or_pull_requests
 ) -> None:
     root = checkout(tmp_path, HOME)
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match="under --product is refused.*D-47"):
+    with pytest.raises(ShipmillError, match="under --product is refused.*D-47"):
         gh(root, tmp_path, ["--product", "romamo/api", *args], host, api, runner)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
 
@@ -657,7 +657,7 @@ def test_s038_9_gh_product_refuses_the_commands_that_write_code_or_pull_requests
 def test_3589_gh_product_lands_nothing(tmp_path: Path, host: Host, args: list[str]) -> None:
     root = checkout(tmp_path, HOME)
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match="is refused.*gh pr merge"):
+    with pytest.raises(ShipmillError, match="is refused.*gh pr merge"):
         gh(root, tmp_path, ["--product", "romamo/api", *args], host, api, runner)
     assert (api.posts, runner.calls) == ([], [])
 
@@ -707,7 +707,7 @@ def test_s065_6_gh_product_naming_the_component_itself_exits_2_naming_d84_before
 ) -> None:
     root = checkout(tmp_path, COMPONENT)
     api, runner = ProductApi(), Runner()
-    with pytest.raises(ReleaseError, match="names this checkout's own repo.*D-84"):
+    with pytest.raises(ShipmillError, match="names this checkout's own repo.*D-84"):
         gh(root, tmp_path, ["--product", REPO, "issue", "list"], host, api, runner)
     assert (api.calls, api.posts, runner.calls) == ([], [], [])
 
@@ -717,6 +717,6 @@ def test_s065_7_app_token_product_in_a_component_exits_2_naming_d84_before_a_tok
 ) -> None:
     root = checkout(tmp_path, COMPONENT)
     api = ProductApi()
-    with pytest.raises(ReleaseError, match="app-token --product is the coordinator's.*D-84"):
+    with pytest.raises(ShipmillError, match="app-token --product is the coordinator's.*D-84"):
         token(root, tmp_path, "romamo/product", api, host)
     assert (api.calls, api.posts, capsys.readouterr().out) == ([], [], "")

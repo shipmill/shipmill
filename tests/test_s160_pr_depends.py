@@ -9,16 +9,14 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from shipmill import command_marks
-from shipmill.agent_marker import marked
 from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.gate_records import WaitedItem
-from shipmill.domain.items import item_rules
+from shipmill.domain.items import command_marks, item_rules
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.forge.chain_reads import item_of
 from shipmill.forge.change_check import CONNECTIONS, change_query, changes_of, waits_on
-from shipmill.model import ItemRef
-from shipmill.state import triage
 
 from . import items, threads
 from . import watch_out as watch
@@ -61,7 +59,7 @@ def read(pull: dict[str, Any], *refs: str) -> dict[str, Any]:
 
 
 def depends(pull: dict[str, Any], bot_login: str | None = BOT, trusted_only: bool = False) -> list[str]:
-    return [f"{o}/{n}#{k}" for o, n, k in triage.pull_depends(pull, ("o", "r"), bot_login, trusted_only)]
+    return [f"{o}/{n}#{k}" for o, n, k in item_facts.pull_depends(pull, ("o", "r"), bot_login, trusted_only)]
 
 
 def fact_node(pull: dict[str, Any]) -> dict[str, Any]:
@@ -268,6 +266,6 @@ def test_s160_23_an_outsiders_pasted_pair_after_a_trusted_one_keeps_the_wait() -
         "authorAssociation": "MEMBER",
         "comments": {"nodes": [trusted]},
     }
-    assert triage.pull_depends(pull, repo, None, trusted_only=True) == [("o", "r", 50)]
+    assert item_facts.pull_depends(pull, repo, None, trusted_only=True) == [("o", "r", 50)]
     pull["comments"] = {"nodes": [trusted, outsider]}
-    assert triage.pull_depends(pull, repo, None, trusted_only=True) == [("o", "r", 50)]
+    assert item_facts.pull_depends(pull, repo, None, trusted_only=True) == [("o", "r", 50)]

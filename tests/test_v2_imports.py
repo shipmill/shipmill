@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import commands, domain, errors
+from shipmill import commands, domain
 from shipmill.commands import entry
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
@@ -796,14 +796,10 @@ def test_s166_1_the_packages_exist() -> None:
         assert (SRC / package / "__init__.py").is_file(), package
 
 
-def test_s166_7_release_error_is_the_domain_error_base() -> None:
-    """S-166-7 (A-1): `errors.ReleaseError` is `domain.ShipmillError`, so every `except
-    ReleaseError` catches it, and no v2 module imports `errors`"""
-    assert errors.ReleaseError is domain.ShipmillError
-    error = errors.ReleaseError("bad", fix="run this")
+def test_s166_7_the_domain_holds_the_error_base() -> None:
+    """S-166-7 (A-1): the one error base is `domain.ShipmillError`, with its fix"""
+    error = domain.ShipmillError("bad", fix="run this")
     assert (str(error), error.fix) == ("bad", "run this")
-    for path in v2_files(SRC):
-        assert not [imp for imp in imports(SRC, path) if under(imp.target, ("shipmill.errors",))], path
 
 
 @pytest.mark.parametrize(

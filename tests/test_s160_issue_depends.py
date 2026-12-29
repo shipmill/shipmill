@@ -12,10 +12,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, item_rules
-from shipmill.domain.items import triage_text
-from shipmill.model import ItemRef
-from shipmill.state import triage
+from shipmill.domain.items import item_marks, item_rules, item_text, triage_text
+from shipmill.domain.reference import ItemRef
 
 from . import chains_out, items, threads
 from .test_chains_show import Forge
@@ -61,7 +59,7 @@ def refused_wait(item: str) -> dict[str, Any]:
 
 
 def depends(node: dict[str, Any], bot_login: str | None = BOT) -> list[str]:
-    return [f"{o}/{n}#{k}" for o, n, k in triage.item_depends(node, ("o", "r"), bot_login)]
+    return [f"{o}/{n}#{k}" for o, n, k in item_text.item_depends(node, ("o", "r"), bot_login)]
 
 
 # -- the reader: S-160-23
@@ -130,9 +128,9 @@ def pasted_issue() -> dict[str, Any]:
 def test_s160_23_any_app_counts_a_bots_texts_alone() -> None:
     assert depends(pasted_issue(), None) == ["o/r#12", "o/r#13", "x/y#8"]  # no App: the marker decides
     assert depends(pasted_issue(), BOT) == ["x/y#8"]
-    assert depends(pasted_issue(), triage.ANY_APP) == ["x/y#8"]  # an App whose login is unknown
+    assert depends(pasted_issue(), item_text.ANY_APP) == ["x/y#8"]  # an App whose login is unknown
     own = issue(items.body("Builds it.", depends=("#12",)), by="shipmill-o", bot=True)
-    assert depends(own, triage.ANY_APP) == ["o/r#12"]
+    assert depends(own, item_text.ANY_APP) == ["o/r#12"]
 
 
 def test_s160_23_no_skill_says_link_writes_a_depends_on_line() -> None:
@@ -168,7 +166,7 @@ def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
             == []
         )
     app = issue("Needs the parser.", comments=(refused_wait("o/r#12"),))
-    assert depends(app, triage.ANY_APP) == ["o/r#12"]  # the App's, its login unknown
+    assert depends(app, item_text.ANY_APP) == ["o/r#12"]  # the App's, its login unknown
 
 
 def test_3037_f7_an_items_newest_waits_on_pair_decides_and_a_turn_holds_nothing() -> None:

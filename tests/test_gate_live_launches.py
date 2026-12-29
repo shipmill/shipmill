@@ -12,13 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.agents import AgentsConfig
-from shipmill.config import Table
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder, Until
 from shipmill.domain.gate.gate_records import LIVE
 from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process
-from shipmill.errors import ReleaseError
 from shipmill.host.git import Git, state_dir
+from shipmill.policy.agents import AgentsConfig
+from shipmill.policy.table import Table
 from shipmill.store.launches import RECORD, load_launch, load_launches, save_launch, save_launches
 from shipmill.store.session_log import SessionLog
 
@@ -98,7 +98,7 @@ def test_s116_1_max_sessions_defaults_to_1_and_reads_1_to_8() -> None:
     ],
 )
 def test_s116_1_the_config_refuses_max_sessions_that_isnt_an_integer_from_1_to_8(value: str, message: str) -> None:
-    with pytest.raises(ReleaseError, match=message):
+    with pytest.raises(ShipmillError, match=message):
         parsed(f"max_sessions = {value}\n")
 
 
@@ -158,7 +158,7 @@ def test_s116_3_gate_json_refuses_a_malformed_live(checkout: Git, live: object) 
     data = raw(checkout)
     entries = [{k: v for k, v in data.items()}] if live == "same session" else live
     path.write_text(json.dumps(data | {LIVE: entries}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="malformed"):
+    with pytest.raises(ShipmillError, match="malformed"):
         load_launches(path)
 
 
@@ -191,7 +191,7 @@ def test_gate_json_refuses_a_launch_whose_time_or_names_are_malformed(
     path.parent.mkdir(parents=True, exist_ok=True)
     interactive = {"fingerprint": "f", "session": "s1", "at": NOW.isoformat()}
     path.write_text(json.dumps(interactive | change), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=why):
+    with pytest.raises(ShipmillError, match=why):
         load_launches(path)
 
 
@@ -200,7 +200,7 @@ def test_a_malformed_gate_json_is_kept_not_deleted(checkout: Git) -> None:
     path = state_dir(checkout) / RECORD
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("[]\n", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="gate.json is malformed") as raised:
+    with pytest.raises(ShipmillError, match="gate.json is malformed") as raised:
         load_launches(path)
     assert "delete" not in str(raised.value) and "still run" in str(raised.value)
     assert raised.value.fix == f"check that no session {path} names still runs, then mv {path} {path}.malformed"

@@ -13,10 +13,10 @@ from types import ModuleType
 import pytest
 
 from shipmill.commands import state_watch
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import TickRecord
 from shipmill.domain.gate.watch_row import GateRead
-from shipmill.errors import ReleaseError
 from shipmill.reconcile.state_read import StateRead, drifted, watch_words
 from shipmill.store.gate_records import save_tick
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
@@ -79,7 +79,7 @@ def test_s103_21_a_malformed_patch_drift_is_refused(tmp_path: Path, drift: objec
     save_tick(path, TickRecord(NOW, "QUIET", "quiet", None, None))
     data = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**data, "patch_drift": drift}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="patch_drift"):
+    with pytest.raises(ShipmillError, match="patch_drift"):
         load_tick(path)
 
 

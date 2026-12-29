@@ -25,7 +25,6 @@ READERS = (
     "forge/item_facts.py",  # #3113: the triage read's item codec, moved out of it (into forge/, spec 166)
     "domain/items/item_rules.py",  # #3114: the triage read's rules, moved out of it (into domain/, spec 169)
     "domain/items/item_text.py",  # spec 169: what those rules read of an item's text, moved out of forge/item_facts.py
-    "model.py",
     "domain/items/item.py",  # spec 166: the model's facts, changes and rules lifted into domain/, read as model was
     "domain/items/change.py",
     "domain/items/state.py",
@@ -67,7 +66,6 @@ READERS = (
     "forge/product_counts.py",
     "forge/goal_reads.py",
     "domain/release/veto.py",
-    "scripts/retro.py",
     "domain/measures/thread_answers.py",  # spec 169: the retro's counts and reads, moved out of it
     "domain/measures/goal_work.py",
     "domain/measures/decision_tally.py",

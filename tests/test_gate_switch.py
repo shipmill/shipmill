@@ -16,6 +16,7 @@ import pytest
 
 from shipmill.commands.gate import ANSWER_TIMEOUT, Machine, answered
 from shipmill.commands.gate import run as gate_command
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import (
     SWITCH_FLOOR,
     Action,
@@ -23,7 +24,7 @@ from shipmill.domain.gate.gate_records import (
 )
 from shipmill.domain.release.changelog import Changelog
 from shipmill.domain.release.fragments import entries
-from shipmill.errors import ReleaseError
+from shipmill.domain.release.version import Version
 from shipmill.forge.command import run_command
 from shipmill.forge.plugin_release import loaded
 from shipmill.host import fragments
@@ -33,10 +34,9 @@ from shipmill.host.plugin import SWITCHED, PluginHost, switch
 from shipmill.host.release_files import ReleaseFiles
 from shipmill.host.verify import plugin_root
 from shipmill.policy import Policy
+from shipmill.policy.requires import running
 from shipmill.reconcile.release_plan import Planner
-from shipmill.requires import running
 from shipmill.store.gate_records import TICK
-from shipmill.version import Version
 
 from .conftest import FakeGitHub
 from .gate_wiring import wiring
@@ -82,7 +82,7 @@ class Host:
             return json.dumps(listed)
         if cmd[0] == "uvx" and cmd[2:] == ["--version"]:
             if self.said is None:
-                raise ReleaseError(f"uvx {cmd[1]} failed: error: no version of shipmill==... in the index")
+                raise ShipmillError(f"uvx {cmd[1]} failed: error: no version of shipmill==... in the index")
             return self.said
         raise AssertionError(f"unexpected command {cmd}")
 
@@ -108,7 +108,7 @@ def test_2497_the_re_executed_tick_doesnt_re_execute_again() -> None:
     found = switch(ARGV, {SWITCHED: str(OTHER)}, RUNNING, unread, no_probe, execute)
     assert found == Switch(OTHER, RUNNING)
     assert found.line() == f"plugin version: the gate re-executed from {OTHER} to {RUNNING}, the plugin's"
-    with pytest.raises(ReleaseError, match=SWITCHED):
+    with pytest.raises(ShipmillError, match=SWITCHED):
         switch(ARGV, {SWITCHED: "latest"}, RUNNING, unread, no_probe, execute)
 
 
@@ -122,7 +122,7 @@ def test_2497_the_same_version_or_no_install_runs_as_it_is(plugin: Version | Non
 
 def test_2497_a_failed_plugin_read_runs_as_it_is() -> None:
     def failed() -> Version:
-        raise ReleaseError("claude plugin list failed: boom")
+        raise ShipmillError("claude plugin list failed: boom")
 
     assert switch(ARGV, {}, RUNNING, failed, lambda cmd: "", execute) is None
 

@@ -8,7 +8,7 @@ import pytest
 
 from shipmill import policy
 from shipmill.commands import decide_classify, roles, window
-from shipmill.errors import ReleaseError
+from shipmill.domain.errors import ShipmillError
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text
@@ -181,7 +181,7 @@ def test_3550_the_merge_is_refused_for_a_typo_in_a_protective_setting(
     repo: Repo, tmp_path: Path, body: str, meant: str
 ) -> None:
     app_key, runner = connected(repo, tmp_path, POLICY + WITH_APP + body), Runner()
-    with pytest.raises(ReleaseError) as stopped:
+    with pytest.raises(ShipmillError) as stopped:
         gh(repo, tmp_path, app_key, ["pr", "merge", "7"], Reader(FakeReads((CODE,))), runner)
     assert f"did you mean {meant}?" in str(stopped.value)
     assert runner.calls == []

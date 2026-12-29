@@ -9,11 +9,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list
-from shipmill.domain.items.listing import RecordedWaits
-from shipmill.errors import ReleaseError
-from shipmill.item_list import Blocker, Listed, Source
-from shipmill.model import ItemRef, Kind, Labels
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Blocker, Listed, RecordedWaits, Source
+from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 
 REPO = "romamo/demo"
 UPDATED = "2026-10-27T10:00:00Z"
@@ -162,7 +163,7 @@ def test_s126_11_an_item_named_by_two_issues_is_read_once() -> None:
 )
 def test_s126_11_an_item_of_another_shape_is_refused(answer: object) -> None:
     github = GitHub([page([node(4)])], items={f"{REPO}#3": answer})
-    with pytest.raises(ReleaseError, match="the open items' list can't be read"):
+    with pytest.raises(ShipmillError, match="the open items' list can't be read"):
         item_list.read(REPO, github, {4: recorded(f"{REPO}#3")})
 
 

@@ -10,11 +10,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import UVX, verdict_row
+from shipmill import UVX
 from shipmill.commands.gate import listing_verdicts
 from shipmill.commands.script_pr__gate import NAME, Exit, PrGate, PullVerdict
 from shipmill.domain.gate.listing import GateVerdict
-from shipmill.model import VerdictKey
+from shipmill.domain.items.verdict import VerdictKey
+from shipmill.store import verdict_row
 
 from . import test_pr_gate as pg
 from .test_app import REPO

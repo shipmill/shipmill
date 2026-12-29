@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import marker_text, question_family
 from shipmill.domain.items import item_text, plan_answers
-from shipmill.model import Marker
+from shipmill.domain.marks import codec, question_family
+from shipmill.domain.marks.codec import Marker
 
 from . import questions
 from .test_plans import POSTED as PLAN
@@ -27,9 +27,9 @@ def plan(tmp_path: Path, **kw: Any) -> World:
 
 def keys(body: str) -> dict[str, str]:
     """The keys of the relay marker that opens body, as its line spells them"""
-    [relay] = [m for m in marker_text.opening(body, REPO) if isinstance(m, Marker)]
+    [relay] = [m for m in codec.opening(body, REPO) if isinstance(m, Marker)]
     assert relay.kind == question_family.RELAY_KIND
-    return marker_text.spelled(relay)
+    return codec.spelled(relay)
 
 
 # proves: S-171-26, S-107-4, S-160-31

@@ -4,9 +4,9 @@ import datetime as dt
 import json
 
 from shipmill.commands._doctor.row import Row
-from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.verified import Result, Verified, VerifyEntry
 from shipmill.host.git import Git, state_dir
+from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.verified import VERIFY, save_verified
 
 from .conftest import Repo

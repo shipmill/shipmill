@@ -5,8 +5,9 @@ import datetime as dt
 
 import pytest
 
-from shipmill import agent_marker, marker_text
-from shipmill.model import Association, Author, Malformed, Marker
+from shipmill.domain.author import Association, Author
+from shipmill.domain.marks import agent_marker, codec
+from shipmill.domain.marks.codec import Malformed, Marker
 
 APP = Author("shipmill-acme[bot]", Association.NONE, bot=True)
 T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
@@ -22,7 +23,7 @@ T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 )
 def test_s160_7_a_marked_body_holds_the_agent_pair_and_parses_with_no_malformed_line(body: str) -> None:
     written = agent_marker.marked(body)
-    found = marker_text.parse(written, APP, T0, "acme/widget", app=APP.login)
+    found = codec.parse(written, APP, T0, "acme/widget", app=APP.login)
     assert [m.kind for m in found if isinstance(m, Marker)] == ["agent"]
     assert not [m for m in found if isinstance(m, Malformed)]
     assert agent_marker.marked(written) == written  # marking twice writes nothing more

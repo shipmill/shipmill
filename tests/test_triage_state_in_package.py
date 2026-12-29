@@ -13,8 +13,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import triage_states
-from shipmill.domain.items import item_rules
+from shipmill.domain.items import item_rules, triage_states
 from shipmill.state import triage as package
 
 from . import source_tree
@@ -44,7 +43,7 @@ def test_s169_19_the_old_modules_functions_are_its_readers_own() -> None:
     """The module the old readers import: its functions are its own, the rules a domain module's"""
     for name in ("capture", "gh_graphql", "parse_roles", "roles_table"):
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
-    assert package.held_by.__module__ == item_rules.__name__  # #3114: the rules, a model module
+    assert item_rules.held_by.__module__ == item_rules.__name__  # #3114: the rules, a model module
     assert not hasattr(package, "main")  # the command is shipmill.commands.state_triage
 
 

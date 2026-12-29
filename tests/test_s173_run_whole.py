@@ -16,11 +16,11 @@ from shipmill.domain.gate.sweep_writes import Proposals
 from shipmill.domain.gate.tick_report import TickTold
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import GateRead, GateReadFailed, WatchRow
+from shipmill.domain.release.version import Version
 from shipmill.reconcile.recording import UnreadSandbox
 from shipmill.reconcile.state_read import StateRead, WatchState
 from shipmill.store.launches import save_launch
 from shipmill.store.session_waits import SANDBOX_READ, save_sandbox_read, unread_sandboxed
-from shipmill.version import Version
 
 from .run_world import ONE, THREE, TWO, RunWorld, refused_in
 from .tick_parts import watch_state

@@ -8,9 +8,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import pool_reads
 from shipmill.forge.change_check import waits_on
-from shipmill.model import ItemRef
 
 from . import pool_world as pools
 from . import threads

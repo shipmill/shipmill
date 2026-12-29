@@ -289,8 +289,7 @@ class CallLedger:
 
 def host_records(environ: Mapping[str, str], home: Path) -> Path:
     """The host's gh budget folder, `$XDG_STATE_HOME/shipmill/host/github`, `~/.local/state` when
-    the variable is unset or empty; a relative one is refused, as the XDG spec says. The old
-    tree's `github_budget.ledger_dir` names the same folder until its callers move"""
+    the variable is unset or empty; a relative one is refused, as the XDG spec says"""
     base = environ.get("XDG_STATE_HOME", "")
     folder = Path(base) if base else home / ".local" / "state"
     if not folder.is_absolute():

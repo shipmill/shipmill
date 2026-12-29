@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, Running
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.launch import Launch, Process
-from shipmill.errors import ReleaseError
 from shipmill.host.claude_session import stop_group
 from shipmill.reconcile.running import busy
 from shipmill.store.launches import RECORD, load_launch, save_launch
@@ -74,5 +74,5 @@ def test_a_stopped_record_survives_a_save_and_a_load(tmp_path: Path) -> None:
 def test_an_interactive_record_that_says_stopped_is_malformed(tmp_path: Path) -> None:
     record = {"fingerprint": fingerprint([ISSUES]), "session": "s1", "at": NOW.isoformat(), "stopped": NOW.isoformat()}
     (tmp_path / RECORD).write_text(json.dumps(record) + "\n", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="is malformed"):
+    with pytest.raises(ShipmillError, match="is malformed"):
         load_launch(tmp_path / RECORD)

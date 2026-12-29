@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli_command
-from shipmill.agent_marker import PAIR
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.marks.agent_marker import PAIR
 from shipmill.forge.gh_text import text_call
 from shipmill.ops.refusal import Code, Refused
 

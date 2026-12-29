@@ -16,12 +16,12 @@ import pytest
 
 from shipmill.commands import state_watch
 from shipmill.commands.script_base__red import BaseRed, RunOf
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import BASE_READ, Changes, base_read, base_reading
 from shipmill.domain.gate.red_base import BaseState, BlamedMerge
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_records import Cursor
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import change_query, check
 from shipmill.store.walk_records import CURSOR, load_cursor, save_cursor
 
@@ -172,7 +172,7 @@ def test_s079_6_the_watch_takes_base_reds_own_reading() -> None:
 
 def test_s079_6_a_failed_reading_stops_the_watch(ws: ModuleType) -> None:
     def read(*_: object) -> BaseRed:
-        raise ReleaseError("gh api failed")
+        raise ShipmillError("gh api failed")
 
     with pytest.raises(ws.Refused, match="script base-red failed: gh api failed"):
         state_watch.base_red_rows("o/r", "main", None, "observe", read)
@@ -261,7 +261,7 @@ def test_s079_7_an_answer_without_the_heads_rollup_is_refused() -> None:
     data = graphql_answer()
     del data["data"]["repository"]["defaultBranchRef"]["target"]["statusCheckRollup"]
     gh = Gh([data], runs())
-    with pytest.raises(ReleaseError, match="no check rollup for the default head"):
+    with pytest.raises(ShipmillError, match="no check rollup for the default head"):
         check(REPO, NOW, "incident", (), gh.graphql, gh.read, NOW)
 
 
@@ -289,5 +289,5 @@ def test_s079_7_a_cursor_keeps_the_last_reading_and_an_old_one_still_loads(tmp_p
     save_cursor(path, Cursor(NOW, "s"))
     assert set(json.loads(path.read_text())) == {"at", "signature"}
     path.write_text(json.dumps({"at": NOW.isoformat(), "signature": "s", "base_red": "no"}), encoding="utf-8")
-    with pytest.raises(ReleaseError, match="base_red must be true, false, or null"):
+    with pytest.raises(ShipmillError, match="base_red must be true, false, or null"):
         load_cursor(path)

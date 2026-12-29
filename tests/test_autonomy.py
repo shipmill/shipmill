@@ -9,14 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.label_registry import PROPOSAL
+from shipmill.domain.items.stage import StageKind
 from shipmill.domain.release import release_marks
 from shipmill.domain.release.plan import Decision, Event, Hotfix, Proposal
-from shipmill.errors import ReleaseError
-from shipmill.github import PROPOSAL_LABEL
+from shipmill.domain.release.version import Version
 from shipmill.ops.release_proposal import OPEN_LIMIT, Outcome, close_released, marker, propose, run_url
 from shipmill.policy import Lane, Policy
-from shipmill.version import Version
+from shipmill.policy.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage
 
 from .conftest import POLICY, Repo, at_day
 from .doctoring import doctor
@@ -85,7 +86,7 @@ def test_autonomy_parses_each_stage() -> None:
     ],
 )
 def test_autonomy_refuses_what_it_does_not_know(text: str, error: str) -> None:
-    with pytest.raises(ReleaseError, match=error):
+    with pytest.raises(ShipmillError, match=error):
         autonomy(text)
 
 
@@ -93,9 +94,9 @@ def test_intake_proposes_by_default_and_never_acts() -> None:
     assert autonomy("").intake is Autonomy.PROPOSE
     assert autonomy('intake = "observe"\n').intake is Autonomy.OBSERVE
     assert autonomy('intake = "propose"\n').intake is Autonomy.PROPOSE
-    with pytest.raises(ReleaseError, match=r"intake is observe or propose: only the maintainer accepts"):
+    with pytest.raises(ShipmillError, match=r"intake is observe or propose: only the maintainer accepts"):
         autonomy('intake = "act"\n')
-    with pytest.raises(ReleaseError, match=r"intake must be one of \['observe', 'propose'\], got 1"):
+    with pytest.raises(ShipmillError, match=r"intake must be one of \['observe', 'propose'\], got 1"):
         autonomy("intake = 1\n")
     # not a stage: the hold has nothing to turn, and doctor's stage list is unchanged
     assert [str(s) for s in autonomy('intake = "observe"\n').stages()] == ["release", "rollback"]
@@ -104,19 +105,19 @@ def test_intake_proposes_by_default_and_never_acts() -> None:
 def test_autonomy_deploy_names_a_declared_environment() -> None:
     known = r"known: staging, production$"
     with pytest.raises(
-        ReleaseError,
+        ShipmillError,
         match=r"^shipmill\.toml \[autonomy\]: deploy\.qa names no environment in \[environments\]; " + known,
     ):
         autonomy('deploy.qa = "propose"\n')
     with pytest.raises(
-        ReleaseError, match=r"deploy\.production names no environment in \[environments\]; known: none$"
+        ShipmillError, match=r"deploy\.production names no environment in \[environments\]; known: none$"
     ):
         autonomy('deploy.production = "propose"\n', environments="")
     assert autonomy('release = "propose"\n', environments="").release is Autonomy.PROPOSE
 
 
 def test_a_deploy_stage_names_its_environment() -> None:
-    with pytest.raises(ReleaseError, match="a deploy stage names its environment"):
+    with pytest.raises(ShipmillError, match="a deploy stage names its environment"):
         Stage(Stage.release().kind, EnvironmentName("production"))
 
 
@@ -170,7 +171,7 @@ def test_s040_1_agent_stages_default_to_act_act_propose_and_take_each_level(repo
 @pytest.mark.parametrize("value", ['"auto"', '"Act"', '""', "true", "1", '["act"]', '{ level = "act" }'])
 def test_s040_2_an_agent_stage_outside_the_three_levels_exits_2(key: str, value: str) -> None:
     levels = r"\['observe', 'propose', 'act'\]"
-    with pytest.raises(ReleaseError, match=rf"^shipmill\.toml \[autonomy\]: {key} must be one of {levels}, got "):
+    with pytest.raises(ShipmillError, match=rf"^shipmill\.toml \[autonomy\]: {key} must be one of {levels}, got "):
         autonomy(f"{key} = {value}\n")
 
 
@@ -215,7 +216,7 @@ def test_s079_1_revert_reads_observe_without_the_key_and_takes_each_level(repo: 
 @pytest.mark.parametrize("value", ['"auto"', '"Act"', '""', "true", "1", '["act"]', '{ level = "act" }'])
 def test_s079_1_revert_outside_the_three_levels_exits_2(repo: Repo, value: str) -> None:
     levels = r"\['observe', 'propose', 'act'\]"
-    with pytest.raises(ReleaseError, match=rf"^shipmill\.toml \[autonomy\]: revert must be one of {levels}, got "):
+    with pytest.raises(ShipmillError, match=rf"^shipmill\.toml \[autonomy\]: revert must be one of {levels}, got "):
         autonomy(f"revert = {value}\n")
     # the command exits 2, naming the key and the levels
     commit(repo, POLICY + f"\n[autonomy]\nrevert = {value}\n")
@@ -382,7 +383,7 @@ def test_a_proposal_is_labelled_and_found_by_its_label_past_the_scan(repo: Repo)
     repo.merge(1, "Added", "Feature A")
     set_autonomy(repo, 'release = "propose"\n')
     rc, _ = propose(repo.files, repo.policy, repo.github, proposed(repo, at_day(1)).proposals)
-    assert repo.github.labels[rc.issue] == (PROPOSAL_LABEL,)
+    assert repo.github.labels[rc.issue] == (PROPOSAL,)
     for n in range(3):  # newer issues push the proposal off the page newest_issues reads
         repo.github.create_issue(f"Bug {n}", "something broke")
     repo.github.scan_limit = 2
@@ -401,7 +402,7 @@ def test_a_proposal_opened_before_the_label_is_found_once_and_labelled(repo: Rep
     repo.github.labels[old] = ()  # as an earlier shipmill opened it
     again = propose(repo.files, repo.policy, repo.github, decision.proposals)
     assert [(d.issue, d.outcome) for d in again][0] == (old, Outcome.UPDATED)  # labelled, though unchanged
-    assert repo.github.labels[old] == (PROPOSAL_LABEL,)
+    assert repo.github.labels[old] == (PROPOSAL,)
     assert {d.outcome for d in propose(repo.files, repo.policy, repo.github, decision.proposals)} == {Outcome.UNCHANGED}
     assert len(repo.github.issues) == 2
 
@@ -411,14 +412,14 @@ def test_closed_proposals_do_not_count_and_too_many_open_ones_are_refused(repo: 
     set_autonomy(repo, 'release = "propose"\n')
     decision = proposed(repo, at_day(1))
     for n in range(OPEN_LIMIT):  # released long ago: closed proposals the lookup never reads
-        number = repo.github.create_issue(f"Ready to release v0.{n}.0 on rc", marker(Lane.RC), (PROPOSAL_LABEL,))
+        number = repo.github.create_issue(f"Ready to release v0.{n}.0 on rc", marker(Lane.RC), (PROPOSAL,))
         repo.github.close_issue(number, "Released")
     rc, _ = propose(repo.files, repo.policy, repo.github, decision.proposals)
     assert rc.outcome is Outcome.OPENED
     assert {d.outcome for d in propose(repo.files, repo.policy, repo.github, decision.proposals)} == {Outcome.UNCHANGED}
     for n in range(OPEN_LIMIT - 2):
-        repo.github.create_issue(f"Stray {n}", "", (PROPOSAL_LABEL,))
-    with pytest.raises(ReleaseError, match=f"{OPEN_LIMIT} open issues carry the {PROPOSAL_LABEL} label"):
+        repo.github.create_issue(f"Stray {n}", "", (PROPOSAL,))
+    with pytest.raises(ShipmillError, match=f"{OPEN_LIMIT} open issues carry the {PROPOSAL} label"):
         propose(repo.files, repo.policy, repo.github, decision.proposals)
 
 
