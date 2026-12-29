@@ -60,11 +60,14 @@ def address(statuses: Sequence[DeploymentStatus]) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class StartedRun:
-    """A run of a workflow: `status` is GitHub's (queued, in_progress, waiting, completed, ...)"""
+    """A run of a workflow: `status` is GitHub's (queued, in_progress, waiting, completed, ...), and
+    `conclusion` how a completed one ended (success, failure, cancelled, ...), empty until then"""
 
     id: int
     status: str
     created_at: dt.datetime
+    conclusion: str = ""
+    url: str = ""  # its page on GitHub
 
 
 def tag_of(deployment: Deployment, tags: Sequence[Tag]) -> Version | None:

@@ -134,7 +134,16 @@ class OperateGh(ProposalGh):
 
     def workflow_runs(self, workflow: str, ref: str) -> list[StartedRun]:
         found = self._page(f"actions/workflows/{workflow}/runs", f"branch={ref}")
-        runs = [StartedRun(int(r["id"]), str(r["status"]), _time(r["created_at"])) for r in found["workflow_runs"]]
+        runs = [
+            StartedRun(
+                int(r["id"]),
+                str(r["status"]),
+                _time(r["created_at"]),
+                conclusion=str(r.get("conclusion") or ""),  # null until the run ends
+                url=str(r.get("html_url") or ""),
+            )
+            for r in found["workflow_runs"]
+        ]
         return sorted(runs, key=lambda r: r.id, reverse=True)
 
     def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:

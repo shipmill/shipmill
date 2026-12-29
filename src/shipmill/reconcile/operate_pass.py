@@ -58,7 +58,9 @@ to that commit and starts the environment's workflow on it with `environment=<en
 
 The incident is written before its rollback starts, as `proposed`, and completed with the
 rollback's result (#3814), so a run that dies in between leaves one that waits for a person: later
-runs start nothing for it, and mark it `rolled-back` once the target's deployment shows. When GitHub
+runs start nothing for it, and mark it `rolled-back` once the target's deployment shows. A rollback
+whose run or deployment failed is said once on its incident, which goes back to `proposed`, so a
+person can start it again with `--approve-rollback`; shipmill never does by itself (#3835). When GitHub
 refuses the incident, the rollback starts all the same, marked by a `shipmill rollback:` status on the
 bad deployment, which is part of neither the health history nor the compare; the run exits 2, and each
 later run opens the missing incident, whatever runs there by then.
@@ -95,7 +97,7 @@ from shipmill.domain.release.tag import Tag
 from shipmill.ops.compare_incident import Compared, mark_compared
 from shipmill.ops.deploy_proposal import Wanted, act, close_deployed
 from shipmill.ops.incident import push_incident, tag_incident
-from shipmill.ops.incident_late import Late, open_missing, record_started
+from shipmill.ops.incident_late import Late, open_missing, record_rollback
 from shipmill.ops.incident_opening import incidents
 from shipmill.ops.observed import Observed, observe, running, started_run
 from shipmill.ops.operate_approve import PUSH_RELEASE
@@ -343,7 +345,7 @@ def operate(
                 late = open_missing(policy, github, seen, tags, found, dry_run)
                 actions += late.did
                 unopened += [f"{name}: incident not opened: {why}" for why in late.missing]
-            all_known, caught_up = record_started(github, seen, found, dry_run)
+            all_known, caught_up = record_rollback(github, seen, found, dry_run)
             if caught_up is not None:
                 actions.append(caught_up)
             known = [i for i in all_known if isinstance(i, Incident)]

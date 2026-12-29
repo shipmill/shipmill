@@ -1,5 +1,6 @@
 """What an earlier pass left unfinished of an environment's incidents (#3814), brought up to date before this pass
-acts on them: a rollback marked with no incident gets one, and one started by a pass that died says so"""
+acts on them: a rollback marked with no incident gets one, one started by a pass that died says so, and one that
+failed says so and waits for a person (#3835)"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.deployment import Deployment, tag_of
 from shipmill.domain.release.incident_issue import (
+    ROLLBACK_STARTING,
     CommitIncident,
     Incident,
     commit_incident_title,
@@ -21,7 +23,7 @@ from shipmill.domain.release.version import Version
 from shipmill.ops.incident_opening import bad_release, holds_line, refusal
 from shipmill.ops.observed import Observed
 from shipmill.ops.operate_hub import OperateHub
-from shipmill.ops.rollback import rollback_started, target_deployment, unfinished_how
+from shipmill.ops.rollback import failed_how, failed_text, rollback_started, started_already, unfinished_how
 from shipmill.policy.settings import Settings
 
 
@@ -125,8 +127,7 @@ def open_missing(
             continue
         started = rollback_started(github, env, seen.deployments, deployment, mark.to, deployment.created_at)
         if started is not None:
-            state, text = IncidentState.ROLLED_BACK, f"rollback to {mark.to} started already ({started})"
-            how: tuple[str, ...] = ()
+            state, text, how = started_already(env.name, mark.to, started)
         else:
             state, text = IncidentState.PROPOSED, f"no run of the rollback to {mark.to} shows"
             how = unfinished_how(env.name)
@@ -141,30 +142,54 @@ def open_missing(
     return Late(tuple(did), tuple(missing), current)
 
 
-def record_started(
+def _due(seen: Observed, incident: Incident | CommitIncident, running: Version | str | None) -> bool:
+    """Whether the incident may have something new to say of its rollback: an open one of the release that
+    runs, started or waiting on an approval, unless this pass finds the environment healthy again"""
+    if incident.env != seen.env.name or incident.issue.closed or bad_release(incident) != running:
+        return False
+    if incident.state not in (IncidentState.PROPOSED, IncidentState.ROLLED_BACK):
+        return False
+    compared = isinstance(incident, Incident) and incident.cause is Cause.COMPARE
+    return compared or seen.probe is None or not seen.probe.healthy
+
+
+def record_rollback(
     github: OperateHub, seen: Observed, known: Sequence[Incident | CommitIncident], dry_run: bool
 ) -> tuple[list[Incident | CommitIncident], str | None]:
-    """The incidents with the running release's brought up to date, and what that did: one that waits on
-    an approval while its target's deployment shows here has its rollback under way, whoever started it.
-    A run alone isn't enough: a shared workflow's may be another environment's"""
+    """The incidents with the running release's brought up to date, and what that did. One that waits on an
+    approval while its target's deployment shows here has its rollback under way, whoever started it; one
+    whose rollback failed waits on an approval, says why once, and starts nothing (#3835)"""
     current = seen.current
     if current is None:
         return list(known), None
     running = current.sha if seen.env.push else seen.tag
     for at, i in enumerate(known):
-        if i.env != seen.env.name or i.issue.closed or bad_release(i) != running or i.to is None:
-            continue
-        if i.state is not IncidentState.PROPOSED:
+        if i.to is None or not _due(seen, i, running):
             continue
         to = i.to.tag if isinstance(i.to, Version) else i.to
-        deployment = target_deployment(seen.env, seen.deployments, current, to)
-        if deployment is None:
+        # a rollback for answers that differ started while the health check passed, or before it failed
+        compared = isinstance(i, Incident) and i.cause is Cause.COMPARE
+        since = current.created_at if compared or seen.failing_since is None else seen.failing_since
+        started = rollback_started(github, seen.env, seen.deployments, current, to, since)
+        if started is None:
             continue
-        text = f"rollback to {to} started (deployment {deployment})"
-        now = i.told(IncidentState.ROLLED_BACK, text)
+        waits = i.state is IncidentState.PROPOSED
+        if started.failure:
+            # a run alone isn't enough for one never seen started: a shared workflow's may be another environment's
+            ours = not waits or started.deployed or seen.env.push or i.says(ROLLBACK_STARTING)
+            if not ours or i.says(failed_text(to)):
+                continue
+            state, text, how = IncidentState.PROPOSED, f"{failed_text(to)}{started.failure}", failed_how(seen.env.name)
+        elif waits and started.deployed:
+            state, text, how = IncidentState.ROLLED_BACK, f"rollback to {to} started ({started.how})", ()
+        else:
+            continue
+        now = i.told(state, text, how)
+        if now.issue.body == i.issue.body:  # an older shipmill's, with no paragraph to say it in: never twice
+            continue
         if not dry_run:  # the state first: a comment that fails is lost, never said twice
             github.update_issue(i.number, i.issue.title, now.issue.body)
-            github.comment_issue(i.number, f"The {text}.")
-        did = f"{'would mark' if dry_run else 'marked'} incident #{i.number} rolled-back: {text}"
+            github.comment_issue(i.number, "\n".join([f"The {text}.", *(("", *how) if how else ())]))
+        did = f"{'would mark' if dry_run else 'marked'} incident #{i.number} {state}: {text}"
         return [*known[:at], now, *known[at + 1 :]], did
     return list(known), None

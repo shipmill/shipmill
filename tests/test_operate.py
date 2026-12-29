@@ -3108,3 +3108,13 @@ def test_3835_a_deployment_still_going_is_not_approved_a_second_time(rolling: Ro
     with pytest.raises(ShipmillError, match=f"already .deployment {shown}."):
         approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
     assert len(rolling.hub.dispatched) == 1
+
+
+def test_3835_a_failure_from_before_the_health_checks_failed_is_said_too(rolling: Rolling) -> None:
+    """A rollback for answers that differ starts while the health check passes, and that may fail after it"""
+    rolling.passes()
+    url = run_ends(rolling, "failure")
+    rolling.answers(503)
+    rolling.passes(10)
+    [comment] = told_of_failure(rolling)
+    assert url in comment and rolling.recorded() == rolling.said("proposed")
