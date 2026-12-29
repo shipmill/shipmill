@@ -449,7 +449,7 @@ decisions section 3 retires or rewords there:
   `store`, `present` and `commands`, and the module `views.py`; `policy` and `present` are
   packages whose `__init__.py` exports every name an old module imported from `policy.py` and
   `present.py` before 4.0
-- S-166-2: `shipmill.cli:run` runs a command named in `commands.MOVED` from `commands/` and any
+- S-166-2: (since #3729 `shipmill.cli:run` and the old parser are gone: `shipmill.commands.entry:run` runs every command, S-176-5) `shipmill.cli:run` runs a command named in `commands.MOVED` from `commands/` and any
   other through the old parser; `MOVED` is empty, and every command's output and exit code on
   `main` after 4.0 equal its output and exit code before
 - S-166-3: `tests/test_v2_imports.py` fails when a `domain` module imports a shipmill module

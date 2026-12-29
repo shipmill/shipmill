@@ -230,7 +230,7 @@ A slice that touches a file another session is changing waits for that one to la
   tick record keeps its message
 - S-148-12: An in-process tier read runs its `gh` calls with the environment the gate passes (the
   tick's read token), and leaves `os.environ`, `sys.argv` and the current directory as they were
-- S-148-13: `docs/decisions.md` holds D-185, `docs/state-model.md` names two places for a rule,
+- S-148-13: (since #3729 `CLAUDE.md` says guard and command, as no script is a shim any more; the rest holds) `docs/decisions.md` holds D-185, `docs/state-model.md` names two places for a rule,
   code and prose, and `CLAUDE.md` names the 3.10 rule for the scripts' guards and shims alone
 
 ## Out of scope
