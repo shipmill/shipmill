@@ -14,7 +14,7 @@ The maintainer's answer (spec 055), read for an open PR with an ask, whatever el
 
 ## What is read from the default branch
 
-REVIEW.md and docs/product.md are read from the default branch of the checkout (--checkout, default the current directory, at origin/HEAD, or at origin/<the PR's base branch> when origin/HEAD isn't set), never from the PR. Outside a git checkout, or when that branch holds neither file, the gate judges CI alone, as it did before spec 024. A glob matches as decisions.py's scopes do: fnmatch, where `*` also matches `/`, or the path sits under it (`skills/**`, `docs/product`), relative to the repo's root, and for a subdirectory's REVIEW.md relative to its folder too.
+REVIEW.md and docs/product.md are read from the default branch of the checkout (--checkout, default the current directory, at origin/HEAD, or at origin/<the PR's base branch> when origin/HEAD isn't set), never from the PR. Outside a git checkout, or when that branch holds neither file, the gate judges CI alone, as it did before spec 024. A glob matches by fnmatch, where `*` also matches `/`, or when the path sits under it (`skills/**`, `docs/product`), and `**/` matches no folder too, as git reads it, so `**/*.sql` covers `a.sql` at the root (#3829); the globs of `[decisions.paths]` match the same way, while the scopes of decisions.py and `[bump] minor_paths` are plain fnmatch, where `**/` needs a folder. A glob is relative to the repo's root, and for a subdirectory's REVIEW.md relative to its folder too.
 
 ## Downstream checks (spec 032)
 
