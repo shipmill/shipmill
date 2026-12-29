@@ -17,7 +17,7 @@ from shipmill.domain.gate.watch_row import BASE_RED, WatchRow, made
 from shipmill.domain.grammar import RUN_ID
 from shipmill.domain.items.label import HOLD
 from shipmill.domain.release.lane import Lane
-from shipmill.domain.release.version import Version
+from shipmill.domain.release.version import PATTERN, TAG_PREFIX, Version
 
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
 LEAD = ("INCIDENT_OPEN", "HOLD")  # the report starts with these, in this order
@@ -132,9 +132,14 @@ def tag_lanes(tag: str) -> tuple[Lane, ...]:
 
 
 def since_started(failed: Run, tags: Sequence[Tag]) -> list[Tag]:
-    """The version tags created since the failed run started, CLOCK_SKEW early: the only ones its land can
-    have pushed, so a run with none keeps its rerun and reads nothing more (G-15)"""
-    return [t for t in tags if t.created >= failed.created - CLOCK_SKEW]
+    """The version tags created since the failed run started, CLOCK_SKEW early, each naming a version land
+    cuts (a tag such as v2.0.0-beta.1 is none): the only ones its land can have pushed, so a run with none
+    keeps its rerun and reads nothing more (G-15)"""
+    return [
+        t
+        for t in tags
+        if t.created >= failed.created - CLOCK_SKEW and PATTERN.fullmatch(t.name.removeprefix(TAG_PREFIX))
+    ]
 
 
 def run_head(jobs: list[Job] | None) -> str:

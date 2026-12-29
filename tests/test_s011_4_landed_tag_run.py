@@ -3,6 +3,7 @@ its release commit on the run's head commit (the tag's commit's first parent is 
 the order runs started in or their clocks; and the landed fix names the lane's environment deploys, in land's
 order"""
 
+import dataclasses
 import datetime as dt
 import json
 import subprocess
@@ -234,6 +235,18 @@ def test_s011_4_the_deploys_come_from_the_policys_environments_for_the_tags_lane
     assert stable is not None and stable.deploys == (("github-pages", "deploy.yml"),)
     rc = state_watch.land_steps(settings, "v1.3.0rc1")
     assert rc is not None and rc.deploys == (("preview", "preview.yml"),)
+
+
+def test_s011_4_a_tag_naming_no_version_land_cuts_is_never_the_runs() -> None:
+    """A v-tag the watch lists but no lane cuts, such as v2.0.0-beta.1, is never land's: the run keeps its rerun
+    and reads nothing, where reading the tag's lanes would stop the watch"""
+    settings = load(POLICY, "x")
+    other = Tag("v2.0.0-beta.1", NOW - dt.timedelta(minutes=30), HEAD_A)
+    asked: list[str] = []
+    landed = reads(tags=(other,), jobs=land_failed(HEAD_A), asked=asked)
+    landed = dataclasses.replace(landed, steps=lambda tag: state_watch.land_steps(settings, tag))
+    assert fix(landed, [A_FAILED]) == "gh run rerun 60 --failed -R o/r"
+    assert asked == []
 
 
 def answered(code: int, out: str = "", err: str = "") -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
