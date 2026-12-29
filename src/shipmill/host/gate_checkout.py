@@ -106,8 +106,12 @@ class GitCheckout:
         except (OSError, ShipmillError) as exc:  # nothing was restored yet, so the checkout still has it all
             shutil.rmtree(folder)
             raise ShipmillError(f"they can't be saved whole: {exc}") from exc
+        # only the paths the copy holds, each literally: one git diff doesn't list stays as it is
+        restore = ("--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree")
         try:
-            self._git.run("restore", "--source=HEAD", "--staged", "--worktree", "--", ":/")
+            self._git.run(
+                *restore, "--pathspec-from-file=-", "--pathspec-file-nul", stdin=b"\0".join(map(os.fsencode, names))
+            )
         except ShipmillError as exc:  # the copy is whole, and a person reads it before anything is lost
             raise ShipmillError(f"the files can't be restored; the copy is in {folder}: {exc}") from exc
         if left := self.changed():

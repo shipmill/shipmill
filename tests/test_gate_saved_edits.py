@@ -163,6 +163,17 @@ def test_3790_a_restore_that_fails_names_the_copy_it_kept(gate: Git) -> None:
     assert "gone.txt" in (folder(gate) / "changes.patch").read_text()
 
 
+def test_3790_a_change_the_copy_doesnt_hold_is_never_restored(gate: Git) -> None:
+    """The restore takes back only the files the copy holds: an edit git diff doesn't list stays"""
+    (gate.root / SPEC).write_bytes(b"amended\n")
+    gate.run("update-index", "--assume-unchanged", "gone.txt")
+    (gate.root / "gone.txt").write_bytes(b"not in the copy\n")
+    tick(gate, [])
+    assert (folder(gate) / "files" / SPEC).read_bytes() == b"amended\n"
+    assert not (folder(gate) / "files" / "gone.txt").exists()
+    assert (gate.root / "gone.txt").read_bytes() == b"not in the copy\n"
+
+
 def test_3790_a_merge_under_way_stays(gate: Git) -> None:
     gate.run("switch", "-q", "-c", "side")
     for branch, text in (("side", b"a\n"), ("other", b"b\n")):
