@@ -49,6 +49,7 @@ uvx shipmill==<version> script decisions add \
 - **Why** lets a later change tell whether the rule still holds when the situation changes
 - **Applies to** uses paths or globs where it can, so `find` on a diff's file list returns it
 - **Enforced by** names the test or lint that fails on a violation, or "review" until one exists
+- **The id is reserved on GitHub** as the ref `refs/shipmill/ids/D-<n>` when `add` runs, so another branch never takes it (spec 177); don't run it to try it out, since a number is never given back. Where it exits 2 because no ref can be created, `--unreserved` counts the id from the checkout alone, and `script ids reserve D-<n>` reserves it before the pull request, whose CI refuses an id nobody reserved where it runs `script ids check`
 - **To change a rule, supersede it** (`--supersedes D-n`) with the user's answer as the source. Never edit an old entry's rule
 
 **One decisions PR per pass.** Ids are sequential, so two PRs that each add an entry both take the same `D-n` and collide when the second merges. The orchestrating session records every decision of a pass in one docs PR of its own, opened with `shipmill pr open` before it dispatches implementers, and gives each implementer the rule's text and id in its brief; implementer agents never edit the log. Before opening it, check for an open PR that already edits the log, by the files it changes rather than its title (a title like "Record D-1 and D-2" never says "decisions"):

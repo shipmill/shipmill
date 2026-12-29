@@ -60,25 +60,25 @@ def repo(tmp_path: Path, **files: str) -> Path:
 
 def test_new_numbers_specs_in_order_from_the_template(tmp_path: Path) -> None:
     root = repo(tmp_path)
-    assert specs(root, "new", "dry-run").stdout == "docs/specs/001-dry-run.md\n"
-    assert specs(root, "new", "--title", "Undo a run", "undo").stdout == "docs/specs/002-undo.md\n"
+    assert specs(root, "new", "--unreserved", "dry-run").stdout == "docs/specs/001-dry-run.md\n"
+    assert specs(root, "new", "--unreserved", "--title", "Undo a run", "undo").stdout == "docs/specs/002-undo.md\n"
     text = (root / "docs" / "specs" / "002-undo.md").read_text()
     assert text.startswith("# S-002: Undo a run\n")
     assert "- S-002-1: <a statement" in text
     assert (root / "docs" / "specs" / "001-dry-run.md").read_text().startswith("# S-001: Dry run\n")
     assert specs(root, "check").returncode == 0
-    assert specs(root, "new", "undo").returncode == 2
-    assert specs(root, "new", "Bad_Slug").returncode == 2
+    assert specs(root, "new", "--unreserved", "undo").returncode == 2
+    assert specs(root, "new", "--unreserved", "Bad_Slug").returncode == 2
 
 
 def test_new_uses_the_repo_template_and_the_builtin_one_matches_ours(tmp_path: Path) -> None:
     root = repo(tmp_path)
-    assert specs(root, "new", "first").returncode == 0
+    assert specs(root, "new", "--unreserved", "first").returncode == 0
     builtin = (root / "docs" / "specs" / "001-first.md").read_text()
     ours = (ROOT / "docs" / "specs" / "TEMPLATE.md").read_text()
     assert builtin == ours.replace("S-NNN", "S-001").replace("<title>", "First")
     (root / "docs" / "specs" / "TEMPLATE.md").write_text(ours.replace("Who needs this", "Who asks"))
-    assert specs(root, "new", "second").returncode == 0
+    assert specs(root, "new", "--unreserved", "second").returncode == 0
     assert "Who asks" in (root / "docs" / "specs" / "002-second.md").read_text()
 
 
@@ -183,7 +183,7 @@ def test_no_specs_folder_passes_check_and_coverage(tmp_path: Path) -> None:
 
 def fresh(root: Path, slug: str, status: str) -> Path:
     """A spec straight from `specs.py new`, its status set to status"""
-    path = root / specs(root, "new", slug).stdout.strip()
+    path = root / specs(root, "new", "--unreserved", slug).stdout.strip()
     path.write_text(path.read_text().replace("status: draft", f"status: {status}"))
     return path
 
@@ -250,7 +250,7 @@ def test_status_is_required_and_a_built_spec_is_verified(tmp_path: Path) -> None
     assert "004-unverified.md:1: built, but lists no build issues" in out
     assert "004-unverified.md:1: built, but Verification doesn't name S-004-2" in out
     assert "S-004-1" not in out
-    specs(root, "new", "next")
+    specs(root, "new", "--unreserved", "next")
     assert "\nstatus: draft\n" in (root / "docs" / "specs" / "005-next.md").read_text()
 
 

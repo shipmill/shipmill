@@ -377,13 +377,17 @@ def filled(template: str, number: int, title: str, where: str) -> str:
     return template.replace("S-NNN", f"S-{number:03d}").replace("<title>", title)
 
 
-def next_name(names: Sequence[str], slug: str, directory: str) -> tuple[int, str]:
-    """The number and the file name of the next spec of a folder that holds the files named"""
+def numbers_beside(names: Sequence[str], slug: str, directory: str) -> frozenset[int]:
+    """The numbers of the specs of a folder that holds the files named; refused when it can't take a spec of the slug"""
     if SLUG.fullmatch(slug) is None:
         raise ShipmillError(f"slug must be lowercase words joined by '-', got {slug!r}")
     taken = {name: name.removesuffix(".md").partition("-") for name in sorted(names) if is_spec(name)}
     clash = next((name for name, (_, _, used) in taken.items() if used == slug), None)
     if clash is not None:
         raise ShipmillError(f"{directory}/{clash} already has the slug {slug!r}")
-    number = max((int(head) for head, _, _ in taken.values()), default=0) + 1
-    return number, f"{number:03d}-{slug}.md"
+    return frozenset(int(head) for head, _, _ in taken.values())
+
+
+def file_name(number: int, slug: str) -> str:
+    """The name of the spec's file"""
+    return f"{number:03d}-{slug}.md"
