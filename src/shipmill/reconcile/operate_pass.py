@@ -56,6 +56,13 @@ no failed last health status. A rollback moves shipmill's own branch `shipmill/r
 to that commit and starts the environment's workflow on it with `environment=<env>` alone
 (D-143), under the same autonomy, hold, and started-once rules as a tag's.
 
+The incident is written before its rollback starts, as `proposed`, and completed with the
+rollback's result (#3814), so a run that dies in between leaves one that waits for a person: later
+runs start nothing for it, and mark it `rolled-back` once the target's deployment shows. When GitHub
+refuses the incident, the rollback starts all the same, marked by a `shipmill rollback:` status on the
+bad deployment, which is part of neither the health history nor the compare; the run exits 2, and each
+later run opens the missing incident, whatever runs there by then.
+
 When GitHub refuses a rollback, a tag's or a push environment's, the incident opens in state
 `failing` naming the refusal, and the run exits 2 once every environment is reported. Later runs
 find that incident and start no second rollback.
@@ -79,6 +86,7 @@ from shipmill.domain.release.deployment import (
     DeploymentState,
     differed,
     is_compare,
+    is_rollback,
 )
 from shipmill.domain.release.health import Http
 from shipmill.domain.release.incident_issue import CommitIncident, Incident
@@ -86,7 +94,9 @@ from shipmill.domain.release.lane import Lane
 from shipmill.domain.release.tag import Tag
 from shipmill.ops.compare_incident import Compared, mark_compared
 from shipmill.ops.deploy_proposal import Wanted, act, close_deployed
-from shipmill.ops.incident import incidents, push_incident, tag_incident
+from shipmill.ops.incident import push_incident, tag_incident
+from shipmill.ops.incident_late import Late, open_missing, record_started
+from shipmill.ops.incident_opening import incidents
 from shipmill.ops.observed import Observed, observe, running, started_run
 from shipmill.ops.operate_approve import PUSH_RELEASE
 from shipmill.ops.operate_hub import OperateHub, ReleaseGit, Starts
@@ -113,7 +123,8 @@ class Report:
 class Pass:
     """`not_started`: each rollback GitHub refused, `<env>: rollback not started: <why>`. The pass reports every
     environment first (S-125-9, #3797). `failed`: each environment that couldn't be read, `<env>: not read: <why>`,
-    or whose turn an error ended, `<env>: stopped: <why>` (#3798)"""
+    or whose turn an error ended, `<env>: stopped: <why>` (#3798), and each incident GitHub refused,
+    `<env>: incident not opened: <why>` (#3814)"""
 
     reports: tuple[Report, ...]
     not_started: tuple[str, ...] = ()
@@ -160,7 +171,7 @@ def _status(seen: Observed, target: int, rollback_after: int, now: dt.datetime) 
         wanted = (DeploymentState.SUCCESS, f"{STATUS_PREFIX}: baked" if target else f"{STATUS_PREFIX}: healthy")
     else:
         wanted = (DeploymentState.IN_PROGRESS, f"{STATUS_PREFIX}: baking for {target} min")
-    health = [s for s in seen.statuses if not is_compare(s)]
+    health = [s for s in seen.statuses if not (is_compare(s) or is_rollback(s))]
     if health and health[-1].state is wanted[0]:
         return None
     return wanted[0], wanted[1][:DESCRIPTION_LIMIT]
@@ -257,12 +268,15 @@ def _sources_first(environments: Mapping[str, Environment]) -> list[str]:
     return order
 
 
-def _told(name: str, did: Rollback | CommitRollback | str, refused: list[str]) -> str:
-    """What an incident's step did, for the report; a rollback GitHub refused is added to refused"""
+def _told(name: str, did: Rollback | CommitRollback | str, refused: list[str], unopened: list[str]) -> str:
+    """What an incident's step did, for the report; a rollback GitHub refused is added to refused, and an
+    incident it refused to unopened"""
     if isinstance(did, str):
         return did
     if did.refused:
         refused.append(f"{name}: rollback not started: {did.refused}")
+    if did.unopened:
+        unopened.append(f"{name}: incident not opened: {did.unopened}")
     return did.text
 
 
@@ -308,11 +322,12 @@ def operate(
     checked = any(seen.probe is not None for seen in observed.values())
     # without a health check, a compared environment's deployment success may end its compare incident
     unchecked = any(s.env.health is None and s.env.probes and s.current is not None for s in observed.values())
-    found = incidents(policy, github) if checked or failed or unchecked else []
-    known = [i for i in found if isinstance(i, Incident)]
-    commits = [i for i in found if isinstance(i, CommitIncident)]
+    # a rollback's mark is answered by the incidents, whatever the environment runs now (#3814)
+    marked = any((s.env.health or s.env.probes) and s.current is not None for s in observed.values())
+    found = incidents(policy, github) if checked or failed or unchecked or marked else []
     reports: dict[str, Report] = {}
     refused: list[str] = []  # GitHub's refusals of a rollback, by environment (S-125-9, #3797)
+    unopened: list[str] = []  # and of an incident, whose rollback started all the same (#3814)
     for name in _sources_first(environments):
         if name not in observed:
             reports[name] = Report(name, "-", "not read", failures[name])
@@ -322,15 +337,28 @@ def operate(
         actions: list[str] = []
         try:
             status = _status(seen, target, rollback_after, now)
-            # the incident before the status: if opening it fails, the next run still counts
-            # this check, and tries again
-            incident = (
-                push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
-                if seen.env.push
-                else tag_incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
-            )
+            # what an earlier run left unfinished comes first, so this one acts on what it did
+            late = Late()
+            if (seen.env.health or seen.env.probes) and seen.current is not None:
+                late = open_missing(policy, github, seen, tags, found, dry_run)
+                actions += late.did
+                unopened += [f"{name}: incident not opened: {why}" for why in late.missing]
+            all_known, caught_up = record_started(github, seen, found, dry_run)
+            if caught_up is not None:
+                actions.append(caught_up)
+            known = [i for i in all_known if isinstance(i, Incident)]
+            commits = [i for i in all_known if isinstance(i, CommitIncident)]
+            # the incident before the status: if nothing of it can be written, the next run still
+            # counts this check, and tries again
+            incident: Rollback | CommitRollback | str | None = None
+            if not late.current:
+                incident = (
+                    push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
+                    if seen.env.push
+                    else tag_incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
+                )
             if incident is not None:  # told before the next write, whose failure would lose it
-                actions.append(_told(name, incident, refused))
+                actions.append(_told(name, incident, refused, unopened))
             if status is not None:
                 assert seen.current is not None  # a status is only wanted for a current deployment
                 if not dry_run:
@@ -338,10 +366,10 @@ def operate(
                 actions.insert(0, f"{'would mark' if dry_run else 'marked'} {status[0]}")
             # after the health status: the compare follows a check this run passed
             compared = compares[name]
-            if isinstance(compared, Compared):
+            if isinstance(compared, Compared) and not late.current:
                 did = mark_compared(policy, github, starts, seen, compared, tags, known, hold, dry_run)
-                actions.append(_told(name, did, refused))
-            elif compared is not None:
+                actions.append(_told(name, did, refused, unopened))
+            elif isinstance(compared, str):
                 actions.append(compared)
             wanted = _wanted(seen, observed, tags, now, differing, failures)
             waits = False  # a deploy waits: its proposal is updated, not closed
@@ -371,7 +399,7 @@ def operate(
         health = _health_text(seen, target, rollback_after, now)
         reports[name] = Report(name, running(seen), health, "; ".join(actions))
     told = tuple(f"{name}: {failures[name]}" for name in environments if name in failures)
-    return Pass(tuple(reports[name] for name in environments), tuple(refused), told)
+    return Pass(tuple(reports[name] for name in environments), tuple(refused), (*unopened, *told))
 
 
 def _cell(text: str) -> str:

@@ -6,6 +6,7 @@ from typing import Protocol
 
 from shipmill.domain.release.deployment import Deployment, DeploymentState, DeploymentStatus, StartedRun
 from shipmill.domain.release.incident_issue import IncidentIssue
+from shipmill.domain.release.rollback_mark import RollbackMark
 from shipmill.domain.release.tag import Tag
 from shipmill.ops.release_proposal import ProposalHub
 
@@ -47,6 +48,11 @@ class OperateHub(ProposalHub, Starts, Protocol):
 
     def deployment_statuses(self, deployment: int) -> list[DeploymentStatus]:
         """The deployment's statuses, oldest first"""
+        ...
+
+    def rollback_marks(self, environment: str) -> list[RollbackMark]:
+        """The marks of rollbacks started with no incident, on the environment's newest deployments, newest
+        first, in one read whatever runs there now (#3814)"""
         ...
 
     def create_deployment_status(self, deployment: int, state: DeploymentState, description: str) -> None: ...

@@ -787,10 +787,11 @@ def test_a_queued_rollback_is_not_dispatched_again(failing: tuple[Repo, FakeHttp
     run(repo, http, minutes(0))
     run(repo, http, minutes(10))
     [failed] = whole_pass(repo, http, minutes(20)).failed
-    assert failed.startswith("production: stopped: gh issue create failed: HTTP 403")
+    assert failed.startswith("production: incident not opened: gh issue create failed: HTTP 403")
     assert "grant `issues: write`" in failed
     assert refusing.dispatched == [ROLLBACK] and refusing.issues == {}
-    assert production_writes(repo) == [S.FAILURE, S.FAILURE]  # the third check isn't recorded: it counts again
+    # the third check, and the mark that the rollback has no incident yet (#3814)
+    assert production_writes(repo) == [S.FAILURE] * 4
     found = run(repo, http, minutes(30))  # the rollback's run is still queued
     assert refusing.dispatched == [ROLLBACK]
     assert "rollback to v1.0.0 started already (run 1, queued)" in found["production"].action
@@ -2463,3 +2464,389 @@ def test_3798_a_refused_rollback_is_told_though_the_next_write_fails(failing: tu
     assert len(done.not_started) == 1 and done.failed == (f"production: stopped: {BAD_GATEWAY}",)
     [production] = [r for r in done.reports if r.environment == "production"]
     assert production.action.startswith(f"opened incident #{incident(repo).number}; rollback not started: {REFUSED}")
+
+
+# -- an incident goes before its rollback, and a refused one follows it (#3814) --------------
+
+
+@dataclass
+class Faulty(FakeGitHub):
+    """GitHub, or shipmill's own process, failing at one write of an incident's rollback"""
+
+    issues_refused: int = 0  # create_issue calls still to refuse
+    issue_answer_lost: bool = False  # the next create_issue lands, and its answer doesn't come back
+    updates_refused: tuple[int, ...] = ()  # which update_issue calls, from 1, are refused
+    updates: int = 0
+    marks_refused: int = 0  # `shipmill rollback:` statuses still to refuse
+    killed: str = ""  # the process dies "before" or "after" the next dispatch
+    on_record: list[str] = field(default_factory=list)  # the open incidents' bodies at each dispatch
+
+    def create_issue(self, title: str, body: str, labels: Sequence[str] = ()) -> int:
+        if self.issues_refused:
+            self.issues_refused -= 1
+            raise ShipmillError("gh issue create failed: HTTP 403")
+        number = super().create_issue(title, body, labels)
+        if self.issue_answer_lost:
+            self.issue_answer_lost = False
+            raise ShipmillError("gh issue create failed: HTTP 502")
+        return number
+
+    def update_issue(self, number: int, title: str, body: str, labels: Sequence[str] = ()) -> None:
+        self.updates += 1
+        if self.updates in self.updates_refused:
+            raise ShipmillError("gh issue edit failed: HTTP 502")
+        super().update_issue(number, title, body, labels)
+
+    def create_deployment_status(self, deployment: int, state: DeploymentState, description: str) -> None:
+        if self.marks_refused and description.startswith("shipmill rollback:"):
+            self.marks_refused -= 1
+            raise ShipmillError("gh api -X POST failed: HTTP 502")
+        super().create_deployment_status(deployment, state, description)
+
+    def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
+        killed, self.killed = self.killed, ""
+        if killed == "before":
+            raise KeyboardInterrupt
+        self.on_record += [i.body for i in self.issues.values()]
+        url = super().dispatch(workflow, ref, tag, inputs)
+        if killed == "after":
+            raise KeyboardInterrupt
+        return url
+
+
+@dataclass
+class Rolling:
+    """An environment one pass away from its rollback, and how its incident names things"""
+
+    repo: Repo
+    http: FakeHttp
+    hub: Faulty
+    env: str
+    at: int  # the minute of the pass that rolls back
+    tag: str | None = None
+    to: str | None = None
+    commit: str | None = None
+    to_commit: str | None = None
+    cause: str = "health"
+
+    def passes(self, after: int = 0) -> Pass:
+        """The pass that rolls back, or one so many minutes after it"""
+        return whole_pass(self.repo, self.http, minutes(self.at + after))
+
+    def action(self, after: int) -> str:
+        return {r.environment: r for r in self.passes(after).reports}[self.env].action
+
+    def said(self, state: str) -> object:
+        return releases.mark(
+            self.env,
+            state,
+            tag=self.tag,
+            to=self.to,
+            commit=self.commit,
+            to_commit=self.to_commit,
+            cause=self.cause,
+        )
+
+    def recorded(self) -> object:
+        """What the one incident says"""
+        return said(incident(self.repo).body)
+
+    def target_deploys(self, after: int, *states: DeploymentState) -> int:
+        """The rollback's own deployment shows"""
+        at = minutes(self.at + after)
+        if self.to_commit is not None:
+            return push_deploy(self.repo, self.to_commit, at, *states, ref=BRANCH)
+        assert self.to is not None
+        return self.hub.deploy(self.env, self.to, at, *states)
+
+    def answers(self, status: int) -> None:
+        self.http.answer(STAGING if self.env == "staging" else PRODUCTION, "ok", status=status)
+
+
+@pytest.fixture(params=["tag", "push", "compare"])
+def rolling(request: pytest.FixtureRequest) -> Rolling:
+    if request.param == "compare":
+        probed: Probed = request.getfixturevalue("probed")
+        probed.http.answer(NEW_AT + ITEMS, HALF)
+        repo, http = probed.repo, probed.http
+        names: dict[str, str] = {"tag": "v1.1.0rc1", "to": "v1.0.0rc1", "cause": "compare"}
+    elif request.param == "push":
+        repo, http = request.getfixturevalue("pushing")
+        names = {"commit": BAD, "to_commit": GOOD}
+    else:
+        repo, http = request.getfixturevalue("failing")
+        names = {"tag": "v1.1.0rc1", "to": "v1.0.0"}
+    hub = Faulty(envs=repo.github.envs, statuses=repo.github.statuses)
+    repo.github = hub
+    if request.param == "compare":
+        return Rolling(repo, http, hub, "staging", 0, **names)
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    return Rolling(repo, http, hub, "production", 20, **names)
+
+
+def test_3814_the_incident_is_on_record_when_its_rollback_starts(rolling: Rolling) -> None:
+    rolling.passes()
+    [body] = rolling.hub.on_record
+    assert said(body) == rolling.said("proposed")
+    assert "**Rollback**: starting deploy.yml" in body
+    assert f"-f approve-rollback={rolling.env} -f dry-run=false" in body  # for a pass that dies here
+    assert rolling.recorded() == rolling.said("rolled-back")
+    done = incident(rolling.repo).body
+    assert "https://github.com/o/demo/actions/runs/1" in done
+    assert "**Rollback**: starting" not in done and "approve-rollback" not in done
+    assert "While this issue is open" in done
+
+
+def test_3814_a_refused_incident_does_not_stop_the_rollback_and_opens_later(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = 1
+    [failed] = rolling.passes().failed
+    assert failed.startswith(f"{rolling.env}: incident not opened: gh issue create failed: HTTP 403")
+    assert "grant `issues: write`" in failed
+    assert len(rolling.hub.dispatched) == 1 and rolling.hub.issues == {}
+    # the rollback worked, so nothing but the record shipmill left tells that there was an incident
+    rolling.target_deploys(5, S.IN_PROGRESS, S.SUCCESS)
+    rolling.answers(200)
+    assert rolling.passes(10).failed == ()
+    assert rolling.recorded() == rolling.said("rolled-back")
+    rolling.passes(20)
+    assert rolling.recorded() == rolling.said("healthy")
+    rolling.passes(30)
+    assert len(rolling.hub.dispatched) == 1 and len(rolling.hub.issues) == 1
+
+
+def test_3814_an_incident_refused_for_long_is_tried_on_each_pass_and_rolls_back_once(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = 100
+    rolling.passes()
+    rolling.target_deploys(5, S.IN_PROGRESS, S.SUCCESS)
+    rolling.answers(503)  # the target fails its checks too: still no second rollback
+    for after in (10, 20, 30, 40):
+        [failed] = rolling.passes(after).failed
+        assert "incident not opened: gh issue create failed: HTTP 403" in failed
+    assert len(rolling.hub.dispatched) == 1
+    rolling.hub.issues_refused = 0
+    rolling.passes(50)
+    assert rolling.recorded() == rolling.said("rolled-back")
+    rolling.passes(60)
+    assert rolling.recorded() == rolling.said("stopped")
+    assert len(rolling.hub.dispatched) == 1 and len(rolling.hub.issues) == 1
+
+
+def test_3814_a_refused_incident_opens_though_a_newer_release_runs(failing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = failing
+    repo.github = hub = Faulty(envs=repo.github.envs, statuses=repo.github.statuses, issues_refused=2)
+    fail_three_times(repo, http)
+    hub.deploy("production", "v1.0.0", minutes(25), S.IN_PROGRESS, S.SUCCESS)
+    http.answer(PRODUCTION, "ok")
+    run(repo, http, minutes(30))  # refused again
+    tag(repo, "v1.2.0", minutes(32))
+    hub.deploy("production", "v1.2.0", minutes(33), S.IN_PROGRESS, S.SUCCESS)
+    run(repo, http, minutes(40))
+    assert said(incident(repo).body) == releases.mark("production", "rolled-back", tag="v1.1.0rc1", to="v1.0.0")
+    run(repo, http, minutes(50))
+    assert len(hub.issues) == 1
+
+
+def test_3814_a_late_incident_is_not_opened_again_while_no_release_tag_runs(failing: tuple[Repo, FakeHttp]) -> None:
+    """With no tag running anywhere no health check is made, so the incidents must still be read before a mark
+    is answered: else every pass opens the marked rollback's incident once more"""
+    repo, http = failing
+    repo.github = hub = Faulty(envs=repo.github.envs, statuses=repo.github.statuses, issues_refused=1)
+    fail_three_times(repo, http)
+    hub.deploy("production", "v1.0.0", minutes(25), S.IN_PROGRESS, S.SUCCESS)
+    http.answer(PRODUCTION, "ok")
+    run(repo, http, minutes(30))
+    assert len(hub.issues) == 1
+    # a person deploys a branch to both environments: neither runs a release tag
+    hub.deploy("production", "main", minutes(32), S.IN_PROGRESS, S.SUCCESS)
+    hub.deploy("staging", "main", minutes(32), S.IN_PROGRESS, S.SUCCESS)
+    run(repo, http, minutes(40))
+    run(repo, http, minutes(50))
+    assert len(hub.issues) == 1
+
+
+def test_3814_an_incident_whose_answer_was_lost_is_found_not_opened_twice(rolling: Rolling) -> None:
+    rolling.hub.issue_answer_lost = True
+    assert rolling.passes().failed == ()
+    assert rolling.recorded() == rolling.said("rolled-back")
+    rolling.passes(10)
+    assert len(rolling.hub.dispatched) == 1 and len(rolling.hub.issues) == 1
+
+
+def test_3814_nothing_starts_when_no_record_of_it_can_be_left(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = rolling.hub.marks_refused = 1
+    [failed] = rolling.passes().failed
+    assert failed.startswith(f"{rolling.env}: stopped: ")
+    assert rolling.hub.dispatched == [] and rolling.hub.issues == {}
+    rolling.passes(10)  # the check counts again
+    assert rolling.recorded() == rolling.said("rolled-back")
+    assert len(rolling.hub.dispatched) == 1
+
+
+@pytest.mark.parametrize("killed", ["before", "after"])
+def test_3814_a_pass_that_dies_at_the_dispatch_starts_no_second_rollback(rolling: Rolling, killed: str) -> None:
+    rolling.hub.killed = killed
+    with pytest.raises(KeyboardInterrupt):
+        rolling.passes()
+    started = len(rolling.hub.dispatched)
+    assert started == (1 if killed == "after" else 0)
+    for after in (10, 20):
+        rolling.passes(after)
+    # whether it started can't be told for sure, so the incident waits for a person
+    assert rolling.recorded() == rolling.said("proposed")
+    assert len(rolling.hub.dispatched) == started and len(rolling.hub.issues) == 1
+    if killed == "after":
+        with pytest.raises(ShipmillError, match="deploy.yml is running"):
+            approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
+        rolling.target_deploys(25, S.IN_PROGRESS)
+        rolling.passes(30)
+    else:
+        approve_rollback(rolling.repo.policy, rolling.hub, rolling.env, dry_run=False)
+    assert rolling.recorded() == rolling.said("rolled-back")
+    assert len(rolling.hub.dispatched) == 1
+
+
+def test_3814_a_result_that_cannot_be_recorded_is_told_and_recorded_later(rolling: Rolling) -> None:
+    rolling.hub.updates_refused = (1,)
+    [failed] = rolling.passes().failed
+    assert "actions/runs/1" in failed and "gh issue edit failed: HTTP 502" in failed
+    assert rolling.recorded() == rolling.said("proposed")
+    rolling.target_deploys(5, S.IN_PROGRESS)
+    rolling.passes(10)
+    assert rolling.recorded() == rolling.said("rolled-back")
+    rolling.passes(20)
+    comments = rolling.hub.comments[incident(rolling.repo).number]
+    assert len([c for c in comments if "started" in c]) == 1
+    assert len(rolling.hub.dispatched) == 1
+
+
+@pytest.mark.parametrize("refused", [(), (1,)])
+def test_3814_an_incident_failing_again_is_on_record_before_its_rollback(
+    rolling: Rolling, refused: tuple[int, ...]
+) -> None:
+    healthy = releases.incident(
+        rolling.env,
+        "healthy",
+        tag=rolling.tag,
+        to=rolling.to,
+        commit=rolling.commit,
+        to_commit=rolling.to_commit,
+        text="Checks failed.",
+    )
+    number = rolling.hub.create_issue("Incident", healthy, ("incident",))
+    rolling.hub.updates_refused = refused
+    rolling.passes()
+    [body] = rolling.hub.on_record
+    found = said(body)
+    assert found is not None
+    assert found.state == ("healthy" if refused else "proposed")  # a refused record doesn't stop the rollback
+    assert rolling.recorded() == rolling.said("rolled-back")
+    [comment] = rolling.hub.comments[number]
+    assert "actions/runs/1" in comment
+    assert len(rolling.hub.dispatched) == 1 and len(rolling.hub.issues) == 1
+
+
+def test_3814_a_dry_run_names_the_missing_incident_and_writes_nothing(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = 1
+    rolling.passes()
+    before = written(rolling.repo)
+    done = whole_pass(rolling.repo, rolling.http, minutes(rolling.at + 10), dry_run=True)
+    assert "would open an incident" in {r.environment: r for r in done.reports}[rolling.env].action
+    assert written(rolling.repo) == before
+
+
+@pytest.mark.parametrize("env", ["tag", "push"])
+def test_3814_a_release_marked_as_rolled_back_is_no_rollback_target(request: pytest.FixtureRequest, env: str) -> None:
+    """With rollback_after = 1 a pass that died after its mark left no failed check on the bad release"""
+    repo, http = request.getfixturevalue("failing" if env == "tag" else "pushing")
+    marked_id = repo.github.envs["production"][0].id
+    target = "v1.0.0" if env == "tag" else GOOD
+    text = f"shipmill rollback: to {target} after failed health checks, no incident yet"
+    repo.github.create_deployment_status(marked_id, S.FAILURE, text)
+    if env == "tag":
+        tag(repo, "v1.2.0", minutes(1))
+        repo.github.deploy("production", "v1.2.0", minutes(2), S.IN_PROGRESS, S.SUCCESS)
+    else:
+        push_deploy(repo, "c3" * 20, minutes(2), S.IN_PROGRESS, S.SUCCESS)
+    for at in (5, 15, 25):
+        run(repo, http, minutes(at))
+    if env == "tag":
+        assert repo.github.dispatched == [ROLLBACK]
+    else:
+        assert repo.github.branch_moves == [(BRANCH, GOOD)]
+
+
+def test_3814_the_mark_is_no_failed_check_and_no_compare(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = 1
+    rolling.hub.killed = "before"
+    with pytest.raises(KeyboardInterrupt):
+        rolling.passes()
+    [marked_as] = [text for _, _, text in rolling.hub.status_writes if text.startswith("shipmill rollback:")]
+    after = "answers that differ" if rolling.cause == "compare" else "failed health checks"
+    assert marked_as == f"shipmill rollback: to {rolling.to or rolling.to_commit} after {after}, no incident yet"
+    health = {r.environment: r for r in rolling.passes(10).reports}[rolling.env].health
+    # the two checks before the mark still count
+    assert health.startswith("healthy") if rolling.cause == "compare" else "3 of 3 failed checks" in health
+    # the rollback may have started, so the late incident waits for a person
+    assert rolling.recorded() == rolling.said("proposed")
+    assert rolling.hub.dispatched == []
+
+
+def test_3814_a_rollback_and_an_incident_both_refused_are_both_told(failing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = failing
+
+    @dataclass
+    class Refusing(Faulty):
+        def dispatch(
+            self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None
+        ) -> str | None:
+            raise ShipmillError(REFUSED)
+
+    repo.github = Refusing(envs=repo.github.envs, statuses=repo.github.statuses, issues_refused=1)
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    done = whole_pass(repo, http, minutes(20))
+    assert done.not_started == (f"production: rollback not started: {REFUSED}",)
+    assert done.failed[0].startswith("production: incident not opened: gh issue create failed: HTTP 403")
+    run(repo, http, minutes(30))
+    assert said(incident(repo).body) == releases.mark("production", "proposed", tag="v1.1.0rc1", to="v1.0.0")
+
+
+def test_3814_both_refusals_are_named_when_nothing_can_be_recorded(rolling: Rolling) -> None:
+    rolling.hub.issues_refused = rolling.hub.marks_refused = 1
+    [failed] = rolling.passes().failed
+    assert "gh issue create failed: HTTP 403" in failed and "grant `issues: write`" in failed
+    assert "rollback not started, since it can't be marked either: gh api -X POST failed: HTTP 502" in failed
+
+
+def test_3814_the_marks_are_read_from_the_deployments_in_one_query(tmp_path: Path) -> None:
+    def status(text: str | None, at: str) -> dict[str, object]:
+        return {"description": text, "createdAt": at}
+
+    text = "shipmill rollback: to v1.0.0 after failed health checks, no incident yet"
+    nodes = [
+        {"databaseId": 9, "statuses": {"nodes": [status(None, "2026-10-05T01:00:00Z")]}},
+        {
+            "databaseId": 8,
+            "statuses": {
+                "nodes": [
+                    status("shipmill health: HTTP 503", "2026-10-05T00:21:00Z"),
+                    status(text, "2026-10-05T00:20:00Z"),
+                    status(f"{text}; or so", "2026-10-05T00:19:00Z"),
+                ]
+            },
+        },
+    ]
+    gh = JobGh(json.dumps({"data": {"repository": {"deployments": {"nodes": nodes}}}}))
+    hub = OperateGh(WorkflowWriter(tmp_path, "operate", environ=JOB, gh=gh), "CHANGELOG.md")
+    [mark] = hub.rollback_marks("production")
+    assert (mark.deployment, mark.to, mark.cause, mark.at) == (8, "v1.0.0", Cause.HEALTH, minutes(20))
+    [(_, args)] = gh.calls
+    assert args[:2] == ["api", "graphql"] and "environment=production" in args
+
+
+@pytest.mark.parametrize("answer", ["{}", '{"data": {"repository": null}}', "[]"])
+def test_3814_an_answer_without_deployments_is_refused_not_a_crash(tmp_path: Path, answer: str) -> None:
+    hub = OperateGh(WorkflowWriter(tmp_path, "operate", environ=JOB, gh=JobGh(answer)), "CHANGELOG.md")
+    with pytest.raises(ShipmillError, match="no readable deployments of production"):
+        hub.rollback_marks("production")
