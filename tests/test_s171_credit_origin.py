@@ -1,6 +1,6 @@
 """Spec 171 (S-171-11): the credit reads a pull request's body by `body_closes`, the fourth reading of
 `domain.items.closing`, and the origin's two lines are written byte for byte as before. The texts the
-old readers took differently are the `changed` tests, listed in docs/v2-cases/credit-origin.md"""
+old readers took differently are the `changed` tests"""
 
 import itertools
 import re

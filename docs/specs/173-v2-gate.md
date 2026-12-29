@@ -335,7 +335,7 @@ The first five and the tenth are the maintainer's. The rest are technical, with 
   that differs fails naming the case and the field
 - S-173-2: dropped in #3638, see S-173-37: recording twice gives the same files byte for byte, and no golden file holds a token, a
   temporary path or the host's name
-- S-173-3: `docs/v2-cases/gate.md` names, for each commit on `gate.py` and `walk.py` that says
+- S-173-3: dropped in #3726, see S-176-1: `docs/v2-cases/gate.md` names, for each commit on `gate.py` and `walk.py` that says
   `Fixes #N`, the test that holds it or why it is struck
 - S-173-4: the 16 modules section 4 lists are in `src/shipmill/host/`, `src/shipmill/gitrepo.py` is gone, and
   the import test holds D-237's rules for `host`, `store` and `forge`

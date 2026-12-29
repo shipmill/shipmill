@@ -1,7 +1,6 @@
 """Spec 169 (S-169-11): `domain.items.closing`, the one reader of closing keywords, in D-79's three
 readings, each held to the reader it replaces on the same texts. The texts the two read
-differently are the `changed` tests, listed in docs/v2-cases/text-readers.md. Each comparison goes
-with the old reader it names"""
+differently are the `changed` tests. Each comparison goes with the old reader it names"""
 
 import itertools
 import re

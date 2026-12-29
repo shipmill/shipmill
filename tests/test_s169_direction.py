@@ -1,6 +1,6 @@
 """Spec 169 (S-169-13): `policy.direction`, the one reader of `docs/product.md`, strict as
 `shipmill product check`, which reads with it. The texts the looser readers read differently are the
-`changed` tests, listed in docs/v2-cases/text-readers.md"""
+`changed` tests"""
 
 from pathlib import Path
 

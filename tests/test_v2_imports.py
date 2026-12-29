@@ -1450,7 +1450,6 @@ def test_s173_36_the_modules_the_phase_deletes_are_gone() -> None:
 
 # proves: S-173-37
 def test_s173_37_the_golden_files_and_the_old_ticks_cases_are_gone_and_the_page_has_the_measures() -> None:
-    """`tests/test_v2_cases.py` holds that each case of `docs/v2-cases/gate.md` names a test that exists"""
     root = Path(__file__).resolve().parent.parent
     assert [name for name in ("tick_cases.py", "golden/gate") if (root / "tests" / name).exists()] == []
     page = (root / "docs" / "v2-architecture.md").read_text(encoding="utf-8")

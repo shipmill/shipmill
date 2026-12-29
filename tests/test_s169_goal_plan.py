@@ -1,6 +1,5 @@
 """Spec 169 (S-169-27): `domain.items.goal_plan`, the one reader of a goal's plan, and `forge.goal_plan`, its
-read from GitHub, on the texts and answers they take differently from the readers they replace; each
-is listed in docs/v2-cases/script_plans.md"""
+read from GitHub, on the texts and answers they take differently from the readers they replace"""
 
 import pytest
 
