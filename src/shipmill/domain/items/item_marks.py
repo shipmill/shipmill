@@ -233,6 +233,12 @@ def with_spec_for(body: str, repo: str, issue: int) -> str | None:
     return _with_key(body, repo, "spec_for", ItemRef(repo, issue))
 
 
+def takes_spec_for(body: str) -> bool:
+    """Whether `with_spec_for` can write the pair into body, which the merge gate asks before it
+    offers `spec adopt` (#3875): no pair, or an item pair, opens it"""
+    return with_spec_for(body, HOME, 1) is not None
+
+
 def _with_key(body: str, repo: str, key: str, value: ItemRef | tuple[ItemRef, ...]) -> str | None:
     """body with the item pair that opens it naming value under key, and its other lines byte
     for byte: the pair's other keys kept, its two lines rendered again; a new pair put above the
