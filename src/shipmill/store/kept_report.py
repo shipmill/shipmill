@@ -14,7 +14,9 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from shipmill.domain.gate.kept_report import KeptReport, KeptWalk, Pull
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.kept_report import KeptPull, KeptReport, KeptWalk
+from shipmill.domain.gate.triage_line import issue_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.agent_as_person import Flagged, Record
@@ -26,7 +28,7 @@ REPORT = "report.json"
 WALKED = "walked.json"
 SAID = ("named", "people", "to_merge", "waits", "run", "spec", "finding")  # a row's fields of its detail (#3818)
 ROW_KEYS = frozenset({"state", "subject", "detail", "agent", "fix", "heads"})
-PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(Pull))
+PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(KeptPull))
 
 
 def row_record(row: WatchRow) -> dict[str, object]:
@@ -72,16 +74,18 @@ def row_of(data: Mapping[str, Any]) -> WatchRow:
     )
 
 
-def pull_of(data: Mapping[str, Any]) -> Pull:
+def pull_of(data: Mapping[str, Any]) -> KeptPull:
     if set(data) != PULL_FIELDS or type(data["number"]) is not int:
         raise ValueError(f"a pull request needs exactly {', '.join(sorted(PULL_FIELDS))}")
-    return Pull(**{**data, "merge": MergeState(data["merge"])})
+    return KeptPull(**{**data, "merge": MergeState(data["merge"])})
 
 
-def issue_of(data: Mapping[str, Any]) -> TriageRow:
+def triage_row_of(data: Mapping[str, Any]) -> TriageRow:
     if type(data["number"]) is not int or not isinstance(data["state"], str):
         raise ValueError(f"an issue needs a number and a state, got {str(data)[:100]}")
-    return TriageRow.of(data)
+    row = TriageRow.of(data)
+    issue_of(row)  # `status` reads it so: a value this release doesn't know refuses the file here
+    return row
 
 
 def people_of(data: object) -> Flagged | None:
@@ -96,7 +100,7 @@ def report_of(data: Mapping[str, Any]) -> KeptReport:
     return KeptReport(
         moment(data["at"], "at"),
         tuple(row_of(r) for r in data["rows"]),
-        tuple(issue_of(i) for i in data["issues"]),
+        tuple(triage_row_of(i) for i in data["issues"]),
         tuple(pull_of(p) for p in data["pulls"]),
         people_of(data["people"]),
     )
@@ -111,7 +115,14 @@ def cached[Found](path: Path, of: Callable[[Mapping[str, Any]], Found]) -> Found
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return of(data) if isinstance(data, dict) else None
-    except OSError, ValueError, KeyError, TypeError, AttributeError:  # a JSON or UTF-8 error is a ValueError
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ShipmillError,
+    ):  # a JSON or UTF-8 error is a ValueError
         return None
 
 

@@ -148,7 +148,7 @@ def expedite_marked(
             if part:
                 heads = tuple((n, sha) for n, sha in row.heads if n in part)
                 detail = prefix + " ".join(f"#{n}" for n in part)
-                marked.append(replace(row, detail=detail, heads=heads, expedite=flag))
+                marked.append(replace(row, detail=detail, heads=heads, expedite=flag, named=tuple(part)))
     return marked
 
 

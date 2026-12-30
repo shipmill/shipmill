@@ -8,7 +8,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.kept_report import Kept, Open, Readings
+from shipmill.domain.gate.kept_report import IssueReadings, Kept, Open
+from shipmill.domain.gate.triage_line import issue_of
 from shipmill.domain.gate.watch_feedback import with_named
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.kind import Kind
@@ -23,7 +24,7 @@ from shipmill.store.kept_report import load_report, load_walk
 from shipmill.store.walk_records import SWEEP, load_swept
 
 
-def load_readings(state: Path) -> Readings | None:
+def load_readings(state: Path) -> IssueReadings | None:
     """The triage readings snapshot.json keeps (spec 103, Part 3), as `state triage` prints them"""
     found = snapshot_of(state / SNAPSHOT)
     if found is None or found.at is None:
@@ -33,17 +34,19 @@ def load_readings(state: Path) -> Readings | None:
     flying = [bool(row.get("flight")) for row in found.triage.values()]
     try:
         issues = tuple(TriageRow.of(printed_json(r, roles, f)) for r, f in zip(rows, flying, strict=True))
-    except TypeError:  # a key of another release's row
+        for issue in issues:
+            issue_of(issue)  # as `status` reads it
+    except TypeError, ValueError, ShipmillError:  # a key or a value of another release's row
         return None
-    return Readings(moment(found.at, "read"), issues)
+    return IssueReadings(moment(found.at, "read"), issues)
 
 
-def load_open(state: Path, repo: str, mounts: Callable[[], str]) -> Open | None:
+def load_open(folder: Path, repo: str, mounts: Callable[[], str]) -> Open | None:
     """The item cache's list of repo's open items, whatever its age (D-211), with no GitHub call; None without
     a cache or a kept list"""
-    if not (state / NAME).is_file():
+    if not (folder / NAME).is_file():
         return None
-    cache = Cache(state, NoReads(), listed_mounts=mounts())
+    cache = Cache(folder, NoReads(), listed_mounts=mounts())
     try:
         kept = cache.kept_listing(repo)
         if kept is None:

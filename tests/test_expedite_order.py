@@ -103,6 +103,8 @@ def test_s070_3_each_row_is_cut_into_its_expedite_and_standard_subjects(ws: Modu
         ("NEEDS_DECISION", "o/r", "#5", False),
     ]
     marked = ws.expedite_marked(rows, issues, closing)
+    # #3843: each half names its own, since `status` reads named and never the detail (#3818)
+    assert [r.named for r in marked if r.state == "PRS_OPEN"] == [(3,), (4, 9)]
     assert [r.heads for r in marked if r.state == "PRS_OPEN"] == [((3, HEAD),), ((4, HEAD), (9, HEAD))]
     # --json prints the key on an expedite row alone, so every other row prints as before
     assert marked[0].json()["expedite"] is True and "expedite" not in marked[1].json()

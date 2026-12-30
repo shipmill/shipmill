@@ -1,6 +1,6 @@
 """#3843: what `shipmill status` answers from instead of GitHub, as this host's state folder keeps it: the
 last full live read (`KeptReport`) and the rows of the gate's last walk that launched a session
-(`KeptWalk`), beside the gate's sweep, its triage readings (`Readings`) and the item cache's list of the open
+(`KeptWalk`), beside the gate's sweep, its triage readings (`IssueReadings`) and the item cache's list of the open
 items (`Open`), each with when it was read. `store.kept_facts` reads them, and `ops.status_facts` puts them
 together.
 """
@@ -19,7 +19,7 @@ from shipmill.domain.items.triage_shown import TriageRow
 
 
 @dataclass(frozen=True, slots=True)
-class Pull:
+class KeptPull:
     """An open pull request; merge is GitHub's mergeStateStatus (spec 166 Part 5 step 10: the
     item model's `MergeState`), base its base branch, ready whether it is labelled shipmill-ready
     (spec 040), maintainer whether it is labelled role:maintainer or human, which counts as it
@@ -46,7 +46,7 @@ class KeptReport:
     at: dt.datetime
     rows: tuple[WatchRow, ...]
     issues: tuple[TriageRow, ...]
-    pulls: tuple[Pull, ...]
+    pulls: tuple[KeptPull, ...]
     people: Flagged | None = None
 
 
@@ -61,7 +61,7 @@ class KeptWalk:
 
 
 @dataclass(frozen=True, slots=True)
-class Readings:
+class IssueReadings:
     """The gate's newest triage read: the open issues' rows"""
 
     at: dt.datetime
@@ -92,7 +92,7 @@ class Kept:
     report: KeptReport | None = None
     walk: KeptWalk | None = None
     swept: Swept | None = None
-    readings: Readings | None = None
+    readings: IssueReadings | None = None
     open: Open | None = None
 
     @property

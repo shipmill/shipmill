@@ -3,6 +3,7 @@ nor the chain walk; `--fresh` reads everything live and keeps it; a repo with no
 
 import datetime as dt
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,18 +17,19 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import TickRecord
-from shipmill.domain.gate.kept_report import Kept, KeptReport, KeptWalk, Open, Pull, Readings
+from shipmill.domain.gate.kept_report import IssueReadings, Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.items.agent_as_person import Flagged, Record
 from shipmill.domain.items.item import MergeState, PullFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
-from shipmill.domain.items.listing import Listed, Listing
+from shipmill.domain.items.listing import Listed, Listing, RecordedWaits
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.ops.status_facts import Shown, together
 from shipmill.policy.gate_job import Gate, Job, JobFiles
 from shipmill.store.cache import Cache, NoReads
+from shipmill.store.files import NAME as DATABASE
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 from shipmill.store.kept_facts import load_kept
@@ -67,7 +69,7 @@ def issue(number: int, state: str, **more: object) -> TriageRow:
 
 ROW: dict[str, object] = {"tier": None, "place": None, "holder": "agent", "step": None}
 ISSUES = (issue(4, "NEW"), issue(5, "NEEDS_DECISION"), issue(3, "VERIFY_CLOSED"))
-PULLS = tuple(Pull(n, n == 9, MergeState.BEHIND, "main") for n in (13, 12, 11, 10, 9, 8))
+PULLS = tuple(KeptPull(n, n == 9, MergeState.BEHIND, "main") for n in (13, 12, 11, 10, 9, 8))
 REPORT_READ = KeptReport(NOW, FULL, ISSUES, PULLS, Flagged((Record(f"{URL}/issues/4", "amy"),)))
 
 
@@ -98,7 +100,7 @@ def no_live(tmp_path: Path, **changed: object) -> tuple[status.Host, Reads]:
     return given, reads
 
 
-def unlisted(repo: str, top: Path) -> Listing:
+def unlisted(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
     raise ShipmillError("GitHub is down")
 
 
@@ -180,7 +182,7 @@ def test_3843_the_open_items_are_listed_once_when_the_cache_keeps_no_list(tmp_pa
     save_report(gate_here(root), replace(REPORT_READ, at=NOW - HOUR))
     asked: list[str] = []
 
-    def listing(repo: str, top: Path) -> Listing:
+    def listing(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
         asked.append(repo)
         return Listing({i.number: i for i in EVERY if i.number != 4})
 
@@ -267,7 +269,9 @@ EVERY = tuple(
 
 def test_3843_with_nothing_newer_the_rows_are_the_full_reads() -> None:
     older = NOW - HOUR
-    kept = Kept(REPORT_READ, KeptWalk(older, (1, 2, 3), ()), Swept(older, (), None), Readings(older, ()), opened(older))
+    kept = Kept(
+        REPORT_READ, KeptWalk(older, (1, 2, 3), ()), Swept(older, (), None), IssueReadings(older, ()), opened(older)
+    )
     shown = together(REPO, kept)
     assert (shown.rows, shown.issues, shown.pulls, shown.people) == (FULL, ISSUES, PULLS, REPORT_READ.people)
     assert [p.name for p in shown.parts] == ["goals, plans, stalled chains and the rest"]
@@ -322,12 +326,12 @@ def test_3843_a_newer_sweep_replaces_its_states_and_leaves_the_goals_plans() -> 
     full = replace(REPORT_READ, rows=(replace(PLANS, detail="PLAN_ANSWERED #7"),))
     quiet = together(REPO, Kept(full, swept=replace(swept, rows=())))
     assert "PLANS" not in states(quiet)
-    bare = together(REPO, Kept(readings=Readings(NOW, ISSUES), swept=swept))
+    bare = together(REPO, Kept(readings=IssueReadings(NOW, ISSUES), swept=swept))
     assert row(bare, "PLANS").detail == "PLAN_DONE #7"
 
 
 def test_3843_newer_triage_readings_place_the_issues_and_keep_the_closed_ones() -> None:
-    readings = Readings(NOW + HOUR, (issue(4, "NEEDS_DECISION"), issue(5, "NEW")))
+    readings = IssueReadings(NOW + HOUR, (issue(4, "NEEDS_DECISION"), issue(5, "NEW")))
     shown = together(REPO, Kept(REPORT_READ, readings=readings))
     assert [(i.number, i.state) for i in shown.issues] == [(4, "NEEDS_DECISION"), (5, "NEW"), (3, "VERIFY_CLOSED")]
     assert row(shown, "NEEDS_DECISION").named == (4, 13)  # #13 is a pull request's, which triage doesn't place
@@ -337,7 +341,7 @@ def test_3843_newer_triage_readings_place_the_issues_and_keep_the_closed_ones() 
 
 def test_3843_an_outsiders_issue_stays_as_the_full_read_placed_it() -> None:
     """D-16: a headless gate reads it UNTRUSTED, which says nothing of what it waits on"""
-    readings = Readings(NOW + HOUR, (issue(4, "UNTRUSTED"), issue(5, "UNTRUSTED"), issue(30, "UNTRUSTED")))
+    readings = IssueReadings(NOW + HOUR, (issue(4, "UNTRUSTED"), issue(5, "UNTRUSTED"), issue(30, "UNTRUSTED")))
     kept = Kept(REPORT_READ, readings=readings, open=opened(NOW + HOUR, *EVERY, listed(30)))
     shown = together(REPO, kept)
     assert [(i.number, i.state) for i in shown.issues][:2] == [(4, "NEW"), (5, "NEEDS_DECISION")]
@@ -358,7 +362,7 @@ def test_3843_a_forks_pull_request_stays_where_the_walk_leaves_it_out() -> None:
 
 
 def test_3843_a_newer_walk_of_the_questions_wins_over_older_readings() -> None:
-    old = Readings(NOW + HOUR, (issue(4, "NEW"), issue(5, "NEEDS_DECISION"), issue(6, "NEEDS_DECISION")))
+    old = IssueReadings(NOW + HOUR, (issue(4, "NEW"), issue(5, "NEEDS_DECISION"), issue(6, "NEEDS_DECISION")))
     rows = (
         made("ISSUES", REPO, "DECIDED #5", "/x"),
         made("NEEDS_DECISION", REPO, "#4 #31", "answer", named=(4, 31)),
@@ -397,7 +401,7 @@ def test_3843_what_was_true_for_minutes_is_not_shown_from_a_kept_read() -> None:
 def test_3843_a_veto_the_readings_find_has_its_row() -> None:
     closed = made("VETOED", REPO, "#40", "take it up", named=(40,))  # a closed pull request's
     full = replace(REPORT_READ, rows=(closed,))
-    readings = Readings(NOW + HOUR, (issue(4, "VETOED"),))
+    readings = IssueReadings(NOW + HOUR, (issue(4, "VETOED"),))
     shown = together(REPO, Kept(full, readings=readings, open=opened(NOW + HOUR, *EVERY)))
     assert row(shown, "VETOED").named == (4, 40) and row(shown, "VETOED").action
 
@@ -414,7 +418,7 @@ def test_3843_an_older_cached_merge_state_does_not_replace_the_full_reads() -> N
 
 
 def test_3843_facts_without_a_full_read_say_so() -> None:
-    shown = together(REPO, Kept(readings=Readings(NOW, ISSUES), open=opened(NOW + HOUR, *EVERY)))
+    shown = together(REPO, Kept(readings=IssueReadings(NOW, ISSUES), open=opened(NOW + HOUR, *EVERY)))
     assert shown.partial
     assert shown.age(NOW + HOUR) == "part of the facts, 0 min to 1 h old"
     assert "goals, plans, stalled chains and the rest never read here" in shown.value(NOW + HOUR, "shipmill")
@@ -454,7 +458,8 @@ def test_3843_a_walk_that_launches_keeps_its_rows_with_what_they_say(tmp_path: P
 def test_3843_the_state_folder_gives_every_part_without_a_github_read(tmp_path: Path) -> None:
     save_report(tmp_path, REPORT_READ)
     due = made("SPEC_DUE", REPO, "ACCEPTED #21 #22", "/x", named=(21, 22))
-    save_swept(tmp_path / SWEEP, Swept(NOW, (PLANS, due), None))
+    waiting = made("PLAN_OPEN", REPO, "#7 #9", "answer it", named=(7, 9))
+    save_swept(tmp_path / SWEEP, Swept(NOW, (PLANS, due, waiting), None))
     reading = {"number": 4, "state": "NEW", "title": "t", "note": "", "links": [], "due": None, "updated": None}
     kept = {"flags": ["--role", "maintainer=amy"], "triage": {"4": reading}, "read": NOW.isoformat()}
     (tmp_path / SNAPSHOT).write_text(json.dumps(kept), encoding="utf-8")
@@ -463,8 +468,109 @@ def test_3843_the_state_folder_gives_every_part_without_a_github_read(tmp_path: 
     cache.close()
     found = load_kept(tmp_path, REPO, lambda: "")
     assert found.report is not None and found.swept is not None and found.walk is None
-    # sweep.json keeps no field of a row, and `status` lists a feedback row's issues from `named` (#3818)
-    assert [r.named for r in found.swept.rows] == [(), (21, 22)]
+    # sweep.json keeps no field of a row, and `status` lists a row's items from `named` (#3818)
+    assert [r.named for r in found.swept.rows] == [(), (21, 22), (7, 9)]
     assert found.readings is not None and [i.number for i in found.readings.issues] == [4]
     assert found.open is not None and (found.open.at, found.open.requests) == (NOW, frozenset({8}))
     assert load_kept(tmp_path / "none", REPO, lambda: "") == Kept()
+
+
+# -- a newer read over the full one ------------------------------------------------------------------------
+
+
+def test_3843_a_newer_sweep_says_which_plans_wait() -> None:
+    answered = Swept(NOW + HOUR, (made("PLANS", REPO, "PLAN_ANSWERED #7", "/x"),), None)
+    assert "PLAN_OPEN" not in states(together(REPO, Kept(REPORT_READ, swept=answered)))
+    since = replace(answered, rows=(replace(PLAN, detail="#30", named=(30,)),))
+    assert row(together(REPO, Kept(REPORT_READ, swept=since)), "PLAN_OPEN").named == (30,)
+
+
+def test_3843_an_issue_reopened_since_is_placed_once() -> None:
+    readings = IssueReadings(NOW + HOUR, (issue(4, "NEW"), issue(3, "NEW")))
+    assert [(i.number, i.state) for i in together(REPO, Kept(REPORT_READ, readings=readings)).issues] == [
+        (4, "NEW"),
+        (3, "NEW"),
+    ]
+    shown = together(REPO, Kept(REPORT_READ, open=opened(NOW + HOUR, *EVERY, listed(3))))
+    assert 3 not in [i.number for i in shown.issues] and 3 in shown.unplaced
+
+
+def test_3843_a_queued_pull_request_the_walk_places_has_left_the_queue() -> None:
+    queued = [made("LAND_QUEUED", f"#{n}", "the window is closed") for n in (8, 9)]
+    due = made("LAND_DUE", "#8", "the window is open", "/x")
+    full = replace(REPORT_READ, rows=(*FULL, *queued))
+    shown = together(REPO, Kept(full, KeptWalk(NOW + HOUR, (3,), (due,))))
+    assert sorted((r.state, r.subject) for r in shown.rows if r.state.startswith("LAND_")) == [
+        ("LAND_DUE", "#8"),
+        ("LAND_QUEUED", "#9"),
+    ]
+
+
+def test_3843_a_newer_walk_of_tier_6_says_which_specs_nobody_split() -> None:
+    other = replace(UNSPLIT, subject="docs/specs/008-y.md", detail="SPEC_UNSPLIT S-008 y", spec="S-008")
+    shown = together(REPO, Kept(REPORT_READ, KeptWalk(NOW + HOUR, (6,), (other,))))
+    assert [r.spec for r in shown.rows if r.spec] == ["S-008"]
+
+
+def test_3843_a_closed_issues_open_question_stays() -> None:
+    asked = issue(5, "NEEDS_DECISION", closed=True)
+    full = replace(REPORT_READ, issues=(asked,))
+    left = [i for i in EVERY if i.number != 5]
+    shown = together(REPO, Kept(full, open=opened(NOW + HOUR, *left)))
+    assert row(shown, "NEEDS_DECISION").named == (5, 13) and shown.issues == (asked,)
+
+
+@pytest.mark.parametrize("key", [{"holder": "robot"}, {"parked": "soon"}, {"parent": "7"}, {"start": {"x": 1}}])
+def test_3843_a_report_with_a_value_this_release_doesnt_know_keeps_nothing(
+    tmp_path: Path, key: dict[str, object]
+) -> None:
+    save_report(tmp_path, REPORT_READ)
+    data = json.loads((tmp_path / REPORT).read_text(encoding="utf-8"))
+    data["issues"][0] |= key
+    (tmp_path / REPORT).write_text(json.dumps(data), encoding="utf-8")
+    assert load_report(tmp_path) is None
+
+
+def test_3843_a_list_read_answers_though_the_item_cache_cant_be_read(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    save_report(state, replace(REPORT_READ, at=NOW - HOUR))
+    (state / DATABASE).write_bytes(b"no database" * 200)
+
+    def listing(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+        return Listing({i.number: i for i in EVERY if i.number != 4})
+
+    given, _ = no_live(tmp_path, listing=listing)
+    ran = shipmill(given, "--repo", str(root), "status", "--json")
+    assert not any(line.startswith("  to triage") for line in ran.answer["lines"])
+
+
+def test_s009_29_the_verdict_matches_the_live_read_over_facts_merged_from_newer_parts(tmp_path: Path) -> None:
+    """The full read is an hour old, and a walk, a sweep, readings and a list since then say what a live read
+    made now says: the red release is green, a plan is answered, another waits, a question moved"""
+    root = checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    plan = replace(PLAN, detail="#30", named=(30,))
+    issues = (issue(4, "NEEDS_DECISION"), issue(5, "NEW"))
+    asks = made("NEEDS_DECISION", REPO, "#4", "answer it", named=(4,))
+    save_report(state, replace(REPORT_READ, at=NOW - HOUR, rows=(FAILED, ASKED, PLAN, GOALS), pulls=()))
+    save_swept(state / SWEEP, Swept(NOW, (plan,), None))
+    triage = {str(i.number): {"links": [], "due": None, "updated": None, **line(i)} for i in issues}
+    save_snapshot(state / SNAPSHOT, NOW, [], (), (1, 2, 3, 4), (asks,), (plan,))
+    kept = json.loads((state / SNAPSHOT).read_text(encoding="utf-8"))
+    (state / SNAPSHOT).write_text(json.dumps(kept | {"triage": triage, "read": NOW.isoformat()}), encoding="utf-8")
+
+    def listing(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+        return Listing({n: listed(n) for n in (4, 5, 30)})
+
+    given, _ = no_live(tmp_path, listing=listing)
+    merged = shipmill(given, "--repo", str(root), "status", "--json")
+    new = made("ISSUES", REPO, "NEW #5", "/shipmill:github-issue-triage acme/web")
+    live = Reads(rows=(asks, plan, GOALS, new), issues=issues)
+    fresh = shipmill(host(tmp_path, live, **OFF_HOST), "--repo", str(root), "status", "--fresh", "--json")
+    for key in ("verdict", "action", "reasons", "working"):
+        assert merged.answer[key] == fresh.answer[key], key
+
+
+def line(row: TriageRow) -> dict[str, object]:
+    return {"number": row.number, "state": row.state, "title": row.title, "note": row.note}

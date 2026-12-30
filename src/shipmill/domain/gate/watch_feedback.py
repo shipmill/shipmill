@@ -8,7 +8,7 @@ import datetime as dt
 from dataclasses import dataclass
 
 from shipmill.domain.gate.watch_facts import parse_time
-from shipmill.domain.gate.watch_plans import IntakeShown, opener_trusted
+from shipmill.domain.gate.watch_plans import PLAN_OPEN, IntakeShown, opener_trusted
 from shipmill.domain.gate.watch_row import FEEDBACK_DUE, WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 
@@ -64,8 +64,10 @@ def feedback_rows(
 
 
 def with_named(row: WatchRow) -> WatchRow:
-    """#3843: a kept feedback row with the issues it names: sweep.json keeps a row's detail and none of its
-    fields (#3818), and the detail is the state's word and the issues, as `feedback_rows` writes it"""
-    if row.state not in (SPEC_DUE, FEEDBACK_DUE) or row.named:
+    """#3843: a swept row with the issues it names: sweep.json keeps a row's detail and none of its fields
+    (#3818). The detail is the state's word and the issues, as `feedback_rows` writes it, or a PLAN_OPEN row's
+    plans alone, as `plans_waiting` does"""
+    if row.state not in (SPEC_DUE, FEEDBACK_DUE, PLAN_OPEN) or row.named:
         return row
-    return dataclasses.replace(row, named=tuple(int(n.removeprefix("#")) for n in row.detail.split(" ")[1:]))
+    words = row.detail.split(" ")[0 if row.state == PLAN_OPEN else 1 :]
+    return dataclasses.replace(row, named=tuple(int(n.removeprefix("#")) for n in words))

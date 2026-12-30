@@ -26,6 +26,7 @@ from typing import Any
 
 from shipmill import cli_command, ops, policy
 from shipmill.commands import arguments
+from shipmill.commands.item_read import github_reads
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
 from shipmill.commands.state_triage import read as read_triage
@@ -37,26 +38,23 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_host, watch_waits
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
-from shipmill.domain.gate.kept_report import Kept, KeptReport, KeptWalk, Open
-from shipmill.domain.gate.kept_report import Pull as Pull
+from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.plugin_install import GateCli
-from shipmill.domain.gate.start_record import start_of
-from shipmill.domain.gate.triage_line import TriageIssue, kept_of
+from shipmill.domain.gate.triage_line import TriageIssue
+from shipmill.domain.gate.triage_line import issue_of as issue_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
-from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import UPGRADE
-from shipmill.domain.items.listing import Listing
+from shipmill.domain.items.listing import Listing, RecordedWaits
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
-from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
-from shipmill.forge import gh_call, item_list, person_reads
+from shipmill.forge import gh_call, person_reads
 from shipmill.forge.agent_as_person import read as read_agent_as_person
 from shipmill.forge.labelled_issues import labelled_command, parse_labelled
 from shipmill.forge.landing_branch import gh_read as gh_read
@@ -120,7 +118,7 @@ from shipmill.policy.upgrade_catalogue import pending
 from shipmill.policy.upgrade_issue import Offer, offers
 from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
 from shipmill.store import watch_host as watch_files
-from shipmill.store.cache import read_listing
+from shipmill.store.cache import read_listing, recorded_waits
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
     gate_cli_of,
@@ -142,6 +140,7 @@ type Runner = gh_call.Execute
 """A command's run, as gh_call runs it: a test's stand-in, else the real one"""
 
 Row = WatchRow  # the watch's row (spec 166 Part 5 step 7): status reads it in this process, never a line
+Pull = KeptPull  # the open pull request, under status's old name for it (S-170-9: one Pull per area)
 Issue = TriageIssue  # the triage line, under status's old name for it (#3178)
 
 
@@ -463,36 +462,6 @@ def read_upgrades(
         return ()
     cmd = ["gh", *labelled_command(UPGRADE), "-R", repo]
     return offers(tables, parse_labelled(gh_read(cmd, run, "gh issue list")), major)
-
-
-def issue_of(row: TriageRow) -> Issue:
-    """A triage row as the summary reads an issue: its state and note, whom a WITH_PERSON issue
-    waits on, and what an intake or a start record adds; its title is shown text, never compared"""
-    parent = None if row.parent is None else ItemRef.parse(row.parent)
-    parked = None if row.parked is None else dt.date.fromisoformat(row.parked)
-    start = None if row.start is None else start_of(str(row.number), dict(row.start))
-    holder = Holder(row.holder) if row.holder else None
-    return Issue(
-        row.number,
-        row.state,
-        row.note,
-        tuple(row.assignees or ()),
-        row.closed,
-        tuple(row.teams or ()),
-        row.verdict,
-        parent,
-        row.proposal,
-        tuple(row.grouped or ()),
-        row.title,
-        parked,
-        holder,
-        kept_of(row.state, row.verdict, row.proposal, row.note),
-        start,
-        row.in_flight,
-        tuple(ItemRef.parse(r) for r in row.blocked_by or ()),  # S-094-18
-        tuple(ItemRef.parse(r) for r in row.depends or ()),
-        tuple(ItemRef.parse(r) for r in row.sub_issues or ()),
-    )
 
 
 def hold_of(rows: Sequence[Row]) -> Hold:
@@ -1138,9 +1107,9 @@ def watch(asked: WatchAsked, top: Path, now: dt.datetime, config: WatchConfig | 
     return read_watch(asked, top, now, configured=lambda _: config)
 
 
-def open_items(repo: str, top: Path) -> Listing:
-    """The open items' list read (spec 123), its two pages of GraphQL"""
-    return item_list.read(repo, item_list.checkout_graphql(top))
+def open_items(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+    """The open items' list read (spec 123), with the waits the item cache records (D-242)"""
+    return github_reads(top, lambda: None).listing(repo, recorded)
 
 
 HOST_SECTIONS = ("sessions", "shipmill")  # #745: this host's rows, a check each, read on their own
@@ -1162,7 +1131,7 @@ class Host:
     settle: Settle = settle
     apps: Callable[[str, Path | None, Path], tuple[Callable[[int, Path], Identity], LoginOf]] = app_checks
     watch: Watch = watch
-    listing: Callable[[str, Path], Listing] = open_items
+    listing: Callable[[str, Path, Mapping[int, RecordedWaits]], Listing] = open_items
     mounts: Callable[[], str] = mounts
     triage: Callable[[TriageAsked, Path, dt.datetime], Triage] = read_triage
     gate_cli: Callable[[str, Path | None, Path], GateCli | None] = gate_cli_of
@@ -1321,11 +1290,16 @@ def with_open(kept: Kept, repo: str, top: Path, state: Path, gate: Gate, host: H
         return kept
     began = host.now()
     try:
-        found = read_listing(state, repo, gate.login, partial(host.listing, repo, top), host.now, host.mounts)
-        listed = load_open(state, repo, host.mounts)
+        recorded = recorded_waits(state, repo, gate.login)
+        found = read_listing(state, repo, gate.login, lambda: host.listing(repo, top, recorded), host.now, host.mounts)
     except ShipmillError as exc:
         notes.append(f"the open items weren't listed, so one closed since may still show: {first_line(exc)}")
         return kept
+    try:
+        listed = load_open(state, repo, host.mounts)
+    except ShipmillError as exc:  # the list was read all the same, and answers this run
+        notes.append(f"the item cache can't be read, so each run lists the open items again: {first_line(exc)}")
+        listed = None
     return dataclasses.replace(kept, open=listed or Open(began, found.listing, {}))
 
 

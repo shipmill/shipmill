@@ -8,8 +8,9 @@ parses.
 import datetime as dt
 from dataclasses import dataclass, field
 
-from shipmill.domain.gate.start_record import Start
+from shipmill.domain.gate.start_record import Start, start_of
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_text import KEPT_NOTE
 from shipmill.domain.items.waits import note_adds, open_waits
 from shipmill.domain.reference import ItemRef
@@ -57,6 +58,36 @@ class TriageIssue:
     blocked_by: tuple[ItemRef, ...] = ()
     depends: tuple[ItemRef, ...] = ()
     sub_issues: tuple[ItemRef, ...] = ()
+
+
+def issue_of(row: TriageRow) -> TriageIssue:
+    """A triage row as the summary reads an issue: its state and note, whom a WITH_PERSON issue
+    waits on, and what an intake or a start record adds; its title is shown text, never compared"""
+    parent = None if row.parent is None else ItemRef.parse(row.parent)
+    parked = None if row.parked is None else dt.date.fromisoformat(row.parked)
+    start = None if row.start is None else start_of(str(row.number), dict(row.start))
+    holder = Holder(row.holder) if row.holder else None
+    return TriageIssue(
+        row.number,
+        row.state,
+        row.note,
+        tuple(row.assignees or ()),
+        row.closed,
+        tuple(row.teams or ()),
+        row.verdict,
+        parent,
+        row.proposal,
+        tuple(row.grouped or ()),
+        row.title,
+        parked,
+        holder,
+        kept_of(row.state, row.verdict, row.proposal, row.note),
+        start,
+        row.in_flight,
+        tuple(ItemRef.parse(r) for r in row.blocked_by or ()),  # S-094-18
+        tuple(ItemRef.parse(r) for r in row.depends or ()),
+        tuple(ItemRef.parse(r) for r in row.sub_issues or ()),
+    )
 
 
 def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str | None:

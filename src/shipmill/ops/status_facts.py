@@ -14,12 +14,12 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.gate.gate_records import ago
-from shipmill.domain.gate.kept_report import Kept, KeptWalk, Open, Pull, Readings
+from shipmill.domain.gate.kept_report import IssueReadings, Kept, KeptPull, KeptWalk, Open
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_feedback import ACCEPTED, NEW_FEEDBACK, SPEC_DUE
 from shipmill.domain.gate.watch_issues import UNTRUSTED, IssuesPlaced, decided_in, issue_rows
 from shipmill.domain.gate.watch_landing import Placed, pull_rows, shared_rows
-from shipmill.domain.gate.watch_plans import with_goals
+from shipmill.domain.gate.watch_plans import PLAN_OPEN, with_goals
 from shipmill.domain.gate.watch_questions import Upgrades, triage_directions
 from shipmill.domain.gate.watch_row import (
     FEEDBACK_DUE,
@@ -42,8 +42,8 @@ from shipmill.domain.items.triage_rows import row_fields
 from shipmill.domain.items.triage_shown import TriageRow
 
 HOLD = "HOLD"
+LAND_QUEUED = "LAND_QUEUED"
 PLANS = "PLANS"
-PLAN_OPEN = "PLAN_OPEN"
 # rows whose subject is the one open item they are about, `#N`: gone once it is closed
 OF_AN_ITEM = frozenset(
     {
@@ -54,7 +54,7 @@ OF_AN_ITEM = frozenset(
         "FIXED_DATE_NO_DATE",
         "FIXED_DATE_AT_RISK",
         "LAND_DUE",
-        "LAND_QUEUED",
+        LAND_QUEUED,
         HOLD,
     }
 )
@@ -92,7 +92,7 @@ class Shown:
 
     rows: tuple[WatchRow, ...]
     issues: tuple[TriageRow, ...]
-    pulls: tuple[Pull, ...]
+    pulls: tuple[KeptPull, ...]
     people: Flagged | None
     parts: tuple[Part, ...]
     unplaced: tuple[int, ...] = ()
@@ -116,7 +116,7 @@ class Shown:
         return f"{'; '.join(found)}; read now: {command} status --fresh"
 
 
-def newer[Found: (KeptWalk, Swept, Readings, Open)](part: Found | None, than: dt.datetime | None) -> Found | None:
+def newer[Found: (KeptWalk, Swept, IssueReadings, Open)](part: Found | None, than: dt.datetime | None) -> Found | None:
     """The part when it was read after than, which is None when nothing was"""
     return part if part is not None and (than is None or part.at > than) else None
 
@@ -163,17 +163,20 @@ def pruned(row: WatchRow, open_: Collection[int], repo: str) -> list[WatchRow]:
     return [dataclasses.replace(row, named=kept)]
 
 
-def still_open(rows: Sequence[WatchRow], read: dt.datetime, now_open: Open | None, repo: str) -> list[WatchRow]:
-    """rows, read at read, less what a newer list of the open items no longer holds"""
+def still_open(
+    rows: Sequence[WatchRow], read: dt.datetime, now_open: Open | None, asked: Collection[int], repo: str
+) -> list[WatchRow]:
+    """rows, read at read, less what a newer list of the open items no longer holds. asked: the closed issues
+    whose question still waited then, which no list of the open ones holds"""
     listed = newer(now_open, read)
     if listed is None:
         return list(rows)
-    return [kept for row in rows for kept in pruned(row, listed.listing.items, repo)]
+    return [kept for row in rows for kept in pruned(row, {*listed.listing.items, *asked}, repo)]
 
 
 def pull_of(
-    item: Listed, cached: tuple[dt.datetime, PullFacts] | None, before: Pull | None, full: dt.datetime | None
-) -> Pull:
+    item: Listed, cached: tuple[dt.datetime, PullFacts] | None, before: KeptPull | None, full: dt.datetime | None
+) -> KeptPull:
     """A listed pull request with what the newer of the item cache and the last full read knows of its merge
     state; GitHub's own UNKNOWN never replaces an answer"""
     known = None if cached is None else cached[1]
@@ -186,7 +189,7 @@ def pull_of(
         draft, merge, base = before.draft, before.merge, before.base
     maintainer = label_names.HUMAN in item.labels or f"{label_names.ROLE}maintainer" in item.labels
     asked = label_names.NEEDS_DECISION in item.labels
-    return Pull(item.number, draft, merge, base, READY in item.labels, maintainer, asked, item.branch, item.fork)
+    return KeptPull(item.number, draft, merge, base, READY in item.labels, maintainer, asked, item.branch, item.fork)
 
 
 def hold_rows(listed: Open, before: Sequence[WatchRow], repo: str) -> list[WatchRow]:
@@ -253,6 +256,13 @@ def walked_over(
     merged = list(rows)
     for state in sorted(states):
         merged = put(merged, {state}, [row for row in found if row.state == state])
+    if 3 in walk.tiers:  # only a full read says a pull request is queued: one the walk places has left the queue
+        gone = {f"#{n}" for n in requests_in(found)}
+        merged = [row for row in merged if row.state != LAND_QUEUED or row.subject not in gone]
+    if 6 in walk.tiers:  # the specs nobody split, which tier 6 reads beside the issues
+        merged = [row for row in merged if not (row.state == ISSUES and row.spec)]
+        end = max((i + 1 for i, row in enumerate(merged) if row.state == ISSUES), default=len(merged))
+        merged[end:end] = [row for row in found if row.state == ISSUES and row.spec]
     return merged
 
 
@@ -260,7 +270,7 @@ def swept_over(rows: Sequence[WatchRow], swept: Sequence[WatchRow], repo: str) -
     """rows with the sweep's in the place of the states it reads. The goals due for a plan stay the full
     read's, since no sweep reads them (D-165), and so does a report-only FEEDBACK_DUE"""
     merged = list(rows)
-    for state in SWEPT:
+    for state in (*SWEPT, PLAN_OPEN):  # the plans waiting on an answer are the sweep's too (S-149-8)
         before = [row for row in rows if row.state == state]
         if state == FEEDBACK_DUE and any(row.report_only for row in before):
             continue
@@ -315,6 +325,11 @@ def asked_over(
     return tuple(placed)
 
 
+def of_closed(issue: TriageRow) -> bool:
+    """Whether triage read the issue as a closed one"""
+    return issue.closed or issue.state in CLOSED_STATES
+
+
 def shared_over(
     rows: Sequence[WatchRow], state: str, issues: Sequence[int], placed: Collection[int], repo: str
 ) -> list[WatchRow]:
@@ -336,9 +351,12 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     readings, listed = newer(kept.readings, full), newer(kept.open, full)
     base = () if report is None else report.rows
     rows = [row for row in base if row.state not in OF_THIS_HOST and row.state != RUNS_ACTIVE]
+    asked_closed = {
+        i.number for i in (() if report is None else report.issues) if i.closed and i.state == NEEDS_DECISION
+    }
     if full is not None:
-        rows = still_open(rows, full, listed, repo)
-    walked = [] if walk is None else still_open(walk.rows, walk.at, listed, repo)
+        rows = still_open(rows, full, listed, asked_closed, repo)
+    walked = [] if walk is None else still_open(walk.rows, walk.at, listed, asked_closed, repo)
     tiers = frozenset() if walk is None else frozenset(walk.tiers)
     pulls = () if report is None else report.pulls
     # an outsider can push no branch here, so its pull request is a fork's; the walk reads none of an outsider's
@@ -347,14 +365,15 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     if walk is not None:
         rows = walked_over(rows, walk, walked, forks, tag, repo)
     if swept is not None:
-        rows = swept_over(rows, still_open(swept.rows, swept.at, listed, repo), repo)
+        rows = swept_over(rows, still_open(swept.rows, swept.at, listed, (), repo), repo)
     if listed is not None:
         rows = put(rows, {HOLD}, hold_rows(listed, rows, repo))
 
     before = () if report is None else report.issues
     issues, issues_at = before, full
     if readings is not None:  # with no full read, always so (`Kept.answers`)
-        closed = (i for i in before if i.closed or i.state in CLOSED_STATES)
+        placed_now = {i.number for i in readings.issues}  # one reopened since is an open issue again
+        closed = (i for i in before if of_closed(i) and i.number not in placed_now)
         issues, issues_at = (*trusted_over(readings.issues, before), *closed), readings.at
     if 4 in tiers and newer(walk, issues_at) is not None:
         read = () if kept.readings is None else kept.readings.issues
@@ -363,7 +382,7 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     current = newer(listed, issues_at)
     if current is not None:
         open_now = current.listing.items
-        issues = tuple(i for i in issues if i.closed or i.state in CLOSED_STATES or i.number in open_now)
+        issues = tuple(i for i in issues if of_closed(i) != (i.number in open_now))
     if readings is not None or issues != before or tiers & ASKED_TIERS:
         owned = frozenset() if listed is None else listed.labelled(UPGRADE)
         placed_rows, placed = placed_issues(repo, rows, issues, owned)

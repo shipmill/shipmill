@@ -143,7 +143,7 @@ Writes to an item:
 |---|---|---|---|
 | `domain/gate/change_check.Pull` | `head` (a `gate_records.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`, a `Mergeable`) | `forge/change_check` | `commands/gate`, `commands/history` |
 | `domain/gate/gate_records.Landed` | `number`, `at` of a merge into the default branch | `commands/gate`, `reconcile/walk` | `commands/gate` |
-| `domain/gate/kept_report.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `commands/status` | `commands` |
+| `domain/gate/kept_report.KeptPull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `commands/status` | `commands` |
 | `domain/gate/worktrees.BranchPull` | `number`, `head` | `forge/worktree_pulls` | `domain/gate/worktrees` |
 | `domain/gate/worktrees.EndedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `forge/worktree_pulls` | `domain/gate/worktrees`, `host/worktrees` |
 | `domain/gate/pull_change.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `forge/pull_gh` | `ops/classify`, `ops/merge`, `ops/earned_landing` |
@@ -630,7 +630,7 @@ declared in the package with a test that pins the script's copy to it, since a s
 nothing.
 
 1. **Label name** (2.1, spec 151): one comparison, case-blind as GitHub's own, behind one type
-   every item declaration carries; ends the split between `domain/gate/kept_report.Pull.ready` and `.maintainer`.
+   every item declaration carries; ends the split between `domain/gate/kept_report.KeptPull.ready` and `.maintainer`.
    **Done** (spec 151, `domain/items/label.LabelName`, `domain/items/label.Labels`)
 2. **Holder** (2.3): one enum for an item's and a goal's holder, with spec 091's fold as a
    method of it rather than a second enum, and `Who` folded into it or named as a different
@@ -671,10 +671,10 @@ nothing.
    `sandbox-read.json` since spec 173; `gate_records.Hand.session`,
    `start.Hand.session`, `domain/items/graph.Detail.session` and the history's records are `str`
 10. **Pull request**: one read of an open pull request's draft, merge state and conflict, in place
-    of the change check's `Pull` and `domain/gate/kept_report.Pull`'s two. **Partly done**: spec 158's `domain/items/item.PullFacts`
+    of the change check's `Pull` and `domain/gate/kept_report.KeptPull`'s two. **Partly done**: spec 158's `domain/items/item.PullFacts`
     holds a pull request's draft, merge state (`domain/items/item.MergeState`) and check rollup as the cache
-    reads them; `domain/gate/kept_report.Pull` takes the same `MergeState` (spec 169 slice 20), and `Pull` of
-    `domain/gate/change_check.py` and `domain/gate/kept_report.Pull` keep their own reads, of GitHub's `mergeable` and
+    reads them; `domain/gate/kept_report.KeptPull` takes the same `MergeState` (spec 169 slice 20), and `Pull` of
+    `domain/gate/change_check.py` and `domain/gate/kept_report.KeptPull` keep their own reads, of GitHub's `mergeable` and
     of its `mergeStateStatus`: a draft that conflicts reads DRAFT in the second
 11. **Claim, decision, opportunity, plan**: one declaration each today (or one per side of a
     script boundary); moved as they are. **Partly done**: the claim's types moved into
@@ -901,7 +901,7 @@ the issue that splits it.
 | `host.sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `policy/schedule` | Policy | release windows: when a lane's schedule is due |
 | `ops/stamp`, `host/release_files`, `domain/release/version_text` | Operations, Adapter, Model | writes a release into a checkout, the checkout it writes to, and the edit of a version line; `notes` and `sync` are `commands/` (spec 174) |
-| `commands/status` | Adapter | `shipmill status`'s report, with its own item and pull request records (`commands/status.Issue`, `domain/gate/kept_report.Pull`) |
+| `commands/status` | Adapter | `shipmill status`'s report, with its own item and pull request records (`commands/status.Issue`, `domain/gate/kept_report.KeptPull`) |
 | `forge/tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `policy/ticks` | Policy | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `domain/items/triage_states` | Model | the state table, typed (spec 127); it reads `STATES` from `domain/items/item_rules.py`, where the triage rules are declared |
