@@ -765,8 +765,7 @@ def repo_line(facts: Facts) -> str:
     problems = ["no release workflow"] if any(r.state == "BOT_NONE" for r in facts.rows) else []
     for r in facts.rows:
         if r.state in RELEASE_PROBLEMS:
-            run = re.search(r"https://\S+", r.detail) if r.state == "BOT_FAILED" else None
-            problems.append(f"{r.state} {run.group() if run else r.subject}")
+            problems.append(f"{r.state} {r.run or r.subject}")  # #3818: a BOT_FAILED row's failed run
     at = f" {facts.version.text()}" if facts.version.tag is not None else f", {facts.version.text()}"
     return line_of("repo", f"{state}{at}, {'; '.join(problems) or 'release ok'}")
 
@@ -778,9 +777,8 @@ def _subject_item(repo: str, r: Row) -> str:
 
 
 def _promotion(repo: str, r: Row) -> str:
-    """The environment, and the proposal issue's link when operate opened one"""
-    proposal = re.match(r"#(\d+) ", r.detail)
-    return f"{r.subject} {item(repo, int(proposal.group(1)), False)}" if proposal else f"{r.subject}: {r.detail}"
+    """The environment, and the proposal issue's link when operate opened one (#3818: its named)"""
+    return f"{r.subject} {item(repo, r.named[0], False)}" if r.named else f"{r.subject}: {r.detail}"
 
 
 def issue_value(repo: str, issue: Issue) -> str:
@@ -899,13 +897,13 @@ def item_lines(facts: Facts) -> list[str]:
         lines += _group(name, [f"{item(repo, n, False)}{check}" for n in closed])
     lines += _fixed("branches", [("merged branches kept", fixed(r)) for r in of("BRANCH_DELETE_OFF")][:1])
     # S-039-6: the project- and local-scope installs that shadow the user install, with plugin-clean
-    lines += _fixed("plugin", [(r.detail.partition("; ")[0], fixed(r)) for r in of("PLUGIN_SHADOWING")])
+    lines += _fixed("plugin", [(r.finding, fixed(r)) for r in of("PLUGIN_SHADOWING")])  # #3818: its finding
     lines += _fixed("upgrade", [upgrade_value(facts, o) for o in facts.upgrades])
     # spec 053: an approved spec nobody split, an ISSUES row of its own that triage_state.py doesn't read
-    unsplit = [r for r in of("ISSUES") if r.detail.startswith(f"{SPEC_UNSPLIT} ")]
-    lines += _fixed("to split", [(f"{r.detail.split(' ')[1]} {r.subject}", r.fix) for r in unsplit])
-    for name, state in INTAKE_LINES:  # spec 074: each issue's link, never its text (D-16)
-        listed = [(r, int(n)) for r in of(state) for n in re.findall(r"#(\d+)", r.detail)]
+    # (#3818: its spec)
+    lines += _fixed("to split", [(f"{r.spec} {r.subject}", r.fix) for r in of("ISSUES") if r.spec])
+    for name, state in INTAKE_LINES:  # spec 074: each issue's link, never its text (D-16); #3818: its named
+        listed = [(r, n) for r in of(state) for n in r.named]
         lines += _fixed(name, [(item(repo, n, False), r.fix) for r, n in listed])
     # an upgrade's issue is github-ship-watch's, listed on its upgrade line, never as triage's work
     owned = {o.issue for o in facts.upgrades if o.issue is not None}

@@ -248,6 +248,5 @@ def held_on(issues: Sequence[TriageRow], repo: str, pulls: Sequence[int]) -> boo
 def unsplit_row(repo: str, spec_id: str, title: str, path: str) -> WatchRow:
     """The ISSUES row SPEC_UNSPLIT of an approved spec that lists no build issue and no open issue follows"""
     said = "approved, no build issues, no open issue follows it"
-    return made(
-        ISSUES, path, f"{SPEC_UNSPLIT} {spec_id} {title} ({path}): {said}", skill_fix("github-issue-triage", repo)
-    )
+    detail = f"{SPEC_UNSPLIT} {spec_id} {title} ({path}): {said}"
+    return made(ISSUES, path, detail, skill_fix("github-issue-triage", repo), spec=spec_id)  # #3818: its spec

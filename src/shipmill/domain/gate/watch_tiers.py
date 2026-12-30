@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from shipmill.domain.gate.gate_records import age
 from shipmill.domain.gate.red_base import BaseState
 from shipmill.domain.gate.watch_facts import Issue, Job, Run, Tag, WatchRefused, parse_time
-from shipmill.domain.gate.watch_row import BASE_RED, WatchRow, made
+from shipmill.domain.gate.watch_row import BASE_RED, BOT_FAILED, WatchRow, made
 from shipmill.domain.grammar import RUN_ID
 from shipmill.domain.items.label import HOLD
 from shipmill.domain.release.lane import Lane
@@ -273,7 +273,7 @@ def bot_rows(
     failed = failed_run(runs)
     if failed is not None:
         fix = bot_failed_fix(failed, repo, landed)
-        rows.append(made("BOT_FAILED", name, f"{failed.conclusion}: {failed.url}", fix))
+        rows.append(made(BOT_FAILED, name, f"{failed.conclusion}: {failed.url}", fix, run=failed.url))  # #3818
     if due is not None:
         active = any(r.status in ACTIVE for r in runs)
         recent = bool(runs) and now - runs[0].created < grace

@@ -149,7 +149,7 @@ def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str, propo
         else:
             n = issue.number
             fix = f"check proposal #{n} by hand, it names no environment: gh issue view {n} -R {repo}"
-        rows.append(made("PROMOTION_DUE", env, detail, fix))
+        rows.append(made("PROMOTION_DUE", env, detail, fix, named=(issue.number,)))  # #3818: its proposal
     return rows
 
 
