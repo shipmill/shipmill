@@ -14,6 +14,7 @@ its own workflows.
 - `docs/decisions.md`, `docs/specs/`, `docs/postmortems/`, `docs/flow.md`
 - `docs/foundation.md`: the domain model in one place (the Foundation) and where a concept
   belongs (D-195); `docs/domain-inventory.md` has the detail
+- A command's name follows the naming rule, D-260; `tests/test_command_names.py` checks its form
 
 ## Checks
 
