@@ -120,6 +120,13 @@ def test_s177_11_a_log_file_given_without_a_suffix_stays_one_file(tmp_path: Path
     assert set(tree(tmp_path)) == {"LOG"} and "## D-2: Next" in (tmp_path / "LOG").read_text()
 
 
+def test_s177_11_the_folder_given_before_a_split_leads_to_the_single_file(tmp_path: Path) -> None:
+    write(tmp_path, single(ENTRIES))
+    assert add(tmp_path, "Next", "x", "--file", "docs/decisions").stdout == "D-4\n"
+    assert set(tree(tmp_path)) == {LOG} and "## D-4: Next" in (tmp_path / LOG).read_text()
+    assert script(tmp_path, "decisions", "check", "--file", "docs/decisions").returncode == 0
+
+
 def test_s177_11_a_folder_of_other_files_is_no_log(tmp_path: Path) -> None:
     write(tmp_path, {"notes/a.md": "x\n"})
     refused = add(tmp_path, "Next", "x", "--file", "notes")

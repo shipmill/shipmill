@@ -23,14 +23,18 @@ class DecisionFile:
     @classmethod
     def found(cls, root: Path, given: Path | None = None) -> DecisionFile | None:
         """The log given, else the one there is; None when none is given and there is none. A single file whose
-        entries have a folder of their own names that folder, so its page still leads to the log"""
+        entries have a folder of their own names that folder, so its page still leads to the log; and a folder
+        with no entry yet names the single file beside it, so the log isn't started a second time"""
         if given is None:
             single = next((Path(path) for path in LOGS if (root / path).is_file()), None)
             folder = Path(FOLDER)
         else:
             single, folder = given, given if (root / given).is_dir() else folder_of(given)
-        if _entries(root / folder) or (given is not None and folder == given and not (root / given).is_file()):
+        if _entries(root / folder):
             return cls(root, folder, folder=True)
+        if given is not None and folder == given and not (root / given).is_file():
+            beside = next((path for path in _singles(folder) if (root / path).is_file()), None)
+            return cls(root, folder, folder=True) if beside is None else cls(root, beside)
         return None if single is None else cls(root, single)
 
     @classmethod
