@@ -11,13 +11,13 @@ from shipmill.domain.items import item_marks
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line
 from shipmill.domain.items.change import Change, ItemClosed, Labelled, Reopened, changed
 from shipmill.domain.items.item import Closed
-from shipmill.domain.items.item_rules import remark_verdicts
+from shipmill.domain.items.item_text import opens_as, same_login, triage_remarks
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import HUMAN, ROLE, LabelName, Labels
 from shipmill.domain.items.origin import Origin, edited_origin, with_origin
 from shipmill.domain.items.text_write import Act, TextRecord, TextWrite, Went
 from shipmill.domain.items.thread import Thread
-from shipmill.domain.marks import codec, question_family, verdicts
+from shipmill.domain.marks import codec, question_family, thread_marks, verdicts
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.domain.marks.codec import FILED_KIND, Marker
 from shipmill.domain.marks.hand import ANY, OPERATION_WRITES, added, dropped, held
@@ -29,8 +29,10 @@ from shipmill.ops.refusal import Code, Refused, refuse
 from shipmill.ops.result import Result
 
 NAME = "gh"
-NOT_DONE = frozenset({"won't fix", "postponed"})
-"""The verdicts under which an issue closes as not planned"""
+POSTPONED = "postponed"
+NOT_DONE = frozenset({"won't fix", POSTPONED})
+"""The verdicts under which an issue closes as not planned; a postponed one the App verified after
+closes as completed (#3751)"""
 
 
 class TextHub(label_move.LabelHub, Protocol):
@@ -332,13 +334,20 @@ def _closing(hub: TextHub, write: TextWrite) -> None:
         return
     ref = write.one("the issue's verdict and open sub-issues")
     if write.closes is Closed.COMPLETED:
-        word = _verdict_of(hub.thread(ref), hub.login())
-        if word is not None and word in NOT_DONE:
-            again = f'{cli_command()} gh issue close {ref.number} -R {ref.repo} --reason "not planned"'
+        word = _not_done(hub.thread(ref), hub.login())
+        if word is not None:
+            cli = cli_command()
+            again = f'{cli} gh issue close {ref.number} -R {ref.repo} --reason "not planned"'
+            way = (
+                f". Close it as not planned, or, when it was built after all, post the verified comment `{cli} marker "
+                "render verified` prints first, then close it as completed (#3751)"
+                if word == POSTPONED
+                else ". Close it as not planned"
+            )
             raise refuse(
                 Code.VERDICT_BY_OPERATION,
                 f"{write.what} is refused: {ref}'s newest verdict is {verdicts.written(word)}, and GitHub would record "
-                "it as closed completed, which reads as fixed (#3229). Close it as not planned",
+                f"it as closed completed, which reads as fixed (#3229){way}",
                 again,
                 rule="S-171-39",
             )
@@ -361,9 +370,21 @@ def _closing(hub: TextHub, write: TextWrite) -> None:
         )
 
 
-def _verdict_of(thread: Thread, login: str) -> str | None:
-    found = remark_verdicts(thread.remarks(), login) if thread.kind is Kind.ISSUE else []
-    return found[-1].verdict.word if found else None
+def _not_done(thread: Thread, login: str) -> str | None:
+    """The newest verdict's word when it says the issue won't be done; None otherwise, and for a
+    postponed issue the App's own verified comment follows, which says it was built after all
+    (#3751, D-258). A won't fix stays refused, verified or not"""
+    if thread.kind is not Kind.ISSUE:
+        return None
+    remarks = thread.remarks()
+    found = triage_remarks(remarks, login)
+    if not found:
+        return None
+    at, _, verdict = found[-1]
+    if verdict.word not in NOT_DONE:
+        return None
+    verified = any(opens_as(r, thread_marks.VERIFIED) and same_login(r.author.login, login) for r in remarks[at + 1 :])
+    return None if verdict.word == POSTPONED and verified else verdict.word
 
 
 # -- what the cache follows ------------------------------------------------------------------------

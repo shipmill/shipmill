@@ -28,9 +28,16 @@ STEP = json.dumps([f"https://github.com/{REPO}/issues/13", ["role:infra"]])
 class GitHub:
     """Item 7 with its comments, answering gh's reads and keeping the words of each write"""
 
-    def __init__(self, *said: str, labels: tuple[str, ...] = (), pull: bool = False, steps: str = "") -> None:
+    def __init__(
+        self, *said: str | tuple[str, str, str], labels: tuple[str, ...] = (), pull: bool = False, steps: str = ""
+    ) -> None:
+        """Each comment said is the App's text, or a (login, association, text) of its author's"""
         self.item = item(labels, pull=pull, body=marked("The bug."))
-        self.said = [comment(101 + n, BOT, marked(text), f"2026-12-20T10:0{n}:00Z") for n, text in enumerate(said)]
+        rows = [(BOT, "NONE", text) if isinstance(text, str) else text for text in said]
+        self.said = [
+            comment(101 + n, login, marked(text), f"2026-12-20T10:0{n}:00Z", association)
+            for n, (login, association, text) in enumerate(rows)
+        ]
         self.steps = steps
         self.sent: list[list[str]] = []
 
@@ -39,9 +46,9 @@ class GitHub:
         if path.endswith("/sub_issues"):
             return self.steps
         if path.endswith("/comments"):
+            fields = ("author_association", "body", "created_at", "id", "updated_at")
             return "".join(
-                f"{json.dumps([BOT, 'NONE', row['body'], row['created_at'], str(row['id']), row['updated_at']])}\n"
-                for row in self.said
+                f"{json.dumps([row['user']['login'], *(str(row[field]) for field in fields)])}\n" for row in self.said
             )
         if "/comments/" in path:
             return json.dumps(next(row for row in self.said if path.endswith(f"/{row['id']}")))
@@ -125,6 +132,43 @@ def test_3229_the_newest_verdict_decides_and_not_planned_or_a_duplicate_closes()
     GitHub(WONT_FIX).write("issue", "close", "7", "-r", "not planned")
     GitHub(WONT_FIX).write("issue", "close", "7", "--duplicate-of", "5")
     GitHub(WONT_FIX, pull=True).write("pr", "close", "7")
+
+
+VERIFIED = f"{pair('verified')}\n\nBuilt on main: the check held."
+COMPLETED = ("issue", "close", "7", "--reason", "completed")
+
+
+# proves: S-171-39
+@pytest.mark.parametrize("app", [False, True])
+def test_3751_a_postponed_issue_the_app_verified_after_closes_as_completed(app: bool) -> None:
+    held = GitHub(POSTPONED, VERIFIED)
+    held.write(*COMPLETED, app=app)
+    assert held.sent == [list(COMPLETED)]
+
+
+# proves: S-171-39
+@pytest.mark.parametrize(
+    "said",
+    [
+        (VERIFIED, POSTPONED),
+        (POSTPONED, ("amy", "OWNER", VERIFIED)),
+        (WONT_FIX, VERIFIED),
+    ],
+    ids=["verified before the postpone", "verified by a person", "wont-fix verified"],
+)
+def test_3751_a_verified_comment_lets_only_a_postponed_issue_it_follows_close_as_completed(
+    said: tuple[str | tuple[str, str, str], ...],
+) -> None:
+    refused = GitHub(*said).refuses(*COMPLETED)
+    assert refused.refusals[0].code is Code.VERDICT_BY_OPERATION
+    assert '--reason "not planned"' in (refused.refusals[0].fix or "")
+
+
+# proves: S-171-39
+def test_3751_a_postponed_refusal_names_the_verified_comment_and_a_wont_fix_one_does_not() -> None:
+    postponed = GitHub(POSTPONED).refuses(*COMPLETED).refusals[0].message
+    assert "marker render verified" in postponed
+    assert "marker render verified" not in GitHub(WONT_FIX).refuses(*COMPLETED).refusals[0].message
 
 
 # -- the App's own checks --------------------------------------------------------------------------
