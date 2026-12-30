@@ -170,7 +170,7 @@ def test_s099_7_json_prints_one_object_with_the_same_exit_codes(tmp_path: Path) 
     found = {"line": line_of(root, "--wet"), "kind": "missing flag", "name": "--wet"}
     assert json.loads(done.stdout) == {
         "ok": True,
-        "command": "script specs contradictions",
+        "command": "spec contradictions",
         "outcome": "found",
         "spec": SPEC,
         "base": "main",
@@ -273,7 +273,7 @@ def test_s099_14_json_filters_the_same_and_the_exit_codes_hold(tmp_path: Path) -
     found = {"line": line_of(root, "--dry`"), "kind": "missing flag", "name": "--dry"}
     assert json.loads(done.stdout) == {
         "ok": True,
-        "command": "script specs contradictions",
+        "command": "spec contradictions",
         "outcome": "found",
         "spec": SPEC,
         "base": "main",

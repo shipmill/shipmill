@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.patch import pin_pair
-from shipmill.host.child import SCRIPT, child
+from shipmill.host.child import child
 from shipmill.host.same_change import pins_moved
 from shipmill.ops.gate_answer import NO_HEAD
 
@@ -365,7 +365,7 @@ CRITERION = "- S-054-1: a digest is posted with each release\n"
 
 
 def same_approval(work: Path, answered: str, head: str) -> subprocess.CompletedProcess[str]:
-    cmd = [*child(SCRIPT, "specs"), "same-approval", "--base", "origin/main", SPEC, answered, head]
+    cmd = [*child("spec", "same-approval"), "--base", "origin/main", SPEC, answered, head]
     return subprocess.run(cmd, capture_output=True, text=True, cwd=work)
 
 

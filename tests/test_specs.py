@@ -7,7 +7,7 @@ from pathlib import Path
 from shipmill.policy.direction import GoalForm
 
 from . import line_files
-from .repo_scripts import script
+from .repo_scripts import cli
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "specs.py"
@@ -21,8 +21,8 @@ DECISIONS = (
 
 
 def specs(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """`script specs <args>` run on cwd in this process; test_repo_scripts runs the script as a process"""
-    return script(cwd, "specs", *args)
+    """`shipmill spec <args>` run on cwd in this process; test_repo_scripts runs the script as a process"""
+    return cli(cwd, "spec", *args)
 
 
 def spec(

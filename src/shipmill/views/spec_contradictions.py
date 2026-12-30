@@ -1,6 +1,6 @@
-"""`script specs contradictions`' view: a line per finding"""
+"""`spec contradictions`' view: a line per finding"""
 
-from shipmill.commands.script_specs_contradictions import Contradictions, Outcome
+from shipmill.commands.spec_contradictions import Contradictions, Outcome
 from shipmill.views.base import Exits, View
 
 

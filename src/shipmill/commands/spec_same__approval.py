@@ -1,4 +1,4 @@
-"""`shipmill script specs same-approval` (D-81): whether a trusted answer given at one head of a spec's pull
+"""`shipmill spec same-approval` (D-81): whether a trusted answer given at one head of a spec's pull
 request still covers its head now. The pull request's own change at each head is compared, past what is only
 format, by the rule the merge gate judges by (`host.same_change`)"""
 
@@ -16,7 +16,7 @@ from shipmill.host.git import Git
 from shipmill.host.same_change import file_in, spec_comparison
 from shipmill.host.spec_code import commit_of
 
-NAME = "script specs same-approval"
+NAME = "spec same-approval"
 HELP = "whether an answer at one head of a spec's pull request covers another; exits 1 when it doesn't"
 
 

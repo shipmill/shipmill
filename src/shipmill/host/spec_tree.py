@@ -36,11 +36,11 @@ class SpecTree:
         return found.is_file() and found.resolve() == self._top.resolve().joinpath(*path.parts)
 
     def problems(self) -> str | None:
-        """What `script specs check` says of the specs, as CI runs it; None when they pass"""
+        """What `spec check` says of the specs, as CI runs it; None when they pass"""
         return "\n".join(spec_check.problems(self._top) or ()) or None
 
     def head(self, path: PurePosixPath) -> SpecHead:
-        """The spec's first lines, as `script specs check` reads them"""
+        """The spec's first lines, as `spec check` reads them"""
         file = self._top / path
         parsed, problems = spec_format.parse(file, read_text(file, file))
         if parsed is None or problems:

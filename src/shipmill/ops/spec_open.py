@@ -293,7 +293,7 @@ def readable(tree: SpecFiles, spec: SpecPath) -> SpecHead | Refusal:
     problems = tree.problems()
     if problems is not None:
         said = f"the specs don't pass specs.py check:\n{problems}"
-        return Refusal(Code.SPEC_UNREADY, said, f"{cli_command()} script specs check")
+        return Refusal(Code.SPEC_UNREADY, said, f"{cli_command()} spec check")
     try:
         head = tree.head(spec.path)
     except ShipmillError as error:

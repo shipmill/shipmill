@@ -1,4 +1,4 @@
-"""`shipmill script specs coverage` (spec 013): each criterion of every built spec with the tests that prove it.
+"""`shipmill spec coverage` (spec 013): each criterion of every built spec with the tests that prove it.
 A test proves S-007-2 by its name, `test_s007_2_...`, or by a comment line that names the id after `proves:`.
 CI runs it"""
 
@@ -14,7 +14,7 @@ from shipmill.domain.gate.spec_format import spec_number
 from shipmill.domain.gate.spec_proofs import CoveredSpec, covered
 from shipmill.host.spec_folder import DEFAULT_DIR, SpecFolder, proofs
 
-NAME = "script specs coverage"
+NAME = "spec coverage"
 HELP = "each criterion of every built spec with the tests that prove it; exits 1 when one has none"
 
 

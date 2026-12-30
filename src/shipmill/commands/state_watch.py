@@ -1019,7 +1019,7 @@ def spec_rows(
     lists no build issue, and that no open issue follows: none links its file in its body, and
     none reads BLOCKED or UNBLOCKED on the pull request that added it. The pull request is read
     (one git log and one gh read) only for a spec the first two leave, so a repo whose
-    approved specs are split reads nothing of GitHub here. A spec reads as `script specs check` reads it"""
+    approved specs are split reads nothing of GitHub here. A spec reads as `spec check` reads it"""
     environ = gh_call.environ()
     linked = watch_issues.linked_specs(issues)
     rows: list[WatchRow] = []
