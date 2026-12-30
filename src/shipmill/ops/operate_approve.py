@@ -1,15 +1,18 @@
 """A person's approval of what `shipmill operate` proposed: `--approve <env>` starts the deploy a proposal names, and
 `--approve-rollback <env>` the rollback an incident proposes, each once and never under the hold (D-8)"""
 
+from collections.abc import Sequence
+
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release import release_marks
+from shipmill.domain.release.deployment import Deployment
 from shipmill.domain.release.incident_issue import CommitIncident, Incident
 from shipmill.domain.release.release_marks import IncidentState
 from shipmill.ops.deploy_proposal import deploy_marker
 from shipmill.ops.incident_opening import incidents
 from shipmill.ops.operate_hub import OperateHub, Starts
 from shipmill.ops.release_proposal import app_ids, find_proposal
-from shipmill.ops.rollback import rollback_branch, start_push_rollback, start_workflow
+from shipmill.ops.rollback import rollback_branch, rollback_started, start_push_rollback, start_workflow
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import Environment
 from shipmill.policy.settings import Settings
@@ -54,6 +57,15 @@ def approve(policy: Settings, github: OperateHub, name: str, dry_run: bool, disp
     return f"dispatched {env.workflow} with {tag.tag} to {name}; closed #{issue.number}"
 
 
+def _deployed_already(
+    github: OperateHub, env: Environment, deployments: Sequence[Deployment], bad: Deployment, to: str
+) -> str | None:
+    """The deployment of the rollback's target after the bad one, unless it failed: a person starts a
+    failed rollback again (#3835)"""
+    started = rollback_started(github, env, deployments, bad, to, bad.created_at)
+    return started.how if started is not None and started.deployed and not started.failure else None
+
+
 def approve_rollback(
     policy: Settings, github: OperateHub, name: str, dry_run: bool, dispatcher: Starts | None = None
 ) -> str:
@@ -83,11 +95,8 @@ def approve_rollback(
     to = incident.to
     deployments = github.deployments(name)
     bad = [d for d in deployments if d.ref.removeprefix("refs/tags/") == incident.tag.tag]
-    after = [d for d in deployments if d.ref.removeprefix("refs/tags/") == to.tag and bad and d.id > bad[0].id]
-    if after:
-        raise ShipmillError(
-            f"{to.tag} was deployed to {name} after {incident.tag.tag} already (deployment {after[0].id})"
-        )
+    if bad and (deployed := _deployed_already(github, env, deployments, bad[0], to.tag)) is not None:
+        raise ShipmillError(f"{to.tag} was deployed to {name} after {incident.tag.tag} already ({deployed})")
     running = [r for r in github.workflow_runs(env.workflow, to.tag) if r.status != "completed"]
     if running:
         raise ShipmillError(
@@ -97,7 +106,8 @@ def approve_rollback(
         return f"would dispatch {env.workflow} with {to.tag} to {name}, rolling back for incident #{incident.number}"
     url = start_workflow(github, dispatcher or github, env, to.tag, to.tag)
     run = f": {url}" if url else ""
-    github.update_issue(incident.number, incident.issue.title, incident.moved(IncidentState.ROLLED_BACK, to))
+    now = incident.told(IncidentState.ROLLED_BACK, f"approved, started {env.workflow} with {to.tag}{run}")
+    github.update_issue(incident.number, incident.issue.title, now.issue.body)
     github.comment_issue(incident.number, f"Approved: rolled back, started `{env.workflow}` with {to.tag}{run}.")
     return f"dispatched {env.workflow} with {to.tag} to {name}; rolled back for incident #{incident.number}"
 
@@ -122,9 +132,8 @@ def _approve_push_rollback(
     to = incident.to
     deployments = github.deployments(name)
     bad = [d for d in deployments if d.sha == incident.commit]
-    after = [d for d in deployments if d.sha == to and bad and d.id > bad[0].id]
-    if after:
-        raise ShipmillError(f"{to} was deployed to {name} after {incident.commit} already (deployment {after[0].id})")
+    if bad and (deployed := _deployed_already(github, env, deployments, bad[0], to)) is not None:
+        raise ShipmillError(f"{to} was deployed to {name} after {incident.commit} already ({deployed})")
     branch = rollback_branch(name)
     running = [r for r in github.workflow_runs(env.workflow, branch) if r.status != "completed"]
     if running:
@@ -136,7 +145,10 @@ def _approve_push_rollback(
         )
     url = start_push_rollback(github, dispatcher, env, to)
     run = f": {url}" if url else ""
-    github.update_issue(incident.number, incident.issue.title, incident.moved(IncidentState.ROLLED_BACK, to))
+    text = f"approved, moved {branch} to {to} and started {env.workflow} on it{run}"
+    github.update_issue(
+        incident.number, incident.issue.title, incident.told(IncidentState.ROLLED_BACK, text).issue.body
+    )
     github.comment_issue(
         incident.number, f"Approved: rolled back, moved `{branch}` to {to} and started `{env.workflow}` on it{run}."
     )

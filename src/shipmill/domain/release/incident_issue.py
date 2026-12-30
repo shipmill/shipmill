@@ -49,6 +49,7 @@ class RewrittenIssue:
 
 
 ROLLBACK_START = "**Rollback**: "  # opens the paragraph of an incident's body on its rollback
+ROLLBACK_STARTING = "starting "  # opens its sentence from before the rollback starts until its result is recorded
 HOLDS_START = "While this issue is open, "  # opens the paragraph after it, on the lanes it holds
 
 
@@ -101,6 +102,10 @@ class Incident:
         """The issue's body marked healthy, its rollback's tag kept"""
         return self.moved(IncidentState.HEALTHY, self.to)
 
+    def says(self, start: str) -> bool:
+        """Whether its body's paragraph on the rollback starts so"""
+        return any(line.startswith(ROLLBACK_START + start) for line in self.issue.body.splitlines())
+
     def told(self, state: IncidentState, text: str, how: Sequence[str] = ()) -> Incident:
         """The incident in the new state, its body saying this of its rollback"""
         body = with_rollback(self.moved(state, self.to), text, how)
@@ -136,6 +141,10 @@ class CommitIncident:
     def healed(self) -> str:
         """The issue's body marked healthy, its rollback's commit kept"""
         return self.moved(IncidentState.HEALTHY, self.to)
+
+    def says(self, start: str) -> bool:
+        """Whether its body's paragraph on the rollback starts so"""
+        return any(line.startswith(ROLLBACK_START + start) for line in self.issue.body.splitlines())
 
     def told(self, state: IncidentState, text: str, how: Sequence[str] = ()) -> CommitIncident:
         """The incident in the new state, its body saying this of its rollback"""

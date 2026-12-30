@@ -8,7 +8,15 @@ from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.caller import OPERATE_CALLER
-from shipmill.domain.release.deployment import OPERATE_NAME, Deployment, DeploymentState, is_health, is_rollback
+from shipmill.domain.release.deployment import (
+    OPERATE_NAME,
+    Deployment,
+    DeploymentState,
+    StartedRun,
+    is_health,
+    is_rollback,
+)
+from shipmill.domain.release.incident_issue import ROLLBACK_STARTING
 from shipmill.domain.release.release_marks import IncidentState
 from shipmill.domain.release.tag import Tag
 from shipmill.domain.release.version import Version
@@ -57,13 +65,19 @@ def rollback_branch(env: str) -> str:
     return f"shipmill/rollback/{env}"
 
 
-def target_deployment(env: Environment, deployments: Sequence[Deployment], bad: Deployment, to: str) -> int | None:
-    """The newest deployment of the rollback's tag, or its commit in a push environment, after the bad one"""
-    for deployment in deployments:
-        ran = deployment.sha if env.push else deployment.ref.removeprefix("refs/tags/")
-        if deployment.id > bad.id and ran == to:
-            return deployment.id
-    return None
+def target_deployments(env: Environment, deployments: Sequence[Deployment], bad: Deployment, to: str) -> list[int]:
+    """The deployments of the rollback's tag, or its commit in a push environment, after the bad one, newest first"""
+    ran = ((d.id, d.sha if env.push else d.ref.removeprefix("refs/tags/")) for d in deployments)
+    return [id_ for id_, ref in ran if id_ > bad.id and ref == to]
+
+
+@dataclass(frozen=True, slots=True)
+class Started:
+    """A rollback that was started: how that shows, and why it failed, empty unless it did (#3835)"""
+
+    how: str
+    failure: str = ""
+    deployed: bool = False  # a deployment of the target shows, not only a run of the workflow
 
 
 def rollback_started(
@@ -73,22 +87,60 @@ def rollback_started(
     bad: Deployment,
     to: str,
     since: dt.datetime,
-) -> str | None:
-    """How the rollback to the tag or the commit shows it was started: a deployment of it after the
-    bad one, or a run of the workflow since then (still queued, say) on the tag, or on the rollback
-    branch of a push environment"""
-    if (deployment := target_deployment(env, deployments, bad, to)) is not None:
-        return f"deployment {deployment}"
+) -> Started | None:
+    """Whether the rollback to the tag or the commit was started: a deployment of it after the bad one, or a
+    run of the workflow since then (still queued, say) on the tag, or on the rollback branch of a push
+    environment. It failed when no run is unfinished, no such deployment ever reached success, and the newest
+    deployment or run ended otherwise, or the run deployed nothing here"""
     ref = rollback_branch(env.name) if env.push else to
     runs = [r for r in github.workflow_runs(env.workflow, ref) if r.created_at >= since]
-    return f"run {runs[0].id}, {runs[0].status}" if runs else None
+    found = target_deployments(env, deployments, bad, to)
+    made = {d.id: d.created_at for d in deployments}
+    if runs and runs[0].status == "completed" and not any(made[d] >= runs[0].created_at for d in found):
+        # the deployments were read before the runs: one that ended in between made its deployment since,
+        # though an earlier attempt's shows already
+        found = target_deployments(env, github.deployments(env.name), bad, to)
+    if found:
+        how = f"deployment {found[0]}"
+    elif runs:
+        how = f"run {runs[0].id}, {runs[0].status}"
+    else:
+        return None
+    if any(r.status != "completed" for r in runs):
+        return Started(how, deployed=bool(found))
+    return Started(how, _failure(github, env, found, runs[0] if runs else None), deployed=bool(found))
 
 
-def _started(github: OperateHub, seen: Observed, to: str) -> str | None:
+def _failure(github: OperateHub, env: Environment, found: Sequence[int], run: StartedRun | None) -> str:
+    """Why a rollback with no unfinished run failed, with its newest run's link; empty when it didn't, or when
+    its deployment is still going and no run tells otherwise"""
+    histories = [sorted(github.deployment_statuses(d), key=lambda s: s.id) for d in found]
+    if any(s.state is DeploymentState.SUCCESS for statuses in histories for s in statuses):
+        return ""
+    link = f": {run.url}" if run is not None and run.url else ""
+    if run is not None and run.conclusion != "success":
+        return f"run {run.id} ended in {run.conclusion or 'no conclusion'}{link}"
+    if not found:
+        return f"run {run.id} succeeded and deployed nothing to {env.name}{link}" if run is not None else ""
+    state = histories[0][-1].state if histories[0] else DeploymentState.PENDING
+    if state in (DeploymentState.FAILURE, DeploymentState.ERROR):
+        return f"deployment {found[0]} ended in {state}{link}"
+    return ""
+
+
+def _started(github: OperateHub, seen: Observed, to: str) -> Started | None:
     """How the current deployment's rollback shows it was started since its checks began failing"""
     assert seen.current is not None
     since = seen.failing_since or seen.current.created_at
     return rollback_started(github, seen.env, seen.deployments, seen.current, to, since)
+
+
+def started_already(env: str, to: str, started: Started) -> tuple[IncidentState, str, tuple[str, ...]]:
+    """What an incident says of a rollback started before it: its state, a sentence, and, for one that
+    failed, how a person starts it again"""
+    if started.failure:
+        return IncidentState.PROPOSED, f"{failed_text(to)}{started.failure} (started already)", failed_how(env)
+    return IncidentState.ROLLED_BACK, f"rollback to {to} started already ({started.how})", ()
 
 
 def approve_lines(env: str, how: str) -> tuple[str, ...]:
@@ -108,6 +160,16 @@ def unfinished_how(env: str) -> tuple[str, ...]:
     return approve_lines(env, "If no run of it shows, approve it; shipmill doesn't start it a second time by itself:")
 
 
+def failed_text(to: str) -> str:
+    """Opens an incident's sentence on a rollback that failed, by which a later pass knows it was said"""
+    return f"rollback to {to} failed: "
+
+
+def failed_how(env: str) -> tuple[str, ...]:
+    """What an incident says of a rollback that failed: only a person starts it again (#3835)"""
+    return approve_lines(env, "shipmill doesn't start it a second time by itself. To start it again, approve it:")
+
+
 def plan_rollback(
     policy: Settings, github: OperateHub, seen: Observed, tags: Sequence[Tag], hold: Hold, dry_run: bool
 ) -> Rollback:
@@ -123,10 +185,10 @@ def plan_rollback(
         # a rollback deploys a tag that ran here before, so the at-most-once rule for deploys
         # doesn't apply to it; started once is still the rule
         if (started := _started(github, seen, to.tag)) is not None:
-            return Rollback(to, IncidentState.ROLLED_BACK, f"rollback to {to.tag} started already ({started})")
+            return Rollback(to, *started_already(env.name, to.tag, started))
         if dry_run:
             return Rollback(to, IncidentState.ROLLED_BACK, f"would roll back: start {env.workflow} with {to.tag}")
-        text = f"starting {env.workflow} with {to.tag}"
+        text = f"{ROLLBACK_STARTING}{env.workflow} with {to.tag}"
         return Rollback(to, IncidentState.PROPOSED, text, unfinished_how(env.name), starts=True)
     cause = policy.autonomy.cause(stage, hold)
     if level is Autonomy.PROPOSE:
@@ -209,11 +271,11 @@ def plan_commit_rollback(
     branch = rollback_branch(env.name)
     if level is Autonomy.ACT:
         if (started := _started(github, seen, to)) is not None:
-            return CommitRollback(to, IncidentState.ROLLED_BACK, f"rollback to {to} started already ({started})")
+            return CommitRollback(to, *started_already(env.name, to, started))
         if dry_run:
             text = f"would roll back to {to}: move {branch} to it and start {env.workflow} on {branch}"
             return CommitRollback(to, IncidentState.ROLLED_BACK, text)
-        text = f"starting {env.workflow} on {branch}, moved to {to}"
+        text = f"{ROLLBACK_STARTING}{env.workflow} on {branch}, moved to {to}"
         return CommitRollback(to, IncidentState.PROPOSED, text, unfinished_how(env.name), starts=True)
     cause = policy.autonomy.cause(stage, hold)
     if level is Autonomy.PROPOSE:

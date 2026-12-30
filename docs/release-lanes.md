@@ -701,6 +701,12 @@ incident_label = "incident"       # the label of the incident issue, which holds
   since the checks began failing (still queued, say), means it was. When GitHub refuses to
   start it, the incident opens all the same, saying `rollback not started: <GitHub's
   message>`, and the run exits 2; no later run tries it again, so start the rollback by hand
+- **A rollback that failed** (its run ended without success, its deployment failed, or its run
+  deployed nothing there) is said once on the incident, with the run's link, and the incident
+  goes back to `proposed`. shipmill starts none again by itself: once what failed it is fixed,
+  `gh workflow run operate.yml -f approve-rollback=<environment> -f dry-run=false` starts it
+  again, and is refused while a run of it is unfinished. A rollback still queued or running
+  reads `rolled-back`
 - **The order**: the incident is written first, as `proposed`, then the rollback starts, then
   the incident says what came of it. A run that dies in between leaves an incident that waits
   for a person: no later run starts a rollback for it, one marks it `rolled-back` once the

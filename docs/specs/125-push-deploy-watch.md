@@ -111,7 +111,12 @@ that commit.
 
 A rollback is started once: a deployment newer than the bad one whose sha is the target's,
 or a run of the workflow on `shipmill/rollback/<env>` created since the checks began
-failing, means it was (`_rolled_back`, and `approve_rollback`'s checks). When GitHub refuses
+failing, means it was (`_rolled_back`, and `approve_rollback`'s checks). shipmill starts none
+again by itself, whatever came of it. One that failed (no run of it is unfinished, its
+deployment never reached success, and the newest run or deployment ended otherwise, or the run
+deployed nothing there) is said once on the incident with the run's link, and the incident
+goes back to `proposed`: a person may start it again with `--approve-rollback`, which refuses
+only while a run is unfinished or a deployment of the target didn't fail (#3835). When GitHub refuses
 the branch move or the dispatch (the target commit's workflow lacks `workflow_dispatch`, a
 protection rule refuses the branch), the incident still opens, in state `failing`, saying
 `rollback not started: <GitHub's message>`, and the run exits 2 after reporting every
