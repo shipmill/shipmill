@@ -58,7 +58,7 @@ def save_snapshot(
 ) -> None:
     """snapshot.json, written to a temporary file and moved into place, as the gate's other
     state files are, so a session never reads half of one; tier 6's readings in it stay when
-    they were read with these flags (spec 103, Part 3)"""
+    they were read with these flags (spec 103, Part 3)."""
     write(
         path,
         {

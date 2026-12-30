@@ -354,7 +354,9 @@ def test_s009_14_rows_json_and_the_exit_code_stay_spec_008s(tmp_path: Path, code
     picture = shipmill(new_host(tmp_path, Reads(rows, issues=(NEW,))), "--repo", str(root), "status", "--text")
     assert picture.code == code
     heading = "STUCK" if code else "WAITS ON YOU"  # a pull request no gate lands: yours, no action row
-    assert picture.out.startswith(f"{REPO} (https://github.com/{REPO}): {heading}\n  repo           in sync at v1.0.0")
+    first, _facts, third, *_ = picture.out.splitlines()
+    assert first == f"{REPO} (https://github.com/{REPO}): {heading}"
+    assert third.startswith("  repo           in sync at v1.0.0")
     assert f"  to triage      #4 https://github.com/{REPO}/issues/4" in picture.out
     listed = Reads(rows)
     shown = shipmill(new_host(tmp_path, listed), "--repo", str(root), "status", "--rows", "--text")

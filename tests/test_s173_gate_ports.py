@@ -10,9 +10,10 @@ import pytest
 
 from shipmill.commands import gate
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.gate_records import CatchUp, Hand, Handed, How, PruneRecord
+from shipmill.domain.gate.gate_records import CatchUp, Hand, Handed, How, PruneRecord, WalkRun
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import Cursor, ListedMark
+from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.items.credit import Actor
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
@@ -22,6 +23,7 @@ from shipmill.ops.gate_prune import prune_step
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.roles import resolve
 from shipmill.store.gate_records import HANDED, load_handed
+from shipmill.store.kept_report import load_walk
 from shipmill.store.walk_records import CURSOR, LISTED, load_cursor, load_listed
 
 from .test_gate_catch_up import GATE, Repo
@@ -32,6 +34,7 @@ from .test_sandbox_launch import home as home
 from .test_sandbox_launch import sandboxer
 
 NOW = dt.datetime(2026, 12, 28, 9, 0, tzinfo=dt.UTC)
+CURSOR_READ = Cursor(NOW, "sig")
 CONFIG = Path(".github") / "shipmill.toml"
 
 
@@ -254,8 +257,9 @@ def test_s173_37_a_walk_leaves_its_cursor_its_hands_and_the_mark_of_the_tiers_it
     cursor, mark = Cursor(NOW, "sig"), ListedMark(NOW, frozenset({3, 7}))
 
     def kept(listed: ListedMark | None, unlisted: bool, dry_run: bool = False) -> ListedMark | None:
-        walked: Any = SimpleNamespace(cursor=cursor, handed=hands, listed=listed, unlisted=unlisted)
-        tick: Any = SimpleNamespace(state=tmp_path, dry_run=dry_run)
+        said: Any = SimpleNamespace(said=SimpleNamespace(run=WalkRun(True, (), True)))
+        walked: Any = SimpleNamespace(cursor=cursor, handed=hands, listed=listed, unlisted=unlisted, decision=said)
+        tick: Any = SimpleNamespace(state=tmp_path, dry_run=dry_run, now=NOW)
         gate.Files(tick).keep_walk(walked)
         return load_listed(tmp_path / LISTED)
 
@@ -265,3 +269,43 @@ def test_s173_37_a_walk_leaves_its_cursor_its_hands_and_the_mark_of_the_tiers_it
     assert kept(None, False) == mark  # a walk that read one of the two tiers leaves it
     assert kept(None, True, dry_run=True) == mark
     assert kept(None, True) is None  # one that handed from them: the next walk reads both again
+
+
+def test_3843_every_walk_is_kept_for_status_and_a_sweep_alone_leaves_it(tmp_path: Path) -> None:
+    red = made("BASE_RED", "main", "ci failed", "/x")
+
+    def keep(
+        tiers: tuple[int, ...], *rows: WatchRow, dry_run: bool = False, cursor: Cursor | None = CURSOR_READ
+    ) -> None:
+        said: Any = SimpleNamespace(said=SimpleNamespace(run=WalkRun(True, tiers, False)))
+        walked: Any = SimpleNamespace(
+            cursor=cursor, handed=Handed({}), listed=None, unlisted=False, decision=said, rows=rows
+        )
+        tick: Any = SimpleNamespace(state=tmp_path, dry_run=dry_run, now=NOW)
+        gate.Files(tick).keep_walk(walked)
+
+    keep((1, 2), red, dry_run=True)
+    keep((1, 2), red, cursor=None)  # it didn't walk
+    assert load_walk(tmp_path) is None
+    keep((1, 2), red)
+    kept = load_walk(tmp_path)
+    assert kept is not None and (kept.at, kept.tiers, [r.state for r in kept.rows]) == (NOW, (1, 2), ["BASE_RED"])
+    keep(())
+    assert load_walk(tmp_path) == kept
+    keep((1, 2))  # fixed since: the walk that finds nothing to launch clears it
+    cleared = load_walk(tmp_path)
+    assert cleared is not None and (cleared.tiers, cleared.rows) == ((1, 2), ())
+
+
+def test_3843_a_walk_that_cant_be_kept_for_status_still_ends_the_tick(tmp_path: Path) -> None:
+    """walked.json is a cache of what `status` shows (N-2): failing to write it fails no tick, and the walk's
+    other records are still written"""
+    (tmp_path / "walked.json").mkdir()  # os.replace onto a folder fails
+    mark = ListedMark(NOW, frozenset({4, 6}))
+    said: Any = SimpleNamespace(said=SimpleNamespace(run=WalkRun(True, (1, 4, 6), False)))
+    walked: Any = SimpleNamespace(
+        cursor=CURSOR_READ, handed=Handed({}), listed=mark, unlisted=False, decision=said, rows=()
+    )
+    tick: Any = SimpleNamespace(state=tmp_path, dry_run=False, now=NOW)
+    gate.Files(tick).keep_walk(walked)
+    assert load_listed(tmp_path / LISTED) == mark and load_cursor(tmp_path / CURSOR) == CURSOR_READ

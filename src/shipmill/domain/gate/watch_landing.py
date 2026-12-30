@@ -445,7 +445,8 @@ def pull_rows(repo: str, found: Placed, land: str | None, queue: Queue | None) -
         rows.append(made(PRS_PARKED, repo, "; ".join(parts), people=people, to_merge=to_merge, waits=waits))
     if found.drafts:
         fix = f"mark each ready, then land it: {skill_fix('github-pr-triage', repo)}"
-        rows.append(made("AGENT_DRAFT", repo, " ".join(f"#{n}" for n in sorted(found.drafts)), fix))
+        drafts = tuple(sorted(found.drafts))
+        rows.append(made("AGENT_DRAFT", repo, " ".join(f"#{n}" for n in drafts), fix, named=drafts))
     if found.held:
         rows.append(made("AGENT_DRAFT_HELD", repo, " ".join(f"#{n} ({why})" for n, why in sorted(found.held))))
     return rows
@@ -456,9 +457,10 @@ def shared_rows(repo: str, vetoed: Sequence[int], waiting: Sequence[int], untrus
     UNTRUSTED, which no unattended session starts on (D-16)"""
     rows: list[WatchRow] = []
     if vetoed:
-        named = " ".join(f"#{n}" for n in sorted(set(vetoed)))
+        vetoes = tuple(sorted(set(vetoed)))
+        named = " ".join(f"#{n}" for n in vetoes)
         take_up = f"take up each veto (needs-decision.md): {skill_fix('github-issue-triage', repo)}"
-        rows.append(made(VETOED, repo, named, take_up))
+        rows.append(made(VETOED, repo, named, take_up, named=vetoes))
     if waiting:
         asked = tuple(sorted(set(waiting)))
         named = " ".join(f"#{n}" for n in asked)

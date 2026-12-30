@@ -221,6 +221,7 @@ names no slug.
 - S-009-16: the report's first line is `owner/name (https://github.com/owner/name):
   <VERDICT>`, with no list of reasons under it; each reason the verdict has is a line of
   the summary
+  - Amended by #3843: `, from facts, <age> old` follows the verdict when the facts are kept ones (S-009-28)
 - S-009-17: the repo line reads `<sync state> at <version>, release ok`: in sync, behind,
   ahead, diverged, or missing; the newest version tag on GitHub's default branch with `+N`
   commits since, or `no release yet`; and the release problem in place of `release ok`
@@ -262,6 +263,21 @@ names no slug.
   /app`, so the App's question followed by an owner's reply reads DECIDED, not
   NEEDS_DECISION; without an app_id or the key they read as before with no GitHub call, and
   a refused read leaves the login out with a warning on stderr for `--rows` and `--json`
+- S-009-28: where a gate of the repo runs on this host, `shipmill status` reads its GitHub facts from the
+  gate's state folder: the last full live read, over it the gate's last walk, its sweep
+  and its triage readings, each where it is newer, and over them the item cache's list of the open items. It
+  starts neither the goals' report nor the chain walk, and names how old the facts are in the first line and,
+  part by part, in the `facts` line; a part with no record reads `never read here`. It still asks GitHub for
+  the open items' list when the item cache keeps none, as after a write (D-211), for the default branch's
+  name when the config gives none, and for the issues of a pending config upgrade.
+  A part that reads less than the full read replaces only what it read: an outsider's issue and a fork's pull
+  request the gate's trusted reads leave out (D-16), the goals due for a plan (D-165), and a version tag older
+  than the newest stay as the full read left them. An open item no kept read places is named on the `facts`
+  line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
+  (its job, pauses, backoff) is read on every run
+- S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
+- S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
+  this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
 
 ## Out of scope
 
@@ -290,6 +306,7 @@ names no slug.
 - shipmill/shipmill#212: S-009-16, S-009-17, S-009-18, S-009-19, S-009-20, S-009-21, S-009-22, S-009-23
 - shipmill/shipmill#231: S-009-24, S-009-25, S-009-26
 - shipmill/shipmill#311: S-009-27
+- shipmill/shipmill#3843: S-009-28, S-009-29, S-009-30
 
 ## Verification
 
@@ -325,3 +342,6 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-25: `test_s009_25_the_landing_line_says_whether_the_gate_lands_pull_requests`, passing
 - S-009-26: `test_s009_26_pull_requests_no_gate_lands_wait_on_you` and `test_s009_26_pull_requests_the_gate_lands_are_work_not_waiting`, passing
 - S-009-27: `test_s009_27_rows_and_json_read_the_apps_question_as_answered`, `test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before`, `test_s009_27_a_refused_login_read_warns_and_reads_as_before`, and `test_s009_27_a_failed_app_check_still_reads_with_the_bot_login`, passing
+- S-009-28: `test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk`, passing
+- S-009-29: `test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_facts`, passing
+- S-009-30: `test_s009_30_fresh_reads_everything_live_and_says_so` and `test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why`, passing

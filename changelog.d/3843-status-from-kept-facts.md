@@ -1,0 +1,3 @@
+### Changed
+
+- `shipmill status` answers from what the gate on this host already keeps (the last full read, the gate's walk, sweep and triage readings, and the item cache) instead of reading everything from GitHub on every run, so it takes seconds rather than minutes on a large repository. Its first line and a new `facts` line, and `facts` and `age` in `--json`, say how old each part is. The goals' report and the stalled chains show as last read. `status --fresh` makes the full live read and keeps it for the next runs; a repository with no gate on this host still reads live, and says so (#3843)

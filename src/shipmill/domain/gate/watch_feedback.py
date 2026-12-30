@@ -3,11 +3,12 @@ opportunities the spec gate hasn't taken and the requests triage handed over a d
 `state intake`'s rows; none shows an issue's text (D-16). Lifted from `state/watch.py`.
 """
 
+import dataclasses
 import datetime as dt
 from dataclasses import dataclass
 
 from shipmill.domain.gate.watch_facts import parse_time
-from shipmill.domain.gate.watch_plans import IntakeShown, opener_trusted
+from shipmill.domain.gate.watch_plans import PLAN_OPEN, IntakeShown, opener_trusted
 from shipmill.domain.gate.watch_row import FEEDBACK_DUE, WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 
@@ -60,3 +61,13 @@ def feedback_rows(
             made(FEEDBACK_DUE, repo, f"{NEW_FEEDBACK} {listed}", fix, report_only=shown.observe, named=requests)
         )
     return Feedback(rows, frozenset(untrusted))
+
+
+def with_named(row: WatchRow) -> WatchRow:
+    """#3843: a swept row with the issues it names: sweep.json keeps a row's detail and none of its fields
+    (#3818). The detail is the state's word and the issues, as `feedback_rows` writes it, or a PLAN_OPEN row's
+    plans alone, as `plans_waiting` does"""
+    if row.state not in (SPEC_DUE, FEEDBACK_DUE, PLAN_OPEN) or row.named:
+        return row
+    words = row.detail.split(" ")[0 if row.state == PLAN_OPEN else 1 :]
+    return dataclasses.replace(row, named=tuple(int(n.removeprefix("#")) for n in words))

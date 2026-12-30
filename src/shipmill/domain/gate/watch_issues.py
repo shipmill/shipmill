@@ -182,6 +182,17 @@ def relayed_rows(rows: Sequence[WatchRow], issues: Sequence[TriageRow]) -> list[
     return found
 
 
+def decided_in(rows: Sequence[WatchRow]) -> dict[int, str]:
+    """The issues tier 4's ISSUES rows hand, each with its state, as `split_issues` writes them"""
+    found: dict[int, str] = {}
+    for row in rows:
+        for part in row.detail.split("; ") if row.state == ISSUES else []:
+            state, *listed = part.split(" ")
+            if state in DECIDED_STATES:
+                found |= {int(n.removeprefix("#")): state for n in listed}
+    return found
+
+
 # -- build work (spec 130) --------------------------------------------------------------------
 
 
