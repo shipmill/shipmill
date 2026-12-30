@@ -67,6 +67,7 @@ from shipmill.domain.gate import (
     watch_upstream,
     watch_waits,
 )
+from shipmill.domain.gate.kept_report import GOALS_PART, KeptGoals
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.precheck import KeptRead, kept_reads
 from shipmill.domain.gate.start_record import parse_start
@@ -114,6 +115,7 @@ from shipmill.forge.watch_reads import DeploymentsForbidden, shown_command
 from shipmill.host import checkout, launchd, plugin_pin, watch_checkout
 from shipmill.host.child import child_failure
 from shipmill.host.merge_base import Bases
+from shipmill.host.origin_head import state_folder
 from shipmill.host.same_change import pull_base, same_change
 from shipmill.host.skills import skills_dir
 from shipmill.host.thread_output import Pool, captured
@@ -127,7 +129,8 @@ from shipmill.policy.table import CONFIG_PATH, raw
 from shipmill.policy.trends import TrendsConfig
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store import watch_host as host_reads
-from shipmill.store.gate_records import HANDED
+from shipmill.store.gate_records import HANDED, TICK
+from shipmill.store.kept_report import save_goals
 
 NAME = "state watch"
 HELP = "what a repo's issue-to-release pipeline needs now, a row per finding"
@@ -141,6 +144,7 @@ PATCH_DRIFT = "tier 6 patch drift: "  # the triage read's note of a patched read
 # spec 044: the host's rows `shipmill factory` reads, a section at a time, so one check's
 # failure leaves the others: the live sessions, and the shipmill installs and skill copies
 HOST_SECTIONS = ("sessions", "shipmill")
+GOALS_READ = "goals"  # #3920: Watch.whole's part of the goals' report
 
 type Spawn = Callable[[list[str], Path | None, dict[str, str] | None], subprocess.CompletedProcess[str]]
 """A child process's run, in a folder and with an environment"""
@@ -340,6 +344,8 @@ class Watch:
     known: Known | None = None
     home: Path | None = None
     notes: list[str] = field(default_factory=list)
+    # #3920: the parts the run read whole, which it keeps for `status`: GOALS_READ once the goals' report is read
+    whole: set[str] = field(default_factory=set)
 
     @property
     def repo(self) -> str:
@@ -1586,6 +1592,7 @@ def item_rows(
             # report-only: the plans waiting on the maintainer (#1680), and the unlinked filed ones (#1724)
             rows += watch_plans.plans_waiting(shown, repo, bot, trusted_only)
             rows += watch_plans.plans_filed(shown, repo, bot, trusted_only)
+            w.whole.add(GOALS_READ)  # #3920: the goals' report, GOALS and PLANS, read whole
         rows += feedback.rows
     read = triage.result() if isinstance(triage, Future) else triage()
     owned = upgrades.owned if upgrades is not None else frozenset()
@@ -2234,7 +2241,30 @@ def read(
         notes.append(f"snapshot not used: {fresh}")
     known = None if asked.known is None else read_known(asked.known)
     w = Watch(asked, top, now, config, known, home, notes)
-    return watched(asked.repo, rows_of(w), w.notes)
+    reported = rows_of(w)
+    keep_goals(w, reported)
+    return watched(asked.repo, reported, w.notes)
+
+
+type Folder = Callable[[Path], Path | None]
+"""The gate's state folder of a checkout, None outside git"""
+
+
+def keep_goals(w: Watch, rows: Sequence[WatchRow], folder: Folder = state_folder) -> None:
+    """#3920: a run that read the goals' report whole (the full report: the weekly retro's, `status --fresh`'s)
+    keeps its GOALS and PLANS rows, none when it found none, with its time beside report.json, so a later
+    `status` shows them with this read's age (D-165: no gate tick reads them). Only where a gate of the repo
+    keeps its records (its tick.json); elsewhere nothing is kept, as for report.json. A cache (N-2): one that
+    can't be kept is a note, and the report stands"""
+    if GOALS_READ not in w.whole:
+        return  # a --tier or --sweep read, a host section, or a report whose goals weren't read
+    try:
+        state = folder(w.root)
+        if state is None or not (state / TICK).is_file():
+            return
+        save_goals(state, KeptGoals(w.now, tuple(row for row in rows if row.state in GOALS_PART)))
+    except ShipmillError as exc:
+        w.notes.append(f"the goals' report isn't kept for status: {reason(exc)}")
 
 
 def run(argv: Sequence[str], home: Path | None = None) -> Watched:

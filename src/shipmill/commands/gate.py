@@ -281,6 +281,7 @@ STATE_FILES = (
     walk_records.LISTED,
     kept_report.REPORT,
     kept_report.WALKED,
+    kept_report.GOALS_KEPT,
 )
 """The entries the gate writes in its state folder, which a sandboxed session may not write whether or not they
 exist yet (S-087-6): the gate reads them unsandboxed. Every name the code joins onto the folder is here, save

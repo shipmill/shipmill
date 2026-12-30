@@ -5,7 +5,9 @@ its age, and the picture's own rules (the verdict, its reasons, the lines) run o
 
 A part newer than the full read replaces that read's rows of the states it covers and no other. With nothing
 newer, the rows are the full read's, in its order. What only a full read finds (the goals' report, the
-stalled chains, environments, milestones and the like) stays as that read left it.
+stalled chains, environments, milestones and the like) stays as that read left it. #3920: the goals' report a
+later full `state watch` kept, the weekly retro's, replaces the full read's GOALS and PLANS rows, and a sweep
+older than it leaves them so.
 """
 
 import dataclasses
@@ -14,7 +16,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.gate.gate_records import ago
-from shipmill.domain.gate.kept_report import IssueReadings, Kept, KeptPull, KeptWalk, Open
+from shipmill.domain.gate.kept_report import GOALS_PART, IssueReadings, Kept, KeptGoals, KeptPull, KeptWalk, Open
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_feedback import ACCEPTED, NEW_FEEDBACK, SPEC_DUE
 from shipmill.domain.gate.watch_issues import UNTRUSTED, IssuesPlaced, decided_in, issue_rows
@@ -70,6 +72,8 @@ NOT_PUBLISHED = "NOT_PUBLISHED"
 CLOSED_STATES = frozenset({"SUSPECT_CLOSE", "VERIFY_CLOSED", "DECLINE_RECHECK"})
 ASKED = frozenset({NEEDS_DECISION, VETOED})  # the states an answer, or a dropped label, ends
 FULL_READ = "goals, plans, stalled chains and the rest"
+GOALS_READ = "goals and plans"  # #3920: the goals' report a full `state watch` kept, the weekly retro's
+REST_READ = "stalled chains and the rest"  # what only the full read's record gives once GOALS_READ is newer
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +120,9 @@ class Shown:
         return f"{'; '.join(found)}; read now: {command} status --fresh"
 
 
-def newer[Found: (KeptWalk, Swept, IssueReadings, Open)](part: Found | None, than: dt.datetime | None) -> Found | None:
+def newer[Found: (KeptWalk, Swept, IssueReadings, Open, KeptGoals)](
+    part: Found | None, than: dt.datetime | None
+) -> Found | None:
     """The part when it was read after than, which is None when nothing was"""
     return part if part is not None and (than is None or part.at > than) else None
 
@@ -266,11 +272,16 @@ def walked_over(
     return merged
 
 
-def swept_over(rows: Sequence[WatchRow], swept: Sequence[WatchRow], repo: str) -> list[WatchRow]:
+def swept_over(
+    rows: Sequence[WatchRow], swept: Sequence[WatchRow], repo: str, newer_kept: Collection[str] = ()
+) -> list[WatchRow]:
     """rows with the sweep's in the place of the states it reads. The goals due for a plan stay the full
-    read's, since no sweep reads them (D-165), and so does a report-only FEEDBACK_DUE"""
+    read's, since no sweep reads them (D-165), and so does a report-only FEEDBACK_DUE. newer_kept: the states a
+    record newer than the sweep gave, which stay as it gave them (#3920)"""
     merged = list(rows)
     for state in (*SWEPT, PLAN_OPEN):  # the plans waiting on an answer are the sweep's too (S-149-8)
+        if state in newer_kept:
+            continue
         before = [row for row in rows if row.state == state]
         if state == FEEDBACK_DUE and any(row.report_only for row in before):
             continue
@@ -356,6 +367,10 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     }
     if full is not None:
         rows = still_open(rows, full, listed, asked_closed, repo)
+    goals = newer(kept.goals, full)  # #3920: each part from the newest record that has it
+    if goals is not None:
+        for state in sorted(GOALS_PART):
+            rows = put(rows, {state}, [row for row in goals.rows if row.state == state])
     walked = [] if walk is None else still_open(walk.rows, walk.at, listed, asked_closed, repo)
     tiers = frozenset() if walk is None else frozenset(walk.tiers)
     pulls = () if report is None else report.pulls
@@ -365,7 +380,8 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     if walk is not None:
         rows = walked_over(rows, walk, walked, forks, tag, repo)
     if swept is not None:
-        rows = swept_over(rows, still_open(swept.rows, swept.at, listed, (), repo), repo)
+        kept_goals = GOALS_PART if goals is not None and goals.at >= swept.at else frozenset()
+        rows = swept_over(rows, still_open(swept.rows, swept.at, listed, (), repo), repo, kept_goals)
     if listed is not None:
         rows = put(rows, {HOLD}, hold_rows(listed, rows, repo))
 
@@ -412,7 +428,7 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
         *([Part("issues", readings.at)] if readings is not None else []),
         *([Part(f"the gate's walk (tiers {' '.join(map(str, walk.tiers))})", walk.at)] if walk is not None else []),
         *([Part("its sweep", swept.at)] if swept is not None else []),
-        Part(FULL_READ, full),
+        *([Part(GOALS_READ, goals.at), Part(REST_READ, full)] if goals is not None else [Part(FULL_READ, full)]),
     ]
     people = None if report is None else report.people
     return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced)

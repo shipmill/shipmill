@@ -130,7 +130,7 @@ from shipmill.store.gate_job import parse_waketime as parse_waketime
 from shipmill.store.gate_records import HANDED, PRUNE, load_prune
 from shipmill.store.gates import app_login
 from shipmill.store.kept_facts import load_kept, load_open
-from shipmill.store.kept_report import save_report
+from shipmill.store.kept_report import load_goals, save_report
 from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
@@ -1365,6 +1365,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         gate = host_gate(repo, config, host, state, check)
         here = gate_here(gate, state)
         kept = Kept() if state is None or not here or asked.fresh else load_kept(state, repo, host.mounts)
+        if state is not None and kept.answers:  # #3920: the goals' report the last full watch kept
+            kept = dataclasses.replace(kept, goals=load_goals(state))
         if kept.answers and state is not None:
             kept = with_open(kept, repo, top, state, gate, host, notes)
             loop = dead_sessions(repo, gate)
