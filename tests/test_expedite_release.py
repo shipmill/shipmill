@@ -24,7 +24,8 @@ from shipmill.domain.release.hub_items import (
     Outcome,
     ShippedPull,
 )
-from shipmill.domain.release.plan import BREAKING, Decision, Event
+from shipmill.domain.release.lane import Lane
+from shipmill.domain.release.plan import BREAKING, Decision, Event, Hotfix
 from shipmill.forge.release_reads import parse_expedite_outcomes
 
 from . import questions
@@ -279,6 +280,72 @@ def test_s070_10_with_nothing_merged_since_the_release_nothing_is_read(stable: t
     reads = len(repo.github.outcome_reads)
     assert _plan(repo, NOW + dt.timedelta(minutes=5)).action == "skip"
     assert len(repo.github.outcome_reads) == reads
+
+
+HOTFIX = "\n[lanes.hotfix]\ngithub_release = true\n"
+SHIPPED = NOW + dt.timedelta(minutes=5)  # v1.1.0 holds the expedited #1
+HOTFIXED = SHIPPED + dt.timedelta(minutes=10)  # v1.0.1 cut from v1.0.0, dated after v1.1.0
+LATER = HOTFIXED + dt.timedelta(minutes=5)  # #3 merges on main
+AFTER = LATER + dt.timedelta(minutes=10)  # main quiet for 10 minutes: no trigger of its own is due
+
+
+def _shipped_then_hotfixed(repo: Repo) -> tuple[str, str]:
+    """#1 (Added) completes #40 and ships as v1.1.0; #2 ships as hotfix v1.0.1 from v1.0.0,
+    the lane's newest tag by date though not its highest version; #3 merges on main after.
+    #1's and #3's merge commits"""
+    merge = _stable(repo, STABLE + HOTFIX + AGENTS, "Added")
+    _due(repo, merge)
+    decision = plan(repo, SHIPPED, event=Event.PUSH)
+    assert (decision.action, str(decision.version)) == ("release", "1.1.0")
+    release(repo, decision)
+    repo.at(SHIPPED + dt.timedelta(minutes=1))
+    repo.merge(2, "Fixed", "Urgent fix", "src/app.py", "VALUE = 2\n")
+    hotfix = plan(repo, HOTFIXED, event=Event.MANUAL, lane=Lane.HOTFIX, hotfix=Hotfix((2,), "v1.0.0"))
+    assert str(hotfix.version) == "1.0.1"
+    release(repo, hotfix)
+    repo.at(LATER)
+    return merge, repo.merge(3, "Fixed", "Another fix")
+
+
+@pytest.fixture
+def hotfixed(tmp_path: Path, repos: Repos) -> tuple[Repo, str, str]:
+    repo, (merge, later) = repos.after(tmp_path, _shipped_then_hotfixed)
+    return repo, merge, later
+
+
+def test_s070_10_an_outcome_a_release_shipped_before_a_hotfix_of_an_older_series_makes_nothing_due(
+    hotfixed: tuple[Repo, str, str],
+) -> None:
+    """#3831: the newest stable tag by date is v1.0.1, which doesn't hold #1; v1.1.0, the highest
+    the candidate contains, does"""
+    repo, _, _ = hotfixed
+    decision = _plan(repo, AFTER)
+    assert (decision.action, decision.reason) == ("skip", "stable: 1.1.1 is ready but no trigger is due")
+
+
+def test_s070_7_an_outcome_completed_after_the_hotfix_still_makes_stable_due(
+    hotfixed: tuple[Repo, str, str],
+) -> None:
+    repo, _, later = hotfixed
+    repo.github.outcomes = [outcome(closing(41, later, LATER), number=43)]
+    decision = _plan(repo, AFTER)
+    assert (decision.action, decision.reason) == ("release", "stable 1.1.1: 1 pending entries; expedite #43 complete")
+
+
+def test_s059_a_veto_window_v1_1_0_shipped_holds_nothing_after_a_hotfix_of_an_older_series(
+    tmp_path: Path, repos: Repos
+) -> None:
+    """#3831: the windows read from v1.1.0, the highest the candidate contains, not v1.0.1"""
+    repo, (merge, _) = repos.after(tmp_path, _shipped_then_hotfixed)
+    gates = '\n[gates]\nveto_lanes = ["stable"]\n'
+    repo.at(LATER)
+    use_policy(repo, STABLE + HOTFIX + gates + AGENTS, autonomy="act")
+    quiet = LATER + dt.timedelta(minutes=31)
+    marker = questions.decided("security", quiet + dt.timedelta(hours=1), "x", to="amy")
+    owner = IssueComment("amy", False, "OWNER", NOW - dt.timedelta(hours=1), marker)
+    repo.github.shipped = [ShippedPull(1, merge, MERGED, (owner,), ())]
+    decision = _plan(repo, quiet)
+    assert (decision.action, decision.reason) == ("release", "stable 1.1.1: 1 pending entries; main quiet for 31 min")
 
 
 # -- S-070-5: no class label, nothing changes --------------------------------------------------
