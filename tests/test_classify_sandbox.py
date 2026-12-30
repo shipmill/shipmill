@@ -1,4 +1,4 @@
-"""S-087-11: `shipmill decide classify --pr N` reports security at ask for a pull request that
+"""S-087-11: `shipmill zone classify --pr N` reports security at ask for a pull request that
 adds a domains, read, write or tunnels entry under [agents.sandbox], also when [decisions]
 security = "notify", and follows [decisions] security for one that only removes entries (D-110)"""
 

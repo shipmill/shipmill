@@ -1,4 +1,4 @@
-"""Spec 083's production record of an area: `shipmill decide record`"""
+"""Spec 083's production record of an area: `shipmill zone record`"""
 
 import datetime as dt
 from dataclasses import dataclass, field
@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands import decide_record
+from shipmill.commands import zone_record
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.labelled_issue import AuthoredIssue
 from shipmill.domain.items.labelled_issue import LabelledIssue as Issue
@@ -81,8 +81,8 @@ def history(repo: Repo) -> None:
 
 
 def recorded(repo: Repo, reads: Any, *args: str) -> Ran:
-    """`decide record` run on the checkout, what it reads of GitHub given"""
-    return command(decide_record, "--repo", str(repo.root), *args, reads=lambda root: reads)
+    """`zone record` run on the checkout, what it reads of GitHub given"""
+    return command(zone_record, "--repo", str(repo.root), *args, reads=lambda root: reads)
 
 
 def record(repo: Repo, reads: FakeReads) -> dict[str, Any]:

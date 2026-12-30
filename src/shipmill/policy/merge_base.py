@@ -29,7 +29,7 @@ class BaseSettings:
     """The settings a verdict takes from its base; the defaults are a repo's with no config"""
 
     agents: bool = False
-    """The config has [agents]: `decide classify` names the zones (spec 030)"""
+    """The config has [agents]: `zone classify` names the zones (spec 030)"""
     maintainers: frozenset[str] = frozenset()
     """The users `[agents.roles] maintainer` lists, lowercased; with none, a login with admin on the
     repo is the maintainer (spec 055)"""

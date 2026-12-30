@@ -1,4 +1,4 @@
-"""`shipmill decide classify` (specs 030, 083): the zones code detects for a change, each with its level
+"""`shipmill zone classify` (specs 030, 083): the zones code detects for a change, each with its level
 and the reason, the strictest level among them and the D-n candidates; and for a pull request the level it
 lands at, with the evidence. Everything it is judged by is read at `--ref`, never from the change"""
 
@@ -31,7 +31,7 @@ from shipmill.policy.change_base import ChangeBase, PathSource
 from shipmill.policy.decide import Level, Zone
 from shipmill.policy.settings import Settings
 
-NAME = "decide classify"
+NAME = "zone classify"
 HELP = "the zones code detects for a change, their strictest level, and the D-n candidates (spec 030)"
 
 
@@ -75,7 +75,7 @@ class LandingLevel:
 
 
 @dataclass(frozen=True, slots=True)
-class DecideClassify(ops.Result):
+class ZoneClassify(ops.Result):
     """A change given as paths: its strictest level (null for no zone), its zones, the decisions that may
     cover it, and the refused keys of the config at the ref (S-052-11)"""
 
@@ -86,7 +86,7 @@ class DecideClassify(ops.Result):
 
 
 @dataclass(frozen=True, slots=True)
-class DecideClassifyPull(DecideClassify):
+class ZoneClassifyPull(ZoneClassify):
     """A pull request's change, with its landing"""
 
     landing: LandingLevel
@@ -112,7 +112,7 @@ class PullFound:
     """What a pull request was read as: its head, and its answer"""
 
     head: str
-    answer: DecideClassifyPull
+    answer: ZoneClassifyPull
 
 
 def base_at(root: Path, ref: str, record: RecordReads) -> ChangeBase:
@@ -124,12 +124,12 @@ def base_at(root: Path, ref: str, record: RecordReads) -> ChangeBase:
     return base if base.record_reason() is None else with_record(base, ReleaseTree(git), record)
 
 
-def read_paths(root: Path, ref: str, paths: Sequence[RepoPath], reads: Reads) -> DecideClassify:
+def read_paths(root: Path, ref: str, paths: Sequence[RepoPath], reads: Reads) -> ZoneClassify:
     """The zones the paths show. They have no evidence, so they earn nothing"""
     base = base_at(root, ref, reads.record)
     found = classify_paths(base, paths)
     zones = tuple(_zone(z, None) for z in found.zones)
-    return DecideClassify(NAME, found.level, zones, found.candidates, _refused(base))
+    return ZoneClassify(NAME, found.level, zones, found.candidates, _refused(base))
 
 
 def read(root: Path, ref: str, number: int, reads: Reads) -> PullFound:
@@ -145,7 +145,7 @@ def read(root: Path, ref: str, number: int, reads: Reads) -> PullFound:
     changed, unmeasured = earned_landing.changed_of(change)
     landed = earned_landing.landing(found, changed, decisions, raised, proof, unmeasured)
     lowered = {low.zone: low for low in landed.lowered}
-    answer = DecideClassifyPull(
+    answer = ZoneClassifyPull(
         NAME,
         Classification(landed.zones, found.candidates).level,
         tuple(_zone(z, lowered.get(z.zone)) for z in landed.zones),
@@ -197,7 +197,7 @@ def proof_of(found: merge_checks.Report) -> earned_landing.Proof:
     return earned_landing.Proof(None, f"no check {found.branch} requires proves ({listed})")
 
 
-def run(argv: Sequence[str], reads: Callable[[Path], Reads] = Reads.of) -> DecideClassify:
+def run(argv: Sequence[str], reads: Callable[[Path], Reads] = Reads.of) -> ZoneClassify:
     parser = arguments(NAME, f"Print {HELP}.")
     parser.add_argument(
         "--ref",

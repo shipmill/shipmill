@@ -1,4 +1,4 @@
-"""A command group's old name (#3825, #3826): refused with the name it has now, and prescribed nowhere"""
+"""A command group's old name (#3825 to #3827): refused with the name it has now, and prescribed nowhere"""
 
 import io
 import json
@@ -76,10 +76,32 @@ def test_3826_a_decision_on_an_item_keeps_its_group() -> None:
     assert ("decision", "note") in MOVED and ("decision",) not in entry.RENAMED
 
 
+def test_3827_zone_lists_its_three_commands_and_decide_is_no_group() -> None:
+    out = io.StringIO()
+    assert entry.answered(["zone", "--help"], out=out) == 0
+    assert re.findall(r"^  zone (\S+)", out.getvalue(), re.MULTILINE) == ["classify", "levels", "record"]
+    out = io.StringIO()
+    assert entry.answered(["--help"], out=out) == 0
+    assert not re.search(r"^  decide ", out.getvalue(), re.MULTILINE)
+    assert ("decision", "decide") in MOVED
+
+
+def test_3827_a_gate_older_than_the_shipmill_it_runs_is_refused_with_the_new_name(tmp_path: Path) -> None:
+    """A gate from before the rename with a newer --tool runs `decide classify`: exit 2 stops it, so it merges
+    nothing, and it prints this refusal"""
+    code, answer, _ = answered("--repo", str(tmp_path), "decide", "classify", "--pr", "7", "--ref", "x", "--json")
+    refusals = answer["refusals"]
+    assert code == 2 and "zones" not in answer and isinstance(refusals, list)
+    assert refusals[0]["message"] == "`shipmill decide classify` is now `shipmill zone classify`"
+
+
 def test_3825_nothing_current_prescribes_an_old_name() -> None:
     old = "|".join(re.escape(" ".join(words)) for words in entry.RENAMED if len(words) > 1)
     bare = "|".join(re.escape(" ".join(words)) for words in entry.RENAMED if len(words) == 1)
-    named = re.compile(rf"(?<![\w-])(?:{old})(?![\w-])|shipmill(?:==\S+)? (?:{bare})(?![\w-])")
+    verbs = "|".join(re.escape(" ".join((*was, *verb))) for was, _, verb in VERBS)
+    named = re.compile(
+        rf"(?<![\w-])(?:{old})(?![\w-])|shipmill(?:==\S+)? (?:{bare})(?![\w-])|[`\"](?:{verbs})(?![\w-])"
+    )
     files = [ROOT / name for name in ("CLAUDE.md", "README.md", "REVIEW.md")]
     files += [path for folder in CURRENT for path in (ROOT / folder).rglob("*")]
     found = []

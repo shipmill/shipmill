@@ -350,7 +350,7 @@ Aligned with spec 161 (#3001), whose answer objects are v2's first results:
 2. the state readers the skills call (`state triage`, `state intake`, `state upstream` and
    `state watch`), as results over `derive`, so a session reads what the gate reads
 3. the other reports: `status`, `factory`, `history`, `states`, `goals report`, `product plans`,
-   `product show`, `product ids`, `review history`, `budget spend`, `decide levels`, `autonomy`,
+   `product show`, `product ids`, `review history`, `budget spend`, `zone levels`, `autonomy`,
    `window`, `roles`, `usage`, `leaks`, and of `shipmill script`: `metrics`, `trends`,
    `retro`, `plans`, `shipped` and `fleet`
 

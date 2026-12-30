@@ -875,7 +875,7 @@ def run(argv: Sequence[str], place: Place | None = None) -> PrGate:
     parser.add_argument("--maintainer-accepted", action="store_true", help=argparse.SUPPRESS)  # gone: refused by name
     parser.add_argument(
         "--tool",
-        help="with [agents] on the base: where uvx gets shipmill for `decide classify` (default: "
+        help="with [agents] on the base: where uvx gets shipmill for `zone classify` (default: "
         "shipmill==<the plugin.json version>)",
     )
     parser.add_argument(

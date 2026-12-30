@@ -815,7 +815,7 @@ environment exists, and `doctor` asks for the grant only there:
 
 `[autonomy]` in the same file sets how far shipmill goes by itself at each stage: `observe`
 reports only, `propose` opens an issue saying what it would do, and `act` does it. The
-agents' own decisions have levels too, in `[decisions]`; `shipmill decide levels` shows
+agents' own decisions have levels too, in `[decisions]`; `shipmill zone levels` shows
 these stages beside them, mapped as [Who decides](flow.md#who-decides) says. Every
 stage defaults to `act`, which is how shipmill has always released:
 

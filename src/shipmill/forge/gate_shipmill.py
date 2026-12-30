@@ -1,4 +1,4 @@
-"""The shipmill the merge gate runs beside itself, at the plugin's pin or as --tool names it: `decide
+"""The shipmill the merge gate runs beside itself, at the plugin's pin or as --tool names it: `zone
 classify`, `window` and `roles` in the checkout, and the edit --park makes. A run that fails, or prints what
 the gate can't read, stops the gate"""
 
@@ -15,6 +15,9 @@ from shipmill.domain.items.window import WindowNow
 from shipmill.forge.fleet_reads import why
 from shipmill.forge.gate_gh import tool_run
 from shipmill.policy.decide import ZONES, Level
+
+NO_ZONE = "shipmill has no command 'zone'"
+"""How a shipmill from before the group `zone` had its name refuses it (#3827)"""
 
 
 @dataclass
@@ -41,10 +44,11 @@ class GateShipmill:
         """The zones of a pull request by the policy at ref"""
         key = (number, ref, head)
         if key not in self.found:
-            args = ["decide", "classify", "--pr", str(number), "--ref", ref, "--json"]
-            cmd, proc = self.ran(args, "the gate reads the zones with `shipmill decide classify`")
+            args = ["zone", "classify", "--pr", str(number), "--ref", ref, "--json"]
+            cmd, proc = self.ran(args, "the gate reads the zones with `shipmill zone classify`")
             if proc.returncode != 0:
-                raise GateError(f"{cmd} failed for #{number}: {failure_of(proc)}; {self._fix()}")
+                fix = self._newer() if NO_ZONE in proc.stdout else self._fix()
+                raise GateError(f"{cmd} failed for #{number}: {failure_of(proc)}; {fix}")
             self.found[key] = parse_zones(proc.stdout, number)
         return self.found[key]
 
@@ -54,6 +58,14 @@ class GateShipmill:
         return (
             f"{self.cli()[1]} is the release the plugin pins: if PyPI doesn't serve it yet, wait for its publish, "
             "or pass --tool <path or URL> to run another shipmill"
+        )
+
+    def _newer(self) -> str:
+        if self.tool is not None:
+            return f"--tool {self.tool} is a shipmill older than this gate: name one that has `zone classify`"
+        return (
+            f"{self.cli()[1]} is older than this gate, as in a checkout newer than its last release: pass --tool "
+            "<path or URL> naming a shipmill that has `zone classify`"
         )
 
     def window(self, ref: str) -> WindowRead | None:
@@ -93,7 +105,7 @@ def _json(text: str, what: str) -> Any:
 
 def parse_zones(text: str, number: int) -> tuple[ZoneFound, ...]:
     """classify's zones, each a known zone at a known level"""
-    what = f"`shipmill decide classify --pr {number} --json`"
+    what = f"`shipmill zone classify --pr {number} --json`"
     data = _json(text, what)
     listed = data.get("zones") if isinstance(data, dict) else None
     if not isinstance(listed, list):

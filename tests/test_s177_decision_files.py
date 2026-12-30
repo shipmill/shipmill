@@ -254,7 +254,7 @@ def program(root: Path, *words: str, env: Mapping[str, str] | None = None) -> su
 
 def test_s177_15_decide_classify_names_the_same_candidates(tmp_path: Path) -> None:
     answers = [
-        program(log_repo(tmp_path / form, files(ENTRIES)), "decide", "classify", "--files", "src/a.py", "--json")
+        program(log_repo(tmp_path / form, files(ENTRIES)), "zone", "classify", "--files", "src/a.py", "--json")
         for form, files in FORMS.items()
     ]
     assert [done.returncode for done in answers] == [0, 0], answers[1].stderr + answers[1].stdout
@@ -335,7 +335,7 @@ def test_s177_15_an_entry_moved_to_another_file_is_a_change(tmp_path: Path, misp
 @pytest.mark.parametrize(
     "words",
     [
-        ("decide", "classify", "--files", "src/a.py"),
+        ("zone", "classify", "--files", "src/a.py"),
         ("script", "ids", "check"),
         ("spec", "same-approval", "--base", "origin/main", SPEC_PATH, "main", "main"),
     ],

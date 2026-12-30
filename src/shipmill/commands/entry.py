@@ -37,16 +37,19 @@ RENAMED: Mapping[Words, Words] = {
     ("specs",): ("spec",),
     ("script", "decisions"): ("adr",),
     ("decisions",): ("adr",),
+    ("decide",): ("zone",),
 }
 """The groups that have another name since a release, and a guess at one, each to the group its commands are in now
-(#3825, #3826). A name that is gone writes nothing and says the new one"""
+(#3825 to #3827). A name that is gone writes nothing and says the new one"""
 
 ABOUT_GROUP: Mapping[Words, str] = {
     ("adr",): """The decisions log: the repository's standing rules, D-n, each with its reason and what supersedes it.
 It holds rules of process beside those of architecture. A decision on one issue or pull request
-is in the group `decision`."""
+is in the group `decision`.""",
+    ("zone",): """The decision zones: which of them a change touches, and what each lets an agent do. These commands
+only read; the group `decision` writes a decision on an issue or a pull request.""",
 }
-"""What a group's help says of it above its commands, where their lines leave a doubt (#3826)"""
+"""What a group's help says of it above its commands, where their lines leave a doubt (#3826, #3827)"""
 
 ABOUT = """Release lanes driven by a hand-written CHANGELOG, and the agents' side of a GitHub repo.
 --repo PATH names the repository checkout (default: .)."""

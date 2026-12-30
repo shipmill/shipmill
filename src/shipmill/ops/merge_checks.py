@@ -1,5 +1,5 @@
 """What gates a merge to the default branch, judged at a land level (spec 080, S-080-8 to S-080-13), for
-`merge-checks`, `decide classify` and doctor's row"""
+`merge-checks`, `zone classify` and doctor's row"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass

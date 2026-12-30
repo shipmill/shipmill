@@ -1,4 +1,4 @@
-"""What the merge gate reads of the shipmill it runs: the zones of `decide classify` and the land window
+"""What the merge gate reads of the shipmill it runs: the zones of `zone classify` and the land window
 of `window` (spec 056)"""
 
 from collections.abc import Iterable
@@ -11,7 +11,7 @@ from shipmill.domain.items.window import WindowNow
 
 @dataclass(frozen=True, slots=True)
 class ZoneFound:
-    """A zone `shipmill decide classify` detects, at the base's level, with why"""
+    """A zone `shipmill zone classify` detects, at the base's level, with why"""
 
     zone: str
     level: str

@@ -116,7 +116,7 @@ def test_s175_2_check_and_the_merge_gate_read_the_same_areas(text: str, count: i
 
 @pytest.mark.parametrize(("text", "count"), SECTIONS)
 def test_s175_2_decide_classify_goes_by_the_areas_check_reads(repo: Repo, text: str, count: int) -> None:
-    """The merge gate's road: it asks `decide classify`, which parses each REVIEW.md of the default branch"""
+    """The merge gate's road: it asks `zone classify`, which parses each REVIEW.md of the default branch"""
     based(repo, **{"REVIEW.md": text})
     found = answer(classified(repo, "--files", "src/land.py"))
     assert [zone["zone"] for zone in found["zones"]] == ["protected"] * count

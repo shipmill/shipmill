@@ -1,5 +1,5 @@
-"""Spec 083's area-record zone: `decide classify` reads the production record only when the
-base asks for it, and both `decide record` and `decide classify` fail closed when it can't be read"""
+"""Spec 083's area-record zone: `zone classify` reads the production record only when the
+base asks for it, and both `zone record` and `zone classify` fail closed when it can't be read"""
 
 import re
 from typing import Any, NoReturn

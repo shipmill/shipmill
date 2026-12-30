@@ -6,8 +6,8 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.commands.decide_classify import Reads, read
 from shipmill.commands.frame import At, body_of, desk, item_number
+from shipmill.commands.zone_classify import Reads, read
 from shipmill.domain.marks.review_marks import VERDICTS
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.review_hub import ReviewHub
@@ -50,7 +50,7 @@ def run(
     here = at(args.repo, NAME, write=False)
 
     def landing(head: str) -> tuple[str, ...]:
-        """The landing `decide classify --pr` gives, by the levels at origin/HEAD (S-083-11)"""
+        """The landing `zone classify --pr` gives, by the levels at origin/HEAD (S-083-11)"""
         found = read(here.top, "origin/HEAD", given.number, reads(here.top))
         if found.head != head:
             raise head_moved(given.number, head, found.head)

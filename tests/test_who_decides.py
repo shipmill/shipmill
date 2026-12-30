@@ -72,7 +72,7 @@ def test_s030_21_code_first_then_the_model_then_the_strictest_level() -> None:
     model = who.index("**Then the model.**")
     strictest = who.index("**The strictest level wins.**")
     assert code < model < strictest
-    assert "ask `shipmill decide classify` through the CLI the skill pins, with `--pr <n> --json`, or `--files" in who
+    assert "ask `shipmill zone classify` through the CLI the skill pins, with `--pr <n> --json`, or `--files" in who
     assert "The zones it prints hold, whatever the session thinks of them" in who
     assert "never zones" in who and "call the change `rule-departure`" in who
     assert "When two zones could fit, pick the one with the stricter level; when none fits, it is `unknown`" in who

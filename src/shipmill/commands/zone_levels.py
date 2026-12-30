@@ -1,4 +1,4 @@
-"""`shipmill decide levels` (specs 030, 057, 083): the level of each decision zone, from the config
+"""`shipmill zone levels` (specs 030, 057, 083): the level of each decision zone, from the config
 committed at origin/HEAD or at `--ref`, never the working tree's"""
 
 from collections.abc import Mapping, Sequence
@@ -10,7 +10,7 @@ from shipmill.host import checkout
 from shipmill.policy.decide import Level, ReleaseZone, Source, Zone
 from shipmill.policy.zone_levels import ZoneLevel, levels
 
-NAME = "decide levels"
+NAME = "zone levels"
 HELP = "each decision zone's level, its floor and where the level comes from (spec 030)"
 
 
@@ -42,7 +42,7 @@ class ZoneRow:
 
 
 @dataclass(frozen=True, slots=True)
-class DecideLevels(ops.Result):
+class ZoneLevels(ops.Result):
     """How long a veto may come, every zone's level, and the config's refused keys (S-052-11)"""
 
     veto_hours: int
@@ -50,13 +50,13 @@ class DecideLevels(ops.Result):
     refused: tuple[Mapping[str, str], ...]
 
 
-def read(settings: policy.Settings) -> DecideLevels:
+def read(settings: policy.Settings) -> ZoneLevels:
     decisions = settings.decisions
     rows = tuple(ZoneRow.of(row) for row in levels(decisions, settings.autonomy))
-    return DecideLevels(NAME, int(decisions.veto_hours), rows, tuple(key.record() for key in settings.refused))
+    return ZoneLevels(NAME, int(decisions.veto_hours), rows, tuple(key.record() for key in settings.refused))
 
 
-def run(argv: Sequence[str]) -> DecideLevels:
+def run(argv: Sequence[str]) -> ZoneLevels:
     parser = arguments(NAME, f"Print {HELP}.")
     parser.add_argument("--ref", default="origin/HEAD", help="the ref whose config is read (default: origin/HEAD)")
     args = parser.parse_args(argv)

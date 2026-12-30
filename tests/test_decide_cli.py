@@ -1,4 +1,4 @@
-"""Spec 030: `shipmill decide levels` and `shipmill decide classify`"""
+"""Spec 030: `shipmill zone levels` and `shipmill zone classify`"""
 
 import json
 from dataclasses import dataclass, field
@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands import decide_classify, decide_levels
-from shipmill.commands.decide_classify import Reads
+from shipmill.commands import zone_classify, zone_levels
+from shipmill.commands.zone_classify import Reads
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import (
     FileChange,
@@ -143,17 +143,17 @@ def classified(
     record: RecordReads | None = None,
     rules: RulesReader | None = None,
 ) -> Ran:
-    """`decide classify` run on the checkout, what it reads of GitHub given"""
+    """`zone classify` run on the checkout, what it reads of GitHub given"""
     reads = Reads(pulls or FakePulls(), record or FakeReads(), rules)
-    return command(decide_classify, "--repo", str(repo.root), *args, reads=lambda root: reads)
+    return command(zone_classify, "--repo", str(repo.root), *args, reads=lambda root: reads)
 
 
 def run(repo: Repo, *args: str, pulls: Pulls | None = None) -> dict[str, Any]:
     return answer(classified(repo, *args, "--json", pulls=pulls))
 
 
-def zone_levels(repo: Repo, *args: str) -> dict[str, Any]:
-    return answer(command(decide_levels, "--repo", str(repo.root), *args, "--json"))
+def levels_of(repo: Repo, *args: str) -> dict[str, Any]:
+    return answer(command(zone_levels, "--repo", str(repo.root), *args, "--json"))
 
 
 def zones_of(found: dict[str, Any]) -> dict[str, str]:
@@ -185,7 +185,7 @@ def test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source(
         '\n[decisions]\nveto_hours = 48\ncontract-addition = "act"\ndirection = "ask"\n'
     )
     commit(repo, config)
-    found = zone_levels(repo)
+    found = levels_of(repo)
     assert found["veto_hours"] == 48
     rows = {r["zone"]: r for r in found["zones"]}
     assert list(rows) == [
@@ -216,7 +216,7 @@ def test_s030_5_levels_read_origin_head_or_the_ref(repo: Repo) -> None:
     commit(repo)
 
     def verdict(*args: str) -> tuple[object, object]:
-        [row] = [r for r in zone_levels(repo, *args)["zones"] if r["zone"] == "triage-verdict"]
+        [row] = [r for r in levels_of(repo, *args)["zones"] if r["zone"] == "triage-verdict"]
         return row["level"], row["source"]
 
     repo.write(CONFIG, POLICY + '\n[decisions]\ntriage-verdict = "act"\n')
@@ -235,13 +235,13 @@ def test_s030_5_the_deploy_row_shows_its_most_held_back_environment(
         '\n[autonomy.deploy]\nstaging = "act"\nproduction = "propose"\n'
     )
     commit(repo, POLICY + environments)
-    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
+    rows = {r["zone"]: r for r in levels_of(repo)["zones"]}
     assert rows["deploy"]["level"] == "ask"
 
 
 def test_s030_5_levels_text_form(repo: Repo) -> None:
     commit(repo)
-    out = text(command(decide_levels, "--repo", str(repo.root), "--text")).splitlines()
+    out = text(command(zone_levels, "--repo", str(repo.root), "--text")).splitlines()
     assert out[0] == "veto_hours: 24"
     assert out[1].split() == ["direction", "never", "floor", "ask", "default"]
     assert len(out) == 1 + 24
@@ -254,7 +254,7 @@ def test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null(
 ) -> None:
     config = POLICY + '\n[decisions]\nclean_releases = 2\n\n[decisions.earned]\nprotected = "act"\nmax_lines = 200\n'
     commit(repo, config)
-    found = zone_levels(repo)
+    found = levels_of(repo)
     assert set(found) == {"veto_hours", "zones", "refused"}  # only the rows gain a key
     earned = {r["zone"]: r["earned"] for r in found["zones"]}
     assert earned["protected"] == "act"
@@ -262,12 +262,12 @@ def test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null(
     rows = {r["zone"]: r for r in found["zones"]}
     assert (rows["protected"]["level"], rows["protected"]["source"]) == ("ask", "default")  # the level stays
     commit(repo)  # no [decisions.earned]: every row null
-    assert all(r["earned"] is None for r in zone_levels(repo)["zones"])
+    assert all(r["earned"] is None for r in levels_of(repo)["zones"])
 
 
 def test_s083_1_levels_text_shows_a_bound_under_its_zone(repo: Repo) -> None:
     commit(repo, POLICY + '\n[decisions.earned]\nprotected = "act"\nsecurity = "notify"\n')
-    out = text(command(decide_levels, "--repo", str(repo.root), "--text")).splitlines()
+    out = text(command(zone_levels, "--repo", str(repo.root), "--text")).splitlines()
     assert len(out) == 1 + 24 + 2
     security = out.index(next(line for line in out if line.startswith("security ")))
     assert out[security + 1] == "  earned notify  config [decisions.earned]"
@@ -277,12 +277,12 @@ def test_s083_1_levels_text_shows_a_bound_under_its_zone(repo: Repo) -> None:
 
 def test_s083_3_levels_list_area_record_after_protected_at_act(repo: Repo) -> None:
     commit(repo)
-    names = [r["zone"] for r in zone_levels(repo)["zones"]]
+    names = [r["zone"] for r in levels_of(repo)["zones"]]
     assert names[names.index("protected") + 1] == "area-record"
-    row = {r["zone"]: r for r in zone_levels(repo)["zones"]}["area-record"]
+    row = {r["zone"]: r for r in levels_of(repo)["zones"]}["area-record"]
     assert (row["level"], row["floor"], row["source"], row["earned"]) == ("act", None, "default", None)
     commit(repo, POLICY + '\n[decisions]\narea-record = "ask"\n')
-    row = {r["zone"]: r for r in zone_levels(repo)["zones"]}["area-record"]
+    row = {r["zone"]: r for r in levels_of(repo)["zones"]}["area-record"]
     assert (row["level"], row["source"]) == ("ask", "config")
 
 
@@ -290,7 +290,7 @@ def test_s067_1_levels_json_lists_accepted_spec_right_after_scope_at_ask_with_fl
     repo: Repo,
 ) -> None:
     commit(repo)  # a config without accepted-spec
-    zones = [{k: v for k, v in r.items() if k != "paths"} for r in zone_levels(repo)["zones"]]
+    zones = [{k: v for k, v in r.items() if k != "paths"} for r in levels_of(repo)["zones"]]
     names = [z["zone"] for z in zones]
     assert names[names.index("scope") + 1] == "accepted-spec"
     assert zones[names.index("accepted-spec")] == {
@@ -306,14 +306,14 @@ def test_s040_12_levels_list_triage_fix_and_land_from_autonomy_mapped_as_release
     repo: Repo,
 ) -> None:
     commit(repo)  # no [autonomy]: act, act, propose
-    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
+    rows = {r["zone"]: r for r in levels_of(repo)["zones"]}
     assert [rows[z] for z in ("triage", "fix", "land")] == [
         {"zone": "triage", "level": "act", "floor": None, "source": "autonomy", "paths": [], "earned": None},
         {"zone": "fix", "level": "act", "floor": None, "source": "autonomy", "paths": [], "earned": None},
         {"zone": "land", "level": "ask", "floor": None, "source": "autonomy", "paths": [], "earned": None},
     ]
     commit(repo, POLICY + '\n[autonomy]\ntriage = "observe"\nfix = "propose"\nland = "act"\nrelease = "propose"\n')
-    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
+    rows = {r["zone"]: r for r in levels_of(repo)["zones"]}
     levels = {z: (rows[z]["level"], rows[z]["source"]) for z in ("triage", "fix", "land", "release")}
     assert levels == {
         "triage": (None, "autonomy"),  # observe: no level, as release under observe

@@ -3,7 +3,7 @@
 import importlib.util
 
 from shipmill import commands
-from shipmill.commands import decide_classify, doctor, merge__checks
+from shipmill.commands import doctor, merge__checks, zone_classify
 
 from . import source_tree
 from .test_v2_imports import SRC, imports, module_name
@@ -22,8 +22,8 @@ def test_s175_13_one_module_of_v2_reads_a_branchs_rules_for_all_three() -> None:
     reading = {module_name(SRC, p) for p in source_tree.files() if READS in source_tree.source(p)}
     assert reading == {READER}
     users = {module_name(SRC, p) for p in source_tree.files() for imp in imports(SRC, p) if imp.target == READER}
-    assert users == {merge__checks.__name__, decide_classify.__name__, doctor.__name__}
-    reports = {module.__name__ for module in (doctor, merge__checks, decide_classify)}
+    assert users == {merge__checks.__name__, zone_classify.__name__, doctor.__name__}
+    reports = {module.__name__ for module in (doctor, merge__checks, zone_classify)}
     assert reports == {
         module_name(SRC, p) for p in source_tree.files() if "workflow_files.package_scripts" in source_tree.source(p)
     }
