@@ -32,6 +32,7 @@ from shipmill.domain.items.item_rules import (
     decisions_facts,
     found_hold,
     gate_rule,
+    handed_to_intake,
     held_by,
     held_rule,
     holds_facts,
@@ -444,7 +445,10 @@ class OpenRules:
             self.started.get(number),
             self.held.get(number),
         )
-        parked = parked_at(issue, row["state"], setup.marker, setup.parked_days, setup.bot_login)
+        # the rules that read the node's comments run only where parked_at would read them, as before
+        parkable = row["state"] == "TRIAGED" and setup.parked_days != 0
+        waits = parkable and (proposal(issue) or handed_to_intake(issue, setup.bot_login))
+        parked = parked_at(row["state"], setup.parked_days, issue.get("updatedAt"), waits)
         # spec 133: a check waiting until a time is read again then, with nothing changed on GitHub
         # #3839: a hold with no end of its own (an unread comment, a window that can't be read) is read again
         # by every run, since its start record holds the issue only an hour ahead of the read

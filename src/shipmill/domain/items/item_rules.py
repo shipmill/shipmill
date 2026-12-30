@@ -1447,31 +1447,6 @@ def may_veto(comment: Comment, bot_login: str | None) -> bool:
     return by_person(comment.login, comment.association, body, bot_login)
 
 
-def relayed_after(comments: Sequence[Comment], bot_login: str, asked: int) -> tuple[int, str] | None:
-    """The newest relay after the question at index asked, as (its index, who answered), or
-    None, whether it counts or not: the label's rule (`ops.label_move`, #1331), for a question its
-    caller found, such as a person's asked after the bot (#1340); comments are oldest first. A relay
-    is a comment by the --bot-login that opens with a relay marker (spec 160 section 2)"""
-    if not 0 <= asked < len(comments):
-        fail(f"relayed_after wants a question's index, got {asked} for {len(comments)} comments")
-    for i in range(len(comments) - 1, asked, -1):
-        comment = comments[i]
-        mine = same_login(comment.login, bot_login)
-        found = question_family.relay(comment.body, question_family.REPO) if mine else None
-        if found is not None:  # a relay of a question's answer names no item, so the family's repo reads it
-            return i, found.by
-    return None
-
-
-def relay_refused_to(comments: Sequence[Comment], asked: int, at: int) -> str | None:
-    """Why the relay at index at isn't counted against the question at index asked: its marker's
-    refused= (D-228); at is relayed_after's index"""
-    if not 0 <= asked < at < len(comments):
-        fail(f"relay_refused_to wants a relay after its question, got question {asked} and relay {at}")
-    found = question_family.relay(comments[at].body, question_family.REPO)
-    return None if found is None else found.refused
-
-
 def goal_plan(issue: dict[str, Any], bot_login: str | None) -> bool:
     """S-097-5: whether the issue is a goal's plan (spec 028): labelled goal-plan, and its
     newest triage comment by a trusted author (D-16) is product intake's plan verdict, its
@@ -2406,26 +2381,9 @@ def facts_asked_at(facts: ItemFacts, bot_login: str | None) -> int | None:
     return None if asked is None else kept[asked] - shift
 
 
-def asked_at(remarks: Sequence[Remark], bot_login: str | None) -> int | None:
-    """The index of the open question among comments alone, a withdrawn one left out, or None. An
-    item's reader takes facts_asked_at, which reads its body's question too (#3612)"""
-    said = remark_turns(remarks, bot_login)
-    kept = answers.standing(said)
-    asked = answers.open_question([said[i] for i in kept], bot_login)
-    return None if asked is None else kept[asked]
-
-
 def facts_answered(facts: ItemFacts, bot_login: str | None, maintainers: answers.Maintainers = None) -> str | None:
     """settled over an item's turns (item_turns): who answered its open question, or None while it waits"""
     return settled(item_turns(facts, bot_login), bot_login, maintainers)
-
-
-def remarks_answered(
-    remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers = None
-) -> str | None:
-    """settled over comments alone: who answered the open question they ask, or None while it waits.
-    An item's reader takes facts_answered, which reads its body's question too (#3612)"""
-    return settled(remark_turns(remarks, bot_login), bot_login, maintainers)
 
 
 def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | None) -> bool:
@@ -2459,11 +2417,6 @@ def facts_wait(facts: ItemFacts, bot_login: str | None, maintainers: answers.Mai
     """waits_on_decision over an item's facts: it waits until its open question is answered, and
     with no question at all"""
     return facts_answered(facts, bot_login, maintainers) is None
-
-
-def remarks_wait(remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers = None) -> bool:
-    """waits_on_decision over comments alone (remarks_answered); an item's reader takes facts_wait"""
-    return remarks_answered(remarks, bot_login, maintainers) is None
 
 
 def remark_relayed_veto(remark: Remark, bot_login: str | None, maintainers: answers.Maintainers) -> str | None:

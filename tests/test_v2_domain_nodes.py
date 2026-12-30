@@ -172,7 +172,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "in_repo",
         "inputs_of",
         "issue_links",
-        "parked_at",
         "printed_row",
         "relatives",
         "stored_of",
