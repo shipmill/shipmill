@@ -67,10 +67,13 @@ def test_a_refusal_told_with_its_fix_next_and_written_lines_reports_its_error_th
     )
 
 
-def test_a_refusal_as_said_today_reports_as_before(tmp_path: Path) -> None:
-    refused = ops.refuse(ops.Code.BAD_ARGUMENTS, "[rc] lane needs a base", "add base to [lanes.rc]")
+def test_a_refusal_as_said_reports_its_error_then_its_fix(tmp_path: Path) -> None:
+    # entry.said tells a refusal's fix and next under its line since #3841
+    refused = ops.refuse(ops.Code.BAD_ARGUMENTS, "[rc] lane needs a base", "add base to [lanes.rc]", ops.Next.GATE)
     stderr = printed(*entry.said(refused))
-    assert detail(tmp_path, stderr) == "shipmill plan failed: shipmill: BAD_ARGUMENTS: [rc] lane needs a base"
+    assert detail(tmp_path, stderr) == (
+        "shipmill plan failed: shipmill: BAD_ARGUMENTS: [rc] lane needs a base; fix: add base to [lanes.rc]"
+    )
 
 
 def test_an_error_with_no_fix_reports_as_before(tmp_path: Path) -> None:

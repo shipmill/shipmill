@@ -29,6 +29,8 @@ type Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 # a refusal's "shipmill: <error>", uvx's "error: ...", or a traceback
 DECISION = re.compile(r"^[A-Z][A-Z_]*: ")
 FAILURE = re.compile(r"^(?:shipmill: |error: |Traceback )")
+# #3841: the lines a refusal tells under its own: its fix, who's next, what it wrote; never the failure
+TOLD = re.compile(r"^shipmill: (?:fix|next|written): ")
 # spec 113 (S-113-7): the UTC time `shipmill gate` starts each of its text lines with
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
@@ -48,6 +50,8 @@ def parse_job(
     causes: list[str] | None = None  # an `error:` line's `Caused by:` chain, as uv prints it
     for stamped in (log or "").splitlines():
         line = STAMP.sub("", stamped, count=1)  # spec 113: a gate line's time, which no reader matches on
+        if TOLD.match(line):
+            continue
         if DECISION.match(line) or FAILURE.match(line):
             last, traceback = line, line.startswith("Traceback ")
             causes = [line.removeprefix("error: ")] if line.startswith("error: ") else None

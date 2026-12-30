@@ -214,6 +214,19 @@ class Refused(ShipmillError):
         """Each refusal as its stderr line reads without --json: `<CODE>: <message>`"""
         return [f"{r.code.value}: {r.message}" for r in self.refusals]
 
+    def told(self) -> list[str]:
+        """Each refusal as a command that prints its errors as lines tells it (#3841): its `lines` line as it is,
+        then `fix: <fix>`, one line for each line of a fix, unless the message already holds the fix, and
+        `next: <who>` when the next step isn't the caller's"""
+        told: list[str] = []
+        for r, line in zip(self.refusals, self.lines(), strict=True):
+            told.append(line)
+            if r.fix and r.fix not in r.message:
+                told.extend(f"fix: {part}" for part in r.fix.splitlines() if part.strip())
+            if r.next is not Next.YOU:
+                told.append(f"next: {r.next.value}")
+        return told
+
 
 HOLD_CODES = {Hold.CLOSED: Code.WINDOW_CLOSED, Hold.SPACING: Code.WINDOW_SPACING}
 """Spec 056: the code of each hold of the land window, as the merge gate refuses it and as

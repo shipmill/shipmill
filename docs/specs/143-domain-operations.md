@@ -100,6 +100,11 @@ A refusal exits 2 and writes nothing to stderr:
 - Without `--json` the output is as before, except that each refusal's stderr line starts with
   its code: `shipmill: NO_OPEN_QUESTION: <message>`. The prose a session reads now carries the
   same code as the JSON does
+- A command that prints its refusals as lines (#3841) keeps that line byte for byte and adds,
+  under it, `shipmill: fix: <fix>` when the refusal has a fix its message doesn't already hold
+  (one such line for each line of a fix), and `shipmill: next: <next>` when `next` is
+  `maintainer` or `gate`. A refusal after a write landed then names each write already made, one
+  `shipmill: written: <url>` line each, the URLs of the JSON's `written`
 
 ### Which writes move first: the relay family
 
