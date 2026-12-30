@@ -7,6 +7,78 @@ bot.
 
 ## [Unreleased]
 
+## [0.451.1] - 2026-12-30
+
+### Fixed
+
+- `shipmill operate`: a rollback always gets its incident, for tag and push environments and for answers that differ. The incident is written before the rollback starts and completed with its result, so a run that dies in between starts no second rollback and opens no second incident. When GitHub refuses the incident, the rollback starts all the same, the run exits 2 naming the refusal, and each later run tries to open the incident until it exists. Before, a rollback that worked could leave no incident and hold no lane (#3814)
+
+## [0.451.0] - 2026-12-29
+
+### Changed
+
+- Decisions: D-254 records the names the merge gate stops at beside those of D-234: a near miss of `[agents]`, of
+  `[environments]` or of the `maintainer` role (#3816)
+
+## [0.450.0] - 2026-12-29
+
+### Changed
+
+- A headless gate session may now read the installed shipmill plugin's files (`Read(~/.claude/plugins/cache/shipmill/**)` in `HEADLESS_TOOLS`), with the Read tool or a shell read, and a launch in the gate's checkout under `~/.local/share/shipmill/gates/<owner>/<repo>` adds a read of that one checkout, so a session in its own worktree can run `git -C` on it; neither grant writes anything, and no gate's session reads another gate's checkout (#2221)
+
+### Fixed
+
+- `script specs check` fails on a git conflict marker left in a spec, naming the file and the line, by the rule `script decisions check` has. A marker inside a code block counts too; an example of one is indented (#3794)
+- `script test-proof` and the merge gate no longer count the skill's own script `skills/github-pr-triage/scripts/test_proof.py` as a test file. Any other `test_*.py` beside a script still counts (#3795)
+- GitHub budget: `gh event listen` is a read, so it no longer holds the bucket's write turn while it listens and a merge beside it no longer waits five minutes; `gh event subscription list` and `view` are reads too, `create` and `delete` stay writes (#3808)
+- Gate: a tick that fails after its walk, by a failed read, a full disk or a launch that raised, no longer leaves the change marked as read, so the next tick walks again instead of waiting for another change or the sweep (#3810)
+- A trusted person's reply to a `## Check` that waits on them is read: the item reads `UNREAD`, for the agent, as after a hand-off, where it stayed `WITH_PERSON` and no session took it up. An outsider's comment still changes nothing (#3812)
+- A server error, a rate limit or an answer that isn't JSON from GitHub while it refreshes a person's expired token no longer deletes their stored login: this write goes as the App, saying so, and the next one tries again. An OAuth error GitHub names, such as `bad_refresh_token`, still deletes it (#3813)
+- A damaged item cache, or one another process keeps locked, no longer stops `script pr-gate` and `state triage`: each gives its answer and a note, `item cache: not written: <why>`, that names any item whose old row it couldn't drop (#3815)
+- A spec approval whose `until` is before its comment, or more than 168 hours after it, no longer stops the triage read for the whole repository: that spec's build issues read BLOCKED, their note naming the pull request and what is wrong, and every other issue reads as before (#3839)
+- A build issue held by an unread comment on its spec's pull request stays held in a patched triage read, where an hour after the last read it could start with nothing settled (#3839)
+- `shipmill operate`: a health answer holding a number of more than 4300 digits, or JSON nested too deep to read, no longer ends the run in an internal error. It names no version, like any answer that isn't JSON, so the check goes by its status and time alone (#3840)
+- One `shipmill gh` call waits at most 90 seconds in all, its gh helper's waits and a write's wait for its turn included, so it ends before Claude Code's two minutes and says why. It could wait five minutes for a reset, then again in the helper, and be killed with no word. A reset further away exits 75 with its time, a write whose turn doesn't come in time isn't sent and exits 75 saying so, and the call ledger holds these waits, the turn's as `turn`; `shipmill budget spend` of an older version can't read a ledger with such a line (#3842)
+
+## [0.449.0] - 2026-12-29
+
+### Fixed
+
+- `shipmill operate`: when GitHub refuses to start a tag environment's rollback, the incident now opens as failing and names GitHub's error, for failed health checks and for answers that differ; every environment is reported, the run exits 2, and no later run tries the rollback again. Before, no incident opened and the run stopped there on every pass (#3797)
+- `shipmill operate`: one environment that can't be read, or that an error stops, no longer ends the pass for the others. It is reported with its error, nothing is promoted from it or to it, the others get their checks, promotions, rollbacks and incidents, and the run still exits 2, now naming the environment. The error is on the report's last lines rather than on stderr, and `--json` gains `failed` (#3798)
+- From version 1.0.0 `shipmill status` and the gate's upgrade proposal no longer crash with an internal error when they read the repository's committed workflow files; no 0.x reads them. A committed workflow that isn't UTF-8 is an error that names the file (#3806)
+- Merge gate: a person's Request changes now withdraws that person's own earlier approval, so the pull request needs
+  a review again. Before, the approval still counted, and only GitHub's branch protection could hold the merge. A
+  new approval counts again; a comment, or another person's review, withdraws nothing, and the App's review record
+  counts as before (#3807)
+- Merge gate: a config on the default branch whose table is named almost `[agents]` or `[environments]` (at most
+  two one-letter edits away, whatever the case, such as `[agnets]`) now stops the gate, naming the key and the
+  table it was meant to be. Before, the gate dropped the table without a word and with it the questions for the
+  zones, or the hold for an open incident. What to do: rename the table; the maintainer merges that fix by hand,
+  since the gate reads the config too. Any other unknown table still stops nothing (#3816)
+- Roles: a role of `[agents.roles]` named almost `maintainer`, such as `mantainer` or `maintainers`, is now refused
+  by every command that reads the table, and stops the merge gate. Before, it loaded as another role, and the gate
+  took every admin of the repository for the maintainer. What to do: rename the role to `maintainer`, or give a
+  role that is meant to be another one a name more than two letters away. Other role names load as before (#3838)
+- Merge gate: `**/` in a Protected areas glob of `REVIEW.md` now matches no folder too, as git reads it, at the
+  glob's start and inside it. `**/*.sql` covers `schema.sql` at the repository's root, and `src/**/auth.py` covers
+  `src/auth.py`; before, a change to such a file passed without the question. Everything a glob matched it still
+  matches. A pull request that changes such a file now asks the maintainer. A glob of `[decisions.paths]` matches
+  the same way, so its level now holds for the root's files too: check a `**/` glob there that sets a level below
+  its zone's (#3829)
+- Gate: emptying `tmp/` before a headless launch keeps a worktree at any depth under it with its files, not only one on the first level; `tmp/reviews/pr-1` was deleted with its uncommitted work (#3836)
+- Gate: a change of the machine's time zone no longer makes a running headless session read as ended, which removed its clean worktree and freed its place for a second session; a session an older release recorded is still found after the upgrade (#3837)
+
+### Added
+
+- `script decisions add`, `script specs new`, `product add` and `review add-rule` reserve their number on GitHub, as the ref `refs/shipmill/ids/<prefix>-<n>`, before they write their file, so two branches never take the same one; their result says `reserved`. They now need a GitHub origin and an identity that may write, and exit 2 without them; `--unreserved` counts the number from the checkout alone, as before (#3803)
+- `script ids reserve <id>...` reserves numbers already written, such as a fork's (#3803)
+- `script ids check [--base <ref>]` exits 1 naming each number a change adds that nobody reserved; add it to your CI, with the whole history checked out (`fetch-depth: 0`) and `--base` where the default branch is not `main` (#3803)
+
+### Changed
+
+- `script decisions check` accepts a gap and ids out of order, and refuses an id that is there twice (#3803)
+
 ## [0.448.5] - 2026-12-29
 
 ### Fixed
@@ -6531,7 +6603,11 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.448.5...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.451.1...HEAD
+[0.451.1]: https://github.com/shipmill/shipmill/compare/v0.451.0...v0.451.1
+[0.451.0]: https://github.com/shipmill/shipmill/compare/v0.450.0...v0.451.0
+[0.450.0]: https://github.com/shipmill/shipmill/compare/v0.449.0...v0.450.0
+[0.449.0]: https://github.com/shipmill/shipmill/compare/v0.448.5...v0.449.0
 [0.448.5]: https://github.com/shipmill/shipmill/compare/v0.448.4...v0.448.5
 [0.448.4]: https://github.com/shipmill/shipmill/compare/v0.448.3...v0.448.4
 [0.448.3]: https://github.com/shipmill/shipmill/compare/v0.448.2...v0.448.3

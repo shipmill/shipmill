@@ -40,7 +40,7 @@ from shipmill.policy.release import (
     releases_off,
 )
 from shipmill.policy.schedule import Freeze
-from shipmill.policy.table import Invalid, LooseTable, Table, UnknownKeys, branch_name, near_miss, raw
+from shipmill.policy.table import Invalid, LooseTable, Table, UnknownKeys, branch_name, lost_table, near_miss, raw
 from shipmill.policy.trends import TrendsConfig
 from shipmill.policy.upgrade_catalogue import removed_keys
 
@@ -392,13 +392,11 @@ def _refuse_lost_tables(found: Mapping[str, Any], where: str) -> None:
     land = found.get("land")
     for key in sorted(set(land) - {"window"}) if isinstance(land, dict) else ():
         raise ShipmillError(f"{where}: [land] {key} {UNKNOWN}; did you mean {land_window.SECTION}?")
+    if lost := lost_table(found, KEYS, [DECISIONS]):
+        raise ShipmillError(f"{where}: {lost}")
     for name in sorted(set(found) - set(KEYS)):
         table = found[name]
-        if not isinstance(table, dict):
-            continue
-        if near_miss(name, [DECISIONS]):
-            raise ShipmillError(f"{where}: [{name}] is no table shipmill knows; did you mean [{DECISIONS}]?")
-        if isinstance(table.get("window"), dict):
+        if isinstance(table, dict) and isinstance(table.get("window"), dict):
             raise ShipmillError(
                 f"{where}: [{name}.window] is no table shipmill knows; did you mean {land_window.SECTION}?"
             )

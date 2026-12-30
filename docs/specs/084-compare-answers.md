@@ -110,8 +110,9 @@ the `issues` permission operate already has. A line of a body
 Changes answers: items, orders
 ```
 
-explains a difference on each probe it names. A read that fails stops the run with the
-error (Q-1), writing nothing for that environment.
+explains a difference on each probe it names. A read that fails writes nothing for that
+environment: it is reported as not read with the error, nothing is promoted from it or to it,
+the other environments get their pass, and the run exits 2 naming it (Q-1, #3798).
 
 The outcome is one deployment status on the current deployment, written with
 `auto_inactive=false` as operate's other statuses are:
@@ -224,7 +225,7 @@ tests named below (`tests/test_environments.py`, `tests/test_operate.py`,
 - S-084-3: the probe order, timeout, and read cap through `Http` (`test_s084_3_each_probe_is_a_get_twice_to_the_previous_release_and_once_to_the_new`), noise and `ignore` removal (`test_s084_3_json_noise_of_the_previous_release_is_removed`, `test_s084_3_json_answers_differ_beyond_the_ignore_pointers`), text answers and `unstable` (`test_s084_3_non_json_answers_read_the_same_only_when_identical`, `test_s084_3_a_non_json_probe_whose_previous_answers_differ_is_unstable`), holds
 - S-084-4: a difference sent again and counted only when it holds, no answer from the new release a difference, none from the previous one `unchecked` (`test_s084_4_a_difference_is_sent_again_and_counts_only_when_it_holds`, `test_s084_4_no_answer_from_the_new_release_is_a_difference`, `test_s084_4_no_answer_from_the_previous_release_leaves_a_probe_unchecked`), holds
 - S-084-5: one `success` status and no probe on later runs (`test_s084_5_same_answers_write_one_success_status_and_are_not_compared_again`), holds
-- S-084-6: `host/git.py` reads first-parent subjects and `pull_body` the issues endpoint; an explained difference writes `success` and opens nothing, bodies are read only on a difference, and a failed read writes nothing (`test_s084_6_a_difference_a_pull_request_names_is_explained`, `test_s084_6_bodies_are_read_only_when_a_difference_holds`, `test_s084_6_a_failed_read_of_a_body_stops_the_run_writing_nothing`, `test_s084_6_a_pull_requests_body_is_read_through_the_issues_endpoint`), holds
+- S-084-6: `host/git.py` reads first-parent subjects and `pull_body` the issues endpoint; an explained difference writes `success` and opens nothing, bodies are read only on a difference, and a failed read writes nothing (`test_s084_6_a_difference_a_pull_request_names_is_explained`, `test_s084_6_bodies_are_read_only_when_a_difference_holds`, `test_s084_6_a_failed_read_of_a_body_leaves_the_environment_unread_and_unpromoted`, `test_s084_6_a_pull_requests_body_is_read_through_the_issues_endpoint`), holds
 - S-084-7: one `failure` status outside the health history and the bake, promotion waiting, and no rollback to it (`test_s084_7_an_unexplained_difference_writes_one_failure_outside_health_and_promotion`, `test_s084_7_a_deployment_that_answers_differently_is_no_rollback_target`), holds
 - S-084-8: the incident opens at the first check with its title, `cause=compare`, and a body of names, paths, statuses, pointers, and lengths but no value; an old line parses as a health incident (`test_s084_8_an_unexplained_difference_opens_the_incident_at_once_quoting_no_value`, `test_s084_8_the_incident_names_both_statuses`, `test_s084_8_an_incident_line_without_a_cause_is_a_health_incident`), holds
 - S-084-9: the rollback under `act`, `propose`, the hold, and `observe`, and a comment on the tag's open incident (`test_s084_9_the_compare_rollback_follows_the_rollback_autonomy`, `test_s084_9_a_compare_failure_comments_on_the_tags_open_incident`), holds

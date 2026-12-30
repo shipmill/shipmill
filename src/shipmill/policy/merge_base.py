@@ -1,7 +1,8 @@
 """What the merge gate reads of a repo's config at its merge base: one parse of the text and the few
 settings a verdict takes from it, each checked as it is read. An unknown key, or a section the gate
 takes nothing from, stops no merge: `load`, which refuses the whole config for either, would hold
-every pull request into the branch, the one that fixes the config included"""
+every pull request into the branch, the one that fixes the config included. A mistyped name that would lose
+a guard unseen does stop it, by D-234's rule: a near miss of [agents], [environments] or the maintainer role"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -10,10 +11,15 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.label import INCIDENT
+from shipmill.policy.agents import refuse_lost_maintainer
 from shipmill.policy.autonomy import Autonomy
-from shipmill.policy.table import raw
+from shipmill.policy.settings import KEYS
+from shipmill.policy.table import CONFIG_PATH, lost_table, raw
 
 _LEVELS = [level.value for level in Autonomy]
+GUARDS = ("agents", "environments")
+"""The tables whose loss would drop a hold unseen: the zones' questions, and an open incident's"""
+FIX = "correct it in {where}; the merge gate reads this too, so the maintainer merges the fix by hand"
 _DISPATCHED = ("dispatch", "after_publish")
 """The keys of a lane that name the workflows shipmill dispatches for a tag"""
 
@@ -53,6 +59,8 @@ def read(text: str, where: str) -> BaseSettings:
     """The settings of the config's text, where naming the file and its ref. A `ShipmillError` names the
     first setting it can't read"""
     top = raw(text, where)
+    if lost := lost_table(top, KEYS, GUARDS):
+        raise ShipmillError(f"{where}: {lost} {FIX.format(where=CONFIG_PATH)}")
     agents = _section(top, "agents", where)
     maintainers = _maintainers(agents, where)
     land = top.get("land")
@@ -106,6 +114,11 @@ def _maintainers(agents: Mapping[str, Any] | None, where: str) -> frozenset[str]
     roles = None if agents is None else agents.get("roles")
     if roles is not None and not isinstance(roles, dict):
         raise ShipmillError(f"{where}: [agents.roles] is not a table")
+    for name in roles or ():
+        try:
+            refuse_lost_maintainer(name)
+        except ShipmillError as exc:
+            raise ShipmillError(f"{where}: {exc} {FIX.format(where=CONFIG_PATH)}") from None
     fillers = None if roles is None else roles.get("maintainer")
     if fillers is None:
         return frozenset()

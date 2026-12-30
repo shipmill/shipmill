@@ -13,6 +13,7 @@ from shipmill.domain.release.deployment import (
     differed,
     is_compare,
     is_health,
+    is_rollback,
     tag_of,
 )
 from shipmill.domain.release.health import Http, Probe, probe
@@ -74,7 +75,7 @@ def observe(github: OperateHub, http: Http, env: Environment, tags: Sequence[Tag
         # each failed check writes a failure status (up to rollback_after): the ones that end
         # the history are the checks failed in a row before this one, the first of them its start
         trailing = 0
-        health = [s for s in statuses if not is_compare(s)]
+        health = [s for s in statuses if not (is_compare(s) or is_rollback(s))]
         for status in reversed(health):
             if not (is_health(status) and status.state is DeploymentState.FAILURE):
                 break
@@ -115,13 +116,13 @@ def earlier(github: OperateHub, seen: Observed, tags: Sequence[Tag]) -> Iterator
 
 def previous_release(github: OperateHub, seen: Observed, tags: Sequence[Tag]) -> Previous | None:
     """The newest deployment before the current one that reached success there, on another
-    tag, whose last health check (if shipmill wrote one) didn't fail and whose answers didn't
-    differ from the release before it (spec 084)"""
+    tag, whose last health check (if shipmill wrote one) didn't fail, whose answers didn't
+    differ from the release before it (spec 084), and which shipmill didn't mark as rolled back"""
     for found in earlier(github, seen, tags):
         ours = [s for s in found.statuses if is_health(s)]
         if ours and ours[-1].state is DeploymentState.FAILURE:
             continue
-        if differed(found.statuses):
+        if differed(found.statuses) or any(is_rollback(s) for s in found.statuses):
             continue
         return found
     return None

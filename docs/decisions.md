@@ -2113,3 +2113,27 @@ entry that supersedes it, never by editing an old one.
 - Why: At `max_sessions = 1` a session starts in the gate's checkout, and `shipmill spec open` leaves the spec it pushed changed there; a session a usage limit ends leaves whatever it had. Each such edit stopped its gate until a person cleaned the folder, four times in December 2026, once for five days. Having `spec open` clean up covers no session that ends early, and a worktree per session at `max_sessions = 1` changes how every gate starts. What it costs: the copies wait for a person, and the next session doesn't take up an unfinished edit
 - Applies to: src/shipmill/ops/checkout.py, src/shipmill/host/gate_checkout.py, src/shipmill/commands/gate.py, src/shipmill/store/gate_job.py, src/shipmill/ops/host_checks.py, src/shipmill/commands/status.py, skills/github-issue-triage/references/spec-gate.md, the gate's checkout
 - Enforced by: tests/test_gate_saved_edits.py; review for the skill
+
+## D-252: A number is reserved as a ref on GitHub, which is never moved or deleted
+
+- Decided: 2026-12-29, in shipmill/shipmill#2296
+- Rule: The number of a new decision, spec, direction item or review rule is taken by creating `refs/shipmill/ids/<prefix>-<n>` before its file is written, and a create refused because the ref is there takes the next number. No command and no sweep moves or deletes such a ref: a number is used up for good, and one whose branch was abandoned is a gap. A command that can't create the ref stops, and counts the number from the checkout alone only when `--unreserved` asks for it
+- Why: The maintainer's answer on the issue. Two branches cut from one `main` took the same number from their files, and the second to land was renumbered after its text was approved. GitHub creates a ref of one name once, so the first caller has the number. A ref given back would let a number mean two things
+- Applies to: src/shipmill/domain/gate/reserved.py, src/shipmill/ops/ids.py, src/shipmill/forge/id_refs.py, src/shipmill/ops/claim.py, `refs/shipmill/ids/`, ids of decisions, specs, direction items and review rules
+- Enforced by: `tests/test_s177_reserved_numbers.py`, and `script ids check` in CI
+
+## D-254: A near miss of [agents], [environments] or the maintainer role stops the merge gate, by D-234's rule
+
+- Decided: 2026-12-29, in shipmill/shipmill#3816
+- Rule: Refines D-234, which stands otherwise. The merge gate's own read of the default branch's config (policy.merge_base) refuses, with exit 2, an undeclared top-level table whose name is a near miss of agents or environments, and a role of [agents.roles] whose name is a near miss of maintainer. Every other read of [agents.roles] refuses that role too, so policy.load, policy.judged and the write's read of [agents] do. A near miss is D-234's: at most two one-letter edits, whatever the case, and it is refused beside the right name too. The refusal names the key and the name it was probably meant to be. Any other undeclared table, a key that is no table, and a role name farther away stop nothing, and a table that lists no maintainer still loads
+- Why: Decided by the coordinating session, which took both bugs before 1.0.0 with the maintainer's approval. Dropped in silence, a mistyped [agents] loses the zones' questions, a mistyped [environments] loses the hold for an open incident, and a mistyped maintainer makes every admin of the repo the maintainer. The rule was run over the 30 connected configs that could be read on 2026-12-29: none has an undeclared table or a near miss of maintainer, and none is stopped
+- Applies to: src/shipmill/policy/merge_base.py, src/shipmill/policy/table.py, src/shipmill/policy/settings.py, src/shipmill/policy/agents.py, docs/specs/036-maintainer-roles.md, [agents], [agents.roles], [environments], unknown config keys
+- Enforced by: tests/test_3816_lost_guards.py
+
+## D-256: A headless launch is on record before its session starts, and one still starting runs while its log is locked
+
+- Decided: 2026-12-29, in shipmill/shipmill#3849
+- Rule: Refines D-17, which stands otherwise. shipmill gate writes a headless launch to gate.json twice: before the process starts, the whole launch with "starting": true and the tick's own pid and start time, and right after, with the session's pid and start time and no starting. A launch whose process did not start is taken back whole: the launch before it is put back, its claims released, its worktree removed when clean. For a launch still starting, the session runs while its tick runs, or, once the tick is gone, while a process holds the lock the session inherits on its log; with neither it has ended or never started. The gate never signals a session it found only by that lock. A gate.json without starting reads as before
+- Why: The maintainer's deputy accepted it on #3849 under a standing approval for reversible decisions. The launch was saved only after its process started, so a refused save left a session running with no record, which the next tick could not find and could start a second one beside
+- Applies to: src/shipmill/ops/session_start.py, src/shipmill/ops/session_stop.py, src/shipmill/reconcile/launching.py, src/shipmill/reconcile/running.py, src/shipmill/store/launches.py, src/shipmill/store/session_log.py, src/shipmill/host/claude_session.py, gate.json
+- Enforced by: tests/test_3809_launch_on_record.py

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import LOGS
-from shipmill.host.spec_folder import read_text
+from shipmill.host.spec_folder import read_text, ready
 
 
 class DecisionFile:
@@ -34,6 +34,10 @@ class DecisionFile:
     def text_or_none(self) -> str | None:
         """The log's text; None before its first entry"""
         return self.text() if self._file.is_file() else None
+
+    def ready(self) -> None:
+        """Refuse a path no log can be written at"""
+        ready(self._file, self.path)
 
     def write(self, text: str) -> None:
         self._file.parent.mkdir(parents=True, exist_ok=True)

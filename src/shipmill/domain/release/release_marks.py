@@ -132,7 +132,7 @@ def proposed_tag(body: str) -> Version | None:
 
 class IncidentState(StrEnum):
     FAILING = "failing"  # no rollback made: none to make, or rollback autonomy is observe
-    PROPOSED = "proposed"  # a rollback waits on --approve-rollback
+    PROPOSED = "proposed"  # a rollback waits on --approve-rollback, as one shipmill can't tell was started does
     ROLLED_BACK = "rolled-back"  # shipmill started the rollback
     STOPPED = "stopped"  # the rollback's tag fails its checks too: no second rollback
     HEALTHY = "healthy"  # healthy again, on the bad tag or the rollback's

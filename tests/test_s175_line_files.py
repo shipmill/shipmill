@@ -42,7 +42,7 @@ def test_s175_1_s175_2_each_command_runs_from_commands_alone(words: tuple[str, s
 @pytest.mark.parametrize(
     ("argv", "removed", "added"),
     [
-        (["add", "users", "A seller"], [], ["- U-2: A seller"]),
+        (["add", "users", "A seller", "--unreserved"], [], ["- U-2: A seller"]),
         (["edit", "Q-1", "Boxed"], ["- Q-1: Every widget is tested"], ["- Q-1: Boxed"]),
         (["retire", "G-3"], ["- G-3: Buyers can track a widget"], []),
         (["measure", "G-3", "human_touch <= 20%"], [], ["  measure: human_touch <= 20%"]),
@@ -87,7 +87,8 @@ def test_s175_1_an_id_retired_by_the_command_is_never_handed_out_again(
     assert product(root, "retire", "G-3") == review(root, "retire", "I-3") == 0
     commit(root, {}, "retire both")
     capsys.readouterr()
-    assert product(root, "add", "goals", "New") == review(root, "add-rule", "New") == 0
+    assert product(root, "add", "goals", "New", "--unreserved") == 0
+    assert review(root, "add-rule", "New", "--unreserved") == 0
     assert capsys.readouterr().out == "- G-4: New\n- I-4: New\n"
 
 

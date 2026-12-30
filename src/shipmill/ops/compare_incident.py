@@ -2,20 +2,18 @@
 request explains, an incident at once, with the rollback a failed health check makes"""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.answers import Difference, JsonPath
-from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.deployment import DeploymentState
-from shipmill.domain.release.incident_issue import Incident, compare_incident_title
-from shipmill.domain.release.lane import Lane
+from shipmill.domain.release.incident_issue import Incident, compare_incident_title, rollback_lines, with_rollback
 from shipmill.domain.release.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.domain.release.tag import Tag
 from shipmill.domain.release.version import Version
+from shipmill.ops.incident_opening import holds_line, open_and_roll_back, roll_back_again
 from shipmill.ops.observed import Observed
 from shipmill.ops.operate_hub import OperateHub, Starts
-from shipmill.ops.rollback import Rollback, roll_back
+from shipmill.ops.rollback import Rollback, plan_rollback, start_rollback
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.environments import Probe as DeclaredProbe
 from shipmill.policy.settings import Settings
@@ -83,7 +81,6 @@ def compare_incident_body(policy: Settings, seen: Observed, compared: Compared, 
     either answer, since an incident is an issue anyone with read access sees"""
     assert seen.tag is not None
     env = seen.env.name
-    lanes = ", ".join(str(lane) for lane in Lane if lane in policy.blocker_lanes)
     lines = [
         IncidentMark(env, rollback.state, tag=seen.tag, to=rollback.to, cause=Cause.COMPARE).pair(),
         f"**{env}** answers differently on **{seen.tag.tag}** than on **{compared.previous.tag}**, the release"
@@ -91,18 +88,11 @@ def compare_incident_body(policy: Settings, seen: Observed, compared: Compared, 
         "",
         *_difference_lines(compared, seen.tag),
         "",
-        f"**Rollback**: {rollback.text}.",
+        *rollback_lines(rollback.text, rollback.how),
     ]
-    if rollback.how:
-        lines += ["", *rollback.how]
     passes = "that passes its health check" if seen.env.health is not None else "whose deployment reaches success"
-    lines += [
-        "",
-        f"While this issue is open, the {lanes} lanes don't release: the `{policy.operate.incident_label}`"
-        " label holds them like the blocker label. Close it once resolved, by hand or with a hotfix pull"
-        f' request\'s "Fixes #N". shipmill comments here once {env} runs a tag other than {seen.tag.tag} {passes},'
-        " and doesn't roll back a second time if the rollback fails its checks too.",
-    ]
+    comments = f"once {env} runs a tag other than {seen.tag.tag} {passes}, and doesn't roll back a second time"
+    lines += ["", holds_line(policy, f"{comments} if the rollback fails its checks too.")]
     return "\n".join(lines) + "\n"
 
 
@@ -116,9 +106,10 @@ def _compare_incident(
     known: Sequence[Incident],
     hold: Hold,
     dry_run: bool,
-) -> str:
+) -> Rollback | str:
     """Open the environment's incident for answers that differ, at once, and roll back as a
-    failed health check does; comment on the tag's open incident instead of opening another"""
+    failed health check does; comment on the tag's open incident instead of opening another.
+    What it did, or the rollback it made or tried"""
     assert seen.tag is not None
     env = seen.env.name
     would = "would " if dry_run else ""
@@ -127,34 +118,41 @@ def _compare_incident(
         incident = opened[0]
         # an incident healthy again is rolled back for this as for a failed check; any other
         # has its rollback made, proposed, or stopped already
-        rollback = (
-            roll_back(policy, github, dispatcher, seen, tags, hold, dry_run)
-            if incident.state is IncidentState.HEALTHY
-            else None
-        )
+        did = f"{would}comment on incident #{incident.number}: answers differently"
+        text = [f"{env} answers differently on {seen.tag.tag} than {compared.previous.tag}.", ""]
+        text += _difference_lines(compared, seen.tag)
+        if incident.state is not IncidentState.HEALTHY:
+            if not dry_run:
+                github.comment_issue(incident.number, "\n".join(text))
+                moved = incident.moved(incident.state, incident.to, Cause.COMPARE)
+                github.update_issue(incident.number, incident.issue.title, moved)
+            return did
+        rollback = plan_rollback(policy, github, seen, tags, hold, dry_run)
         if not dry_run:
-            text = [f"{env} answers differently on {seen.tag.tag} than {compared.previous.tag}.", ""]
-            text += _difference_lines(compared, seen.tag)
-            if rollback is not None:
-                text += ["", f"**Rollback**: {rollback.text}.", *(("", *rollback.how) if rollback.how else ())]
+            rollback = roll_back_again(
+                github,
+                incident.number,
+                incident.issue.title,
+                lambda now: with_rollback(incident.moved(now.state, now.to, Cause.COMPARE), now.text, now.how),
+                rollback,
+                lambda planned: start_rollback(github, dispatcher, seen.env, planned),
+            )
+            text += ["", *rollback_lines(rollback.text, rollback.how)]
             github.comment_issue(incident.number, "\n".join(text))
-            state, to = (rollback.state, rollback.to) if rollback is not None else (incident.state, incident.to)
-            github.update_issue(incident.number, incident.issue.title, incident.moved(state, to, Cause.COMPARE))
-        tail = f"; {rollback.text}" if rollback is not None else ""
-        return f"{would}comment on incident #{incident.number}: answers differently{tail}"
-    rollback = roll_back(policy, github, dispatcher, seen, tags, hold, dry_run)
+        return replace(rollback, text=f"{did}; {rollback.text}")
+    planned = plan_rollback(policy, github, seen, tags, hold, dry_run)
     if dry_run:
-        return f"would open an incident; {rollback.text}"
-    fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
-    try:
-        number = github.create_issue(
-            compare_incident_title(env, seen.tag, compared.previous),
-            compare_incident_body(policy, seen, compared, rollback),
-            (policy.operate.incident_label,),
-        )
-    except ShipmillError as exc:
-        raise ShipmillError(f"{exc}; if GitHub refused it (403): {fix}") from exc
-    return f"opened incident #{number}; {rollback.text}"
+        return replace(planned, text=f"would open an incident; {planned.text}")
+    return open_and_roll_back(
+        policy,
+        github,
+        seen,
+        Cause.COMPARE,
+        compare_incident_title(env, seen.tag, compared.previous),
+        lambda rollback: compare_incident_body(policy, seen, compared, rollback),
+        planned,
+        lambda planned: start_rollback(github, dispatcher, seen.env, planned),
+    )
 
 
 def mark_compared(
@@ -167,14 +165,18 @@ def mark_compared(
     known: Sequence[Incident],
     hold: Hold,
     dry_run: bool,
-) -> str:
+) -> Rollback | str:
     """Write the compare's status, and for a difference no pull request explains, its incident
-    first: if opening it fails, the next run compares again and tries again"""
+    first: if opening it fails, the next run compares again and tries again. What it did, or the
+    rollback its incident made or tried, whose refusal ends the run in exit 2"""
     assert seen.current is not None
     mark = "would mark" if dry_run else "marked"
-    done = [f"{compared.text}, {mark} {compared.state}"]
+    marked = f"{compared.text}, {mark} {compared.state}"
+    did: Rollback | str | None = None
     if compared.state is DeploymentState.FAILURE:
-        done.append(_compare_incident(policy, github, dispatcher, seen, compared, tags, known, hold, dry_run))
+        did = _compare_incident(policy, github, dispatcher, seen, compared, tags, known, hold, dry_run)
     if not dry_run:
         github.create_deployment_status(seen.current.id, compared.state, compared.description)
-    return "; ".join(done)
+    if isinstance(did, Rollback):
+        return replace(did, text=f"{marked}; {did.text}")
+    return marked if did is None else f"{marked}; {did}"

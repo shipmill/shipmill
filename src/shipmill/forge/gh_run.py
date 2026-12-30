@@ -15,9 +15,18 @@ from typing import TextIO, cast
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.forge import gh_call
-from shipmill.forge.budget import BudgetRecord, Clock, Priority, admit, priority_of, run_relayed
+from shipmill.forge.budget import (
+    BudgetRecord,
+    Clock,
+    Priority,
+    Waits,
+    admit,
+    note_admission,
+    priority_of,
+    run_relayed,
+)
 from shipmill.forge.call_ledger import host_ledger
-from shipmill.forge.call_path import call
+from shipmill.forge.call_path import call, wrapped
 from shipmill.forge.gh_kind import WRITE_UNSURE, is_read, on_terminal, retried, unsure
 from shipmill.forge.gh_text import BodyRead
 
@@ -110,8 +119,9 @@ def _spawn(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProce
 def read_gh(argv: Sequence[str], env: Mapping[str, str], pause: Callable[[float], None] = time.sleep) -> int:
     """A read run through `forge.call` by our own runner: once more after GH_PAUSE on a transient failure, after
     GitHub's wait up to GH_LIMIT_WAIT on a rate limit, never after the budget shim waited
-    (S-011-23); the last run's stdout and stderr written once it is done"""
-    done = call(argv, execute=lambda words: _spawn(words, env), pause=pause, folder=budget_folder)
+    (S-011-23), neither past the end env sets for the call's waits (#3842); the last run's stdout and stderr
+    written once it is done"""
+    done = call(argv, env=env, execute=lambda words: _spawn(words, env), pause=pause, folder=budget_folder)
     _write(sys.stdout, done.stdout)
     _write(sys.stderr, done.stderr)
     return _code(done.returncode)
@@ -268,9 +278,47 @@ class Runs:
     routed: GhRunner = run_routed
 
 
-def admitted(argv: Sequence[str], env: Mapping[str, str], folder: Path, bucket: Bucket) -> int | None:
+def admitted(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    folder: Path,
+    bucket: Bucket,
+    waits: Waits | None = None,
+    *,
+    wait: bool = True,
+) -> int | None:
     """None once the bucket admits the call at a session's priority, else the exit code that refuses it
     (S-114-3). It goes by the host's record as it stands, reads no rate, and takes no write turn: in a
-    session its gh is the session's gh helper, which does both, and the gates' ticks keep the record read"""
+    session its gh is the session's gh helper, which does both, and the gates' ticks keep the record read.
+    wait False leaves a near reset to the budget call behind this one"""
     priority = priority_of(argv[1:], Priority.SESSION, env)
-    return admit(BudgetRecord(folder), bucket, priority, argv[1:], lambda: None, Clock())
+    waits = waits or Waits.of(Priority.SESSION, env, Clock())
+    return admit(BudgetRecord(folder), bucket, priority, argv[1:], lambda: None, waits.clock, waits=waits, wait=wait)
+
+
+def run_admitted(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    folder: Path,
+    bucket: Bucket,
+    clock: Clock,
+    run: Callable[[], tuple[int, str]],
+    *,
+    captured: bool,
+    terminal: Callable[[], bool] = on_terminal,
+) -> tuple[int, str]:
+    """run's exit code and output once the bucket admits argv, else the refusal's code. A budget call runs
+    behind this one when gh is the session's gh helper, or when run captures gh's output through `forge.call`
+    (captured, off a terminal): it waits out a near reset, and its ledger line holds the wait. With none
+    behind it the wait is taken here, and it or a refusal gets a line of its own; a call that waited for
+    nothing gets none, as before (#3842)"""
+    started = clock.now()
+    waits = Waits.of(Priority.SESSION, env, clock)
+    behind = wrapped(Path(argv[0])) or (captured and not terminal())
+    refused = admitted(argv, env, folder, bucket, waits, wait=not behind)
+    code, out = run() if refused is None else (refused, "")
+    if refused is not None or waits.taken:
+        priority = priority_of(argv[1:], Priority.SESSION, env)
+        ledger = BudgetRecord(folder)
+        note_admission(ledger, bucket, priority, argv, env, started, waits, code, refused=refused is not None)
+    return code, out

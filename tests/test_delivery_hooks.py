@@ -610,7 +610,7 @@ def test_3593_every_command_gh_has_is_a_write_or_no_write_of_github() -> None:
         "codespace": "code cp jupyter list ls logs ports ssh view",
         "config": "clear-cache ls set",
         "discussion": "list ls view",
-        "event": "listen subscription",  # listen may subscribe, but it is there to read events
+        "event": "subscription",
         "extension": "browse create install ls remove search upgrade",
         "gist": "clone ls",
         "gpg-key": "list ls",

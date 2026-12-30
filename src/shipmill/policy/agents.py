@@ -23,7 +23,7 @@ from shipmill.domain.grammar import LOGIN, is_plain_repo
 from shipmill.policy.autonomy import AutonomyPolicy
 from shipmill.policy.refused_key import KeyCode, RefusedKey
 from shipmill.policy.sandbox import SandboxConfig
-from shipmill.policy.table import CONFIG_PATH, LooseTable, Table, raw
+from shipmill.policy.table import CONFIG_PATH, LooseTable, Table, near_miss, raw
 
 _MAX_HOURS = 7 * 24  # a week
 _PRUNE_HOURS = 6  # the gate's prune runs this often by default (spec 045, D-56)
@@ -260,6 +260,13 @@ def filler(text: str) -> Filler:
     return Team.parse(text) if text.startswith("@") else Login(text)
 
 
+def refuse_lost_maintainer(name: str) -> None:
+    """Refuse a role's name that is a near miss of maintainer (D-234's rule): the table would list no maintainer,
+    and each reader would fall back to another person unseen (#3838)"""
+    if name != MAINTAINER and near_miss(name, [MAINTAINER]):
+        raise RolesError(f"{ROLES} {name} is too close to {MAINTAINER} to be another role; did you mean {MAINTAINER}?")
+
+
 @dataclass(frozen=True, slots=True)
 class Role:
     """A role as [agents.roles] lists it; no fillers: nobody fills it yet"""
@@ -278,6 +285,7 @@ class Role:
     @classmethod
     def parse(cls, key: str, value: object) -> Role:
         name = RoleName(key)
+        refuse_lost_maintainer(key)
         if isinstance(value, dict):
             raise RolesError(
                 f"{ROLES} {key}: agent-filled roles aren't supported yet; list GitHub logins and @org/team entries"

@@ -8,6 +8,8 @@ from typing import Protocol
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import decision_log
 from shipmill.domain.gate.decision_log import PREAMBLE, UNTIL
+from shipmill.domain.gate.reserved import Series
+from shipmill.ops.ids import Numbers, Taken
 from shipmill.policy.decide import ZONES, DecisionPolicy, Level, Zone
 
 
@@ -16,6 +18,10 @@ class LogFile(Protocol):
 
     def text_or_none(self) -> str | None:
         """Its text; None before the first entry"""
+        ...
+
+    def ready(self) -> None:
+        """Refuse a log that can't be written"""
         ...
 
     def write(self, text: str) -> None:
@@ -53,8 +59,9 @@ def zone_field(zone: str, policy: DecisionPolicy, where: str, decided: dt.dateti
     return f"{zone} (notify, veto until {until.strftime(UNTIL)})"
 
 
-def add(log: LogFile, rule: Rule) -> str:
-    """Append the rule as the log's next entry and mark the one it supersedes; its id"""
+def add(log: LogFile, rule: Rule, numbers: Numbers) -> Taken:
+    """Append the rule as the log's next entry and mark the one it supersedes; the number it took, once
+    nothing else can refuse it"""
     fields = {
         "Decided": f"{rule.date}, in {rule.source}",
         "Rule": rule.rule,
@@ -64,6 +71,9 @@ def add(log: LogFile, rule: Rule) -> str:
         **({} if rule.zone is None else {"Zone": rule.zone}),
         **({} if rule.supersedes is None else {"Supersedes": rule.supersedes}),
     }
-    number, text = decision_log.appended(log.text_or_none() or PREAMBLE, rule.title, fields, tuple(ZONES))
-    log.write(text)
-    return f"D-{number}"
+    log.ready()
+    text = log.text_or_none() or PREAMBLE
+    entries = decision_log.addable(text, fields, tuple(ZONES))
+    taken = numbers.take(Series.DECISION, (entry.number for entry in entries))
+    log.write(decision_log.appended(text, taken.id.number, rule.title, fields))
+    return taken

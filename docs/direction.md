@@ -134,7 +134,7 @@ still lands through a pull request:
 | `shipmill product check [--ref REF] [--local]` | Exits 1 naming the file, line, and rule broken; 0 when well formed. `--ref` reads the files as committed at a git ref, such as `origin/main`, instead of the working tree; exits 1 with `no docs/product.md at <ref>` when the file is absent there, and 2 for a ref git can't resolve. `--local` reads only this checkout's direction, never the product home's (spec 071) |
 | `shipmill product show [--section NAME] [--local] [--json \| --text]` | Prints the direction, or some sections (`mission`, `users`, `goals`, `non-goals`, `quality`), moved ones resolved: as Markdown on a terminal or with `--text`, else as JSON, a section not asked null |
 | `shipmill product ids [--json]` | Lists every id with its text, one per line |
-| `shipmill product add <users\|goals\|non-goals\|quality> "<text>"` | Appends an item with the next id, one above any the file's history held, and prints it |
+| `shipmill product add <users\|goals\|non-goals\|quality> "<text>"` | Appends an item with the next id, above any the file's history held, and prints it. The id is reserved on GitHub first (below) |
 | `shipmill product edit <id> "<text>"` | Rewrites one item's text; its id stays |
 | `shipmill product retire <id>` | Removes one item; its id is never handed out again |
 | `shipmill product measure <G-n> "<metric> <comparison> <target>"` | Writes the goal's measure line, or replaces the one it has (spec 027); `--clear` removes it |
@@ -146,10 +146,19 @@ still lands through a pull request:
 
 Run each as `uvx shipmill==<plugin version> product ...`, the plugin's release (D-160).
 
+`product add` and `review add-rule` reserve their id as a ref on GitHub, `refs/shipmill/ids/G-27`,
+so two branches never take the same one (spec 177). They write as the identity `[agents]` sets, and
+exit 2 without writing when they can't reach GitHub or no identity may write. With `--unreserved`
+they count the id from the checkout alone, as in a fork, where another branch may take the same one;
+`shipmill script ids reserve G-27` reserves it later. `shipmill script ids check` in your CI refuses a
+change that adds an id nobody reserved; check out the whole history for it (`fetch-depth: 0`), and pass
+`--base origin/<branch>` where the default branch is not `main`.
+
 Each takes `--repo DIR` (default: the current directory). An edit command exits 2 without
 writing when the file doesn't pass `check` first. Off a terminal, or with `--json`, `check` and the
 edits print one JSON object: `check` gives `well_formed` and `problems`, a line for each rule
-broken, and an edit its `act` (`written`, `removed` or `nothing`), `file`, `line` and `text`. On a
+broken, and an edit its `act` (`written`, `removed` or `nothing`), `file`, `line` and `text`, with
+`reserved` for an added item. On a
 terminal, or with `--text`, they print the lines alone. In a session with the shipmill plugin,
 an edit of the direction runs `shipmill product check --local` right away and shows a broken line
 with its number. A goal you retire that an unbuilt spec still serves makes `specs.py check`

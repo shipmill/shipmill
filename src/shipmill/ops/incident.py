@@ -1,26 +1,33 @@
 """The incident issue of an environment that fails its health checks: opened once per environment and bad release,
-or a push environment's bad commit (spec 125), with the rollback it made or proposes, then commented on"""
+or a push environment's bad commit (spec 125), with the rollback it made or proposes (`ops.incident_opening` orders
+the two), then commented on"""
 
 import datetime as dt
 import urllib.parse
 from collections.abc import Sequence
 from dataclasses import replace
 
-from shipmill.domain.errors import ShipmillError
-from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.incident_issue import (
     CommitIncident,
     Incident,
     commit_incident_title,
     incident_title,
-    read_incident,
+    rollback_lines,
+    with_rollback,
 )
-from shipmill.domain.release.lane import Lane
 from shipmill.domain.release.release_marks import Cause, IncidentMark, IncidentState
 from shipmill.domain.release.tag import Tag
+from shipmill.ops.incident_opening import holds_line, open_and_roll_back, roll_back_again
 from shipmill.ops.observed import Observed, running
 from shipmill.ops.operate_hub import OperateHub, Starts
-from shipmill.ops.rollback import CommitRollback, Rollback, push_roll_back, roll_back
+from shipmill.ops.rollback import (
+    CommitRollback,
+    Rollback,
+    plan_commit_rollback,
+    plan_rollback,
+    start_commit_rollback,
+    start_rollback,
+)
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.settings import Settings
 
@@ -38,18 +45,10 @@ def is_web(url: str) -> bool:
     return urllib.parse.urlsplit(url).scheme in ("http", "https")
 
 
-def incidents(policy: Settings, github: OperateHub) -> list[Incident | CommitIncident]:
-    """The incidents shipmill opened, a tag's and a commit's, open and closed, newest first"""
-    found = (read_incident(i) for i in github.labelled_issues(policy.operate.incident_label))
-    return [i for i in found if i is not None]
-
-
 def _incident_details(policy: Settings, seen: Observed, text: str, how: Sequence[str]) -> list[str]:
     """An incident body's lines after its first sentence: the health check, the last check,
     the body excerpt, the rollback, and what holds the lanes"""
     assert seen.probe is not None and seen.env.health is not None
-    env = seen.env.name
-    lanes = ", ".join(str(lane) for lane in Lane if lane in policy.blocker_lanes)
     lines = [
         "",
         f"- Health check: `{shown_url(seen.env.health)}`",
@@ -57,16 +56,8 @@ def _incident_details(policy: Settings, seen: Observed, text: str, how: Sequence
     ]
     if seen.probe.excerpt:
         lines.append(f"- Body: `{seen.probe.excerpt}`")
-    lines += ["", f"**Rollback**: {text}."]
-    if how:
-        lines += ["", *how]
-    lines += [
-        "",
-        f"While this issue is open, the {lanes} lanes don't release: the `{policy.operate.incident_label}`"
-        " label holds them like the blocker label. Close it once resolved, by hand or with a hotfix pull"
-        f" request's \"Fixes #N\". shipmill comments here when {env} is healthy again, and doesn't roll back"
-        " a second time if the rollback fails its checks too.",
-    ]
+    comments = f"when {seen.env.name} is healthy again, and doesn't roll back a second time if the rollback fails"
+    lines += ["", *rollback_lines(text, how), "", holds_line(policy, f"{comments} its checks too.")]
     return lines
 
 
@@ -122,6 +113,12 @@ def _healthy_again(
     return f"{'would ' if dry_run else ''}comment on incident #{incident.number}: healthy again"
 
 
+def _again(seen: Observed, detail: str, rollback: Rollback | CommitRollback) -> str:
+    """The comment on an incident that was healthy again and fails its checks once more"""
+    first = f"{seen.env.name} fails its health checks again on {running(seen)} ({detail})."
+    return "\n".join([first, "", *rollback_lines(rollback.text, rollback.how)])
+
+
 def push_incident(
     policy: Settings,
     github: OperateHub,
@@ -161,28 +158,34 @@ def push_incident(
             " another only if it fails again after recovering"
         )
     if incident is None:
-        rollback = push_roll_back(policy, github, dispatcher, seen, hold, dry_run)
+        planned = plan_commit_rollback(policy, github, seen, hold, dry_run)
         if dry_run:
-            return replace(rollback, text=f"would open an incident; {rollback.text}")
-        fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
-        try:
-            number = github.create_issue(
-                commit_incident_title(env, sha),
-                commit_incident_body(policy, seen, rollback, now),
-                (policy.operate.incident_label,),
-            )
-        except ShipmillError as exc:
-            raise ShipmillError(f"{exc}; if GitHub refused it (403): {fix}") from exc
-        return replace(rollback, text=f"opened incident #{number}; {rollback.text}")
+            return replace(planned, text=f"would open an incident; {planned.text}")
+        return open_and_roll_back(
+            policy,
+            github,
+            seen,
+            Cause.HEALTH,
+            commit_incident_title(env, sha),
+            lambda rollback: commit_incident_body(policy, seen, rollback, now),
+            planned,
+            lambda planned: start_commit_rollback(github, dispatcher, seen.env, planned),
+        )
     if incident.commit == sha:
         if incident.state is not IncidentState.HEALTHY:
             return f"incident #{incident.number} open ({incident.state})"
-        rollback = push_roll_back(policy, github, dispatcher, seen, hold, dry_run)
+        again = incident
+        rollback = plan_commit_rollback(policy, github, seen, hold, dry_run)
         if not dry_run:
-            text = [f"{env} fails its health checks again on {running(seen)} ({seen.probe.detail}).", ""]
-            text += [f"**Rollback**: {rollback.text}.", *(("", *rollback.how) if rollback.how else ())]
-            github.comment_issue(incident.number, "\n".join(text))
-            github.update_issue(incident.number, incident.issue.title, incident.moved(rollback.state, rollback.to))
+            rollback = roll_back_again(
+                github,
+                incident.number,
+                incident.issue.title,
+                lambda now: with_rollback(again.moved(now.state, now.to), now.text, now.how),
+                rollback,
+                lambda planned: start_commit_rollback(github, dispatcher, seen.env, planned),
+            )
+            github.comment_issue(incident.number, _again(seen, seen.probe.detail, rollback))
         return replace(rollback, text=f"{would}comment on incident #{incident.number}: failing again; {rollback.text}")
     # the environment runs the rollback's commit, and that fails its checks too
     if incident.state is IncidentState.STOPPED:
@@ -207,8 +210,10 @@ def tag_incident(
     hold: Hold,
     now: dt.datetime,
     dry_run: bool,
-) -> str | None:
-    """Open, comment on, or roll back for this environment's incident; what it did"""
+) -> Rollback | str | None:
+    """Open, comment on, or roll back for this environment's incident; what it did, or the
+    rollback of an incident it opened or commented on, whose refusal ends the run in exit 2
+    once every environment is reported"""
     if seen.current is None or seen.tag is None:
         return None
     if seen.env.health is None:
@@ -251,30 +256,35 @@ def tag_incident(
             " another only if it fails again after recovering"
         )
     if incident is None:
-        rollback = roll_back(policy, github, dispatcher, seen, tags, hold, dry_run)
+        planned = plan_rollback(policy, github, seen, tags, hold, dry_run)
         if dry_run:
-            return f"would open an incident; {rollback.text}"
-        fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
-        try:
-            number = github.create_issue(
-                incident_title(env, seen.tag),
-                incident_body(policy, seen, rollback, now),
-                (policy.operate.incident_label,),
-            )
-        except ShipmillError as exc:
-            raise ShipmillError(f"{exc}; if GitHub refused it (403): {fix}") from exc
-        return f"opened incident #{number}; {rollback.text}"
+            return replace(planned, text=f"would open an incident; {planned.text}")
+        return open_and_roll_back(
+            policy,
+            github,
+            seen,
+            Cause.HEALTH,
+            incident_title(env, seen.tag),
+            lambda rollback: incident_body(policy, seen, rollback, now),
+            planned,
+            lambda planned: start_rollback(github, dispatcher, seen.env, planned),
+        )
     if incident.tag == seen.tag:
         if incident.state is not IncidentState.HEALTHY:
             return f"incident #{incident.number} open ({incident.state})"
-        rollback = roll_back(policy, github, dispatcher, seen, tags, hold, dry_run)
+        again = incident
+        rollback = plan_rollback(policy, github, seen, tags, hold, dry_run)
         if not dry_run:
-            text = [f"{env} fails its health checks again on {seen.tag.tag} ({seen.probe.detail}).", ""]
-            text += [f"**Rollback**: {rollback.text}.", *(("", *rollback.how) if rollback.how else ())]
-            github.comment_issue(incident.number, "\n".join(text))
-            moved = incident.moved(rollback.state, rollback.to)
-            github.update_issue(incident.number, incident.issue.title, moved)
-        return f"{would}comment on incident #{incident.number}: failing again; {rollback.text}"
+            rollback = roll_back_again(
+                github,
+                incident.number,
+                incident.issue.title,
+                lambda now: with_rollback(again.moved(now.state, now.to), now.text, now.how),
+                rollback,
+                lambda planned: start_rollback(github, dispatcher, seen.env, planned),
+            )
+            github.comment_issue(incident.number, _again(seen, seen.probe.detail, rollback))
+        return replace(rollback, text=f"{would}comment on incident #{incident.number}: failing again; {rollback.text}")
     # the environment runs the rollback's tag, and that fails its checks too
     if incident.state is IncidentState.STOPPED:
         return f"incident #{incident.number}: the rollback to {seen.tag.tag} fails too; waiting for a person"

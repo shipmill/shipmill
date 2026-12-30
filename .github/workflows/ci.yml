@@ -89,10 +89,12 @@ jobs:
         env:
           PARENT: ${{ steps.map.outputs.parent }}
         run: uv run python -m tests.selection miss --parent "$PARENT" test-map.json.gz
-      - name: Check the specs, and that a test proves each criterion of a built one
+      - name: Check the specs, that a test proves each criterion of a built one, the decisions, and the new ids
         run: |
           uv run shipmill script specs check
           uv run shipmill script specs coverage
+          uv run shipmill script decisions check
+          uv run shipmill script ids check
       - name: Check the product direction and the review rubric (spec 024)
         run: |
           uv run shipmill product check

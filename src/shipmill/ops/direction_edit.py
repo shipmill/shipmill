@@ -8,8 +8,10 @@ from dataclasses import dataclass, replace
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.reserved import Series
 from shipmill.domain.items.goal import GoalEnd, GoalKind, Horizon
-from shipmill.ops.line_edit import Act, Document, Files, LineEdited, LineText
+from shipmill.ops.ids import Numbers
+from shipmill.ops.line_edit import Act, Document, Files, LineAdded, LineEdited, LineText
 from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import (
@@ -41,9 +43,10 @@ class DirectionEdit:
     files: Files
     product: Callable[[], ProductConfig | None]
 
-    def add(self, section: Section, text: LineText) -> LineEdited:
-        """Append `- <id>: <text>` to the section with the next id, one above the highest its prefix
-        ever had in docs/product.md or under docs/product/ on the current branch, or has now"""
+    def add(self, section: Section, text: LineText, numbers: Numbers) -> LineAdded:
+        """Append `- <id>: <text>` to the section with the next id, above the highest its prefix ever had
+        in docs/product.md or under docs/product/ on the current branch, or has now. The number is taken
+        once a trial of the edit passes, so a refused one uses none up"""
         prefix = section.prefix
         if prefix is None:
             raise ShipmillError(f"`## {section.value}` is prose, not items; edit it in {DIRECTION} by hand")
@@ -51,14 +54,20 @@ class DirectionEdit:
         body = bodies[section]
         held = self.files.numbers((DIRECTION, _MOVED), prefix.value)
         held |= {item.id.number for item in found.all_items() if item.id.prefix is prefix}
-        line = f"- {DirectionItem(ItemId(prefix, max(held, default=0) + 1), str(text))}"
-        document = self._document(body)
-        filled = body.filled()
-        if filled:
-            index = document.insert(filled[-1][0], [line])  # right after the last item
-        else:
-            index = document.insert(document.section_start(body.heading - 1), [line], pad=True)
-        return self._write(body, document, Act.WRITTEN, index + 1, line)
+
+        def placed(number: int) -> tuple[Document, int, str]:
+            line = f"- {DirectionItem(ItemId(prefix, number), str(text))}"
+            document = self._document(body)
+            filled = body.filled()
+            if filled:
+                return document, document.insert(filled[-1][0], [line]), line  # right after the last item
+            return document, document.insert(document.section_start(body.heading - 1), [line], pad=True), line
+
+        self._vetted(body, placed(max(held, default=0) + 1)[0])
+        self.files.ready(body.path.as_posix())
+        taken = numbers.take(Series(prefix.value), held)
+        document, index, line = placed(taken.id.number)
+        return LineAdded.of(self._write(body, document, Act.WRITTEN, index + 1, line), taken.reserved)
 
     def edit(self, id: ItemId, text: LineText) -> LineEdited:
         """Rewrite one item's text; its id stays"""
@@ -209,15 +218,20 @@ class DirectionEdit:
         return Document(self.files.text(body.path.as_posix()) or "")
 
     def _write(self, body: Body, document: Document, act: Act, line: int, text: str) -> LineEdited:
-        """Write the edited file only when the direction it leaves passes `product check`; else refuse
-        with the lines `check` would give, writing nothing (S-105-8)"""
+        """Write the edited file, once `_vetted`"""
+        self._vetted(body, document)
+        path = body.path.as_posix()
+        self.files.write(path, document.text())
+        return LineEdited(self.command, act, path, line, text)
+
+    def _vetted(self, body: Body, document: Document) -> None:
+        """Refuse an edited file that leaves a direction failing `product check`, with the lines `check` would
+        give (S-105-8)"""
         path, pending = body.path.as_posix(), document.text()
         after = direction.read_own(lambda name: pending if name == path else self.files.text(name), self.product)
         _well_formed(
             after, f"the edit would leave {DIRECTION} failing `{cli_command()} product check`, so nothing was written"
         )
-        self.files.write(path, pending)
-        return LineEdited(self.command, act, path, line, text)
 
 
 def _well_formed(reading: DirectionReading, why: str) -> Direction:

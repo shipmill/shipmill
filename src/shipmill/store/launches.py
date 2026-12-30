@@ -3,23 +3,30 @@ writing the launches, whose types are `domain.gate.launch`, and which of them st
 `gate.py`, which imports each name back, for `factory`'s worktrees check (spec 169, slice 22). It imports
 no gate"""
 
+import calendar
 import datetime as dt
 import json
+import time
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE
-from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process, StartTime
+from shipmill.domain.gate.launch import LSTART, UTC, Claimed, Launch, Launches, Process, StartTime
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
 from shipmill.store.gate_records import read, text, write
+from shipmill.store.session_log import SessionLog
 
 RECORD = "gate.json"
+STARTED_UTC = "started_utc"  # beside started, which an older shipmill reads in the machine's zone (#3837)
 UNRELEASED = "unreleased.json"  # the launches gate.json let go before their claims were released (S-157-1)
+STARTING = "starting"  # #3809: true until the session's own process is on record; absent then
 
 
 def claims_of(data: object) -> Claimed:
@@ -51,7 +58,7 @@ def launch_of(data: object) -> Launch:
     process = None
     if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
         uuid.UUID(session)
-        process = Process(data["pid"], data["started"])
+        process = Process(data["pid"], data.get(STARTED_UTC, data["started"]))
     deaths = None
     if "dead" in data:
         dead = data["dead"]
@@ -81,6 +88,7 @@ def launch_of(data: object) -> Launch:
         sandboxed,
         claims,
         worktree,
+        data.get(STARTING, False),
     )
 
 
@@ -108,9 +116,19 @@ def load_launches(path: Path) -> Launches | None:
                 raise ValueError(f"live must be a list of launches, got {data[LIVE]!r}")
             live = tuple(launch_of(entry) for entry in data[LIVE])
         newest = launch_of({k: v for k, v in data.items() if k != LIVE})
-        return Launches(newest, live)
+        others = None if live is None else tuple(_probed(path.parent, launch) for launch in live)
+        return Launches(_probed(path.parent, newest), others)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise malformed(path, exc) from None
+
+
+def _probed(state: Path, launch: Launch) -> Launch:
+    """#3809: a launch still starting, with the probe of its session's log"""
+    return replace(launch, log_held=partial(_held, state, launch.session)) if launch.starting else launch
+
+
+def _held(state: Path, session: str) -> bool:
+    return SessionLog.of(state, session).held()
 
 
 def load_unreleased(path: Path) -> tuple[Launch, ...]:
@@ -155,10 +173,20 @@ def save_launches(path: Path, launches: Launches) -> None:
     write(path, record, ordered=False)
 
 
+def zoned_start(started: str | None) -> str | None:
+    """A process's start time as a release before #3837 records and compares it, in the machine's zone, so a host
+    that goes back to one still finds the session"""
+    if started is None or not started.endswith(UTC):
+        return started
+    return time.ctime(calendar.timegm(time.strptime(started.removesuffix(UTC), LSTART)))
+
+
 def launch_record(launch: Launch) -> dict[str, object]:
     """An interactive launch's record is the one written before headless mode; dead is written
-    only after a run of dead sessions (#500), stopped only once a STALLED tick stopped it, and
-    worktree only with max_sessions above 1 (spec 116)"""
+    only after a run of dead sessions (#500), stopped only once a STALLED tick stopped it,
+    worktree only with max_sessions above 1 (spec 116), and starting only until the session's
+    own process is on record: before it, pid and started are the tick's, so a release that
+    doesn't know the key finds the launch running while the tick is (#3809)"""
     record: dict[str, object] = {"fingerprint": launch.fingerprint, "session": launch.session}
     if launch.item is not None:  # S-048-14: beside its fingerprint
         record["item"] = launch.item
@@ -167,8 +195,10 @@ def launch_record(launch: Launch) -> dict[str, object]:
         record |= {
             "mode": Mode.HEADLESS.value,
             "pid": launch.process.pid,
-            "started": launch.process.started,
+            "started": zoned_start(launch.process.started),
         }
+        if launch.process.started is not None and launch.process.started.endswith(UTC):
+            record[STARTED_UTC] = launch.process.started
     if launch.deaths is not None:
         record["dead"] = {"count": launch.deaths.count, "since": launch.deaths.since.isoformat()}
     if launch.stopped is not None:
@@ -181,6 +211,8 @@ def launch_record(launch: Launch) -> dict[str, object]:
         record["claims"] = claims_record(launch.claims)
     if launch.worktree is not None:  # spec 116: written only with max_sessions above 1
         record["worktree"] = str(launch.worktree)
+    if launch.starting:
+        record[STARTING] = True
     return record
 
 

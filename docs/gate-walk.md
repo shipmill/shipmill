@@ -86,9 +86,11 @@ pre-check read (D-135). What the pre-check can't see, such as an outside App's c
 pull request, waits for the next change check, up to `sweep_hours`; a repo that relies on such
 checks lowers `sweep_hours`, or asks for its own pre-check read, one more conditional REST read
 in `forge/precheck.py`'s `paths()`. `precheck.json` keeps the reads the last change check that went
-through started from: a tick whose change check failed, or whose walk stopped before it settled,
-leaves them as it found them, so the next tick's pre-check reads the same move and runs the
-change check again (S-138-13). `shipmill gate --every` is still accepted, so a launchd job
+through started from until the tick settled: the last thing a tick writes of its walk is the move
+marked read, after its walk is on record or its sessions started. A tick whose change check failed,
+or that stopped anywhere before that (a failed read, save or launch, a kill), leaves them as it
+found them, so the next tick's pre-check reads the same move and runs the change check again
+(S-138-13). `shipmill gate --every` is still accepted, so a launchd job
 written before spec 138 keeps running, and is read by nothing.
 
 **What it reads.** One GraphQL query plus one read of each watched workflow's newest runs

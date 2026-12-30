@@ -200,6 +200,12 @@ HOST_READS: Mapping[str, frozenset[str] | None] = {
     "config": frozenset({"get", "list"}),
     "alias": frozenset({"list"}),
     "extension": frozenset({"list"}),
+    # it waits for events for minutes, so as a write it would hold the bucket's write turn as long (#3808);
+    # the subscription it makes or reuses is its account's own and ends by itself
+    "event": frozenset({"listen"}),
+}
+NESTED_READS: Mapping[tuple[str, str], frozenset[str]] = {  # a subcommand with its own
+    ("event", "subscription"): frozenset({"list", "view"}),
 }
 READ_METHODS = frozenset({"GET", "HEAD"})
 API_FIELDS = frozenset({"-f", "-F", "--field", "--raw-field"})
@@ -207,7 +213,7 @@ API_FIELDS = frozenset({"-f", "-F", "--field", "--raw-field"})
 
 def is_read(args: Sequence[str]) -> bool:
     """Whether gh's args only read, by the list spec 037 names; anything else is a write. The
-    command comes first and its subcommand right after it, as `product_refusal` reads them, so
+    command comes first, its subcommand right after it and that one's own next, as `product_refusal` reads them, so
     no flag can make gh run another subcommand than the one checked; `--help` makes nothing a
     read. Only the arguments before `--` name the command"""
     if not args:
@@ -223,7 +229,9 @@ def is_read(args: Sequence[str]) -> bool:
     if group not in HOST_READS:
         return False
     subs = HOST_READS[group]
-    return subs is None or (len(head) > 1 and head[1] in subs)
+    if subs is None or (len(head) > 1 and head[1] in subs):
+        return True
+    return len(head) > 2 and head[2] in NESTED_READS.get((group, head[1]), frozenset())
 
 
 def api_endpoint(args: Sequence[str]) -> str:

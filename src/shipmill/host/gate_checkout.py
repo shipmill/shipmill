@@ -238,17 +238,48 @@ def clear_drafts(root: Path) -> None:
     """S-005-22 (#2221): empty the checkout's tmp/, where headless sessions leave the comment
     drafts they can't rm, before a headless launch, which comes only once no session of the
     gate runs. A tmp/ that is a symlink or missing is left alone; a symlink inside it goes
-    without its target, and rmtree never follows one; a folder holding a .git, a session's
-    worktree, stays for the prune (D-127). An entry that can't be removed fails the tick
-    with its path, recorded as any failed tick is (S-048-9)"""
+    without its target, and rmtree never follows one; a folder holding a .git at any depth, a
+    session's worktree, stays with all it holds for the prune (D-127), and so do the folders
+    above it (#3836). An entry that can't be read or removed fails the tick with its path,
+    recorded as any failed tick is (S-048-9)"""
     folder = root / "tmp"
     if folder.is_symlink() or not folder.is_dir():
         return
+    repositories = _repositories(folder)
+    if folder not in repositories:
+        _empty(folder, repositories, {above for kept in repositories for above in kept.parents})
+
+
+def _repositories(folder: Path) -> set[Path]:
+    """Each folder from this one down that holds a .git, a file, a folder, or a link, not looking inside one.
+    One that can't be read may hold one, so it is refused before anything is removed"""
+
+    def unread(exc: OSError) -> None:
+        raise ShipmillError(
+            f"{exc.filename} can't be read before a headless launch ({exc}); no session starts",
+            f"remove {exc.filename} by hand, or make it readable",
+        ) from exc
+
+    found = set()
+    for at, folders, files in os.walk(folder, onerror=unread):  # it follows no symlink
+        if ".git" in folders or ".git" in files:
+            found.add(Path(at))
+            folders.clear()
+    return found
+
+
+def _empty(folder: Path, kept: set[Path], above: set[Path]) -> None:
+    """Remove what folder holds, but for the kept folders and those above one"""
     for entry in folder.iterdir():
+        if entry in kept:
+            continue
+        if entry in above:
+            _empty(entry, kept, above)
+            continue
         try:
             if entry.is_symlink() or not entry.is_dir():
                 entry.unlink()
-            elif not (entry / ".git").exists(follow_symlinks=False):
+            else:
                 shutil.rmtree(entry)
         except OSError as exc:
             raise ShipmillError(

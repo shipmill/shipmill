@@ -8,14 +8,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.watch_host import GATES
 
 # The tools a headless session may use without a prompt (spec 005): the file tools, skills and
 # subagents, peer messages, and gh, git, and uv. Not a sandbox: the trust filter is (D-16)
 # An allow list only: the deny rules on these tools' arguments (a plain gh write, a push to the
 # default branch, a rebase merge, a force push) live in hooks/delivery.py alone (spec 026), as
 # does what Bash(uv *)'s `uv run` may start, which the hook judges where GATE_ENV is set (D-82)
+# #2221: the installed shipmill plugin's files are read-only outside the working directories
+# (a skill's references and scripts, with Read or a shell read), in the form #2236's probe
+# verified; no Edit or Write rule reaches them. The gate's own checkout is gate_read's, per launch
 HEADLESS_TOOLS = (
     "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+    " Read(~/.claude/plugins/cache/shipmill/**)"
     " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
 )
 # The --disallowedTools argument of every headless session, sandboxed or not (#2496): the tools
@@ -46,6 +51,8 @@ SANDBOX_REFUSED = ("--settings", "--add-dir")
 # Claude Code stops a `claude -p` session's background subagents this long after its last
 # turn; "0" waits for them however long they run (#246)
 BG_WAIT_CEILING = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
+# the letters of an owner or a repo name as GitHub spells one
+GATE_PART = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +79,16 @@ class Session:
 
 def session_name(repo: str) -> str:
     return f"shipmill {repo}"
+
+
+def gate_read(owner: str, name: str) -> str | None:
+    """#2221: the read-only rule for one gate's checkout where shipmill-setup puts it,
+    `~/<GATES>/<owner>/<name>`, which a session in its own spec 116 worktree is outside of; the
+    launch adds it for the launching gate's repo alone (D-14), never `gates/**`, which reaches
+    every gate's checkout on the host. None for a part an allow rule can't carry as a name"""
+    if not all(part and set(part) <= GATE_PART and part not in (".", "..") for part in (owner, name)):
+        return None
+    return f"Read(~/{GATES.as_posix()}/{owner}/{name}/**)"
 
 
 def refuse_headless_args(args: Sequence[str], sandboxed: bool = False) -> None:

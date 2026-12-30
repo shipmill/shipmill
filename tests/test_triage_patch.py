@@ -358,6 +358,26 @@ def test_s103_19_an_issue_past_its_due_is_read_again_though_nothing_updated_it(t
     same_as_full(forge, patched)
 
 
+@pytest.mark.parametrize("why", ["can't be read", "unread comment"])
+def test_3839_a_hold_with_no_end_of_its_own_is_read_again_by_every_patched_read(tmp_path: Path, why: str) -> None:
+    """Its start record holds the build issue an hour ahead of the read, so a reading kept longer would
+    let the build start with nothing settled"""
+    pr = window_pr(now() - dt.timedelta(days=2))
+    approved = pr["mergedAt"]
+    if why == "can't be read":
+        before = dt.datetime.fromisoformat(approved) - dt.timedelta(hours=1)
+        pr["comments"] = {"nodes": [comment(questions.decided("accepted-spec", before, "approve", to=None), approved)]}
+    else:
+        said = {**comment("Is this the right scope?", stamp(now() - dt.timedelta(days=1))), "databaseId": 77}
+        pr["comments"]["nodes"].append(said)
+    forge = Forge(tmp_path, backlog(window=now()))
+    forge.data["decided"] = [pr]
+    for read in (forge.run(), forge.run()):
+        [row] = [r for r in map(json.loads, read.stdout.splitlines()) if r["number"] == 14]
+        assert row["state"] == "BLOCKED" and why in row["note"]
+    assert forge.read("numbered") == [[14]]  # nothing on GitHub changed between the two
+
+
 def test_s103_19_a_triaged_issue_falls_parked_due_by_the_clock_alone(tmp_path: Path) -> None:
     """Spec 092's PARKED_DUE is a reading the clock alone changes: its due is updatedAt plus
     --parked-days, so the patched read reads it again once that passes"""

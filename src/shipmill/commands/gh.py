@@ -36,7 +36,9 @@ from shipmill.domain.items.origin import GATE_ENV, Origin
 from shipmill.domain.items.text_write import Act
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, gh_landing
+from shipmill.forge.budget import SESSION_WAIT, Clock
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
+from shipmill.forge.gh_call import WAIT_UNTIL_ENV
 from shipmill.forge.gh_kind import is_read
 from shipmill.forge.gh_merge import (
     full_sha,
@@ -150,11 +152,25 @@ class Place:
     credit: CreditReader = credit_reads
     gate: GateRead = gate_read
     writer: Callable[..., Writer] = Writer
+    clock: Clock = field(default_factory=Clock)
+
+    def bounded(self) -> Place:
+        """#3842: this place, whose every gh call, the gh helper's included, is told in its environment when the
+        waits of the command end: SESSION_WAIT from now, or as the `shipmill gh` around this one said"""
+        if self.environ.get(WAIT_UNTIL_ENV):
+            return self
+        until = (self.clock.now() + SESSION_WAIT).isoformat()
+        return replace(self, environ={**self.environ, WAIT_UNTIL_ENV: until})
 
     @property
     def session(self) -> Session:
         return Session(
-            environ=self.environ, home=self.home, private_home=self.private_home, stdin=self.stdin, runs=self.runs
+            environ=self.environ,
+            home=self.home,
+            private_home=self.private_home,
+            stdin=self.stdin,
+            runs=self.runs,
+            clock=self.clock,
         )
 
     @property
@@ -223,7 +239,7 @@ def run(argv: Sequence[str], place: Place | None = None) -> Passed:
     """argv is `[--repo PATH] -- <gh's arguments>`"""
     cut = list(argv).index("--")
     root = (Path(argv[1]) if cut else Path(".")).resolve()
-    here = place or Place()
+    here = (place or Place()).bounded()
     lead = leading(argv[cut + 1 :])
     decided, args = decided_in(lead.args)  # S-051-7: before anything reads gh's args
     body = body_reader(here.stdin)

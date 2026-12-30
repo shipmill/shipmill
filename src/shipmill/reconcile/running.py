@@ -53,6 +53,10 @@ class LaunchRecord(Protocol):
 
     def save(self, launches: Launches) -> None: ...
 
+    def restore(self, launches: Launches | None) -> None:
+        """gate.json as load found it, None being no file: a launch on record that didn't start is taken back"""
+        ...
+
     def unreleased(self) -> tuple[Launch, ...]:
         """S-157-1: the launches that left gate.json with their claims, which wait for the host's pause to end"""
         ...

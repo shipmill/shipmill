@@ -127,6 +127,16 @@ can each run arbitrary code, so the trust filter below, not the allowlist, keeps
 outsider's text from steering the session. A host that needs more tools (a repo whose
 checks run `npm test`) adds `--claude-arg=--allowedTools --claude-arg "Bash(npm *)"` (with
 `=`: argparse refuses a separate `--claude-arg` value that starts with a dash).
+**Amended by #2221:** `HEADLESS_TOOLS`, now in `src/shipmill/domain/gate/session_launch.py`,
+gains `Read(~/.claude/plugins/cache/shipmill/**)` after `TodoWrite`, a read-only grant on the
+installed shipmill plugin's files, which #2236's probe showed lifts the path check for shell
+reads (`ls`, `sed -n`, `grep`) as well as the Read tool. A launch whose working directory is
+the gate's checkout at `~/.local/share/shipmill/gates/<owner>/<repo>`, or a spec 116 session
+worktree under it, appends one more read-only rule to `<ALLOWED>`,
+`Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)`, for that checkout alone (D-14), never
+`gates/**`; any other working directory gets none. No Edit or Write rule, `--add-dir`, or
+`acceptEdits` comes with either, and a sandboxed launch narrows Edit and Write as before
+(spec 087). `shipmill verify`'s simulated session carries both rules.
 
 A headless gate refuses, with exit 2 before it stops or starts any session, a
 `--claude-arg` that is `--permission-mode`, `--permission-prompts`,
@@ -188,8 +198,10 @@ tick that finds a session running (RUNNING, STALLED, WAITING) or held, a dry run
 interactive launch, whose `--bg` sessions a person may still attach to, leave it as it is.
 
 It removes each file and each folder in `tmp/`, keeping the folder itself, and keeps a
-folder that holds a `.git` entry: a session's worktree (`tmp/wt-<slug>`) is the prune's
-to remove once it landed (D-127). A symlink in `tmp/` is removed as a link, its target
+folder at any depth that holds a `.git` entry, with everything in it, and the folders above
+it (#3836): a session's worktree (`tmp/wt-<slug>`, or a deeper `tmp/reviews/pr-1`) is the
+prune's to remove once it landed (D-127). What lies beside a kept folder goes. A folder that
+can't be read may hold a worktree, so it fails the tick before anything is removed. A symlink in `tmp/` is removed as a link, its target
 untouched, and a folder is removed without following any symlink inside it. A `tmp/` that
 is itself a symlink, or isn't there, is left alone. Only the checkout the session starts
 in is cleared, never another folder. A failure to remove an entry fails the tick before
@@ -362,6 +374,7 @@ an empty list when nothing waits or the tick didn't read the state.
 - S-005-2: with `mode = "interactive"`, the gate's `claude --bg` command line and prompt are the ones it builds without this spec, and it calls `watch_state.py` without `--trusted-only` or `--bot-login` (amended by D-21, #206: the prompt ends with the `Gate session:` paragraph naming `@<login>`, so an interactive launch reads the login too; with `app_id` set, the gate checks the App before it reads the state, a failure exiting 2 with no state read (D-14), and calls `watch_state.py` with `--bot-login <slug>[bot]`, still without `--trusted-only`)
 - S-005-3: on LAUNCH with `mode = "headless"`, the gate runs `claude -p` (never `--bg`) with `--permission-prompts none`, `--allowedTools` with exactly `HEADLESS_TOOLS` as one argument, `--disallowedTools AskUserQuestion`, and `--session-id` with a new UUID, the tool lists before `--session-id`, and the prompt as the last argument
   - Amended by D-162 (#2496): `--disallowedTools` takes exactly `HEADLESS_DENIED` as one argument (`AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow`), in place of `AskUserQuestion` alone, on every headless launch, sandboxed or not
+  - Amended by #2221: `HEADLESS_TOOLS` holds `Read(~/.claude/plugins/cache/shipmill/**)`, and a launch in the gate's checkout at `~/.local/share/shipmill/gates/<owner>/<repo>`, or in a session worktree under it, passes `HEADLESS_TOOLS` followed by `Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)` for that repo alone as the one `--allowedTools` argument; a launch anywhere else passes `HEADLESS_TOOLS` alone
 - S-005-4: `docs/design/agent-modes.md`, What Claude Code provides, names the Claude Code version on which a real `claude -p` started with S-005-3's flags, detached as Tracking a headless session says, met a denied Bash call, had no AskUserQuestion, outlived the process that started it, and exited on its own; the build issue that delivers this merges before any other headless code
 - S-005-5: with `mode = "headless"`, a `--claude-arg` of `--permission-mode`, `--permission-prompts`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--bg`, `--background`, or `--session-id` (alone or as `--flag=value`) exits 2 naming the flag, and stops and launches no session
 - S-005-6: the headless prompt ends with the headless paragraph naming `@<login>` from `gh api user -q .login` and `references/needs-decision.md`; a failing login read exits 2 and launches nothing
@@ -381,7 +394,7 @@ an empty list when nothing waits or the tick didn't read the state.
 - S-005-19: a headless launch starts the session in a new process session with stdin from `/dev/null` and its output appended to `<state dir>/sessions/<uuid>.log`, returns without waiting for it, and records in `gate.json` the `mode`, the session id, the `pid`, and the process's start time beside the fingerprint and `at`; `--dry-run` starts nothing and writes nothing
 - S-005-20: when the last launch is headless, a tick reads RUNNING with `session <uuid> is still working: tail -f <log>` while a process with the recorded `pid` and start time exists, and goes on to decide as if no session ran once it doesn't, including when the pid exists with another start time; a headless session never reads WAITING and is never stopped by `max_wait_minutes`; a `gate.json` without `mode` reads as an interactive launch
 - S-005-21: `shipmill launchd` writes `AbandonProcessGroup` as true in the plist it installs and in `--print`
-- S-005-22: a real headless LAUNCH empties `tmp/` in the gate's checkout before it starts the session, keeping a folder that holds a `.git` entry, removing a symlink inside it without touching its target, and leaving a symlinked or missing `tmp/` alone; a tick that finds a session of the gate running, a dry run, and an interactive launch leave `tmp/` as it is
+- S-005-22: a real headless LAUNCH empties `tmp/` in the gate's checkout before it starts the session, keeping a folder at any depth that holds a `.git` entry, with everything in it, and the folders above it, removing a symlink inside it without touching its target, and leaving a symlinked or missing `tmp/` alone; a tick that finds a session of the gate running, a dry run, and an interactive launch leave `tmp/` as it is
 
 ## Out of scope
 
@@ -429,7 +442,7 @@ read the same five rows as before, exit 0.
 
 - S-005-1: `test_s005_1_mode_defaults_to_interactive_and_reads_what_is_given`, `test_s005_1_a_bad_mode_exits_2_naming_the_key`, `test_s005_1_mode_loads_from_the_config_file`, passing
 - S-005-2: `test_s005_2_interactive_launches_as_it_did_before`, `test_s005_2_interactive_reads_the_state_without_the_trust_filter`, `test_s005_2_interactive_with_an_app_reads_the_state_with_its_bot_login`, `test_d21_interactive_passes_bot_login_with_an_app_and_not_without`, `test_s005_2_interactive_takes_the_flags_headless_refuses`, passing
-- S-005-3: `test_s005_3_headless_runs_claude_p_with_the_allowlist`, `test_s005_3_a_widened_allowlist_never_reads_the_prompt_as_a_tool`, `test_s005_3_the_allowlist_is_exactly_the_specs`, `test_s005_3_each_launch_gets_a_new_session_id`, `test_s005_3_with_an_app_the_settings_env_goes_before_the_name`, passing; as amended by D-162 (#2496), `test_2496_the_deny_list_is_exactly_the_agreed_tools`, and `test_2496_a_sandboxed_launch_carries_the_same_deny_list` in `tests/test_sandbox_launch.py`, passing
+- S-005-3: `test_s005_3_headless_runs_claude_p_with_the_allowlist`, `test_s005_3_a_widened_allowlist_never_reads_the_prompt_as_a_tool`, `test_s005_3_the_allowlist_is_exactly_the_specs`, `test_s005_3_each_launch_gets_a_new_session_id`, `test_s005_3_with_an_app_the_settings_env_goes_before_the_name`, passing; as amended by D-162 (#2496), `test_2496_the_deny_list_is_exactly_the_agreed_tools`, and `test_2496_a_sandboxed_launch_carries_the_same_deny_list` in `tests/test_sandbox_launch.py`, passing; as amended by #2221, the `test_2221_*` tests in `tests/test_headless_read_grant.py`, passing
 - S-005-4: the probe on Claude Code 2.1.291 (#160), recorded in agent-modes.md's What Claude Code provides; `test_s005_4_the_design_doc_records_the_print_probe`, passing
 - S-005-5: `test_s005_5_the_refused_flags_are_the_specs`, `test_s005_5_a_refused_claude_arg_exits_2_and_stops_and_starts_nothing`, `test_s005_5_a_refused_claude_arg_stops_no_waiting_session_either`, passing
 - S-005-6: `test_s005_6_the_headless_prompt_ends_with_the_paragraph_naming_the_login`, `test_s005_6_the_login_is_read_with_gh_api_user`, `test_s005_6_a_login_that_isnt_one_exits_2`, `test_s005_6_no_gh_exits_2`, `test_s005_6_a_failing_login_read_exits_2_and_launches_nothing`, passing
@@ -448,4 +461,4 @@ read the same five rows as before, exit 0.
 - S-005-19: `test_s005_19_a_headless_launch_is_detached_logged_and_recorded`, `test_s005_19_a_dry_run_starts_and_writes_nothing`, `test_s005_19_the_session_runs_in_a_new_session_with_no_stdin_appending_its_log`, `test_s005_19_the_launch_returns_without_waiting_and_its_start_time_is_read`, `test_s005_19_a_command_that_cant_start_exits_2`, passing
 - S-005-20: `test_s005_20_a_running_headless_session_reads_running`, `test_s005_20_it_still_reads_running_after_the_mode_goes_back_to_interactive`, `test_s005_20_an_ended_session_or_a_reused_pid_decides_as_if_none_ran`, `test_s005_20_a_session_whose_start_time_wasnt_read_is_not_running`, `test_s005_20_a_headless_session_never_waits_and_is_never_stopped`, `test_s005_20_a_record_without_mode_is_an_interactive_launch`, `test_s005_20_a_malformed_headless_record_exits_2`, `test_s005_20_a_headless_record_needs_a_uuid_session`, `test_s005_20_a_headless_record_whose_session_isnt_a_string_exits_2`, passing
 - S-005-21: `test_s005_21_launchd_abandons_the_process_group`, passing; the `launchd --print` above showed `AbandonProcessGroup` true
-- S-005-22: `test_s005_22_a_headless_launch_with_no_session_live_empties_tmp`, `test_s005_22_a_live_session_leaves_tmp`, `test_s005_22_a_dry_run_or_an_interactive_launch_leaves_tmp`, `test_s005_22_a_symlink_in_tmp_goes_and_its_target_stays`, `test_s005_22_a_symlinked_tmp_is_left_alone`, `test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix`, `test_s005_22_a_checkout_without_tmp_launches`, passing
+- S-005-22: `test_s005_22_a_headless_launch_with_no_session_live_empties_tmp`, `test_s005_22_a_live_session_leaves_tmp`, `test_s005_22_a_dry_run_or_an_interactive_launch_leaves_tmp`, `test_s005_22_a_symlink_in_tmp_goes_and_its_target_stays`, `test_s005_22_a_symlinked_tmp_is_left_alone`, `test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix`, `test_s005_22_a_checkout_without_tmp_launches`, passing; as amended by #3836, `test_s005_22_a_worktree_at_any_depth_stays_and_the_drafts_beside_it_go`, `test_s005_22_a_tmp_that_is_a_repository_itself_is_left_alone`, `test_s005_22_a_link_out_of_tmp_to_a_worktree_keeps_nothing`, `test_s005_22_a_folder_that_cant_be_read_is_refused_before_anything_goes`, passing

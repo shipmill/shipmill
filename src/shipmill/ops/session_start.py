@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.host import Worktrees
@@ -53,6 +52,10 @@ class Starts[Box](Protocol):
         """The pid with its start time, so a reused one is told from it (D-17)"""
         ...
 
+    def own(self) -> Process:
+        """The tick's own process, on record until the session's is (#3809)"""
+        ...
+
     def stop(self, session: str) -> None: ...
 
     def confined(self, number: int | None, bot_login: str | None, tree: Path | None) -> Confined[Box] | None:
@@ -86,19 +89,17 @@ def clear_drafts[Box](starts: Starts[Box]) -> None:
 
 
 def in_own_tree[Made](
-    trees: Worktrees, session: str, say: Say, start: Callable[[Path], Made], began: Callable[[Made], bool]
+    trees: Worktrees, session: str, say: Say, start: Callable[[Path], Made], began: Callable[[], bool]
 ) -> Made:
     """S-116-10: start in a worktree of the session's own, created first and removed again when the session
-    didn't start"""
+    didn't start, whatever raised; a session that began keeps it even when its record couldn't be completed
+    (#3809)"""
     tree = add_session(trees, session)
     try:
-        made = start(tree)
-    except ShipmillError:
-        drop_session(trees, session, say)
-        raise
-    if not began(made):
-        drop_session(trees, session, say)
-    return made
+        return start(tree)
+    finally:
+        if not began():
+            drop_session(trees, session, say)
 
 
 def gate_holder(session: str) -> Holder:

@@ -47,7 +47,6 @@ from shipmill.ops.session_start import (
 from shipmill.ops.verify_commands import Verifier, verify_due
 from shipmill.policy.agents import sessions_cap
 from shipmill.reconcile.deciding import Ready as TickReady
-from shipmill.reconcile.deciding import unsettled
 from shipmill.reconcile.pausing import refused_by_limit
 from shipmill.reconcile.ready import after_death, still_due
 from shipmill.reconcile.running import naming
@@ -143,12 +142,13 @@ class Launcher[Box]:
         session = self.launch.new_session()
         if self.cap == 1:
             return self.start(decision, session, None)
+        before = len(self.begun)
         return in_own_tree(
             self.launch.trees,
             str(session),
             self.launch.say,
             lambda tree: self.start(decision, session, tree),
-            lambda made: made.session is not None,
+            lambda: len(self.begun) > before,
         )
 
     def start(self, decision: TickDecision, session: uuid.UUID | None, tree: Path | None) -> OneLaunch:
@@ -173,7 +173,7 @@ class Launcher[Box]:
             if claimed is None:
                 return OneLaunch(decision)
             return self.begin(decision, session, tree, confined, claimed)
-        except ShipmillError:
+        except ShipmillError, OSError:
             if len(self.begun) == begun:  # #3676: no session works on them
                 claims.give_back(gate_holder(named_as))
             raise
@@ -244,19 +244,30 @@ class Launcher[Box]:
         return session
 
     def headless(self, decision: TickDecision, start: HeadlessStart[Box], claimed: Claimed | None) -> None:
+        """On record before its process starts, as the tick's own process, and completed with the session's after
+        (#3809): a tick that dies between the two, or can't write the second, leaves a launch the next one finds by
+        its log"""
         handing, session = handed_item(decision), str(start.session)
-        after = self.hands(session, handing)
-        if self.cap > 1:  # S-116-8: recorded before its session starts, and put back when it doesn't
-            self.settle(after)
-        with self.ports.timed("session_start"):
-            pid = begin_headless(self.launch.starts, start)
-        self.began(session, handing)
-        self.handed = after
-        launch = self.record(session, handing.item, claimed)
-        process = self.launch.starts.process(pid)
-        launch = replace(launch, process=process, sandboxed=start.box is not None, worktree=start.tree)
+        after, launches = self.hands(session, handing), self.ports.launches
+        record, own = self.record(session, handing.item, claimed), self.launch.starts.own()
+        launch = replace(record, process=own, sandboxed=start.box is not None, worktree=start.tree, starting=True)
         beside = tuple(self.live) if self.cap > 1 else None  # S-116-2: at 1, no live key
-        self.ports.launches.save(Launches(launch, beside))
+        found = launches.load()
+        launches.save(Launches(launch, beside))
+        try:
+            if self.cap > 1:  # S-116-8: recorded before its session starts, and put back when it doesn't
+                self.settle(after)
+            with self.ports.timed("session_start"):
+                pid = begin_headless(self.launch.starts, start)
+        except ShipmillError, OSError:
+            launches.restore(found)
+            raise
+        try:
+            self.began(session, handing)  # it reads the hand this one replaces
+        finally:
+            self.handed = after
+        launch = replace(launch, process=self.launch.starts.process(pid), starting=False)
+        launches.save(Launches(launch, beside))
         self.live.append(launch)
         if self.cap == 1:
             self.settle(after)
@@ -266,8 +277,8 @@ class Launcher[Box]:
 
     def failed(self, put_back: Callable[[], None]) -> None:
         """#3665: a launch that raised leaves the change unread, so the next tick walks to its item again: the walk's
-        files and precheck.json as the tick found them, save the hands of the sessions that did start, beside a
-        cursor that has lapsed, which keeps what changed since it"""
+        files as the tick found them, save the hands of the sessions that did start, beside a cursor that has lapsed,
+        which keeps what changed since it. precheck.json isn't marked read yet (`launch_all`)"""
         if self.cap > 1 or self.begun:  # at 1 nothing is written before a session starts
             put_back()
         if self.begun:
@@ -275,7 +286,6 @@ class Launcher[Box]:
             lapsed = None if cursor is None else replace(cursor, claims_until=self.given.now)
             walked = replace(self.ready.walked, handed=self.handed, cursor=lapsed, listed=None, unlisted=False)
             self.ports.files.keep_walk(walked)
-        unsettled(self.ports, self.ready, self.ready.decision)
 
     def hands(self, session: str, handing: Handing) -> Handed:
         pulls, woke = self.ready.walked.changes.pulls, [n for n, _ in handing.idle]  # spec 092: a hand on its wake
@@ -382,20 +392,21 @@ def refused_launch(ready: TickReady, reason: str, given: Given) -> TickDecision:
 def launch_all[Box](
     ports: Ports, launch: LaunchPorts[Box], given: Given, ready: TickReady, begun: list[SessionBegun] | None = None
 ) -> TickLaunch:
-    """A session for each item, in walk order. With none started, precheck.json is as the tick found it, so the
-    next one walks again (#2200). begun: the sessions it started, for a caller that records them when a later one
-    raises (#3675)"""
+    """A session for each item, in walk order. The change is marked read once every launch is done and one started a
+    session; with none started, or one GitHub's limit refused, the next tick walks again (#2200, #3810). begun: the
+    sessions it started, for a caller that records them when a later one raises (#3675)"""
     started = [] if begun is None else begun
     step = Launcher(ports, launch, given, ready, ready.walked.handed, live_beside(ports, ready), begun=started)
     put_back = launch.files.put_back()
     try:
         done = launched(ports, launch, given, ready, step, put_back)
-    except ShipmillError:
+    except ShipmillError, OSError:
         step.failed(put_back)
         raise
     chosen = together(done)
-    if chosen.session is None:
-        unsettled(ports, ready, chosen.decision)
+    refused = any(one.decision.action is Action.PAUSED for one in done)
+    if chosen.session is not None and not refused:
+        ready.keep_read(ports, given)
     return TickLaunch(chosen, tuple(step.begun), tuple(step.waits))
 
 

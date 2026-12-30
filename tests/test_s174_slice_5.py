@@ -78,6 +78,8 @@ class HubGh:
                 if "all" in args or not i.closed
             ]
             return json.dumps(fields)
+        if args[:2] == ["api", "graphql"]:  # the marks of rollbacks with no incident (#3814): none here
+            return json.dumps({"data": {"repository": {"deployments": {"nodes": []}}}})
         if args[:3] != ["api", "-X", "GET"]:
             return None
         if statuses := re.search(r"/deployments/(\d+)/statuses", args[3]):
@@ -279,7 +281,7 @@ def test_s174_13_a_refused_app_never_falls_back_to_the_workflows_token(setup: tu
 
     environ = {**JOB, operate.DISPATCH_TOKEN: APP_TOKEN}
     done = command(operate, "--repo", str(repo.root), *at(61), environ=environ, gh=gh, http=http)
-    assert done.code == 2 and "Actions: write on this repository" in done.err
+    assert done.code == 2 and "Actions: write on this repository" in done.out
     assert not any(w.startswith("workflow run") for w in answers.by(TOKEN))
 
 

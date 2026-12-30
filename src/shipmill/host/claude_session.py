@@ -7,11 +7,12 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import HEADLESS_ONLY, HEADLESS_ONLY_FIX, ApiKey, Token, session_env
@@ -19,10 +20,13 @@ from shipmill.domain.gate.session_launch import (
     HEADLESS_TOOLS,
     Session,
     background_command,
+    gate_read,
     headless_command,
     headless_env,
     session_name,
 )
+from shipmill.domain.gate.watch_host import GATES
+from shipmill.domain.gate.worktrees import tree_session
 from shipmill.domain.grammar import ATTACH_HINT
 from shipmill.domain.items.origin import GATE_ENV, SESSION_ENV
 from shipmill.host.sandbox import Sandbox, deny_file
@@ -47,6 +51,26 @@ def unloaded(home: Path | None) -> dict[str, object]:
     if home is not None:
         keys["claudeMdExcludes"] = [str(home / pattern) for pattern in HOME_INSTRUCTIONS]
     return keys
+
+
+def checkout_reads(workspace: Path, home: Path | None) -> tuple[str, ...]:
+    """#2221: the allow rules a headless session started in workspace gains for its gate's own
+    checkout, the folder it runs in or whose spec 116 worktree (`.claude/worktrees/gate-<id>`) it
+    runs in, when that checkout is where shipmill-setup puts it, `<home>/<GATES>/<owner>/<name>`:
+    one read-only rule naming that owner/name. None for any other folder, or with no home"""
+    if home is None:
+        return ()
+    root = workspace.absolute()
+    if tree_session(root) is not None:
+        root = root.parent.parent.parent
+    try:
+        under = root.relative_to(home.absolute() / GATES)
+    except ValueError:
+        return ()
+    if len(under.parts) != 2:
+        return ()
+    rule = gate_read(*under.parts)
+    return () if rule is None else (rule,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,13 +232,29 @@ def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None,
     return proc.stdout
 
 
+if sys.platform == "win32":
+
+    def _hold(log: IO[bytes]) -> None:
+        """The gate runs on macOS and Linux"""
+
+else:
+    import fcntl
+
+    def _hold(log: IO[bytes]) -> None:
+        """Shared, so only a probe, which asks for the whole lock for an instant, ever waits on another"""
+        fcntl.flock(log.fileno(), fcntl.LOCK_SH)
+
+
 def spawn_detached(cmd: list[str], cwd: Path, log: Path, env: Mapping[str, str]) -> int:
     """Start cmd with env in a new process session, stdin from /dev/null and its output
     appended to log, and return without waiting for it (D-17): the tick that starts it exits,
-    it goes on"""
+    it goes on. The log is locked first, and cmd inherits the locked file as its output, so the lock
+    tells that it runs even when the tick dies before it records the pid (#3809,
+    `store.session_log.SessionLog.held`)"""
     log.parent.mkdir(parents=True, exist_ok=True)
     try:
         with log.open("ab") as out:
+            _hold(out)
             proc = subprocess.Popen(
                 cmd,
                 cwd=cwd,
@@ -313,6 +353,8 @@ class ClaudeCli:
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
+        # #2221: the fixed part, then the read of this gate's own checkout alone (D-14)
+        allowed = " ".join((allowed, *checkout_reads(workspace, self._home)))
         carried = user.into({**unloaded(self._home), **carried})
         if token is not None:
             # the path as named, which a launchd job keeps a link (#2560), then the file it

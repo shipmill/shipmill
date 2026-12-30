@@ -104,8 +104,8 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
   `--allow-dangerously-skip-permissions`, `--bg`, `--background`, or `--session-id`
   (alone or as `--flag=value`): exit 2 before any session is stopped or started
 - After step 4, a last launch that was headless and whose process still runs (its `pid`
-  with the start time `ps -p <pid> -o lstart=` recorded at launch; another start time means
-  the pid was reused) reads **RUNNING**, `session <uuid> is still working: tail -f <log>`.
+  with the start time `ps -p <pid> -o lstart=` recorded at launch, read in UTC so a change of
+  the machine's time zone doesn't change it (#3837); another start time means the pid was reused) reads **RUNNING**, `session <uuid> is still working: tail -f <log>`.
   It never reads WAITING, so `max_wait_minutes` doesn't apply to it, and `doctor` warns
   while a headless config sets it (#2487). Spec 048 changed that
   line to `session <uuid> on <item>, running <N> min, log grew <M> min ago: tail -f <log>`,
@@ -132,12 +132,19 @@ section is what that takes.
 
 ```
 Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
+Read(~/.claude/plugins/cache/shipmill/**)
 Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
 ```
 
 These are the tools the skills call: the file tools, the skills and subagents they
 dispatch, peer messages, and `gh`, `git`, the skill scripts, and the checks run through
-`uv` or `uvx`. It keeps a prompt from blocking the session; it is not a sandbox, since
+`uv` or `uvx`. The `Read(...)` rule reads the installed shipmill plugin's skills and scripts
+outside the working directories, with the Read tool or a shell read, and writes nothing
+there; #2236's probe showed the rule lifts the path check for `ls`, `sed -n`, and `grep` too
+(#2221). A launch in the gate's checkout at `~/.local/share/shipmill/gates/<owner>/<repo>`,
+or in a session worktree under it, adds `Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)`
+for that repo alone (D-14), built from the checkout it starts in, never `gates/**`, which
+would reach every gate's checkout on the host. It keeps a prompt from blocking the session; it is not a sandbox, since
 `git`, `gh`, and `uv run` can each run arbitrary code (the trust filter below is what keeps
 an outsider's text out). A call outside it is denied without a prompt, and the session
 treats the denial as a decision for you: a `needs-decision` comment naming the tool and the
@@ -536,8 +543,16 @@ The gate keeps its state in `$(git rev-parse --git-common-dir)/shipmill/`, never
 and shared by every worktree:
 
 - `gate.json`: the last launch's fingerprint, session id, and time, and for a headless launch its
-  `mode`, `pid`, and process start time (a record without `mode` is interactive). Losing it costs at
+  `mode`, `pid`, and process start time, `started_utc` in UTC and `started` in the machine's zone,
+  which releases before #3837 read (a record without `mode` is interactive). Losing it costs at
   most one extra session; it never changes what is decided
+  A headless launch is written twice (#3809): before its session's process starts, with
+  `"starting": true` and the tick's own `pid` and start time, and right after, with the session's
+  and no `starting`. A launch that didn't start is taken back. One a tick left starting, killed or
+  refused by the disk, runs while the tick does and then while a process holds the lock on the
+  session's log, which the session inherits with its output; the gate can't stop it when it stalls,
+  since its `pid` isn't on record. A release that doesn't know `starting` finds the launch running
+  while the tick is
 - `waiting.json`: one entry per blocked gate session, `{"<id>": {"since": ..., "notified":
   ...}}`, where `since` is the first tick that saw it blocked; `notified` is kept for the
   file's shape and stays `null`, as the gate sends no notification (D-161). An entry is

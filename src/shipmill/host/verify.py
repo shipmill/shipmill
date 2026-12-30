@@ -124,10 +124,13 @@ class Headless:
         gate carries into a session's --settings while its --setting-sources leaves the user's
         allow rules out (S-139-5), then the project's (tracked, so read from worktree at
         origin/<default>) and the local settings' permissions, read from the checkout the gate's
-        sessions start in, since an untracked file is never in worktree"""
+        sessions start in, since an untracked file is never in worktree. The flags' rules carry
+        the read of that checkout ClaudeCli.start adds for its gate's repo alone (#2221)"""
+        from shipmill.host.claude_session import checkout_reads
+
         project, local = SETTINGS
         _, user_deny = permissions(self.home / ".claude" / "settings.json")
-        allow, deny = list(self.allowed), [*self.disallowed, *user_deny]
+        allow, deny = [*self.allowed, *checkout_reads(checkout, self.home)], [*self.disallowed, *user_deny]
         for path in (worktree / project, checkout / local):
             more, less = permissions(path)
             allow += more

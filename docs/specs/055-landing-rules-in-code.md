@@ -166,7 +166,8 @@ A review record is a pull request review on GitHub, read from
 `GET repos/<o>/<r>/pulls/<n>/reviews`:
 
 - the App's review whose body's first line is `<!-- shipmill:review merge -->`, or
-- an APPROVED review by an OWNER, MEMBER, or COLLABORATOR whose body carries no agent marker
+- an APPROVED review by an OWNER, MEMBER, or COLLABORATOR whose body carries no agent marker,
+  unless the same person submitted a CHANGES_REQUESTED review without the agent marker after it
 
 whose `commit_id` is the judged head, or a head whose own change is the same as the judged
 head's (as for an answer). The App's newest review record for a covered head counts: one whose
@@ -218,7 +219,7 @@ it opens the pull request with.
 - S-055-11: A `never` zone reads MAINTAINER_ONLY, exit 7, whatever the answer
 - S-055-12: `pr_gate.py` reads a pull request as an agent's when its body carries the agent marker on a line of its own, whoever its author, as it does for the `--bot-login`'s
 - S-055-13: An agent's ready pull request that changes a file outside documentation and would otherwise read READY reads UNREVIEWED, exit 9, with an `unreviewed:` line naming the head, when no review record covers its head
-- S-055-14: The App's review whose first line is `<!-- shipmill:review merge -->`, or a trusted person's APPROVED review without the agent marker, whose `commit_id` is the judged head or a head with the same own change, lets that pull request read READY; the App's newest record `<!-- shipmill:review refuse -->` for the head keeps it UNREVIEWED
+- S-055-14: The App's review whose first line is `<!-- shipmill:review merge -->`, or a trusted person's APPROVED review without the agent marker, whose `commit_id` is the judged head or a head with the same own change, lets that pull request read READY; the App's newest record `<!-- shipmill:review refuse -->` for the head keeps it UNREVIEWED. Amended by #3807: a person's later CHANGES_REQUESTED review without the agent marker, of whatever commit, withdraws that person's own earlier approvals until they approve again; a later comment, or another person's review, withdraws nothing, and the App's `merge` record stays as it is
 - S-055-15: A docs-only pull request (every file `.md`, `.mdx`, `.rst`, `.txt`, or under `docs/`, none under `skills/`, `.claude/`, `.claude-plugin/`, nor `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`) and a person's pull request read READY with no review record. Amended by #1486 (the maintainer's answer on #1506): an agent's docs-only pull request whose patch of a `docs/specs/NNN-*.md` file adds a `status: built` line, or whose spec patch GitHub omitted, reads UNREVIEWED as S-055-13 says until a review record of its head covers it as S-055-14 says; a spec renamed unchanged, set to another status, or edited without its `status:` line moving to `built` keeps the docs-only verdict, and a person's pull request still needs no record
 - S-055-16: `shipmill review record <n> --head <sha> --verdict merge|refuse --body-file <f>` posts, as the App, a pull request review with event `COMMENT`, `commit_id` the head, and a body whose first line is the verdict's marker; it exits 2 and writes nothing when the head isn't 40 hex characters or isn't pull request n's current head, or the App isn't available
 - S-055-17: `shipmill gh pr create`, with `[agents] app_id` set and `docs/product.md` on the default branch, exits 2 without running gh when the body it would send has no plan `plan_problems` accepts, printing each problem, and runs gh for a valid plan, for a body with a `Spec for #N` line, and in a repo without `docs/product.md` on its default branch

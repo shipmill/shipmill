@@ -1,4 +1,4 @@
-"""`shipmill script decisions check`: the decisions log is well formed. Its ids run 1..n, its supersede links agree
+"""`shipmill script decisions check`: the decisions log is well formed. No id is there twice, its supersede links agree
 both ways, each Zone names a zone of the decision policy (spec 030), and no git conflict marker is left in it"""
 
 from collections.abc import Sequence

@@ -2,7 +2,8 @@
 or a push environment's commit's (spec 125)"""
 
 import datetime as dt
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from shipmill.domain.release import release_marks
@@ -27,6 +28,43 @@ class IncidentIssue(Protocol):
 
     @property
     def closed(self) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RewrittenIssue:
+    """An incident issue as shipmill's last write of it left it"""
+
+    number: int
+    title: str
+    body: str
+    closed_at: dt.datetime | None
+
+    @property
+    def closed(self) -> bool:
+        return self.closed_at is not None
+
+    @classmethod
+    def of(cls, issue: IncidentIssue, body: str) -> RewrittenIssue:
+        return cls(issue.number, issue.title, body, issue.closed_at)
+
+
+ROLLBACK_START = "**Rollback**: "  # opens the paragraph of an incident's body on its rollback
+HOLDS_START = "While this issue is open, "  # opens the paragraph after it, on the lanes it holds
+
+
+def rollback_lines(text: str, how: Sequence[str]) -> list[str]:
+    """What an incident says of its rollback: a sentence, then how to approve it when a person must"""
+    return [f"{ROLLBACK_START}{text}.", *(("", *how) if how else ())]
+
+
+def with_rollback(body: str, text: str, how: Sequence[str]) -> str:
+    """The body with its paragraph on the rollback rewritten; a body without one is left as it is"""
+    lines = body.splitlines()
+    start = next((n for n, line in enumerate(lines) if line.startswith(ROLLBACK_START)), None)
+    end = next((n for n, line in enumerate(lines) if line.startswith(HOLDS_START)), None)
+    if start is None or end is None or end < start:
+        return body
+    return "\n".join([*lines[:start], *rollback_lines(text, how), "", *lines[end:]]) + "\n"
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +101,11 @@ class Incident:
         """The issue's body marked healthy, its rollback's tag kept"""
         return self.moved(IncidentState.HEALTHY, self.to)
 
+    def told(self, state: IncidentState, text: str, how: Sequence[str] = ()) -> Incident:
+        """The incident in the new state, its body saying this of its rollback"""
+        body = with_rollback(self.moved(state, self.to), text, how)
+        return replace(self, issue=RewrittenIssue.of(self.issue, body), state=state)
+
 
 @dataclass(frozen=True, slots=True)
 class CommitIncident:
@@ -93,6 +136,11 @@ class CommitIncident:
     def healed(self) -> str:
         """The issue's body marked healthy, its rollback's commit kept"""
         return self.moved(IncidentState.HEALTHY, self.to)
+
+    def told(self, state: IncidentState, text: str, how: Sequence[str] = ()) -> CommitIncident:
+        """The incident in the new state, its body saying this of its rollback"""
+        body = with_rollback(self.moved(state, self.to), text, how)
+        return replace(self, issue=RewrittenIssue.of(self.issue, body), state=state)
 
 
 def read_incident(issue: IncidentIssue) -> Incident | CommitIncident | None:
