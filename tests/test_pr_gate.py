@@ -19,9 +19,9 @@ from typing import Any, NoReturn
 
 import pytest
 
-from shipmill.commands import decide_classify
-from shipmill.commands.decide_classify import Reads
+from shipmill.commands import zone_classify
 from shipmill.commands.script_pr__gate import once
+from shipmill.commands.zone_classify import Reads
 from shipmill.domain.gate.check_entries import newest_checks
 from shipmill.domain.gate.merge_verdict import RANK, Check, Gate, GateError
 from shipmill.domain.gate.protected import matches, protected_areas
@@ -2477,7 +2477,7 @@ def test_a_subdirectory_review_md_glob_also_matches_relative_to_its_folder(tmp_p
     assert run_gate(tmp_path, work, {7: pr(files=("skills/other/x.py",))}).returncode == 0
 
 
-# S-030-11, S-030-12: the decision policy's zones, from `shipmill decide classify`
+# S-030-11, S-030-12: the decision policy's zones, from `shipmill zone classify`
 
 AGENTS = '[agents]\nprompt = "/t"\n'
 PLUGIN_VERSION = json.loads((SCRIPT.parents[3] / ".claude-plugin" / "plugin.json").read_text())["version"]
@@ -2507,7 +2507,7 @@ SECURITY_ZONE = {"zone": "security", "level": "notify", "reason": ".github/workf
 
 
 def classify_as(tmp_path: Path, zones: dict[int, list[dict[str, str]]]) -> Path:
-    """A uvx on the gate's PATH whose `shipmill decide classify` prints zones; its calls are recorded"""
+    """A uvx on the gate's PATH whose `shipmill zone classify` prints zones; its calls are recorded"""
     fakes = tmp_path / "fakes"
     fakes.mkdir(exist_ok=True)
     uvx = fakes / "uvx"
@@ -2546,7 +2546,7 @@ def test_s030_11_a_never_zone_is_maintainer_only_with_or_without_acceptance(tmp_
         assert lines[1:] == [f"  maintainer-only: direction: {DIRECTION_ZONE['reason']}"]  # the D-34 ask is classify's
     [call, _] = uvx_calls(record)
     assert call == [
-        f"shipmill=={PLUGIN_VERSION}", "--repo", str(agents), "decide", "classify", "--pr", "7",
+        f"shipmill=={PLUGIN_VERSION}", "--repo", str(agents), "zone", "classify", "--pr", "7",
         "--ref", "origin/main", "--json",
     ]  # fmt: skip
 
@@ -2644,7 +2644,7 @@ def test_2341_park_leaves_a_pr_carrying_both_as_it_is(tmp_path: Path, agents: Pa
     assert proc.stdout.splitlines()[-1] == (
         "  parked: left as it is: labelled role:maintainer and assigned `@romamo`; it waits on their hand merge"
     )
-    assert [c[3] for c in uvx_calls(record)] == ["decide", "roles"]  # no edit
+    assert [c[3] for c in uvx_calls(record)] == ["zone", "roles"]  # no edit
 
 
 def test_2341_park_writes_nothing_for_another_verdict_or_without_the_flag(tmp_path: Path, agents: Path) -> None:
@@ -2653,7 +2653,7 @@ def test_2341_park_writes_nothing_for_another_verdict_or_without_the_flag(tmp_pa
     assert asked.returncode == 5, asked.stdout + asked.stderr
     plain = run_gate(tmp_path, agents, {7: parked_pr()}, "--bot-login", BOT)
     assert plain.returncode == 7 and "parked:" not in plain.stdout
-    assert [c[3] for c in uvx_calls(record)] == ["decide", "decide"]
+    assert [c[3] for c in uvx_calls(record)] == ["zone", "zone"]
 
 
 @pytest.mark.parametrize(
@@ -2709,7 +2709,7 @@ def test_2712_without_park_the_reviewed_pr_with_no_checks_is_left_as_it_is(tmp_p
     record = park_as(tmp_path, {7: []}, ["romamo"])
     proc = run_gate(tmp_path, agents, {7: unchecked_pr()}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
     assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS])
-    assert [c[3] for c in uvx_calls(record)] == ["decide"]
+    assert [c[3] for c in uvx_calls(record)] == ["zone"]
 
 
 @pytest.mark.parametrize(
@@ -2727,7 +2727,7 @@ def test_2712_park_leaves_a_pr_without_a_counting_review_record(
     record = park_as(tmp_path, {7: []}, ["romamo"])
     proc = run_gate(tmp_path, agents, {7: unchecked_pr()}, "--bot-login", BOT, "--park", reviews={7: reviews})
     assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS]), proc.stderr
-    assert [c[3] for c in uvx_calls(record)] == ["decide"]
+    assert [c[3] for c in uvx_calls(record)] == ["zone"]
 
 
 @pytest.mark.parametrize(
@@ -2751,7 +2751,7 @@ def test_2712_park_leaves_a_pr_with_no_checks_in_a_repo_with_pr_ci(tmp_path: Pat
     reviews = {7: [recorded("merge")]}
     proc = run_gate(tmp_path, work, {7: unchecked_pr()}, "--bot-login", BOT, "--park", reviews=reviews)
     assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS]), proc.stderr
-    assert [c[3] for c in uvx_calls(record)] == ["decide"]
+    assert [c[3] for c in uvx_calls(record)] == ["zone"]
 
 
 def test_2712_park_leaves_a_pr_with_a_check_pending_or_failing(tmp_path: Path, agents: Path) -> None:
@@ -2762,7 +2762,7 @@ def test_2712_park_leaves_a_pr_with_a_check_pending_or_failing(tmp_path: Path, a
         proc = run_gate(tmp_path, agents, {7: pull}, "--bot-login", BOT, "--park", reviews={7: [recorded("merge")]})
         assert proc.returncode == code, proc.stdout + proc.stderr
         assert "parked:" not in proc.stdout
-        assert [c[3] for c in uvx_calls(record)] == ["decide"]
+        assert [c[3] for c in uvx_calls(record)] == ["zone"]
         record.unlink()
 
 
@@ -2794,7 +2794,7 @@ DEPLOY_WORKFLOW = ".github/workflows/deploy.yml"
 
 
 def printed_zones(found: Classification) -> list[dict[str, Any]]:
-    """What the gate reads of each zone `decide classify --json` prints"""
+    """What the gate reads of each zone `zone classify --json` prints"""
     return [{"zone": z.zone.value, "level": z.level.value, "reason": z.reason} for z in found.zones]
 
 
@@ -2848,13 +2848,13 @@ def test_s030_12_without_agents_on_the_base_a_direction_edit_gates_as_before(
 
 
 def test_s171_9_a_stray_key_on_the_default_branch_leaves_the_gate_judging(tmp_path: Path, agents: Path) -> None:
-    """Spec 171 section 5: `decide classify` itself, run on the base the gate names, whose config holds
+    """Spec 171 section 5: `zone classify` itself, run on the base the gate names, whose config holds
     a key shipmill doesn't know, gives the zones the gate judges an agent's pull request by"""
     based(tmp_path, agents, "zzz = 1\n" + POLICY + "\n" + AGENTS + "state_labels = true\n")
     pulls = decide_cli.FakePulls((FileChange("src/x.py", "modified", "@@ -1 +1 @@\n+x"),))
     reads = Reads(pulls, FakeReads(), None)
     argv = ["--repo", str(agents), "--pr", "7", "--ref", "origin/main"]
-    found = answer(command(decide_classify, *argv, reads=lambda root: reads))
+    found = answer(command(zone_classify, *argv, reads=lambda root: reads))
     assert [r["key"] for r in found["refused"]] == ["top level zzz", "[agents] state_labels"]
     record = classify_as(tmp_path, {7: found["zones"]})
     proc = run_gate(tmp_path, agents, {7: pr()}, "--bot-login", BOT)
@@ -2866,7 +2866,7 @@ def test_s030_11_a_failing_classify_stops_the_gate(tmp_path: Path, agents: Path)
     classify_as(tmp_path, {})
     proc = run_gate(tmp_path, agents, {7: pr()}, "--bot-login", BOT)
     assert proc.returncode == 2
-    assert "decide classify --pr 7 --ref origin/main --json` failed for #7: classify failed for #7" in proc.stderr
+    assert "zone classify --pr 7 --ref origin/main --json` failed for #7: classify failed for #7" in proc.stderr
     assert (
         f"shipmill=={PLUGIN_VERSION} is the release the plugin pins: if PyPI doesn't serve it yet, wait for its "
         "publish, or pass --tool <path or URL> to run another shipmill" in proc.stderr
@@ -2876,6 +2876,27 @@ def test_s030_11_a_failing_classify_stops_the_gate(tmp_path: Path, agents: Path)
     assert (
         "failed for #7: classify failed for #7; check that --tool ./shipmill is a shipmill uvx can run" in tool.stderr
     )
+
+
+OLDER_UVX = """#!{python}
+import json, sys
+said = {{"code": "BAD_ARGUMENTS", "message": "shipmill has no command " + repr(sys.argv[-7]), "fix": "", "next": "you"}}
+print(json.dumps({{"ok": False, "command": "shipmill", "refusals": [said]}}))
+sys.exit(2)
+"""
+
+
+def test_3827_an_older_shipmill_stops_the_gate_naming_the_fix(tmp_path: Path, agents: Path) -> None:
+    """The gate's code newer than the shipmill it runs: a checkout past its last release, or an old --tool"""
+    classify_as(tmp_path, {7: []})
+    (tmp_path / "fakes" / "uvx").write_text(OLDER_UVX.format(python=sys.executable), encoding="utf-8")
+    for given, fix in (
+        ((), f"shipmill=={PLUGIN_VERSION} is older than this gate, as in a checkout newer than its last release"),
+        (("--tool", "./old"), "--tool ./old is a shipmill older than this gate: name one that has `zone classify`"),
+    ):
+        proc = run_gate(tmp_path, agents, {7: pr()}, "--bot-login", BOT, *given)
+        assert (proc.returncode, proc.stdout) == (2, ""), proc.stderr
+        assert "shipmill has no command 'zone'" in proc.stderr and fix in proc.stderr
 
 
 @pytest.mark.skipif(shutil.which("uvx", path="/usr/bin:/bin") is not None, reason="uvx is on the gate's PATH")
@@ -2895,7 +2916,7 @@ def test_s030_11_a_zone_the_gate_doesnt_know_stops_it() -> None:
 
 def part_zones(config: str, *paths: str) -> list[dict[str, Any]]:
     """The zones shipmill's own classify gives the paths, the base holding config and a REVIEW.md
-    that protects src/land.py, as `decide classify --json` prints them"""
+    that protects src/land.py, as `zone classify --json` prints them"""
     areas = protected_areas("## Protected areas\n\n- `src/land.py`: pushes\n", "REVIEW.md")
     policy = read_settings(loads(POLICY + config, "base"), "base")
     found = classify_paths(ChangeBase(policy, {"REVIEW.md": tuple(areas)}, None), [RepoPath(p) for p in paths])
@@ -4644,7 +4665,7 @@ def test_s056_4_a_held_pr_reads_queued_while_the_window_is_closed(tmp_path: Path
         "  queued: held by the land window (rollout:high); opens 2026-11-16 10:00 Asia/Nicosia",
     ]
     cli = ["--repo", str(windowed), "window", "--json", "--ref", "origin/main"]
-    assert uvx_calls(record) == [[f"shipmill=={PLUGIN_VERSION}", *cli]]  # run as decide classify is
+    assert uvx_calls(record) == [[f"shipmill=={PLUGIN_VERSION}", *cli]]  # run as zone classify is
     assert label_reads(tmp_path) == [["pr", "view", "7", "--json", "labels"]]
 
 

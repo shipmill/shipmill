@@ -26,7 +26,7 @@ from shipmill.policy.upgrade_issue import body, title
 from .conftest import POLICY, FakeGitHub, Repo
 from .doctoring import doctor
 from .test_autonomy_cli import levels
-from .test_decide_cli import commit, zone_levels
+from .test_decide_cli import commit, levels_of
 from .upgrading import upgraded
 
 LAND = Stage(StageKind.LAND)
@@ -110,7 +110,7 @@ def test_s169_8_autonomy_and_decide_levels_read_no_level_from_the_prompt(
     commit(repo, POLICY + agents("/shipmill:github-issue-triage {repo} merge when green"))
     stages = {s["stage"]: s for s in levels(repo)["stages"]}
     assert stages["land"] == {"stage": "land", "configured": "propose", "effective": "propose", "source": "default"}
-    zones = {z["zone"]: z for z in zone_levels(repo)["zones"]}
+    zones = {z["zone"]: z for z in levels_of(repo)["zones"]}
     assert (zones["land"]["level"], zones["land"]["source"]) == ("ask", "autonomy")
 
 

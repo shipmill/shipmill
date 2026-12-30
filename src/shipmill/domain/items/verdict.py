@@ -49,7 +49,7 @@ class VerdictKey:
     request, its head and the head's check rollup, its updatedAt, the updatedAt of every issue or
     pull request whose thread or state it read, the base branch's head with its rollup (None when
     it read none: a draft, a closed pull request), the policy commit it read its files at (None
-    outside a checkout), the rules (shipmill's version and `decide classify`'s command), the
+    outside a checkout), the rules (shipmill's version and `zone classify`'s command), the
     arguments that change a verdict, and the key's own schema. Two keys are equal only when every
     part is (`model.ItemRef` compares its repo case-blind, a time as its moment)"""
 

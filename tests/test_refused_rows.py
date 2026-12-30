@@ -147,7 +147,7 @@ def printed(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     return found
 
 
-def decide_classify(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
+def zone_classify(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
     return answer(classified(repo, "--files", "src/x.py"))  # the config at origin/HEAD
 
 
@@ -160,7 +160,7 @@ def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) 
     return printed(capsys)
 
 
-COMMANDS: list[Runner] = [decide_classify, app_install]
+COMMANDS: list[Runner] = [zone_classify, app_install]
 
 
 @pytest.mark.parametrize("command", COMMANDS, ids=lambda c: c.__name__)

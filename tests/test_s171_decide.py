@@ -1,4 +1,4 @@
-"""Spec 171, slice 2: `decide classify` and `decide record` from `commands/`. CHANGES holds changes with what
+"""Spec 171, slice 2: `zone classify` and `zone record` from `commands/`. CHANGES holds changes with what
 shipmill 0.409.0, the last release with the old modules, answered for each: its exit code, level and zones"""
 
 from dataclasses import dataclass
@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from shipmill import commands
-from shipmill.commands import decide_classify, decide_record
+from shipmill.commands import zone_classify, zone_record
 
 from .conftest import POLICY, Repo
 from .moved_commands import answer, ran, refused_by
@@ -112,7 +112,7 @@ def test_s171_9_a_malformed_setting_classify_uses_is_still_refused(repo: Repo, c
 
 # proves: S-171-9
 def test_s171_9_both_commands_run_from_commands_and_the_old_parser_knows_neither() -> None:
-    for module in (decide_classify, decide_record):
+    for module in (zone_classify, zone_record):
         words = tuple(module.NAME.split())
         assert commands.MOVED[words] == module.__name__.rpartition(".")[2]
-    assert ran("decide", "classify").code == 2  # neither --pr nor --files; `ran` fails when the old CLI is asked
+    assert ran("zone", "classify").code == 2  # neither --pr nor --files; `ran` fails when the old CLI is asked

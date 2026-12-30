@@ -2,7 +2,7 @@
 gate counts a landing by.
 
 The record is a review on the head: its opening pairs (`domain.marks.review_marks`), the reviewer's
-report, and the landing level `decide classify --pr` gives at the head with its evidence"""
+report, and the landing level `zone classify --pr` gives at the head with its evidence"""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass

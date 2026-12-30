@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.decide_classify import Reads
+from shipmill.commands.zone_classify import Reads
 from shipmill.forge.pull_gh import PullGh
 from shipmill.forge.record_gh import RecordGh
 

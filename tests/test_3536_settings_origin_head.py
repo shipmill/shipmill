@@ -8,8 +8,6 @@ from typing import Any
 import pytest
 
 from shipmill.commands import (
-    decide_classify,
-    decide_record,
     items_show,
     product_plans,
     review_history,
@@ -20,8 +18,10 @@ from shipmill.commands import (
     state_upstream,
     state_watch,
     usage,
+    zone_classify,
+    zone_record,
 )
-from shipmill.commands.decide_classify import Reads
+from shipmill.commands.zone_classify import Reads
 from shipmill.host import checkout
 from shipmill.policy.table import CONFIG_PATH
 
@@ -116,7 +116,7 @@ def test_3536_a_default_branch_without_a_config_has_the_defaults(root: Path) -> 
 
 
 def deciders(root: Path) -> Sequence[tuple[Any, Sequence[str], dict[str, Any]]]:
-    """`decide classify` and `decide record`, each with its reads of GitHub, made for root alone"""
+    """`zone classify` and `zone record`, each with its reads of GitHub, made for root alone"""
 
     def at_top[T](found: T) -> Callable[[Path], T]:
         def reads(folder: Path) -> T:
@@ -127,13 +127,13 @@ def deciders(root: Path) -> Sequence[tuple[Any, Sequence[str], dict[str, Any]]]:
 
     paths = ("--files", "docs/product.md", ".github/shipmill.toml")
     return (
-        (decide_classify, paths, {"reads": at_top(Reads(FakePulls(), FakeReads(), None))}),
-        (decide_record, (), {"reads": at_top(FakeReads())}),
+        (zone_classify, paths, {"reads": at_top(Reads(FakePulls(), FakeReads(), None))}),
+        (zone_record, (), {"reads": at_top(FakeReads())}),
     )
 
 
 def test_3536_the_two_decide_commands_answer_in_a_subfolder_as_at_the_top(repo: Repo) -> None:
-    """In a subfolder `decide classify` lost the decisions that may cover the change, and `decide
+    """In a subfolder `zone classify` lost the decisions that may cover the change, and `zone
     record` found no settings"""
     commit(repo, **{"docs/decisions.md": LOG})
     for module, words, given in deciders(repo.root):
@@ -142,7 +142,7 @@ def test_3536_the_two_decide_commands_answer_in_a_subfolder_as_at_the_top(repo: 
             for folder in (repo.root, repo.root / "docs")
         )
         assert inside == top, module.NAME
-        assert module is decide_record or top["candidates"]
+        assert module is zone_record or top["candidates"]
 
 
 def test_3536_the_two_decide_commands_refuse_a_folder_in_no_checkout(tmp_path: Path) -> None:

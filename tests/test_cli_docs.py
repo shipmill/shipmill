@@ -137,11 +137,11 @@ MOVED_AS_THEY_WERE = {
     "src/shipmill/forge/product_gh.py": ["shipmill gh --product"],
     "src/shipmill/ops/link.py": ["shipmill unlink"],  # the note it posts, which people read
     "src/shipmill/forge/gate_shipmill.py": [
-        "shipmill decide classify --pr {} --json",
+        "shipmill zone classify --pr {} --json",
         "shipmill window --json --ref {}",
         "shipmill roles --json",
         "shipmill window",
-        "shipmill decide classify",
+        "shipmill zone classify",
     ],
     "src/shipmill/domain/gate/protected.py": ["shipmill review check"],
     "src/shipmill/commands/_state_setup/config_rows.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],

@@ -15,8 +15,8 @@ import pytest
 
 from shipmill import commands, ops
 from shipmill.commands import frame
-from shipmill.commands.decide_classify import Reads
 from shipmill.commands.gh import Place
+from shipmill.commands.zone_classify import Reads
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef

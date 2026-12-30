@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands import decide_classify
-from shipmill.commands.decide_classify import Reads
+from shipmill.commands import zone_classify
+from shipmill.commands.zone_classify import Reads
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.pull_change import PullChange
 from shipmill.domain.gate.review_facts import GivenReview
@@ -59,7 +59,7 @@ END = f"{SECTION}\n\n{PAIR}"
 
 @dataclass
 class AtHead(Pull):
-    """The pull request as `decide classify --pr` reads it, at head; failure raised instead"""
+    """The pull request as `zone classify --pr` reads it, at head; failure raised instead"""
 
     head: str = HEAD
     failure: ShipmillError | None = None
@@ -442,20 +442,20 @@ def test_s081_12_a_leak_in_the_report_is_refused_before_the_pull_request_is_read
     assert record(world, report=f"Verdict: MERGE\n\n{CLEAN}\n").code == 0
 
 
-# --- S-083-11: the landing `decide classify --pr` gives at the head -----------------------------------
+# --- S-083-11: the landing `zone classify --pr` gives at the head -----------------------------------
 
 
 def test_s083_11_the_landing_is_the_lines_decide_classify_prints(tmp_path: Path) -> None:
     world = reviewing(tmp_path)
     assert record(world).code == 0
     given = world.given["review_record"]
-    shown = command(decide_classify, "--repo", str(world.root), "--pr", str(PULL), "--text", **given)
+    shown = command(zone_classify, "--repo", str(world.root), "--pr", str(PULL), "--text", **given)
     assert tuple(text_of(shown).splitlines()[-len(LANDING) :]) == LANDING
     assert posted(world)[0].endswith(f"\n\n{END}")
 
 
 def test_s171_9_a_stray_key_on_the_default_branch_stops_no_review_record(tmp_path: Path) -> None:
-    """Spec 171 section 5: the record reads the landing as `decide classify` does, so a key shipmill
+    """Spec 171 section 5: the record reads the landing as `zone classify` does, so a key shipmill
     dropped leaves the review recorded"""
     stray = AGENTS.replace("[agents]\n", "[agents]\nstate_labels = true\n", 1)
     world = reviewing(tmp_path, config=POLICY + stray + LEVELS + BOUNDS)
@@ -550,7 +550,7 @@ def test_the_who_decides_docs_name_the_earned_level_and_landing_names_the_sectio
             assert f"`{kind}` (" in who, (path, kind)
     landing = section(SKILLS / "github-pr-triage" / "references" / "landing.md", "## Recording the review")
     assert "a `## Landing` section: the landing level and one line per piece of evidence" in landing
-    assert "`decide classify --pr <n>` gives at the recorded head" in landing
+    assert "`zone classify --pr <n>` gives at the recorded head" in landing
     assert "that classify fails" in landing
 
 

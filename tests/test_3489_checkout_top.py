@@ -9,7 +9,6 @@ import pytest
 
 from shipmill.commands import (
     autonomy,
-    decide_levels,
     items_show,
     product_ids,
     product_plans,
@@ -22,6 +21,7 @@ from shipmill.commands import (
     state_watch,
     usage,
     window,
+    zone_levels,
 )
 from shipmill.domain.errors import ShipmillError
 from shipmill.host import checkout
@@ -36,7 +36,7 @@ from .test_s169_settings_readers import AGENTS, run_claude
 CONFIG = POLICY + AGENTS + 'fanout_usage = 50\n\n[agents.roles]\nmaintainer = ["amy"]\n\n[decisions]\nveto_hours = 7\n'
 READERS: Sequence[tuple[Any, Sequence[str]]] = (
     (autonomy, ()),
-    (decide_levels, ()),
+    (zone_levels, ()),
     (items_show, ("7",)),
     (product_ids, ()),
     (product_plans, ("acme/widgets",)),
@@ -71,7 +71,7 @@ def path(tmp_path: Path) -> str:
 def test_3489_a_subfolder_reads_what_the_top_does(configured: Repo, path: str) -> None:
     given: Sequence[tuple[Any, dict[str, Any]]] = (
         (autonomy, {"issues": lambda _root: configured.github}),
-        (decide_levels, {}),
+        (zone_levels, {}),
         (product_ids, {}),
         (product_show, {}),
         (roles, {"login": lambda: "hostuser", "environ": {}}),

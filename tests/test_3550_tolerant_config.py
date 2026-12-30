@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from shipmill import policy
-from shipmill.commands import decide_classify, roles, window
+from shipmill.commands import roles, window, zone_classify
 from shipmill.domain.errors import ShipmillError
 
 from .conftest import POLICY, Repo
@@ -32,13 +32,13 @@ def ran(repo: Repo, module: Any, *args: str) -> Ran:
     given: Any = {
         window: {"github": lambda _root: FakeGraphql()},
         roles: {"login": lambda: "hostuser", "environ": {}},
-        decide_classify: {},
+        zone_classify: {},
     }[module]
     return command(module, "--repo", str(repo.root), *args, **given)
 
 
 def classified(repo: Repo) -> Ran:
-    return ran(repo, decide_classify, "--files", "a.py")
+    return ran(repo, zone_classify, "--files", "a.py")
 
 
 @pytest.mark.parametrize("name", STRAYS)
@@ -55,7 +55,7 @@ def test_3550_the_text_form_names_the_key(repo: Repo, name: str) -> None:
     config, key = STRAYS[name]
     commit(repo, config)
     why = "was removed" if "removed" in name else "is no key shipmill reads"
-    classify = ran(repo, decide_classify, "--files", "a.py", "--text")
+    classify = ran(repo, zone_classify, "--files", "a.py", "--text")
     for found in (classify, ran(repo, roles, "--text")):
         assert f"refused: {key} {why}; " in text(found)
     assert key in text(ran(repo, window, "--text"))
@@ -77,7 +77,7 @@ def test_3550_a_config_without_a_window_lists_the_key_too(repo: Repo) -> None:
     "table", ["land.windows", "land.windw", "land.Window", "lnad.window", "Land.window", "l.window"]
 )
 def test_3550_a_mistyped_name_of_the_windows_table_stops_the_gates_commands(repo: Repo, table: str) -> None:
-    """Dropped, the hours the owner closed would be lost. `decide classify` stops too: the gate runs `window`
+    """Dropped, the hours the owner closed would be lost. `zone classify` stops too: the gate runs `window`
     only where the config has [land.window] by its right name"""
     commit(repo, POLICY + AGENTS + WINDOW.replace("[land.window]", f"[{table}]"))
     for found in (classified(repo), ran(repo, window), ran(repo, roles)):

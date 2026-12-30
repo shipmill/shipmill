@@ -1,5 +1,5 @@
 """The rules GitHub holds for a branch and its tags: rulesets and classic protection (spec 054), as
-`merge-checks`, `decide classify` and doctor's rows read them"""
+`merge-checks`, `zone classify` and doctor's rows read them"""
 
 import re
 from collections.abc import Mapping

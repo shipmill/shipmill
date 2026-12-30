@@ -1,4 +1,4 @@
-"""Spec 083's earned level in `decide classify --pr`: a zone the base bounds in [decisions.earned]
+"""Spec 083's earned level in `zone classify --pr`: a zone the base bounds in [decisions.earned]
 lands at the bound when every piece of evidence holds, and at the base's level otherwise"""
 
 import json

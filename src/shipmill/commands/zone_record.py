@@ -1,4 +1,4 @@
-"""`shipmill decide record` (spec 083): the production record of each area a failed release touched, by the
+"""`shipmill zone record` (spec 083): the production record of each area a failed release touched, by the
 working tree's [operate] incident_label and [decisions] clean_releases. Nothing is printed until every
 read is done, so a read that fails prints no area (S-083-6)"""
 
@@ -17,7 +17,7 @@ from shipmill.host.release_tree import ReleaseTree
 from shipmill.ops import area_record
 from shipmill.ops.area_record import RecordReads
 
-NAME = "decide record"
+NAME = "zone record"
 HELP = "each area a failed release touched, raised or cleared, with the clean releases since (spec 083)"
 
 
@@ -40,7 +40,7 @@ class AreaRow:
 
 
 @dataclass(frozen=True, slots=True)
-class DecideRecord(ops.Result):
+class ZoneRecord(ops.Result):
     """How many clean releases clear an area, and each area, the raised first"""
 
     clean_releases: int
@@ -51,13 +51,13 @@ def record_reads(root: Path) -> RecordReads:
     return RecordGh(RepoGh(root).read)
 
 
-def read(root: Path, reads: RecordReads) -> DecideRecord:
+def read(root: Path, reads: RecordReads) -> ZoneRecord:
     settings = checkout.required(root)
     tree, label = ReleaseTree(Git(root)), settings.operate.incident_label
     found = area_record.read(tree, reads, label, settings.decisions.clean_releases)
-    return DecideRecord(NAME, found.clean_releases, tuple(AreaRow.of(area) for area in found.areas))
+    return ZoneRecord(NAME, found.clean_releases, tuple(AreaRow.of(area) for area in found.areas))
 
 
-def run(argv: Sequence[str], reads: Callable[[Path], RecordReads] = record_reads) -> DecideRecord:
+def run(argv: Sequence[str], reads: Callable[[Path], RecordReads] = record_reads) -> ZoneRecord:
     root = checkout.top(arguments(NAME, f"Print {HELP}.").parse_args(argv).repo)
     return read(root, reads(root))

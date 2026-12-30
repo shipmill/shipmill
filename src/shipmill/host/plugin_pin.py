@@ -37,7 +37,7 @@ def shipmill_cli(tool: str | None = None, path: Path = PLUGIN_JSON) -> list[str]
 
 def verdict_rules(tool: str | None = None) -> tuple[str, ...] | None:
     """S-159-1: the rules a verdict is judged by: this shipmill's version, and the command the gate runs
-    `decide classify` and `window` as. None when either can't be named, and no verdict is kept or read"""
+    `zone classify` and `window` as. None when either can't be named, and no verdict is kept or read"""
     try:
         return f"shipmill {importlib.metadata.version('shipmill')}", " ".join(shipmill_cli(tool))
     except importlib.metadata.PackageNotFoundError, ShipmillError, OSError, ValueError:

@@ -1,6 +1,6 @@
-"""`decide levels`' view: the veto hours, then a line per zone with its earned level and parts under it"""
+"""`zone levels`' view: the veto hours, then a line per zone with its earned level and parts under it"""
 
-from shipmill.commands.decide_levels import DecideLevels, ZoneRow
+from shipmill.commands.zone_levels import ZoneLevels, ZoneRow
 from shipmill.views.base import View, refused_lines
 
 
@@ -12,7 +12,7 @@ def zone_lines(row: ZoneRow) -> list[str]:
     return lines + [f'  part "{p.glob}"  {p.level}  {p.source} [decisions.paths.{row.zone}]' for p in row.paths]
 
 
-def lines(answer: DecideLevels, asked: tuple[str, ...]) -> list[str]:
+def lines(answer: ZoneLevels, asked: tuple[str, ...]) -> list[str]:
     zones = [line for row in answer.zones for line in zone_lines(row)]
     return [
         f"veto_hours: {answer.veto_hours}",
@@ -21,4 +21,4 @@ def lines(answer: DecideLevels, asked: tuple[str, ...]) -> list[str]:
     ]
 
 
-VIEWS = (View(DecideLevels, ("veto_hours", "zones", "refused"), lines),)
+VIEWS = (View(ZoneLevels, ("veto_hours", "zones", "refused"), lines),)

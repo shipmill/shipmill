@@ -870,7 +870,7 @@ the issue that splits it.
 | `ops/link` | Operations | `shipmill link` and `unlink`, one operation (spec 041, S-171-27) |
 | `commands/marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `ops/merge_checks`, `ops/required_contexts`, `domain/release/required_check`, `domain/release/command_kind` | Operations | what the checks gating a merge prove (spec 080) |
-| `forge/branch_rules`, `domain/release/branch_rules` | Adapter | the one reader of a branch's rules, for `merge-checks`, `decide classify` and `doctor` |
+| `forge/branch_rules`, `domain/release/branch_rules` | Adapter | the one reader of a branch's rules, for `merge-checks`, `zone classify` and `doctor` |
 | `host/workflow_files` | Adapter | a repository's workflow files, from the working tree or at a commit |
 | `ops.merge` | Guardrails | `shipmill gh pr merge` as the App: the holds of spec 030 and S-072-6, `script pr-gate`'s verdict read in this process, the head it judged READY alone merged (spec 055, S-171-40), the queued label (spec 056), and the body's credit and origin (specs 049, 051, 119) |
 | `forge.gh_landing` | Adapter | What a gh call would land on a branch, by any form of a merge but `gh pr merge` or a direct write; refused, as is a call it can't read for certain |

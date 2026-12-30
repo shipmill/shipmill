@@ -1,17 +1,17 @@
-"""Spec 057: [decisions.paths.<zone>], a level for part of a zone, and `decide levels` listing it"""
+"""Spec 057: [decisions.paths.<zone>], a level for part of a zone, and `zone levels` listing it"""
 
 import tomllib
 
 import pytest
 
-from shipmill.commands import decide_levels
+from shipmill.commands import zone_levels
 from shipmill.domain.errors import ShipmillError
 from shipmill.policy import read_settings
 from shipmill.policy.decide import DecisionPolicy, Level, Part, Zone
 
 from .conftest import POLICY, Repo
 from .moved_commands import command, refused_by, text
-from .test_decide_cli import commit, zone_levels
+from .test_decide_cli import commit, levels_of
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -57,7 +57,7 @@ def test_s057_1_levels_json_lists_the_part_under_its_zone_and_no_paths_elsewhere
     repo: Repo,
 ) -> None:
     commit(repo, POLICY + "\n" + WORKFLOWS)
-    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
+    rows = {r["zone"]: r for r in levels_of(repo)["zones"]}
     assert rows["security"] == {
         "zone": "security",
         "level": "ask",
@@ -72,7 +72,7 @@ def test_s057_1_levels_json_lists_the_part_under_its_zone_and_no_paths_elsewhere
 
 def test_s057_1_levels_text_prints_a_part_line_under_its_zone(repo: Repo) -> None:
     commit(repo, POLICY + "\n" + WORKFLOWS)
-    out = text(command(decide_levels, "--repo", str(repo.root), "--text")).splitlines()
+    out = text(command(zone_levels, "--repo", str(repo.root), "--text")).splitlines()
     at = next(i for i, line in enumerate(out) if line.startswith("security "))
     assert out[at + 1].split() == ["part", '".github/workflows/**"', "notify", "config", "[decisions.paths.security]"]
     assert out[at + 2].startswith("deploy-step ")  # the next zone, spec 063
@@ -204,5 +204,5 @@ def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(repo:
         f"{WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}"
     )
     commit(repo, POLICY + "\n" + part("accepted-spec", "docs/specs/**", "notify"))
-    said = refused_by(command(decide_levels, "--repo", str(repo.root)))
+    said = refused_by(command(zone_levels, "--repo", str(repo.root)))
     assert f"shipmill.toml at origin/HEAD [decisions]: [decisions.paths] accepted-spec takes no paths: {TAKES}" in said

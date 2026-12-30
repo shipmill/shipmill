@@ -443,7 +443,7 @@ def _check_floor(zone: Zone, level: Level, where: str) -> None:
         raise ShipmillError(f'{where}: {zone} = "{level}" is below its floor {rule.floor}: {rule.why}')
 
 
-# -- `shipmill decide levels` ------------------------------------------------------------------
+# -- `shipmill zone levels` ------------------------------------------------------------------
 
 
 class Source(StrEnum):
