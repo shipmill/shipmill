@@ -130,6 +130,7 @@ The table is checked against `domain/marks/codec.MARKS` by a test.
 | `relay` | `by=<login>` `question=<comment>?` `option=<int>?` `own=<yes>?` `veto=<yes>?` `basis=item\|round\|standing?` `refused=format\|zone?` `answer=accept\|decline\|hold\|edit\|continue\|stop?` `works=<work>,…?` `except=<work>,…?` `until=<date>?` `item=<ref>?` `release=<yes>?` `reason=<text>?` `goal=<goal>?` `new_goal=<yes>?` | the App's operations | A person's decision relayed from a session, checked against the question's options or the plan's work once |
 | `decision-note` | `by=<login>` `choice=<text>` `until=<text>?` `accept=<yes>?` | the App's operations | A note of a decision a person took, its choice and condition as the command was given them, and whether it accepts a self-found issue |
 | `handoff` | `check=<yes>?` `step=<text>?` `waits=<ref>,…?` | a session through shipmill gh | A hand-off of the item to a person, its step and the items it waits on, with or without a check that must hold when it's done |
+| `done` | `by=<login>` | the App's operations | A done report on an item handed to a person, relayed from a session, and who gave it |
 | `status` | none | the App's operations | A status comment shipmill keeps on the item |
 | `still-waits` | none | a session through shipmill gh | A reminder that the item still waits |
 | `verified` | none | the App's operations, a session through shipmill gh | The item's check was verified |

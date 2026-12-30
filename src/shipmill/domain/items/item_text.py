@@ -16,6 +16,7 @@ from shipmill.domain.items.item import (
     opening,
 )
 from shipmill.domain.items.label import HUMAN, ROLE, LabelName, Labels
+from shipmill.domain.items.state import relays_done
 from shipmill.domain.marks import question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import AGENT_LINE, Malformed, Marker, parse
@@ -542,8 +543,14 @@ def person_facts(facts: ItemFacts, bot_login: str | None, parent: Parent | None)
 
     read = readings.remark_readings(facts.comments, bot_login)
 
-    def done(r: Remark) -> bool:  # done_report over a remark: its reading's done=yes
-        return r.id is not None and readings.says(read.get(r.id), "done")
+    def done(r: Remark) -> str | None:
+        """done_report over a remark: the login of who reported it done, by its reading's done=yes or
+        the App's relayed `done` pair (#3876); None for no done report"""
+        relayed = thread_marks.done_of(r.opening)
+        if relayed is not None:
+            return relayed if relays_done(r.author, bot_login) else None
+        said = r.id is not None and readings.says(read.get(r.id), "done")
+        return r.author.login if said and (any(same_login(r.author.login, p) for p in people) or counts(r)) else None
 
     return Person(
         tuple(roles),
@@ -552,11 +559,7 @@ def person_facts(facts: ItemFacts, bot_login: str | None, parent: Parent | None)
         missed,
         stale,
         tuple((i, r.at) for i, r in enumerate(facts.comments) if opens_as(r, thread_marks.HANDOFF) and counts(r)),
-        tuple(
-            (i, r.author.login)
-            for i, r in enumerate(facts.comments)
-            if done(r) and (any(same_login(r.author.login, p) for p in people) or counts(r))
-        ),
+        tuple((i, by) for i, r in enumerate(facts.comments) if (by := done(r)) is not None),
         still,
     )
 

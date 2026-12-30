@@ -559,6 +559,13 @@ _KINDS = (
         "must hold when it's done",
         "Hand-off[ with a check{check}][: {step}][; waits on {waits}].",
     ),
+    MarkKind(
+        "done",
+        (_key("by", _K.LOGIN, _R),),
+        _APP,
+        "A done report on an item handed to a person, relayed from a session, and who gave it",
+        "Done reported by `@{by}`.",
+    ),
     MarkKind("status", (), _APP, "A status comment shipmill keeps on the item", "Status."),
     MarkKind("still-waits", (), _SESSION, "A reminder that the item still waits", "Still waits."),
     MarkKind("verified", (), _APP_SESSION, "The item's check was verified", "Verified."),

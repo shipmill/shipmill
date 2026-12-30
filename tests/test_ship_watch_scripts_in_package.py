@@ -53,8 +53,8 @@ def test_s148_9_no_package_module_loads_or_runs_the_moved_scripts() -> None:
         for path in source_tree.files()
         if (hits := script_paths(source_tree.tree(path), names))
     }
-    # a DRIFT row's fix names it for a person to run
-    assert found == {"src/shipmill/commands/state_watch.py": ["SKILLS / 'github-ship-watch' / 'scripts' / 'trends.py'"]}
+    # a DRIFT row's fix names the pinned CLI, not the script (#3921)
+    assert found == {}
     # the scan finds each form a module could build the path in
     probe = (
         'A = S / "retro.py"\nB = d.joinpath("x", "metrics.py")\nC = ("w", "scripts", "trends.py")\nD = "a/retro.py"\n'

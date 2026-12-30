@@ -51,7 +51,7 @@ def test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk
     assert [(r.state, r.subject, r.detail) for r in rows] == [
         ("CHAIN_STALLED", "o/r#1", "holds 2 open issue(s), no event for 10 day(s), waits for agent")
     ]
-    assert rows[0].fix == f"see its chain: uv run --no-project python {ws.CHAINS} show o/r#1"
+    assert rows[0].fix == f"see its chain: {ws.fix_cli()} script chains show o/r#1"
     # report-only: no action, so the exit code stays, and never an agent's
     assert not rows[0].action and rows[0].json()["agent"] is False
     assert "CHAIN_STALLED" not in ws.ACTION and "CHAIN_STALLED" not in ws.AGENT

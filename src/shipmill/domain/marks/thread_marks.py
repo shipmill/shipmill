@@ -125,6 +125,37 @@ def handoff_of(found: Marker | None) -> HandOffMark | None:
     return HandOffMark(_token(found, "step"), items, "check" in found.values)
 
 
+# -- done ------------------------------------------------------------------------------------------
+
+DONE = "done"
+"""#3876: a person's done report relayed by `item done`, the App alone writing it, so no thread kind a
+session writes (not among KINDS): `done by=<login>`, who said their step is finished"""
+
+
+def done_pair(by: str) -> str:
+    """The visible line and the marker line of a relayed done report, as `item done` opens its comment"""
+    visible, line = codec.render(Marker.of(DONE, REPO, by=by))
+    return f"{visible}\n{line}"
+
+
+def done_by(body: str) -> str | None:
+    """The login a comment's opening `done` pair names, the person who reported the step done; None for
+    no done pair. Whether the App wrote the comment stays the reader's own check (D-62)"""
+    found = codec.opening(body, REPO)
+    first = found[0] if found else None
+    return done_of(first if isinstance(first, Marker) else None)
+
+
+def done_of(found: Marker | None) -> str | None:
+    """done_by over a comment's opening marker (`item.Remark.opening`)"""
+    if found is None or found.kind != DONE:
+        return None
+    by = _token(found, "by")
+    if by is None:
+        raise ShipmillError(f"{DONE} names no login")  # the registry requires it, so parse has it
+    return by
+
+
 # -- check -----------------------------------------------------------------------------------------
 
 

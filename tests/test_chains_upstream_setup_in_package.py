@@ -20,8 +20,8 @@ COMMANDED = [
     ("shipmill-setup/scripts/setup_state.py", ("state", "setup")),
 ]
 
-# The one path of a script the package builds without loading it: a row's fix names it for a person to run
-SAID = {"commands/state_watch.py": {"chains.py"}}
+# The paths of a script the package builds without loading it: none, since a row's fix names the pinned CLI (#3921)
+SAID: dict[str, set[str]] = {}
 
 
 def path_parts(tree: ast.Module) -> set[str]:
