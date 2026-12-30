@@ -1,6 +1,6 @@
 """S-171-15: the merge gate's answers in v2, and the cases that changed: an answered ask beside a conflict
 and one that says more of its spec's work (#3152), a spec's sections filled in since the answer (#2967),
-and a stacked spec whose decision its base landed (#3143)"""
+and a stacked spec whose decision its base landed (S-177-20)"""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -196,49 +196,28 @@ def test_s171_15_text_a_misread_fence_puts_under_the_filled_sections_asks_again(
     assert out.returncode == 1, out.stdout + out.stderr
 
 
-# #3143: a spec stacked on another, whose decision the base lands
+# S-177-20: a spec stacked on another, whose decision the base lands
 
 
-def entry(number: int, title: str, rule: str) -> str:
+def entry(number: int, title: str) -> str:
     return (
-        f"\n## D-{number}: {title}\n\n- Decided: 2026-10-03, in o/r#3\n- Rule: {rule}\n- Why: w\n- Applies to: x\n"
+        f"\n## D-{number}: {title}\n\n- Decided: 2026-10-03, in o/r#3\n- Rule: r\n- Why: w\n- Applies to: x\n"
         "- Enforced by: review\n"
     )
 
 
-THEIRS = entry(3, "Theirs", "t")
-
-
-def stacked(tmp_path: Path, landed: str) -> tuple[Path, str]:
-    """The answered head claims D-3, whose entry its stack's base brings; main then takes D-3 for another
-    and lands ``landed`` as D-4, and the spec is rebuilt on it naming D-4, which it claims no more"""
+@pytest.mark.parametrize(("landed", "code"), [(3, 0), (4, 1)])
+def test_s177_20_a_stacked_specs_decision_lands_under_its_own_number_or_asks(
+    tmp_path: Path, landed: int, code: int
+) -> None:
+    """The answered head claims D-3, whose entry its stack's base brings, and the base lands it: a reserved number
+    is the one it had, and one main took for another decision is a change (D-257)"""
     text = ANSWERED.replace("as D-2 says", "as D-3 says").replace("- D-2: New", "- D-2: New\n- D-3: Ours")
-    root, answered = answered_repo(tmp_path, text, DECISIONS + entry(3, "Ours", "r"))
+    root, answered = answered_repo(tmp_path, text, DECISIONS + entry(3, "Ours"))
     git(root, "switch", "-q", "main")
-    commit(root, {"docs/decisions.md": DECISIONS + THEIRS + landed})
+    theirs = "" if landed == 3 else entry(3, "Theirs")
+    commit(root, {"docs/decisions.md": DECISIONS + theirs + entry(landed, "Ours")})
     git(root, "switch", "-q", "-c", "rebuilt")
-    commit(root, {SPEC_PATH: text.replace("D-3", "D-4")})
-    return root, answered
-
-
-def test_s171_15_a_decision_the_base_landed_reads_as_the_one_the_spec_claimed(tmp_path: Path) -> None:
-    root, answered = stacked(tmp_path, entry(4, "Ours", "r"))
+    commit(root, {SPEC_PATH: text.replace("D-3", f"D-{landed}")})
     out = same(root, answered)
-    assert out.returncode == 0, out.stdout + out.stderr
-
-
-@pytest.mark.parametrize(
-    "landed",
-    [
-        pytest.param(entry(4, "Ours", "another rule"), id="other words"),
-        pytest.param(entry(4, "Another", "r"), id="another title"),
-        pytest.param(entry(4, "Ours", "r").replace("- Why: w", "- Why: other"), id="another reason"),
-        pytest.param(entry(4, "Ours", "r").replace("- Applies to: x", "- Applies to: y"), id="another scope"),
-        pytest.param(entry(4, "Ours", "r") + "- Refines: D-1\n", id="another field"),
-    ],
-)
-def test_s171_15_a_decision_landed_with_other_words_asks_again(tmp_path: Path, landed: str) -> None:
-    root, answered = stacked(tmp_path, landed)
-    out = same(root, answered)
-    assert out.returncode == 1
-    assert "D-4" in out.stdout
+    assert out.returncode == code, out.stdout + out.stderr

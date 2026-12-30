@@ -1,5 +1,5 @@
-"""Spec 177, section 4: each decision in a file of its own, `docs/decisions/D-<n>.md`. A log that is one file and the
-same log as the folder give the same answers, save the file and line named"""
+"""Spec 177, sections 4 and 5: each decision in a file of its own, `docs/decisions/D-<n>.md`, and an id that never
+moves. A log that is one file and the same log as the folder give the same answers, save the file and line named"""
 
 import json
 import os
@@ -11,11 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.domain.gate import decision_log
+from shipmill.domain.gate import decision_log, patch, renumbering
 from shipmill.host.decision_file import committed
 from shipmill.host.same_change import same_change
 from shipmill.ops.earned_landing import Kind, ceiling_kind
 
+from . import own_log
 from .repo_scripts import script
 from .test_decisions import add
 from .test_s177_reserved_numbers import DECISION, entry, refs, tree
@@ -290,7 +291,7 @@ JUDGED: Mapping[str, tuple[dict[int, str], dict[int, str], Files, bool]] = {
         {**ENTRIES, 4: entry(4).replace("Rule 4", "Theirs")},
         {**ENTRIES, 4: entry(4).replace("Rule 4", "Theirs"), 5: RENAMED},
         {"src/a.py": "# by D-5\n"},
-        True,
+        False,
     ),
 }
 
@@ -377,3 +378,22 @@ def test_s177_19_the_skills_and_docs_name_both_forms() -> None:
     skills = " ".join(path.read_text(encoding="utf-8") for path in (ROOT / "skills").rglob("*.md"))
     for gone in ("One decisions PR per pass", "Ids are sequential", "each claim the next", "already edits the log"):
         assert gone not in skills
+
+
+# -- S-177-21 and S-177-22: what goes of the carry-over ----------------------------------------------------------
+
+
+def test_s177_21_the_carry_over_of_a_renumbered_id_is_gone() -> None:
+    gone = {"moved_ids", "renumbering", "claimed", "renumbered", "only_renumbered"}
+    assert gone.isdisjoint(dir(renumbering)) and gone.isdisjoint(dir(patch))
+    taken = re.compile(r"from shipmill\.domain\.gate\.(?:renumbering|patch) import (\([^)]*\)|.*)")
+    for path in sorted((ROOT / "src/shipmill").rglob("*.py")):
+        for names in taken.findall(path.read_text(encoding="utf-8")):
+            assert gone.isdisjoint(re.findall(r"\w+", names)), path
+
+
+def test_s177_22_the_log_holds_both_decisions_of_the_spec() -> None:
+    log = own_log.text()
+    assert "## D-252: A number is reserved as a ref on GitHub" in log
+    assert "## D-257: A renumbered D-n is a change like any other" in log
+    assert "Refines D-49, D-81 and D-233" in log

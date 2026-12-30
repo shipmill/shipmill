@@ -781,7 +781,7 @@ def test_1007_the_same_decisions_in_another_shape_land_on_the_answer(tmp_path: P
     assert out.stdout.endswith("\n## Decisions relied on\n  + D-1\n")
 
 
-def test_1007_a_claimed_decision_renumbered_lands_on_the_answer(tmp_path: Path) -> None:
+def test_s177_20_a_claimed_decision_renumbered_asks_again(tmp_path: Path) -> None:
     claim = "\n## D-3: Ours\n\n- Decided: 2026-10-03, in o/r#3\n- Rule: r\n- Why: w\n- Applies to: x\n"
     claim += "- Enforced by: review\n"
     citing = ANSWERED.replace("as D-2 says", "as D-3 says").replace("- D-2: New", "- D-2: New\n- D-3: Ours")
@@ -791,15 +791,11 @@ def test_1007_a_claimed_decision_renumbered_lands_on_the_answer(tmp_path: Path) 
     theirs = claim.replace("D-3: Ours", "D-3: Theirs").replace("o/r#3", "o/r#4")
     commit(root, {"docs/decisions.md": DECISIONS + theirs})
     git(root, "switch", "-q", "-c", "rebuilt")
-    renumbered = citing.replace("D-3", "D-4")
     commit(root, {"docs/decisions.md": DECISIONS + theirs + claim.replace("D-3", "D-4")})
-    commit(root, {SPEC_PATH: renumbered})
-    assert same(root, answered).returncode == 0
-    # a D-n the PR doesn't claim, changed in the spec, is no renumbering
-    commit(root, {SPEC_PATH: renumbered.replace("as D-4 says", "as D-1 says")})
+    commit(root, {SPEC_PATH: citing.replace("D-3", "D-4")})
     out = same(root, answered)
     assert out.returncode == 1
-    assert "## Behaviour\n" in out.stdout
+    assert "## Behaviour\n" in out.stdout and out.stdout.endswith("## Decisions relied on\n  - D-3\n  + D-4\n")
 
 
 def test_1007_a_changed_criterion_asks_again(tmp_path: Path) -> None:
