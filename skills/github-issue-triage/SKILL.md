@@ -76,7 +76,7 @@ Also check:
 - The check commands, from AGENTS.md, CLAUDE.md, or the CI workflow. The briefs carry the fast ones (`{check_commands}`: lint, types); agents run only the touched files' tests and leave the full suite to the PR's CI. For a repo whose CI doesn't run the full suite on a pull request, add `{suite_command}`: `uvx shipmill==<version> script suite-lock -- <full-suite command>`, with the project's parallel runner when it has one (pytest-xdist: `-n auto`)
 - Other sessions on this repo, with ListAgents
 
-Read every flagged issue in full, comments included: `gh issue view <n> --json title,body,comments,labels,state`.
+List the flagged issues by number and title first, from the state read: the list is what grouping works from (step 2), so see there which issues belong together. Then take one issue at a time from its read to its posted verdict (steps 2 to 3) before you read the next. Read it in full, comments included: `gh issue view <n> --json number,title,body,comments,labels,state`, and check that the `number` and `title` it prints are the ones on your list before you decide it. A group's issues are read one after another and decided together, and its shared plan is posted on each before the next issue outside the group is read. Reading several unrelated issues before deciding any once tied verdicts, a question, and two pull requests to the wrong numbers (#3914).
 
 An issue labelled `shipmill-upgrade` that shipmill wrote, opened by its `upgrade` pair or, an older one, with none (spec 160), is a config upgrade shipmill proposed (spec 014): github-ship-watch asks the maintainer about it and opens its pull request, so triage posts no verdict on it, and `watch_state.py` keeps it out of ISSUES. That holds when `triage_state.py` reads it DECIDED too: its answer is github-ship-watch's to take up (its UPGRADE_PENDING row), so leave the reply and the `needs-decision` label alone.
 
@@ -90,11 +90,11 @@ When the repo runs product intake (it has an `opportunity` label), also run `uvx
 
 ### 2. Decide
 
-Apply [references/triage-rubric.md](references/triage-rubric.md) to each issue. For each one:
+Apply [references/triage-rubric.md](references/triage-rubric.md) to each issue, the one you just read (or its group), and post its verdict (step 3) before you read the next. For each one:
 - Reproduce the claim on the current default branch, and grep for work already there
 - Read the row's `decided`, the maintainer's decision note on the issue (spec 144, written with `shipmill decision note` when the maintainer chose in a session with no question to answer): don't propose the work it declined or deferred again before its `Until:` condition holds, or, without one, until the maintainer says otherwise; a choice made in the chat on an item with no question is recorded the same way ([needs-decision.md](references/needs-decision.md#answered-in-the-session))
 - Pick a verdict: **implement**, **feature**, **opportunity**, **postpone**, **clarify**, **duplicate**, or **won't fix**. A **feature** is new behaviour beyond a bug fix or a contract tweak that the maintainer already wants; it waits for a merged spec (step 2b). A user's request for a new capability that no accepted opportunity covers is an **opportunity**: comment the hand-off and leave the grouping to product intake, which never builds anything itself
-- Group issues that are one mechanism, such as two env-alias issues, or a producer, a transport, and a consumer of one pipeline. Comment the shared plan on each
+- Group issues that are one mechanism, such as two env-alias issues, or a producer, a transport, and a consumer of one pipeline, from step 1's list by number and title. Comment the shared plan on each
 - Split an issue when one part is a small fix and the rest is a feature. Ship the part and postpone the rest, saying so on the issue
 
 ### 2b. Design gate and spec gate

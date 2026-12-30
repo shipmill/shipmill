@@ -29,10 +29,10 @@ A workflow for turning a GitHub issue into a verified verdict and, if warranted,
 ## Phase 1: Read the issue
 
 ```bash
-gh issue view <n> -R <owner>/<repo> --json title,body,comments,labels,state
+gh issue view <n> -R <owner>/<repo> --json number,title,body,comments,labels,state
 ```
 
-Use `--json`: plain `gh issue view` can print nothing in non-TTY shells. Read the comments too; they may already hold a diagnosis, a duplicate link, or a maintainer's decision. If the issue is closed or already has a linked PR, report that and stop.
+Use `--json`: plain `gh issue view` can print nothing in non-TTY shells. Check that the `number` and `title` it prints are the issue you were handed. Read the comments too; they may already hold a diagnosis, a duplicate link, or a maintainer's decision. If the issue is closed or already has a linked PR, report that and stop.
 
 ## Phase 2: Triage
 
