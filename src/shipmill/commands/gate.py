@@ -807,7 +807,7 @@ class HostSide:
         c = self.tick
         held = self.at_limit()
         if held is None:
-            pause = noted_refusal(self.seams, c.repo, self.bucket_of, c.now, c.dry_run)
+            pause = noted_refusal(self.seams, c.repo, self.bucket_of, c.clock(), c.dry_run)
             held = HostHeld(refused_until(f"{pause.started()} on {self.bucket_of}", pause.lifts_at()))
         return held.reason
 
@@ -1752,7 +1752,8 @@ class Wiring:
         renewal of a tick the bucket's pause ends"""
         if not self.writes():
             return None
-        return ClaimRefs(self.repo, RepoGh(self.root, environ=self.at_write()), self.writer)
+        reads = RepoGh(self.root, environ=self.at_write())
+        return ClaimRefs(self.repo, reads, self.writer, beside=reads)
 
     def at_write(self) -> Mapping[str, str]:
         """D-238: the tick's read environment, its token included (D-169), whose `gh` is the shim at `write`

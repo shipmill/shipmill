@@ -13,6 +13,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision import TickDecision
 from shipmill.domain.gate.gate_records import (
     PHASES,
+    Action,
     After,
     CatchUp,
     LiveRecord,
@@ -23,6 +24,7 @@ from shipmill.domain.gate.gate_records import (
     WalkRun,
 )
 from shipmill.domain.gate.host import Checkout, Worktrees
+from shipmill.domain.gate.host_pause import LIMIT_HELD
 from shipmill.domain.gate.launch import Launches
 from shipmill.domain.gate.launched import OneLaunch, SessionBegun, TickLaunch
 from shipmill.domain.gate.tick_items import still_items
@@ -196,11 +198,13 @@ def walk_run(decision: TickDecision, told: TickTold) -> WalkRun | None:
 
 
 def after(around: RunPorts, given: Given, before: Launches | None, report: TickReport) -> TickReport:
-    """D-56: the prune when due, held or not, then the worktrees of the sessions that ended, one of which it may
-    free (S-116-12), then the default branch's catch-up (#886)"""
+    """D-56: the prune when due, held or not, save after a tick GitHub's limit paused (S-114-9), then the
+    worktrees of the sessions that ended, one of which it may free (S-116-12), then the default branch's
+    catch-up (#886)"""
     phases = around.phases
+    limited = report.decision.action is Action.PAUSED and report.decision.reason.startswith(LIMIT_HELD)
     with phases.timed("prune"):
-        prune, pruned = prune_step(around.files, around.prune_hours, around.judge, given.now, given.dry_run)
+        prune, pruned = prune_step(around.files, around.prune_hours, around.judge, given.now, given.dry_run, limited)
     if not prune.ran:
         phases.drop("prune")
     if not given.dry_run:
