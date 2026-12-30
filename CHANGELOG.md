@@ -7,6 +7,42 @@ bot.
 
 ## [Unreleased]
 
+## [0.452.0] - 2026-12-30
+
+### Fixed
+
+- `shipmill state watch`: a failed release run whose land already pushed its version tag no longer gets a BOT_FAILED fix that reruns it, which land refuses (`<tag> exists on origin already`); the fix names what is left of the release instead, from the policy's lanes and environments: the GitHub release when the tag has none, the tag's publish (a wait while it may still run, the failed publish run's rerun, or the dispatch started again), the lane's environment deploys, then the after_publish workflows. The tag is the run's when its release commit was made on the run's head commit, never by the order runs started in. A run that failed before its tag reached origin, or whose only failed jobs come after land (read from the run's jobs, for such a run alone), keeps the rerun (#2393)
+- `shipmill gh issue close <n> --reason completed` closes a postponed issue found built after all once the App's verified comment (`shipmill marker render verified`) follows its postpone verdict, instead of refusing it so that built work could only close as not planned; a won't fix stays refused, and the postponed refusal names the way out (#3751)
+- CI's workflow lint step now also lints the downstream caller `init --downstream` writes, and the operate caller with a runner label, a runner list and a rollback branch, not only with its defaults (#3793)
+- After a hotfix of an older series (v1.0.1 cut from v1.0.0 once v1.1.0 shipped), the release plan no longer releases the next version at once as `expedite #N complete` for an expedite item v1.1.0 already shipped, nor waits on a veto window of a pull request v1.1.0 shipped: both measure from the lane's highest version the candidate contains, not its newest tag by date (#3831)
+- `doctor` reads the release and operate workflows' calls and grants from their jobs rather than searching their text: a commented-out call to `prepare.yml`, `land.yml` or `operate.yml` no longer passes, and a grant is read from the job at any indent, else from the file's top-level `permissions`, which a job's own `permissions` replace entirely, as GitHub does (#3832)
+- A refusal printed as lines on stderr, as `shipmill gh` and other commands print theirs, keeps its `shipmill: <CODE>: <message>` line and now adds `shipmill: fix: <fix>` under it when its message doesn't already hold the fix, `shipmill: next: <next>` when the next step is the maintainer's or a gate's, and one `shipmill: written: <url>` line for each write a failed operation had already made (#3841)
+- Two gates of one host writing the same state file, such as the shared credential and host pauses, no longer lose writes to `FileNotFoundError`: each write moves a temporary file of its own into place, and a failed write is a shipmill error naming the file that leaves no temporary file behind (#3871)
+- The watch's `BOT_PLAN_FAILED` row names the error `shipmill plan` failed with, then its fix, as `<error>; fix: <fix>`, instead of the `shipmill: fix:` line under the error alone; its `shipmill: next:` and `shipmill: written:` lines no longer stand in for the error either (#3889)
+
+### Changed
+
+- The item rules no code called (`relayed_after`, `relay_refused_to`, `asked_at`, `remarks_answered`, `remarks_wait`) are gone, and the patched triage read's parked due reads typed values, without the raw issue node or its unused marker, so one fewer `domain` function reads a raw node (#3430)
+- A pull request that changes a file under `docs/decisions/` can't earn a lower level, as one that changes `docs/decisions.md` can't (#3804)
+- A decision a pull request claimed that was renumbered after the maintainer's answer is a change: `script specs same-approval` exits 1 and the merge gate asks again, where both used to carry the answer over to the new number. A reserved number never moves, so only an entry written with `--unreserved` meets this. A spec's criterion id that a rebase renumbered still doesn't ask (spec 177, D-257, #3805)
+- `status` and `factory` read the rest of the watch rows they show from fields the watch fills when it makes each row (a failed release run's link, a promotion's proposal issue, an unsplit spec's id, the plugin installs a `PLUGIN_SHADOWING` row counts, and the issues `SPEC_DUE` and `FEEDBACK_DUE` list) instead of reading the row's detail text back; what every command prints is unchanged (#3818)
+- `state watch` hands its rows to `status` as rows that carry what each detail says (the pull requests and items a row lists, and a parked pull request's people, merge and waits), so `status` reads those fields instead of reading the detail's words back, and no longer refuses a `PRS_OPEN`, `PRS_PARKED` or `PLAN_OPEN` row whose detail it can't parse; what every command prints is unchanged (#3818)
+- shipmill's own commands follow a naming rule, D-260: `<entity> <verb>`, the entity in the singular, with one group for each entity. A test refuses a new group with a plural name and a new command under `script`; the names that were there before it stay (#3834)
+- Decisions: D-255 records that a tick GitHub's limit paused skips the worktree prune, which refines D-56 (#3869)
+- Decisions: D-234 applies to `src/shipmill/commands/zone_classify.py`, where #3897's rename moved `decide_classify.py`; the rule is unchanged (#3901)
+
+### Breaking
+
+- `adr add` in a repo with no decisions log starts the folder `docs/decisions/`, a file for each entry (`docs/decisions/D-1.md`), with `docs/decisions.md` as its page, where it used to start a single file. An older shipmill sees no decision there, so update the plugin and each pinned version first. A repo whose log is one file keeps it: `add` appends there as before, and every command reads it (spec 177, #3804)
+- The commands of `shipmill script specs` are now under `shipmill spec`, beside `open` and `adopt`: `spec new`, `spec check`, `spec find`, `spec criteria`, `spec coverage`, `spec contradictions`, `spec split` and `spec same-approval`. Arguments, output and exit codes are the same, save the command's name in the JSON. `shipmill script specs <verb>` and `shipmill specs <verb>` exit 2, write nothing and name the new command. Change them wherever you call them, such as in a CI workflow, in the same commit that moves its shipmill version (#3825)
+- The commands of `shipmill script decisions`, on the log of standing rules (D-n), are now under `shipmill adr`: `adr add`, `adr check` and `adr find`, beside the new `adr split`. Arguments, output and exit codes are the same, save the command's name in the JSON. `shipmill script decisions <verb>` and `shipmill decisions <verb>` exit 2, write nothing and name the new command. Change them wherever you call them, such as in a CI workflow, in the same commit that moves its shipmill version. `shipmill decision`, for a decision on one issue or pull request, stays as it is (#3826)
+- `shipmill decide` is now `shipmill zone`: `zone classify`, `zone levels` and `zone record`, which read the decision zones and write nothing. Arguments, output and exit codes are the same, save the command's name in the JSON. `shipmill decide <verb>` exits 2 and names the new command. Change it wherever you call it, in the same commit that moves its shipmill version. `shipmill decision decide` and the `[decisions]` table of `.github/shipmill.toml` stay as they are. `script pr-gate --tool` needs a shipmill on the gate's side of this rename: with an older or a newer one the gate stops with exit 2, and the message names the fix (#3827)
+
+### Added
+
+- The decisions log can be the folder `docs/decisions/`, a file for each entry named by its id, so two pull requests that each add one no longer conflict. Every reader takes either form, `--file` and `--decisions` included, and a single file given there leads to the folder once its entries moved. `adr check` refuses entries in both forms, a file whose name isn't its entry's id, and a file with more than one entry (#3804)
+- `adr split` turns a single-file log into the folder, each entry byte for byte. It runs only when you run it. **Before a split lands, update every shipmill that reads the repo**: the plugin, each pinned version, and a gate session already running. An older one reads the log as empty and says nothing: its `decide classify` (now `zone classify`) names no decision, so its merge gate judges pull requests without them. `split` prints this too (#3804)
+
 ## [0.451.2] - 2026-12-30
 
 ### Fixed
@@ -6612,7 +6648,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.451.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.452.0...HEAD
+[0.452.0]: https://github.com/shipmill/shipmill/compare/v0.451.2...v0.452.0
 [0.451.2]: https://github.com/shipmill/shipmill/compare/v0.451.1...v0.451.2
 [0.451.1]: https://github.com/shipmill/shipmill/compare/v0.451.0...v0.451.1
 [0.451.0]: https://github.com/shipmill/shipmill/compare/v0.450.0...v0.451.0
