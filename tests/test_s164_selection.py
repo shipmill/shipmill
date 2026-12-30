@@ -504,6 +504,54 @@ def test_s164_9_a_deleted_folder_keeps_the_tests_that_listed_its_parent(repo: tu
     assert TESTS["lister"] in kept(found)
 
 
+PATHS = {
+    "src/shipmill/__init__.py": "",
+    "src/shipmill/old.py": "def f():\n    return 1\n",
+    "docs/decisions.md": "# decisions\n",
+    "docs/other.md": "# other\n",
+    "tests/__init__.py": "",
+    "tests/test_s176_applies_to.py": "def test_paths():\n    pass\n",
+    "tests/test_other.py": "def test_other():\n    pass\n",
+}
+EXISTS = "tests/test_s176_applies_to.py::test_paths"
+OTHER = "tests/test_other.py::test_other"
+
+
+@pytest.mark.parametrize(
+    ("files", "status"),
+    [
+        ({"src/shipmill/old.py": None, "src/shipmill/new.py": PATHS["src/shipmill/old.py"]}, "R"),
+        ({"src/shipmill/added.py": "X = 1\n"}, "A"),
+        ({"src/shipmill/old.py": None}, "D"),
+        ({"src/shipmill/old.py": "def f():\n    return 2\n"}, None),
+    ],
+    ids=["renamed", "added", "deleted", "modified"],
+)
+def test_s164_9_an_added_deleted_or_renamed_path_keeps_the_tests_that_check_paths_exist(
+    tmp_path: Path, files: dict[str, str | None], status: str | None
+) -> None:
+    """#3904: a test that checks a repository path with Path.exists() raises no audit event, so the
+    map never links it to the path; a diff that adds, deletes or renames a file keeps it all the same,
+    and a diff that only modifies one doesn't"""
+    root = tmp_path / "repo"
+    sha = make_repo(root, PATHS)
+    ids = sorted([EXISTS, OTHER])
+    reads = {"docs/decisions.md": {"r": [ids.index(EXISTS)]}, "docs/other.md": {"r": [ids.index(OTHER)]}}
+    map_path = write_map(
+        tmp_path / "map.json.gz",
+        made_map(sha, tests=ids, files={}, reads=reads, listed={}, spawning=[], git=[], failed=[]),
+    )
+    commit(root, files)
+    found = select(map_path, ids, Checkout(root))
+    if status is None:
+        assert kept(found) == set()
+        return
+    assert kept(found) == {EXISTS}
+    rule, why = found.kept[EXISTS]
+    assert rule == "read"
+    assert f" {status}" in why and "tests/test_s176_applies_to.py" in why
+
+
 def test_s164_10_the_always_run_set_is_kept_for_an_empty_diff(repo: tuple[Path, Path, str]) -> None:
     root, map_path, _ = repo
     found = select(map_path, COLLECTED, Checkout(root))
