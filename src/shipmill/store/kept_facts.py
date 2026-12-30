@@ -51,7 +51,7 @@ def load_open(state: Path, repo: str, mounts: Callable[[], str]) -> Open | None:
         for number in (n for n, item in listing.items.items() if item.kind is Kind.PULL):
             known = cache.known(ItemRef(repo, number))
             if known is not None and known.facts.pull is not None:
-                pulls[number] = known.facts.pull
+                pulls[number] = (known.read_at, known.facts.pull)
         return Open(at, listing, pulls)
     finally:
         cache.close()

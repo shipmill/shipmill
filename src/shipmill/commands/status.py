@@ -34,10 +34,10 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate import watch_host
+from shipmill.domain.gate import watch_host, watch_waits
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
-from shipmill.domain.gate.kept_report import Kept, KeptReport, Open
+from shipmill.domain.gate.kept_report import Kept, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.kept_report import Pull as Pull
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.start_record import start_of
@@ -63,6 +63,7 @@ from shipmill.forge.landing_branch import gh_read as gh_read
 from shipmill.forge.landing_branch import landing_branch
 from shipmill.forge.landing_branch import read_branch as read_branch
 from shipmill.forge.repo_gh import RepoGh
+from shipmill.forge.watch_reads import version_tags
 from shipmill.host import checkout, workflow_files
 from shipmill.host.claude import inspect
 from shipmill.host.disk import mounts
@@ -118,6 +119,7 @@ from shipmill.policy.triage_settings import TriageSettings
 from shipmill.policy.upgrade_catalogue import pending
 from shipmill.policy.upgrade_issue import Offer, offers
 from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
+from shipmill.store import watch_host as watch_files
 from shipmill.store.cache import read_listing
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
@@ -127,7 +129,7 @@ from shipmill.store.gate_job import (
 )
 from shipmill.store.gate_job import parse_job as parse_job
 from shipmill.store.gate_job import parse_waketime as parse_waketime
-from shipmill.store.gate_records import PRUNE, load_prune
+from shipmill.store.gate_records import HANDED, PRUNE, load_prune
 from shipmill.store.gates import app_login
 from shipmill.store.kept_facts import load_kept, load_open
 from shipmill.store.kept_report import save_report
@@ -1262,7 +1264,7 @@ def gate_here(gate: Gate, state: Path | None) -> bool:
     launchd job, one that can't be read included, since that is the gate check's error (S-044-4)"""
     if state is None or (gate.tick is None and gate.tick_error is None):
         return False
-    return not gate.launchd or gate.job is not None or gate.job_error is not None
+    return not gate.launchd or gate.job_error is not None or (gate.job is not None and gate.job.loaded)
 
 
 def dead_sessions(repo: str, gate: Gate) -> tuple[WatchRow, ...]:
@@ -1272,6 +1274,44 @@ def dead_sessions(repo: str, gate: Gate) -> tuple[WatchRow, ...]:
         return ()
     text = log.read_text(encoding="utf-8", errors="replace")
     return tuple(watch_host.dead_rows(watch_host.gate_label(repo), text, str(log), os.getuid()))
+
+
+RETRY_HOURS = 24  # [agents] retry_hours' default, for a repo without [agents]
+
+
+def gate_waits(repo: str, gate: Gate, state: Path, host: Host, now: dt.datetime) -> tuple[WatchRow, ...]:
+    """What this host's own files say the gate waits on, as the full report reads them: its idle hands
+    (spec 061), the pauses of its credential and of the host (specs 089 and 095), and its hands in backoff or
+    without GitHub. An ended hand not yet marked idle isn't here: that takes a GitHub read (#2085)"""
+    plist = watch_files.gate_plist(repo, host.home)
+    args = plist.get("ProgramArguments") if plist else None
+    job = [str(a) for a in args] if isinstance(args, list) else []
+    pauses = watch_files.pauses_folder(watch_files.gate_environ(plist, gh_call.environ()), host.home)
+    key, named = watch_files.key_file(job), watch_files.token_named(job)
+    token = watch_files.token_file(job, host.home) if key is None else key
+    credential = watch_files.credential_name(token, named, key is not None)
+    hands, last = watch_files.hands_of(state / HANDED), watch_files.launch_record(state / "gate.json")
+    days, retry = (0, RETRY_HOURS) if gate.agents is None else (gate.agents.idle_days, gate.agents.retry_hours)
+    paused: list[WatchRow] = []
+    if credential is not None:
+        found = watch_files.pause_record(pauses / f"{credential}.json")
+        paused = watch_waits.paused_rows(credential, found, token, retry, now, key=key is not None)
+    hosted = watch_files.host_pauses(pauses.parent.parent / watch_files.HOST_PAUSES)
+    return (
+        *watch_waits.idle_rows(hands, now, days, {}),
+        *paused,
+        *watch_waits.host_paused_rows(hosted),
+        *(watch_waits.retry_rows(hands, last, now) if hands else []),
+        *watch_waits.no_github_rows(hands, last, state),
+    )
+
+
+def checked_tag(git: Git, top: Path, walk: KeptWalk | None) -> str | None:
+    """The newest version tag there was at the walk, the one it looked for on PyPI"""
+    if walk is None:
+        return None
+    tags = version_tags(lambda argv, _: git.run(*argv[1:]), top)
+    return next((tag.name for tag in tags if tag.created <= walk.at), None)
 
 
 def with_open(kept: Kept, repo: str, top: Path, state: Path, gate: Gate, host: Host, notes: list[str]) -> Kept:
@@ -1289,9 +1329,10 @@ def with_open(kept: Kept, repo: str, top: Path, state: Path, gate: Gate, host: H
     return dataclasses.replace(kept, open=listed or Open(began, found.listing, {}))
 
 
-def from_kept(repo: str, kept: Kept, now: dt.datetime, loop: Sequence[WatchRow]) -> Found:
-    """#3843: the picture's facts from what this host keeps. loop: the gate's launchd job's rows, read now"""
-    shown = status_facts.together(repo, kept)
+def from_kept(repo: str, kept: Kept, now: dt.datetime, loop: Sequence[WatchRow], tag: str | None) -> Found:
+    """#3843: the picture's facts from what this host keeps. loop: the rows of the gate's own files, read now;
+    tag: `checked_tag`"""
+    shown = status_facts.together(repo, kept, tag)
     line, parts = shown.value(now, cli_command()), tuple(part.record() for part in shown.parts)
     return Found((*shown.rows, *loop), shown.issues, shown.pulls, shown.people, line, parts, shown.age(now))
 
@@ -1352,12 +1393,20 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         kept = Kept() if state is None or not here or asked.fresh else load_kept(state, repo, host.mounts)
         if kept.answers and state is not None:
             kept = with_open(kept, repo, top, state, gate, host, notes)
-            found = from_kept(repo, kept, now, dead_sessions(repo, gate))
+            loop = dead_sessions(repo, gate)
+            try:
+                loop += gate_waits(repo, gate, state, host, now)
+            except ShipmillError as exc:
+                notes.append(f"what the gate waits on wasn't read: {first_line(exc)}")
+            found = from_kept(repo, kept, now, loop, checked_tag(git, top, kept.walk))
         else:
             found = live(gate, FRESH if asked.fresh else NO_RECORD if here else NO_GATE)
             if here and state is not None:
                 pulls, issues = tuple(found.pulls), tuple(found.issues)
-                save_report(state, KeptReport(now, found.rows, issues, pulls, found.people))
+                try:
+                    save_report(state, KeptReport(now, found.rows, issues, pulls, found.people))
+                except ShipmillError as exc:  # a cache (N-2): the read still answers
+                    notes.append(f"this read isn't kept for the next run: {first_line(exc)}")
         rows = found.rows + host_rows(repo, top, now, host)
         failed = {section: error for section, error in host_failures(rows)}
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))

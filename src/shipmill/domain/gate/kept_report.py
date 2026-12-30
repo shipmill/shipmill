@@ -70,11 +70,12 @@ class Readings:
 
 @dataclass(frozen=True, slots=True)
 class Open:
-    """The item cache's list of the open items, and what it knows of each pull request in it"""
+    """The item cache's list of the open items, and what it knows of each pull request in it, with when it
+    read that"""
 
     at: dt.datetime
     listing: Listing
-    pulls: Mapping[int, PullFacts]
+    pulls: Mapping[int, tuple[dt.datetime, PullFacts]]
 
     def labelled(self, label: str) -> frozenset[int]:
         return frozenset(n for n, item in self.listing.items.items() if label in item.labels)

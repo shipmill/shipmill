@@ -269,6 +269,11 @@ names no slug.
   starts neither the goals' report nor the chain walk, and names how old the facts are in the first line and,
   part by part, in the `facts` line; a part with no record reads `never read here`. It still asks GitHub for
   the open items' list when the item cache keeps none, as after a write (D-211), the default branch's name when the config gives none, and for the issues of a pending config upgrade
+  A part that reads less than the full read replaces only what it read: an outsider's issue and a fork's pull
+  request the gate's trusted reads leave out (D-16), the goals due for a plan (D-165), and a version tag older
+  than the newest stay as the full read left them. An open item no kept read places is named on the `facts`
+  line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
+  (its job, pauses, backoff) is read on every run
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why

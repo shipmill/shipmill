@@ -153,6 +153,19 @@ def plans_rows(shown: IntakeShown, repo: str, bot_login: str | None = None, trus
     return Plans(rows, frozenset(untrusted))
 
 
+def with_goals(swept: WatchRow | None, full: WatchRow | None, repo: str) -> list[WatchRow]:
+    """#3843: the sweep's PLANS row with the goals the full read found due for a plan, which no sweep reads (D-165)"""
+    due = []
+    for part in [] if full is None else full.detail.split("; "):
+        state, *tokens = part.split(" ")
+        due += [t for t in tokens if state == "PLAN_DUE" and not t.startswith("#")]
+    parts = {} if swept is None else {part.split(" ", 1)[0]: part for part in swept.detail.split("; ")}
+    if due:
+        parts["PLAN_DUE"] = " ".join([parts.get("PLAN_DUE", "PLAN_DUE"), *due])
+    detail = "; ".join(parts[state] for state in PLANS_ACTION if state in parts)
+    return [made("PLANS", repo, detail, skill_fix("product-intake", repo))] if detail else []
+
+
 def waiting_plans(shown: IntakeShown, bot_login: str | None, trusted_only: bool) -> list[PlanShown]:
     """The trusted plan issues whose answer is the maintainer's, PLAN_OVERDUE's among them (spec 106). One
     noted `unclear accept asked` (spec 096) is in none: its question waits, so it is NEEDS_DECISION's; an

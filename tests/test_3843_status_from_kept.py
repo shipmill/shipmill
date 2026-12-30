@@ -202,6 +202,26 @@ def test_3843_without_a_full_read_the_release_is_not_called_ok(tmp_path: Path) -
     assert "release not read yet" in out and "release ok" not in out
 
 
+def test_3843_a_live_read_that_cant_be_kept_still_answers(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    (gate_here(root) / REPORT).mkdir()
+    ran = shipmill(host(tmp_path, Reads(rows=(TO_LAND,))), "--repo", str(root), "status", "--fresh", "--json")
+    assert ran.answer["verdict"] and "this read isn't kept for the next run" in ran.answer["notes"][0]
+
+
+def test_3843_the_gates_backoff_is_read_from_its_files_on_each_run(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    save_report(state, replace(REPORT_READ, rows=(made("GATE_PAUSED", "limit", "until long ago"),)))
+    pauses = tmp_path / "home" / ".local" / "state" / "shipmill" / "host"
+    pauses.mkdir(parents=True)
+    pause = {"cause": "disk", "session": "s1", "at": NOW.isoformat()}
+    (pauses / "disk.json").write_text(json.dumps(pause), encoding="utf-8")
+    given, _ = no_live(tmp_path, home=tmp_path / "home")
+    found = shipmill(given, "--repo", str(root), "status", "--json").answer["rows"]
+    assert [r["subject"] for r in found if r["state"] == "GATE_PAUSED"] == ["disk"]
+
+
 def test_3843_a_record_left_by_a_gate_that_is_gone_is_not_answered_from(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     state = gate_here(root)
@@ -211,6 +231,7 @@ def test_3843_a_record_left_by_a_gate_that_is_gone_is_not_answered_from(tmp_path
     job = Job(dt.timedelta(minutes=15), True, False, "0", NOW, "QUIET", False, files)
     assert not status.gate_here(gone, state)
     assert status.gate_here(replace(gone, job=job), state)
+    assert not status.gate_here(replace(gone, job=replace(job, loaded=False)), state)  # it ticks no more
     assert status.gate_here(replace(gone, job_error="launchctl failed"), state)
     assert status.gate_here(replace(gone, launchd=False), state)
     assert not status.gate_here(replace(gone, launchd=False, tick=None), state)
@@ -223,7 +244,7 @@ def listed(number: int, kind: Kind = Kind.ISSUE, *labels: str) -> Listed:
     return Listed(number, kind, f"title {number}", NOW, Labels.of(labels))
 
 
-def opened(at: dt.datetime, *items: Listed, pulls: dict[int, PullFacts] | None = None) -> Open:
+def opened(at: dt.datetime, *items: Listed, pulls: dict[int, tuple[dt.datetime, PullFacts]] | None = None) -> Open:
     return Open(at, Listing({i.number: i for i in items}), pulls or {})
 
 
@@ -268,14 +289,14 @@ def test_3843_an_item_closed_since_leaves_every_row_that_names_it() -> None:
 def test_3843_the_list_gives_new_holds_new_pull_requests_and_the_issues_no_read_has_placed() -> None:
     facts = PullFacts(SHA, "main", True, MergeState.DIRTY)
     new = [listed(30), listed(31, Kind.ISSUE, "shipmill-hold"), listed(32, Kind.PULL), listed(33, Kind.PULL)]
-    shown = together(REPO, Kept(REPORT_READ, open=opened(NOW + HOUR, *EVERY, *new, pulls={32: facts})))
+    shown = together(REPO, Kept(REPORT_READ, open=opened(NOW + HOUR, *EVERY, *new, pulls={32: (NOW, facts)})))
     assert [r.subject for r in shown.rows if r.state == "HOLD"] == ["#31", "#20"]
     assert "gh issue close 31 -R acme/web" in str(next(r for r in shown.rows if r.subject == "#31").fix)
     by_number = {p.number: p for p in shown.pulls}
     assert (by_number[32].draft, by_number[32].merge, by_number[32].base) == (True, MergeState.DIRTY, "main")
     assert by_number[33].merge is MergeState.UNKNOWN
     assert by_number[9].draft and by_number[9].merge is MergeState.BEHIND  # as the full read gave it
-    assert set(shown.unplaced) >= {30, 31} and not {4, 5} & set(shown.unplaced)
+    assert set(shown.unplaced) >= {30, 32} and not {4, 5, 31} & set(shown.unplaced)  # #31 has its HOLD row
     assert "#30" in shown.value(NOW + 2 * HOUR, "shipmill")
 
 
@@ -295,7 +316,11 @@ def test_3843_a_newer_sweep_replaces_its_states_and_leaves_the_goals_plans() -> 
     due = made("SPEC_DUE", REPO, "#4", "write it")
     swept = Swept(NOW + HOUR, (due, made("PLANS", REPO, "PLAN_DONE #7", "/x")), None)
     shown = together(REPO, Kept(REPORT_READ, swept=swept))
-    assert row(shown, "SPEC_DUE") == due and row(shown, "PLANS") == PLANS
+    assert row(shown, "SPEC_DUE") == due
+    assert row(shown, "PLANS").detail == "PLAN_DUE G-1; PLAN_DONE #7"  # no sweep reads a goal's (D-165)
+    full = replace(REPORT_READ, rows=(replace(PLANS, detail="PLAN_ANSWERED #7"),))
+    quiet = together(REPO, Kept(full, swept=replace(swept, rows=())))
+    assert "PLANS" not in states(quiet)
     bare = together(REPO, Kept(readings=Readings(NOW, ISSUES), swept=swept))
     assert row(bare, "PLANS").detail == "PLAN_DONE #7"
 
@@ -306,6 +331,82 @@ def test_3843_newer_triage_readings_place_the_issues_and_keep_the_closed_ones() 
     assert [(i.number, i.state) for i in shown.issues] == [(4, "NEEDS_DECISION"), (5, "NEW"), (3, "VERIFY_CLOSED")]
     assert row(shown, "NEEDS_DECISION").named == (4, 13)  # #13 is a pull request's, which triage doesn't place
     assert "NEW #5" in row(shown, "ISSUES").detail
+
+
+def test_3843_an_outsiders_issue_stays_as_the_full_read_placed_it() -> None:
+    """D-16: a headless gate reads it UNTRUSTED, which says nothing of what it waits on"""
+    readings = Readings(NOW + HOUR, (issue(4, "UNTRUSTED"), issue(5, "UNTRUSTED"), issue(30, "UNTRUSTED")))
+    kept = Kept(REPORT_READ, readings=readings, open=opened(NOW + HOUR, *EVERY, listed(30)))
+    shown = together(REPO, kept)
+    assert [(i.number, i.state) for i in shown.issues][:2] == [(4, "NEW"), (5, "NEEDS_DECISION")]
+    assert row(shown, "NEEDS_DECISION").named == (5, 13) and "NEW #4" in row(shown, "ISSUES").detail
+    assert 30 in shown.unplaced  # no read says where it stands
+
+
+def test_3843_a_forks_pull_request_stays_where_the_walk_leaves_it_out() -> None:
+    """D-16: the gate's walk names no outsider's pull request"""
+    forks = tuple(replace(p, fork=p.number in (9, 10, 13)) for p in PULLS)
+    walk = KeptWalk(NOW + HOUR, (3, 4), (replace(TO_LAND, detail="#8", named=(8,), heads=((8, SHA),)),))
+    shown = together(REPO, Kept(replace(REPORT_READ, pulls=forks), walk))
+    assert (row(shown, "PRS_OPEN").named, row(shown, "PRS_OPEN").heads) == ((8, 9), ((8, SHA), (9, SHA)))
+    assert (row(shown, "PRS_PARKED").people, row(shown, "PRS_PARKED").to_merge) == (((10, ("@amy",)),), ())
+    assert 13 in row(shown, "NEEDS_DECISION").named
+
+
+def test_3843_a_newer_walk_of_the_questions_wins_over_older_readings() -> None:
+    old = Readings(NOW + HOUR, (issue(4, "NEW"), issue(5, "NEEDS_DECISION"), issue(6, "NEEDS_DECISION")))
+    rows = (
+        made("ISSUES", REPO, "DECIDED #5", "/x"),
+        made("NEEDS_DECISION", REPO, "#4 #31", "answer", named=(4, 31)),
+    )
+    walk = KeptWalk(NOW + 2 * HOUR, (1, 2, 3, 4), rows)
+    items = opened(NOW + 2 * HOUR, *EVERY, listed(31))
+    shown = together(REPO, Kept(REPORT_READ, walk, readings=old, open=items))
+    now = {i.number: i.state for i in shown.issues}
+    assert (now[4], now[5], now[31]) == ("NEEDS_DECISION", "DECIDED", "NEEDS_DECISION")
+    assert 6 not in now and 6 in shown.unplaced  # its question is over, and no read says what came of it
+    assert row(shown, "NEEDS_DECISION").named == (4, 31)
+
+
+def test_3843_an_older_tag_missing_from_pypi_stays_and_the_one_the_walk_checked_goes() -> None:
+    missing = tuple(made("NOT_PUBLISHED", tag, "missing", "rerun it") for tag in ("v1.1.0", "v1.0.0"))
+    kept = Kept(replace(REPORT_READ, rows=missing), KeptWalk(NOW + HOUR, (2,), ()))
+    assert [r.subject for r in together(REPO, kept, "v1.1.0").rows if r.state == "NOT_PUBLISHED"] == ["v1.0.0"]
+
+
+def test_3843_a_closed_item_leaves_the_rows_about_it_and_the_lists_that_name_it() -> None:
+    about = ("CLASS_CONFLICT", "LAND_DUE", "LAND_QUEUED", "FIXED_DATE_NO_DATE")
+    rows = [made(s, "#30", "x", None if s == "LAND_QUEUED" else "fix it") for s in about]
+    rows += [made("AGENT_DRAFT", REPO, "#8 #30", "land it", named=(8, 30))]
+    rows += [made("SPEC_DUE", REPO, "ACCEPTED #4 #30", "write it", named=(4, 30))]
+    shown = together(REPO, Kept(replace(REPORT_READ, rows=tuple(rows)), open=opened(NOW + HOUR, *EVERY)))
+    assert not set(about) & set(states(shown))
+    assert (row(shown, "AGENT_DRAFT").detail, row(shown, "SPEC_DUE").detail) == ("#8", "ACCEPTED #4")
+
+
+def test_3843_what_was_true_for_minutes_is_not_shown_from_a_kept_read() -> None:
+    momentary = (made("RUNS_ACTIVE", "ci.yml", "in_progress"), made("GATE_PAUSED", "limit", "until 10:00"))
+    shown = together(REPO, Kept(replace(REPORT_READ, rows=(*momentary, TO_LAND))))
+    assert states(shown) == ["PRS_OPEN"]
+
+
+def test_3843_a_veto_the_readings_find_has_its_row() -> None:
+    closed = made("VETOED", REPO, "#40", "take it up", named=(40,))  # a closed pull request's
+    full = replace(REPORT_READ, rows=(closed,))
+    readings = Readings(NOW + HOUR, (issue(4, "VETOED"),))
+    shown = together(REPO, Kept(full, readings=readings, open=opened(NOW + HOUR, *EVERY)))
+    assert row(shown, "VETOED").named == (4, 40) and row(shown, "VETOED").action
+
+
+def test_3843_an_older_cached_merge_state_does_not_replace_the_full_reads() -> None:
+    def merge(read: dt.datetime, state: MergeState) -> MergeState:
+        facts = {9: (read, PullFacts(SHA, "main", False, state))}
+        shown = together(REPO, Kept(REPORT_READ, open=opened(NOW + HOUR, *EVERY, pulls=facts)))
+        return next(p.merge for p in shown.pulls if p.number == 9)
+
+    assert merge(NOW - HOUR, MergeState.DIRTY) is MergeState.BEHIND
+    assert merge(NOW + HOUR, MergeState.UNKNOWN) is MergeState.BEHIND
+    assert merge(NOW + HOUR, MergeState.DIRTY) is MergeState.DIRTY
 
 
 def test_3843_facts_without_a_full_read_say_so() -> None:
