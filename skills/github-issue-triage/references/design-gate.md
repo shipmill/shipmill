@@ -35,12 +35,12 @@ A bug fix that restores documented behaviour skips the gate. So does an internal
 
 ## Recording a decision
 
-A repo's decisions log has one of two forms, and every command reads either: the folder `docs/decisions/`, a file for each entry named by its id (`docs/decisions/D-7.md`), with `docs/decisions.md` as the page that says what the log is; or a single file, `DECISIONS.md` or `docs/decisions.md`. `add` writes to the form the repo has, and starts the folder in a repo with no log. Where a step names `docs/decisions.md` for a new entry, such as the `--with docs/decisions.md` of a spec pull request ([spec-gate.md](spec-gate.md)), a repo with the folder names the entry's own file, `docs/decisions/D-<n>.md`. `script decisions split` turns a single file into the folder, so two pull requests that each add an entry stop conflicting; it is the maintainer's call, in a pull request of its own.
+A repo's decisions log has one of two forms, and every command reads either: the folder `docs/decisions/`, a file for each entry named by its id (`docs/decisions/D-7.md`), with `docs/decisions.md` as the page that says what the log is; or a single file, `DECISIONS.md` or `docs/decisions.md`. `add` writes to the form the repo has, and starts the folder in a repo with no log. Where a step names `docs/decisions.md` for a new entry, such as the `--with docs/decisions.md` of a spec pull request ([spec-gate.md](spec-gate.md)), a repo with the folder names the entry's own file, `docs/decisions/D-<n>.md`. `adr split` turns a single file into the folder, so two pull requests that each add an entry stop conflicting; it is the maintainer's call, in a pull request of its own.
 
 Record when the user settles something that later work must respect: an answer to a gate question, to a PR's "decisions for you", or to a **clarify** question about intended behaviour. Don't record what the code already makes obvious, or a one-off call about a single PR.
 
 ```bash
-uvx shipmill==<version> script decisions add \
+uvx shipmill==<version> adr add \
   --title "Representation is --format" \
   --rule "Output representation is chosen with --format; no command adds --output for it" \
   --why "--output names a destination file in the spec; one meaning per flag" \

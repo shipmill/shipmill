@@ -17,7 +17,7 @@ from shipmill.host.same_change import same_change
 from shipmill.ops.earned_landing import Kind, ceiling_kind
 
 from . import own_log
-from .repo_scripts import cli, script
+from .repo_scripts import cli
 from .test_decisions import add
 from .test_s177_reserved_numbers import DECISION, entry, refs, tree
 from .test_specs import SPEC_PATH, git, spec
@@ -92,7 +92,7 @@ def test_s177_11_add_writes_the_new_decisions_file_and_marks_the_superseded_ones
     assert written.startswith("## D-4: New\n\n- Decided: ") and written.count("## D-") == 1
     assert written.endswith("- Supersedes: D-3\n")
     assert after["docs/decisions/D-3.md"].decode() == THIRD + "- Superseded by: D-4\n"
-    assert script(world.root, "decisions", "check").returncode == 0
+    assert cli(world.root, "adr", "check").returncode == 0
 
 
 def test_s177_11_add_in_a_repo_with_no_log_starts_the_folder_and_its_page(tmp_path: Path) -> None:
@@ -103,7 +103,7 @@ def test_s177_11_add_in_a_repo_with_no_log_starts_the_folder_and_its_page(tmp_pa
     assert decision_log.parse(page) == ([], [])
     assert add(tmp_path, "Second", "x").stdout == "D-2\n"
     assert (tmp_path / LOG).read_text() == page
-    assert script(tmp_path, "decisions", "check").returncode == 0
+    assert cli(tmp_path, "adr", "check").returncode == 0
 
 
 def test_s177_11_the_page_given_as_the_file_leads_to_the_folder(tmp_path: Path) -> None:
@@ -111,12 +111,12 @@ def test_s177_11_the_page_given_as_the_file_leads_to_the_folder(tmp_path: Path) 
     assert add(tmp_path, "Next", "x", "--file", LOG).stdout == "D-4\n"
     assert (tmp_path / LOG).read_text() == HEAD
     given = str(tmp_path / LOG)  # as the spec reader's brief names it
-    assert script(tmp_path, "decisions", "find", "--file", given, "src/a.py").stdout.startswith("D-2")
+    assert cli(tmp_path, "adr", "find", "--file", given, "src/a.py").stdout.startswith("D-2")
 
 
 def test_s177_11_a_log_file_given_without_a_suffix_stays_one_file(tmp_path: Path) -> None:
     write(tmp_path, {"LOG": entry(1)})
-    assert script(tmp_path, "decisions", "check", "--file", "LOG").returncode == 0
+    assert cli(tmp_path, "adr", "check", "--file", "LOG").returncode == 0
     assert add(tmp_path, "Next", "x", "--file", "LOG").stdout == "D-2\n"
     assert set(tree(tmp_path)) == {"LOG"} and "## D-2: Next" in (tmp_path / "LOG").read_text()
 
@@ -125,7 +125,7 @@ def test_s177_11_the_folder_given_before_a_split_leads_to_the_single_file(tmp_pa
     write(tmp_path, single(ENTRIES))
     assert add(tmp_path, "Next", "x", "--file", "docs/decisions").stdout == "D-4\n"
     assert set(tree(tmp_path)) == {LOG} and "## D-4: Next" in (tmp_path / LOG).read_text()
-    assert script(tmp_path, "decisions", "check", "--file", "docs/decisions").returncode == 0
+    assert cli(tmp_path, "adr", "check", "--file", "docs/decisions").returncode == 0
 
 
 def test_s177_11_a_folder_of_other_files_is_no_log(tmp_path: Path) -> None:
@@ -143,7 +143,7 @@ def test_s177_13_split_writes_each_entry_byte_for_byte(tmp_path: Path, name: str
     text = text.replace("- Rule: r\n", "- Rule: r\r\n", 1)
     (tmp_path / name).parent.mkdir(exist_ok=True)
     (tmp_path / name).write_bytes(text.encode())
-    done = ran(tmp_path, "script", "decisions", "split")
+    done = ran(tmp_path, "adr", "split")
     assert (done["exit"], done["folder"], done["page"]) == (0, "docs/decisions", name)
     assert done["decisions"] == ["D-1", "D-2", "D-3"]
     assert "update every shipmill that reads this repo" in str(done["update_first"])
@@ -156,7 +156,7 @@ def test_s177_13_split_writes_each_entry_byte_for_byte(tmp_path: Path, name: str
     # nothing but the blank lines between two entries is in no file
     kept = b"".join([HEAD.encode(), *(found[f"docs/decisions/D-{n}.md"] for n in ENTRIES)])
     assert kept.split() == text.encode().split() and len(text.encode()) - len(kept) == 3
-    assert script(tmp_path, "decisions", "check").returncode == 0
+    assert cli(tmp_path, "adr", "check").returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -173,7 +173,7 @@ def test_s177_13_split_writes_each_entry_byte_for_byte(tmp_path: Path, name: str
 def test_s177_13_split_refuses_and_writes_nothing(tmp_path: Path, files: Files) -> None:
     write(tmp_path, files)
     before = tree(tmp_path)
-    assert script(tmp_path, "decisions", "split").returncode == 2
+    assert cli(tmp_path, "adr", "split").returncode == 2
     assert tree(tmp_path) == before
 
 
@@ -194,9 +194,9 @@ def test_s177_13_split_refuses_and_writes_nothing(tmp_path: Path, files: Files) 
 )
 def test_s177_14_check_refuses_an_entry_in_the_wrong_place(tmp_path: Path, files: Files, said: str) -> None:
     write(tmp_path, folder(ENTRIES))
-    assert script(tmp_path, "decisions", "check").returncode == 0
+    assert cli(tmp_path, "adr", "check").returncode == 0
     write(tmp_path, files)
-    done = script(tmp_path, "decisions", "check")
+    done = cli(tmp_path, "adr", "check")
     assert done.returncode == 1 and said in done.stdout
     assert add(tmp_path, "Next", "x").returncode == 2
 
@@ -212,10 +212,10 @@ def placed(answer: object) -> str:
 
 SPEC_CITING = spec("001", behaviour="As D-1 and D-2 and D-9 say.", decisions="- D-1: old\n- D-2: new\n- D-9: none")
 ASKED: Mapping[str, tuple[str, ...]] = {
-    "decisions find": ("script", "decisions", "find", "src/a.py", "docs/x.md"),
-    "decisions find --all": ("script", "decisions", "find", "--all", "rule"),
-    "decisions find, none": ("script", "decisions", "find", "src/z.py"),
-    "decisions check": ("script", "decisions", "check"),
+    "decisions find": ("adr", "find", "src/a.py", "docs/x.md"),
+    "decisions find --all": ("adr", "find", "--all", "rule"),
+    "decisions find, none": ("adr", "find", "src/z.py"),
+    "decisions check": ("adr", "check"),
     "spec check": ("spec", "check"),
     "spec contradictions": ("spec", "contradictions", "--base", "main", SPEC_PATH),
 }

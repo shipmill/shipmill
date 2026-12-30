@@ -1,4 +1,4 @@
-"""`shipmill script decisions find`: the active decisions a path or a word falls under, such as the files of a diff,
+"""`shipmill adr find`: the active decisions a path or a word falls under, such as the files of a diff,
 which a design and a review hold the change to. A repo with no log has decided nothing, so none applies"""
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from shipmill.commands import arguments
 from shipmill.domain.gate import decision_log
 from shipmill.host.decision_file import LOG_HELP, DecisionFile
 
-NAME = "script decisions find"
+NAME = "adr find"
 HELP = "the active decisions a path or a word falls under; exits 1 when the log has none"
 
 

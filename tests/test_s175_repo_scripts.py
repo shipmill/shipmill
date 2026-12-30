@@ -1,4 +1,4 @@
-"""Spec 175, slice 2: the `spec` commands, `script decisions`, `script test-proof`, `script failed-tests` and
+"""Spec 175, slice 2: the `spec` commands, `adr`, `script test-proof`, `script failed-tests` and
 `script suite-lock` run from commands/, and what else reads a spec or the log calls v2's modules"""
 
 import json
@@ -20,7 +20,7 @@ from shipmill.host import suite_lock
 from shipmill.host.spec_tree import SpecTree
 from shipmill.views import script_failed__tests as failed_tests_view
 
-from .repo_scripts import cli, script
+from .repo_scripts import cli
 from .test_specs import DECISIONS, commit, git, on_main, repo, spec
 from .test_specs_contradictions import SPEC, code_repo
 
@@ -49,7 +49,7 @@ def run_script(name: str, *args: str, cwd: Path = ROOT) -> subprocess.CompletedP
 def test_s175_4_s175_6_each_script_is_the_guard_and_the_command(name: str) -> None:
     # proves: S-175-4, S-175-6
     text = (SKILLS / MOVED[name]).read_text(encoding="utf-8")
-    group = ("spec",) if name == "specs" else ("script", name)  # #3825
+    group = {"specs": ("spec",), "decisions": ("adr",)}.get(name, ("script", name))  # #3825, #3826
     assert text.endswith(f"_shipmill_guard.command(globals(), {group})\n".replace("'", '"'))
     words = {"specs": ["check"], "decisions": ["check"]}.get(name, [])
     assert commands.find([*group, *words]) is not None
@@ -111,7 +111,7 @@ def test_s175_4_state_watch_reads_the_specs_of_the_default_branch(tmp_path: Path
 def test_s175_5_decisions_check_fails_on_a_conflict_marker(tmp_path: Path, marker: str) -> None:
     root = repo(tmp_path)  # 2916
     (root / "docs/decisions.md").write_text(DECISIONS.replace("\n## D-2", f"\n{marker}\n\n## D-2"))
-    done = script(root, "decisions", "check")
+    done = cli(root, "adr", "check")
     assert done.returncode == 1
     assert f"a git conflict marker, {marker[:7]}" in done.stdout
 
@@ -138,7 +138,7 @@ def test_3794_an_indented_conflict_marker_is_an_example_and_passes(tmp_path: Pat
     root = repo(tmp_path, **{"001-dry-run.md": text})
     assert "conflict marker" not in cli(root, "spec", "check").stdout
     (root / "docs/decisions.md").write_text(DECISIONS.replace("\n## D-2", f"\n{shown}\n## D-2"), encoding="utf-8")
-    assert "conflict marker" not in script(root, "decisions", "check").stdout
+    assert "conflict marker" not in cli(root, "adr", "check").stdout
 
 
 def test_s175_5_decisions_find_reads_a_path_in_backticks(tmp_path: Path) -> None:
@@ -150,16 +150,16 @@ def test_s175_5_decisions_find_reads_a_path_in_backticks(tmp_path: Path) -> None
     )
     (root / "docs/decisions.md").write_text(log)
     for path in ("src/a.py", "src/b/x.py", "src/c/y.py"):
-        assert script(root, "decisions", "find", path).stdout.startswith("D-2: New"), path
-    assert script(root, "decisions", "find", "src/d.py").returncode == 1
+        assert cli(root, "adr", "find", path).stdout.startswith("D-2: New"), path
+    assert cli(root, "adr", "find", "src/d.py").returncode == 1
     entry = decision_log.parse(log)[0][1]
     assert entry.applies() == ["src/a.py", "src/b/*", "src/c/", "the CLI"]
 
 
 def test_s175_5_decisions_find_with_no_log_exits_0(tmp_path: Path) -> None:
-    done = script(tmp_path, "decisions", "find", "src/a.py")  # 3231
+    done = cli(tmp_path, "adr", "find", "src/a.py")  # 3231
     assert (done.returncode, done.stdout.startswith("none: no DECISIONS.md or docs/decisions.md")) == (0, True)
-    assert script(tmp_path, "decisions", "find", "--file", "gone.md", "src/a.py").returncode == 2
+    assert cli(tmp_path, "adr", "find", "--file", "gone.md", "src/a.py").returncode == 2
 
 
 def found(root: Path, behaviour: str) -> list[str]:

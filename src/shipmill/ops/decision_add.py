@@ -1,6 +1,6 @@
-"""An entry added to the decisions log, `script decisions add`: a rule the maintainers settled, or one an agent
+"""An entry added to the decisions log, `adr add`: a rule the maintainers settled, or one an agent
 set at the notify level, whose Zone line says until when it may be vetoed (spec 030, D-48). And a single-file log
-split into a file for each entry, `script decisions split` (spec 177 section 4)"""
+split into a file for each entry, `adr split` (spec 177 section 4)"""
 
 import datetime as dt
 from collections.abc import Mapping

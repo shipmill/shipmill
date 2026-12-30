@@ -93,7 +93,7 @@ jobs:
         run: |
           uv run shipmill spec check
           uv run shipmill spec coverage
-          uv run shipmill script decisions check
+          uv run shipmill adr check
           uv run shipmill script ids check
       - name: Check the product direction and the review rubric (spec 024)
         run: |

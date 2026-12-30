@@ -67,9 +67,10 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 
 def test_s148_1_every_script_is_a_command_of_its_own_name() -> None:
     assert len(EVERY) == len({words for words, _ in EVERY})
+    renamed = {"specs": ("spec",), "decisions": ("adr",)}  # #3825, #3826
     for words, path in EVERY:
-        if path.stem == "specs":  # its commands are beside `spec open` since #3825
-            assert words == ("spec",)
+        if path.stem in renamed:
+            assert words == renamed[path.stem]
         else:
             group, name = words
             assert name == path.stem.removesuffix("_state" if group == "state" else "").replace("_", "-")
@@ -87,7 +88,7 @@ def test_s148_1_a_commands_help_is_its_scripts(words: tuple[str, ...], path: Pat
     "words",
     [
         ("spec", "check"),
-        ("script", "decisions", "check"),
+        ("adr", "check"),
         ("spec", "coverage", "--spec", "148"),
         ("spec", "no-such-command"),  # an exit 2: no such command
     ],

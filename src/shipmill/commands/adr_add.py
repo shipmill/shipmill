@@ -1,4 +1,4 @@
-"""`shipmill script decisions add`: a rule the maintainers settled, added to the decisions log, which its first
+"""`shipmill adr add`: a rule the maintainers settled, added to the decisions log, which its first
 entry creates as a folder with a file for each entry. With --zone it is a rule an agent set at the notify level
 (spec 030, D-48), whose Zone line says until when it may be vetoed. Its number is reserved on GitHub (spec 177)"""
 
@@ -20,7 +20,7 @@ from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, InUse, Places
 from shipmill.policy.decide import DecisionPolicy
 from shipmill.policy.table import CONFIG_PATH, Table, raw
 
-NAME = "script decisions add"
+NAME = "adr add"
 HELP = "add a rule to the decisions log, and mark the one it supersedes"
 
 

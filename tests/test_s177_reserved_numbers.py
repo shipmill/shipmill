@@ -36,7 +36,7 @@ FILES = {
     SPEC: "# S-004: Old\n",
 }
 DECISION: tuple[str, ...] = (
-    *("script", "decisions", "add", "--title", "New", "--rule", "r", "--why", "w", "--applies", "src/a.py"),
+    *("adr", "add", "--title", "New", "--rule", "r", "--why", "w", "--applies", "src/a.py"),
     *("--enforced", "review", "--source", "romamo/demo#7"),
 )
 ADDS: Mapping[str, tuple[str, ...]] = {
@@ -169,7 +169,7 @@ def test_s177_12_a_single_file_log_gets_the_entry_with_its_reserved_number(world
     assert (done.json["decision"], done.json["reserved"]) == ("D-4", True)
     text = (world.root / LOG).read_text(encoding="utf-8")
     assert text.startswith(f"# Decisions\n\n{entry(1, 'Superseded by: D-4')}\n{entry(2)}\n## D-4: New\n")
-    assert world.run("script", "decisions", "check").code == 0
+    assert world.run("adr", "check").code == 0
     assert not (world.root / "docs/decisions").exists()
 
 
@@ -560,7 +560,7 @@ def test_s177_9_ci_checks_the_ids_and_the_decisions_log_on_a_pull_request() -> N
     beside = [step for step in text.split("\n      - ") if "spec check" in step]
     assert len(beside) == 1 and "\n        if:" not in beside[0]
     lines = [line.strip() for line in beside[0].splitlines()]
-    assert "uv run shipmill script ids check" in lines and "uv run shipmill script decisions check" in lines
+    assert "uv run shipmill script ids check" in lines and "uv run shipmill adr check" in lines
 
 
 # -- S-177-10: gaps and order ------------------------------------------------------------------------------
@@ -571,7 +571,7 @@ def test_s177_10_check_takes_a_gap_and_any_order_and_refuses_an_id_twice(
     world: World, numbers: tuple[int, ...], problem: str | None
 ) -> None:
     (world.root / LOG).write_text("# Decisions\n\n" + "\n".join(map(entry, numbers)), encoding="utf-8")
-    done = world.run("script", "decisions", "check")
+    done = world.run("adr", "check")
     assert done.code == (0 if problem is None else 1)
     assert (problem or "") in str(done.json["problems"])
 

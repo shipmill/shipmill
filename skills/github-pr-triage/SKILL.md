@@ -41,7 +41,7 @@ Turn a set of open PRs into verdicts, verified fixes, and safe merges. A reviewe
 
 ## Judgment versus scripts
 
-Judgment stays with you: which PRs to delegate, each PR's risks, whether a reviewer's fix is right, whether a red job is caused by the PR, the landing order, and what to ask the user. The deterministic checks are scripts, each a command of the CLI. Run one as `uvx shipmill==<version> script <name>`, its file's stem with `-` for `_` (`script pr-gate <PR>`); each exits nonzero when the answer is "no". `pr_gate.py` prints JSON off a terminal, each PR's printed lines in its `lines`, and the lines alone with `--text`; every rule it judges by is in [merge-gate.md](references/merge-gate.md):
+Judgment stays with you: which PRs to delegate, each PR's risks, whether a reviewer's fix is right, whether a red job is caused by the PR, the landing order, and what to ask the user. The deterministic checks are scripts, each a command of the CLI. Run one as `uvx shipmill==<version> script <name>`, its file's stem with `-` for `_` (`script pr-gate <PR>`), except `specs.py`, which is `spec`, and `decisions.py`, which is `adr`; each exits nonzero when the answer is "no". `pr_gate.py` prints JSON off a terminal, each PR's printed lines in its `lines`, and the lines alone with `--text`; every rule it judges by is in [merge-gate.md](references/merge-gate.md):
 
 | Script | Answers | Run it |
 |---|---|---|

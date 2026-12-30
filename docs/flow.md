@@ -28,7 +28,7 @@ Plain wording works the same, and the repo can be left out inside its checkout: 
 
 ## One stage at a time
 
-Each skill script runs as a command of the CLI at the plugin's release, `uvx shipmill==<plugin version> state <reader>` for a state reader and `uvx shipmill==<plugin version> script <name>` for the others, its file's stem with `-` for `_` (spec 148, D-160).
+Each skill script runs as a command of the CLI at the plugin's release, `uvx shipmill==<plugin version> state <reader>` for a state reader and `uvx shipmill==<plugin version> script <name>` for the others, its file's stem with `-` for `_` (spec 148, D-160); `specs.py` runs `spec` and `decisions.py` runs `adr`.
 
 | Stage | Say | Stops at |
 |---|---|---|
