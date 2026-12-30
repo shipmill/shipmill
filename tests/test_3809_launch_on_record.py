@@ -207,9 +207,12 @@ def test_a_save_the_disk_refuses_is_a_shipmill_error_and_leaves_the_record(tmp_p
     path = tmp_path / "gate.json"
     before = Launches(Launch("f", FIRST, NOW, TICK))
     save_launches(path, before)
-    (tmp_path / ".gate.json.tmp").mkdir()
-    with pytest.raises(ShipmillError, match="gate.json can't be written") as raised:
-        save_launches(path, Launches(Launch("f", str(uuid.UUID(SECOND)), NOW, TICK)))
+    tmp_path.chmod(0o500)  # no temporary file of the write's own can be made beside it (#3871)
+    try:
+        with pytest.raises(ShipmillError, match="gate.json can't be written") as raised:
+            save_launches(path, Launches(Launch("f", str(uuid.UUID(SECOND)), NOW, TICK)))
+    finally:
+        tmp_path.chmod(0o755)
     assert raised.value.fix is not None and load_launches(path) == before
 
 
@@ -221,18 +224,18 @@ def test_the_next_tick_finds_a_session_whose_tick_couldnt_complete_its_record(
     tmp_path: Path, cap: int, how: str
 ) -> None:
     world = World.made(tmp_path, CONFIG + f"max_sessions = {cap}\n")
-    blocker = world.state / ".gate.json.tmp"
-    cut = "kill -9 $PPID" if how == "killed" else f"mkdir -p {shlex.quote(str(blocker))}"
+    # refused: the state folder takes no temporary file of the write's own (#3871)
+    cut = "kill -9 $PPID" if how == "killed" else f"chmod a-w {shlex.quote(str(world.state))}"
     kept = shlex.quote(str(world.state / "gate.json"))
     # the tick reads the session's start time once its launch is on record and before it completes it
     world.program("ps", f'if grep -qs \'"starting"\' {kept}; then {cut}; fi\nexec /bin/ps "$@"')
     try:
         first = world.gate()
         assert first.returncode == (2 if how == "refused" else -signal.SIGKILL)
-        assert how == "killed" or "gate.json can't be written" in first.stderr
+        # the folder refuses tick.json's write after gate.json's, and the last refusal is the one said
+        assert how == "killed" or "can't be written" in first.stderr
         (tmp_path / "bin" / "ps").unlink()
-        if blocker.exists():
-            blocker.rmdir()
+        world.state.chmod(0o755)
         record = json.loads((world.state / "gate.json").read_text(encoding="utf-8"))
         assert record["starting"] is True and record["claims"]["numbers"] == [NEW]
         draft = world.checkout / "tmp" / "comment.md"
