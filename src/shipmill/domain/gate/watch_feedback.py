@@ -47,11 +47,16 @@ def feedback_rows(
         elif row.handed is not None and now - parse_time(row.handed) >= FEEDBACK_AFTER:
             due.append((parse_time(row.handed), row.number))
     rows = []
-    if accepted:
-        listed = " ".join(f"#{n}" for n in sorted(accepted))
-        rows.append(made(SPEC_DUE, repo, f"{ACCEPTED} {listed}", skill_fix("github-issue-triage", repo)))
+    if accepted:  # #3818: each row names its issues, the detail lists them
+        opportunities = tuple(sorted(accepted))
+        listed = " ".join(f"#{n}" for n in opportunities)
+        fix = skill_fix("github-issue-triage", repo)
+        rows.append(made(SPEC_DUE, repo, f"{ACCEPTED} {listed}", fix, named=opportunities))
     if due:
-        listed = " ".join(f"#{n}" for _, n in sorted(due))
+        requests = tuple(n for _, n in sorted(due))
+        listed = " ".join(f"#{n}" for n in requests)
         fix = skill_fix("product-intake", repo)
-        rows.append(made(FEEDBACK_DUE, repo, f"{NEW_FEEDBACK} {listed}", fix, report_only=shown.observe))
+        rows.append(
+            made(FEEDBACK_DUE, repo, f"{NEW_FEEDBACK} {listed}", fix, report_only=shown.observe, named=requests)
+        )
     return Feedback(rows, frozenset(untrusted))

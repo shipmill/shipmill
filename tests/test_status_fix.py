@@ -133,7 +133,7 @@ def test_s011_12_a_row_under_other_shows_its_fix_and_rows_read_the_fix_field() -
 
 def test_s011_12_a_stuck_row_takes_the_watchs_fix_or_names_the_watch_without_one() -> None:
     url = f"{URL}/actions/runs/12"
-    failed = Row("BOT_FAILED", "stable", f"failure: {url}", True, fix=f"gh run rerun 12 --failed -R {REPO}")
+    failed = Row("BOT_FAILED", "stable", f"failure: {url}", True, fix=f"gh run rerun 12 --failed -R {REPO}", run=url)
     text = lines(facts(failed))
     assert text[1:3] == [
         f"  repo           in sync at v0.26.0, BOT_FAILED {url}",

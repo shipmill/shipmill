@@ -278,11 +278,9 @@ def checks(
             gate_cli, cli_error = None, first_line(exc)
         found = shipmill_check(rows, cli, gate_cli, cli_error, repo, command)
         # S-039-4, #764: the host-wide PLUGIN_SHADOWING row, which a repo's report narrows to
-        # its own folders, is shown here once, a problem with plugin-clean's fix
+        # its own folders, is shown here once, a problem with plugin-clean's fix (#3818: its finding)
         keyed = tuple(
-            Detail("plugin keyed", r.detail.partition("; ")[0], row_fix(repo, r))
-            for r in rows
-            if r.state == "PLUGIN_SHADOWING"
+            Detail("plugin keyed", r.finding, row_fix(repo, r)) for r in rows if r.state == "PLUGIN_SHADOWING"
         )
         if not keyed:
             return found

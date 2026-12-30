@@ -10,7 +10,7 @@ from pathlib import Path
 
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_release import PLUGIN, SHIPMILL_REPO, version_key
-from shipmill.domain.gate.watch_row import WatchRow, made
+from shipmill.domain.gate.watch_row import PLUGIN_SHADOWING, WatchRow, made
 
 type Cli = Callable[[], Sequence[str]]
 """How the plugin runs its pinned shipmill, read only when a fix names it"""
@@ -70,7 +70,8 @@ def shadowing_row(
     fix = shadow_fix(user, cli)
     verb = "shadows" if len(keyed) == 1 else "shadow"
     said = f"{verb} the user install" if user else "with no user install to load in their place"
-    return made("PLUGIN_SHADOWING", "plugin keyed", f"{what} {said}; {fix}", fix)
+    finding = f"{what} {said}"  # #3818: what the row finds, without its fix
+    return made(PLUGIN_SHADOWING, "plugin keyed", f"{finding}; {fix}", fix, finding=finding)
 
 
 SESSION_PRECEDENCE = ("local", "project", "user", "managed")

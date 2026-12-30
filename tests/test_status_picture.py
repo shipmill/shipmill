@@ -520,7 +520,8 @@ URL = f"https://github.com/{REPO}"
 
 def test_s009_16_the_heading_is_the_repo_its_link_and_the_verdict_with_no_reasons_list() -> None:
     found = facts(
-        Row("BOT_FAILED", "stable", f"failure: {URL}/actions/runs/1", True), Row("HOLD", "#3", "freeze", False)
+        Row("BOT_FAILED", "stable", f"failure: {URL}/actions/runs/1", True, run=f"{URL}/actions/runs/1"),
+        Row("HOLD", "#3", "freeze", False),
     )
     text = lines(found)
     assert text[0] == f"{REPO} ({URL}): STUCK"
@@ -561,7 +562,7 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
         (Row("INCIDENT_OPEN", "#4", "down; open 1 h", True), f"  incident       #4 {URL}/issues/4"),
         (Row("POSTMORTEM_DUE", "#5", "down; closed 1 h ago", False), f"  postmortem     #5 {URL}/issues/5"),
         (
-            Row("PROMOTION_DUE", "prod", "#8 v1.2.0: gh workflow run x", False),
+            Row("PROMOTION_DUE", "prod", "#8 v1.2.0: gh workflow run x", False, named=(8,)),
             f"  promotion      prod #8 {URL}/issues/8",
         ),
         (

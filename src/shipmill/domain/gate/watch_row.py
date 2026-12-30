@@ -10,8 +10,10 @@ a result holding rows prints each as that line (#3818).
 
 Beside its detail, a row the watch makes carries what its detail says as fields (#3818): the items
 it lists (`named`), and on a PRS_PARKED row whom each pull request waits on (`people`), the ones to
-merge (`to_merge`) and the open items each depends on (`waits`). A reader in this process takes
-them, never the detail's words; a row read back from a line (`of`) has none of them.
+merge (`to_merge`) and the open items each depends on (`waits`), a BOT_FAILED row's failed run
+(`run`), an ISSUES row's unsplit spec (`spec`), and a PLUGIN_SHADOWING row's finding without its
+fix (`finding`). A reader in this process takes them, never the detail's words; a row read back
+from a line (`of`) has none of them.
 """
 
 from collections.abc import Iterator, Mapping
@@ -114,6 +116,8 @@ FIXED = ACTION | {
 }
 EXPEDITABLE = frozenset({"LAND_DUE", "PRS_OPEN", "AGENT_DRAFT", "ISSUES"})
 PRS_PARKED = "PRS_PARKED"  # #853: the pull requests a person's, to merge, or waiting on an open item
+BOT_FAILED = "BOT_FAILED"  # the release bot's newest finished run failed: its conclusion and link
+PLUGIN_SHADOWING = "PLUGIN_SHADOWING"  # S-039-4: the project- and local-scope installs, as one row
 FIX_INDENT = " " * 15  # the table's fix line starts under the subject column
 
 type Waits = tuple[tuple[int, tuple[str, ...]], ...]
@@ -134,8 +138,8 @@ class WatchRow(Mapping[str, object]):
     empty impact too, and joins no comparison. start, on a tier 6 ISSUES or ISSUES_OPEN row, is
     (number, Start) for each of its issues that is a candidate for build work (spec 130,
     S-130-11), which the start predicate reads. expedite, impact and start join no fingerprint
-    (S-046-13, D-87). named, people, to_merge and waits are what the detail says (#3818), in no
-    comparison and no line: the detail is built from them"""
+    (S-046-13, D-87). named, people, to_merge, waits, run, spec and finding are what the detail
+    says (#3818), in no comparison and no line: the detail is built from them"""
 
     state: str
     subject: str
@@ -151,6 +155,9 @@ class WatchRow(Mapping[str, object]):
     people: Waits = field(default=(), compare=False, repr=False)
     to_merge: tuple[int, ...] = field(default=(), compare=False, repr=False)
     waits: Waits = field(default=(), compare=False, repr=False)
+    run: str = field(default="", compare=False, repr=False)
+    spec: str = field(default="", compare=False, repr=False)
+    finding: str = field(default="", compare=False, repr=False)
 
     def __getitem__(self, key: str) -> object:
         return self.json()[key]
@@ -252,14 +259,21 @@ def made(
     people: Waits = (),
     to_merge: tuple[int, ...] = (),
     waits: Waits = (),
+    run: str = "",
+    spec: str = "",
+    finding: str = "",
 ) -> WatchRow:
     """A row as the watch finds it: an agent's by its state (AGENT), save report_only's, a
     FEEDBACK_DUE under [autonomy] intake = "observe" (spec 074), and needs_agent's, a BASE_RED
     whose reading says so itself (S-079-6). impact None: its read ran no chain walk. named, people,
-    to_merge and waits are what its detail says, for a reader in this process (#3818). A row its
-    state can't carry is a programming error, a FIXED state without its fix among them"""
+    to_merge, waits, run, spec and finding are what its detail says, for a reader in this process
+    (#3818). A row its state can't carry is a programming error, a FIXED state without its fix
+    among them"""
     if (people or to_merge or waits) and state != PRS_PARKED:
         raise ValueError(f"only a {PRS_PARKED} row has people, pull requests to merge or waits, not {state}")
+    for value, owner in ((run, BOT_FAILED), (spec, ISSUES), (finding, PLUGIN_SHADOWING)):
+        if value and state != owner:
+            raise ValueError(f"only a {owner} row has {value!r} as what its detail says, not {state}")
     if impact is not None and state != ISSUES:
         raise ValueError(f"only an ISSUES row has impact, not {state}")
     if start and state not in (ISSUES, HELD_ISSUES):
@@ -276,7 +290,9 @@ def made(
         raise ValueError(f"a {state} row is never expedite")
     agent = (state in AGENT and not report_only) or needs_agent
     found = WatchRow(state, subject, detail, agent, heads, fix, expedite, impact or (), start, impact is not None)
-    return replace(found, named=named, people=people, to_merge=to_merge, waits=waits)
+    return replace(
+        found, named=named, people=people, to_merge=to_merge, waits=waits, run=run, spec=spec, finding=finding
+    )
 
 
 def row_text(state: str, subject: str, detail: str, fix: str | None) -> str:

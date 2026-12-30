@@ -318,8 +318,8 @@ def test_s039_4_factory_shows_the_host_wide_shadowing_row() -> None:
     # #764: the repo's report narrowed its row to its own folders; factory is where a stray
     # install keyed on any other folder of the host is reported, once
     fix = "uvx shipmill==0.82.0 plugin-clean"
-    detail = f"3 project- or local-scope installs of shipmill@shipmill (0.9.0 to 0.73.1, 3 folders, 0 missing); {fix}"
-    shadow = Row("PLUGIN_SHADOWING", "plugin keyed", detail, False, fix=fix)
+    finding = "3 project- or local-scope installs of shipmill@shipmill (0.9.0 to 0.73.1, 3 folders, 0 missing)"
+    shadow = Row("PLUGIN_SHADOWING", "plugin keyed", f"{finding}; {fix}", False, fix=fix, finding=finding)
     found = run_checks(fake_host(rows=(VERSION, shadow)))
     text = text_of(found)
     assert "3 project- or local-scope installs" in text and fix in text
