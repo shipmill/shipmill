@@ -320,7 +320,9 @@ class Refused(Source):
 def gated(git: Git, source: Source, host: HostSeams, now: dt.datetime, sessions: int = 1, **given: Any) -> TickDecision:
     """A whole tick, by the command's own ports"""
     call = gate.Tick(git, WHOLE_REPO, lambda: agents(sessions), FakeClaude(), lambda _: source, now, Hold, NO_PRUNE)
-    return gate.tick(replace(call, login=lambda: "amy", host_seams=host, **given)).decision
+    return gate.tick(
+        replace(call, **{"login": lambda: "amy", "host_seams": host, "clock": lambda: now, **given})
+    ).decision
 
 
 def test_s173_29_the_ticks_inside_the_hold_read_nothing_and_the_one_after_it_does(

@@ -7,11 +7,12 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.credential import HEADLESS_ONLY, HEADLESS_ONLY_FIX, ApiKey, Token, session_env
@@ -231,13 +232,29 @@ def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None,
     return proc.stdout
 
 
+if sys.platform == "win32":
+
+    def _hold(log: IO[bytes]) -> None:
+        """The gate runs on macOS and Linux"""
+
+else:
+    import fcntl
+
+    def _hold(log: IO[bytes]) -> None:
+        """Shared, so only a probe, which asks for the whole lock for an instant, ever waits on another"""
+        fcntl.flock(log.fileno(), fcntl.LOCK_SH)
+
+
 def spawn_detached(cmd: list[str], cwd: Path, log: Path, env: Mapping[str, str]) -> int:
     """Start cmd with env in a new process session, stdin from /dev/null and its output
     appended to log, and return without waiting for it (D-17): the tick that starts it exits,
-    it goes on"""
+    it goes on. The log is locked first, and cmd inherits the locked file as its output, so the lock
+    tells that it runs even when the tick dies before it records the pid (#3809,
+    `store.session_log.SessionLog.held`)"""
     log.parent.mkdir(parents=True, exist_ok=True)
     try:
         with log.open("ab") as out:
+            _hold(out)
             proc = subprocess.Popen(
                 cmd,
                 cwd=cwd,

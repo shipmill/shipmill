@@ -2129,3 +2129,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Decided by the coordinating session, which took both bugs before 1.0.0 with the maintainer's approval. Dropped in silence, a mistyped [agents] loses the zones' questions, a mistyped [environments] loses the hold for an open incident, and a mistyped maintainer makes every admin of the repo the maintainer. The rule was run over the 30 connected configs that could be read on 2026-12-29: none has an undeclared table or a near miss of maintainer, and none is stopped
 - Applies to: src/shipmill/policy/merge_base.py, src/shipmill/policy/table.py, src/shipmill/policy/settings.py, src/shipmill/policy/agents.py, docs/specs/036-maintainer-roles.md, [agents], [agents.roles], [environments], unknown config keys
 - Enforced by: tests/test_3816_lost_guards.py
+
+## D-256: A headless launch is on record before its session starts, and one still starting runs while its log is locked
+
+- Decided: 2026-12-29, in shipmill/shipmill#3849
+- Rule: Refines D-17, which stands otherwise. shipmill gate writes a headless launch to gate.json twice: before the process starts, the whole launch with "starting": true and the tick's own pid and start time, and right after, with the session's pid and start time and no starting. A launch whose process did not start is taken back whole: the launch before it is put back, its claims released, its worktree removed when clean. For a launch still starting, the session runs while its tick runs, or, once the tick is gone, while a process holds the lock the session inherits on its log; with neither it has ended or never started. The gate never signals a session it found only by that lock. A gate.json without starting reads as before
+- Why: The maintainer's deputy accepted it on #3849 under a standing approval for reversible decisions. The launch was saved only after its process started, so a refused save left a session running with no record, which the next tick could not find and could start a second one beside
+- Applies to: src/shipmill/ops/session_start.py, src/shipmill/ops/session_stop.py, src/shipmill/reconcile/launching.py, src/shipmill/reconcile/running.py, src/shipmill/store/launches.py, src/shipmill/store/session_log.py, src/shipmill/host/claude_session.py, gate.json
+- Enforced by: tests/test_3809_launch_on_record.py

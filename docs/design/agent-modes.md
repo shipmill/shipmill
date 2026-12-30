@@ -546,6 +546,13 @@ and shared by every worktree:
   `mode`, `pid`, and process start time, `started_utc` in UTC and `started` in the machine's zone,
   which releases before #3837 read (a record without `mode` is interactive). Losing it costs at
   most one extra session; it never changes what is decided
+  A headless launch is written twice (#3809): before its session's process starts, with
+  `"starting": true` and the tick's own `pid` and start time, and right after, with the session's
+  and no `starting`. A launch that didn't start is taken back. One a tick left starting, killed or
+  refused by the disk, runs while the tick does and then while a process holds the lock on the
+  session's log, which the session inherits with its output; the gate can't stop it when it stalls,
+  since its `pid` isn't on record. A release that doesn't know `starting` finds the launch running
+  while the tick is
 - `waiting.json`: one entry per blocked gate session, `{"<id>": {"since": ..., "notified":
   ...}}`, where `since` is the first tick that saw it blocked; `notified` is kept for the
   file's shape and stays `null`, as the gate sends no notification (D-161). An entry is

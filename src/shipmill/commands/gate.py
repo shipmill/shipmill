@@ -598,6 +598,12 @@ class LaunchFile:
     def save(self, launches: Launches) -> None:
         save_launches(self.path, launches)
 
+    def restore(self, launches: Launches | None) -> None:
+        if launches is None:
+            self.path.unlink(missing_ok=True)
+        else:
+            save_launches(self.path, launches)
+
     def unreleased(self) -> tuple[Launch, ...]:
         return load_unreleased(self.path.with_name(UNRELEASED))
 
@@ -801,7 +807,7 @@ class HostSide:
         c = self.tick
         held = self.at_limit()
         if held is None:
-            pause = noted_refusal(self.seams, c.repo, self.bucket_of, c.now, c.dry_run)
+            pause = noted_refusal(self.seams, c.repo, self.bucket_of, c.clock(), c.dry_run)
             held = HostHeld(refused_until(f"{pause.started()} on {self.bucket_of}", pause.lifts_at()))
         return held.reason
 
@@ -1067,6 +1073,9 @@ class Starts:
 
     def process(self, pid: int) -> Process:
         return Process(pid, self.tick.started(pid))
+
+    def own(self) -> Process:
+        return self.process(os.getpid())
 
     def stop(self, session: str) -> None:
         self.tick.claude.stop(session)
@@ -1743,7 +1752,8 @@ class Wiring:
         renewal of a tick the bucket's pause ends"""
         if not self.writes():
             return None
-        return ClaimRefs(self.repo, RepoGh(self.root, environ=self.at_write()), self.writer)
+        reads = RepoGh(self.root, environ=self.at_write())
+        return ClaimRefs(self.repo, reads, self.writer, beside=reads)
 
     def at_write(self) -> Mapping[str, str]:
         """D-238: the tick's read environment, its token included (D-169), whose `gh` is the shim at `write`

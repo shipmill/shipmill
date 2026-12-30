@@ -113,7 +113,7 @@ def noted_host(
 
 def noted_refusal(seams: HostSeams, repo: str, bucket: Bucket, now: dt.datetime, dry_run: bool) -> HostPause:
     """S-155-12: GitHub's limit refused a call of repo's tick and named no reset, so the bucket pauses for
-    SECONDARY_HOLD; one that holds already is kept. A dry run writes nothing"""
+    SECONDARY_HOLD from now, the refusal's own time; one that holds already is kept. A dry run writes nothing"""
     found = load_host_pause(seams.folder, End.GITHUB_LIMIT, bucket)
     if found is not None and found.holds:
         return found

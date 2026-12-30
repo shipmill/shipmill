@@ -4,10 +4,12 @@ session writes and the gate reads: its tail, its events, and when it last grew. 
 
 import datetime as dt
 import os
+import sys
 from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import session_end, session_state
@@ -29,6 +31,23 @@ from shipmill.domain.gate.session_state import Dead, counted
 
 SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
+if sys.platform == "win32":
+
+    def _free(handle: IO[bytes]) -> bool:
+        """The gate starts no headless session there; a log nobody can ask about counts as held"""
+        return False
+
+else:
+    import fcntl
+
+    def _free(handle: IO[bytes]) -> bool:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
 
@@ -47,6 +66,16 @@ class SessionLog:
     @property
     def exists(self) -> bool:
         return self.path.is_file()
+
+    def held(self) -> bool:
+        """#3809: whether a process holds the log. `host.claude_session.spawn_detached` locks it and hands the
+        session the locked file as its output, so the lock lasts until the session, and what it started with
+        the same output, are gone"""
+        try:
+            with self.path.open("rb") as handle:
+                return not _free(handle)
+        except FileNotFoundError:
+            return False
 
     def written(self, launched: dt.datetime) -> dt.datetime:
         """The log's last write, its modification time; the launch itself when the log is gone, as
