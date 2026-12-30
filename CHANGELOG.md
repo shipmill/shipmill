@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.453.1] - 2026-12-30
+
+### Fixed
+
+- The test of S-177-17 checks that shipmill's own decisions folder holds every entry the single file held, D-1 to D-260, not only D-1 to D-252 (spec 177, #3804)
+
 ## [0.453.0] - 2026-12-30
 
 ### Changed
@@ -6661,7 +6667,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.453.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.453.1...HEAD
+[0.453.1]: https://github.com/shipmill/shipmill/compare/v0.453.0...v0.453.1
 [0.453.0]: https://github.com/shipmill/shipmill/compare/v0.452.1...v0.453.0
 [0.452.1]: https://github.com/shipmill/shipmill/compare/v0.452.0...v0.452.1
 [0.452.0]: https://github.com/shipmill/shipmill/compare/v0.451.2...v0.452.0
