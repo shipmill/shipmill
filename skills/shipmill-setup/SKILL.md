@@ -533,7 +533,10 @@ Direction proposals and goals' plan proposals come from github-ship-watch's week
 which a repo whose direction lists goals schedules. The
 decision line says how far the walk went (`read tiers 1-3`), and `--json` adds `walk` and
 `item`. `--walk` walks and `--sweep` sweeps whether or not they are due, for a run by hand;
-`--dry-run` writes none of these files. `shipmill status` still reads the full report.
+`--dry-run` writes none of these files. `shipmill status --fresh` reads the full report, the
+goals whole included; plain `shipmill status` answers from what the gate keeps on this host and
+shows the goals, the plans and the stalled chains as the last full read recorded them, naming
+their age (D-261).
 
 A tick hands the items of tiers 3, 4, and 6 (open PRs, vetoes and decided items, and the
 issues triage owes) by their issues and pull requests, one by one (spec 061, D-87): each
