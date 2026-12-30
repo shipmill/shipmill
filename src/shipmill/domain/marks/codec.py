@@ -545,10 +545,11 @@ _KINDS = (
     ),
     MarkKind(
         "decision-note",
-        (_key("by", _K.LOGIN, _R), _key("choice", _K.TEXT, _R), _key("until", _K.TEXT)),
+        (_key("by", _K.LOGIN, _R), _key("choice", _K.TEXT, _R), _key("until", _K.TEXT), _key("accept", _K.YES)),
         _APP,
-        "A note of a decision a person took, its choice and condition as the command was given them",
-        "Decision note by `@{by}`: {choice}[, until {until}].",
+        "A note of a decision a person took, its choice and condition as the command was given them, and whether "
+        "it accepts a self-found issue",
+        "Decision note by `@{by}`[, accepting the issue{accept}]: {choice}[, until {until}].",
     ),
     MarkKind(
         "handoff",

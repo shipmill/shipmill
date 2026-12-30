@@ -44,7 +44,6 @@ from shipmill.domain.items.item_text import Parent as Parent
 from shipmill.domain.items.item_text import Person as Person
 from shipmill.domain.items.item_text import Ref as Ref
 from shipmill.domain.items.item_text import _by_bot as _by_bot
-from shipmill.domain.items.item_text import accepted_logins as accepted_logins
 from shipmill.domain.items.item_text import app_texts as app_texts
 from shipmill.domain.items.item_text import author_of as author_of
 from shipmill.domain.items.item_text import body_depends as body_depends
@@ -133,26 +132,18 @@ NATIVE = "".join(f"\n        {field}(first: 50) {{ {FIELD_NODES[field]} }}" for 
 PARENT = "\n        parent { number state closedAt repository { nameWithOwner } milestone { title } }"
 
 
-# Spec 165: what tells a self-found issue accepted (the logins of the `+1` reactions on its body,
-# S-165-5) and accepted work (the open issues the forge says it blocks, S-165-4). The item cache
-# asks them of every issue it reads; the triage read only of its self-found candidates, in a query
-# of their own, so its open issues' query stays as it was (S-165-8)
-REACTION_CAP = 100  # the `+1` reactions read of one body
-ACCEPTED = f"reactions(content: THUMBS_UP, first: {REACTION_CAP}) {{ nodes {{ user {{ login }} }} }}"
+# Spec 165: what tells accepted work, the open issues the forge says an issue blocks (S-165-4). The
+# item cache asks them of every issue it reads; the triage read only of its self-found candidates, in
+# a query of their own, so its open issues' query stays as it was (S-165-8)
 BLOCKING = "blocking(first: 50) { nodes { number state repository { nameWithOwner } } }"
 
 
-def accepted_fields(native: bool) -> str:
-    """Spec 165: the fields an issue's acceptance reads, its `+1` reactions, and with ``native``
-    the open issues it blocks, which only a forge with issue dependencies has"""
-    return ACCEPTED + (" " + BLOCKING if native else "")
-
-
-def issue_fields(native: bool, accepted: bool = True) -> str:
+def issue_fields(native: bool, blocking: bool = True) -> str:
     """An open issue's own fields, as open_issue_fields' nodes and a numbered read (spec 103)
     ask for them; updatedAt is what the patched tier 6 read keeps of it, and lastEditedAt when
     its body was last edited, which ends an opportunity's `Kept open until:` hold (#2266). With
-    ``accepted`` (the item cache's read), its `+1` reactions and what it blocks too (spec 165);
+    ``blocking`` (the item cache's read), the open issues it blocks too (spec 165), on a forge with
+    issue dependencies;
     the triage read asks without them (S-165-8)"""
     return (
         """
@@ -171,7 +162,7 @@ def issue_fields(native: bool, accepted: bool = True) -> str:
         + """
         }"""
         + (NATIVE + PARENT if native else "")
-        + ("\n        " + accepted_fields(native) if accepted else "")
+        + ("\n        " + BLOCKING if native and blocking else "")
     )
 
 
@@ -430,7 +421,6 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         closed_as=None if open_ or not issue.get("stateReason") else Closed(issue["stateReason"]),
         child_count=child_count(issue, children),
         body=body_facts(issue, repo, app),
-        accepted_by=accepted_logins(issue),
         blocking=tuple(r for r in open_blocking(issue) if r != ref),
     )
 

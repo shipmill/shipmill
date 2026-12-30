@@ -36,6 +36,7 @@ from shipmill.forge.triage_ahead import Ahead, numbered
 from shipmill.forge.triage_answers import NativeUnavailable, gone, graphql_cmd, native_or_text
 from shipmill.forge.triage_facts import CLOSED_COMMENTS_CAP, check_due, reading_due, shipmills_reading
 from shipmill.forge.triage_queries import (
+    CHANGED_QUERY,
     COMMENTS_PAGE,
     DECLINED_QUERY,
     DECLINED_SEARCH,
@@ -51,8 +52,7 @@ from shipmill.forge.triage_queries import (
     TEXT_QUERY,
     TIMELINE_PAGE,
     VETOABLE_PAGE,
-    accepted_query,
-    changed_query,
+    blocking_query,
     first_query,
     numbered_query,
     numbers_query,
@@ -455,21 +455,19 @@ LABELED_EVENTS = 100  # an opportunity's newest label events read, for who added
 CLASS_CHUNK = 50  # opportunities one label-event query reads
 
 
-# Spec 165 (S-165-5, S-165-8): the self-found candidates' `+1` reactions, and what each blocks,
-# read in a query of their own, an alias a<N> each, so the open issues' query stays as it was
-ACCEPTED_PAGE = 50  # candidates a query
+# Spec 165 (S-165-4, S-165-8): what each self-found candidate blocks, read in a query of its own,
+# an alias a<N> each, so the open issues' query stays as it was
+BLOCKING_PAGE = 50  # candidates a query
 
 
-def accepted_reads(
-    run: Runner, repo: tuple[str, str], numbers: Sequence[int], native: bool
-) -> dict[int, dict[str, Any]]:
-    """Spec 165: each of numbers' `reactions` (and `blocking`) as GitHub gives them, ACCEPTED_PAGE a
-    query; an issue GitHub answers no node for gives none, and any other error fails the read"""
+def blocking_reads(run: Runner, repo: tuple[str, str], numbers: Sequence[int]) -> dict[int, dict[str, Any]]:
+    """Spec 165: each of numbers' `blocking` as GitHub gives it, BLOCKING_PAGE a query; an issue
+    GitHub answers no node for gives none, and any other error fails the read"""
     base: Variables = {"owner": repo[0], "name": repo[1]}
     found: dict[int, dict[str, Any]] = {}
-    for at in range(0, len(numbers), ACCEPTED_PAGE):
-        chunk = numbers[at : at + ACCEPTED_PAGE]
-        data = numbered_repository(run, accepted_query(chunk, native), base)
+    for at in range(0, len(numbers), BLOCKING_PAGE):
+        chunk = numbers[at : at + BLOCKING_PAGE]
+        data = numbered_repository(run, blocking_query(chunk), base)
         for n in chunk:
             node = data.get(f"a{n}")
             if isinstance(node, dict):
@@ -667,19 +665,17 @@ def declined(run: Runner, repo: str) -> list[dict[str, Any]]:
 
 
 def patch_inputs(
-    run: Runner, repo: str, since: dt.datetime | None, held: Sequence[int], stable_tag: Callable[[str], bool]
+    run: Runner, repo: str, since: dt.datetime | None, stable_tag: Callable[[str], bool]
 ) -> dict[str, Any]:
     """Spec 103: the repo-wide inputs of a patched read (the tags, the milestones), and with
-    ``since`` what changed after it, in one query; S-165-14: with ``held``, those issues' `+1`
-    reactions in the same query, one since gone reading as null"""
+    ``since`` what changed after it, in one query"""
     owner, _, name = repo.partition("/")
     base: Variables = {"owner": owner, "name": name}
     if since is None:
         answer = repository(run, INPUTS_QUERY, base)
     else:
         moment = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        read = numbered_repository if held else repository
-        answer = read(run, changed_query(held), {**base, "since": moment})
+        answer = repository(run, CHANGED_QUERY, {**base, "since": moment})
     page_tags(run, base, dict(SIZES), answer["tags"], stable_tag)
     return answer
 

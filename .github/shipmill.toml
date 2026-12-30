@@ -193,8 +193,8 @@ rollback_after = 3
 # shipmill's own gate: a background session triages new issues and lands green PRs
 [agents]
 prompt = "/shipmill:github-issue-triage {repo} triage the new issues; merge when green"
-# Self-found work waits (spec 165, D-236): an issue the App files itself in a gate session from
-# this date on, outside accepted work, is held until the maintainer's +1 on it
+# Self-found work waits (spec 165, D-262): an issue the App files itself in a gate session from
+# this date on, outside accepted work, is held until `shipmill decision note <n> --by <login> --accept`
 self_found_held_since = 2026-12-12
 retry_hours = 24
 app_id = 5209412   # gated sessions write as shipmill-romamo[bot] (spec 004)

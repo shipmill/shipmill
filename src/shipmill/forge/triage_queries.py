@@ -12,12 +12,12 @@ from shipmill.domain.items.item_rules import DECIDED_LABEL
 from shipmill.domain.items.item_text import Ref
 from shipmill.forge.item_facts import (
     AUTHOR,
+    BLOCKING,
     COMMENT,
     COMMENTS_CAP,
     FIELD_NODES,
     NATIVE_FIELDS,
     OPEN_TIMELINE,
-    accepted_fields,
     issue_fields,
 )
 from shipmill.forge.repo_reads import DECIDED_PRS_PAGE, TAG_NODES, TAGS_PAGE
@@ -60,7 +60,7 @@ def vetoable(size: str, cursor: str = "") -> str:
 def open_issue_fields(native: bool) -> str:
     """An open issue's fields, as a connection's nodes; without ``native``, the text holds'
     only, for a forge or token that can't read blockedBy or subIssues"""
-    return "\n      nodes {" + issue_fields(native, accepted=False) + "\n      }\n"  # S-165-8: as it was
+    return "\n      nodes {" + issue_fields(native, blocking=False) + "\n      }\n"  # S-165-8: as it was
 
 
 def label_filter(labels: Sequence[str]) -> str:
@@ -361,10 +361,9 @@ query($q: String!) {{
 """
 
 
-def accepted_query(numbers: Sequence[int], native: bool) -> str:
-    """The `+1` reactions, and with ``native`` the open issues it blocks, of each of numbers"""
-    fields = accepted_fields(native)
-    aliases = "".join(f"\n    a{n}: issue(number: {n}) {{ {fields} }}" for n in numbers)
+def blocking_query(numbers: Sequence[int]) -> str:
+    """The open issues each of numbers blocks, by GitHub's relation (S-165-4)"""
+    aliases = "".join(f"\n    a{n}: issue(number: {n}) {{ {BLOCKING} }}" for n in numbers)
     head = "\nquery($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {"
     return head + aliases + "\n  }\n}\n"
 
@@ -407,14 +406,3 @@ CHANGED_QUERY = (
     + f"\n    pulls: pullRequests(first: {CHANGED_FIRST}, orderBy: {{field: UPDATED_AT, direction: DESC}})"
     " { pageInfo { hasNextPage } nodes { number updatedAt merged labels(first: 50) { nodes { name } } } }\n  }\n}\n"
 )  # fmt: skip
-
-
-def changed_query(held: Sequence[int]) -> str:
-    """CHANGED_QUERY, with each of held's `+1` reactions beside it as an alias a<N> (S-165-14): a
-    +1 leaves an issue's updatedAt as it was, so the patched read asks it in the query it sends
-    anyway, and sends no query of its own for it. Without held, CHANGED_QUERY as it is (S-165-8)"""
-    if not held:
-        return CHANGED_QUERY
-    tail = "\n  }\n}\n"
-    aliases = "".join(f"\n    a{n}: issue(number: {n}) {{ {accepted_fields(False)} }}" for n in held)
-    return CHANGED_QUERY.removesuffix(tail) + aliases + tail

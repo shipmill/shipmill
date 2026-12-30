@@ -81,6 +81,7 @@ FINGERPRINT = {
     26: "482e401a76bbc058e859f725bb980ccb3a315581807f14d457e73aeff53a2d54",  # #3270: a goal's typed end (M-1)
     27: "2ea2dace228fa0cb1b222f8e29b9a0a4658bf8de37851747946300ba5ae61ce9",  # #3323: accepted_by, blocking
     28: "31d322a12a95a80d9630e2cf140e93d3a85e9ffc21e34b2f2a87f9c2ad046b1e",  # #3514: a question's asks
+    29: "d0a9f91fd27c583fa6630427bab925fb85e44eb0dcbc97d92d764274ae9b9ad4",  # #3922: no accepted_by
 }
 
 
@@ -376,7 +377,6 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "pulls": [],
         "assignees": ["amy"],
         "milestone": "1.5.0",
-        "accepted_by": [],  # spec 165, SCHEMA 27
         "blocking": [],
     }, "a row's facts changed: raise item_cache.SCHEMA"
     # S-160-19: what each text says is its marks rows, its keys as its line spells them

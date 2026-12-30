@@ -27,7 +27,7 @@ predicate (spec 130) read themselves, so no sentence in a prompt and no link hol
 ## Behaviour
 
 Adds: `[agents] self_found_held_since`, `--self-found-since`, `filed`, `origin=gate`,
-`origin=steered`, `found`, `held-stale`, `accepted_by`,
+`origin=steered`, `found`, `held-stale`,
 `self-found, held until the maintainer accepts it`
 
 ### The setting
@@ -77,36 +77,40 @@ with `--self-found-since D` and `--bot-login` given:
    - it is labelled `opportunity`, `goal-plan`, `goal-proposal`, `project`, `shipmill-upgrade`,
      `shipmill-direction`, `shipmill-pool-review`, `shipmill-hold`, `incident`, `upstream`,
      `human`, or `role:<name>`: an item of shipmill's own machinery or a person's step
-5. the maintainer has not accepted it: no `+1` reaction on its body by a login the maintainer role
-   resolves (`shipmill roles`, spec 036)
+5. the maintainer has not accepted it: the newest decision note (spec 144) the `--bot-login` wrote on
+   it, if any, does not carry `accept=yes` in the name of a login the maintainer role resolves
+   (`shipmill roles`, spec 036)
 
 A self-found issue reads BLOCKED with the note `self-found, held until the maintainer accepts it`
 where it would read NEW, NEEDS_PR, UNBLOCKED, PARKED_DUE, or REVISIT; one already BLOCKED by
 another hold keeps that note and adds this one; every other state (IN_PROGRESS, NEEDS_DECISION,
 DECIDED, DONE_NOT_CLOSED, and the rest) reads as before, so a pull request already open for it
-lands as any other. The reaction is a native field read by the deterministic readers (D-198): no
-session reads prose to free an issue, and no write a session makes as the App (a comment, a
-reading, a decision note, a marker, a link, a label) counts as the maintainer's `+1`.
+lands as any other.
 
-The triage read asks GitHub for the `+1` reactions only of the open issues the `--bot-login`
-authored on or after D, so a repository without the key sends its query unchanged (G-15); the
-item cache keeps the reacting logins as the issue's fact `accepted_by`
-(`src/shipmill/item_facts.py`).
+**What accepts it.** `shipmill decision note <n> --by <login> --accept` (spec 144) alone. It writes a
+marker key the deterministic readers read (D-198), so no session reads prose to free an issue. A later
+decision note without `--accept` takes the acceptance back, so one record kind holds both. Every
+other write a session makes as the App (a comment, a reading, a note without `--accept`, a link, a
+label) leaves the issue held, and so does any reaction, a maintainer's `+1` included. The command
+refuses `--accept` in a gate session. A session the maintainer steers is trusted to record what they
+said, as its `origin=steered` issues are. Until shipmill/shipmill#3922 a `+1` on the body was the
+acceptance (D-236, superseded by D-262).
 
-**How the gate notices a `+1`.** A reaction is not taken to move an issue's `updatedAt`, so the
-pre-check (D-118) and the list read's due test (D-154) may not see it. The gate reads it on the
-next tick that reads tier 6 anyway: a sweep tick (every `[agents] sweep_hours`, D-156's floor,
-which D-154 makes due), or an earlier change check that reads tier 6 for another change. An
-accepted issue is so taken up at most `sweep_hours` after the `+1`, with no new read per tick
-(G-15); a comment by the maintainer moves `updatedAt` and is read on the next change check, as
-any comment is.
+The triage read asks what an issue blocks only of the open issues the `--bot-login` authored on or
+after D, in a query of its own, so a repository without the key sends its query unchanged (G-15). No
+read asks for a self-found issue's reactions.
+
+**How the gate notices an acceptance.** It is a comment, so it moves the issue's `updatedAt`: the
+pre-check (D-118) and the list read's due test (D-154) see it, and the next change check reads the
+issue as it would after any comment, with no read of its own (G-15).
 
 ### The start predicate reads it
 
 A candidate (spec 130) that is self-found gets a hold `{"kind": "found", "on": "<owner/repo>#N",
 "state": "open", ...}` on itself in its start record, and `start.holds` (`src/shipmill/start.py`)
 returns the clause `found`, after `hold`, with the reason `self-found, held until the maintainer
-accepts it`, the holder `maintainer`, and what clears it, `the maintainer's +1 on #N`. The walk
+accepts it`, the holder `maintainer`, and what clears it,
+the command that records the maintainer's acceptance. The walk
 hands no row the clause holds and records no hand for it (S-130-12); `shipmill items show N` names
 the clause with its holder. The `found` hold is the rule's own, so it needs no link to any issue.
 
@@ -134,7 +138,7 @@ This changes two rules of spec 145:
 proposal closes the issue as not planned, as D-184 closes a duplicate: at `act` with a comment
 naming the proposal, at `notify` or `ask` with the decided comment and the `decided` label too, at
 `never` nothing. A reopen is the veto: the next run records the proposal declined (undone), and
-the reopened issue stays held until the maintainer's `+1`. `skills/github-issue-triage/SKILL.md`'s
+the reopened issue stays held until the maintainer accepts it. `skills/github-issue-triage/SKILL.md`'s
 "Review the pool" names the new kind.
 
 ### Moving off #2683
@@ -148,7 +152,7 @@ The build ends the held project's use here, in this order:
    person, or accepted work) is listed in the build's pull request for the maintainer
 3. The open issues the rule newly holds that #2683 did not (App-filed since 2026-12-12, outside
    accepted work, such as issues filed on the maintainer's word) are listed in the same pull
-   request, so the maintainer gives each one they want worked their `+1`
+   request, so the maintainer accepts each one they want worked
 4. Each open sub-issue is removed from #2683 and each blocked-by link to #2683 is unlinked
    (`chains.py unlink`), and #2683 is closed as completed with a comment naming this spec
 
@@ -156,6 +160,9 @@ The skill prose that sends self-found work under a project (`.github/shipmill.to
 `docs/state-model.md`'s clause list are updated in the same build.
 
 ### Decision to record
+
+D-262 (shipmill/shipmill#3922) supersedes the decision below: the acceptance is a decision note with
+`--accept`, no longer a `+1`.
 
 The build records a new `D-n` (the next free number on its base), once the maintainer approves
 this spec: "In a repository with `[agents] self_found_held_since`, an issue the App filed in a gate
@@ -170,16 +177,16 @@ the maintainer role resolves; `shipmill gh issue create` writes its `filed origi
 - S-165-2: `shipmill gh issue create --body-file F` opens the filed body with the `filed origin=gate` pair when `SHIPMILL_GATE=1` and with `filed origin=steered` otherwise, under any `item` pair F opens with; a body file that holds a `filed` pair exits 2 with `WRITER_BY_OPERATION` and nothing is written
 - S-165-3: with `--self-found-since 2026-12-12 --bot-login '<slug>[bot]'`, an open issue the App filed on or after that date with `filed origin=gate`, or with no `filed` pair, and outside accepted work, reads BLOCKED noted `self-found, held until the maintainer accepts it` where it would read NEW, NEEDS_PR, UNBLOCKED, PARKED_DUE or REVISIT, and keeps any other state; without the flag, or created before the date, or authored by a person, it reads as before
 - S-165-4: each of `filed origin=steered`, an `item builds=` pair naming a spec `approved` or `built` on the default branch, a `plan-item` pair under a PLAN_ACCEPTED or PLAN_FILED plan, a sub-issue of a head labelled `project` and `focus`, an open issue of another repository blocked by it, and each exempt label listed in Behaviour makes an otherwise self-found issue read as it would without the rule; an `item builds=` pair naming a `draft` spec does not
-- S-165-5: a `+1` reaction on the body by a login the maintainer role resolves makes the next read read the issue as it would without the rule; a `+1` by another login or the App, a maintainer's comment, a decision note, a reading, or any other reaction leaves it held
-- S-165-6: a self-found candidate's start record carries a `found` hold on itself, and `start.holds` returns the clause `found` last, with holder `maintainer` and clears `the maintainer's +1 on #N`; `shipmill gate --dry-run --walk` hands no row for it, and `shipmill items show N` names the clause and its holder
-- S-165-7: the Check of #3244: on a fake hub with the key set and no `[agents] prompt`, an issue filed through `shipmill gh issue create` with `SHIPMILL_GATE=1` and no link to any issue reads BLOCKED with the self-found note and no session is started on it on the next tick; after the session's further writes as the App (a comment, an edit adding an `item` pair, a reading, a decision note, a blocked-by link removed) it still reads BLOCKED, and only the maintainer's `+1` makes it read UNBLOCKED or NEW
-- S-165-8: with the key unset, the triage read's GraphQL query text is byte for byte what it is on the base; with it set, the query asks for reactions only on the issues the `--bot-login` authored on or after the date
+- S-165-5: a decision note the `--bot-login` wrote with `accept=yes` in the name of a login the maintainer role resolves makes the next read read the issue as it would without the rule; one in another login's name or by another author, a later decision note without `accept`, a `+1` or any other reaction by anyone, a maintainer's comment, or a reading leaves it held
+- S-165-6: a self-found candidate's start record carries a `found` hold on itself, and `start.holds` returns the clause `found` last, with holder `maintainer` and a clears that names `decision note N --by <login> --accept`; `shipmill gate --dry-run --walk` hands no row for it, and `shipmill items show N` names the clause and its holder
+- S-165-7: the Check of #3244: on a fake hub with the key set and no `[agents] prompt`, an issue filed through `shipmill gh issue create` with `SHIPMILL_GATE=1` and no link to any issue reads BLOCKED with the self-found note and no session is started on it on the next tick; after the session's further writes as the App (a comment, an edit adding an `item` pair, a reading, a decision note without `--accept`, a blocked-by link removed) it still reads BLOCKED, and only `decision note --accept` in the maintainer's name makes it read UNBLOCKED or NEW
+- S-165-8: with the key unset, the triage read's GraphQL query text is byte for byte what it is on the base; with it set, the read asks what an issue blocks only of the issues the `--bot-login` authored on or after the date, and no triage, item cache or pool read asks for the reactions of an issue it may hold
 - S-165-9: `shipmill pool review --json` lists every open self-found issue under `held` with number, title, creation date and days since update, and proposes `held-stale` only for one not updated for 30 days, within S-145-11's caps: with 25 such issues and no open proposal, one run adds 10 `held-stale` proposals, those of the 10 issues updated least recently, and the record never holds more than 30 open proposals
 - S-165-10: `shipmill pool take` of a `held-stale` proposal closes the issue as not planned with a comment naming the proposal at `act`, adds the decided comment and the `decided` label at `notify` and `ask`, and writes nothing at `never`; after a reopen, the next run records the proposal declined (undone) and the issue still reads held
 - S-165-11: on the default branch after the build, `.github/shipmill.toml` sets `self_found_held_since = 2026-12-12` and its `[agents] prompt` names neither #2683 nor a sub-issue; `triage_state.py` reads no open issue with the note `project #2683 held` or a hold on `shipmill/shipmill#2683`, every open issue #2683 held before the move reads the self-found note or is named in the build's pull request, and #2683 is closed
 - S-165-12: `docs/install.md` names `[agents] self_found_held_since`, `skills/github-issue-triage/SKILL.md`'s "Review the pool" names `held-stale`, and `docs/decisions.md` holds the new `D-n` naming spec 165
 - S-165-13: a pool run whose list read shows nothing changed since its newest run comment, where a self-found issue that comment listed crossed 30 days without an update since then, is not unchanged: it proposes `held-stale` for that issue; with no such crossing it prints `"unchanged": true` and writes nothing, and in both cases it makes no read beyond the record issue and the list query before deciding
-- S-165-14: after a `+1` that leaves the issue's `updatedAt` as it was, the gate's first sweep tick reads the issue as it would without the rule and may hand it, a tick before it that reads no tier 6 hands nothing for it, and a tick adds no GitHub read to notice the reaction
+- S-165-14: a patched tier 6 read after a `decision note --accept` reads the issue as it would without the rule, since the comment moved its `updatedAt`, and the changed query is the same with a held issue kept as without one
 
 ## Out of scope
 
@@ -203,15 +210,16 @@ the maintainer role resolves; `shipmill gh issue create` writes its `filed origi
 - D-16: unattended sessions take only trusted authors' items; the App stays trusted, and the rule
   narrows which of its items start
 - D-62: an agent's text is told by its marker; the rule's first condition reads the marker, and the
-  acceptance is the maintainer's own reaction, never an App write
+  acceptance is an exception for one record the App writes, as D-68 is (D-262)
 - D-249 (supersedes D-63): a new optional key; a config that loaded keeps loading
 - D-154: no state label is written or read; the hold is a rule over native facts and markers, with
   no label on the issue
-- D-156: the sweep is the change check's floor; a `+1` is read on it at the latest
+- D-156: the sweep is the change check's floor
+- D-181: a decision note; one with `--accept` also frees a self-found issue (D-262)
 - D-184: the pool review closes at notify, never asking; `held-stale` follows it
 - D-186: the start predicate alone decides whether build work starts; `found` is a clause of it
-- D-198: the deterministic readers read only markers and native fields; the reaction is one
-- D-211: `items show` reads the item cache, which keeps `accepted_by`
+- D-198: the deterministic readers read only markers and native fields; the note's `accept` key is one
+- D-211: `items show` reads the item cache, which keeps the note's marker
 
 ## Issues
 
@@ -240,7 +248,7 @@ Checked on the default branch plus #3325's build, 2026-12-25. The criteria's tes
 - S-165-6: `tests/test_s165_self_found_hold.py` test_s165_6_* read `start.holds`, the walk and
   `items show`; passes
 - S-165-7: `tests/test_s165_self_found_hold.py`
-  test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until_the_maintainers_plus_one,
+  test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until_the_maintainer_accepts_it,
   on a fake hub; passes. #3244's own check runs on GitHub after this merges
 - S-165-8: `tests/test_s165_self_found_hold.py` test_s165_8_* compare the query text with the
   base's; passes
@@ -258,4 +266,4 @@ Checked on the default branch plus #3325's build, 2026-12-25. The criteria's tes
   skill's "Review the pool" and D-236 in `docs/decisions.md`; passes
 - S-165-13: `tests/test_pool_held.py` test_s165_13_*; passes
 - S-165-14: `tests/test_s165_self_found_hold.py`
-  test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_was; passes
+  test_s165_14_a_patched_read_reads_an_acceptance_as_any_comment; passes

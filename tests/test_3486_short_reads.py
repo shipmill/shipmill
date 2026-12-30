@@ -20,7 +20,7 @@ from . import threads
 REPO = "o/r"
 BOT = "shipmill-o[bot]"
 SINCE = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
-REACTED: dict[str, Any] = {"reactions": {"nodes": []}}
+BLOCKS: dict[str, Any] = {"blocking": {"nodes": []}}
 NO_PAGE = {"hasNextPage": False, "hasPreviousPage": False, "startCursor": None, "endCursor": None}
 
 
@@ -41,22 +41,15 @@ def error(alias: str, kind: str = "NOT_FOUND") -> dict[str, Any]:
     return {"type": kind, "path": ["repository", alias], "message": "Could not resolve to an Issue"}
 
 
-def test_3486_a_deleted_candidate_drops_out_of_the_reactions_read() -> None:
-    run = gh({"a7": REACTED, "a9": None}, error("a9"))
-    assert triage_reads.accepted_reads(run, ("o", "r"), [7, 9], True) == {7: REACTED}
-
-
-def test_3486_a_deleted_held_issue_reads_as_null_in_a_patched_read() -> None:
-    inputs = {name: {"pageInfo": NO_PAGE, "nodes": []} for name in ("tags", "milestones", "changed", "pulls")}
-    run = gh({**inputs, "a7": REACTED, "a9": None}, error("a9"))
-    answer = triage_reads.patch_inputs(run, REPO, SINCE, [7, 9], lambda _tag: True)
-    assert (answer["a7"], answer["a9"]) == (REACTED, None)
+def test_3486_a_deleted_candidate_drops_out_of_the_blocking_read() -> None:
+    run = gh({"a7": BLOCKS, "a9": None}, error("a9"))
+    assert triage_reads.blocking_reads(run, ("o", "r"), [7, 9]) == {7: BLOCKS}
 
 
 @pytest.mark.parametrize("found", [error("a9", "FORBIDDEN"), error("tags")], ids=["another error", "another alias"])
 def test_3486_any_other_error_still_fails_the_read(found: dict[str, Any]) -> None:
     with pytest.raises(ShipmillError):
-        triage_reads.accepted_reads(gh({"a7": REACTED, "a9": None}, found), ("o", "r"), [7, 9], True)
+        triage_reads.blocking_reads(gh({"a7": BLOCKS, "a9": None}, found), ("o", "r"), [7, 9])
 
 
 def pulls(count: int, asked: list[list[str]]) -> Callable[[list[str]], str]:

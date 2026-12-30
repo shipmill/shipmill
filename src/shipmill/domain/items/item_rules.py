@@ -2838,7 +2838,7 @@ def held_by(row: Mapping[str, Any], roles: Roles | None) -> str:
     held by people (WITH_PERSON) whose assignees or teams include one of the --role maintainer=
     fillers, a login or a team compared case-blind, which is held by the maintainer. Without
     --role flags no maintainer is resolved, so it stays people. S-173-32: a self-found issue that
-    nothing else blocks is held by the maintainer, whose +1 it waits for"""
+    nothing else blocks is held by the maintainer, whose acceptance it waits for"""
     if row["state"] == "BLOCKED" and row.get("note") == SELF_FOUND_NOTE:
         return MAINTAINER
     found = str(STATE_ROWS[row["state"]].holder)
@@ -3071,13 +3071,19 @@ def filed_origin(body: TextFacts) -> str | None:
 
 
 def accepted(facts: ItemFacts, setup: Setup) -> bool:
-    """S-165-5: a `+1` on the body by a login the maintainer role resolves (its users, --role
-    maintainer=), never the --bot-login's; a comment, a reading or a note counts for nothing"""
-    maintainers = setup.maintainers()
+    """S-165-5: the newest decision note the --bot-login wrote on the issue accepts it, in the name of
+    a login the maintainer role resolves (its users, --role maintainer=), never the --bot-login's. A
+    later note without `accept` takes it back; a reaction or any other comment counts for nothing"""
     bot = setup.bot_login
-    return any(
-        login.casefold() in maintainers and not (bot is not None and same_login(login, bot))
-        for login in facts.accepted_by
+    if bot is None:
+        return False
+    written = (question_family.note_of(r.opening) for r in facts.comments if same_login(r.author.login, bot))
+    newest = next(reversed([note for note in written if note is not None]), None)
+    return (
+        newest is not None
+        and newest.accept
+        and newest.by.casefold() in setup.maintainers()
+        and not same_login(newest.by, bot)
     )
 
 

@@ -9,7 +9,6 @@ from typing import Any
 from shipmill.domain import author as authors
 from shipmill.domain.author import Association, Author, app_of
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import LOGIN
 from shipmill.domain.items import answers, command_marks, item_marks, readings
 from shipmill.domain.items.item import (
     ItemFacts,
@@ -459,14 +458,6 @@ def without_refused_ids(node: dict[str, Any]) -> dict[str, Any]:
         return node
     nodes = [{**c, "databaseId": None} if refused_id(c) else c for c in comments["nodes"]]
     return {**node, "comments": {**comments, "nodes": nodes}}
-
-
-def accepted_logins(issue: Mapping[str, Any]) -> tuple[str, ...]:
-    """S-165-5: the logins of the `+1` reactions on an issue's body, each once, in GitHub's order;
-    a reaction whose user GitHub gives none (a deleted account) names nobody. None asked, none"""
-    nodes = (issue.get("reactions") or {}).get("nodes") or []
-    found = (dig(n, "user", "login") for n in nodes if isinstance(n, dict))
-    return tuple(dict.fromkeys(str(login) for login in found if isinstance(login, str) and LOGIN.fullmatch(login)))
 
 
 def edited_at(node: Mapping[str, Any]) -> dt.datetime | None:
