@@ -29,7 +29,7 @@ class DecisionFile:
             folder = Path(FOLDER)
         else:
             single, folder = given, given if (root / given).is_dir() else folder_of(given)
-        if _entries(root / folder) or (given is not None and folder == given):
+        if _entries(root / folder) or (given is not None and folder == given and not (root / given).is_file()):
             return cls(root, folder, folder=True)
         return None if single is None else cls(root, single)
 

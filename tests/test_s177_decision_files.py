@@ -112,6 +112,13 @@ def test_s177_11_the_page_given_as_the_file_leads_to_the_folder(tmp_path: Path) 
     assert script(tmp_path, "decisions", "find", "--file", given, "src/a.py").stdout.startswith("D-2")
 
 
+def test_s177_11_a_log_file_given_without_a_suffix_stays_one_file(tmp_path: Path) -> None:
+    write(tmp_path, {"LOG": entry(1)})
+    assert script(tmp_path, "decisions", "check", "--file", "LOG").returncode == 0
+    assert add(tmp_path, "Next", "x", "--file", "LOG").stdout == "D-2\n"
+    assert set(tree(tmp_path)) == {"LOG"} and "## D-2: Next" in (tmp_path / "LOG").read_text()
+
+
 def test_s177_11_a_folder_of_other_files_is_no_log(tmp_path: Path) -> None:
     write(tmp_path, {"notes/a.md": "x\n"})
     refused = add(tmp_path, "Next", "x", "--file", "notes")
