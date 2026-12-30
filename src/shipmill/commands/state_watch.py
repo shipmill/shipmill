@@ -443,8 +443,8 @@ def bot_workflow(root: Path, config: Config | None) -> tuple[str, bool] | None:
     return watch_checkout.called_bot(root, config.path, lambda: config.settings.mode is Mode.OFF)
 
 
+# The lines the plan prints under its error line: its fix, who's next, what it wrote (#3889)
 PLAN_TOLD = ("shipmill: fix: ", "shipmill: next: ", "shipmill: written: ")
-"""The lines `shipmill plan` prints under its error line: its fix, who's next, what it wrote (#3889)"""
 
 
 def planner_error(stderr: str) -> str | None:
