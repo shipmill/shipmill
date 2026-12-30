@@ -21,6 +21,7 @@ from shipmill.domain.items.spec_hub import SpecPull, SpecPulls
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.done import NOTHING
 from shipmill.ops.effect import Effect, Writes
+from shipmill.ops.gate_specs import FIX_PAIR
 from shipmill.ops.refusal import Code, Refusal, Refused, collect, refuse
 from shipmill.ops.result import Result
 from shipmill.ops.spec_open import SpecFiles, contradicted, issue_problem, readable, unread_issue
@@ -66,7 +67,7 @@ def spec_adopt(hub: SpecPulls, tree: SpecHeads, number: int, *, dry_run: bool = 
     broken: list[Refusal | None] = []
     if body is None:
         said = f"{ref}'s body opens with a marker pair that is malformed or no `item` pair"
-        broken.append(Refusal(Code.MARKER_MALFORMED, f"{said}, and spec_for counts only in the first pair"))
+        broken.append(Refusal(Code.MARKER_MALFORMED, f"{said}, and spec_for counts only in the first pair", FIX_PAIR))
     try:
         broken.append(issue_problem(hub.thread(issue.number)))
     except ShipmillError as error:

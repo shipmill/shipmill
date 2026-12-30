@@ -28,6 +28,15 @@ NOT_THE_APPS = (
     "names no feature issue: its body carries the agent marker with no `item spec_for=` pair, and shipmill's App "
     "didn't open it, so no command writes the pair; open the spec's pull request with `spec open`"
 )
+# what clears a body whose first pair has no place for `item spec_for=`, which `spec adopt` refuses too (#3875)
+FIX_PAIR = (
+    "fix the body's first marker pair, so an `item` pair or none opens it and `spec adopt` can write the pair, "
+    "or open the spec's pull request again with `spec open`"
+)
+NO_PLACE = (
+    "names no feature issue: its body opens with a marker pair of another kind, or a malformed one, where no "
+    f"`item spec_for=` pair fits; {FIX_PAIR}"
+)
 CHANGES_APPROVED = "{spec} changes approved Behaviour"
 
 
@@ -53,14 +62,17 @@ def spec_problems(
 
 def own_refusal(body: str, author: str, number: int, bot_login: str | None, cli: str) -> str:
     """Why a spec pull request names no open issue, with the command that clears it (#3441), "" when none
-    does: `spec adopt` only on shipmill's body with no pair, in a pull request the App opened. Its `Spec for`
-    line is prose, which `spec adopt` reads and this doesn't (S-160-21)"""
+    does: `spec adopt` only on shipmill's body with no pair, in a pull request the App opened, where it can
+    write the pair, as `spec adopt` asks `item_marks.with_spec_for` (#3875). Its `Spec for` line is prose,
+    which `spec adopt` reads and this doesn't (S-160-21)"""
     if not item_marks.signed(body):
         return NO_ISSUE
     if item_marks.spec_for(body) is not None:
         return Reason(Code.SPEC_NO_ISSUE, NOT_OPEN, "")
     if author != bot_login if bot_login is not None else not author.endswith("[bot]"):
         return Reason(Code.SPEC_NO_ISSUE, NOT_THE_APPS, "")
+    if not item_marks.takes_spec_for(body):
+        return Reason(Code.SPEC_NO_ISSUE, NO_PLACE, "")
     return Reason(Code.SPEC_NO_ISSUE, ADOPT, f"{cli} spec adopt {number}")
 
 
