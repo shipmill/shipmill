@@ -125,14 +125,18 @@ def execute(found: Found, out: TextIO, err: TextIO, load: Load = load_module, vi
 
 def said(exc: ShipmillError) -> list[str]:
     """A refusal as its lines on stderr, for a command whose stdout is another program's or a log: each refusal with
-    its code, and a leak's block, which names its own command, as it is"""
+    its code, its fix and who takes the next step when it isn't the caller (`Refused.told`), then each URL a partial
+    failure already wrote (#3841), and a leak's block, which names its own command, as it is"""
     if isinstance(exc, LeakRefused):
         return [str(exc)]
     if isinstance(exc, RulesFailed):  # #3114: as the triage read's fail wrote it when the rules lived there
         return [f"error: {exc}"]
     if isinstance(exc, Invalid):  # its message names no fix, and a gate's log is where an owner looks for it
         return [f"shipmill: {exc}", *([f"shipmill: fix: {exc.fix}"] if exc.fix else [])]
-    return [f"shipmill: {line}" for line in (exc.lines() if isinstance(exc, ops.Refused) else [str(exc)])]
+    if not isinstance(exc, ops.Refused):
+        return [f"shipmill: {exc}"]
+    written = exc.written if isinstance(exc, ops.Partial) else ()
+    return [f"shipmill: {line}" for line in [*exc.told(), *(f"written: {url}" for url in written)]]
 
 
 def written(
