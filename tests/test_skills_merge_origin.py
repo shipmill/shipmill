@@ -189,7 +189,7 @@ def test_s171_33_every_step_that_opens_a_pull_request_names_its_command() -> Non
         (CI_FAILURES, "3. **CULPRIT, or CANDIDATES"),
         (NEEDS_DECISION, "2. Undoes what it can."),
         (BRIEF, "- PR body:"),
-        (SKILLS / "github-issue-triage" / "references" / "design-gate.md", "**One decisions PR per pass.**"),
+        (SKILLS / "github-issue-triage" / "references" / "design-gate.md", "**Who records it.**"),
     )
     for path, start in steps:
         found = step(path.read_text(encoding="utf-8"), start)

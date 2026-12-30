@@ -9,6 +9,7 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.host import spec_check
+from shipmill.host.decision_file import LOG_HELP
 from shipmill.host.spec_folder import DEFAULT_DIR
 
 NAME = "script specs check"
@@ -42,6 +43,6 @@ def read(root: Path, directory: Path = DEFAULT_DIR, decisions: Path | None = Non
 def run(argv: Sequence[str]) -> Checked:
     parser = arguments(NAME, f"Check {HELP}.")
     parser.add_argument("--dir", type=Path, default=DEFAULT_DIR, help="the specs folder (default: docs/specs)")
-    parser.add_argument("--decisions", type=Path, help="the decisions log (default: DECISIONS.md or docs/decisions.md)")
+    parser.add_argument("--decisions", type=Path, help=LOG_HELP)
     args = parser.parse_args(argv)
     return read(args.repo, args.dir, args.decisions)

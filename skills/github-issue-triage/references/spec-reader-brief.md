@@ -3,7 +3,7 @@
 The spec gate's reader ([spec-gate.md](spec-gate.md), step 3, Read it for contradictions) looks for what `specs.py contradictions` can't: a spec that says two things at once, or says one thing while the record says another (spec 099). Send this brief to a fresh agent (`subagent_type: shipmill:worker`, `isolation: "worktree"`), never the spec's writer and never a fork of the writer's session: a reader who wrote the spec reads what it meant, not what it says. Fill in the `{...}` fields and nothing else: the reader gets only the spec's path and the base, never the writer's reasoning, the issue's discussion, or which criteria the writer doubts.
 
 - `{spec_path}`: the spec file's absolute path in the writer's checkout, `<checkout>/docs/specs/NNN-<slug>.md`; the spec PR isn't open yet, so the file is not on the base
-- `{decisions_path}`: the decisions log's absolute path in the same checkout (`<checkout>/docs/decisions.md`, or `DECISIONS.md`), so a `D-n` the spec PR adds counts
+- `{decisions_path}`: the decisions log's absolute path in the same checkout (`<checkout>/docs/decisions/` when it holds a `D-<n>.md`, else `<checkout>/DECISIONS.md` or `<checkout>/docs/decisions.md`), so a `D-n` the spec PR adds counts
 - `{base}`: the ref the build will start from, `origin/<default>`
 - `{specs_script}` and `{decisions_script}`: `uvx shipmill==<version> script specs` and `uvx shipmill==<version> script decisions`, github-issue-triage's specs.py and decisions.py as CLI commands
 

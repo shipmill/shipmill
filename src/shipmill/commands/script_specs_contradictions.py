@@ -10,6 +10,7 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.gate.spec_names import Finding
+from shipmill.host.decision_file import LOG_HELP
 from shipmill.host.spec_code import contradictions
 
 NAME = "script specs contradictions"
@@ -36,7 +37,7 @@ class Contradictions(ops.Result):
 def run(argv: Sequence[str]) -> Contradictions:
     parser = arguments(NAME, f"Print {HELP}. A name on a Behaviour line starting `Adds:` is never missing.")
     parser.add_argument("--base", default="origin/main", help="the code to read, through git (default: origin/main)")
-    parser.add_argument("--decisions", type=Path, help="the decisions log (default: DECISIONS.md or docs/decisions.md)")
+    parser.add_argument("--decisions", type=Path, help=LOG_HELP)
     parser.add_argument(
         "--new-only", action="store_true", help="only the findings the spec's copy at the base doesn't also yield"
     )

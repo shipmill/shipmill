@@ -5,6 +5,8 @@ a check that runs a state script passes the App's --bot-login"""
 import re
 from pathlib import Path
 
+from . import own_log
+
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
 TRIAGE = ROOT / "skills" / "github-issue-triage"
@@ -23,7 +25,7 @@ def entry(log: str, number: int) -> str:
 
 
 def test_d116_records_the_rule() -> None:
-    d116 = entry((ROOT / "docs" / "decisions.md").read_text(encoding="utf-8"), 116)
+    d116 = entry(own_log.text(), 116)
     assert "A project's check runs by reading alone" in d116
     assert "Refines spec 042's check rules" in d116
     assert "existing issues and pull requests that already show the behaviour" in d116

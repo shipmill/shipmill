@@ -24,6 +24,7 @@ from shipmill.domain.items.graph import Answer, Take
 from shipmill.domain.items.listing import Blocker, Listed, Listing
 from shipmill.domain.reference import ItemRef
 
+from . import own_log
 from .test_gate_walk import NOW
 from .test_gate_walk import checkout as checkout  # noqa: F401  (the fixture)
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
@@ -88,7 +89,7 @@ def test_s168_2_both_skills_state_the_case_and_point_to_the_bullet() -> None:
 
 
 def test_s168_6_d222_refines_d186_with_the_rule_under_the_decision() -> None:
-    log = text("docs/decisions.md")
+    log = own_log.text()
     entry = log.split("## D-222:", 1)[1].split("\n## ", 1)[0]
     rule = next(line for line in entry.splitlines() if line.startswith("- Rule: "))
     assert "refines D-186" in rule and "shipmill wait <left> --on <the build issue in progress>" in rule

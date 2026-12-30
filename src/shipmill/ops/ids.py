@@ -41,6 +41,10 @@ class Tree(Protocol):
         """A file's text; None when there is no such file"""
         ...
 
+    def texts(self, paths: Sequence[str], /) -> Sequence[str | None]:
+        """Each file's text, read at once"""
+        ...
+
 
 class Repo(Protocol):
     """A repo on GitHub, its default branch fetched into the checkout"""
@@ -68,7 +72,7 @@ class Places:
     """Where a tree may keep decisions and specs. A repo has one series of each, so a log or a folder a command
     is given counts beside the standard ones"""
 
-    logs: tuple[str, ...] = decision_log.LOGS
+    logs: tuple[str, ...] = (*decision_log.LOGS, decision_log.FOLDER)
     specs: tuple[str, ...] = ("docs/specs",)
 
     def beside(self, logs: Sequence[str] = (), specs: Sequence[str] = ()) -> Self:
@@ -91,7 +95,9 @@ def uses(tree: Tree, places: Places, series: Iterable[Series] = tuple(Series)) -
     asked = frozenset(series)
     found: set[Use] = set()
     if Series.DECISION in asked:
-        entries = (e for path in places.logs for e in decision_log.parse(tree.text(path) or "")[0])
+        folders = [path for path in places.logs if not path.endswith(".md")]
+        own = [f"{at}/{name}" for at in folders for name in decision_log.by_number(tree.names_in(at))]
+        entries = (e for text in tree.texts([*places.logs, *own]) for e in decision_log.parse(text or "")[0])
         found |= {Use(ReservedId(Series.DECISION, e.number), words=e.title) for e in entries if e.number}
     if Series.SPEC in asked:
         specs = (name for folder in places.specs for name in tree.names_in(folder) if spec_format.is_spec(name))

@@ -9,6 +9,7 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.ops.refusal import Code, Next, Refusal, Refused
 
+from . import own_log
 from .test_app_gh import host
 from .test_pr_gate_json import SCENARIOS
 
@@ -172,8 +173,8 @@ def test_s143_6_every_code_has_a_test_that_triggers_it() -> None:
 
 
 def test_3242_no_code_names_a_superseded_rule() -> None:
-    decisions = (Path(__file__).resolve().parents[1] / "docs" / "decisions.md").read_text(encoding="utf-8")
-    entries = {entry.partition(":")[0]: entry for entry in decisions.split("\n## ")[1:]}
+    decisions = own_log.text()
+    entries = {entry.partition(":")[0]: entry for entry in ("\n" + decisions).split("\n## ")[1:]}
     named = {code: code.rule for code in Code if code.rule is not None and code.rule.startswith("D-")}
     assert {code: rule for code, rule in named.items() if "\n- Superseded by:" in entries[rule]} == {}
 

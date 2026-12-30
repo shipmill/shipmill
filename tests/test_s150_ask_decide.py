@@ -13,6 +13,7 @@ from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.ops.refusal import Code, Refused
 
+from . import own_log
 from .conftest import guarded_home
 from .gh_main import main
 from .test_app import REPO, FakeSigner, key_file
@@ -257,7 +258,7 @@ def test_s150_16_the_skills_name_the_operations() -> None:
 
 
 def test_s150_17_d187_refines_the_rules_the_operations_now_check() -> None:
-    text = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    text = own_log.text()
     entry = text[text.index("## D-187:") :]
     entry = entry[: entry.index("\n## ", 1)] if "\n## " in entry[1:] else entry
     rule = next(line for line in entry.splitlines() if line.startswith("- Rule:"))
