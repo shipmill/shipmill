@@ -408,7 +408,7 @@ modes](design/agent-modes.md) has the details.
    # max_sessions = 1  # the most gate sessions at once, 1..8; headless mode only, interactive reads it as 1
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
    # projects = 2     # at most 2 projects active at once, set in the product's home; unset: no limit
-   # self_found_held_since = 2026-12-12 # needs app_id: an issue the App files itself from this date waits for your +1; unset: never
+   # self_found_held_since = 2026-12-12 # needs app_id: an issue the App files itself from this date waits until you accept it; unset: never
 
    # [agents.roles]   # who receives a step an agent can't do (spec 036); optional
    # maintainer = ["octocat"]        # unset or []: your gh login
@@ -476,15 +476,15 @@ modes](design/agent-modes.md) has the details.
    opportunity, and a request handed to product intake. Each is an integer from 0 to 90; a
    config without them loads with the defaults.
 
-   Work the agents find themselves waits for you (spec 165, D-236). With `[agents]
+   Work the agents find themselves waits for you (spec 165, D-262). With `[agents]
    self_found_held_since = <date>` (a TOML date; it needs `app_id`, and without it the config
    refuses the key), an open issue the App filed in a gate session on or after that date,
    outside accepted work (a build of an approved spec, an item of an accepted plan, a
    sub-issue of a focused project, an issue another repo's gate waits on, or one of
    shipmill's own labels), reads BLOCKED, `self-found, held until the maintainer accepts it`,
-   and the start predicate's `found` clause holds it. A `+1` reaction on its body by a login
-   the maintainer role resolves frees it, read on the next sweep at the latest; no comment or
-   link the App writes does. `$CR pool review` lists the held issues under `held` and
+   and the start predicate's `found` clause holds it. `$CR decision note <n> --by <you>
+   --accept` frees it, run in a session of your own or by hand (a gate session is refused); a
+   later decision note without `--accept` takes that back, and no reaction counts. `$CR pool review` lists the held issues under `held` and
    proposes `held-stale` for one not updated for 30 days, which `$CR pool take` closes as not
    planned. Without the key nothing changes.
 

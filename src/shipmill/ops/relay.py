@@ -60,21 +60,28 @@ def relay_body(repo: str, keys: Mapping[str, object], prose: list[str], relayed_
     return "\n".join([question_family.relay_pair(repo, **keys), "", f"Relayed by {relayed_by.strip()}.", *prose])
 
 
-def recorded_words(body: str, repo: str) -> tuple[str, str, str | None] | None:
-    """Who decided, in what words and until what, as a relay or a decision note records it; None for neither"""
+def recorded_words(body: str, repo: str) -> tuple[str, str, str | None, bool] | None:
+    """Who decided, in what words, until what, and whether it accepts a self-found issue, as a relay
+    or a decision note records it; None for neither"""
     note = question_family.note(body)
     if note is not None:
-        return note.by, note.choice, note.until
+        return note.by, note.choice, note.until, note.accept
     relay = question_family.relay(body, repo)
     if relay is None:
         return None
     said = OWN if relay.own else f"Option {relay.option}. "
     prose = (line.removeprefix(said) for line in body.splitlines() if line.startswith(said))
-    return relay.by, next(prose, relay.line or ""), None
+    return relay.by, next(prose, relay.line or ""), None, False
 
 
 def noted_already(
-    texts: Sequence[tuple[str, str]], viewer: str, repo: str, by: str, words: str, until: str | None = None
+    texts: Sequence[tuple[str, str]],
+    viewer: str,
+    repo: str,
+    by: str,
+    words: str,
+    until: str | None = None,
+    accept: bool = False,
 ) -> int | None:
     """Which of an item's comments, each its author and body, already records these words by this
     person: shipmill's newest relay or note, when it stands after the last question; None when it
@@ -89,8 +96,8 @@ def noted_already(
             return None
         found = recorded_words(body, repo)
         if found is not None:
-            who, said, wake = found
-            same = (who.lower(), said.casefold(), wake) == (by.lower(), words.casefold(), until)
+            who, said, wake, accepts = found
+            same = (who.lower(), said.casefold(), wake, accepts) == (by.lower(), words.casefold(), until, accept)
             return index if same else None
     return None
 

@@ -292,11 +292,13 @@ def relay_pair(repo: str, **keys: object) -> str:
 @dataclass(frozen=True, slots=True)
 class Note:
     """A decision note's marker (S-144-3, S-160-32): who decided, the choice, and the condition
-    for looking at it again, as the command was given them (None without `--until`)"""
+    for looking at it again, as the command was given them (None without `--until`), and whether
+    it accepts a self-found issue (`--accept`, S-144-7)"""
 
     by: str
     choice: str
     until: str | None = None
+    accept: bool = False
 
 
 def note(body: str) -> Note | None:
@@ -312,7 +314,7 @@ def note_of(found: Marker | None) -> Note | None:
     by, choice, until = (_word(found, key) for key in ("by", "choice", "until"))
     if by is None or choice is None:
         raise ShipmillError(f"a decision note names its decider and its choice, got {dict(found.values)!r}")
-    return Note(by, choice, until)
+    return Note(by, choice, until, "accept" in found.values)
 
 
 def first_line(body: str) -> str:

@@ -27,7 +27,7 @@ from shipmill.domain.items.item_rules import (
     pulls_read,
     timestamp,
 )
-from shipmill.domain.items.item_text import UTC, Ref, accepted_logins, dig, fold, login, same_login
+from shipmill.domain.items.item_text import UTC, Ref, dig, fold, login, same_login
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName
 from shipmill.domain.items.source import ItemSource, Known, Unread
@@ -171,7 +171,7 @@ CLASS_LABELS = (EXPEDITE_LABEL, FIXED_DATE_LABEL)
 def self_found_candidates(
     issues: Sequence[Mapping[str, Any]], bot_login: str | None, since: dt.date | None
 ) -> list[int]:
-    """S-165-8: the open issues whose acceptance the read asks for: those the --bot-login authored
+    """S-165-8: the open issues the read asks what they block: those the --bot-login authored
     on or after since (UTC), by number; none without both"""
     if bot_login is None or since is None:
         return []
@@ -183,21 +183,12 @@ def self_found_candidates(
     ]
 
 
-def with_accepted(issues: Sequence[dict[str, Any]], read: Mapping[int, Mapping[str, Any]]) -> None:
-    """Each issue read its acceptance gets its `reactions` and `blocking`, which issue_facts reads
-    as accepted_by and blocking"""
+def with_blocking(issues: Sequence[dict[str, Any]], read: Mapping[int, Mapping[str, Any]]) -> None:
+    """Each issue asked what it blocks gets its `blocking`, which issue_facts reads (S-165-4)"""
     for issue in issues:
         node = read.get(int(issue["number"]))
-        if node is not None:
-            issue.update({k: v for k, v in node.items() if k in ("reactions", "blocking")})
-
-
-def accepted_by_maintainer(node: Mapping[str, Any], maintainers: frozenset[str], bot_login: str | None) -> bool:
-    """S-165-5, as item_rules.accepted reads the facts: a `+1` by a maintainer's login, never the bot's"""
-    return any(
-        name.casefold() in maintainers and not (bot_login is not None and same_login(name, bot_login))
-        for name in accepted_logins(node)
-    )
+        if node is not None and "blocking" in node:
+            issue["blocking"] = node["blocking"]
 
 
 def grouped_facts(facts: ItemFacts) -> list[int]:

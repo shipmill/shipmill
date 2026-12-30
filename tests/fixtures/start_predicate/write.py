@@ -5,7 +5,8 @@ wheel, never this checkout, whose old modules are gone:
     uvx --from shipmill==0.415.1 python tests/fixtures/start_predicate/write.py
 
 Slice 20 (#3636) then changed one answer in the file: an issue a `found` hold keeps is the maintainer's in
-`status` (S-173-32), which that release said was people's.
+`status` (S-173-32), which that release said was people's. #3922 changed another: the maintainer's
+recorded acceptance clears that hold (S-165-6), where that release said a `+1` on the issue.
 
 `tests/test_s173_start.py` puts the same cases to `domain.gate`."""
 

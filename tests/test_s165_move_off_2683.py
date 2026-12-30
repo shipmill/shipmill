@@ -56,6 +56,7 @@ def test_s165_12_the_decisions_log_holds_a_d_n_naming_spec_165() -> None:
     log = own_log.text()
     entries = re.split(r"^(?=## D-\d+: )", log, flags=re.MULTILINE)
     naming = [e for e in entries if e.startswith("## D-") and "spec 165" in e and "self_found_held_since" in e]
+    naming = [e for e in naming if "\n- Superseded by:" not in e]
     assert len(naming) == 1, [e.splitlines()[0] for e in naming]
     assert "held-stale" in naming[0]
     assert "filed origin=" in naming[0]

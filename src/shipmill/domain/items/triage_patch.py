@@ -15,7 +15,6 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import CHECK_WAITS_UNTIL, HELD_HEAD, NAMED_NUMBER, WINDOW_UNTIL
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
-    SELF_FOUND_NOTE,
     STATE_ROWS,
     Started,
     hold_refs,
@@ -53,8 +52,9 @@ PATCH_KEYS = (TRIAGE_KEY, INPUTS_KEY, RECONCILED_KEY, READ_KEY)
 KEPT = ("links", "due", "updated", "base", "flight")
 
 
-# S-130-11, S-130-9: the inputs name it, so readings kept before start records, or before flight, are read again
-START_READ = 2
+# S-130-11, S-130-9, S-165-14: the inputs name it, so readings kept before start records, before
+# flight, or before a decision note accepted a self-found issue (D-262), are read again
+START_READ = 3
 
 
 RECONCILE = dt.timedelta(hours=24)  # a reading this old or older is read in full again
@@ -362,12 +362,9 @@ class Patch:
         reread: set[int] | None,
         closed: set[int],
         now: dt.datetime,
-        accepted: Mapping[int, Mapping[str, Any]] | None = None,
     ) -> None:
         self.write, self.data, self.stored, self.flags, self.inputs = write, data, stored, flags, inputs
         self.reread, self.closed, self.now = reread, closed, now
-        # S-165-14: the kept held self-found readings' `+1` reactions, as the changed query gave them
-        self.accepted: Mapping[int, Mapping[str, Any]] = accepted or {}
         self.bases: dict[int, int] = {}  # rows' readings' stack_base by number (S-130-11), once rows ran
         self.flight: set[int] = set()  # the readings --wip counts in progress (S-130-9), once rows ran
         self.patched = stored is not None and reread is not None and now - stored.reconciled < RECONCILE
@@ -417,11 +414,3 @@ class Patch:
         data[RECONCILED_KEY] = reconciled.isoformat()
         data[READ_KEY] = self.now.isoformat()
         self.write(data)
-
-
-def held_self_found(stored: Stored, since: dt.date | None) -> list[int]:
-    """S-165-14: the kept readings the self-found hold holds, by number; none without
-    --self-found-since"""
-    if since is None:
-        return []
-    return sorted(n for n, row in stored.triage.items() if SELF_FOUND_NOTE in str(row.get("note") or ""))

@@ -3,7 +3,7 @@ holds) under `held`, proposes `held-stale` for one not updated for 30 days withi
 and `pool take` closes a `held-stale` issue as not planned at the level D-184 sets.
 
 The forge and the hub are pool_world's; the forge here also answers the self-found
-candidates' `+1` reactions query, as the triage read asks it (triage_reads.accepted_reads)"""
+candidates' query of what each blocks, as the triage read asks it (triage_reads.blocking_reads)"""
 
 import dataclasses
 import datetime as dt
@@ -16,7 +16,7 @@ from shipmill.domain.items import item_marks, pool_held
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.refusal import Refused
-from tests import pool_world
+from tests import pool_world, questions
 from tests.pool_world import NOW, RECORD, REPO, Forge, Hub, Settings, codes, gnode, pnode, reader, settings, take
 
 SINCE = dt.date(2026, 10, 1)
@@ -37,33 +37,41 @@ class NoWork:
 
 class HeldForge(Forge):
     """test_pool's forge, its issues carrying their authors, which also answers the self-found
-    candidates' `+1` reactions and what each blocks"""
+    candidates' query of what each blocks"""
 
-    def __init__(self, issues: list[dict[str, Any]], plus: Mapping[int, tuple[str, ...]] | None = None) -> None:
+    def __init__(self, issues: list[dict[str, Any]]) -> None:
         super().__init__(REPO, issues, [])
-        self.plus = dict(plus or {})
 
     def graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        if "reactions(content: THUMBS_UP" not in query:
+        if " blocking(" not in query:
             return super().graphql(query, variables)
-        found = {
-            f"a{n}": {
-                "reactions": {"nodes": [{"user": {"login": login}} for login in self.plus.get(n, ())]},
-                "blocking": {"nodes": []},
-            }
-            for n in self.issues
-            if f"a{n}: issue(number: {n})" in query
+        found: dict[str, Any] = {
+            f"a{n}": {"blocking": {"nodes": []}} for n in self.issues if f"a{n}: issue(number: {n})" in query
         }
-        return self.answer("accepted", 1, {"repository": found})
+        return self.answer("blocking", 1, {"repository": found})
 
 
 def ago(days: float) -> str:
     return (NOW - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def found(number: int, days: float, *, author: dict[str, str] = APP, created: str = CREATED) -> dict[str, Any]:
+def accepted(name: str, *, by: dict[str, str] = APP) -> dict[str, Any]:
+    """The comment `decision note --accept` posts in a login's name"""
+    body = questions.note("build it", by=name, accept=True)
+    return {"author": by, "authorAssociation": "NONE", "body": body, "createdAt": CREATED, "databaseId": 9}
+
+
+def found(
+    number: int,
+    days: float,
+    *,
+    author: dict[str, str] = APP,
+    created: str = CREATED,
+    said: tuple[dict[str, Any], ...] = (),
+) -> dict[str, Any]:
     """An issue the App filed itself, not updated for days"""
-    node = gnode(number, marked(f"Found while working: issue {number} words of its own."), created=created)
+    text = marked(f"Found while working: issue {number} words of its own.")
+    node = gnode(number, text, created=created, comments=said)
     return node | {"author": author, "updatedAt": ago(days)}
 
 
@@ -85,14 +93,14 @@ def stale_ids(result: Mapping[str, Any]) -> list[str]:
 
 def test_s165_9_review_lists_every_self_found_issue_under_held_and_proposes_ten_least_recently_updated() -> None:
     stale = [found(100 + k, 40 + k) for k in range(25)]  # #124, not updated for 64 days, the least recently
-    fresh = [found(200, 5), found(201, 29)]
+    fresh = [found(200, 5, said=(accepted("someone"),)), found(201, 29, said=(accepted("amy", by=PERSON),))]
     others = [
         found(300, 90, author=PERSON),  # a person's
-        found(301, 90),  # accepted by a maintainer's +1
+        found(301, 90, said=(accepted("Amy"),)),  # accepted by a maintainer
         found(302, 90, created="2026-09-30T00:00:00Z"),  # filed before the date
         gnode(303, "Found by the App with no marker.") | {"author": APP, "updatedAt": ago(90), "createdAt": CREATED},
     ]
-    forge = HeldForge([*stale, *fresh, *others], plus={301: ("Amy",), 200: ("someone",)})
+    forge = HeldForge([*stale, *fresh, *others])
     result = review(forge, Hub(forge))
     held = result["held"]
     assert {h["number"] for h in held} == {f"#{100 + k}" for k in range(25)} | {"#200", "#201"}
@@ -106,7 +114,7 @@ def test_s165_9_review_lists_every_self_found_issue_under_held_and_proposes_ten_
 def test_s165_9_without_the_key_held_is_empty_and_nothing_is_proposed() -> None:
     forge = HeldForge([found(100, 90)])
     result = review(forge, Hub(forge), settings())
-    assert result["held"] == [] and result["proposals"] == [] and "accepted" not in forge.calls
+    assert result["held"] == [] and result["proposals"] == [] and "blocking" not in forge.calls
 
 
 def test_s165_9_one_an_open_pull_request_closes_is_not_held_and_its_take_refuses() -> None:
@@ -242,11 +250,11 @@ def test_s165_10_after_a_reopen_the_next_run_records_it_declined_undone_and_it_s
 STALE_MINUTES = pool_held.STALE_DAYS * 24 * 60 + 60
 
 
-def test_s165_10_take_refuses_one_a_maintainers_plus_one_accepted_since() -> None:
+def test_s165_10_take_refuses_one_the_maintainer_accepted_since() -> None:
     forge = HeldForge([found(100, 45)])
     hub = Hub(forge)
     pid = review(forge, hub)["proposals"][0]["id"]
-    forge.plus[100] = ("romamo",)  # a reaction moves no updatedAt
+    forge.issues[100]["comments"]["nodes"].append(accepted("romamo"))  # updatedAt left: the acceptance alone refuses
     hub.writes.clear()
     s = held_settings().but(now=forge.clock)
     try:

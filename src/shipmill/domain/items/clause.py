@@ -18,7 +18,7 @@ class Clause(StrEnum):
     WIP = "wip"
     QUESTIONS = "questions"
     HOLD = "hold"  # spec 161: an open shipmill-hold issue (D-15), read live by `items show`
-    FOUND = "found"  # spec 165: an issue the App found itself, held until the maintainer's +1 (S-165-6)
+    FOUND = "found"  # spec 165: an issue the App found itself, held until the maintainer accepts it (S-165-6)
 
 
 class Kind(StrEnum):
@@ -28,7 +28,7 @@ class Kind(StrEnum):
     SPEC = "spec"
     REVERT = "revert"
     VETO = "veto"
-    FOUND = "found"  # spec 165: a self-found issue's hold on itself, until the maintainer's +1 (S-165-6)
+    FOUND = "found"  # spec 165: a self-found issue's hold on itself, until the maintainer accepts it (S-165-6)
 
 
 class HoldState(StrEnum):

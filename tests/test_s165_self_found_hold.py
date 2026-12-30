@@ -1,11 +1,10 @@
 """Spec 165 build 2: the self-found hold's read side. With `--self-found-since` (the config's
 `[agents] self_found_held_since`) an open issue the App filed itself in a gate session on or after
 the date, outside accepted work, reads BLOCKED `self-found, held until the maintainer accepts it`
-until a `+1` on its body by a login the maintainer role resolves (S-165-3, S-165-4, S-165-5); its
-start record carries a `found` hold the start predicate returns last (S-165-6); the triage read
-asks the reactions only of those issues, in a query of its own (S-165-8), and a patched tier 6 read
-notices a `+1` that left `updatedAt` as it was (S-165-14). GitHub is a fake: nothing reaches the
-network"""
+until the maintainer accepts it with `decision note --accept` (S-165-3, S-165-4, S-165-5); its start
+record carries a `found` hold the start predicate returns last (S-165-6); the triage read asks what
+those issues block in a query of its own, and no issue's reactions (S-165-8), and a patched tier 6
+read notices the acceptance as any comment (S-165-14). GitHub is a fake: nothing reaches the network"""
 
 import datetime as dt
 import hashlib
@@ -69,11 +68,10 @@ def node(
     created: str = "2026-12-15T07:00:00Z",
     by: str = BOT,
     number: int = 7,
-    reactions: Sequence[str] | None = None,
     blocking: Sequence[tuple[str, int, str]] = (),
 ) -> dict[str, Any]:
     """An open issue as the triage read's query gives it, the App's unless by says otherwise, with
-    the `+1` logins and the issues it blocks the acceptance query gives (None: not asked)"""
+    the issues it blocks"""
     found = issue(
         *comments,
         labels=labels,
@@ -83,8 +81,6 @@ def node(
         number=number,
         created=created,
     )
-    if reactions is not None:
-        found["reactions"] = {"nodes": [{"user": {"login": login}} for login in reactions]}
     found["blocking"] = {
         "nodes": [{"number": n, "state": s, "repository": {"nameWithOwner": r}} for r, n, s in blocking]
     }
@@ -252,44 +248,59 @@ def test_s165_4_each_exempt_label_reads_as_before(label: str) -> None:
     assert item_rules.self_found(item_facts.issue_facts(node(filed(), labels=("bug",)), REPO, BOT), setup(), ctx())
 
 
-# -- S-165-5: the maintainer's +1 ----------------------------------------------------------------
+# -- S-165-5: the maintainer's acceptance ---------------------------------------------------------
 
 
-def test_s165_5_a_plus_one_by_the_maintainer_reads_as_before() -> None:
-    assert read(node(filed(), reactions=["amy"])) == ("NEW", "")
-    assert read(node(filed(), reactions=["Amy"])) == ("NEW", "")  # a login compares case-blind
-    assert read(node(filed(), IMPLEMENT, reactions=["bob", "amy"]))[0] == "NEEDS_PR"
+def accept(by: str = "amy", minute: int = 0, who: str = BOT) -> dict[str, Any]:
+    """The comment `decision note --accept` posts"""
+    return said(questions.note("build it", by=by, accept=True), who, minute=minute)
 
 
-def test_s165_5_a_plus_one_by_anyone_else_or_the_app_leaves_it_held() -> None:
-    assert read(node(filed(), reactions=["bob"])) == ("BLOCKED", NOTE)
-    assert read(node(filed(), reactions=[BOT])) == ("BLOCKED", NOTE)
+def test_s165_5_an_acceptance_in_the_maintainers_name_reads_as_before() -> None:
+    assert read(node(filed(), accept())) == ("NEW", "")
+    assert read(node(filed(), accept("Amy"))) == ("NEW", "")  # a login compares case-blind
+    assert read(node(filed(), IMPLEMENT, accept(minute=1)))[0] == "NEEDS_PR"
+
+
+def test_s165_5_an_acceptance_in_another_name_or_by_another_writer_leaves_it_held() -> None:
+    assert read(node(filed(), accept("bob"))) == ("BLOCKED", NOTE)
+    by_hand = item_facts.issue_facts(node(filed(), accept(who="amy")), REPO, BOT)  # the App alone writes one
+    assert not item_rules.accepted(by_hand, setup())
     app_as_maintainer = item_rules.Setup(bot_login=BOT, roles={"maintainer": ((BOT,), ())}, self_found_since=SINCE)
-    facts = item_facts.issue_facts(node(filed(), reactions=[BOT]), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed(), accept(BOT)), REPO, BOT)
     assert not item_rules.accepted(facts, app_as_maintainer)
 
 
-def test_s165_5_a_comment_a_decision_note_or_a_reading_leaves_it_held() -> None:
+def test_s165_5_the_newest_decision_note_counts() -> None:
+    declined = said(questions.note("not now", by="amy"), minute=5)
+    assert read(node(filed(), accept(), declined)) == ("BLOCKED", NOTE)
+    assert read(node(filed(), declined, accept(minute=9))) == ("NEW", "")
+    assert read(node(filed(), accept(), said(NOTED, minute=5))) == ("NEW", "")  # another comment takes nothing back
+
+
+def test_s165_5_a_reaction_a_comment_a_plain_note_or_a_reading_leaves_it_held() -> None:
+    plus_one = node(filed())
+    plus_one["reactions"] = {"nodes": [{"user": {"login": "amy"}}]}
+    assert read(plus_one) == ("BLOCKED", NOTE)
     comment = said("+1, go ahead", "amy")
-    note = said(questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy"))
+    decided = said(questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy"))
+    note = said(questions.note("build it", by="amy"))
     reading = said(threads.reading(None, "2026-12-15T07:00:00Z", repo="o/r"))
-    for one in (comment, note, reading):
+    for one in (comment, decided, note, reading):
         assert read(node(filed(), one))[1].endswith(NOTE)
 
 
-def test_s165_5_only_thumbs_up_is_asked() -> None:
-    assert "reactions(content: THUMBS_UP" in triage_queries.accepted_query([7], native=True)
-    assert triage_queries.accepted_query([7], native=True).count("reactions(") == 1
-
-
-def test_s165_5_the_cache_keeps_the_logins_and_reads_the_same_state(tmp_path: Path) -> None:
-    facts = item_facts.issue_facts(node(filed(), reactions=["amy"], blocking=[("x/lib", 4, "OPEN")]), REPO, BOT)
+def test_s165_5_the_cache_reads_the_same_state(tmp_path: Path) -> None:
+    facts = item_facts.issue_facts(node(filed(), accept(), blocking=[("x/lib", 4, "OPEN")]), REPO, BOT)
     kept = round_trip(tmp_path / "shipmill", facts)
-    assert kept.accepted_by == ("amy",) and kept.blocking == (reference.ItemRef("x/lib", 4),)
+    assert kept.blocking == (reference.ItemRef("x/lib", 4),) and item_rules.accepted(kept, setup())
     assert kept == facts
 
 
 # -- S-165-6: the start predicate's found clause -------------------------------------------------
+
+
+CLEARS = "the maintainer's acceptance, `decision note 7 --by <login> --accept`"
 
 
 def start_of(*nodes: dict[str, Any]) -> dict[str, Any] | None:
@@ -313,12 +324,12 @@ def test_s165_6_a_self_found_candidate_carries_a_found_hold_and_start_holds_retu
     found = start.holds(start.Candidate(number, parsed), start.Facts("o/r", held=(90,)), NOW)
     assert start.clauses(found) == (Clause.HOLD, Clause.FOUND)
     last = found[-1]
-    assert (last.clause, last.holder, last.clears) == (Clause.FOUND, "maintainer", "the maintainer's +1 on #7")
+    assert (last.clause, last.holder, last.clears) == (Clause.FOUND, "maintainer", CLEARS)
     assert last.reason == NOTE == start.SELF_FOUND
 
 
 def test_s165_6_an_accepted_candidate_carries_no_found_hold() -> None:
-    record = start_of(node(filed(), IMPLEMENT, reactions=["amy"]))
+    record = start_of(node(filed(), IMPLEMENT, accept(minute=1)))
     assert record == {"unheld": "NEEDS_PR", "holds": []}  # a candidate nothing holds
 
 
@@ -339,7 +350,7 @@ def test_s165_6_items_show_names_the_clause_and_its_holder() -> None:
     assert took.answer is graph.Answer.NO
     ((because),) = took.because
     assert (because.clause, because.who, because.on) == ("found", holder.Holder.MAINTAINER, None)
-    assert because.clears == "the maintainer's +1 on #7"
+    assert because.clears == CLEARS
 
 
 # -- S-165-8: the query ---------------------------------------------------------------------------
@@ -371,7 +382,7 @@ def test_s165_8_the_triage_reads_queries_are_byte_for_byte_the_bases() -> None:
     assert {k: hashlib.sha256(v.encode()).hexdigest() for k, v in texts.items()} == BASE
 
 
-def test_s165_8_the_reactions_are_asked_only_of_the_apps_issues_since_the_date() -> None:
+def test_s165_8_what_they_block_is_asked_only_of_the_apps_issues_since_the_date() -> None:
     nodes = [
         node(filed(), number=7),
         node(filed(), number=8, created=BEFORE),
@@ -381,9 +392,9 @@ def test_s165_8_the_reactions_are_asked_only_of_the_apps_issues_since_the_date()
     assert triage_context.self_found_candidates(nodes, BOT, SINCE) == [7, 10]
     assert triage_context.self_found_candidates(nodes, BOT, None) == []
     assert triage_context.self_found_candidates(nodes, None, SINCE) == []
-    asked = triage_queries.accepted_query([7, 10], native=True)
+    asked = triage_queries.blocking_query([7, 10])
     assert re.findall(r"a(\d+): issue\(number: \d+\)", asked) == ["7", "10"]
-    assert "blocking(" in asked and "blocking(" not in triage_queries.accepted_query([7], native=False)
+    assert asked.count("blocking(") == 2 and "reactions(" not in asked
 
 
 # -- the triage read itself, on a fake hub: S-165-7, S-165-8, S-165-14 ----------------------------
@@ -391,16 +402,14 @@ def test_s165_8_the_reactions_are_asked_only_of_the_apps_issues_since_the_date()
 
 class Hub:
     """A fake hub: the triage read's queries answered as test_triage_patch's forge answers them,
-    and the acceptance query from each issue's `+1` logins and the issues it blocks, kept apart
-    from its node, which the open issues' query never asks them of; every query text is logged"""
+    and the candidates' query from the issues each blocks, kept apart from its node, which the open
+    issues' query never asks them of; every query text is logged"""
 
     def __init__(self, tmp_path: Path, *nodes: dict[str, Any]) -> None:
         self.root = tmp_path
         self.issues = {int(n["number"]): {**n, "state": "OPEN", "closedAt": None} for n in nodes}
         for n in self.issues.values():
-            n.pop("reactions", None)
             n.pop("blocking", None)
-        self.reactions: dict[int, list[str]] = {}
         self.blocking: dict[int, list[dict[str, Any]]] = {}
         self.queries: list[str] = []
         self.kinds: list[dict[str, Any]] = []
@@ -419,19 +428,17 @@ class Hub:
         query = next((a.split("=", 1)[1] for a in args if a.startswith("query=")), "")
         self.queries.append(query)
         asked = [int(n) for n in re.findall(r"a(\d+): issue\(number: \d+\)", query)]
-        data = {
-            f"a{n}": {
-                "reactions": {"nodes": [{"user": {"login": login}} for login in self.reactions.get(n, [])]},
-                **({"blocking": {"nodes": self.blocking.get(n, [])}} if "blocking(" in query else {}),
-            }
-            for n in asked
-        }
-        if asked and "changed: issues" not in query:  # the candidates' query of their own
-            self.kinds.append({"kind": "accepted", "numbers": asked})
+        if asked:  # the candidates' query of their own
+            self.kinds.append({"kind": "blocking", "numbers": asked})
+            data = {f"a{n}": {"blocking": {"nodes": self.blocking.get(n, [])}} for n in asked}
             return json.dumps({"data": {"repository": data}})
-        found = json.loads(gh_answer(json.loads(json.dumps(self.forge())), self.kinds, args))
-        found["data"]["repository"].update(data)  # the +1s the changed query folds in (S-165-14)
-        return json.dumps(found)
+        return gh_answer(json.loads(json.dumps(self.forge())), self.kinds, args)
+
+    def comment(self, number: int, *said: dict[str, Any], at: str) -> None:
+        """Comments posted on an issue, which move its updatedAt"""
+        kept = self.issues[number]["comments"]["nodes"]
+        new = [{"databaseId": 800 + len(kept) + i, **one} for i, one in enumerate(said)]
+        self.issues[number].update(comments={"nodes": [*kept, *new]}, updatedAt=at)
 
     def run(self, *flags: str, since: bool = True, patch: bool = False) -> dict[int, dict[str, Any]]:
         self.queries, self.kinds = [], []
@@ -452,7 +459,7 @@ def test_s165_8_without_the_key_the_read_sends_its_queries_as_before(tmp_path: P
     assert triage_queries.QUERY in hub.queries
 
 
-def test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until_the_maintainers_plus_one(
+def test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until_the_maintainer_accepts_it(
     tmp_path: Path,
 ) -> None:
     hub = Hub(tmp_path, node(filed(), number=7), node("A person's report.", number=9, by="amy"))
@@ -460,9 +467,9 @@ def test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until
     assert (rows[7]["state"], rows[7]["note"]) == ("BLOCKED", NOTE)
     assert "start" not in rows[7]  # untriaged: no candidate, so no build session starts on it
     assert rows[9]["state"] == "NEW"  # a person's issue reads as before
-    assert {"kind": "accepted", "numbers": [7]} in hub.kinds  # asked of the App's issue alone
+    assert {"kind": "blocking", "numbers": [7]} in hub.kinds  # asked of the App's issue alone
     # the session's later writes as the App: a verdict, a comment, an edit adding an item pair, a
-    # reading, a decision note, and a blocked-by link removed
+    # reading, a decided comment, a decision note, and a blocked-by link removed
     edited = filed(f"{item_marks.pair('o/r', serves=('G-15',))}\nFound a fault in the walk.")
     hub.issues[7].update(
         body=edited,
@@ -475,38 +482,52 @@ def test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until
                 {"databaseId": 802, **said(NOTED)},
                 {"databaseId": 803, **said(threads.reading(None, "2026-12-15T07:00:00Z", repo="o/r"))},
                 {"databaseId": 804, **said(questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy"))},
+                {"databaseId": 805, **said(questions.note("build it", by="amy"))},
             ]
         },
     )
-    hub.reactions[7] = [BOT, "bob"]  # the App's and another login's +1 count for nothing
     rows = hub.run()
     assert rows[7]["state"] == "BLOCKED" and rows[7]["note"].endswith(NOTE)
-    hub.reactions[7] = ["amy"]  # the maintainer's +1
+    hub.comment(7, accept(minute=9), at="2026-12-15T10:00:00Z")
     rows = hub.run()
     assert rows[7]["state"] in ("UNBLOCKED", "NEW", "NEEDS_PR")
     assert NOTE not in rows[7]["note"]
 
 
-def test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_was(tmp_path: Path) -> None:
+def test_s165_14_a_patched_read_reads_an_acceptance_as_any_comment(tmp_path: Path) -> None:
     hub = Hub(tmp_path, node(filed(), IMPLEMENT, number=7))
     first = hub.run(patch=True)  # the first tier 6 read is in full
     assert (first[7]["state"], first[7]["note"]) == ("BLOCKED", NOTE)
-    # nothing changed: the patched read sends its usual queries alone, its changed query asking
-    # the kept held reading's +1s, and no query of its own for them
-    again = hub.run(patch=True)
+    again = hub.run(patch=True)  # nothing changed: the patched read sends its usual queries alone
     assert again[7]["state"] == "BLOCKED"
     assert hub.kinds == [{"kind": "changed", "numbers": []}, {"kind": "numbered", "numbers": []}]
-    changed = next(q for q in hub.queries if "changed: issues" in q)
-    assert re.findall(r"a(\d+): issue\(number: \d+\)", changed) == ["7"]
-    hub.reactions[7] = ["amy"]  # the maintainer's +1; updatedAt stays as it was
-    freed = hub.run(patch=True)  # the next patched tier 6 read frees it, with no added query
+    assert triage_queries.CHANGED_QUERY in hub.queries  # asking nothing of the kept held reading
+    moved = (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    hub.comment(7, accept(minute=9), at=moved)
+    freed = hub.run(patch=True)
     assert freed[7]["state"] == "NEEDS_PR"
-    assert hub.kinds == [{"kind": "changed", "numbers": []}, {"kind": "numbered", "numbers": [7]}]
-    assert not any("reactions(" in q for q in hub.queries if "changed: issues" not in q)
-    # no kept held reading left: the changed query is the base's again (S-165-8)
-    after = hub.run(patch=True)
-    assert after[7]["state"] == "NEEDS_PR"
-    assert triage_queries.CHANGED_QUERY in hub.queries
+    assert {"kind": "numbered", "numbers": [7]} in hub.kinds
+    assert not any("reactions(" in q for q in hub.queries)
+
+
+# the inputs digest a release before D-262 kept for the hub below: START_READ was 2
+BEFORE_D_262 = "bd557a3b8fd0a43d"
+
+
+def test_s165_14_a_reading_kept_before_d_262_is_read_again_though_its_issue_is_unchanged(tmp_path: Path) -> None:
+    hub = Hub(tmp_path, node(filed(), IMPLEMENT, number=7))
+    hub.run(patch=True)
+    held = json.loads(hub.snapshot.read_text(encoding="utf-8"))
+    assert held["inputs"] != BEFORE_D_262
+    moved = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    hub.comment(7, accept(minute=9), at=moved)
+    # the older release read the issue after the acceptance and, knowing no such key, kept it held
+    held["triage"]["7"]["updated"] = moved
+    hub.snapshot.write_text(json.dumps({**held, "inputs": BEFORE_D_262}), encoding="utf-8")
+    assert hub.run(patch=True)[7]["state"] == "NEEDS_PR"
+    # and a reading this release kept is not read again: the same row under its own digest stays
+    hub.snapshot.write_text(json.dumps(held), encoding="utf-8")
+    assert hub.run(patch=True)[7]["state"] == "BLOCKED"
 
 
 # -- the gate passes the config's date --------------------------------------------------------------

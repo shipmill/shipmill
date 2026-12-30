@@ -65,12 +65,13 @@ For each open issue:
                    spec approved or built on the default branch, a `plan-item` under
                    a PLAN_ACCEPTED or PLAN_FILED plan, a sub-issue of a head labelled
                    project and focus, an open issue of another repo blocked by it, or
-                   a label of shipmill's machinery or a person's step) and with no +1
-                   on its body by a --role maintainer= login, noted "self-found, held
+                   a label of shipmill's machinery or a person's step) and whose newest
+                   decision note by the --bot-login doesn't accept it (`decision note
+                   N --accept`) in the name of a --role maintainer= login, noted "self-found, held
                    until the maintainer accepts it" where it would read NEW, NEEDS_PR,
                    UNBLOCKED, PARKED_DUE or REVISIT, added to the note of one BLOCKED
-                   already; the +1 reactions are asked of those issues alone, in a
-                   query of their own. Or,
+                   already; what those issues block is asked of them alone, in a
+                   query of its own. Or,
                    labelled blocked, or held on an upstream issue that is still
                    open, or on a pull request (such as a spec PR) that is still
                    open, by a `waits-on` pair without turn= that opens a comment
@@ -632,7 +633,6 @@ from shipmill.domain.items.triage_patch import (
     Patch,
     changed_of,
     context_of,
-    held_self_found,
     inputs_of,
     plan_reread,
 )
@@ -794,27 +794,22 @@ class Run:
         """S-103-17, S-103-20: what a --patch read reads. With a triage read with this run's flags,
         one query reads the inputs and what changed since its last read; else one reads the inputs
         alone. The read is patched when that triage was read in full under RECONCILE ago, with the
-        same inputs, and no more changed than one query reads. S-165-14: the same query asks the
-        kept held self-found readings' `+1` reactions, and each one a maintainer accepted is read
-        again with the issues that changed"""
+        same inputs, and no more changed than one query reads."""
         asked, now = self.asked, self.now
         data, stored = triage_snapshot.load(path)
         flags = asked.flags()
         usable = stored if stored is not None and stored.flags == flags else None
-        held = [] if usable is None else held_self_found(usable, asked.setup.self_found_since)
         since = None if usable is None else usable.read - PATCH_OVERLAP
-        answer = triage_reads.patch_inputs(self.ahead.graphql, asked.repo, since, held, asked.stable_tag)
+        answer = triage_reads.patch_inputs(self.ahead.graphql, asked.repo, since, asked.stable_tag)
         history = self.revisits.direction
         newest = None if history is None else history.newest()
         inputs = inputs_of(answer, asked.stable_tag, asked.given(), None if newest is None else newest[1])
-        folded = {n: node for n in held if isinstance(node := answer.get(f"a{n}"), dict)}
         reread: set[int] | None = None
         closed: set[int] = set()
         if usable is not None and since is not None and usable.inputs == inputs:
             changed = changed_of(answer, since)
             if changed is not None:
                 reread, closed = plan_reread(usable, changed, now)
-                reread.update(n for n, node in folded.items() if n not in closed and self.accepted(node))
         return Patch(
             lambda kept: triage_snapshot.replace(path, kept),
             data,
@@ -824,12 +819,7 @@ class Run:
             reread,
             closed,
             now,
-            folded,
         )
-
-    def accepted(self, node: Mapping[str, Any]) -> bool:
-        """Whether a maintainer's +1 accepts the self-found issue whose reactions node holds"""
-        return triage_context.accepted_by_maintainer(node, self.asked.maintainers, self.asked.setup.bot_login)
 
     def fetch(self, patch: Patch | None) -> dict[str, Any]:
         """The read's issues: every open one, or with a patched read those it reads again with the
@@ -855,23 +845,15 @@ class Run:
         self.reads.first = data["tags"]
         return data
 
-    def accept_self_found(self, issues: Sequence[dict[str, Any]], patch: Patch | None) -> None:
-        """S-165-5, S-165-8: the self-found candidates' +1 reactions and what they block, in a query
-        of their own; S-165-14: none for one the patched read's changed query already gave all the
-        rule needs, its +1s, where a maintainer's frees it or the forge reads no blocking"""
+    def read_blocking(self, issues: Sequence[dict[str, Any]]) -> None:
+        """S-165-4, S-165-8: what the self-found candidates block, in a query of its own, on a forge
+        with issue dependencies"""
         asked = self.asked
-        folded: Mapping[int, Mapping[str, Any]] = {} if patch is None else patch.accepted
-        triage_context.with_accepted(issues, folded)
-        native = all(f in i for i in issues for f in NATIVE_SCHEMA)
-        wanted = [
-            n
-            for n in triage_context.self_found_candidates(issues, asked.setup.bot_login, asked.setup.self_found_since)
-            if n not in folded or (native and not self.accepted(folded[n]))
-        ]
+        if not all(f in i for i in issues for f in NATIVE_SCHEMA):
+            return
+        wanted = triage_context.self_found_candidates(issues, asked.setup.bot_login, asked.setup.self_found_since)
         if wanted:
-            triage_context.with_accepted(
-                issues, triage_reads.accepted_reads(self.ahead.graphql, asked.pair, wanted, native)
-            )
+            triage_context.with_blocking(issues, triage_reads.blocking_reads(self.ahead.graphql, asked.pair, wanted))
 
     def keep_facts(self, issues: Sequence[dict[str, Any]], facts_of: Mapping[int, ItemFacts | None]) -> None:
         """Spec 158: the facts of each issue read in full (its native relations read too) written to
@@ -973,7 +955,7 @@ class Run:
             ahead.start_graphql(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=asked.repo)})
         # the issues whose readings print: every open one, or those a patched read reads again
         printed = [i for i in issues if numbers is None or i["number"] in set(numbers)]
-        self.accept_self_found(issues, patch)
+        self.read_blocking(issues)
         facts_of = {i["number"]: triage_facts.readable_facts(i, asked.pair, setup.bot_login) for i in issues}
         if asked.keep_facts:
             self.keep_facts(printed, facts_of)
@@ -1158,8 +1140,8 @@ def run(argv: Sequence[str], execute: Execute | None = None, now: dt.datetime | 
         metavar="DATE",
         help=(
             "read an open issue the --bot-login filed itself on or after DATE (YYYY-MM-DD), outside accepted"
-            " work and with no +1 by the maintainer on its body, as BLOCKED, self-found (spec 165): the config's"
-            " [agents] self_found_held_since; none, the default, never"
+            " work and not accepted with `decision note N --accept`, as BLOCKED, self-found (spec 165):"
+            " the config's [agents] self_found_held_since; none, the default, never"
         ),
     )
     parser.add_argument(

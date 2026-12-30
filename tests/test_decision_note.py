@@ -10,6 +10,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, triage_text
+from shipmill.domain.items.origin import GATE_ENV
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.codec import CommentRef
@@ -50,7 +51,7 @@ def at(minute: int) -> str:
     return f"2026-12-20T10:{minute:02d}:00Z"
 
 
-def noted(minute: int, id_: int, choice: str = "hold until 2027-01-05", login: str = BOT, **kw: str) -> dict[str, Any]:
+def noted(minute: int, id_: int, choice: str = "hold until 2027-01-05", login: str = BOT, **kw: Any) -> dict[str, Any]:
     association = "NONE" if login == BOT else "OWNER"
     return comment(id_, login, questions.note(choice, **{"by": "amy", **kw}), at(minute), association)
 
@@ -165,6 +166,66 @@ def test_s144_2_an_open_question_is_answered_with_decision_answer(tmp_path: Path
     done = world.run("decision", "note", "7", "--by", "zed", "--text", "x\ny")
     assert (done.codes, world.steps) == (["NOT_MAINTAINER", "OPEN_QUESTION", "BAD_ARGUMENTS"], [])
     assert "decision answer 7 <option> --by zed" in done.json["refusals"][1]["fix"]
+
+
+# -- S-144-7, S-144-8: --accept ----------------------------------------------------------------
+
+
+ACCEPT = (*NOTED, "--accept")
+
+
+# proves: S-144-7
+def test_s144_7_accept_writes_its_key_and_fills_the_choice_in(tmp_path: Path) -> None:
+    world = World.at(tmp_path, labels=("bug",))
+    assert world.run(*ACCEPT).code == 0
+    assert world.bodies[0].splitlines()[:2] == [
+        "Decision note by `@amy`, accepting the issue: build it.",
+        "<!-- shipmill:decision-note by=amy choice=build%20it accept=yes -->",
+    ]
+    assert world.steps == [f"POST repos/{REPO}/issues/7/comments"] and world.labels == ["bug"]
+    assert question_family.note(world.bodies[0]) == question_family.Note("amy", "build it", None, True)
+    assert world.run(*ACCEPT).json["already"] and len(world.steps) == 1  # a second run writes nothing
+
+
+def test_s144_7_accept_keeps_the_text_given_and_a_dry_run_writes_nothing(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    done = world.run(*ACCEPT, "--text", "the CLI half only", "--dry-run")
+    assert "accepting the issue: the CLI half only." in done.json["lines"][0]
+    assert (done.code, world.steps) == (0, [])
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_s144_7_the_same_words_with_and_without_accept_are_two_choices(tmp_path: Path, accepted: bool) -> None:
+    before = comment(33, BOT, questions.note("build it", by="amy", accept=accepted), at(3))
+    world = World.at(tmp_path, comments=(before,))
+    flags = ("--text", "build it") if accepted else ("--accept",)
+    assert not world.run(*NOTED, *flags).json["already"] and len(world.steps) == 1
+
+
+def test_s144_7_a_note_needs_its_text_or_accept(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    done = world.run(*NOTED)
+    assert (done.codes, world.steps) == (["BAD_ARGUMENTS"], [])
+    assert "--text (or --accept)" in done.json["refusals"][0]["message"]
+
+
+# proves: S-144-8
+def test_s144_8_accept_is_refused_in_a_gate_session_where_a_plain_note_is_not(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    world.environ = {**world.environ, GATE_ENV: "1"}
+    for flags in ((), ("--dry-run",)):
+        done = world.run(*ACCEPT, *flags)
+        [refusal] = done.json["refusals"]
+        assert (done.code, refusal["code"], refusal["rule"], world.steps) == (2, "ACCEPT_IN_GATE", "S-144-8", [])
+    assert world.run(*HOLD).code == 0 and len(world.steps) == 1
+
+
+def test_s144_8_accept_is_refused_for_no_maintainer_with_until_and_on_a_pull_request(tmp_path: Path) -> None:
+    world = World.at(tmp_path / "issue")
+    done = world.run("decision", "note", "7", "--by", "zed", "--accept", "--until", "the release")
+    assert (done.codes, world.steps) == (["NOT_MAINTAINER", "BAD_ARGUMENTS"], [])
+    pull = World.at(tmp_path / "pull", pull=True)
+    assert (pull.run(*ACCEPT).codes, pull.steps) == (["NOT_THIS_KIND"], [])
 
 
 # -- S-144-3 ---------------------------------------------------------------------------------

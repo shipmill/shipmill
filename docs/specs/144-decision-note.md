@@ -26,7 +26,7 @@ shipmill/shipmill#2646 a session was refused twice in a row this way.
 ### The command
 
 `shipmill decision note <n> --by <login> --text "<choice>" [--until "<condition>"]
-[--relayed-by <agent>] [--dry-run]`, run from the repo's checkout on issue or pull request
+[--accept] [--relayed-by <agent>] [--dry-run]`, run from the repo's checkout on issue or pull request
 `<n>` of its origin repo, as spec 107's `decision answer` is. It posts one comment, as
 `shipmill gh` writes (the App, the agent marker, the leak check), whose lines are:
 
@@ -49,11 +49,20 @@ maintainer (D-68); an empty or multi-line `--text`, `--until`, or `--relayed-by`
 with an open needs-decision question, which `decision answer` answers instead, the refusal
 naming it. `--dry-run` prints the comment and writes nothing.
 
+`--accept` accepts a self-found issue (spec 165, D-262, shipmill/shipmill#3922): the marker carries
+`accept=yes`, its visible line says `accepting the issue`, and the self-found rule reads that key.
+With it `--text` may be left out, and the choice is then `build it`. It is refused, exit 2 and
+nothing written, in a session the gate started (`SHIPMILL_GATE=1`, `ACCEPT_IN_GATE`), where a note
+without it works as before; on a pull request, which the self-found rule never holds; and with
+`--until`, since an acceptance holds until a later note without `--accept` takes it back. A second
+run writes nothing, and the same words with and without `--accept` are two choices. The flag is
+trust in the session, not proof: spec 165 trusts a steered session the same way when it files an issue.
+
 The code lives in `src/shipmill/decision_note.py`, a request record and a pure `compose` that a
 later operations layer can call as it is (#2727), with its parser beside spec 107's in
 `src/shipmill/cli.py` and spec 107's hub for the reads and the write.
 
-Adds: `src/shipmill/decision_note.py`, `--text`, `decision_notes`, `<!-- shipmill:decision-note -->`
+Adds: `src/shipmill/decision_note.py`, `--text`, `--accept`, `decision_notes`, `<!-- shipmill:decision-note -->`
 
 ### The one reader
 
@@ -67,7 +76,8 @@ OWNER, MEMBER, or COLLABORATOR, or the `--bot-login`), and past the marker it ho
 marker aside; anything else reads as no note. The note carries the agent marker and still
 counts, as D-181 says: an exception to D-62 for this one record, as D-68 is for a goal plan's
 relay, which holds because a note only restrains, so a note missed is a proposal made again,
-never work started. Before it writes, `decision note` reads its
+never work started. D-262 narrows that: a note with `--accept` frees a self-found issue, and only
+one the `--bot-login` wrote counts for it. Before it writes, `decision note` reads its
 comment back with it and refuses one it wouldn't read as composed.
 
 `triage_state.py --json` adds `decided` to an open issue's row when the issue carries a note:
@@ -105,6 +115,8 @@ before its `Until:` condition holds, or, without one, until the maintainer says 
 - S-144-4: `triage_state.py --json` gives an open issue carrying a trusted note a `decided` with the newest note's `by`, `choice`, `until`, and `at`, and `intake_state.py --json` gives an opportunity's or a request's row the same; an item with no note has no `decided`
 - S-144-5: `shipmill gh issue comment` whose first line is a `Decision by` header, on an item with no needs-decision question, exits 2 naming `decision note` and the missing question, both for a relay in the grammar and for one out of it, and gh never runs; on an item with a question, a relay out of the grammar exits 2 for its grammar, and a veto relay after a decided marker posts (D-103)
 - S-144-6: the needs-decision protocol's Answered in the session, github-issue-triage's SKILL.md, and product-intake's SKILL.md name `decision note` and the `decided` field
+- S-144-7: `decision note <n> --by <maintainer> --accept` posts one comment whose marker carries `accept=yes` and whose choice is `--text`'s, or `build it` without one, and moves no label; a second run writes nothing, a note of the same words without `accept`, or the reverse, is a new one, and a note with neither `--text` nor `--accept` exits 2
+- S-144-8: `decision note --accept` exits 2 and writes nothing with `SHIPMILL_GATE=1`, naming `ACCEPT_IN_GATE`, under `--dry-run` too, with a `--by` that isn't the maintainer, with `--until`, and on a pull request; without `--accept` the command works with `SHIPMILL_GATE=1` as before
 
 ## Out of scope
 
@@ -124,9 +136,11 @@ before its `Until:` condition holds, or, without one, until the maintainer says 
 - D-228
 - D-230
 - D-181: added by this spec, an exception to D-62 for the decision note
+- D-262: added by shipmill/shipmill#3922, narrows D-181 for a note with `--accept`
 
 ## Issues
 
 - shipmill/shipmill#2726: S-144-1, S-144-2, S-144-3, S-144-4, S-144-5, S-144-6
+- shipmill/shipmill#3922: S-144-7, S-144-8
 
 ## Verification

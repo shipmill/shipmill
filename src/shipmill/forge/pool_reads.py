@@ -1,5 +1,5 @@
 """A pool review's reads of GitHub (spec 145): every open item of a repository, its record issue with
-every comment, and the self-found candidates' acceptance (spec 165)"""
+every comment, and what the self-found candidates block (spec 165)"""
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
@@ -351,19 +351,20 @@ class Meter:
         return answer
 
 
-def accepted_reads(graphql: GraphQL, repo: str, numbers: Sequence[int]) -> dict[int, dict[str, Any]]:
-    """Spec 165: the candidates' `+1` reactions and the open issues each blocks, as the triage
-    read asks them of its self-found candidates (triage_reads.accepted_reads)"""
+def blocking_reads(graphql: GraphQL, repo: str, numbers: Sequence[int]) -> dict[int, dict[str, Any]]:
+    """Spec 165: the open issues each candidate blocks, as the triage read asks them of its
+    self-found candidates (triage_reads.blocking_reads)"""
     owner, _, name = repo.partition("/")
 
     def run(query: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
         return graphql(query, {k: str(v) for k, v in variables.items()})
 
-    return triage_reads.accepted_reads(run, (owner, name), numbers, True)
+    return triage_reads.blocking_reads(run, (owner, name), numbers)
 
 
 def _facts(item: PoolItem, read: Mapping[str, Any], bot: str) -> ItemFacts:
-    """The facts the self-found rule reads of an issue the full read gave, its acceptance from read"""
+    """The facts the self-found rule reads of an issue the full read gave: the App's own comments among
+    them, where its acceptance is (S-165-5), and what it blocks from read"""
     owner, _, name = item.ref.repo.partition("/")
     login = item.author
     node = {
@@ -378,12 +379,14 @@ def _facts(item: PoolItem, read: Mapping[str, Any], bot: str) -> ItemFacts:
         parent=item.parent,
         labels=item.labels,
         body=item_facts.body_facts(node, (owner, name), app_of(bot)),
-        accepted_by=item_facts.accepted_logins(read),
+        comments=item_facts.remarks(
+            [c.node() for c in item.comments if same_login(c.login, bot)], (owner, name), app_of(bot)
+        ),
         blocking=tuple(r for r in item_facts.open_blocking(read) if r != item.ref),
     )
 
 
 def self_found_facts(graphql: GraphQL, repo: str, items: Sequence[PoolItem], bot: str) -> dict[ItemRef, ItemFacts]:
-    """The facts the self-found rule reads of each candidate, its acceptance in a query of its own"""
-    reads = accepted_reads(graphql, repo, [i.ref.number for i in items])
+    """The facts the self-found rule reads of each candidate, what it blocks in a query of its own"""
+    reads = blocking_reads(graphql, repo, [i.ref.number for i in items])
     return {i.ref: _facts(i, reads.get(i.ref.number, {}), bot) for i in items}

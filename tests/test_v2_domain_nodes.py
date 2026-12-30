@@ -114,7 +114,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
     ),
     "items.item_text": (
         "_by_bot",
-        "accepted_logins",
         "app_texts",
         "author_of",
         "body_depends",
@@ -146,7 +145,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "text_of",
     ),
     "items.triage_context": (
-        "accepted_by_maintainer",
         "builds_facts",
         "cycles_facts",
         "each_open",
@@ -157,7 +155,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "projects_of",
         "read_open",
         "self_found_candidates",
-        "with_accepted",
+        "with_blocking",
     ),
     "items.triage_patch": (
         "Patch.__init__",

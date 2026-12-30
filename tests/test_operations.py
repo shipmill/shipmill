@@ -54,6 +54,8 @@ REVERT = "tests/test_revert.py::"
 RELAY = "tests/test_relay_commands.py::"
 MOVES = "tests/test_project_moves.py::"
 ELSEWHERE = {
+    Code.ACCEPT_IN_GATE: "tests/test_decision_note.py::"
+    + "test_s144_8_accept_is_refused_in_a_gate_session_where_a_plain_note_is_not",
     # spec 143's relay family, each refusal with nothing written
     Code.NOT_MAINTAINER: RELAY + "test_s107_1_with_no_maintainer_role_the_hosts_login_is_the_maintainer",
     Code.OPEN_QUESTION: MOVES + "test_s108_3_a_move_the_heads_reader_wouldnt_count_is_refused",

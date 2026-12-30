@@ -129,6 +129,6 @@ def relay(
     return marked(answer_question(Shown(on), frozenset({by.lower()}), taken).result.lines[0])
 
 
-def note(choice: str = "ship it", *, by: str = MAINTAINER, until: str | None = None) -> str:
+def note(choice: str = "ship it", *, by: str = MAINTAINER, until: str | None = None, accept: bool = False) -> str:
     """A decision note as `shipmill decision note` writes it (S-144-3)"""
-    return marked(note_body(question_family.Note(by, choice, until), AGENT))
+    return marked(note_body(question_family.Note(by, choice, until, accept), AGENT))

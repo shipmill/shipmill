@@ -228,8 +228,8 @@ def _moved(found: Proposal, now: Proposal | None, begun: Begun, record: PoolReco
 def _unheld(
     found: Proposal, begun: Begun, record: PoolRecord, pool: Pool, terms: Terms, reads: PoolReads
 ) -> Refusal | None:
-    """S-165-10: a held-stale proposal's issue that no longer reads held and stale: the maintainer's `+1`
-    (which moves no updatedAt) or accepted work freed it, or it was updated"""
+    """S-165-10: a held-stale proposal's issue that no longer reads held and stale: accepted work
+    freed it (which may move no updatedAt), or it was updated, by the maintainer's acceptance too"""
     ref = found.items[0]
     if found.kind is not ProposalKind.HELD_STALE or begun.written or ref not in pool.items or ref.repo != pool.home:
         return None
@@ -374,7 +374,7 @@ def said_of(p: Proposal, home: str) -> str:
         f"Pool review {p.id}: closed as not planned. This issue is self-found, held until the maintainer accepts "
         f"it (spec 165), and was not updated for {e['days']} days.\n\n"
         "Reopen it to keep it: the pool review then records the close as undone, and the issue stays held until "
-        "the maintainer's +1 on its body.\n"
+        "the maintainer accepts it with `decision note <n> --by <login> --accept`.\n"
     )
 
 
