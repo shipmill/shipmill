@@ -151,21 +151,15 @@ class WatchRow(Mapping[str, object]):
     people: Waits = field(default=(), compare=False, repr=False)
     to_merge: tuple[int, ...] = field(default=(), compare=False, repr=False)
     waits: Waits = field(default=(), compare=False, repr=False)
-    kept: Mapping[str, object] | None = field(default=None, compare=False, repr=False)
-
-    def printed(self) -> Mapping[str, object]:
-        """The line it prints as a mapping: its `json()`, or the line a snapshot kept it as, the same
-        keys and values in the order the gate wrote them (watch_snapshot.snapshot_watch_row)"""
-        return self.json() if self.kept is None else self.kept
 
     def __getitem__(self, key: str) -> object:
-        return self.printed()[key]
+        return self.json()[key]
 
     def __iter__(self) -> Iterator[str]:
-        return iter(self.printed())
+        return iter(self.json())
 
     def __len__(self) -> int:
-        return len(self.printed())
+        return len(self.json())
 
     @property
     def report_only(self) -> bool:

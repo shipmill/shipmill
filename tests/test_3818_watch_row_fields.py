@@ -7,10 +7,10 @@ import json
 
 import pytest
 
-from shipmill.commands.state_watch import Watched
+from shipmill.commands.state_watch import Watched, snapshot_watch_row
 from shipmill.domain.gate.watch_landing import Placed, pull_rows, shared_rows
 from shipmill.domain.gate.watch_row import WatchRow, made
-from shipmill.domain.gate.watch_snapshot import printed, snapshot_row, snapshot_watch_row
+from shipmill.domain.gate.watch_snapshot import printed, snapshot_row
 from shipmill.present.render import json_of
 
 REPO = "o/r"
@@ -73,6 +73,6 @@ def test_3818_a_snapshot_row_prints_as_the_gate_wrote_it_or_is_refused() -> None
     row = made("PRS_OPEN", REPO, "#3", "land it", ((3, "a" * 40),), named=(3,))
     held = json.loads(json.dumps(printed(row), sort_keys=True))  # the gate writes its keys sorted
     read = snapshot_watch_row(snapshot_row(held))
-    assert list(read.items()) == list(held.items()) and read == row
+    assert list(read.items()) == list(held.items()) and (read.json(), read.heads) == (row.json(), row.heads)
     with pytest.raises(ValueError, match="prints otherwise"):
-        snapshot_row({**held, "expedite": False})  # a line no row prints: read afresh instead
+        snapshot_watch_row(snapshot_row({**held, "expedite": False}))  # a line no row prints: read afresh instead

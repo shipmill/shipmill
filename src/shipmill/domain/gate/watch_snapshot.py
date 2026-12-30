@@ -4,9 +4,8 @@ file and asks the forge whether anything moved since.
 """
 
 import datetime as dt
-import json
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
@@ -34,12 +33,10 @@ class Snapshot:
     tiers: tuple[int, ...]
     rows: tuple[dict[str, Any], ...]
 
-    def ordered(self) -> tuple[WatchRow, ...]:
-        """Its rows as the report prints them, incidents and holds first, each a row that prints as
-        the snapshot holds it (snapshot_watch_row)"""
+    def ordered(self) -> tuple[dict[str, Any], ...]:
+        """Its rows as the report prints them, incidents and holds first"""
         lead = len(LEAD)
-        found = sorted(self.rows, key=lambda r: LEAD.index(r["state"]) if r["state"] in LEAD else lead)
-        return tuple(snapshot_watch_row(r) for r in found)
+        return tuple(sorted(self.rows, key=lambda r: LEAD.index(r["state"]) if r["state"] in LEAD else lead))
 
     @property
     def action(self) -> bool:
@@ -70,36 +67,7 @@ def snapshot_row(data: object) -> dict[str, Any]:
             parse_start(data["start"])
         except ShipmillError as exc:
             raise ValueError(str(exc)) from None
-    snapshot_watch_row(data)  # #3818: a row the watch hands over prints as the snapshot holds it
     return data
-
-
-def snapshot_watch_row(data: dict[str, Any]) -> WatchRow:
-    """#3818: a snapshot row, its shape checked (snapshot_row), as a row whose `json()` holds the line's keys
-    and values, and which prints the line as it is held (kept), its keys in the order the gate wrote them;
-    ValueError for a line no row holds so, which the watch refuses into a read of its own. It carries no
-    field of what its detail says: no line holds them"""
-    heads, impact = data.get("heads", {}), data.get("impact", [])
-    if not isinstance(heads, dict) or not isinstance(impact, list):
-        raise ValueError(f"a row's heads must be an object and its impact a list: {str(data)[:200]}")
-    pairs = [p for p in impact if isinstance(p, list) and len(p) == 2 and all(type(n) is int for n in p)]
-    if len(pairs) != len(impact) or not all(isinstance(n, str) and n.isdigit() for n in heads):
-        raise ValueError(f"a row's heads are keyed by number and its impact is number pairs: {str(data)[:200]}")
-    row = WatchRow(
-        data["state"],
-        data["subject"],
-        data["detail"],
-        data["agent"],
-        tuple((int(n), sha) for n, sha in heads.items()),
-        data["fix"],
-        data.get("expedite") is True,
-        tuple((n, held) for n, held in pairs),
-        parse_start(data["start"]) if "start" in data else (),
-        "impact" in data,
-    )
-    if json.dumps(row.json(), sort_keys=True) != json.dumps(data, sort_keys=True):
-        raise ValueError(f"a row prints otherwise than the snapshot holds it: {str(data)[:200]}")
-    return replace(row, kept=data)  # printed in the order the gate wrote its keys
 
 
 def printed(row: WatchRow) -> dict[str, object]:
