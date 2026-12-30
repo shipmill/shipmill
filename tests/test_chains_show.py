@@ -643,7 +643,7 @@ def test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on(
     assert [(r.state, r.subject, r.detail) for r in rows] == [
         ("CHAIN_UNREADABLE", "x/b#2", "error: x/b#2 has more than 100 labels, which a chain does not page")
     ]
-    assert rows[0].fix == f"see why: uv run --no-project python {ws.CHAINS} show --trusted-only x/b#2"
+    assert rows[0].fix == f"see why: {ws.fix_cli()} script chains show --trusted-only x/b#2"
     assert rows[0].json()["agent"] is False
     assert "CHAIN_UNREADABLE" in ws.ACTION and "CHAIN_UNREADABLE" not in ws.AGENT
     # an error naming no item names the repo, and the fix reruns the walk on its open issues

@@ -1902,7 +1902,7 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
             ],
             "uvx shipmill==0.36.0",
         ),
-        ws.upstream_unreadable_row(REPO, CHECKOUT, f"error: {TITLE}", ws.UPSTREAM_STATE),
+        ws.upstream_unreadable_row(REPO, f"error: {TITLE}", ws.fix_cli()),
         ws.pypi_wait_row("0.66.0", "the release plan"),
         ws.deployments_forbidden_row(REPO, ["staging", "production"]),  # #973
         # spec 056: the land window's queue head, its title MARKER's
@@ -1930,7 +1930,7 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
             "DRIFT",
             Series.CI_PASS_RATE.value,
             reported(Drift(Series.CI_PASS_RATE, Tier.REPORT, "", 0.5, 0.9, 0.1, 3.0, False, 8, (), ()), 7),
-            ws.trends_fix(REPO, CHECKOUT),
+            ws.trends_fix(REPO),
         ),
     ]
     found: dict[str, list[Any]] = {}
@@ -1977,8 +1977,8 @@ FIXES = {
         " origin/HEAD && launchctl kickstart gui/501/dev.shipmill.gate.o.r"
     ],
     "CHAIN_NO_GATE": ["set up a gate on x/b (/shipmill:shipmill-setup x/b), or do x/b#2 by hand"],
-    "CHAIN_CYCLE": ["answer which link is wrong and remove it: uv run --no-project python {chains} show o/r#3"],
-    "CHAIN_UNREADABLE": ["see why: uv run --no-project python {chains} show --trusted-only x/b#2"],
+    "CHAIN_CYCLE": ["answer which link is wrong and remove it: uvx shipmill=={version} script chains show o/r#3"],
+    "CHAIN_UNREADABLE": ["see why: uvx shipmill=={version} script chains show --trusted-only x/b#2"],
     "SKILL_SHADOWED": ["remove it (rm -r {copy}) or call the skill as /shipmill:github-pr-triage"],
     "HOLD": ["close #7 when the factory may go on: gh issue close 7 -R o/r"],
     "UNTRUSTED": [
@@ -1998,7 +1998,7 @@ FIXES = {
         "then `uvx shipmill==0.36.0 unlink` it in the report's repo"
     ],
     "UPSTREAM_UNTRUSTED": ["review them in an interactive session: /shipmill:github-issue-triage o/r"],
-    "UPSTREAM_UNREADABLE": ["see why: uv run --directory /work/r --no-project python {upstream} o/r"],
+    "UPSTREAM_UNREADABLE": ["see why, in its checkout: uvx shipmill=={version} state upstream o/r"],
     "VETOED": ["take up each veto (needs-decision.md): /shipmill:github-issue-triage o/r"],
     "AGENT_DRAFT": ["mark each ready, then land it: /shipmill:github-pr-triage o/r"],  # #914
     "LAND_DUE": ["/shipmill:github-pr-triage o/r"],  # spec 056
@@ -2013,7 +2013,7 @@ FIXES = {
         "the App lacks deployments: read on o/r: grant it in the App's settings and accept it on the"
         " installation (shipmill/shipmill#968)"
     ],
-    "DRIFT": ["uv run --no-project python {trends} o/r --repo-dir /work/r"],  # spec 078
+    "DRIFT": ["uvx shipmill=={version} script trends o/r --repo-dir ."],  # spec 078, #3921
     "BASE_RED": ["gh run rerun 5 --failed -R o/r"],  # spec 079
 }
 
@@ -2063,9 +2063,6 @@ def test_s011_3_each_fixed_state_carries_the_fix_behaviour_names(ws: ModuleType,
     assert [r.fix for r in found[state]] == [
         f.format(
             copy=copy,
-            chains=ws.CHAINS,
-            upstream=ws.UPSTREAM_STATE,
-            trends=ws.TRENDS,
             version=ws.plugin_version(),
             home=tmp_path,
         )

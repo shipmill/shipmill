@@ -17,10 +17,8 @@ from shipmill import policy
 from shipmill.commands import script_chains_show, state_intake, state_triage, state_watch
 from shipmill.commands.state_intake import Intake
 from shipmill.commands.state_triage import Triage
-from shipmill.commands.state_watch import CHAINS as CHAINS
+from shipmill.commands.state_watch import SKILLS as SKILLS
 from shipmill.commands.state_watch import SWEEP_READERS as SWEEP_READERS
-from shipmill.commands.state_watch import TRENDS as TRENDS
-from shipmill.commands.state_watch import UPSTREAM_STATE as UPSTREAM_STATE
 from shipmill.commands.state_watch import Asked, Watch, config_of
 from shipmill.commands.state_watch import PypiWait as PypiWait
 from shipmill.commands.state_watch import answer_version as answer_version
@@ -493,6 +491,14 @@ def spec_rows(
 # -- the chains ---------------------------------------------------------------------------------------
 
 
+UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
+
+
+def fix_cli() -> str:
+    """How a row's fix runs the CLI, the plugin's pinned release: no path into a checkout or install (#3921)"""
+    return f"uvx shipmill=={plugin_version()}"
+
+
 def chain_starts(repo: str, triage: str) -> list[str]:
     return watch_chains.chain_starts(repo, triaged(triage))
 
@@ -508,11 +514,11 @@ def chain_rows(
 
 
 def chain_unreadable_row(repo: str, starts: list[str], error: str) -> WatchRow:
-    return watch_chains.chain_unreadable_row(repo, starts, error, CHAINS)
+    return watch_chains.chain_unreadable_row(repo, starts, error, fix_cli())
 
 
 def chain_stalled_rows(rows: Sequence[ChainRow]) -> list[WatchRow]:
-    return watch_chains.chain_stalled_rows(rows, CHAINS)
+    return watch_chains.chain_stalled_rows(rows, fix_cli())
 
 
 def tier_impact(
@@ -522,7 +528,7 @@ def tier_impact(
 
 
 def chain_cycle_rows(repo: str, rows: Sequence[ChainRow]) -> list[WatchRow]:
-    return watch_chains.chain_cycle_rows(repo, rows, state_watch.CHAINS)
+    return watch_chains.chain_cycle_rows(repo, rows, fix_cli())
 
 
 # -- the reads, their runner last as the tests give it --------------------------------------------------
