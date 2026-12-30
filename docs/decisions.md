@@ -2130,6 +2130,14 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/policy/merge_base.py, src/shipmill/policy/table.py, src/shipmill/policy/settings.py, src/shipmill/policy/agents.py, docs/specs/036-maintainer-roles.md, [agents], [agents.roles], [environments], unknown config keys
 - Enforced by: tests/test_3816_lost_guards.py
 
+## D-255: A tick GitHub's limit paused skips the worktree prune, and a due one waits for the pause to lift
+
+- Decided: 2026-12-29, in shipmill/shipmill#3860
+- Rule: Refines D-56, which stands otherwise, and follows D-124. A gate's tick that GitHub's limit ended `PAUSED` (its reason opens with `github_limit: `) doesn't prune landed worktrees and records no attempt in prune.json, so a prune that was due runs on the first tick the pause lets through. A tick paused for any other cause, such as a full disk or a credential, prunes as before
+- Why: D-56 prunes whatever the decision is, and a prune reads GitHub, so a tick that had just said it makes no GitHub read made some, against D-124. The prune can wait: it removes landed work alone, and waiting costs only the disk space until the pause lifts. The maintainer accepted the behaviour as spec 045 has it, on the pull request; that it needs an entry of its own was decided by the coordinating session
+- Applies to: src/shipmill/reconcile/recording.py, src/shipmill/ops/gate_prune.py, src/shipmill/domain/gate/host_pause.py, docs/specs/045-gate-prune-fail-soft.md, shipmill gate, prune.json, the github_limit pause
+- Enforced by: tests/test_3792_paused_tick.py
+
 ## D-256: A headless launch is on record before its session starts, and one still starting runs while its log is locked
 
 - Decided: 2026-12-29, in shipmill/shipmill#3849
