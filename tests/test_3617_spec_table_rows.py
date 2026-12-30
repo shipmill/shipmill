@@ -12,7 +12,7 @@ ROW_3 = BASE + "| 3 | three |\n"  # another merged pull request adds row 3
 
 
 def judged(answered_base: str, answered: str, head_base: str, head: str) -> bool:
-    return compared(200, SpecTexts(answered_base, answered, head_base, head), TEMPLATE, {}).same
+    return compared(200, SpecTexts(answered_base, answered, head_base, head), TEMPLATE).same
 
 
 def test_3617_an_answered_row_edit_reads_the_same_when_the_base_adds_another_row() -> None:

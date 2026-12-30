@@ -1,6 +1,6 @@
 """Whether a pull request's change to a spec is the one the maintainer approved (D-81): both heads' own
-changes to it compared section by section, each against its merge-base, past what is only format, an
-id the base forced to move (D-49, S-122-11), and the sections filled in after the approval"""
+changes to it compared section by section, each against its merge-base, past what is only format, a
+criterion id the base forced to move (S-122-11), and the sections filled in after the approval"""
 
 import difflib
 import re
@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.gate.decision_log import CITED
-from shipmill.domain.gate.renumbering import renumbered
 from shipmill.domain.gate.spec_text import CRITERION
 
 SECTIONS = (
@@ -192,7 +191,7 @@ def forced_renumbering(spec_id: str, answered_base: str, answered: str, head_bas
     """S-122-11, D-140: each criterion id the pull request's change adds at the answered head,
     k, that the judged head's merge-base holds with other text, to the id the judged head adds
     the same text under instead, a k' its merge-base hasn't: a renumbering the base forced. A
-    text one of a kind on both sides only, as renumbering() maps a claimed D-n"""
+    text one of a kind on both sides only"""
     before, then = criteria_in(answered_base, spec_id), criteria_in(answered, spec_id)
     base_now, now = criteria_in(head_base, spec_id), criteria_in(head, spec_id)
     added_then = {k: t for k, t in then.items() if k not in before}
@@ -278,14 +277,13 @@ class SpecComparison:
         return self.landed or not self.differences
 
 
-def compared(number: int, texts: SpecTexts, template: str, moved: Mapping[int, int]) -> SpecComparison:
+def compared(number: int, texts: SpecTexts, template: str) -> SpecComparison:
     """The comparison for spec S-<number>. template is the default branch's, never the pull request's
-    own: its head could make any section's text the placeholder and so drop it. moved is the D-n ids
-    that moved between the heads (`renumbering.moved_ids`)"""
+    own: its head could make any section's text the placeholder and so drop it"""
     spec_id = f"S-{number:03d}"
     placeholder = blocks(template.replace("S-NNN", spec_id))
-    answered = renumbered(texts.answered, moved)
-    # S-122-11: a criterion the base forced to another id reads as format, mapped as a claimed D-n is
+    answered = texts.answered
+    # S-122-11: a criterion the base forced to another id reads as format
     forced = forced_renumbering(spec_id, texts.answered_base, texts.answered, texts.head_base, texts.head)
     if forced:
         own = re.compile(rf"(?<![\w-]){spec_id}-(\d+)(?!\d)")

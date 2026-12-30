@@ -1,13 +1,10 @@
-"""A pull request's change as git's patches show it: whether two heads' changes are the same, the lines
-each file's change removes and adds, a pin moved to the plugin's version (D-136), and an id a rebase
-moved (D-49). It reads `git diff`'s output and runs nothing"""
+"""A pull request's change as git's patches show it: the lines each file's change removes and adds, and a pin
+moved to the plugin's version (D-136). It reads `git diff`'s output and runs nothing"""
 
 import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-
-from shipmill.domain.gate.renumbering import renumbered
 
 type LineChange = tuple[list[bytes], list[bytes], list[bytes]]
 """A file's mode lines, lines removed, lines added"""
@@ -15,43 +12,11 @@ type Block = tuple[list[bytes], list[bytes]]
 """A hunk's change block: a run of removed lines, then of added"""
 type LineBlocks = tuple[list[bytes], list[Block]]
 """A file's mode lines and its change blocks, in order"""
-type Hunk = tuple[int, list[str], int, list[str]]
-"""A hunk's first line removed and its lines removed, its first line added and its lines added"""
 
 MODE_LINES = (b"new file mode ", b"deleted file mode ", b"old mode ", b"new mode ")
 BINARY = (b"Binary files ", b"GIT binary patch")
 PIN_TEXT = b"uvx shipmill" + b"=="  # split so the release stamp leaves it alone
 PIN = re.compile(re.escape(PIN_TEXT) + rb"([0-9A-Za-z.+-]+)")  # a pin: the text, then its version
-_HUNK = re.compile(rb"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-_FILE = re.compile(r"(?m)^(?=diff --git )")
-_INDEX = re.compile(r"(?m)^index [0-9a-f]+\.\.[0-9a-f]+.*\n")
-
-
-def file_patches(patch: str) -> list[str]:
-    """A patch split by file, each piece from its `diff --git` line"""
-    return [piece for piece in _FILE.split(patch) if piece]
-
-
-def without_index(piece: str) -> str:
-    """A file's patch without its `index <blob>..<blob>` line, which names the blobs' hashes"""
-    return _INDEX.sub("", piece, count=1)
-
-
-def same_patches(answered: str, head: str, moved: Mapping[int, int]) -> bool:
-    """Whether two own changes' patches are the same, file by file: byte for byte, or, for a text
-    file whose lines cite a D-n moved, the same once the answered side's ids are renumbered, the
-    index line aside (the renumbering changes the blob)"""
-    then, now = file_patches(answered), file_patches(head)
-    if len(then) != len(now):
-        return False
-    for before, after in zip(then, now, strict=True):
-        mapped = renumbered(before, moved)
-        if mapped == before or "\n@@ " not in mapped:  # nothing moved, or binary: byte for byte
-            if before != after:
-                return False
-        elif without_index(mapped) != without_index(after):
-            return False
-    return True
 
 
 def line_blocks(patch: bytes) -> dict[bytes, LineBlocks] | None:
@@ -103,43 +68,6 @@ def line_changes(patch: bytes) -> dict[bytes, LineChange] | None:
         )
         for key, (modes, blocks) in files.items()
     }
-
-
-def hunks(patch: bytes, lines_only: bool) -> list[Hunk] | None:
-    """The hunks of one text file's patch without context; None for a binary file, and, lines_only,
-    for a file added, removed, or whose mode or newline at its end changed, which no line pair shows"""
-    found: list[Hunk] = []
-    for line in patch.split(b"\n"):
-        if line.startswith(BINARY) or (lines_only and line.startswith((b"\\", *MODE_LINES))):
-            return None
-        if line.startswith(b"@@ "):
-            header = _HUNK.match(line)
-            if header is None:
-                return None
-            found.append((int(header.group(1)), [], int(header.group(2)), []))
-        elif found and line.startswith((b"-", b"+")):
-            side = found[-1][1] if line.startswith(b"-") else found[-1][3]
-            side.append(line[1:].decode(errors="surrogateescape"))
-    return found
-
-
-def only_renumbered(change: list[Hunk] | None, own: list[Hunk] | None, moved: Mapping[int, int]) -> bool:
-    """Whether a file of the judged head differs from git's merge of the answered head only by the
-    moved D-n ids (#2389): change, from the merge to the head, removes lines and adds as many in each
-    hunk, each the removed line with a moved id written as the id it moved to, and every line removed
-    is, by its place in the merge, one own put there over the base: the answered head's own. So a line
-    of main's, such as one citing the D-n main took, renumbered, even one written as a line of the
-    PR's, a changed line beyond the id, a line citing another decision, or a line more or fewer still
-    differs"""
-    if not change or own is None:
-        return False
-    own_places = {start + i for _, _, start, added in own for i in range(len(added))}
-    for start, removed, _, added in change:
-        if len(removed) != len(added) or not {start + i for i in range(len(removed))} <= own_places:
-            return False
-        if any(renumbered(old, moved) != new or old == new for old, new in zip(removed, added, strict=True)):
-            return False
-    return True
 
 
 def pin_pair(old: bytes, new: bytes, version: bytes) -> bool:

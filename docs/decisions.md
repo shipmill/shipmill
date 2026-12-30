@@ -2145,3 +2145,11 @@ entry that supersedes it, never by editing an old one.
 - Why: The maintainer's deputy accepted it on #3849 under a standing approval for reversible decisions. The launch was saved only after its process started, so a refused save left a session running with no record, which the next tick could not find and could start a second one beside
 - Applies to: src/shipmill/ops/session_start.py, src/shipmill/ops/session_stop.py, src/shipmill/reconcile/launching.py, src/shipmill/reconcile/running.py, src/shipmill/store/launches.py, src/shipmill/store/session_log.py, src/shipmill/host/claude_session.py, gate.json
 - Enforced by: tests/test_3809_launch_on_record.py
+
+## D-257: A renumbered D-n is a change like any other
+
+- Decided: 2026-12-29, in shipmill/shipmill#3805
+- Rule: Refines D-49, D-81 and D-233, which stand otherwise. A `D-n` a pull request claimed at the answered head that has another number since is a change to the pull request: `specs.py same-approval` exits 1 for the spec that cites it, the merge gate reads the change as differing since the answer, and both ask again, also when main landed the same entry under another number. A decision that lands under the number it was claimed with changes nothing. A criterion id a rebase renumbered still reads as format (D-140), since criterion ids are not reserved, and every other format-only reading of D-81, D-136, D-209 and D-233 stays
+- Why: A number is reserved on GitHub when the decision is written and never moves (D-252), so a rebase has no reason to renumber one; the code that matched entries by their titles to carry an approval over served numbers counted from the checkout alone. What it costs: an entry written with `--unreserved` and renumbered after an approval is asked about once more
+- Applies to: src/shipmill/host/same_change.py, src/shipmill/domain/gate/same_spec.py, src/shipmill/domain/gate/renumbering.py, src/shipmill/domain/gate/patch.py, skills/github-issue-triage/references/spec-gate.md, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/merge-gate.md, spec approval
+- Enforced by: tests/test_specs.py, tests/test_pr_gate.py and tests/test_s171_gate_answers.py (S-177-20), tests/test_s177_decision_files.py (S-177-21)

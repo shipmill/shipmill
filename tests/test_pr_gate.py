@@ -26,8 +26,6 @@ from shipmill.domain.gate.check_entries import newest_checks
 from shipmill.domain.gate.merge_verdict import RANK, Check, Gate, GateError
 from shipmill.domain.gate.protected import matches, protected_areas
 from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
-from shipmill.domain.gate.renumbering import log_change
-from shipmill.domain.gate.renumbering import renumbered as with_ids
 from shipmill.domain.gate.review_facts import PullCommit
 from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.items.window import Hold, QueuedLine, queued
@@ -41,7 +39,6 @@ from shipmill.forge.gate_base import GAINED
 from shipmill.forge.gate_shipmill import parse_window, parse_zones
 from shipmill.forge.gate_threads import thread_read
 from shipmill.host.merge_base import direction_ids, release_workflows
-from shipmill.host.same_change import same_change
 from shipmill.ops import gate_specs
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_change, classify_paths
@@ -3741,7 +3738,7 @@ def test_s055_10_a_spec_prs_other_files_are_still_compared_byte_for_byte(tmp_pat
     assert proc.stdout.splitlines()[-1] == f"  needs-decision: answered at {answered[:7]}, and the change differs since"
 
 
-# #1265: a spec PR rebased with the D-n it claims renumbered (D-49) is the same change (D-81)
+# S-177-20: a spec PR whose claimed D-n was renumbered since the answer
 
 LOG = "docs/decisions.md"
 FRAGMENT = "changelog.d/12-release-digest.md"
@@ -3757,66 +3754,40 @@ def entry(number: int, title: str, rule: str = "a digest is posted with each rel
 DECISIONS_LOG = "# Decisions\n" + entry(1, "First", "r")
 
 
-def claiming(number: int, cited: int | None = None) -> dict[str, str]:
+def claiming(number: int) -> dict[str, str]:
     """A spec PR's files claiming D-number: its spec, the log's entry, and a fragment, citing it"""
     spec = SPEC_TEXT.replace("nobody reads", f"nobody reads, as D-{number} says,")
     spec += f"\n## Decisions relied on\n\n- D-{number}: Digest\n"
-    fragment = f"### Added\n\n- A release digest, by D-{cited or number} (#12)\n"
+    fragment = f"### Added\n\n- A release digest, by D-{number} (#12)\n"
     return {SPEC: spec, FRAGMENT: fragment}
-
-
-def renumbered(tmp_path: Path, work: Path, head_files: dict[str, str]) -> tuple[str, str]:
-    """A spec PR answered while it claims D-2; main then takes D-2, and the PR is rebuilt on it
-    with head_files: the answered head and the judged one"""
-    origin = tmp_path / "origin"
-    for where in (work, origin):
-        git(where, "config", "user.email", "t@example.com")
-        git(where, "config", "user.name", "t")
-    committed(origin, {LOG: DECISIONS_LOG}, "The log")
-    git(work, "fetch", "-q", "origin")
-    git(work, "switch", "-q", "-c", "feat", "origin/main")
-    answered = committed(work, {**claiming(2), LOG: DECISIONS_LOG + entry(2, "Digest")}, "Spec")
-    committed(origin, {LOG: DECISIONS_LOG + entry(2, "Theirs", "theirs")}, "Main takes D-2")
-    git(work, "fetch", "-q", "origin")
-    git(work, "switch", "-q", "-c", "rebuilt", "origin/main")
-    return answered, committed(work, head_files, "Spec, rebuilt")
 
 
 THEIRS = DECISIONS_LOG + entry(2, "Theirs", "theirs")
 
 
-@pytest.mark.parametrize(
-    ("head_files", "covered"),
-    [
-        pytest.param({**claiming(3), LOG: THEIRS + entry(3, "Digest")}, True, id="renumbered"),
-        pytest.param(
-            {**claiming(3), LOG: THEIRS + entry(3, "Digest", "a digest is posted weekly")}, False, id="rule changed"
-        ),
-        pytest.param({**claiming(3), LOG: THEIRS + entry(3, "Digest") + entry(4, "More")}, False, id="a second entry"),
-        pytest.param(
-            {**claiming(3), LOG: THEIRS.replace("- Why: w", "- Why: ours", 1) + entry(3, "Digest")},
-            False,
-            id="an existing entry edited",
-        ),
-        pytest.param({**claiming(3, cited=1), LOG: THEIRS + entry(3, "Digest")}, False, id="another citation"),
-    ],
-)
-def test_1265_a_claimed_decision_renumbered_by_a_rebase_is_still_covered(
-    tmp_path: Path, agents: Path, head_files: dict[str, str], covered: bool
-) -> None:
+def test_s177_20_a_claimed_decision_renumbered_since_the_answer_asks_again(tmp_path: Path, agents: Path) -> None:
+    """A spec PR answered while it claims D-2; main then takes D-2, and the PR is rebuilt on it as D-3, its text
+    otherwise the same. A reserved number never moves (D-252), so one that did is a change"""
     classify_as(tmp_path, {7: [SCOPE_ZONE]})
-    answered, head = renumbered(tmp_path, agents, head_files)
-    files = (SPEC, FRAGMENT, LOG)
-    data = headed(head, ((head, at(13)),), body=SPEC_BODY, files=files, added=(SPEC, FRAGMENT))
+    origin = tmp_path / "origin"
+    for where in (agents, origin):
+        git(where, "config", "user.email", "t@example.com")
+        git(where, "config", "user.name", "t")
+    committed(origin, {LOG: DECISIONS_LOG}, "The log")
+    git(agents, "fetch", "-q", "origin")
+    git(agents, "switch", "-q", "-c", "feat", "origin/main")
+    answered = committed(agents, {**claiming(2), LOG: DECISIONS_LOG + entry(2, "Digest")}, "Spec")
+    committed(origin, {LOG: THEIRS}, "Main takes D-2")
+    git(agents, "fetch", "-q", "origin")
+    git(agents, "switch", "-q", "-c", "rebuilt", "origin/main")
+    head = committed(agents, {**claiming(3), LOG: THEIRS + entry(3, "Digest")}, "Spec, rebuilt")
+    data = headed(head, ((head, at(13)),), body=SPEC_BODY, files=(SPEC, FRAGMENT, LOG), added=(SPEC, FRAGMENT))
     proc = protected(tmp_path, agents, data, thread(asked(head=answered), comment("1", at(12))), issues=ISSUES)
-    if covered:
-        assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
-    else:
-        assert proc.returncode == 5, proc.stdout + proc.stderr
-        assert proc.stdout.splitlines()[1:] == [
-            "  needs-decision: scope: a new spec",
-            f"  needs-decision: answered at {answered[:7]}, and the change differs since",
-        ]
+    assert proc.returncode == 5, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [
+        "  needs-decision: scope: a new spec",
+        f"  needs-decision: answered at {answered[:7]}, and the change differs since",
+    ]
 
 
 # #1311: a PR editing an approved or built spec past its format asks again (D-81)
@@ -3947,91 +3918,6 @@ def test_1271_a_covering_answer_clears_the_accepted_spec_ask_with_a_stricter_zon
     unanswered = spec_gate(tmp_path, agents, spec_pr(), thread(asked()))
     assert unanswered.returncode == 5, unanswered.stdout + unanswered.stderr
     assert NOT_DECIDED in unanswered.stdout.splitlines()
-
-
-def test_1265_an_id_not_moved_keeps_its_spelling() -> None:
-    """Renumbering rewrites only the ids moved: a zero-padded D-01 the PR didn't move stays as
-    written, so a log entry citing it reads the same on both heads"""
-    assert with_ids("D-01, D-2 and D-07", {2: 3}) == "D-01, D-3 and D-07"
-    log = "# Decisions\n\n## D-1: First\n\n- Rule: as D-01 says\n"
-    texts = {"base": {LOG: "# Decisions\n"}, "answered": {LOG: log}, "head": {LOG: log}}
-    changed = log_change(texts.__getitem__, "base", "answered", {2: 3})
-    assert changed == log_change(texts.__getitem__, "base", "head", {}) != {}
-
-
-# #2389: a claimed D-n renumbered by a rebase over a main that also changed a file citing it
-CITING = "".join(f"v{n} = {n}\n" for n in range(1, 10))  # src/app.py on main: v1 = 1 to v9 = 9
-MAINS_CITING = CITING.replace("v9 = 9\n", "v9 = 9  # D-2\n")  # main's own D-2, cited on main
-
-
-def cited(number: int, app: str = CITING, line: str = "v5 = 5  # D-{n}\n") -> dict[str, str]:
-    """The PR's files claiming D-number: the log's entry, a source comment, and a fragment citing it"""
-    return {
-        "src/app.py": app.replace("v5 = 5\n", line.format(n=number)),
-        FRAGMENT: f"### Added\n\n- A release digest, by D-{number} (#12)\n",
-    }
-
-
-@pytest.mark.parametrize(
-    ("head_files", "same"),
-    [
-        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING), True, id="renumbered"),
-        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 51  # D-{n}\n"), False, id="a changed line"),
-        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 5  # D-1\n"), False, id="another citation"),
-        pytest.param(
-            cited(3, "v0 = 0\n" + MAINS_CITING.replace("# D-2", "# D-3")), False, id="main's citation renumbered too"
-        ),
-        pytest.param(
-            {**cited(3, "v0 = 0\n" + MAINS_CITING), "src/more.py": "# D-3\n"}, False, id="a new file citing it"
-        ),
-    ],
-)
-def test_2389_a_renumber_only_rebase_over_a_main_that_changed_a_citing_file_is_the_same_change(
-    tmp_path: Path, head_files: dict[str, str], same: bool
-) -> None:
-    """#2285: answered while claiming D-2, cited from a source comment and a fragment; main takes
-    D-2 and adds a line on top of the source file, and the rebase renumbers the claim to D-3. Only
-    the id moved and git's merge moved the rest, so the change is the one answered; any other line
-    differing from git's merge with the id renumbered still differs"""
-    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
-    answered = branched(
-        tmp_path,
-        work,
-        {**cited(2), LOG: DECISIONS_LOG + entry(2, "Digest")},
-        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + MAINS_CITING},
-    )
-    head = again(work, {**head_files, LOG: THEIRS + entry(3, "Digest")})
-    assert same_change(str(work), "origin/main", answered, head, ()) is same
-
-
-def both_citing(own: int, mains: int) -> str:
-    """src/app.py after the rebase: the PR's line citing D-own, and main's own line, written alike,
-    citing D-mains"""
-    return "v0 = 0\n" + CITING.replace("v5 = 5\n", f"v5 = 5\n# see D-{own}\n").replace(
-        "v9 = 9\n", f"v9 = 9\n# see D-{mains}\n"
-    )
-
-
-@pytest.mark.parametrize(
-    ("app", "same"),
-    [
-        pytest.param(both_citing(3, 2), True, id="the PR's line renumbered"),
-        pytest.param(both_citing(3, 3), False, id="main's line renumbered too"),
-        pytest.param(both_citing(2, 3), False, id="main's line renumbered instead"),
-    ],
-)
-def test_2389_a_line_of_mains_written_as_the_prs_is_mains_by_its_place(tmp_path: Path, app: str, same: bool) -> None:
-    """#2389: main's own line citing the D-n main took reads exactly as the line the PR added citing
-    its claim; renumbering main's line changes main's code, whatever text the PR's line has"""
-    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
-    answered = branched(
-        tmp_path,
-        work,
-        {"src/app.py": CITING.replace("v5 = 5\n", "v5 = 5\n# see D-2\n"), LOG: DECISIONS_LOG + entry(2, "Digest")},
-        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + CITING.replace("v9 = 9\n", "v9 = 9\n# see D-2\n")},
-    )
-    head = again(work, {"src/app.py": app, LOG: THEIRS + entry(3, "Digest")})
-    assert same_change(str(work), "origin/main", answered, head, ()) is same
 
 
 # S-055-12 to S-055-15: an agent's code pull request needs a review record of its head

@@ -16,7 +16,7 @@ from shipmill.domain.grammar import GOAL_ID, SPEC_NAME
 from shipmill.domain.items.pull_plan import QUALITY_BAR
 
 NOT_SPECS = frozenset({"TEMPLATE.md", "README.md"})
-LONGEST_SLUG = 240  # a file name holds 255 bytes, the number and `.md` included
+LONGEST_SLUG = 240  # a file name holds 255 bytes, and the number, its hyphen and `.md` take 7 of them or more
 DIRECTION = "docs/product.md"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 TITLE = re.compile(r"^# S-(\d{3,}): (\S.*)$")

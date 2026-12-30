@@ -385,6 +385,7 @@ def renumbered(tmp_path: Path, mains: str, ours: str, later: str) -> tuple[Path,
     return work, answered, head
 
 
+# proves: S-177-20
 def test_s122_11_a_criterion_the_base_forced_to_the_next_id_reads_as_format(tmp_path: Path) -> None:
     """#2113: S-091-13 was taken on main, and the pull request's criterion became S-091-14"""
     work, answered, head = renumbered(

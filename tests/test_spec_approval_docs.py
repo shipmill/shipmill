@@ -89,7 +89,7 @@ def test_620_the_answer_approves_the_spec_as_it_stood_when_given() -> None:
     # the PR's own change to the spec file at both heads, so main's changes don't count
     assert "git diff $(git merge-base origin/<default> <head>) <head> -- docs/specs/NNN-<slug>.md" in changed
     assert "Main's changes brought in by a rebase fall outside these patches" in changed
-    assert "differing only where a `D-n` the PR claims was renumbered" in changed
+    assert "and so is a renumbered `D-n`, whose number is reserved and never moves, D-257)" in changed
     assert "it lands on the answer" in changed
     assert "**Exit 1: any other difference** (a criterion added, removed, or reworded" in changed
     assert "a new marker comment that names what changed since the answer, quoting the script's exit-1" in changed
@@ -101,8 +101,9 @@ def test_620_the_answer_approves_the_spec_as_it_stood_when_given() -> None:
     bullet = skill.split("- **A spec pull request**", 1)[1].split(" - **An upgrade pull request**", 1)[0]
     assert "The answer approves the spec as it stood when it was given" in bullet
     assert "compare the PR's own change to the spec file at the answered head and at the current head" in bullet
-    assert "A rebase, a renumbered `D-n` the PR claims, or a change of format only" in bullet
-    assert "any other change to the spec file (exit 1: a criterion, the problem, the behaviour, the scope)" in bullet
+    assert "A rebase or a change of format only" in bullet
+    exit_1 = "(exit 1: a criterion, the problem, the behaviour, the scope, a renumbered `D-n`, D-257)"
+    assert f"any other change to the spec file {exit_1}" in bullet
     assert "which the old answer doesn't satisfy" in bullet
 
 
