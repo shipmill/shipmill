@@ -4,6 +4,7 @@ A log keeps its output: `--json` prints the tick's own record, anything else its
 on stderr"""
 
 import argparse
+import contextlib
 import datetime as dt
 import functools
 import io
@@ -711,7 +712,8 @@ class Files:
         save_handed(hands, walked.handed)
         tiers = walked.decision.said.run.tiers
         if tiers:  # #3843: what `status` answers from, whether or not the tick launches; a sweep alone walks none
-            kept_report.save_walk(self.state, self.tick.now, tiers, walked.rows)
+            with contextlib.suppress(ShipmillError):  # a cache of what status shows (N-2), which fails no tick
+                kept_report.save_walk(self.state, self.tick.now, tiers, walked.rows)
         if walked.listed is not None:
             walk_records.save_listed(self.state / walk_records.LISTED, walked.listed)
         elif walked.unlisted:

@@ -295,3 +295,17 @@ def test_3843_every_walk_is_kept_for_status_and_a_sweep_alone_leaves_it(tmp_path
     keep((1, 2))  # fixed since: the walk that finds nothing to launch clears it
     cleared = load_walk(tmp_path)
     assert cleared is not None and (cleared.tiers, cleared.rows) == ((1, 2), ())
+
+
+def test_3843_a_walk_that_cant_be_kept_for_status_still_ends_the_tick(tmp_path: Path) -> None:
+    """walked.json is a cache of what `status` shows (N-2): failing to write it fails no tick, and the walk's
+    other records are still written"""
+    (tmp_path / "walked.json").mkdir()  # os.replace onto a folder fails
+    mark = ListedMark(NOW, frozenset({4, 6}))
+    said: Any = SimpleNamespace(said=SimpleNamespace(run=WalkRun(True, (1, 4, 6), False)))
+    walked: Any = SimpleNamespace(
+        cursor=CURSOR_READ, handed=Handed({}), listed=mark, unlisted=False, decision=said, rows=()
+    )
+    tick: Any = SimpleNamespace(state=tmp_path, dry_run=False, now=NOW)
+    gate.Files(tick).keep_walk(walked)
+    assert load_listed(tmp_path / LISTED) == mark and load_cursor(tmp_path / CURSOR) == CURSOR_READ
