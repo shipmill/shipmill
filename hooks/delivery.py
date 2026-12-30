@@ -1625,8 +1625,12 @@ class Named:
     value: str
 
 
-def _commit_trailers(words: Sequence[str], start: int) -> tuple[list[Named], int | None]:
-    """A git commit's --trailer options from words[start], and the index of its `--`, if any"""
+def _commit_values(
+    words: Sequence[str], start: int, long: str, short: str | None = None
+) -> tuple[list[Named], int | None]:
+    """A git commit's options named long (--trailer), or its letter short (m, alone, bundled
+    as in -am, or with its value in the same word as in -mtext), from words[start], and the
+    index of its `--`, if any"""
     found: list[Named] = []
     i = start
     while i < len(words):
@@ -1634,23 +1638,32 @@ def _commit_trailers(words: Sequence[str], start: int) -> tuple[list[Named], int
         name, eq, attached = word.partition("=")
         if word == "--":
             return found, i
-        if word == "--trailer":
+        if word == long:
             found.append(Named(i, i + 2, words[i + 1] if i + 1 < len(words) else ""))
             i += 1
-        elif eq and name == "--trailer":
+        elif eq and name == long:
             found.append(Named(i, i + 1, attached))
-        elif word in COMMIT_VALUE_OPTIONS:
-            i += 1
-        elif re.fullmatch(r"-[A-Za-z]+", word):
+        elif re.fullmatch(r"-[A-Za-z].*", word, re.DOTALL):
             letters = word[1:]
             for k, ch in enumerate(letters):
-                if ch in COMMIT_OPTIONAL_SHORTS:
+                if not ch.isascii() or not ch.isalpha() or ch in COMMIT_OPTIONAL_SHORTS:
                     break
                 if ch in COMMIT_VALUE_SHORTS:
-                    i += 0 if letters[k + 1 :] else 1
+                    rest = letters[k + 1 :]
+                    if ch == short:
+                        value = rest or (words[i + 1] if i + 1 < len(words) else "")
+                        found.append(Named(i, i + (1 if rest else 2), value))
+                    i += 0 if rest else 1
                     break
+        elif word in COMMIT_VALUE_OPTIONS:
+            i += 1
         i += 1
     return found, None
+
+
+def _commit_trailers(words: Sequence[str], start: int) -> tuple[list[Named], int | None]:
+    """A git commit's --trailer options from words[start], and the index of its `--`, if any"""
+    return _commit_values(words, start, "--trailer")
 
 
 def _no_session(guards: Callable[[Simple], bool]) -> Callable[[Simple, Config, Context], str | None]:
@@ -1684,6 +1697,29 @@ def _session_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
     head = [shlex.quote(w) for k, w in enumerate(cmd.words[:at]) if k not in dropped]
     tail = [shlex.quote(w) for k, w in enumerate(cmd.words) if k >= at and k not in dropped]
     return " ".join([*map(shlex.quote, cmd.assignments), *head, trailer, *tail])
+
+
+# Issue 3928: a line of a -m message that starts with #, after any leading whitespace, which a
+# headless session's Claude Code denies with nothing but "Permission to use Bash has been denied"
+HASH_LINE = re.compile(r"[ \t]*#")
+
+
+def _message_hash_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
+    """A git commit whose -m or --message value, any of them, has a line starting with # (issue
+    3928); instead, reword that line and run the commit again, with the trailer session-trailer
+    would add. Its -F file and --trailer values are not read"""
+    call = git_call(cmd)
+    if call is None or cmd.words[call.sub] != "commit":
+        return None
+    messages, _ = _commit_values(cmd.words, call.sub + 1, "--message", "m")
+    line = next((ln for m in messages for ln in m.value.splitlines() if HASH_LINE.match(ln)), None)
+    if line is None:
+        return None
+    run = _session_check(cmd, config, ctx) or cmd.text()
+    return (
+        f"no line of the -m message may start with #, as the line {shlex.quote(line)} does: rewrap it, or write"
+        f" issue N there for #N, then run the reworded commit: {run}"
+    )
 
 
 def _review_writers(words: Sequence[str], start: int) -> tuple[list[Named], int | None]:
@@ -2199,6 +2235,17 @@ RULES = (
     # spec 118, on exactly where app-writes is: an input with no session id first, whose Rule
     # line says so (S-118-3); then the session's own id, which the Instead line names
     Rule("session-trailer", NO_SESSION, "D-132", is_commit, _no_session(is_commit)),
+    # before session-trailer, whose fix is text that ends the rules: its Instead line runs the
+    # commit with the trailer session-trailer would add (issue 3928)
+    Rule(
+        "commit-message",
+        "in a headless session shipmill gate starts, no line of a git commit's -m message starts with #, which Claude"
+        " Code denies with no reason given",
+        "D-82",
+        is_commit,
+        _message_hash_check,
+        gate=True,
+    ),
     Rule(
         "session-trailer",
         f'with app-writes on, each git commit names its session: --trailer "{TRAILER_KEY}: <id>", the id the'
