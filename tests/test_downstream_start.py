@@ -870,6 +870,36 @@ def test_start_still_collects_the_runs_it_started_before_an_unexpected_dispatch_
     assert library.collects == [("main", 12, SHA)]
 
 
+@dataclass
+class RefusingOne(FakeLibrary):
+    """The library, refusing to write one downstream's check"""
+
+    refused: str = "downstream: private-app"
+
+    def create_check(self, sha: str, check: CheckRun) -> int:
+        if check.name == self.refused:
+            raise ShipmillError("gh api -X POST repos/{owner}/{repo}/check-runs failed: (HTTP 403)")
+        return super().create_check(sha, check)
+
+
+def test_start_still_collects_the_runs_it_started_when_a_later_check_cant_be_written(tmp_path: Path) -> None:
+    """#3830: the second downstream's check write fails after the first's run started; start still starts the
+    collector for that run, and exits 2 naming the downstream and the error"""
+    library, api = RefusingOne(), DownstreamApi()
+    with pytest.raises(ShipmillError, match=r"downstream: private-app: .*HTTP 403"):
+        run(library, api, key_file(tmp_path))
+    assert [repo for repo, _, _ in api.dispatched] == [REQUIRED.repo]
+    assert library.check("consumer-app").status is Status.IN_PROGRESS
+    assert library.collects == [("main", 12, SHA)]
+
+
+def test_start_starts_no_collector_when_the_first_check_cant_be_written(tmp_path: Path) -> None:
+    library, api = RefusingOne(refused="downstream: consumer-app"), DownstreamApi()
+    with pytest.raises(ShipmillError, match=r"downstream: consumer-app: .*HTTP 403"):
+        run(library, api, key_file(tmp_path))
+    assert api.dispatched == [] and library.collects == []
+
+
 def test_the_command_refuses_an_empty_actor(tmp_path: Path) -> None:
     gh = LibraryGh(FakeLibrary())
     code, _, err = console(start_argv(checkout(tmp_path), tmp_path / "k", "--actor", ""), gh, DownstreamApi())
