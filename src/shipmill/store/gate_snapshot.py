@@ -34,6 +34,7 @@ from shipmill.domain.items.triage_patch import FLAGS_KEY, PATCH_KEYS, READ_KEY, 
 from shipmill.domain.items.triage_states import states
 from shipmill.policy import role_table
 from shipmill.store.gate_records import malformed, write
+from shipmill.store.kept_report import save_walk
 
 SNAPSHOT = "snapshot.json"
 
@@ -58,7 +59,9 @@ def save_snapshot(
 ) -> None:
     """snapshot.json, written to a temporary file and moved into place, as the gate's other
     state files are, so a session never reads half of one; tier 6's readings in it stay when
-    they were read with these flags (spec 103, Part 3)"""
+    they were read with these flags (spec 103, Part 3). The walked rows go in walked.json beside it
+    too, with what their details say, for `shipmill status` (#3843)"""
+    save_walk(path.parent, at, tiers, walked)
     write(
         path,
         {

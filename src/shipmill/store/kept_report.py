@@ -1,0 +1,130 @@
+"""#3843: the codec of what `shipmill status` answers from, in the gate's state folder: `report.json`, the last
+full live read, which each `status --fresh` writes, and `walked.json`, the rows of the gate's last walk that
+launched a session, written beside `snapshot.json`. Unlike a row there, a row here keeps what its detail
+says (#3818), since `status` reads those fields and never the detail's words.
+
+Both are caches of GitHub (N-2). A file of another form, such as another release's, is one that keeps
+nothing: the next full read, or walk, writes it whole.
+"""
+
+import dataclasses
+import datetime as dt
+import json
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from shipmill.domain.gate.kept_report import KeptReport, KeptWalk, Pull
+from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.grammar import zoned as moment
+from shipmill.domain.items.agent_as_person import Flagged, Record
+from shipmill.domain.items.item import MergeState
+from shipmill.domain.items.triage_shown import TriageRow
+from shipmill.store.gate_records import write
+
+REPORT = "report.json"
+WALKED = "walked.json"
+ROW_KEYS = frozenset({"state", "subject", "detail", "agent", "fix", "heads"})
+PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(Pull))
+
+
+def row_record(row: WatchRow) -> dict[str, object]:
+    """A row with what its detail says, less what only the gate's walk reads"""
+    found: dict[str, object] = {key: value for key, value in row.json().items() if key in ROW_KEYS}
+    said = {"named": row.named, "people": row.people, "to_merge": row.to_merge, "waits": row.waits}
+    return found | {name: value for name, value in said.items() if value}
+
+
+def numbers(value: object) -> tuple[int, ...]:
+    if not isinstance(value, list) or not all(type(n) is int for n in value):
+        raise ValueError(f"expected numbers, got {str(value)[:100]}")
+    return tuple(value)
+
+
+def waits(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:
+    if not isinstance(value, list):
+        raise ValueError(f"expected what each number waits on, got {str(value)[:100]}")
+    found = []
+    for number, on in value:
+        if type(number) is not int or not isinstance(on, list) or not all(isinstance(o, str) for o in on):
+            raise ValueError(f"expected a number and what it waits on, got {number!r} {on!r}")
+        found.append((number, tuple(on)))
+    return tuple(found)
+
+
+def row_of(data: Mapping[str, Any]) -> WatchRow:
+    return dataclasses.replace(
+        WatchRow.of(data),
+        named=numbers(data.get("named", [])),
+        people=waits(data.get("people", [])),
+        to_merge=numbers(data.get("to_merge", [])),
+        waits=waits(data.get("waits", [])),
+    )
+
+
+def pull_of(data: Mapping[str, Any]) -> Pull:
+    if set(data) != PULL_FIELDS or type(data["number"]) is not int:
+        raise ValueError(f"a pull request needs exactly {', '.join(sorted(PULL_FIELDS))}")
+    return Pull(**{**data, "merge": MergeState(data["merge"])})
+
+
+def issue_of(data: Mapping[str, Any]) -> TriageRow:
+    if type(data["number"]) is not int or not isinstance(data["state"], str):
+        raise ValueError(f"an issue needs a number and a state, got {str(data)[:100]}")
+    return TriageRow.of(data)
+
+
+def people_of(data: object) -> Flagged | None:
+    if data is None:
+        return None
+    if not isinstance(data, list):
+        raise ValueError(f"expected records, got {str(data)[:100]}")
+    return Flagged(tuple(Record(str(url), str(author)) for url, author in data))
+
+
+def report_of(data: Mapping[str, Any]) -> KeptReport:
+    return KeptReport(
+        moment(data["at"], "at"),
+        tuple(row_of(r) for r in data["rows"]),
+        tuple(issue_of(i) for i in data["issues"]),
+        tuple(pull_of(p) for p in data["pulls"]),
+        people_of(data["people"]),
+    )
+
+
+def walk_of(data: Mapping[str, Any]) -> KeptWalk:
+    return KeptWalk(moment(data["at"], "at"), numbers(data["tiers"]), tuple(row_of(r) for r in data["rows"]))
+
+
+def cached[Found](path: Path, of: Callable[[Mapping[str, Any]], Found]) -> Found | None:
+    """What of makes of the file; None from one that is missing or of another form (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return of(data) if isinstance(data, dict) else None
+    except OSError, ValueError, KeyError, TypeError, AttributeError:  # a JSON or UTF-8 error is a ValueError
+        return None
+
+
+def load_report(state: Path) -> KeptReport | None:
+    return cached(state / REPORT, report_of)
+
+
+def load_walk(state: Path) -> KeptWalk | None:
+    return cached(state / WALKED, walk_of)
+
+
+def save_report(state: Path, report: KeptReport) -> None:
+    people = None if report.people is None else [[r.url, r.author] for r in report.people.records]
+    found = {
+        "at": report.at.isoformat(),
+        "rows": [row_record(r) for r in report.rows],
+        "issues": [dataclasses.asdict(i) for i in report.issues],
+        "pulls": [dataclasses.asdict(p) for p in report.pulls],
+        "people": people,
+    }
+    write(state / REPORT, found)
+
+
+def save_walk(state: Path, at: dt.datetime, tiers: Sequence[int], rows: Sequence[WatchRow]) -> None:
+    found = {"at": at.isoformat(), "tiers": sorted(set(tiers)), "rows": [row_record(r) for r in rows]}
+    write(state / WALKED, found)

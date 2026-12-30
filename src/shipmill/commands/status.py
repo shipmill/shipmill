@@ -2,12 +2,13 @@
 factory. A heading with the verdict (STUCK, WAITS ON YOU, WORKING, IDLE), then one line per thing
 worth knowing, each reason for the verdict among them, and each item a direct link.
 
-`read` makes every read once, in this process: the settings committed at origin/HEAD through
-`policy.load` (#3237), `state watch`'s rows and this host's two sections of them, `state triage`'s
-rows, the open pull requests, and this host's gate. The verdict and the lines are worked out from those
-facts (`report`), with nothing read. This host's machinery is read through the checks `shipmill
-factory` prints (spec 044), each on its own, summed up on one `factory` line (D-55). `--rows` gives the
-watch's rows alone. It imports nothing of the gate, and reads no worktree (D-55, D-66)"""
+`read` takes the settings committed at origin/HEAD through `policy.load` (#3237) and this host's gate and
+sections, each read on every run, and the GitHub facts as this host keeps them, naming their age (#3843,
+`ops.status_facts`). With `--fresh`, or with no gate here to keep a record, it reads those live, once, in this
+process: `state watch`'s rows, `state triage`'s rows and the open pull requests. The verdict and the lines
+are worked out from those facts (`report`), with nothing read. This host's machinery is read through the
+checks `shipmill factory` prints (spec 044), each on its own, summed up on one `factory` line (D-55).
+`--rows` gives the watch's rows alone. It imports nothing of the gate, and reads no worktree (D-55, D-66)"""
 
 import argparse
 import dataclasses
@@ -33,8 +34,11 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate import watch_host
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
+from shipmill.domain.gate.kept_report import Kept, KeptReport, Open
+from shipmill.domain.gate.kept_report import Pull as Pull
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.start_record import start_of
 from shipmill.domain.gate.triage_line import TriageIssue, kept_of
@@ -47,11 +51,12 @@ from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import UPGRADE
+from shipmill.domain.items.listing import Listing
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
-from shipmill.forge import gh_call, person_reads
+from shipmill.forge import gh_call, item_list, person_reads
 from shipmill.forge.agent_as_person import read as read_agent_as_person
 from shipmill.forge.labelled_issues import labelled_command, parse_labelled
 from shipmill.forge.landing_branch import gh_read as gh_read
@@ -60,11 +65,13 @@ from shipmill.forge.landing_branch import read_branch as read_branch
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout, workflow_files
 from shipmill.host.claude import inspect
+from shipmill.host.disk import mounts
 from shipmill.host.gate_checkout import read_main as read_main
 from shipmill.host.git import Git
 from shipmill.host.launchd import host_run
 from shipmill.host.origin_head import state_folder
 from shipmill.host.repo_checkout import repo_of, top_of
+from shipmill.ops import status_facts
 from shipmill.ops.host_checks import (
     CANT,
     CHECKOUT_MISSING,
@@ -95,6 +102,7 @@ from shipmill.ops.host_checks import row_fix as row_fix
 from shipmill.ops.host_checks import saved_edits as saved_edits
 from shipmill.ops.host_checks import sessions_check as sessions_check
 from shipmill.ops.host_checks import shipmill_check as shipmill_check
+from shipmill.ops.status_facts import CLOSED_STATES as CLOSED_STATES
 from shipmill.policy import requires, role_table
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Filler, Mode, RolesConfig
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, EnvironmentName, Hold, Source, StageKind, StageLevel
@@ -110,6 +118,7 @@ from shipmill.policy.triage_settings import TriageSettings
 from shipmill.policy.upgrade_catalogue import pending
 from shipmill.policy.upgrade_issue import Offer, offers
 from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
+from shipmill.store.cache import read_listing
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
     gate_cli_of,
@@ -120,6 +129,8 @@ from shipmill.store.gate_job import parse_job as parse_job
 from shipmill.store.gate_job import parse_waketime as parse_waketime
 from shipmill.store.gate_records import PRUNE, load_prune
 from shipmill.store.gates import app_login
+from shipmill.store.kept_facts import load_kept, load_open
+from shipmill.store.kept_report import save_report
 from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
@@ -262,7 +273,6 @@ CLOSED_LINES = (
     ("verify close", "VERIFY_CLOSED", ": run its ## Check"),
     ("recheck close", "DECLINE_RECHECK", ": its non-goal is gone"),
 )
-CLOSED_STATES = {state for _, state, _ in CLOSED_LINES}
 # spec 053: watch_state.py's ISSUES row for an approved spec nobody split, `SPEC_UNSPLIT S-NNN <title> (<path>): ...`
 SPEC_UNSPLIT = "SPEC_UNSPLIT"
 # the needs-decision items share one fix, shown once after the group (S-011-12)
@@ -274,26 +284,6 @@ READY_LABEL = label_registry.READY
 # labels case-blind, human counting as role:maintainer (spec 036)
 MAINTAINER_LABELS = frozenset({label_names.HUMAN, label_names.ROLE + MAINTAINER})
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
-
-
-@dataclass(frozen=True, slots=True)
-class Pull:
-    """An open pull request; merge is GitHub's mergeStateStatus (spec 166 Part 5 step 10: the
-    item model's `MergeState`), base its base branch, ready whether it is labelled shipmill-ready
-    (spec 040), maintainer whether it is labelled role:maintainer or human, which counts as it
-    (spec 036, D-153)"""
-
-    number: int
-    draft: bool
-    merge: MergeState
-    base: str
-    ready: bool = False
-    maintainer: bool = False
-    # spec 130: labelled needs-decision, its head branch (None: not read), and whether that head
-    # is in another repo, which the start predicate's stack clause reads
-    asked: bool = False
-    branch: str | None = None
-    fork: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,6 +322,8 @@ class Facts:
     refused: tuple[RefusedKey, ...] = ()  # spec 052, R-16: the keys the settings refused, from policy.load
     # S-094-4: spec 036's resolved maintainer role, whose assigned items wait on them (#1641)
     maintainer: tuple[Filler, ...] = ()
+    read: str | None = None  # #3843: how old the facts are, part by part, or why they were read live
+    released: bool = True  # #3843: whether some read here covers the releases, so their silence means they are ok
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,7 +759,8 @@ def repo_line(facts: Facts) -> str:
         if r.state in RELEASE_PROBLEMS:
             problems.append(f"{r.state} {r.run or r.subject}")  # #3818: a BOT_FAILED row's failed run
     at = f" {facts.version.text()}" if facts.version.tag is not None else f", {facts.version.text()}"
-    return line_of("repo", f"{state}{at}, {'; '.join(problems) or 'release ok'}")
+    silent = "release ok" if facts.released else "release not read yet"
+    return line_of("repo", f"{state}{at}, {'; '.join(problems) or silent}")
 
 
 def _subject_item(repo: str, r: Row) -> str:
@@ -1056,6 +1049,7 @@ def report(facts: Facts) -> Report:
     found, reasons, working = verdict(facts)
     open_ = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
     lines = [
+        *([] if facts.read is None else [line_of("facts", facts.read)]),
         *repo_lines(facts),
         *autonomy_lines(facts),
         *item_lines(facts),
@@ -1142,6 +1136,11 @@ def watch(asked: WatchAsked, top: Path, now: dt.datetime, config: WatchConfig | 
     return read_watch(asked, top, now, configured=lambda _: config)
 
 
+def open_items(repo: str, top: Path) -> Listing:
+    """The open items' list read (spec 123), its two pages of GraphQL"""
+    return item_list.read(repo, item_list.checkout_graphql(top))
+
+
 HOST_SECTIONS = ("sessions", "shipmill")  # #745: this host's rows, a check each, read on their own
 
 
@@ -1161,6 +1160,8 @@ class Host:
     settle: Settle = settle
     apps: Callable[[str, Path | None, Path], tuple[Callable[[int, Path], Identity], LoginOf]] = app_checks
     watch: Watch = watch
+    listing: Callable[[str, Path], Listing] = open_items
+    mounts: Callable[[], str] = mounts
     triage: Callable[[TriageAsked, Path, dt.datetime], Triage] = read_triage
     gate_cli: Callable[[str, Path | None, Path], GateCli | None] = gate_cli_of
     cli: Callable[[], str] = lambda: importlib.metadata.version("shipmill")
@@ -1187,12 +1188,17 @@ class Status(ops.Result):
     autonomy: tuple[Mapping[str, object], ...]
     checks: tuple[Mapping[str, object], ...]
     notes: tuple[str, ...]
+    # #3843: when each part of the facts was read, at null for a part this host has no record of; and how
+    # old they are in words, null on a live read
+    facts: tuple[Mapping[str, object], ...] = ()
+    age: str | None = None
     refused: tuple[Mapping[str, str], ...] = ()  # S-052-11: the config's refused keys, as autonomy gives them
     saved_edits: tuple[str, ...] = ()  # D-251: the folders of tracked changes the gate set aside, until deleted
 
     @property
     def heading(self) -> str:
-        return f"{self.repo} ({github(self.repo)}): {self.verdict}"
+        said = f"{self.repo} ({github(self.repo)}): {self.verdict}"
+        return said if self.age is None else f"{said}, from {self.age}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1208,11 +1214,12 @@ class StatusRows(ops.Result):
 
 @dataclass(frozen=True)
 class Asked:
-    """What one status run is asked: the repo, owner/name, else the checkout's GitHub origin, and
-    whether it gives the watch's rows alone"""
+    """What one status run is asked: the repo, owner/name, else the checkout's GitHub origin,
+    whether it gives the watch's rows alone, and whether it reads everything live (#3843)"""
 
     repo: str | None = None
     rows: bool = False
+    fresh: bool = False
 
 
 def bot_login(repo: str, agents: AgentsConfig | None, host: Host, login: LoginOf, notes: list[str]) -> str | None:
@@ -1230,11 +1237,73 @@ def bot_login(repo: str, agents: AgentsConfig | None, host: Host, login: LoginOf
     return app_login(repo, None if agents is None else agents.app_id, host.home, host.platform, read)
 
 
+@dataclass(frozen=True, slots=True)
+class Found:
+    """What the picture is drawn from, read live or put together from what this host keeps (#3843): the
+    watch's rows without this host's sections, triage's rows, the open pull requests, the items an agent
+    wrote as a person, the `facts` line, each part's time, and the age the heading says, None on a live read"""
+
+    rows: tuple[WatchRow, ...]
+    issues: Sequence[TriageRow]
+    pulls: Sequence[Pull]
+    people: Flagged | None
+    line: str
+    parts: tuple[Mapping[str, object], ...]
+    age: str | None = None
+
+
+NO_GATE = "read live: no gate of this repo keeps a record on this host"
+NO_RECORD = "read live: this host's gate has kept no read of the issues yet"
+FRESH = "read live, as --fresh asks"
+
+
+def gate_here(gate: Gate, state: Path | None) -> bool:
+    """Whether a gate of the repo runs on this host and keeps its record: its last tick's, and on a Mac its
+    launchd job, one that can't be read included, since that is the gate check's error (S-044-4)"""
+    if state is None or (gate.tick is None and gate.tick_error is None):
+        return False
+    return not gate.launchd or gate.job is not None or gate.job_error is not None
+
+
+def dead_sessions(repo: str, gate: Gate) -> tuple[WatchRow, ...]:
+    """GATE_SESSIONS_DEAD (#500) as the full report reads it, from the gate's log as it is now"""
+    log = None if gate.job is None else gate.job.files.log
+    if log is None or not log.is_file():
+        return ()
+    text = log.read_text(encoding="utf-8", errors="replace")
+    return tuple(watch_host.dead_rows(watch_host.gate_label(repo), text, str(log), os.getuid()))
+
+
+def with_open(kept: Kept, repo: str, top: Path, state: Path, gate: Gate, host: Host, notes: list[str]) -> Kept:
+    """kept with the open items' list, read once from GitHub when the item cache keeps none (D-211), as after a
+    write, which drops it, and kept there for the next reader. A read that fails is a note: the rest still answers"""
+    if kept.open is not None:
+        return kept
+    began = host.now()
+    try:
+        found = read_listing(state, repo, gate.login, partial(host.listing, repo, top), host.now, host.mounts)
+        listed = load_open(state, repo, host.mounts)
+    except ShipmillError as exc:
+        notes.append(f"the open items weren't listed, so one closed since may still show: {first_line(exc)}")
+        return kept
+    return dataclasses.replace(kept, open=listed or Open(began, found.listing, {}))
+
+
+def from_kept(repo: str, kept: Kept, now: dt.datetime, loop: Sequence[WatchRow]) -> Found:
+    """#3843: the picture's facts from what this host keeps. loop: the gate's launchd job's rows, read now"""
+    shown = status_facts.together(repo, kept)
+    line, parts = shown.value(now, cli_command()), tuple(part.record() for part in shown.parts)
+    return Found((*shown.rows, *loop), shown.issues, shown.pulls, shown.people, line, parts, shown.age(now))
+
+
 def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusRows:
-    """The picture of the checkout at root's repo, or with `rows` the watch's rows alone. The settings
-    are read once, at origin/HEAD (#3237), and the roles from them as the gate's reads take them
-    (S-036-5); every GitHub read is run as `host.settle` says (spec 112). Each part of this host's
-    machinery that can't be read is its check's error, never the report's end (D-55)"""
+    """The picture of the checkout at root's repo, or with `rows` the watch's rows alone, always read live.
+    #3843: the picture's GitHub facts are what this host keeps (the last full read, the gate's walk, sweep and
+    triage readings, the item cache), each with its age, unless `fresh` asks for the full live read or no gate
+    here keeps a record; a live read is kept for the next run where a gate runs. The settings are read once, at
+    origin/HEAD (#3237), and the roles from them as the gate's reads take them (S-036-5); every GitHub read is
+    run as `host.settle` says (spec 112). Each part of this host's machinery is read on every run, and one that
+    can't be read is its check's error, never the report's end (D-55)"""
     host = host or Host()
     top, git = top_of(root, host.git_env, NAME)
     repo = repo_of(top, git, asked.repo, NAME)
@@ -1249,33 +1318,57 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
     now = host.now()
     state = state_folder(top)
     check, login_of = host.apps(repo, state, host.home)
+    flags = tuple(r.value for r in resolved)
+
+    def bot_of(gate: Gate | None) -> str | None:
+        """#311: --rows, or a failed check, still count the App's questions"""
+        known = None if gate is None else gate.login
+        return bot_login(repo, agents, host, login_of, notes) if known is None else known
+
+    def watched(bot: str | None, no_host: bool) -> Watched:
+        asked_watch = WatchAsked(repo, bot_login=bot, role=flags, no_host=no_host)
+        found = host.watch(asked_watch, top, now, config.watched(top))
+        notes.extend(found.notes)
+        return found
+
+    def live(gate: Gate, why: str) -> Found:
+        """Every GitHub read, as each run made them before #3843"""
+        bot = bot_of(gate)
+        rows = watched(bot, True).rows
+        app_id = None if agents is None else agents.app_id  # S-012-7, S-012-8: only as an App
+        people = None if app_id is None else read_agent_as_person(repo, gh_call.run, now, app_id)
+        roles_table = role_table.parsed(list(flags)) if flags else None
+        setup = TriageSettings.of(config.settings).setup(repo, bot, roles_table)
+        issues = host.triage(TriageAsked(repo, setup, roles=flags), top, now).rows
+        parts = ({"part": "everything", "at": now.isoformat()},)
+        return Found(rows, issues, read_pulls(repo), people, why, parts)
+
     with gh_call.environment(reads.env), gh_call.executing(host.gh):
-        gate = None if asked.rows else host_gate(repo, config, host, state, check)
-        bot = None if gate is None else gate.login
-        if bot is None:  # #311: --rows, or a failed check, still count the App's questions
-            bot = bot_login(repo, config.agents, host, login_of, notes)
-        flags = tuple(r.value for r in resolved)
-        asked_watch = WatchAsked(repo, bot_login=bot, role=flags, no_host=not asked.rows)
-        watched = host.watch(asked_watch, top, now, config.watched(top))
-        notes += watched.notes
-        if gate is None:
-            return StatusRows(NAME, repo, watched.action, watched.rows, tuple(notes))
-        rows = watched.rows + host_rows(repo, top, now, host)
+        if asked.rows:
+            found_rows = watched(bot_of(None), False)
+            return StatusRows(NAME, repo, found_rows.action, found_rows.rows, tuple(notes))
+        gate = host_gate(repo, config, host, state, check)
+        here = gate_here(gate, state)
+        kept = Kept() if state is None or not here or asked.fresh else load_kept(state, repo, host.mounts)
+        if kept.answers and state is not None:
+            kept = with_open(kept, repo, top, state, gate, host, notes)
+            found = from_kept(repo, kept, now, dead_sessions(repo, gate))
+        else:
+            found = live(gate, FRESH if asked.fresh else NO_RECORD if here else NO_GATE)
+            if here and state is not None:
+                pulls, issues = tuple(found.pulls), tuple(found.issues)
+                save_report(state, KeptReport(now, found.rows, issues, pulls, found.people))
+        rows = found.rows + host_rows(repo, top, now, host)
         failed = {section: error for section, error in host_failures(rows)}
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
         rows = tuple(r for r in rows if r.state != FAILED_SECTION)
-        app_id = None if gate.agents is None else gate.agents.app_id  # S-012-7, S-012-8: only as an App
-        people = None if app_id is None else read_agent_as_person(repo, gh_call.run, now, app_id)
-        main = read_main(git, landing_branch(repo, config.settings))
-        roles_table = role_table.parsed(list(flags)) if flags else None
         settings = config.settings
-        setup = TriageSettings.of(settings).setup(repo, bot, roles_table)
-        triage = host.triage(TriageAsked(repo, setup, roles=flags), top, now)
+        main = read_main(git, landing_branch(repo, settings))
         facts = Facts(
             repo=repo,
             rows=rows,
-            issues=[issue_of(r) for r in triage.rows],
-            pulls=read_pulls(repo),
+            issues=[issue_of(r) for r in found.issues],
+            pulls=found.pulls,
             main=main,
             version=describe(git, main.remote),
             gate=gate,
@@ -1283,27 +1376,31 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             now=now,
             checkout=top,
             command=cli_command(),
-            agent_as_person=people,
+            agent_as_person=found.people,
             upgrades=read_upgrades(repo, config, workflows=partial(workflow_files.at_origin_head, root)),
             autonomy=AutonomyPolicy() if settings is None else settings.autonomy,
             environments=() if settings is None else tuple(EnvironmentName(name) for name in settings.environments),
             refused=() if settings is None else settings.refused,  # S-052-9, R-16: as policy.load refused them
             maintainer=maintainer_of(resolved),
+            read=found.line,
+            released=found.age is None or kept.report is not None,
         )
-    found = report(facts)
+    said = report(facts)
     levels = stage_levels(facts.autonomy, facts.environments, facts.rows)
     return Status(
         NAME,
         repo,
-        found.verdict.text,
+        said.verdict.text,
         any(r.action for r in rows),
-        tuple(found.reasons),
-        tuple(found.working),
-        tuple(found.lines),
+        tuple(said.reasons),
+        tuple(said.working),
+        tuple(said.lines),
         tuple(r.json() for r in rows),
         tuple(level.record() for level in levels),
         tuple(c.record() for c in host_checks(facts)),
         tuple(notes),
+        found.parts,
+        found.age,
         tuple(key.record() for key in facts.refused),
         tuple(str(path) for path in facts.gate.saved_edits),
     )
@@ -1351,7 +1448,15 @@ def run(argv: Sequence[str], host: Host | None = None) -> Status | StatusRows:
     parser.add_argument(
         "slug", nargs="?", metavar="owner/name", help="the GitHub repo (default: origin's); --repo is its checkout"
     )
-    parser.add_argument("--rows", action="store_true", help="print the watch's rows, this host's included, instead")
+    parser.add_argument(
+        "--rows", action="store_true", help="print the watch's rows, this host's included, instead, read live"
+    )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="read everything live from GitHub, which takes minutes on a large repo, and keep it for the next run"
+        " (default: what this host's gate keeps, with its age)",
+    )
     # S-161-17: dropped (D-205), each refused naming what to run instead
     parser.add_argument("--item", metavar="REF", help=argparse.SUPPRESS)
     parser.add_argument("--summary", action="store_true", help=argparse.SUPPRESS)
@@ -1362,4 +1467,4 @@ def run(argv: Sequence[str], host: Host | None = None) -> Status | StatusRows:
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, gone)
     if args.rows and args.json:
         parser.error("--rows goes without --json: it prints the watch's rows, as JSON off a terminal")
-    return read(Asked(args.slug, args.rows), args.repo, host)
+    return read(Asked(args.slug, args.rows, args.fresh), args.repo, host)

@@ -1,0 +1,100 @@
+"""#3843: what `shipmill status` answers from instead of GitHub, as this host's state folder keeps it: the
+last full live read (`KeptReport`) and the rows of the gate's last walk that launched a session
+(`KeptWalk`), beside the gate's sweep, its triage readings (`Readings`) and the item cache's list of the open
+items (`Open`), each with when it was read. `store.kept_facts` reads them, and `ops.status_facts` puts them
+together.
+"""
+
+import datetime as dt
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from shipmill.domain.gate.walk_records import Swept
+from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.items.agent_as_person import Flagged
+from shipmill.domain.items.item import MergeState, PullFacts
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.listing import Listing
+from shipmill.domain.items.triage_shown import TriageRow
+
+
+@dataclass(frozen=True, slots=True)
+class Pull:
+    """An open pull request; merge is GitHub's mergeStateStatus (spec 166 Part 5 step 10: the
+    item model's `MergeState`), base its base branch, ready whether it is labelled shipmill-ready
+    (spec 040), maintainer whether it is labelled role:maintainer or human, which counts as it
+    (spec 036, D-153)"""
+
+    number: int
+    draft: bool
+    merge: MergeState
+    base: str
+    ready: bool = False
+    maintainer: bool = False
+    # spec 130: labelled needs-decision, its head branch (None: not read), and whether that head
+    # is in another repo, which the start predicate's stack clause reads
+    asked: bool = False
+    branch: str | None = None
+    fork: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class KeptReport:
+    """What a full live read found: the watch's rows without this host's sections, triage's rows, the open
+    pull requests, and the items an agent wrote as a person, None when that wasn't read (no App)"""
+
+    at: dt.datetime
+    rows: tuple[WatchRow, ...]
+    issues: tuple[TriageRow, ...]
+    pulls: tuple[Pull, ...]
+    people: Flagged | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class KeptWalk:
+    """The rows of the tiers one walk of the gate read, and which tiers those are: a tier it read without a
+    row had nothing to act on"""
+
+    at: dt.datetime
+    tiers: tuple[int, ...]
+    rows: tuple[WatchRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Readings:
+    """The gate's newest triage read: the open issues' rows"""
+
+    at: dt.datetime
+    issues: tuple[TriageRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Open:
+    """The item cache's list of the open items, and what it knows of each pull request in it"""
+
+    at: dt.datetime
+    listing: Listing
+    pulls: Mapping[int, PullFacts]
+
+    def labelled(self, label: str) -> frozenset[int]:
+        return frozenset(n for n, item in self.listing.items.items() if label in item.labels)
+
+    @property
+    def requests(self) -> frozenset[int]:
+        return frozenset(n for n, item in self.listing.items.items() if item.kind is Kind.PULL)
+
+
+@dataclass(frozen=True, slots=True)
+class Kept:
+    """What this host keeps of the repo, each part None when it keeps none"""
+
+    report: KeptReport | None = None
+    walk: KeptWalk | None = None
+    swept: Swept | None = None
+    readings: Readings | None = None
+    open: Open | None = None
+
+    @property
+    def answers(self) -> bool:
+        """Whether there is enough to answer from: the issues as some read placed them"""
+        return self.report is not None or self.readings is not None

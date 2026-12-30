@@ -385,6 +385,10 @@ def incident_rows(
     return rows
 
 
+def hold_fix(number: int, repo: str) -> str:
+    return f"close #{number} when the factory may go on: gh issue close {number} -R {repo}"
+
+
 def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[WatchRow]:
     """The open holds; the fix is the person's decision to lift one (D-15), never an agent's"""
     return [
@@ -392,7 +396,7 @@ def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[WatchRow
             "HOLD",
             f"#{i.number}",
             f"{i.title}; opened by @{i.author} {age(now - i.created)} ago ({i.created:%Y-%m-%d %H:%M} UTC)",
-            f"close #{i.number} when the factory may go on: gh issue close {i.number} -R {repo}",
+            hold_fix(i.number, repo),
         )
         for i in issues
         if HOLD in i.labels

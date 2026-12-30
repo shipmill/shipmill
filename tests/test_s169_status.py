@@ -239,6 +239,8 @@ def test_s169_31_json_is_one_object_with_the_verdict_its_reasons_and_the_stages(
         "autonomy",
         "checks",
         "notes",
+        "facts",
+        "age",
         "refused",
         "saved_edits",
     }
@@ -264,8 +266,9 @@ def test_s169_31_text_is_the_heading_and_the_summary(tmp_path: Path) -> None:
     ran = shipmill(host(tmp_path, Reads(issues=(issue,))), "--repo", str(root), "status", "--text")
     lines = ran.out.splitlines()
     assert lines[0] == f"{REPO} ({URL}): STUCK"
-    assert lines[1] == f"  repo           in sync at v1.0.0, BOT_FAILED {REPO}"
-    assert lines[2] == "                 fix: rerun it"
+    assert lines[1] == "  facts          read live: no gate of this repo keeps a record on this host"  # S-009-30
+    assert lines[2] == f"  repo           in sync at v1.0.0, BOT_FAILED {REPO}"
+    assert lines[3] == "                 fix: rerun it"
     assert f"  to triage      #4 {URL}/issues/4" in lines
     assert "  factory        OK" in lines
 
@@ -371,7 +374,7 @@ def test_3237_a_checkout_behind_origin_reports_the_autonomy_and_fixes_of_origins
     reads = Reads((OPEN, VERSION))
     ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--text")
     lines = ran.out.splitlines()
-    assert lines[1].startswith(f"  repo           1 behind: git -C {root} pull --ff-only")
+    assert lines[2].startswith(f"  repo           1 behind: git -C {root} pull --ff-only")
     (autonomy,) = [line for line in lines if line.startswith("  autonomy")]
     assert " land act " in f"{autonomy} "
     assert "  landing        act: the gate merges pull requests on green CI" in lines
