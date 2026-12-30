@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.gate.gate_records import age
-from shipmill.domain.gate.watch_facts import Issue, Run, WatchRefused
+from shipmill.domain.gate.watch_facts import Issue, Job, Run, WatchRefused
 from shipmill.domain.gate.watch_release import version_key
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import ACTIVE, skill_fix
@@ -273,15 +273,6 @@ class ActiveRun:
     created: dt.datetime
     url: str
     id: int
-
-
-@dataclass(frozen=True)
-class Job:
-    """A job of an active run, as its RUNS_ACTIVE row names it (#1014)"""
-
-    name: str
-    status: str
-    started: dt.datetime | None
 
 
 def active_rows(

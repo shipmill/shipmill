@@ -65,6 +65,34 @@ null.
 | `UNTRUSTED` | review them in an interactive session: `/shipmill:github-issue-triage <repo>` for issues, `/shipmill:github-pr-triage <repo>` for pull requests |
 | `PRS_OPEN`, by the effective `[autonomy] land` (S-040-9, S-040-11; it replaced the deprecated `[agents] prs`) | with no `[agents]`: `add [agents] to .github/shipmill.toml for a gate to land them, or land them by hand: /shipmill:github-pr-triage <repo>`; under `observe`: `set land = "propose" or "act" in [autonomy], or land them by hand: /shipmill:github-pr-triage <repo>`; under `propose`: `merge each pull request labelled shipmill-ready once you have read it, or set land = "act" in [autonomy] in .github/shipmill.toml`; under `act`, none |
 
+Amended by #2393: a `BOT_FAILED` row for a failed release run whose version tag already
+landed no longer gets `gh run rerun <id> --failed -R <repo>`, which land refuses with
+`<tag> exists on origin already`. The tag is the run's when land made its release commit on
+the run's head commit: the tag's commit's first parent, read from the checkout, is the head SHA
+the run's jobs carry. Never the order runs started in or their clocks: a run a merge started
+during the run's CI, or land's own push started seconds after the tag, has another head, and
+so does a newer run that failed in its CI without tagging, which keeps its rerun. Only a tag
+created since the run started (a minute early, for the runner's clock) can be its, so a run with
+none reads nothing more; a run whose jobs can't be read, or a tag whose parent can't, gets the
+landed fix. Its fix reads `<tag> is on origin already, so land refuses a rerun of run <id>;
+finish the release instead: ` and then what is left, in land's order, from the policy's rule
+for the lanes that cut the tag (the stable lane and hotfix for a stable version, rc for a
+pre-release, dev for a `.devN`) and their `[environments]`: the GitHub release when the lane
+makes one and the tag has none (`shipmill notes --version <v> > <tag>-notes.md, then gh
+release create <tag> -R <repo> --verify-tag --title <title> --notes-file <tag>-notes.md`,
+`--prerelease` for a pre-release), then the lane's `dispatch` workflows started (`gh workflow
+run <workflow> --ref <branch> -f tag=<tag> -R <repo>`) and each environment's deploy started
+on the tag (`gh workflow run <workflow> --ref <tag> -f tag=<tag> -f environment=<name> -R
+<repo>`); with the release there, the tag's publish: nothing once PyPI lists it, `wait for its
+<workflow> run to finish` while its `PUBLISHING` row's grace period lasts, the rerun of the
+failed run on the tag the `NOT_PUBLISHED` row's lookup finds, else the `dispatch` workflows
+started again; then each deploy, `unless a <workflow> run on <tag> deployed <name> already, `;
+then `once <tag> is published, ` the lane's `after_publish` workflows started on the branch;
+and last `gh run view <id> --log-failed -R <repo> shows where land stopped`. When the run's
+only failed jobs are land.yml's jobs after land (`close-proposal`, `cleanup`, `upgrade`,
+`milestone`), the rerun reruns them alone and stays the fix. A release run that failed before
+its tag reached origin keeps the rerun, and so does `OPERATE_FAILED`.
+
 The other consumers of the rows:
 
 - `src/shipmill/gate.py` keeps its fingerprint (state, subject, detail) and its session
@@ -186,6 +214,7 @@ waiting it is unchanged.
   code and finds the fix the table under Behaviour names
 - S-011-4: a `BOT_FAILED` or `OPERATE_FAILED` row's fix is `gh run rerun <id> --failed -R
   <repo>` with the id of the run its detail links
+  - Amended by #2393: a failed release run whose version tag landed (the tag's commit's first parent is the run's head commit, never matched by start order or clocks) gets the landed-tag fix the Behaviour table's amendment names (the GitHub release, the publish, the lane's environment deploys, then the after_publish workflows, from the policy's lanes and `[environments]`), never a rerun land refuses, unless its only failed jobs come after land (`close-proposal`, `cleanup`, `upgrade`, `milestone`), read from the run's jobs only when a tag was created since it started, which keep the rerun
 - S-011-5: a `NOT_PUBLISHED` row's fix is `gh run rerun <id> --failed -R <repo>` when the
   newest finished run on the tag failed, and the `gh run list -R <repo> --branch <tag>`
   decision otherwise
@@ -306,7 +335,7 @@ test for every criterion.
 - S-011-1: `test_s011_1_every_json_line_adds_a_fix_and_keeps_the_rest`, passing; `Row.json()` adds `fix` beside the four keys
 - S-011-2: `test_s011_2_every_action_state_is_fixed_and_a_fixed_row_needs_its_fix`, passing; `FIXED = ACTION | {"HOLD", "WORKTREE_STALE", "UNTRUSTED"}` and `Row.__post_init__` raises without a fix
 - S-011-3: `test_s011_3_each_fixed_state_carries_the_fix_behaviour_names`, passing
-- S-011-4: `test_s011_4_a_failed_runs_fix_reruns_the_run_its_detail_links`, passing; `rerun_fix` reads the id from the run URL
+- S-011-4: `test_s011_4_a_failed_runs_fix_reruns_the_run_its_detail_links`, passing; `rerun_fix` reads the id from the run URL. Amended by #2393: `tests/test_s011_4_landed_tag.py`'s `test_s011_4_a_failed_release_run_whose_tag_landed_names_what_is_left`, `test_s011_4_a_landed_run_without_its_github_release_names_the_release_first`, `test_s011_4_a_landed_runs_fix_waits_while_its_publish_may_still_run`, `test_s011_4_a_landed_run_whose_only_failed_jobs_follow_land_keeps_the_rerun`, `test_s011_4_a_run_that_failed_before_its_tag_reached_origin_keeps_the_rerun`, `test_s011_4_the_landed_steps_come_from_the_policy_lanes_that_cut_the_tag` and `test_s011_4_the_landed_reads_go_through_the_forge` prove the landed-tag fix; `tests/test_s011_4_landed_tag_run.py`'s `test_s011_4_a_tag_is_the_runs_whose_head_its_release_commit_was_made_on`, `test_s011_4_clock_skew_never_moves_a_tag_to_the_run_lands_push_started`, `test_s011_4_a_newer_run_that_failed_in_ci_keeps_its_own_rerun`, `test_s011_4_a_run_whose_land_never_ran_keeps_its_rerun_on_a_shared_head`, `test_s011_4_a_tag_older_than_the_run_reads_nothing`, `test_s011_4_a_tag_naming_no_version_land_cuts_is_never_the_runs`, `test_s011_4_unreadable_linkage_names_the_steps_as_unreadable_jobs_do`, `test_s011_4_the_landed_fix_names_the_lanes_environment_deploys_in_lands_order`, `test_s011_4_the_deploys_come_from_the_policys_environments_for_the_tags_lane` and `test_s011_4_the_linkage_reads_the_jobs_head_and_the_tags_parent` prove the tag is matched by head commit and the deploys are named
 - S-011-5: `test_s011_5_a_missing_releases_fix_reruns_a_failed_publish_or_says_where_to_look`, passing
 - S-011-6: dropped in #731; `test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix` checks the fix that replaced it in #1674, one pointing at `shipmill worktrees`
 - S-011-7: `test_s011_7_open_prs_carry_a_fix_by_the_land_level`, passing (amended by #693 after #691 moved the fix to `[autonomy] land`)

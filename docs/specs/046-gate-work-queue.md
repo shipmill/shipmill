@@ -84,7 +84,7 @@ check already holds costs no further read.
 | Tier | Items | Read |
 |---|---|---|
 | 1 | INCIDENT_OPEN, OPERATE_FAILED: production is broken | none: the change check's incidents and runs |
-| 2 | BOT_FAILED, NOT_PUBLISHED, WORK_BRANCH_STALE, BOT_STALLED: the release lane is broken | BOT_FAILED none (the runs); NOT_PUBLISHED one PyPI read for the newest tag; WORK_BRANCH_STALE the work branches; BOT_STALLED from the last sweep |
+| 2 | BOT_FAILED, NOT_PUBLISHED, WORK_BRANCH_STALE, BOT_STALLED: the release lane is broken | BOT_FAILED none (the runs), save for a failed release run with a version tag created since it started (amended by #2393): that run's jobs, whose head commit says whether the tag's release commit was made on it, and, for a tag that is its own, the tag's GitHub release and the runs on the tag, read once with NOT_PUBLISHED's; NOT_PUBLISHED one PyPI read for the newest tag; WORK_BRANCH_STALE the work branches; BOT_STALLED from the last sweep |
 | 3 | PRS_OPEN (unless `[autonomy] land` is observe, S-040-9): finished work waits to land | none: the change check's open pull requests, except one batched read of the comments of those labelled `needs-decision` or `decided` |
 | 4 | VETOED and triage's `DECIDED`: the maintainer answered, and the work waits on the agents | the open items labelled `needs-decision` or `decided`, and the closed pull requests labelled `decided`, with their comments |
 | 5 | UPGRADE_PENDING, UPSTREAM_DUE | from the last sweep |

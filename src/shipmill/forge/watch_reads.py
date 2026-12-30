@@ -15,9 +15,19 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_expedite import SUB_ISSUES_FIRST, ByPerson, Opportunity, opportunity
-from shipmill.domain.gate.watch_facts import PR_FIELDS, Issue, Run, Tag, WatchRefused, by_bot, parse_time, trusted_row
+from shipmill.domain.gate.watch_facts import (
+    PR_FIELDS,
+    Issue,
+    Job,
+    Run,
+    Tag,
+    WatchRefused,
+    by_bot,
+    parse_time,
+    trusted_row,
+)
 from shipmill.domain.gate.watch_landing import Queued
-from shipmill.domain.gate.watch_operate import POSTMORTEMS, ActiveRun, Deployment, Job, Status
+from shipmill.domain.gate.watch_operate import POSTMORTEMS, ActiveRun, Deployment, Status
 from shipmill.domain.gate.watch_plans import title_key
 from shipmill.domain.gate.watch_questions import DIRECTION_BRANCH, UPGRADE_BRANCH, declined
 from shipmill.domain.gate.watch_release import MARKETPLACE_FILE, marketplace_release
@@ -128,21 +138,25 @@ def work_branches(read: ReadIn, repo_dir: Path) -> dict[str, str]:
 
 
 def version_tags(read: ReadIn, repo_dir: Path) -> list[Tag]:
+    """The checkout's version tags, newest first, each with its commit's first parent: an annotated tag's
+    peeled commit's (%(*parent)), a lightweight one's (%(parent)); a failed release run's tag is the one
+    whose release commit land made on the run's head (#2393)"""
     out = read(
         [
             "git",
             "for-each-ref",
             "--sort=-creatordate",
-            "--format=%(refname:short)%00%(creatordate:iso-strict)",
+            "--format=%(refname:short)%00%(creatordate:iso-strict)%00%(*parent)%00%(parent)",
             "refs/tags",
         ],
         repo_dir,
     )
     tags = []
     for line in out.splitlines():
-        name, _, created = line.partition("\x00")
+        name, created, *parents = line.split("\x00")
         if VERSION_TAG.match(name):
-            tags.append(Tag(name, parse_time(created)))
+            first = next((p.split()[0] for p in parents if p.strip()), "")
+            tags.append(Tag(name, parse_time(created), first))
     return tags
 
 
@@ -370,8 +384,30 @@ def fetch_jobs(answer: Answer, checked: Checked, repo: str, run_id: int) -> list
         if not isinstance(j, dict) or not isinstance(j.get("name"), str) or not isinstance(j.get("status"), str):
             raise WatchRefused(f"{shown_command(cmd)} listed a job without a name and a status: {line}")
         started = j.get("started_at")
-        found.append(Job(j["name"], j["status"], parse_time(started) if isinstance(started, str) else None))
+        conclusion, head = j.get("conclusion"), j.get("head_sha")
+        found.append(
+            Job(
+                j["name"],
+                j["status"],
+                parse_time(started) if isinstance(started, str) else None,
+                conclusion if isinstance(conclusion, str) else "",
+                head if isinstance(head, str) else "",
+            )
+        )
     return found
+
+
+NO_RELEASE = "(HTTP 404)"  # gh api's error line ends so for a tag with no GitHub release
+
+
+def release_exists(answer: Answer, checked: Checked, repo: str, tag: str) -> bool:
+    """Whether the tag has a published GitHub release, asked of GitHub by the tag (#2393); GitHub's 404 is
+    none, and any other failure stops the watch as a failed read does"""
+    cmd = ["gh", "api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".tag_name"]
+    proc = answer(cmd)
+    if proc.returncode != 0 and NO_RELEASE in proc.stderr:
+        return False
+    return checked(cmd, proc).strip() == tag
 
 
 def fetch_active(read: Read, repo: str) -> list[ActiveRun]:
