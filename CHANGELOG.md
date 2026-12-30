@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.454.0] - 2026-12-30
+
+### Changed
+
+- `shipmill status` answers from what the gate on this host already keeps (the last full read, the gate's walk, sweep and triage readings, and the item cache) instead of reading everything from GitHub on every run, so it takes seconds rather than minutes on a large repository. Its first line and a new `facts` line, and `facts` and `age` in `--json`, say how old each part is. The goals' report and the stalled chains show as last read. `status --fresh` makes the full live read and keeps it for the next runs; a repository with no gate on this host still reads live, and says so (#3843)
+
 ## [0.453.2] - 2026-12-30
 
 ### Fixed
@@ -6673,7 +6679,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.453.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.454.0...HEAD
+[0.454.0]: https://github.com/shipmill/shipmill/compare/v0.453.2...v0.454.0
 [0.453.2]: https://github.com/shipmill/shipmill/compare/v0.453.1...v0.453.2
 [0.453.1]: https://github.com/shipmill/shipmill/compare/v0.453.0...v0.453.1
 [0.453.0]: https://github.com/shipmill/shipmill/compare/v0.452.1...v0.453.0
