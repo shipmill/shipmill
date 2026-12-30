@@ -510,6 +510,26 @@ def test_s165_14_a_patched_read_reads_an_acceptance_as_any_comment(tmp_path: Pat
     assert not any("reactions(" in q for q in hub.queries)
 
 
+# the inputs digest a release before D-262 kept for the hub below: START_READ was 2
+BEFORE_D_262 = "bd557a3b8fd0a43d"
+
+
+def test_s165_14_a_reading_kept_before_d_262_is_read_again_though_its_issue_is_unchanged(tmp_path: Path) -> None:
+    hub = Hub(tmp_path, node(filed(), IMPLEMENT, number=7))
+    hub.run(patch=True)
+    held = json.loads(hub.snapshot.read_text(encoding="utf-8"))
+    assert held["inputs"] != BEFORE_D_262
+    moved = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    hub.comment(7, accept(minute=9), at=moved)
+    # the older release read the issue after the acceptance and, knowing no such key, kept it held
+    held["triage"]["7"]["updated"] = moved
+    hub.snapshot.write_text(json.dumps({**held, "inputs": BEFORE_D_262}), encoding="utf-8")
+    assert hub.run(patch=True)[7]["state"] == "NEEDS_PR"
+    # and a reading this release kept is not read again: the same row under its own digest stays
+    hub.snapshot.write_text(json.dumps(held), encoding="utf-8")
+    assert hub.run(patch=True)[7]["state"] == "BLOCKED"
+
+
 # -- the gate passes the config's date --------------------------------------------------------------
 
 

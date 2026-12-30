@@ -52,8 +52,9 @@ PATCH_KEYS = (TRIAGE_KEY, INPUTS_KEY, RECONCILED_KEY, READ_KEY)
 KEPT = ("links", "due", "updated", "base", "flight")
 
 
-# S-130-11, S-130-9: the inputs name it, so readings kept before start records, or before flight, are read again
-START_READ = 2
+# S-130-11, S-130-9, S-165-14: the inputs name it, so readings kept before start records, before
+# flight, or before a decision note accepted a self-found issue (D-262), are read again
+START_READ = 3
 
 
 RECONCILE = dt.timedelta(hours=24)  # a reading this old or older is read in full again

@@ -376,8 +376,8 @@ def accepting(number: int) -> str:
 def found(candidate: Candidate) -> list[Held]:
     """S-165-6: the candidate is self-found, an issue the App filed itself in a gate session that
     no accepted work covers: its start record's `found` hold on itself holds it until the
-    maintainer accepts it with `decision note --accept`; the hold needs no link to any issue, so it names no item (on
-    None) and the maintainer holds it, never the issue's own holder"""
+    maintainer accepts it with `decision note --accept`; the hold needs no link to any issue, so it
+    names no item (on None) and the maintainer holds it, never the issue's own holder"""
     return [
         Held(Clause.FOUND, SELF_FOUND, accepting(h.number), Holder.MAINTAINER)
         for h in candidate.start.holds

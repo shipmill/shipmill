@@ -101,8 +101,10 @@ after D, in a query of its own, so a repository without the key sends its query 
 read asks for a self-found issue's reactions.
 
 **How the gate notices an acceptance.** It is a comment, so it moves the issue's `updatedAt`: the
-pre-check (D-118) and the list read's due test (D-154) see it, and the next change check reads the
-issue as it would after any comment, with no read of its own (G-15).
+pre-check (D-118) and the list read's due test (D-154) see it, and the next change check whose
+walk reaches tier 6 reads the issue as it would after any comment, with no read of its own (G-15). A
+reading a release before D-262 kept is read again on the first read after the upgrade, whatever its
+`updatedAt`.
 
 ### The start predicate reads it
 
@@ -263,7 +265,8 @@ Checked on the default branch plus #3325's build, 2026-12-25. The criteria's tes
   `project #2683 held` or a hold on `shipmill/shipmill#2683`, and #2683 closed) is step 4 of
   "Moving off #2683", the coordinating session's after this build merges
 - S-165-12: `tests/test_s165_move_off_2683.py` test_s165_12_* read `docs/install.md`, the triage
-  skill's "Review the pool" and D-236 in `docs/decisions.md`; passes
+  skill's "Review the pool" and D-262 in `docs/decisions.md`; passes
 - S-165-13: `tests/test_pool_held.py` test_s165_13_*; passes
 - S-165-14: `tests/test_s165_self_found_hold.py`
-  test_s165_14_a_patched_read_reads_an_acceptance_as_any_comment; passes
+  test_s165_14_a_patched_read_reads_an_acceptance_as_any_comment and
+  test_s165_14_a_reading_kept_before_d_262_is_read_again_though_its_issue_is_unchanged; passes

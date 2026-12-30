@@ -62,7 +62,7 @@ The code lives in `src/shipmill/decision_note.py`, a request record and a pure `
 later operations layer can call as it is (#2727), with its parser beside spec 107's in
 `src/shipmill/cli.py` and spec 107's hub for the reads and the write.
 
-Adds: `src/shipmill/decision_note.py`, `--text`, `decision_notes`, `<!-- shipmill:decision-note -->`
+Adds: `src/shipmill/decision_note.py`, `--text`, `--accept`, `decision_notes`, `<!-- shipmill:decision-note -->`
 
 ### The one reader
 
