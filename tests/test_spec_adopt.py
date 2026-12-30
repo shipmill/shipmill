@@ -148,6 +148,44 @@ def test_3441_the_gate_prints_adopt_only_where_adopt_can_work(
     assert (str(reason), reason.fix) == (message, "" if fix is None else f"{UVX} {fix}")
 
 
+# #3875: a first pair `spec adopt` can't write the `item spec_for=` pair into
+WAITS_ON_FIRST = "Waits on #5.\n<!-- shipmill:waits-on item=#5 -->\n\nSpec for #12"
+MALFORMED_ITEM = "Item.\n<!-- shipmill:item spec_for=nope -->\n\nSpec for #12"
+
+
+@pytest.mark.parametrize("body", [WAITS_ON_FIRST, MALFORMED_ITEM])
+def test_3875_the_gate_offers_no_adopt_where_adopt_cant_write_the_pair(body: str) -> None:
+    assert item_marks.with_spec_for(marked(body), REPO, ISSUE) is None  # what `spec adopt` asks
+    reason = gate_specs.own_refusal(marked(body), APP, 7, APP, UVX)
+    assert isinstance(reason, Reason)
+    assert reason.fix == ""
+    assert "first marker pair" in str(reason) and "`spec open`" in str(reason)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Spec for #12",
+        f"{item_marks.pair(REPO, depends=['#5'])}\n\nSpec for #12",
+        WAITS_ON_FIRST,
+        MALFORMED_ITEM,
+    ],
+)
+def test_3875_the_gate_offers_adopt_exactly_where_adopt_can_write_the_pair(body: str) -> None:
+    writes = item_marks.with_spec_for(marked(body), REPO, ISSUE) is not None
+    reason = gate_specs.own_refusal(marked(body), APP, 7, APP, UVX)
+    assert isinstance(reason, Reason)
+    assert (reason.fix == f"{UVX} spec adopt 7") is writes
+
+
+@pytest.mark.parametrize("first", [WAITS_ON_FIRST, MALFORMED_ITEM])
+def test_3875_adopts_malformed_pair_refusal_names_its_fix(tmp_path: Path, first: str) -> None:
+    done = adopted(pull_world(tmp_path, body=marked(f"{first}\n\n{REST}")))
+    assert (done.code, done.codes) == (2, ["MARKER_MALFORMED"])
+    [refusal] = done.json["refusals"]
+    assert refusal["fix"] and "first marker pair" in refusal["fix"] and "`spec open`" in refusal["fix"]
+
+
 def test_3441_a_refusal_no_command_clears_prints_no_fix(tmp_path: Path) -> None:
     closed = item_marks.with_spec_for(OLD_BODY, REPO, 13)
     assert closed is not None
