@@ -172,9 +172,15 @@ class LaunchFile:
     seen: list[str]
     kept: Launches | None = None
     owed: tuple[Launch, ...] = ()  # those whose claims wait for the host's pause to end
+    fails: dict[int, Exception] = field(default_factory=dict)  # which saves fail, the first being 1
+    saves: int = 0
 
     def load(self) -> Launches | None:
         return self.kept
+
+    def restore(self, launches: Launches | None) -> None:
+        self.seen.append("put gate.json back")
+        self.kept = launches
 
     def unreleased(self) -> tuple[Launch, ...]:
         return self.owed
@@ -187,6 +193,9 @@ class LaunchFile:
         self.save(Launches(launch, None if self.kept is None else self.kept.live))
 
     def save(self, launches: Launches) -> None:
+        self.saves += 1
+        if self.saves in self.fails:
+            raise self.fails[self.saves]
         self.seen.append("write gate.json")
         self.kept = launches
 

@@ -3,7 +3,7 @@ claims. Reading and writing them, and which of them still run, are `store.launch
 
 import datetime as dt
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from shipmill.domain.gate.claim import Holder
@@ -89,7 +89,9 @@ class Launch:
     its end reads for the sandbox's refusals (S-087-14); claims, the claims it wrote before it
     started the session (spec 102), None when it wrote none or once the tick after its end
     released them; worktree, the directory its session started in, recorded only with
-    [agents] max_sessions above 1 (spec 116), None otherwise"""
+    [agents] max_sessions above 1 (spec 116), None otherwise; starting, on record before its
+    session's process, which the tick then completes it with (#3809), and log_held, whether a
+    process holds the session's log, which a read of gate.json gives a starting one"""
 
     fingerprint: str
     session: str
@@ -102,8 +104,14 @@ class Launch:
     sandboxed: bool = False  # spec 087: absent, false, in one written before it or launched without --sandbox
     claims: Claimed | None = None  # spec 102: absent in one written before it, or with no claim left
     worktree: Path | None = None  # spec 116: absent at max_sessions 1, and in one written before it
+    starting: bool = False  # #3809: process is the tick's own, as the session's isn't on record yet
+    log_held: Callable[[], bool] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.starting, bool):
+            raise ValueError(f"starting must be true or false, got {self.starting!r}")
+        if self.starting and self.process is None:
+            raise ValueError("starting needs the process of the tick that starts a headless session")
         if self.worktree is not None and (not isinstance(self.worktree, Path) or not self.worktree.is_absolute()):
             raise ValueError(f"worktree must be an absolute path, got {self.worktree!r}")
         if not isinstance(self.sandboxed, bool):
@@ -120,8 +128,14 @@ class Launch:
             raise ValueError("stopped needs a headless launch's process; an interactive session is never STALLED")
 
     def runs(self, started: StartTime) -> bool:
-        """Whether its headless session's process still runs; never known of an interactive one"""
-        return self.process is not None and self.process.runs(started)
+        """Whether its headless session's process still runs; never known of an interactive one. One still starting
+        (#3809) runs while its tick does; once that is gone, while its session holds its log, and where nothing can
+        tell. The tick is asked first: when it is gone, the session was started or never will be"""
+        if self.process is None:
+            return False
+        if self.process.runs(started):
+            return True
+        return self.starting and (self.log_held is None or self.log_held())
 
     @property
     def named(self) -> str:

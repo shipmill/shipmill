@@ -142,12 +142,13 @@ class Launcher[Box]:
         session = self.launch.new_session()
         if self.cap == 1:
             return self.start(decision, session, None)
+        before = len(self.begun)
         return in_own_tree(
             self.launch.trees,
             str(session),
             self.launch.say,
             lambda tree: self.start(decision, session, tree),
-            lambda made: made.session is not None,
+            lambda: len(self.begun) > before,
         )
 
     def start(self, decision: TickDecision, session: uuid.UUID | None, tree: Path | None) -> OneLaunch:
@@ -172,7 +173,7 @@ class Launcher[Box]:
             if claimed is None:
                 return OneLaunch(decision)
             return self.begin(decision, session, tree, confined, claimed)
-        except ShipmillError:
+        except ShipmillError, OSError:
             if len(self.begun) == begun:  # #3676: no session works on them
                 claims.give_back(gate_holder(named_as))
             raise
@@ -243,19 +244,30 @@ class Launcher[Box]:
         return session
 
     def headless(self, decision: TickDecision, start: HeadlessStart[Box], claimed: Claimed | None) -> None:
+        """On record before its process starts, as the tick's own process, and completed with the session's after
+        (#3809): a tick that dies between the two, or can't write the second, leaves a launch the next one finds by
+        its log"""
         handing, session = handed_item(decision), str(start.session)
-        after = self.hands(session, handing)
-        if self.cap > 1:  # S-116-8: recorded before its session starts, and put back when it doesn't
-            self.settle(after)
-        with self.ports.timed("session_start"):
-            pid = begin_headless(self.launch.starts, start)
-        self.began(session, handing)
-        self.handed = after
-        launch = self.record(session, handing.item, claimed)
-        process = self.launch.starts.process(pid)
-        launch = replace(launch, process=process, sandboxed=start.box is not None, worktree=start.tree)
+        after, launches = self.hands(session, handing), self.ports.launches
+        record, own = self.record(session, handing.item, claimed), self.launch.starts.own()
+        launch = replace(record, process=own, sandboxed=start.box is not None, worktree=start.tree, starting=True)
         beside = tuple(self.live) if self.cap > 1 else None  # S-116-2: at 1, no live key
-        self.ports.launches.save(Launches(launch, beside))
+        found = launches.load()
+        launches.save(Launches(launch, beside))
+        try:
+            if self.cap > 1:  # S-116-8: recorded before its session starts, and put back when it doesn't
+                self.settle(after)
+            with self.ports.timed("session_start"):
+                pid = begin_headless(self.launch.starts, start)
+        except ShipmillError, OSError:
+            launches.restore(found)
+            raise
+        try:
+            self.began(session, handing)  # it reads the hand this one replaces
+        finally:
+            self.handed = after
+        launch = replace(launch, process=self.launch.starts.process(pid), starting=False)
+        launches.save(Launches(launch, beside))
         self.live.append(launch)
         if self.cap == 1:
             self.settle(after)
@@ -388,7 +400,7 @@ def launch_all[Box](
     put_back = launch.files.put_back()
     try:
         done = launched(ports, launch, given, ready, step, put_back)
-    except ShipmillError:
+    except ShipmillError, OSError:
         step.failed(put_back)
         raise
     chosen = together(done)

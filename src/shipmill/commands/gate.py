@@ -598,6 +598,12 @@ class LaunchFile:
     def save(self, launches: Launches) -> None:
         save_launches(self.path, launches)
 
+    def restore(self, launches: Launches | None) -> None:
+        if launches is None:
+            self.path.unlink(missing_ok=True)
+        else:
+            save_launches(self.path, launches)
+
     def unreleased(self) -> tuple[Launch, ...]:
         return load_unreleased(self.path.with_name(UNRELEASED))
 
@@ -1067,6 +1073,9 @@ class Starts:
 
     def process(self, pid: int) -> Process:
         return Process(pid, self.tick.started(pid))
+
+    def own(self) -> Process:
+        return self.process(os.getpid())
 
     def stop(self, session: str) -> None:
         self.tick.claude.stop(session)
