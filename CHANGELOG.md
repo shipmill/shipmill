@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.453.0] - 2026-12-30
+
+### Changed
+
+- shipmill's own decisions log is the folder `docs/decisions/`, a file for each entry, with `docs/decisions.md` as the page that says how it works. Every entry's text is unchanged (spec 177, #3804)
+
 ## [0.452.1] - 2026-12-30
 
 ### Fixed
@@ -6655,7 +6661,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.452.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.453.0...HEAD
+[0.453.0]: https://github.com/shipmill/shipmill/compare/v0.452.1...v0.453.0
 [0.452.1]: https://github.com/shipmill/shipmill/compare/v0.452.0...v0.452.1
 [0.452.0]: https://github.com/shipmill/shipmill/compare/v0.451.2...v0.452.0
 [0.451.2]: https://github.com/shipmill/shipmill/compare/v0.451.1...v0.451.2
