@@ -2187,6 +2187,58 @@ def test_d82_a_persons_session_is_unaffected(box: Sandbox, command: str) -> None
     allowed(bash(command, box.agents, env={}))
 
 
+# Issue 3928: a git commit whose -m message has a line starting with #, which a headless session's
+# Claude Code denies with no reason; each with the line the refusal names
+HASH_REFUSED = [
+    ("git commit -m 'Fix the run\n#651 fixes; the exit code' -- a.py", "#651 fixes; the exit code"),
+    ("git commit -m 'Fix the run\n  #651 fixes' -- a.py", "  #651 fixes"),
+    ("git commit -m '#3928 alone'", "#3928 alone"),
+    ("git commit -m 'Fix the run' -m '#3928 in the second' -- a.py", "#3928 in the second"),
+    ("git commit --message 'Fix\n#3928' -- a.py", "#3928"),
+    ("git commit --message='Fix\n#3928' -- a.py", "#3928"),
+    ("git commit -m='Fix\n#3928' -- a.py", "#3928"),
+    ("git commit -m'Fix\n#3928' -- a.py", "#3928"),
+    ("git commit -am 'Fix\n#3928'", "#3928"),
+    ("git -C . commit -m 'Fix\n#3928' --trailer 'Refs: x' -- a.py", "#3928"),
+]
+HASH_ALLOWED = [
+    "git commit -m 'Fix issue #651, the exit code' -- a.py",
+    "git commit -m 'Fix the run\nfor issue 651 (#651)' -- a.py",
+    "git commit -F msg.txt -- a.py",
+    "git commit --trailer '#Refs: 651' -m 'Fix' -- a.py",
+    "git commit -m 'Fix' -- '#odd.py'",
+    "git commit -C HEAD -m 'Fix' -- a.py",
+    "git log --format='%s\n#x'",
+]
+
+
+@pytest.mark.parametrize(("command", "line"), HASH_REFUSED)
+def test_3928_a_gate_sessions_commit_with_a_message_line_starting_with_hash_is_refused(
+    box: Sandbox, command: str, line: str
+) -> None:
+    instead = refused(bash(command, box.agents, env=gate_env()), "commit-message", "D-82")
+    assert line in instead and "issue" in instead
+    words = shlex.split(command.replace("\n", "\\n"))  # the Instead line writes a newline as \n
+    assert instead[-len(words) :] == words
+
+
+@pytest.mark.parametrize("command", HASH_ALLOWED)
+def test_3928_a_hash_inside_a_line_or_outside_the_message_passes(box: Sandbox, command: str) -> None:
+    allowed(bash(command, box.agents, env=gate_env()))
+
+
+@pytest.mark.parametrize(("command", "line"), HASH_REFUSED)
+def test_3928_a_persons_session_commits_as_before(box: Sandbox, command: str, line: str) -> None:
+    allowed(bash(command, box.agents))
+
+
+def test_3928_the_refusal_keeps_the_session_trailers_fix(box: Sandbox) -> None:
+    """Where session-trailer would refuse too, the Instead line names the trailer it adds"""
+    command = "git commit -m 'Fix\n#3928' -- a.py"
+    instead = refused(bash(command, box.app, env=gate_env()), "commit-message", "D-82")
+    assert "#3928" in instead and "Shipmill-Session: 00000000-0000-4000-8000-000000000000" in instead
+
+
 @pytest.mark.parametrize("value", ["", "0", "true", "yes"])
 def test_d82_only_shipmill_gate_1_marks_a_gate_session(box: Sandbox, value: str) -> None:
     allowed(bash("uv run env X=1 ls", box.app, env={**AVAILABLE, GATE_SESSION: value}))
