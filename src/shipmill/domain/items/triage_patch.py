@@ -11,17 +11,16 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import CHECK_WAITS_UNTIL, HELD_HEAD, NAMED_NUMBER, WINDOW_UNTIL
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
     SELF_FOUND_NOTE,
     STATE_ROWS,
     Started,
-    handed_to_intake,
     hold_refs,
     linked_prs,
     native_holds,
-    proposal,
     reverts,
     timestamp,
 )
@@ -318,12 +317,15 @@ def window_due(window: str | None) -> str | None:
     return ends[0] if ends else None
 
 
-def parked_at(issue: dict[str, Any], state: str, marker: str, days: int, bot_login: str | None) -> str | None:
+def parked_at(state: str, days: int, updated: str | None, waits: bool) -> str | None:
     """Spec 092: when a TRIAGED reading turns PARKED_DUE by the clock alone (parked_due), its
-    updatedAt plus --parked-days; None for any reading that never does"""
-    if state != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, bot_login):
+    ``updated`` (updatedAt) plus --parked-days; None for any reading that never does, and for one
+    that ``waits`` on the maintainer's answer, a proposal or a request handed to product intake"""
+    if state != "TRIAGED" or days == 0 or waits:
         return None
-    moment = timestamp(issue["updatedAt"]) + dt.timedelta(days=days)
+    if updated is None:
+        raise ShipmillError("a TRIAGED issue carries no updatedAt to park it by")
+    moment = timestamp(updated) + dt.timedelta(days=days)
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
