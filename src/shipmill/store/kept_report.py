@@ -1,9 +1,11 @@
 """#3843: the codec of what `shipmill status` answers from, in the gate's state folder: `report.json`, the last
 full live read, which each `status --fresh` writes, and `walked.json`, the rows of the gate's last walk, which
 each walking tick writes, whether or not it launches a session. Unlike a row of `snapshot.json`, a row here keeps
-what its detail says (#3818), since `status` reads those fields and never the detail's words.
+what its detail says (#3818), since `status` reads those fields and never the detail's words. #3920: `goals.json`,
+the goals' report's rows, which each full `state watch` read writes where a gate keeps its records, the weekly
+retro's run among them, as a part of its own, so it and `status --fresh` never write over each other's.
 
-Both are caches of GitHub (N-2). A file of another form, such as another release's, is one that keeps
+All are caches of GitHub (N-2). A file of another form, such as another release's, is one that keeps
 nothing: the next full read, or walk, writes it whole.
 """
 
@@ -15,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.kept_report import KeptPull, KeptReport, KeptWalk
+from shipmill.domain.gate.kept_report import GOALS_PART, KeptGoals, KeptPull, KeptReport, KeptWalk
 from shipmill.domain.gate.triage_line import issue_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import zoned as moment
@@ -26,6 +28,7 @@ from shipmill.store.gate_records import write
 
 REPORT = "report.json"
 WALKED = "walked.json"
+GOALS_KEPT = "goals.json"
 SAID = ("named", "people", "to_merge", "waits", "run", "spec", "finding")  # a row's fields of its detail (#3818)
 ROW_KEYS = frozenset({"state", "subject", "detail", "agent", "fix", "heads"})
 PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(KeptPull))
@@ -110,6 +113,13 @@ def walk_of(data: Mapping[str, Any]) -> KeptWalk:
     return KeptWalk(moment(data["at"], "at"), numbers(data["tiers"]), tuple(row_of(r) for r in data["rows"]))
 
 
+def goals_of(data: Mapping[str, Any]) -> KeptGoals:
+    rows = tuple(row_of(r) for r in data["rows"])
+    if any(row.state not in GOALS_PART for row in rows):
+        raise ValueError(f"goals.json holds only {', '.join(sorted(GOALS_PART))} rows")
+    return KeptGoals(moment(data["at"], "at"), rows)
+
+
 def cached[Found](path: Path, of: Callable[[Mapping[str, Any]], Found]) -> Found | None:
     """What of makes of the file; None from one that is missing or of another form (N-2)"""
     try:
@@ -134,6 +144,10 @@ def load_walk(state: Path) -> KeptWalk | None:
     return cached(state / WALKED, walk_of)
 
 
+def load_goals(state: Path) -> KeptGoals | None:
+    return cached(state / GOALS_KEPT, goals_of)
+
+
 def save_report(state: Path, report: KeptReport) -> None:
     people = None if report.people is None else [[r.url, r.author] for r in report.people.records]
     found = {
@@ -149,3 +163,9 @@ def save_report(state: Path, report: KeptReport) -> None:
 def save_walk(state: Path, at: dt.datetime, tiers: Sequence[int], rows: Sequence[WatchRow]) -> None:
     found = {"at": at.isoformat(), "tiers": sorted(set(tiers)), "rows": [row_record(r) for r in rows]}
     write(state / WALKED, found)
+
+
+def save_goals(state: Path, goals: KeptGoals) -> None:
+    """goals' rows of GOALS_PART alone, through gate_records' one write, so two writers never half-write it"""
+    found = {"at": goals.at.isoformat(), "rows": [row_record(r) for r in goals.rows if r.state in GOALS_PART]}
+    write(state / GOALS_KEPT, found)

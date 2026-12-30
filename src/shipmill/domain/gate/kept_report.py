@@ -2,7 +2,7 @@
 last full live read (`KeptReport`) and the rows of the gate's last walk
 (`KeptWalk`), beside the gate's sweep, its triage readings (`IssueReadings`) and the item cache's list of the open
 items (`Open`), each with when it was read. `store.kept_facts` reads them, and `ops.status_facts` puts them
-together.
+together. #3920: the goals' report a full `state watch` read last (`KeptGoals`), the weekly retro's among them.
 """
 
 import datetime as dt
@@ -10,12 +10,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.gate.walk_records import Swept
+from shipmill.domain.gate.watch_plans import GOALS
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.item import MergeState, PullFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.items.triage_shown import TriageRow
+
+GOALS_PART = frozenset({GOALS, "PLANS"})  # #3920: the goals' report's rows, which only a full read makes (D-165)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +64,16 @@ class KeptWalk:
 
 
 @dataclass(frozen=True, slots=True)
+class KeptGoals:
+    """#3920: the rows of the goals' report (GOALS_PART) one full `state watch` read found, none when it found
+    none: the weekly retro's run keeps them, as `status --fresh` keeps its whole read, and no gate tick reads
+    them (D-165)"""
+
+    at: dt.datetime
+    rows: tuple[WatchRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class IssueReadings:
     """The gate's newest triage read: the open issues' rows"""
 
@@ -94,6 +107,7 @@ class Kept:
     swept: Swept | None = None
     readings: IssueReadings | None = None
     open: Open | None = None
+    goals: KeptGoals | None = None
 
     @property
     def answers(self) -> bool:
