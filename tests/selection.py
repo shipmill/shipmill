@@ -11,7 +11,8 @@ commit against the checked-out commit, and keeps a test when one of six rules ho
 4. helper: a tests/ module its test module imports, directly or through other tests/ modules (a
    test module imported for its fixtures and fakes too), changed
 5. read: it opened the changed path, or listed or read in the folder of an added, deleted or
-   renamed one
+   renamed one, or its test module is one Layout.existence names (it checks a path exists, which
+   the map can't see) and the diff adds, deletes or renames a path
 6. always: it spawned Python or ran git on the checkout, has no data in the map, or failed there
 
 The full suite runs instead, naming its cause, for the harness, the dependencies and the CI
@@ -73,6 +74,13 @@ class Layout:
         ".github/workflows/test-map.yml",
     )
     harness: tuple[str, ...] = ("conftest.py", "shards.py", "selection.py", "testmap.py")  # under tests
+    # the test modules that check a repository path with Path.exists(), is_file() or is_dir(): a stat
+    # raises no audit event, so the map never links them to the path, and rule 5 keeps them for any
+    # added, deleted or renamed path (#3904). Each names the paths a text holds, so any move can break it
+    existence: tuple[str, ...] = (
+        "tests/test_s176_applies_to.py",  # the paths a standing decision's Applies to names
+        "tests/test_s176_module_names.py",  # the modules a text names, dotted or by path
+    )
 
     def is_measured(self, path: str) -> bool:
         return any(path.startswith(m + "/") for m in self.measured)
@@ -934,6 +942,8 @@ class Selector:
                     self.keep_indexes("read", indexes, path)
                 if change.status == "M":
                     continue
+                for module in self.layout.existence:
+                    self.keep_module("read", module, f"{module} checks repository paths exist, {path} {change.status}")
                 folder = posixpath.dirname(path) or "."
                 for listed in self.folders(folder):
                     self.keep_indexes(
