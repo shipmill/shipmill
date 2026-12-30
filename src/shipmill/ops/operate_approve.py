@@ -6,7 +6,7 @@ from shipmill.domain.release import release_marks
 from shipmill.domain.release.incident_issue import CommitIncident, Incident
 from shipmill.domain.release.release_marks import IncidentState
 from shipmill.ops.deploy_proposal import deploy_marker
-from shipmill.ops.incident import incidents
+from shipmill.ops.incident_opening import incidents
 from shipmill.ops.operate_hub import OperateHub, Starts
 from shipmill.ops.release_proposal import app_ids, find_proposal
 from shipmill.ops.rollback import rollback_branch, start_push_rollback, start_workflow

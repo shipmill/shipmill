@@ -889,6 +889,8 @@ the issue that splits it.
 | `ops.readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/items/readings.py` since spec 169, and the flat module is gone since spec 171 slice 11 |
 | `policy/refused_key` | Model | a key of the config that was read past: its table, its spec, what is off and the fix |
 | `domain/release/release_marks` | Model | the release kinds' markers (spec 160): the one reader of the `propose`, `tag` and `incident` pairs, and their writers' pairs; the two intake kinds are `domain/marks/intake_marks`' |
+| `domain/release/rollback_mark` | Model | the deployment status that marks a rollback started with no incident, until a later pass opens it (#3814) |
+| `ops/incident_opening`, `ops/incident_late` | Operations | an incident before its rollback and the result after, and what an earlier `operate` pass left unfinished of one (#3814) |
 | `policy/requires` | Policy | the config's oldest shipmill (spec 031) |
 | `ops.revert_open` | Operations | `revert open`: every check before the first write (spec 079) |
 | `commands.review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |

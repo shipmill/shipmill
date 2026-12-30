@@ -78,6 +78,8 @@ class HubGh:
                 if "all" in args or not i.closed
             ]
             return json.dumps(fields)
+        if args[:2] == ["api", "graphql"]:  # the marks of rollbacks with no incident (#3814): none here
+            return json.dumps({"data": {"repository": {"deployments": {"nodes": []}}}})
         if args[:3] != ["api", "-X", "GET"]:
             return None
         if statuses := re.search(r"/deployments/(\d+)/statuses", args[3]):

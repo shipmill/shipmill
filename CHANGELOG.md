@@ -7,6 +7,19 @@ bot.
 
 ## [Unreleased]
 
+## [0.451.1] - 2026-12-30
+
+### Fixed
+
+- `shipmill operate`: a rollback always gets its incident, for tag and push environments and for answers that differ. The incident is written before the rollback starts and completed with its result, so a run that dies in between starts no second rollback and opens no second incident. When GitHub refuses the incident, the rollback starts all the same, the run exits 2 naming the refusal, and each later run tries to open the incident until it exists. Before, a rollback that worked could leave no incident and hold no lane (#3814)
+
+## [0.451.0] - 2026-12-29
+
+### Changed
+
+- Decisions: D-254 records the names the merge gate stops at beside those of D-234: a near miss of `[agents]`, of
+  `[environments]` or of the `maintainer` role (#3816)
+
 ## [0.450.0] - 2026-12-29
 
 ### Changed
@@ -6590,7 +6603,9 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.450.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.451.1...HEAD
+[0.451.1]: https://github.com/shipmill/shipmill/compare/v0.451.0...v0.451.1
+[0.451.0]: https://github.com/shipmill/shipmill/compare/v0.450.0...v0.451.0
 [0.450.0]: https://github.com/shipmill/shipmill/compare/v0.449.0...v0.450.0
 [0.449.0]: https://github.com/shipmill/shipmill/compare/v0.448.5...v0.449.0
 [0.448.5]: https://github.com/shipmill/shipmill/compare/v0.448.4...v0.448.5

@@ -25,6 +25,7 @@ from shipmill.domain.release.hub_items import (
     Outcome,
     ShippedPull,
 )
+from shipmill.domain.release.rollback_mark import RollbackMark, read_mark
 from shipmill.domain.release.workflow_run import Forbidden, RunState
 from shipmill.forge.doctor_hub import LABELLED_LIMIT
 from shipmill.forge.merge_settings import MergeMethods
@@ -366,6 +367,11 @@ class FakeGitHub:
 
     def deployment_statuses(self, deployment: int) -> list[DeploymentStatus]:
         return list(self.statuses[deployment])
+
+    def rollback_marks(self, environment: str) -> list[RollbackMark]:
+        found = [read_mark(d.id, s.description, s.created_at) for d in self.deployments(environment)
+                 for s in reversed(self.statuses[d.id])]  # fmt: skip
+        return [m for m in found if m is not None]
 
     def create_deployment_status(self, deployment: int, state: DeploymentState, description: str) -> None:
         self.status_writes.append((deployment, state, description))
