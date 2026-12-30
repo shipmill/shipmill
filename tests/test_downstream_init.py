@@ -74,10 +74,10 @@ def test_s032_21_the_caller_has_a_required_sha_on_dispatch_passed_to_the_reusabl
 
 
 def test_s032_21_actionlint_accepts_the_written_caller(repo: Repo) -> None:
-    """actionlint is CI's (uvx actionlint-py); the test runs it when the host has it on PATH"""
+    """actionlint is the rhysd release ci.yml pins; the test runs it when the host has it on PATH"""
     actionlint = shutil.which("actionlint")
     if actionlint is None:
-        pytest.skip("actionlint is not on PATH; CI's actionlint step and the spec's Verification run it")
+        pytest.skip("actionlint is not on PATH; CI's lint step lints the caller downstream_caller_text writes")
     _with_downstream(repo)
     init_downstream(repo.root, force=False)
     out = subprocess.run([actionlint, str(repo.root / DOWNSTREAM_CALLER)], capture_output=True, text=True, check=False)
