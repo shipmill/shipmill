@@ -144,9 +144,20 @@ jobs:
           actionlint -ignore 'ci.yml' \
             "$RUNNER_TEMP/release.yml" "$RUNNER_TEMP/release-label.yml" "$RUNNER_TEMP/release-list.yml" \
             "$RUNNER_TEMP/release-windows.yml" "$RUNNER_TEMP/release-push.yml" "$RUNNER_TEMP/release-land.yml"
-          uv run python -c "from shipmill.policy.callers import operate_caller_text; print(operate_caller_text())" \
-            > "$RUNNER_TEMP/operate.yml"
-          actionlint "$RUNNER_TEMP/operate.yml"
+          uv run python -c "
+          import sys
+          from pathlib import Path
+          from shipmill.policy.callers import RunsOn, downstream_caller_text, operate_caller_text
+          out = Path(sys.argv[1])
+          (out / 'operate.yml').write_text(operate_caller_text())
+          (out / 'operate-label.yml').write_text(operate_caller_text(runs_on=RunsOn.parse('self-hosted')))
+          (out / 'operate-list.yml').write_text(operate_caller_text(runs_on=RunsOn.parse('[\"self-hosted\", \"linux\"]')))
+          (out / 'operate-rollback.yml').write_text(operate_caller_text(rollback_branch=True))
+          (out / 'downstream.yml').write_text(downstream_caller_text())
+          " "$RUNNER_TEMP"
+          actionlint \
+            "$RUNNER_TEMP/operate.yml" "$RUNNER_TEMP/operate-label.yml" "$RUNNER_TEMP/operate-list.yml" \
+            "$RUNNER_TEMP/operate-rollback.yml" "$RUNNER_TEMP/downstream.yml"
           # the local land job init --caller --land-as-app writes (spec 121), beside a release
           # workflow calling it; S-121-4's test skips where actionlint isn't on PATH (#2472)
           land="$RUNNER_TEMP/land/.github/workflows"
