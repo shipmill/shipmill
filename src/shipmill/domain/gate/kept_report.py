@@ -1,5 +1,5 @@
 """#3843: what `shipmill status` answers from instead of GitHub, as this host's state folder keeps it: the
-last full live read (`KeptReport`) and the rows of the gate's last walk that launched a session
+last full live read (`KeptReport`) and the rows of the gate's last walk
 (`KeptWalk`), beside the gate's sweep, its triage readings (`IssueReadings`) and the item cache's list of the open
 items (`Open`), each with when it was read. `store.kept_facts` reads them, and `ops.status_facts` puts them
 together.

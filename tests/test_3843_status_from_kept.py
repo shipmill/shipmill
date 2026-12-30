@@ -33,7 +33,7 @@ from shipmill.store.files import NAME as DATABASE
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 from shipmill.store.kept_facts import load_kept
-from shipmill.store.kept_report import REPORT, WALKED, load_report, load_walk, save_report
+from shipmill.store.kept_report import REPORT, WALKED, load_report, load_walk, save_report, save_walk
 from shipmill.store.walk_records import SWEEP, save_swept
 
 from .test_s169_status import NOW, REPO, URL, Reads, checkout, host, shipmill
@@ -448,8 +448,8 @@ def test_3843_a_file_of_another_form_keeps_nothing(tmp_path: Path, text: str) ->
     assert load_report(tmp_path) is None and load_walk(tmp_path) is None
 
 
-def test_3843_a_walk_that_launches_keeps_its_rows_with_what_they_say(tmp_path: Path) -> None:
-    save_snapshot(tmp_path / SNAPSHOT, NOW, [], (), (3, 1), (TO_LAND, PARKED), (PLANS,))
+def test_3843_a_walk_keeps_its_rows_with_what_they_say(tmp_path: Path) -> None:
+    save_walk(tmp_path, NOW, (3, 1), (TO_LAND, PARKED))
     walk = load_walk(tmp_path)
     assert walk is not None and (walk.at, walk.tiers) == (NOW, (1, 3))
     assert [(r.named, r.people, r.to_merge) for r in walk.rows] == [((8, 9), (), ()), ((), ((10, ("@amy",)),), (11,))]
@@ -556,6 +556,7 @@ def test_s009_29_the_verdict_matches_the_live_read_over_facts_merged_from_newer_
     save_report(state, replace(REPORT_READ, at=NOW - HOUR, rows=(FAILED, ASKED, PLAN, GOALS), pulls=()))
     save_swept(state / SWEEP, Swept(NOW, (plan,), None))
     triage = {str(i.number): {"links": [], "due": None, "updated": None, **line(i)} for i in issues}
+    save_walk(state, NOW, (1, 2, 3, 4), (asks,))
     save_snapshot(state / SNAPSHOT, NOW, [], (), (1, 2, 3, 4), (asks,), (plan,))
     kept = json.loads((state / SNAPSHOT).read_text(encoding="utf-8"))
     (state / SNAPSHOT).write_text(json.dumps(kept | {"triage": triage, "read": NOW.isoformat()}), encoding="utf-8")

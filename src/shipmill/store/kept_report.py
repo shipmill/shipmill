@@ -1,7 +1,7 @@
 """#3843: the codec of what `shipmill status` answers from, in the gate's state folder: `report.json`, the last
-full live read, which each `status --fresh` writes, and `walked.json`, the rows of the gate's last walk that
-launched a session, written beside `snapshot.json`. Unlike a row there, a row here keeps what its detail
-says (#3818), since `status` reads those fields and never the detail's words.
+full live read, which each `status --fresh` writes, and `walked.json`, the rows of the gate's last walk, which
+each walking tick writes, whether or not it launches a session. Unlike a row of `snapshot.json`, a row here keeps
+what its detail says (#3818), since `status` reads those fields and never the detail's words.
 
 Both are caches of GitHub (N-2). A file of another form, such as another release's, is one that keeps
 nothing: the next full read, or walk, writes it whole.

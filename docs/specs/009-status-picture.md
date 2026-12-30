@@ -264,7 +264,7 @@ names no slug.
   NEEDS_DECISION; without an app_id or the key they read as before with no GitHub call, and
   a refused read leaves the login out with a warning on stderr for `--rows` and `--json`
 - S-009-28: where a gate of the repo runs on this host, `shipmill status` reads its GitHub facts from the
-  gate's state folder: the last full live read, over it the gate's last walk that launched a session, its sweep
+  gate's state folder: the last full live read, over it the gate's last walk, its sweep
   and its triage readings, each where it is newer, and over them the item cache's list of the open items. It
   starts neither the goals' report nor the chain walk, and names how old the facts are in the first line and,
   part by part, in the `facts` line; a part with no record reads `never read here`. It still asks GitHub for

@@ -178,7 +178,7 @@ from shipmill.reconcile.state_read import Drifting, Lister, Snapshotted, StateRe
 from shipmill.reconcile.tick_ports import Given, Ports
 from shipmill.reconcile.tick_ports import Identity as TickIdentity
 from shipmill.reconcile.walking import Proposal, WalkedTick, WalkMet
-from shipmill.store import gate_records, gate_snapshot, proposed, session_waits, walk_records
+from shipmill.store import gate_records, gate_snapshot, kept_report, proposed, session_waits, walk_records
 from shipmill.store.app_files import BotIds
 from shipmill.store.cache import read_listing, recorded_waits
 from shipmill.store.credential_pauses import held_pause, noted_end, pauses_dir
@@ -278,6 +278,8 @@ STATE_FILES = (
     walk_records.QUESTIONS,
     walk_records.HELD,
     walk_records.LISTED,
+    kept_report.REPORT,
+    kept_report.WALKED,
 )
 """The entries the gate writes in its state folder, which a sandboxed session may not write whether or not they
 exist yet (S-087-6): the gate reads them unsandboxed. Every name the code joins onto the folder is here, save
@@ -707,6 +709,9 @@ class Files:
             return
         walk_records.save_cursor(self.state / walk_records.CURSOR, walked.cursor)
         save_handed(hands, walked.handed)
+        tiers = walked.decision.said.run.tiers
+        if tiers:  # #3843: what `status` answers from, whether or not the tick launches; a sweep alone walks none
+            kept_report.save_walk(self.state, self.tick.now, tiers, walked.rows)
         if walked.listed is not None:
             walk_records.save_listed(self.state / walk_records.LISTED, walked.listed)
         elif walked.unlisted:
