@@ -9,10 +9,12 @@ added since the first form may be missing, and nothing here writes a key an olde
 It imports no gate, no walk and no GitHub client, so a read of a gate loads none of them.
 """
 
+import contextlib
 import datetime as dt
 import json
 import math
 import os
+import secrets
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -87,20 +89,33 @@ from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
 from shipmill.policy.refused_key import RefusedKey
 
+type Move = Callable[[Path, Path], None]
 
-def write(path: Path, data: object, ordered: bool = True) -> None:
-    """Written to a temporary file and moved into place, so a tick never leaves half a file;
-    ordered, its keys sorted. One the disk refuses is a shipmill error, and the file stays as it was"""
-    text = json.dumps(data, indent=2, sort_keys=ordered) + "\n"
-    temp = path.with_name(f".{path.name}.tmp")
+
+def put(path: Path, raw: bytes, move: Move = os.replace) -> None:
+    """The one way to write a state file (#3871): raw written to a temporary file beside path that only this
+    call writes, then moved into place, so a reader never finds half a file and two writers of one file never
+    rename each other's away (#3820). The file is created as a plain write creates it, its mode what the umask
+    leaves. One the disk refuses is a shipmill error naming path; the temporary file is removed, and path stays
+    as it was"""
+    temp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp.write_text(text, encoding="utf-8")
-        os.replace(temp, path)
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "wb") as handle:
+            handle.write(raw)
+        move(temp, path)
     except OSError as exc:  # a full disk, say (#3809)
         raise ShipmillError(
             f"{path} can't be written: {exc}", f"make room on its disk, or make {path.parent} writable"
         ) from exc
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
+
+
+def write(path: Path, data: object, ordered: bool = True, move: Move = os.replace) -> None:
+    """data as JSON, through put; ordered, its keys sorted"""
+    put(path, (json.dumps(data, indent=2, sort_keys=ordered) + "\n").encode("utf-8"), move)
 
 
 def malformed(path: Path, exc: Exception) -> ShipmillError:
@@ -154,13 +169,10 @@ def load_prune(path: Path) -> PruneRecord | None:
 
 
 def save_prune(path: Path, record: PruneRecord) -> None:
-    """Written to a temporary file and moved into place, so a tick never leaves half a file"""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Through write, so a tick never leaves half a file; its keys in the order they always had"""
     since = None if record.failing_since is None else record.failing_since.isoformat()
     data = {"at": record.at.isoformat(), "ok": record.ok, "error": record.error, "failing_since": since}
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(data | {"removed": record.removed}, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    write(path, data | {"removed": record.removed}, ordered=False)
 
 
 # -- handed.json ------------------------------------------------------------------------------------
@@ -792,9 +804,7 @@ def prune_journal(path: Path, key: str, now: dt.datetime, keep: dt.timedelta = R
     if not old(lines[0][1], lines[0][0]):
         return 0
     kept = [data for number, data in lines if not old(data, number)]
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text("".join(json.dumps(d, separators=(",", ":")) + "\n" for d in kept), encoding="utf-8")
-    os.replace(temp, path)
+    put(path, "".join(json.dumps(d, separators=(",", ":")) + "\n" for d in kept).encode("utf-8"))
     return len(lines) - len(kept)
 
 
