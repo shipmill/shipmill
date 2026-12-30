@@ -1,4 +1,4 @@
-"""`shipmill script specs find`: the specs whose Behaviour touches a path or a word, such as the files of a
+"""`shipmill spec find`: the specs whose Behaviour touches a path or a word, such as the files of a
 diff (spec 013)"""
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from shipmill.commands import arguments
 from shipmill.domain.gate.spec_format import touches
 from shipmill.host.spec_folder import DEFAULT_DIR, SpecFolder
 
-NAME = "script specs find"
+NAME = "spec find"
 HELP = "the specs whose Behaviour touches a path or a word; exits 1 when none does"
 
 

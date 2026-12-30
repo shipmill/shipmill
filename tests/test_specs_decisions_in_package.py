@@ -1,4 +1,4 @@
-"""Spec 148, slice 6 (S-148-8), as spec 175 left it: `script specs` and `script decisions` are commands of the
+"""Spec 148, slice 6 (S-148-8), as spec 175 left it: `spec` and `script decisions` are commands of the
 package, and no module of it loads a script by its path to read a spec or the decisions log"""
 
 import inspect

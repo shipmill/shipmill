@@ -1,6 +1,6 @@
-"""`script specs check`'s view: a line per problem"""
+"""`spec check`'s view: a line per problem"""
 
-from shipmill.commands.script_specs_check import Checked, Outcome
+from shipmill.commands.spec_check import Checked, Outcome
 from shipmill.views.base import Exits, View
 
 

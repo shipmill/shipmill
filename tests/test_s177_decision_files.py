@@ -17,7 +17,7 @@ from shipmill.host.same_change import same_change
 from shipmill.ops.earned_landing import Kind, ceiling_kind
 
 from . import own_log
-from .repo_scripts import script
+from .repo_scripts import cli, script
 from .test_decisions import add
 from .test_s177_reserved_numbers import DECISION, entry, refs, tree
 from .test_specs import SPEC_PATH, git, spec
@@ -70,7 +70,7 @@ def log_repo(root: Path, files: Mapping[str, str]) -> Path:
 
 
 def ran(root: Path, *words: str) -> dict[str, object]:
-    done = script(root, *words, "--json")
+    done = cli(root, *words, "--json")
     return {"exit": done.returncode, **json.loads(done.stdout)}
 
 
@@ -143,7 +143,7 @@ def test_s177_13_split_writes_each_entry_byte_for_byte(tmp_path: Path, name: str
     text = text.replace("- Rule: r\n", "- Rule: r\r\n", 1)
     (tmp_path / name).parent.mkdir(exist_ok=True)
     (tmp_path / name).write_bytes(text.encode())
-    done = ran(tmp_path, "decisions", "split")
+    done = ran(tmp_path, "script", "decisions", "split")
     assert (done["exit"], done["folder"], done["page"]) == (0, "docs/decisions", name)
     assert done["decisions"] == ["D-1", "D-2", "D-3"]
     assert "update every shipmill that reads this repo" in str(done["update_first"])
@@ -212,12 +212,12 @@ def placed(answer: object) -> str:
 
 SPEC_CITING = spec("001", behaviour="As D-1 and D-2 and D-9 say.", decisions="- D-1: old\n- D-2: new\n- D-9: none")
 ASKED: Mapping[str, tuple[str, ...]] = {
-    "decisions find": ("decisions", "find", "src/a.py", "docs/x.md"),
-    "decisions find --all": ("decisions", "find", "--all", "rule"),
-    "decisions find, none": ("decisions", "find", "src/z.py"),
-    "decisions check": ("decisions", "check"),
-    "specs check": ("specs", "check"),
-    "specs contradictions": ("specs", "contradictions", "--base", "main", SPEC_PATH),
+    "decisions find": ("script", "decisions", "find", "src/a.py", "docs/x.md"),
+    "decisions find --all": ("script", "decisions", "find", "--all", "rule"),
+    "decisions find, none": ("script", "decisions", "find", "src/z.py"),
+    "decisions check": ("script", "decisions", "check"),
+    "spec check": ("spec", "check"),
+    "spec contradictions": ("spec", "contradictions", "--base", "main", SPEC_PATH),
 }
 
 
@@ -234,7 +234,7 @@ def test_s177_15_the_commands_answer_alike_in_both_forms(tmp_path: Path, asked: 
 
 def test_s177_15_the_line_named_is_in_the_entrys_own_file(tmp_path: Path) -> None:
     root = log_repo(tmp_path / "r", {**folder(ENTRIES), SPEC_PATH: SPEC_CITING})
-    found = script(root, "specs", "contradictions", "--base", "main", SPEC_PATH).stdout
+    found = cli(root, "spec", "contradictions", "--base", "main", SPEC_PATH).stdout
     line = OLD.splitlines().index("- Superseded by: D-2") + 1
     assert f"D-1: docs/decisions/D-1.md:{line}: Superseded by: D-2" in found
     assert "missing decision: D-9: not in docs/decisions\n" in found
@@ -337,7 +337,7 @@ def test_s177_15_an_entry_moved_to_another_file_is_a_change(tmp_path: Path, misp
     [
         ("decide", "classify", "--files", "src/a.py"),
         ("script", "ids", "check"),
-        ("script", "specs", "same-approval", "--base", "origin/main", SPEC_PATH, "main", "main"),
+        ("spec", "same-approval", "--base", "origin/main", SPEC_PATH, "main", "main"),
     ],
 )
 def test_s177_16_the_git_calls_do_not_grow_with_the_log(tmp_path: Path, words: tuple[str, ...]) -> None:

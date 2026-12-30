@@ -1,4 +1,4 @@
-"""`shipmill script specs split` (specs 013, 099 and 160): the build issues proposed for an approved spec's
+"""`shipmill spec split` (specs 013, 099 and 160): the build issues proposed for an approved spec's
 criteria that no issue delivers yet. It writes nothing: a session files them, links each to those it depends on
 with `shipmill link`, and puts their numbers in the spec's Issues section. The spec split is the text merged at
 the base (#2343), held against the code there once more, since it may have moved"""
@@ -16,7 +16,7 @@ from shipmill.domain.gate.spec_split import SplitIssue, task_graph, unsplit
 from shipmill.host.spec_code import approved_text, contradictions
 from shipmill.host.spec_folder import DEFAULT_DIR, SpecFolder
 
-NAME = "script specs split"
+NAME = "spec split"
 HELP = "the build issues proposed for an approved spec; exits 1 on a spec that must be settled first"
 
 

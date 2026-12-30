@@ -1,6 +1,6 @@
 """The console script, `shipmill.commands.entry:run` (spec 169 section 2, D-224 (5)), and the
 runner of a command. It answers what names no command too: `--help`, `--version`, an unknown
-command, the dropped `queue` (S-175-29).
+command, the dropped `queue` (S-175-29), a renamed group.
 
 The runner prints and a command never does: it takes the result `run` returns, finds its view and
 writes the output. It is the one module of `commands` that imports `present` and `views`"""
@@ -31,6 +31,10 @@ HELP_FLAGS = frozenset({"-h", "--help"})
 VERSION_FLAG = "--version"
 PROGRAM = "shipmill"
 """What a refusal names as its command when the arguments name none"""
+
+RENAMED: Mapping[Words, Words] = {("script", "specs"): ("spec",), ("specs",): ("spec",)}
+"""The groups that have another name since a release, and a guess at one, each to the group its commands are in now
+(#3825). A name that is gone writes nothing and says the new one"""
 
 ABOUT = """Release lanes driven by a hand-written CHANGELOG, and the agents' side of a GitHub repo.
 --repo PATH names the repository checkout (default: .)."""
@@ -187,6 +191,9 @@ def unknown(
     """The refusal of arguments that name no command: what follows the group they do name, if any"""
     if word == "queue" and not group:
         return ops.refuse(ops.Code.BAD_ARGUMENTS, queue_dropped(rest[1:], Path(repo[1]) if repo else Path(".")))
+    old = (*group, word) if word is not None else group
+    if old in RENAMED:
+        return renamed(old, rest[len(old) :], known)
     if group:
         names = ", ".join(" ".join(words) for words in under(group, known))
         return ops.refuse(ops.Code.BAD_ARGUMENTS, f"shipmill {' '.join(group)} takes a command: {names}")
@@ -200,6 +207,20 @@ def unknown(
     else:
         said = f"shipmill has no command {word!r}"
     return ops.refuse(ops.Code.BAD_ARGUMENTS, said, listed)
+
+
+def renamed(old: Words, after: Sequence[str], known: Iterable[Words]) -> ops.Refused:
+    """The refusal of a group's old name: the command the arguments mean under its name now, or the whole group
+    when they name none of its commands"""
+    new = RENAMED[old]
+    verb = tuple(after[:1])
+    if (*new, *verb) in known:
+        was, now = " ".join((*old, *verb)), " ".join((*new, *verb))
+        said, fix = f"`shipmill {was}` is now `shipmill {now}`", f"{cli_command()} {now}, with the same arguments"
+    else:
+        was, now = " ".join(old), " ".join(new)
+        said, fix = f"the commands of `shipmill {was}` are now under `shipmill {now}`", f"{cli_command()} {now} --help"
+    return ops.refuse(ops.Code.BAD_ARGUMENTS, said, fix)
 
 
 def queue_dropped(words: Sequence[str], checkout: Path) -> str:

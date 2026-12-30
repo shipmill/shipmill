@@ -67,9 +67,13 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 
 def test_s148_1_every_script_is_a_command_of_its_own_name() -> None:
     assert len(EVERY) == len({words for words, _ in EVERY})
-    for (group, name), path in EVERY:
-        assert name == path.stem.removesuffix("_state" if group == "state" else "").replace("_", "-")
-        assert any(command[:2] == (group, name) for command in MOVED), path
+    for words, path in EVERY:
+        if path.stem == "specs":  # its commands are beside `spec open` since #3825
+            assert words == ("spec",)
+        else:
+            group, name = words
+            assert name == path.stem.removesuffix("_state" if group == "state" else "").replace("_", "-")
+        assert any(command[: len(words)] == words for command in MOVED), path
 
 
 @pytest.mark.parametrize(("words", "path"), EVERY, ids=IDS)
@@ -82,17 +86,16 @@ def test_s148_1_a_commands_help_is_its_scripts(words: tuple[str, ...], path: Pat
 @pytest.mark.parametrize(
     "words",
     [
-        ("script", "specs", "check"),
+        ("spec", "check"),
         ("script", "decisions", "check"),
-        ("script", "specs", "coverage", "--spec", "148"),
-        ("script", "specs", "no-such-command"),  # an exit 2: no such command
+        ("spec", "coverage", "--spec", "148"),
+        ("spec", "no-such-command"),  # an exit 2: no such command
     ],
     ids=" ".join,
 )
 def test_s148_1_a_command_prints_and_exits_as_its_script_on_the_repos_files(words: tuple[str, ...]) -> None:
-    group, name, *args = words
-    script = SKILLS / "github-issue-triage" / "scripts" / f"{name}.py"
-    ran, want = cli(group, name, *args), direct(script, *args)
+    named, path = next((named, path) for named, path in EVERY if words[: len(named)] == named)
+    ran, want = cli(*words), direct(SKILLS / path, *words[len(named) :])
     assert (ran.returncode, ran.stdout, ran.stderr) == (want.returncode, want.stdout, want.stderr)
 
 
@@ -110,7 +113,7 @@ def test_s148_1_the_exit_code_is_the_interpreters(
 def test_s148_1_shipmill_help_shows_the_group() -> None:
     ran = subprocess.run([sys.executable, "-m", "shipmill", "--help"], capture_output=True, text=True)
     assert ran.returncode == 0
-    assert re.search(r"^  script specs check  +\S", ran.stdout, re.MULTILINE)
+    assert re.search(r"^  spec check  +\S", ran.stdout, re.MULTILINE)
 
 
 # -- S-148-2: every script runs with the package -------------------------------------------------
@@ -304,5 +307,5 @@ def test_s148_3_the_gates_prompt_lines_name_the_pinned_commands() -> None:
 def test_s148_3_shipmills_own_checks_run_the_checkouts_specs_command() -> None:
     for path in (ROOT / "CLAUDE.md", ROOT / ".github" / "workflows" / "ci.yml"):
         text = path.read_text(encoding="utf-8")
-        assert "uv run shipmill script specs check" in text and "uv run shipmill script specs coverage" in text, path
+        assert "uv run shipmill spec check" in text and "uv run shipmill spec coverage" in text, path
         assert "specs.py" not in text, path

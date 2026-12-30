@@ -43,7 +43,7 @@ NOT_ON_ITEMS = {
     "marker_render": "prints a pair, and writes nothing",
     "readings_show": "reads",
     **dict.fromkeys(
-        ("product_add", "review_add__rule", "script_decisions_add", "script_ids_reserve", "script_specs_new"),
+        ("product_add", "review_add__rule", "script_decisions_add", "script_ids_reserve", "spec_new"),
         "creates a number's ref, which is no row's fact (spec 177)",
     ),
     "state_setup": "creates labels and turns on a setting of the repository, which no item's row shows",

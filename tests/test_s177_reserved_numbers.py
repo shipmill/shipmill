@@ -41,7 +41,7 @@ DECISION: tuple[str, ...] = (
 )
 ADDS: Mapping[str, tuple[str, ...]] = {
     "D": DECISION,
-    "S": ("script", "specs", "new", "dry-run"),
+    "S": ("spec", "new", "dry-run"),
     "G": ("product", "add", "goals", "New"),
     "I": ("review", "add-rule", "New"),
 }
@@ -178,7 +178,7 @@ def test_s177_1_a_log_or_folder_given_counts_beside_the_standard_ones(world: Wor
     assert world.run(*DECISION, "--file", "adr/log.md").json["decision"] == "D-3"
     assert world.run(*ADDS["S"], "--dir", "adr/specs").json["path"] == "adr/specs/005-dry-run.md"
     (world.root / "sub").mkdir()
-    assert world.run("script", "specs", "new", "deeper", "--repo", str(world.root / "sub")).code == 0
+    assert world.run("spec", "new", "deeper", "--repo", str(world.root / "sub")).code == 0
     assert refs(world) == ["D-3", "S-5", "S-6"]
 
 
@@ -234,9 +234,9 @@ def test_s177_2_two_callers_that_read_the_same_refs_take_two_numbers(tmp_path: P
         pytest.param((*DECISION, "--supersedes", "D-9"), {}, id="a superseded id that names no entry"),
         pytest.param((*DECISION, "--date", "yesterday"), {}, id="a date that doesn't read"),
         pytest.param(DECISION, {LOG: f"{FILES[LOG]}\n{entry(2)}"}, id="a log that fails its check"),
-        pytest.param(("script", "specs", "new", "Bad_Slug"), {}, id="a bad slug"),
-        pytest.param(("script", "specs", "new", "old"), {}, id="a slug that is used"),
-        pytest.param(("script", "specs", "new", "a" * 260), {}, id="a slug too long for a file name"),
+        pytest.param(("spec", "new", "Bad_Slug"), {}, id="a bad slug"),
+        pytest.param(("spec", "new", "old"), {}, id="a slug that is used"),
+        pytest.param(("spec", "new", "a" * 260), {}, id="a slug too long for a file name"),
         pytest.param((*ADDS["S"], "--dir", LOG), {}, id="a specs folder that is a file"),
         pytest.param((*DECISION, "--file", "docs/specs"), {}, id="a log that is a folder"),
         pytest.param((*DECISION, "--file", f"{LOG}/x.md"), {}, id="a log under a file"),
@@ -557,7 +557,7 @@ def test_s177_8_a_base_that_is_missing_names_the_way_on(world: World) -> None:
 def test_s177_9_ci_checks_the_ids_and_the_decisions_log_on_a_pull_request() -> None:
     text = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "\n  pull_request:" in text.partition("\njobs:")[0]
-    beside = [step for step in text.split("\n      - ") if "script specs check" in step]
+    beside = [step for step in text.split("\n      - ") if "spec check" in step]
     assert len(beside) == 1 and "\n        if:" not in beside[0]
     lines = [line.strip() for line in beside[0].splitlines()]
     assert "uv run shipmill script ids check" in lines and "uv run shipmill script decisions check" in lines
