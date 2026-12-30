@@ -157,6 +157,17 @@ class Planner:
         tags = self._lane_tags(Lane.STABLE if lane is Lane.HOTFIX else lane)
         return max((t.date for t in tags), default=None)
 
+    def _released_in(self, lane: Lane, base: str) -> Tag | None:
+        """The lane's highest version whose commit base contains, the release a candidate with
+        this base follows: not the newest by date, which may be a hotfix of an older series off
+        main that holds none of what the higher release shipped (#3831). A release commit is made
+        on its base, its first parent (an rc's is a stamp off main), so a tag counts when its
+        commit or that base is in base; read from the highest down, so the newest costs one look"""
+        for tag in sorted(self._lane_tags(lane), key=lambda t: t.version, reverse=True):
+            if self.git.is_ancestor(tag.commit, base) or self.git.is_ancestor(self.git.first_parent(tag.commit), base):
+                return tag
+        return None
+
     def _has_tag(self, version: Version) -> bool:
         return any(t.version == version for t in self._tags)
 
@@ -342,12 +353,11 @@ class Planner:
         outcome #N (spec 070): the stable lane's trigger, or the rc lane's when stable promotes,
         so a promotion keeps its own triggers. Read only with [agents], whose classes these are,
         and only when the lane's range holds a commit; S-070-10, a merge the lane's newest tag
-        holds makes nothing due"""
+        holds makes nothing due, the lane's highest version the candidate contains"""
         stable = self.policy.lanes.get(Lane.STABLE)
         if self.policy.agents is None or stable is None or lane is not (Lane.RC if stable.promote else Lane.STABLE):
             return None
-        tags = self._lane_tags(lane)
-        newest = max(tags, key=lambda t: t.date) if tags else None
+        newest = self._released_in(lane, candidate.base)
         if newest is None:  # no release of the lane yet: what merged lately, as the veto windows read
             since = self.now - veto.LONGEST
             for outcome in self.github.expedite_outcomes(since):
@@ -457,10 +467,9 @@ class Planner:
         return None
 
     def _veto_windows(self, lane: Lane, candidate: _Candidate) -> list[veto.Window]:
-        """The veto windows the candidate would ship (spec 059): read from the lane's newest
-        tag (the newest stable for a promotion) to the candidate's base"""
-        tags = self._lane_tags(lane)
-        newest = max(tags, key=lambda t: t.date) if tags else None
+        """The veto windows the candidate would ship (spec 059): read from the lane's highest
+        version the candidate's base contains (the highest stable for a promotion) to that base"""
+        newest = self._released_in(lane, candidate.base)
         pulls = shipped(self.git, self.github, candidate.base, newest, self.now)
         app_id = self.policy.agents.app_id if self.policy.agents else None
         return veto.holding(pulls, self.now, veto.Trust(self.github, app_id))
