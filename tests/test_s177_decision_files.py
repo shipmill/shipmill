@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate import decision_log
+from shipmill.host.decision_file import committed
 from shipmill.host.same_change import same_change
 from shipmill.ops.earned_landing import Kind, ceiling_kind
 
@@ -342,6 +343,14 @@ def test_s177_16_the_git_calls_do_not_grow_with_the_log(tmp_path: Path, words: t
         assert done.returncode == 0, done.stdout + done.stderr
         calls.append(len(re.findall(r"built-in: git (?!rev-list|maintenance)", trace.read_text())))
     assert calls[0] == calls[1] > 0
+
+
+def test_s177_16_an_executable_entry_file_is_read_at_a_commit(tmp_path: Path) -> None:
+    root = tmp_path / "r"
+    write(root, folder(ENTRIES))
+    (root / "docs/decisions/D-2.md").chmod(0o755)
+    log_repo(root, {})
+    assert list(committed(root, "HEAD")) == [LOG, *(f"docs/decisions/D-{n}.md" for n in ENTRIES)]
 
 
 # -- S-177-18 and S-177-19: this repo ---------------------------------------------------------------------------

@@ -145,7 +145,7 @@ def committed(root: Path, commit: str) -> dict[str, str]:
     for line in filter(None, done.stdout.split(b"\0")):
         meta, _, name = line.decode("utf-8", errors="surrogateescape").partition("\t")
         mode, kind, blob = meta.split(" ")
-        if kind == "blob" and mode == "100644":
+        if kind == "blob" and mode in ("100644", "100755"):
             ids[name] = blob
     paths = [path for path in LOGS if path in ids] + list(by_number(path for path in ids if path not in LOGS))
     texts = blobs(root, [ids[path] for path in paths])
