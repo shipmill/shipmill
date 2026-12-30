@@ -1,6 +1,6 @@
-"""`script specs same-approval`'s view: why the answer covers the head, or each section's changes"""
+"""`spec same-approval`'s view: why the answer covers the head, or each section's changes"""
 
-from shipmill.commands.script_specs_same__approval import Outcome, SameApproval
+from shipmill.commands.spec_same__approval import Outcome, SameApproval
 from shipmill.views.base import Exits, View
 
 

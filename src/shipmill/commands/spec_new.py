@@ -1,4 +1,4 @@
-"""`shipmill script specs new`: the next spec's file, written from the folder's TEMPLATE.md or the built-in one
+"""`shipmill spec new`: the next spec's file, written from the folder's TEMPLATE.md or the built-in one
 (spec 013), its number reserved on GitHub (spec 177)"""
 
 from collections.abc import Sequence
@@ -14,7 +14,7 @@ from shipmill.host.spec_folder import DEFAULT_DIR, SpecFolder
 from shipmill.ops import spec_new
 from shipmill.ops.ids import UNRESERVED, UNRESERVED_HELP, Counted, InUse, Places, Reserving
 
-NAME = "script specs new"
+NAME = "spec new"
 HELP = "write the next spec from the template"
 
 

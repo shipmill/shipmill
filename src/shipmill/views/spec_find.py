@@ -1,6 +1,6 @@
-"""`script specs find`'s view: a line per spec"""
+"""`spec find`'s view: a line per spec"""
 
-from shipmill.commands.script_specs_find import Matches, Outcome
+from shipmill.commands.spec_find import Matches, Outcome
 from shipmill.views.base import Exits, View
 
 VIEWS = (

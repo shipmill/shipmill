@@ -1,6 +1,6 @@
-"""`script specs criteria`'s view: a line per criterion, then the file's problems"""
+"""`spec criteria`'s view: a line per criterion, then the file's problems"""
 
-from shipmill.commands.script_specs_criteria import Criteria, Outcome
+from shipmill.commands.spec_criteria import Criteria, Outcome
 from shipmill.views.base import Exits, View
 
 VIEWS = (

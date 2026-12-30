@@ -27,8 +27,25 @@ class Run:
 
 @dataclass(frozen=True)
 class Tag:
+    """A version tag; parent, the first parent of the commit it tags, which for a release commit is the
+    commit land made it on (#2393), empty when unread"""
+
     name: str
     created: dt.datetime
+    parent: str = ""
+
+
+@dataclass(frozen=True)
+class Job:
+    """A job of a run: an active run's, as its RUNS_ACTIVE row names it (#1014), or a failed release
+    run's, whose conclusions say whether land itself failed and whose head_sha is the run's head commit
+    (#2393), empty when unread"""
+
+    name: str
+    status: str
+    started: dt.datetime | None
+    conclusion: str = ""
+    head_sha: str = ""
 
 
 @dataclass(frozen=True)

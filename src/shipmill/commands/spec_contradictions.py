@@ -1,5 +1,5 @@
-"""`shipmill script specs contradictions` (spec 099): what one spec's Behaviour and Acceptance criteria name in
-code spans that the code at a ref or the decisions log lacks. `script specs split` and `shipmill spec open` run
+"""`shipmill spec contradictions` (spec 099): what one spec's Behaviour and Acceptance criteria name in
+code spans that the code at a ref or the decisions log lacks. `spec split` and `shipmill spec open` run
 the same check. The code is read through git at the ref, never from the working tree"""
 
 from collections.abc import Sequence
@@ -13,7 +13,7 @@ from shipmill.domain.gate.spec_names import Finding
 from shipmill.host.decision_file import LOG_HELP
 from shipmill.host.spec_code import contradictions
 
-NAME = "script specs contradictions"
+NAME = "spec contradictions"
 HELP = "what a spec names that the code at a ref or the decisions log lacks; exits 1 on a finding"
 
 
