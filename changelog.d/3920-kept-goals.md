@@ -1,3 +1,0 @@
-### Fixed
-
-- A full `state watch` report, the weekly retro's run among them, keeps its GOALS and PLANS rows in `goals.json` beside the gate's `report.json` where a gate keeps its records. A plain `status` shows them from whichever of the two records is newer, naming its age on the `facts` line as `goals and plans`. Before, these rows read "never read here" on a host where nobody ran `status --fresh`. A `--tier` or `--sweep` read keeps nothing, and a default `status` still starts neither the goals' report nor the chain walk. The stalled chains still come from the last `--fresh`, since no gate tick reads them (#3920)

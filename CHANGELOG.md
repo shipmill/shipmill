@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.456.0] - 2026-12-30
+
+### Fixed
+
+- A full `state watch` report, the weekly retro's run among them, keeps its GOALS and PLANS rows in `goals.json` beside the gate's `report.json` where a gate keeps its records. A plain `status` shows them from whichever of the two records is newer, naming its age on the `facts` line as `goals and plans`. Before, these rows read "never read here" on a host where nobody ran `status --fresh`. A `--tier` or `--sweep` read keeps nothing, and a default `status` still starts neither the goals' report nor the chain walk. The stalled chains still come from the last `--fresh`, since no gate tick reads them (#3920)
+
+### Changed
+
+- A self-found issue (spec 165) is accepted with `shipmill decision note <n> --by <login> --accept`, and a `+1` on its body no longer counts. The note can be recorded from a session, the gate reads it as it reads any new comment, instead of on a later sweep, a later note without `--accept` takes it back, and the flag is refused in a session the gate started. In a repository with `[agents] self_found_held_since`, record the acceptance of each open issue you accepted with a `+1`, or it reads held again. No read asks for those reactions any more (#3922)
+
 ## [0.455.0] - 2026-12-30
 
 ### Added
@@ -6693,7 +6703,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.455.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.456.0...HEAD
+[0.456.0]: https://github.com/shipmill/shipmill/compare/v0.455.0...v0.456.0
 [0.455.0]: https://github.com/shipmill/shipmill/compare/v0.454.0...v0.455.0
 [0.454.0]: https://github.com/shipmill/shipmill/compare/v0.453.2...v0.454.0
 [0.453.2]: https://github.com/shipmill/shipmill/compare/v0.453.1...v0.453.2
