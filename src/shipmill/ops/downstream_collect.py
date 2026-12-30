@@ -10,6 +10,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.release.downstream import (
     RUN_NAME_RULE,
+    WORKFLOW,
     CheckRun,
     Conclusion,
     DispatchRefused,
@@ -20,13 +21,26 @@ from shipmill.domain.release.downstream import (
     parse_external_id,
     shipmill_id,
 )
-from shipmill.ops.downstream_checks import Library, ended
+from shipmill.ops.downstream_checks import Library, ended, named
 from shipmill.ops.result import Result
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 
 NAME = "downstream collect"
 NO_RUN_WITHIN = dt.timedelta(minutes=2)  # a dispatched run shows within this, or its run-name lacks the id
 POLL_SECONDS = 30
+UNREAD_FIX = (
+    f"read the error in the log of this repository's {WORKFLOW} run that collected the result, "
+    "then start the downstream tests again"
+)
+
+
+def answered_status(text: str) -> int | None:
+    """The HTTP status an error names as `answered <status>`, None when it names none"""
+    _, found, rest = text.partition(" answered ")
+    code = rest[:3]
+    if found and len(code) == 3 and code.isdigit() and not rest[3:4].isdigit():
+        return int(code)
+    return None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -131,7 +145,9 @@ def collect(
     """Each `downstream: <name>` check on sha still without a
     result is linked to the downstream run start dispatched, found by its shipmill-id, and
     concluded once that run completes, its timeout passes, or no run shows within 2 minutes.
-    It looks every POLL_SECONDS. The answer says how each ended"""
+    It looks every POLL_SECONDS. The answer says how each ended. A look that fails is tried again on
+    the next poll until the downstream's timeout, then its check fails with GitHub's status and the
+    fix, and collect raises the error once every other check has ended"""
     if not SHA.fullmatch(sha):
         raise ShipmillError(f"--head is the full 40-character head SHA, got {sha!r}")
     pull = library.pull(pr)
@@ -151,11 +167,15 @@ def collect(
         if sid != expected:
             raise ShipmillError(f"the check {name} on {sha} records the shipmill-id {sid}, not {expected}; rerun start")
         watching.append(_Watch(d, written.id, written.check, sid, dispatched))
+    failed: list[ShipmillError] = []
     while watching:
         now = clock()
         still = []
         for w in watching:
-            looked = _look(library, runs, pull.repo, sha, w, now)
+            try:
+                looked = _look(library, runs, pull.repo, sha, w, now)
+            except ShipmillError as exc:  # this downstream alone; the others are still looked at (#3830)
+                looked = _unread(library, pull.repo, sha, w, now, exc, failed)
             if isinstance(looked, str):
                 lines.append(looked)
             else:
@@ -163,4 +183,33 @@ def collect(
         watching = still
         if watching:
             sleep(POLL_SECONDS)
+    if len(failed) == 1:
+        raise failed[0]
+    if failed:
+        raise ShipmillError("\n".join(str(e) for e in failed))
     return DownstreamCollected(command=NAME, said="\n".join(lines))
+
+
+def _unread(
+    library: Library, repo: str, sha: str, w: _Watch, now: dt.datetime, exc: ShipmillError, failed: list[ShipmillError]
+) -> _Watch | str:
+    """A look that failed: the watch, to look again on the next poll, until the downstream's timeout; then
+    its check fails with GitHub's status and the fix, and the error is kept for collect's exit 2.
+    The check shows on the library's pull request and the downstream may be private, so its summary
+    carries nothing of GitHub's reply: the full error goes to the exit 2 alone"""
+    d = w.downstream
+    if now - w.dispatched < dt.timedelta(minutes=d.timeout_minutes):
+        return w
+    failed.append(named(w.check.name, exc))
+    status = answered_status(str(exc))
+    answer = f"; GitHub answered {status}" if status is not None else ""
+    fix = exc.fix if exc.fix is not None else UNREAD_FIX
+    summary = (
+        f"Testing {repo} at {sha}: shipmill couldn't read the run of {d.workflow} in {d.repo} for "
+        f"downstream {d.name} within {d.timeout_minutes} minutes of the dispatch{answer}.\n\nFix: {fix}."
+    )
+    try:
+        return _conclude(library, w, ended(d, Conclusion.FAILURE, "couldn't read", summary))
+    except ShipmillError as again:  # the check stays as it was; the exit 2 names both errors
+        failed.append(named(w.check.name, again))
+        return f"{w.check.name}: couldn't write its check"

@@ -25,7 +25,7 @@ from shipmill.domain.release.downstream import (
     external_id,
     shipmill_id,
 )
-from shipmill.ops.downstream_checks import Library, ended, put, ref_text
+from shipmill.ops.downstream_checks import Library, ended, named, put, ref_text
 from shipmill.ops.result import Result
 from shipmill.policy.downstream import Downstream, DownstreamConfig
 
@@ -114,44 +114,63 @@ def start(
             summary = f"Testing {pull.repo} at {sha}: shipmill couldn't start {d.workflow} in {d.repo}: {problem}"
             put(library, sha, ended(d, Conclusion.FAILURE, "couldn't start: the App's key", summary))
         raise ShipmillError(problem)
-    lines = []
+    lines: list[str] = []
     started = 0
     for d in config.downstreams:
-        sid = shipmill_id(pull.repo, pr, sha, d.name)
-        summary = (
-            f"Testing {pull.repo} at {sha} with {d.workflow} in {d.repo} on {ref_text(d)}, "
-            f"for up to {d.timeout_minutes} minutes.\n\nshipmill-id: `{sid}`"
-        )
-        if d.report_only:
-            summary += "\n\nThis downstream is report-only: its result never holds the merge."
-            running = CheckRun(check_name(d.name), Status.COMPLETED, Conclusion.NEUTRAL, REPORT_RUNNING, summary)
-        else:
-            running = CheckRun(check_name(d.name), Status.IN_PROGRESS, None, RUNNING, summary)
-        when = clock()
-        check_id = put(library, sha, replace(running, external_id=external_id(sid, when)))
-        inputs = {"library-repo": pull.repo, "library-ref": sha, "shipmill-id": sid}
         try:
-            refusal = dispatcher.dispatch(d, inputs)
-        except ShipmillError as exc:  # recorded on the check before the exit 2
-            failed = f"Testing {pull.repo} at {sha}: shipmill couldn't start {d.workflow} in {d.repo}: {exc}"
-            library.update_check(check_id, ended(d, Conclusion.FAILURE, "couldn't start", failed))
+            if _start_one(library, dispatcher, pull, d, clock, lines):
+                started += 1
+        except ShipmillError as exc:  # any write or dispatch after a run started (#3830)
             if started:  # the runs already started still get a collector, or their checks never end
                 library.dispatch_collect(pull.default_branch, pr, sha)
-            raise
-        if refusal is None:
-            started += 1
-            lines.append(f"{check_name(d.name)}: started {d.workflow} in {d.repo} on {ref_text(d)} ({sid})")
-            continue
-        refused = (
-            f"Testing {pull.repo} at {sha}: GitHub answered {refusal.status} to the dispatch of {d.workflow} "
-            f"in {d.repo}.\n\nFix: {refusal.fix}."
-        )
-        library.update_check(check_id, ended(d, Conclusion.FAILURE, f"couldn't start: {refusal.status}", refused))
-        lines.append(f"{check_name(d.name)}: couldn't start, {refusal.status}: {refusal.fix}")
+            raise named(check_name(d.name), exc) from exc
     if started:
         library.dispatch_collect(pull.default_branch, pr, sha)
         lines.append(f"started {WORKFLOW} on {pull.default_branch} to collect the results for {sha}")
     return _started(lines)
+
+
+def _start_one(
+    library: Library,
+    dispatcher: Dispatcher,
+    pull: Pull,
+    d: Downstream,
+    clock: Callable[[], dt.datetime],
+    lines: list[str],
+) -> bool:
+    """Write the downstream's running check and dispatch its workflow; true once its run is started.
+    A dispatch GitHub refuses fails the check and start goes on; any other error is recorded on the
+    check and raised"""
+    sha = pull.head_sha
+    sid = shipmill_id(pull.repo, pull.number, sha, d.name)
+    summary = (
+        f"Testing {pull.repo} at {sha} with {d.workflow} in {d.repo} on {ref_text(d)}, "
+        f"for up to {d.timeout_minutes} minutes.\n\nshipmill-id: `{sid}`"
+    )
+    if d.report_only:
+        summary += "\n\nThis downstream is report-only: its result never holds the merge."
+        running = CheckRun(check_name(d.name), Status.COMPLETED, Conclusion.NEUTRAL, REPORT_RUNNING, summary)
+    else:
+        running = CheckRun(check_name(d.name), Status.IN_PROGRESS, None, RUNNING, summary)
+    when = clock()
+    check_id = put(library, sha, replace(running, external_id=external_id(sid, when)))
+    inputs = {"library-repo": pull.repo, "library-ref": sha, "shipmill-id": sid}
+    try:
+        refusal = dispatcher.dispatch(d, inputs)
+    except ShipmillError as exc:  # recorded on the check before the exit 2
+        failed = f"Testing {pull.repo} at {sha}: shipmill couldn't start {d.workflow} in {d.repo}: {exc}"
+        library.update_check(check_id, ended(d, Conclusion.FAILURE, "couldn't start", failed))
+        raise
+    if refusal is None:
+        lines.append(f"{check_name(d.name)}: started {d.workflow} in {d.repo} on {ref_text(d)} ({sid})")
+        return True
+    refused = (
+        f"Testing {pull.repo} at {sha}: GitHub answered {refusal.status} to the dispatch of {d.workflow} "
+        f"in {d.repo}.\n\nFix: {refusal.fix}."
+    )
+    library.update_check(check_id, ended(d, Conclusion.FAILURE, f"couldn't start: {refusal.status}", refused))
+    lines.append(f"{check_name(d.name)}: couldn't start, {refusal.status}: {refusal.fix}")
+    return False
 
 
 def _started(lines: list[str]) -> DownstreamStarted:
