@@ -4,6 +4,7 @@ already wrote under it (spec 143)"""
 
 import io
 from collections.abc import Sequence
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
@@ -14,7 +15,9 @@ from shipmill.domain.items.change import Labelled
 from shipmill.domain.reference import ItemRef
 from shipmill.ops import Code, Next, Refusal, Refused, refuse
 from shipmill.ops.done import Done
+from shipmill.policy.gate_job import JobFiles
 from shipmill.policy.table import Invalid
+from shipmill.store.gate_job import parse_job
 
 MESSAGE = "a pull request is opened by pr open"
 FIX = "uvx shipmill==0.1.0 pr open --title <title>"
@@ -75,6 +78,13 @@ def test_3841_a_partial_failure_names_each_write_it_made() -> None:
 
 def test_3841_invalid_keeps_its_one_fix_line() -> None:
     assert said(Invalid("bad key", "set it")) == ["shipmill: bad key", "shipmill: fix: set it"]
+
+
+def test_3841_the_gate_log_s_last_line_is_the_refusal_not_its_told_lines() -> None:
+    told = said(refuse(Code.FAILED, "gh: HTTP 502", "run it again", Next.GATE))
+    log = "\n".join(["QUIET: nothing to do", *told, "shipmill: fix: second"]) + "\n"
+    job = parse_job({}, None, log, None, JobFiles(Path("p"), Path("l"), 501))
+    assert (job.last, job.failed) == ("shipmill: FAILED: gh: HTTP 502", True)
 
 
 def test_3841_a_command_whose_errors_are_lines_prints_them_on_err() -> None:
