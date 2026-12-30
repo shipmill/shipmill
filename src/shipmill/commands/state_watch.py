@@ -134,10 +134,6 @@ HELP = "what a repo's issue-to-release pipeline needs now, a row per finding"
 
 CALLER = "watch_state.py"  # S-155-2: the caller its gh calls' ledger lines name
 SKILLS = skills_dir()
-# the scripts a row's fix names for a person to run
-CHAINS = SKILLS / "github-issue-triage" / "scripts" / "chains.py"
-UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
-TRENDS = SKILLS / "github-ship-watch" / "scripts" / "trends.py"
 
 RETRY_HOURS = 24  # [agents] retry_hours' default, for a repo without [agents]
 PATCHED_TIER = 6  # the tier whose read --patch makes
@@ -217,6 +213,12 @@ def plugin_version() -> str:
 def shipmill_cli(tool: str | None = None) -> list[str]:
     """How the watch runs the CLI: the release the plugin pins, from PyPI (spec 031), or --tool's"""
     return ["uvx", f"shipmill=={plugin_version()}"] if tool is None else ["uvx", "--from", tool, "shipmill"]
+
+
+def fix_cli() -> str:
+    """The CLI a row's fix names for a person to run, `uvx shipmill==<the plugin's version>`: the same text
+    from any checkout or install, so a kept report's fix never names a path that is gone (#3921)"""
+    return " ".join(shipmill_cli())
 
 
 def pinned_run(cmd: list[str], execute: watch_reads.Answer = answer) -> str:
@@ -1151,10 +1153,10 @@ def chain_read(
         traceback.print_exc()
         why = f"{type(exc).__name__}: {exc}"
     else:
-        rows = watch_chains.chain_no_gate_rows(shown) + watch_chains.chain_cycle_rows(repo, shown, CHAINS)
-        rows += watch_chains.chain_stalled_rows(shown, CHAINS) if stalled else []
+        rows = watch_chains.chain_no_gate_rows(shown) + watch_chains.chain_cycle_rows(repo, shown, fix_cli())
+        rows += watch_chains.chain_stalled_rows(shown, fix_cli()) if stalled else []
         return ChainRead(rows, watch_chains.held_counts(repo, shown))
-    return ChainRead([watch_chains.chain_unreadable_row(repo, list(starts), f"error: {why}", CHAINS)], {})
+    return ChainRead([watch_chains.chain_unreadable_row(repo, list(starts), f"error: {why}", fix_cli())], {})
 
 
 def chain_rows(
@@ -1188,7 +1190,7 @@ def tier_impact(
         listed = starts()
     except watch_reads.TooMany as refused:
         own = [f"{repo}#{n}" for n in named]
-        unread = watch_chains.chain_unreadable_row(repo, own, f"error: {refused}", CHAINS)
+        unread = watch_chains.chain_unreadable_row(repo, own, f"error: {refused}", fix_cli())
         return [*watch_chains.with_impact(rows, {}), unread]
     walk = chain_read(repo, listed, bot_login, read)
     unreadable = [r for r in walk.rows if r.state == "CHAIN_UNREADABLE"]
@@ -1213,7 +1215,7 @@ def upstream_rows(w: Watch, read: UpstreamRead = read_upstream) -> list[WatchRow
         waits = no_version(reason(exc))
         if waits is not None and waits == plugin_version():
             return [pypi_wait_row(waits, "upstream reports")]
-        return [watch_upstream.upstream_unreadable_row(w.repo, w.root, f"error: {reason(exc)}", UPSTREAM_STATE)]
+        return [watch_upstream.upstream_unreadable_row(w.repo, f"error: {reason(exc)}", fix_cli())]
     return watch_upstream.upstream_report_rows(w.repo, found.rows, " ".join(shipmill_cli(w.asked.tool)))
 
 
@@ -1425,9 +1427,10 @@ type TrendsRead = Callable[[RepoName, TrendsConfig, dt.datetime], Trends]
 """`script trends`' read"""
 
 
-def trends_fix(repo: str, root: Path) -> str:
-    """The trends.py command that prints the whole drift report, from the repo and the path alone"""
-    return f"uv run --no-project python {TRENDS} {repo} --repo-dir {root}"
+def trends_fix(repo: str) -> str:
+    """The `script trends` command that prints the whole drift report, run in a checkout of the repo on its
+    default branch, from the repo alone (#3921)"""
+    return f"{fix_cli()} script trends {repo} --repo-dir ."
 
 
 def trends_rows(w: Watch, trends: TrendsConfig, read: TrendsRead = read_trends) -> list[WatchRow]:
@@ -1440,7 +1443,7 @@ def trends_rows(w: Watch, trends: TrendsConfig, read: TrendsRead = read_trends) 
         said = [(one.series.value, drift.reported(one, found.bucket_days)) for one in due]
     except ShipmillError as exc:
         raise WatchRefused(f"script trends: {reason(exc)}") from None
-    return [made("DRIFT", series, detail, trends_fix(w.repo, w.root)) for series, detail in said]
+    return [made("DRIFT", series, detail, trends_fix(w.repo)) for series, detail in said]
 
 
 # -- the full report ------------------------------------------------------------------------------

@@ -2,21 +2,20 @@
 upstream`'s rows. Each names its reports as owner/repo#N, never a report's text or note (D-16)"""
 
 from collections.abc import Sequence
-from pathlib import Path
 
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 from shipmill.domain.items.upstream_reports import ACTION, ReportRow, ReportState
 
 
-def upstream_unreadable_row(repo: str, repo_dir: Path, error: str, script: Path) -> WatchRow:
+def upstream_unreadable_row(repo: str, error: str, shipmill: str) -> WatchRow:
     """UPSTREAM_UNREADABLE: the read failed (a gh error, a `shipmill gh --product` refusal, a config it
     refuses), so the reports weren't read; the rest of the watch stands, as for CHAIN_UNREADABLE. The detail
-    is the error's first line; the fix reruns script in the checkout to see it, from the repo and the
-    path alone"""
+    is the error's first line; the fix reruns `state upstream` in the repo's checkout to see it, from the repo
+    and shipmill, how a person runs the CLI, alone: no path into one checkout or install (#3921)"""
     lines = [line.strip() for line in error.splitlines() if line.strip()]
     first = next((line for line in lines if line.startswith("error:")), lines[0] if lines else "no error output")
-    fix = f"see why: uv run --directory {repo_dir} --no-project python {script} {repo}"
+    fix = f"see why, in its checkout: {shipmill} state upstream {repo}"
     return made("UPSTREAM_UNREADABLE", repo, first, fix)
 
 

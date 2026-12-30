@@ -164,7 +164,7 @@ def test_s078_16_one_drift_row_per_series_at_the_report_tier_and_none_below(ws: 
         f"50.0% against mean 95.0%, 9.0σ over 8 buckets of 7d: {CI} 4 failed, newest {RUN_URL.format(9)};"
         f" (other workflow) 1 failed, newest {RUN_URL.format(3)}"
     )
-    assert row.fix == f"uv run --no-project python {SCRIPTS / 'trends.py'} o/r --repo-dir {root}"
+    assert row.fix == f"{ws.fix_cli()} script trends o/r --repo-dir ."
     # reported, never an action and never an agent's
     assert not row.action and row.json()["agent"] is False and "DRIFT" not in ws.ACTION | ws.AGENT
     assert row.text().splitlines()[0].startswith("DRIFT          ci_pass_rate     50.0% against mean")
@@ -241,7 +241,7 @@ def test_s078_16_the_full_report_adds_the_drift_row_and_keeps_its_exit_code(tmp_
             "subject": "ci_pass_rate",
             "detail": f"50.0% against mean 95.0%, 7.8σ over 4 buckets of 1d: {CI} 5 failed, newest {RUN_URL.format(5)}",
             "agent": False,
-            "fix": f"uv run --no-project python {SCRIPTS / 'trends.py'} o/r --repo-dir {host.work}",
+            "fix": f"{watch_out.fix_cli()} script trends o/r --repo-dir .",
         }
     ]
     assert len(trends_reads(host)) == 6  # the repository query and the 5 buckets' runs

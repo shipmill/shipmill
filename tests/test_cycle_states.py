@@ -251,7 +251,7 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
     starts = triage_lines((3, "BLOCKED"), (5, "CYCLE"), (6, "CYCLE"))
     rows = ws.chain_rows("o/r", starts, None, trusted_only(ch, forge))
     assert [(r.state, r.subject, r.detail) for r in rows] == [("CHAIN_CYCLE", "o/r#3", "o/r#3 -> x/b#2 -> o/r#3")]
-    assert rows[0].fix == f"answer which link is wrong and remove it: uv run --no-project python {ws.CHAINS} show o/r#3"
+    assert rows[0].fix == f"answer which link is wrong and remove it: {ws.fix_cli()} script chains show o/r#3"
     assert rows[0].json()["agent"] is False
     assert "CHAIN_CYCLE" in ws.ACTION and "CHAIN_CYCLE" not in ws.AGENT
 

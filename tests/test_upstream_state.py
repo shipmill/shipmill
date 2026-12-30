@@ -744,7 +744,7 @@ def test_s038_21_a_failing_read_is_one_unreadable_row(ws: ModuleType, tmp_path: 
     (row,) = ws.upstream_rows(w, answering(ShipmillError(message))[0])
     assert (row.state, row.subject) == ("UPSTREAM_UNREADABLE", HOME)
     assert row.detail == f"error: {message}".splitlines()[0]
-    assert row.fix == f"see why: uv run --directory {tmp_path} --no-project python {ws.UPSTREAM_STATE} {HOME}"
+    assert row.fix == f"see why, in its checkout: {ws.fix_cli()} state upstream {HOME}"
     assert row.json()["agent"] is False and "UPSTREAM_UNREADABLE" in ws.ACTION
 
 

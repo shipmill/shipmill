@@ -28,10 +28,9 @@ SCRIPT_NAMES = {path.name for path in SCRIPTS}
 # 8 (S-148-10) the gate's tiers and sweep read in process, on the words after the program of
 # watch_words (reconcile/state_read.py), and the watch calls triage, chains, base_red, upstream and intake in
 # process (#2879). Factory reads the host's sections in process since spec 169's slice 22; the item
-# walk went with `status --item` (#3048), and status reads triage in process since slice 20
-LEFT_FOR_S148_10 = {
-    "commands/state_watch.py": {"chains.py", "trends.py", "upstream_state.py"},  # each named in a row's fix
-}
+# walk went with `status --item` (#3048), and status reads triage in process since slice 20. A row's fix names
+# the pinned CLI, never a script's path (#3921)
+LEFT_FOR_S148_10: dict[str, set[str]] = {}
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
