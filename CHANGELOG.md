@@ -7,6 +7,15 @@ bot.
 
 ## [Unreleased]
 
+## [0.451.2] - 2026-12-30
+
+### Fixed
+
+- A gate's tick that GitHub's limit pauses no longer reads GitHub for its worktree prune: a prune that was due runs on the first tick the pause lets through. The 10 minute hold after a refusal that names no reset counts from the refusal, not from the tick's start, which the refused calls' own waits had already put minutes back (#3792)
+- A tick paused on its GitHub budget renews its working sessions' claims down to the last 5% of the budget too: the write read the repository's id at a session's reserve, was refused there, and the claim lapsed (#3789)
+- Gate: a headless session whose `gate.json` couldn't be saved is no longer lost: the launch is on record before the session starts, and the next tick finds a session whose record wasn't completed by the lock on its log, keeps its worktree and claims, and starts no second one in its place. A launch the disk refuses to record starts nothing and gives back its claims, worktree and hand (#3809)
+- `shipmill operate`: a rollback whose run or deployment failed is said once on its incident, with the run's link, and the incident no longer reads as rolled back but waits for a person, who can start it again with `--approve-rollback`, for tag and push environments and for answers that differ. shipmill still starts a rollback by itself only once. Before, the incident said `rolled-back` for good and the approval was refused (#3835)
+
 ## [0.451.1] - 2026-12-30
 
 ### Fixed
@@ -6603,7 +6612,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.451.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.451.2...HEAD
+[0.451.2]: https://github.com/shipmill/shipmill/compare/v0.451.1...v0.451.2
 [0.451.1]: https://github.com/shipmill/shipmill/compare/v0.451.0...v0.451.1
 [0.451.0]: https://github.com/shipmill/shipmill/compare/v0.450.0...v0.451.0
 [0.450.0]: https://github.com/shipmill/shipmill/compare/v0.449.0...v0.450.0
