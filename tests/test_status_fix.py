@@ -51,7 +51,7 @@ NO_GATE = f"add [agents] to .github/shipmill.toml for a gate to land them, or la
 
 
 def row(state: str) -> Row:
-    return Row(state, "#3", "#3 x", False)
+    return Row(state, "#3", "#3 x", False, named=(3,))
 
 
 EVERY_REASON = [
@@ -66,11 +66,14 @@ EVERY_REASON = [
     facts(gate=gate(app=None, app_error="the App isn't installed")),
     facts(gate=gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None)),
     facts(issues=[Issue(6, "NEEDS_DECISION")]),
-    facts(Row("NEEDS_DECISION", REPO, "#9", False), pulls=[Pull(9, False, MergeState.CLEAN, "main")]),
+    facts(Row("NEEDS_DECISION", REPO, "#9", False, named=(9,)), pulls=[Pull(9, False, MergeState.CLEAN, "main")]),
     facts(cli="0.25.0"),
-    facts(Row("PRS_OPEN", REPO, "#8", False), autonomy=OBSERVE),
-    facts(Row("PRS_OPEN", REPO, "#8", False), gate=gate(agents=None)),
-    facts(Row("PRS_PARKED", REPO, "TO_MERGE #8", False), pulls=[Pull(8, False, MergeState.CLEAN, "main", ready=True)]),
+    facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), autonomy=OBSERVE),
+    facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), gate=gate(agents=None)),
+    facts(
+        Row("PRS_PARKED", REPO, "TO_MERGE #8", False, to_merge=(8,)),
+        pulls=[Pull(8, False, MergeState.CLEAN, "main", ready=True)],
+    ),
 ]
 
 
@@ -93,7 +96,7 @@ def test_s011_12_a_reason_without_a_fix_cant_be_built() -> None:
 
 def test_s011_12_a_group_sharing_a_fix_shows_it_once_after_its_last_item() -> None:
     found = facts(
-        Row("NEEDS_DECISION", REPO, "#9", False),
+        Row("NEEDS_DECISION", REPO, "#9", False, named=(9,)),
         issues=[Issue(6, "NEEDS_DECISION")],
         pulls=[Pull(9, False, MergeState.CLEAN, "main")],
     )
@@ -141,13 +144,13 @@ def test_s011_12_a_stuck_row_takes_the_watchs_fix_or_names_the_watch_without_one
 
 
 def test_s011_13_the_landing_line_carries_the_fix_only_when_no_gate_lands() -> None:
-    off = lines(facts(Row("PRS_OPEN", REPO, "#8", False), autonomy=OBSERVE))
+    off = lines(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), autonomy=OBSERVE))
     at = off.index("  landing        observe: the gate reviews in its session only and lands nothing")
     assert off[at + 1] == f"{FIX}{LAND}"
-    on = lines(facts(Row("PRS_OPEN", REPO, "#8", False), gate=gate(agents=NO_PRS)))  # prs is never read
+    on = lines(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), gate=gate(agents=NO_PRS)))  # prs is never read
     assert not any(line.startswith(FIX) for line in on)
     assert not any(line.startswith(FIX) for line in lines(facts(autonomy=OBSERVE)))
-    bare = lines(facts(Row("PRS_OPEN", REPO, "#8", False), gate=gate(agents=None)))
+    bare = lines(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), gate=gate(agents=None)))
     at = bare.index(f"  to land        #8 {URL}/pull/8")
     assert bare[at + 1] == f"{FIX}{NO_GATE}"
 
@@ -382,7 +385,7 @@ def test_s009_17_694_the_repo_line_reads_the_policys_branch_not_an_older_github_
     ],
 )
 def test_s011_17_a_pull_request_to_land_says_what_keeps_it(merge: str, shown: str) -> None:
-    found = facts(Row("PRS_OPEN", REPO, "#8", False), pulls=[Pull(8, False, MergeState(merge), "main")])
+    found = facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), pulls=[Pull(8, False, MergeState(merge), "main")])
     assert f"  to land        #8 {URL}/pull/8{shown}" in lines(found)
 
 
@@ -497,7 +500,8 @@ def test_s011_18_no_title_reaches_the_summary() -> None:
         {"number": 5, "state": "NEEDS_DECISION", "title": marker, "note": ""},
     ]
     issues = parse_issues("".join(json.dumps(r) + "\n" for r in printed))
-    found = facts(Row("PRS_OPEN", REPO, "#9", False), issues=issues, pulls=[Pull(9, True, MergeState.BEHIND, "main")])
+    row = Row("PRS_OPEN", REPO, "#9", False, named=(9,))
+    found = facts(row, issues=issues, pulls=[Pull(9, True, MergeState.BEHIND, "main")])
     assert marker not in report(found).text(REPO)
     assert all(marker not in r.fix for r in report(found).reasons)
 

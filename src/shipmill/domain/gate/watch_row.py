@@ -5,11 +5,17 @@ replaces, with the vocabulary its states are read by (`ACTION`, `AGENT`, `FIXED`
 The watch makes a row with `made`, which reads `agent` off the state and refuses a row its state
 can't carry. A row read back from a file the gate keeps keeps the `agent` it was written with, so
 one of another release reads as that release said, and is never refused for a rule of this one.
-Its `json()` is the line `state watch --json` prints.
+Its `json()` is the line `state watch --json` prints, and a row is a mapping of that line's keys, so
+a result holding rows prints each as that line (#3818).
+
+Beside its detail, a row the watch makes carries what its detail says as fields (#3818): the items
+it lists (`named`), and on a PRS_PARKED row whom each pull request waits on (`people`), the ones to
+merge (`to_merge`) and the open items each depends on (`waits`). A reader in this process takes
+them, never the detail's words; a row read back from a line (`of`) has none of them.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
 
 from shipmill.domain.gate.start_record import Start, start_json
 from shipmill.domain.grammar import TRIAGE_STATE
@@ -107,11 +113,15 @@ FIXED = ACTION | {
     "DRIFT",  # spec 078: the trends.py command that prints the whole drift report
 }
 EXPEDITABLE = frozenset({"LAND_DUE", "PRS_OPEN", "AGENT_DRAFT", "ISSUES"})
+PRS_PARKED = "PRS_PARKED"  # #853: the pull requests a person's, to merge, or waiting on an open item
 FIX_INDENT = " " * 15  # the table's fix line starts under the subject column
+
+type Waits = tuple[tuple[int, tuple[str, ...]], ...]
+"""Pull requests by number, each with what it waits on: its people as @login, or its open items"""
 
 
 @dataclass(frozen=True, slots=True)
-class WatchRow:
+class WatchRow(Mapping[str, object]):
     """One finding of the watch. agent is its own verdict that the row needs an agent: shipmill
     gate starts a session on it. fix is the one line that clears it (spec 011), built from trusted
     values only (the repo, numbers, run ids, tags, paths, config keys), never an issue's or a pull
@@ -124,7 +134,8 @@ class WatchRow:
     empty impact too, and joins no comparison. start, on a tier 6 ISSUES or ISSUES_OPEN row, is
     (number, Start) for each of its issues that is a candidate for build work (spec 130,
     S-130-11), which the start predicate reads. expedite, impact and start join no fingerprint
-    (S-046-13, D-87)"""
+    (S-046-13, D-87). named, people, to_merge and waits are what the detail says (#3818), in no
+    comparison and no line: the detail is built from them"""
 
     state: str
     subject: str
@@ -136,6 +147,19 @@ class WatchRow:
     impact: tuple[tuple[int, int], ...] = ()
     start: tuple[tuple[int, Start], ...] = ()
     weighed: bool = field(default=False, compare=False, repr=False)
+    named: tuple[int, ...] = field(default=(), compare=False, repr=False)
+    people: Waits = field(default=(), compare=False, repr=False)
+    to_merge: tuple[int, ...] = field(default=(), compare=False, repr=False)
+    waits: Waits = field(default=(), compare=False, repr=False)
+
+    def __getitem__(self, key: str) -> object:
+        return self.json()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.json())
+
+    def __len__(self) -> int:
+        return len(self.json())
 
     @property
     def report_only(self) -> bool:
@@ -182,9 +206,9 @@ class WatchRow:
 
     @classmethod
     def of(cls, found: Mapping[str, object]) -> WatchRow:
-        """The row a result's `json()` gave, read back in the process that made it (`status` reads
-        `state watch`'s result so, spec 169 slice 20): its state, subject, detail, agent, fix and
-        heads; expedite, impact and start, which only the gate's walk reads, are left out"""
+        """The row a `json()` line gave: its state, subject, detail, agent, fix and heads; expedite,
+        impact and start, which only the gate's walk reads, are left out, and so are the fields of
+        what its detail says (#3818), which no line carries"""
         fix, heads = found.get("fix"), found.get("heads") or {}
         if (fix is not None and not isinstance(fix, str)) or not isinstance(heads, Mapping):
             raise ValueError(f"no row as json() gives one: {dict(found)!r}")
@@ -223,11 +247,19 @@ def made(
     needs_agent: bool = False,
     impact: tuple[tuple[int, int], ...] | None = None,
     start: tuple[tuple[int, Start], ...] = (),
+    *,
+    named: tuple[int, ...] = (),
+    people: Waits = (),
+    to_merge: tuple[int, ...] = (),
+    waits: Waits = (),
 ) -> WatchRow:
     """A row as the watch finds it: an agent's by its state (AGENT), save report_only's, a
     FEEDBACK_DUE under [autonomy] intake = "observe" (spec 074), and needs_agent's, a BASE_RED
-    whose reading says so itself (S-079-6). impact None: its read ran no chain walk. A row its
+    whose reading says so itself (S-079-6). impact None: its read ran no chain walk. named, people,
+    to_merge and waits are what its detail says, for a reader in this process (#3818). A row its
     state can't carry is a programming error, a FIXED state without its fix among them"""
+    if (people or to_merge or waits) and state != PRS_PARKED:
+        raise ValueError(f"only a {PRS_PARKED} row has people, pull requests to merge or waits, not {state}")
     if impact is not None and state != ISSUES:
         raise ValueError(f"only an ISSUES row has impact, not {state}")
     if start and state not in (ISSUES, HELD_ISSUES):
@@ -243,7 +275,8 @@ def made(
     if expedite and state not in EXPEDITABLE:
         raise ValueError(f"a {state} row is never expedite")
     agent = (state in AGENT and not report_only) or needs_agent
-    return WatchRow(state, subject, detail, agent, heads, fix, expedite, impact or (), start, impact is not None)
+    found = WatchRow(state, subject, detail, agent, heads, fix, expedite, impact or (), start, impact is not None)
+    return replace(found, named=named, people=people, to_merge=to_merge, waits=waits)
 
 
 def row_text(state: str, subject: str, detail: str, fix: str | None) -> str:

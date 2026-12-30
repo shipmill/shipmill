@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from shipmill.commands.status import Row, parked
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import walk_order
 from shipmill.domain.items import triage_rows
 from shipmill.domain.reference import ItemRef
@@ -113,15 +112,17 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
         return dict.fromkeys(refs, "OPEN")
 
     prs = [pr(115, ("o/r#116",)), pr(130, ("o/r#116",), draft=True, author="app/shipmill-o")]
-    rows = {r.state: r.detail for r in ws.intake("o/r", 0, "", prs, no_comments, BOT, hold_states=states)}
+    made = ws.intake("o/r", 0, "", prs, no_comments, BOT, hold_states=states)
+    rows = {r.state: r.detail for r in made}
     assert "PRS_OPEN" not in rows and "AGENT_DRAFT" not in rows
     assert rows["AGENT_DRAFT_HELD"] == "#130 (o/r#116)"
     assert rows["PRS_PARKED"] == "WAITS_ON #115 (o/r#116)"
-    found = parked([Row("PRS_PARKED", REPO, "WITH_PERSON #4 (@a); TO_MERGE #12; WAITS_ON #115 (o/r#116)", False)])
+    # #3818: status reads the row's fields, never its detail
+    assert parked(made).waits == [(115, ("o/r#116",))]
+    said = "WITH_PERSON #4 (@a); TO_MERGE #12; WAITS_ON #115 (o/r#116)"
+    row = Row("PRS_PARKED", REPO, said, False, people=((4, ("@a",)),), to_merge=(12,), waits=((115, ("o/r#116",)),))
+    found = parked([row])
     assert found.people == [(4, "@a")] and found.merge == [12] and found.waits == [(115, ("o/r#116",))]
-    for bad in ("WAITS_ON #115", "WAITS_ON #115 (o/r#116); TO_MERGE #12", "WAITS_ON #1 (x)"):
-        with pytest.raises(ShipmillError, match="unreadable"):
-            parked([Row("PRS_PARKED", REPO, bad, False)])
 
 
 def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:

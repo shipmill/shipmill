@@ -8,11 +8,11 @@ from .test_status_plan_waits import URL, plan_row
 
 
 def test_a_plan_with_a_question_waits_on_the_question_alone() -> None:
-    found = report(facts(plan_row("#23 #25"), issues=[Issue(23, "NEEDS_DECISION")]))
+    found = report(facts(plan_row(23, 25), issues=[Issue(23, "NEEDS_DECISION")]))
     assert [r.text for r in found.reasons] == [
         "issue #23 waits on your decision",
         f"goal plan #25 {URL}/issues/25 waits on your answer",
     ]
-    text = lines(facts(plan_row("#23 #25"), issues=[Issue(23, "NEEDS_DECISION")]))
+    text = lines(facts(plan_row(23, 25), issues=[Issue(23, "NEEDS_DECISION")]))
     assert f"  goal plan      #25 {URL}/issues/25" in text
     assert not any(line.startswith("  goal plan      #23") for line in text)

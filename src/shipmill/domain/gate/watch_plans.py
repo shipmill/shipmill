@@ -169,8 +169,9 @@ def plans_waiting(
 ) -> list[WatchRow]:
     """#1680: PLAN_OPEN, waiting_plans as #N, `queue`'s PLAN items. Report-only: no action and no
     agent's, so no session starts for a plan only the maintainer answers"""
-    waiting = " ".join(f"#{number_of(plan)}" for plan in waiting_plans(shown, bot_login, trusted_only))
-    return [made(PLAN_OPEN, repo, waiting, PLAN_OPEN_FIX)] if waiting else []
+    numbers = tuple(number_of(plan) for plan in waiting_plans(shown, bot_login, trusted_only))
+    waiting = " ".join(f"#{n}" for n in numbers)
+    return [made(PLAN_OPEN, repo, waiting, PLAN_OPEN_FIX, named=numbers)] if waiting else []
 
 
 def plan_part(plan: PlanShown) -> list[str]:

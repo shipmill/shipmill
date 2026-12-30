@@ -145,7 +145,7 @@ def host_section(repo: str, top: Path, section: str, now: dt.datetime, host: Hos
     section counts every keyed install on the host in PLUGIN_SHADOWING, as status's read of it
     counts the repo's alone (#764)"""
     asked = WatchAsked(repo, host=section, host_wide=section == "shipmill")
-    return tuple(WatchRow.of(row) for row in host.watch(asked, top, now, None).rows)
+    return host.watch(asked, top, now, None).rows
 
 
 def reads_of(

@@ -42,10 +42,9 @@ def lines_for() -> str:
 
 
 def rows_for(ws: ModuleType) -> list[Row]:
-    """The watch's rows for these plans, as `shipmill status` parses its --json lines"""
+    """The watch's rows for these plans, as `shipmill status` takes them (#3818: the rows themselves)"""
     text = lines_for()
-    found = [*ws.plans_rows(text, REPO, BOT).rows, *ws.plans_waiting(text, REPO, BOT)]
-    return [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in found]
+    return [*ws.plans_rows(text, REPO, BOT).rows, *ws.plans_waiting(text, REPO, BOT)]
 
 
 def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType) -> None:

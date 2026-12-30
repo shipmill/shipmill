@@ -69,6 +69,7 @@ from shipmill.domain.gate import (
 )
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.precheck import KeptRead, kept_reads
+from shipmill.domain.gate.start_record import parse_start
 from shipmill.domain.gate.watch_facts import Issue, Known, Run, WatchRefused
 from shipmill.domain.gate.watch_feedback import Feedback
 from shipmill.domain.gate.watch_landing import Comments, HoldStates, Queue, Unreviewed, Window, none_unreviewed
@@ -1828,6 +1829,55 @@ def snapshot_of(data: object) -> tuple[str, dt.datetime, list[str], tuple[KeptRe
     return at, moment, flags, kept, tuple(tiers), rows
 
 
+@dataclass(frozen=True, slots=True)
+class KeptRow(WatchRow):
+    """#3818: a row read back from the gate's snapshot, which prints its line as the snapshot holds it (the
+    gate writes its keys sorted, nested ones too), where a row the watch made prints its `json()`"""
+
+    kept: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    def __getitem__(self, key: str) -> object:
+        return self.kept[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.kept)
+
+    def __len__(self) -> int:
+        return len(self.kept)
+
+
+def snapshot_watch_row(data: Mapping[str, Any]) -> KeptRow:
+    """#3818: a snapshot row, its shape checked (snapshot_row), as a row whose `json()` holds the line's keys
+    and values and which prints the line as it is held; ValueError for a line no row holds so, which refuses
+    the snapshot into a read of its own. It carries no field of what its detail says: no line holds them"""
+    heads, impact = data.get("heads", {}), data.get("impact", [])
+    if not isinstance(heads, dict) or not isinstance(impact, list):
+        raise ValueError(f"a row's heads must be an object and its impact a list: {str(data)[:200]}")
+    pairs = [p for p in impact if isinstance(p, list) and len(p) == 2 and all(type(n) is int for n in p)]
+    if len(pairs) != len(impact) or not all(isinstance(n, str) and n.isdigit() for n in heads):
+        raise ValueError(f"a row's heads are keyed by number and its impact is number pairs: {str(data)[:200]}")
+    try:
+        start = parse_start(data["start"]) if "start" in data else ()
+    except ShipmillError as exc:
+        raise ValueError(str(exc)) from None
+    row = KeptRow(
+        str(data["state"]),
+        str(data["subject"]),
+        str(data["detail"]),
+        data["agent"] is True,
+        tuple((int(n), str(sha)) for n, sha in heads.items()),
+        None if data["fix"] is None else str(data["fix"]),
+        data.get("expedite") is True,
+        tuple((n, held) for n, held in pairs),
+        start,
+        "impact" in data,
+        kept=data,
+    )
+    if json.dumps(row.json(), sort_keys=True) != json.dumps(dict(data), sort_keys=True):
+        raise ValueError(f"a row prints otherwise than the snapshot holds it: {str(data)[:200]}")
+    return row
+
+
 def fresh_snapshot(
     path: Path,
     repo: str,
@@ -1848,6 +1898,8 @@ def fresh_snapshot(
     try:
         at, moment, theirs, kept, tiers, listed = snapshot_of(json.loads(text))
         rows = tuple(snapshot_row(r) for r in listed)
+        for row in rows:
+            snapshot_watch_row(row)  # #3818: each prints as the snapshot holds it, or none is used
     except ValueError as exc:  # json.JSONDecodeError and a bad time are ones
         return f"{path} is not the snapshot the gate writes: {exc}"
     if now - moment >= SNAPSHOT_FRESH:
@@ -1871,17 +1923,18 @@ def fresh_snapshot(
 
 @dataclass(frozen=True, slots=True)
 class Watched(ops.Result):
-    """Whether a row needs action, the rows, incidents and holds first, each with the keys its state has,
-    and what the read has to say beside them"""
+    """Whether a row needs action, the rows, incidents and holds first, and what the read has to say beside
+    them. Each row is the watch's own (#3818), with the fields of what its detail says for a reader in this
+    process, and prints as its `json()` line, with the keys its state has"""
 
     repo: str
     action: bool
-    rows: tuple[Mapping[str, object], ...]
+    rows: tuple[WatchRow, ...]
     notes: tuple[str, ...]
 
 
 def watched(repo: str, rows: Sequence[WatchRow], notes: Sequence[str] = ()) -> Watched:
-    return Watched(NAME, repo, any(r.action for r in rows), tuple(r.json() for r in rows), tuple(notes))
+    return Watched(NAME, repo, any(r.action for r in rows), tuple(rows), tuple(notes))
 
 
 def now_arg(text: str) -> dt.datetime:
@@ -2097,7 +2150,8 @@ def read(
         transport = gh_transport(str(top))
         fresh = fresh_snapshot(asked.snapshot.absolute(), asked.repo, asked.flags(), now, transport)
         if isinstance(fresh, Snapshot):
-            return Watched(NAME, asked.repo, fresh.action, fresh.ordered(), (fresh.line(),))
+            rows = tuple(snapshot_watch_row(r) for r in fresh.ordered())
+            return Watched(NAME, asked.repo, fresh.action, rows, (fresh.line(),))
         notes.append(f"snapshot not used: {fresh}")
     known = None if asked.known is None else read_known(asked.known)
     w = Watch(asked, top, now, config, known, home, notes)
