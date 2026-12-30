@@ -340,7 +340,7 @@ def test_s080_7_this_repos_ci_check_proves() -> None:
     (job,) = (job for job in jobs(text) if job.id == "check")  # the context the ruleset requires
     reading = read(text, job, partial(package_scripts, ROOT))
     assert str(coverage(reading.commands)) == "tests, type check, lint"
-    assert "uv run shipmill script specs check" in {  # S-148-3: the checkout's own command
+    assert "uv run shipmill spec check" in {  # S-148-3: the checkout's own command
         c.text for c in reading.commands if c.kind is Kind.UNKNOWN
     }
     assert reading.actions[:2] == ("actions/checkout", "astral-sh/setup-uv")

@@ -1,4 +1,4 @@
-"""`shipmill script specs check` (specs 013, 024 and 106): every spec is well formed, the decisions it names stand
+"""`shipmill spec check` (specs 013, 024 and 106): every spec is well formed, the decisions it names stand
 in the log, and the goals it serves are the direction's and still open. CI runs it"""
 
 from collections.abc import Sequence
@@ -12,7 +12,7 @@ from shipmill.host import spec_check
 from shipmill.host.decision_file import LOG_HELP
 from shipmill.host.spec_folder import DEFAULT_DIR
 
-NAME = "script specs check"
+NAME = "spec check"
 HELP = "every spec's format, decisions and goals; exits 1 on a problem"
 
 

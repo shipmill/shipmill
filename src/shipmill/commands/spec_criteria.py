@@ -1,4 +1,4 @@
-"""`shipmill script specs criteria`: one spec's acceptance criteria, and the problems of its file (spec 013)"""
+"""`shipmill spec criteria`: one spec's acceptance criteria, and the problems of its file (spec 013)"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.host.spec_folder import DEFAULT_DIR, SpecFolder
 
-NAME = "script specs criteria"
+NAME = "spec criteria"
 HELP = "one spec's acceptance criteria; exits 1 when its file has a problem"
 
 

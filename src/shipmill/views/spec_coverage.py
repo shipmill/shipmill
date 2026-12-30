@@ -1,6 +1,6 @@
-"""`script specs coverage`'s view: each spec, its problems, and a line per criterion with its proofs under it"""
+"""`spec coverage`'s view: each spec, its problems, and a line per criterion with its proofs under it"""
 
-from shipmill.commands.script_specs_coverage import Coverage, Outcome
+from shipmill.commands.spec_coverage import Coverage, Outcome
 from shipmill.domain.gate.spec_proofs import CoveredCriterion, CoveredSpec
 from shipmill.views.base import Exits, View
 

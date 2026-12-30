@@ -1,4 +1,4 @@
-"""What `script specs check` holds a repo's specs to, read from the working tree: each spec's format, the
+"""What `spec check` holds a repo's specs to, read from the working tree: each spec's format, the
 decisions it names against the log, and the goals it serves against the direction (specs 013, 024 and 106)"""
 
 from pathlib import Path

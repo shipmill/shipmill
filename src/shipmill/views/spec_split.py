@@ -1,6 +1,6 @@
-"""`script specs split`'s view: each issue's title and body, then the lines of the spec's Issues section"""
+"""`spec split`'s view: each issue's title and body, then the lines of the spec's Issues section"""
 
-from shipmill.commands.script_specs_split import Outcome, Split
+from shipmill.commands.spec_split import Outcome, Split
 from shipmill.domain.gate.spec_split import SplitIssue
 from shipmill.views.base import Exits, View
 

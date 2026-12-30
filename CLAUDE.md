@@ -25,8 +25,8 @@ uv run ruff check src tests skills
 uv run ruff format --check src tests skills
 uv run mypy
 uv run pytest -q -n auto
-uv run shipmill script specs check
-uv run shipmill script specs coverage
+uv run shipmill spec check
+uv run shipmill spec coverage
 actionlint .github/workflows/*.yml
 ```
 

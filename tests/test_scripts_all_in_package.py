@@ -106,8 +106,8 @@ def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_pa
     )
     assert (ran.returncode, ran.stdout, ran.stderr) == (cli.returncode, cli.stdout, cli.stderr)
     assert ran.returncode == 0 and ran.stdout
-    refused = subprocess.run([*child(SCRIPT, "specs"), "no-such-command"], capture_output=True, text=True)
-    assert refused.returncode == 2 and "shipmill script specs takes a command: " in refused.stdout
+    refused = subprocess.run([*child("spec", "no-such-command")], capture_output=True, text=True)
+    assert refused.returncode == 2 and "shipmill spec takes a command: " in refused.stdout
 
 
 def test_s169_23_a_child_of_a_moved_command_runs_it_and_its_failure_is_read_from_its_json(tmp_path: Path) -> None:

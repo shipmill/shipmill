@@ -169,7 +169,7 @@ def test_s169_13_changed_an_id_past_18_digits_is_no_item() -> None:
     ],
 )
 def test_s169_13_changed_the_looser_readers_pass_what_is_refused(tmp_path: Path, text: str) -> None:
-    """The changed cases of `script specs`, whose own reader passed each of these breaks: the one reader
+    """The changed cases of the `spec` commands, whose own reader passed each of these breaks: the one reader
     refuses each, as `product check` does, and so do `script plans` (S-169-27) and the merge gate (S-171-12),
     which read through it"""
     (tmp_path / "docs").mkdir()

@@ -1,4 +1,4 @@
-"""The next spec written from the template, `script specs new` (spec 013)"""
+"""The next spec written from the template, `spec new` (spec 013)"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

@@ -1,4 +1,4 @@
-"""A spec file's text (spec 030) and the tests that prove it, as `script specs` and the merge gate read
+"""A spec file's text (spec 030) and the tests that prove it, as the `spec` commands and the merge gate read
 them: its status, its criteria, the files its Behaviour names, and the criterion ids a test names"""
 
 import re
