@@ -174,5 +174,5 @@ The table is checked against `domain/marks/codec.MARKS` by a test.
   declarations disagree, the order of moves, and the layers with every module placed
 - [docs/state-model.md](state-model.md): the facts the model reads and where each is stored
 - [docs/specs/](specs/): one spec per move, the ones above first
-- [docs/decisions.md](decisions.md): D-190 and D-191 (one holder rule), D-195 (where a concept
+- [docs/decisions/](decisions.md), a file for each: D-190 and D-191 (one holder rule), D-195 (where a concept
   belongs)

@@ -43,7 +43,7 @@ The skill's example tasks:
 | Example task | What it does, per the skill | shipmill counterpart |
 |---|---|---|
 | Explore | "Checks the ticket's claims against the codebase", sorts the ticket into a category, and leaves its findings for the implementer; it never pushes | [github-issue-triage](../skills/github-issue-triage/SKILL.md): verifies each issue's claim against the current default branch, comments a verdict (implement, feature, postpone, clarify) with labels, and dispatches an implementer for each "implement" |
-| Implementer | Builds the ticket until the automated checks pass, and opens a draft PR | [github-issue-resolve](../skills/github-issue-resolve/SKILL.md): one issue, fixed with proof that fails without the fix, as one pull request. It opens the pull request ready for review, not as a draft (D-67 in [decisions.md](decisions.md)) |
+| Implementer | Builds the ticket until the automated checks pass, and opens a draft PR | [github-issue-resolve](../skills/github-issue-resolve/SKILL.md): one issue, fixed with proof that fails without the fix, as one pull request. It opens the pull request ready for review, not as a draft ([D-67](decisions/D-67.md)) |
 | Automated review | Reviews the diff against the codebase's standards and the ticket it came from | [github-pr-triage](../skills/github-pr-triage/SKILL.md): reviewer agents each rebase one pull request in its own worktree, run the checks, and review correctness, security, and the repo's rules |
 | Rework | Fixes only what the automated review named, and pushes | github-pr-triage again, in the same pass as its review: a reviewer commits small fixes with regression tests |
 | Decompose | Splits a spec into tickets, each recording which tickets it depends on | github-issue-triage's [spec gate](../skills/github-issue-triage/references/spec-gate.md): a merged spec splits into build issues with `Depends on #N` lines, and an issue reads BLOCKED until its dependencies close ([flow.md](flow.md#safeguards)) |
@@ -74,7 +74,7 @@ shipmill goes on from there, and the skill has no slot for these stages:
 | `needs-decision` | The label and marked comment an agent asks the maintainer with; the item waits until a trusted reply | [needs-decision.md](../skills/github-issue-triage/references/needs-decision.md) |
 | `decided` | The label and comment of a decision an agent took at `notify`: it goes on, and the maintainer may veto | [flow.md](flow.md#who-decides) |
 | Spec gate | A feature gets a spec with numbered acceptance criteria, merged through its own pull request before any build starts; the merge is the maintainer's approval | [spec-gate.md](../skills/github-issue-triage/references/spec-gate.md) |
-| Decision zones | Every decision an agent meets falls in a zone, and each zone has a level (`act`, `notify`, `ask`, `never`) set in `[decisions]` | [flow.md](flow.md#who-decides), D-48 in [decisions.md](decisions.md) |
+| Decision zones | Every decision an agent meets falls in a zone, and each zone has a level (`act`, `notify`, `ask`, `never`) set in `[decisions]` | [flow.md](flow.md#who-decides), [D-48](decisions/D-48.md) |
 
 ## The three brakes
 

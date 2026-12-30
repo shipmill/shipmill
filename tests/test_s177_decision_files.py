@@ -12,9 +12,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate import decision_log, patch, renumbering
-from shipmill.host.decision_file import committed
+from shipmill.host.decision_file import DecisionFile, committed
 from shipmill.host.same_change import same_change
 from shipmill.ops.earned_landing import Kind, ceiling_kind
+from shipmill.policy.decide import ZONES
 
 from . import own_log
 from .repo_scripts import cli
@@ -362,6 +363,15 @@ def test_s177_16_an_executable_entry_file_is_read_at_a_commit(tmp_path: Path) ->
 
 
 # -- S-177-18 and S-177-19: this repo ---------------------------------------------------------------------------
+
+
+def test_s177_17_this_repos_log_is_the_folder() -> None:
+    found = DecisionFile.found(ROOT)
+    assert found is not None and found.folder
+    log = found.log()
+    assert log.path == "docs/decisions" and log.problems(tuple(ZONES)) == []
+    assert {entry.number for entry in log.read()[0]} >= set(range(1, 253))  # what the single file held up to D-252
+    assert decision_log.parse((ROOT / LOG).read_text(encoding="utf-8")) == ([], [])
 
 
 @pytest.mark.parametrize("path", ["docs/decisions/D-7.md", "docs/decisions/new/x.md", LOG, "DECISIONS.md"])

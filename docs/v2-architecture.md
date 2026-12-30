@@ -301,7 +301,7 @@ The maintainer accepted the classification as it stands on 2026-12-16. D-85, D-9
 checked again when the phase that replaces their mechanism starts (D-85 and D-93 in 4.2's relay
 family, D-149 in 4.1's state readers), and that phase's spec confirms or reverses the
 call. Spec 171 confirms D-85 and D-93, which D-229 and D-228 supersede, and restates D-103 and D-180 on
-the marker (D-230, D-231). A retired decision is not removed from `docs/decisions.md`
+the marker (D-230, D-231). A retired decision is not removed from `docs/decisions/`
 (the ledger is append-only); each phase's spec adds a decision that supersedes the ones it
 retires or rewords, naming them, as the repo's rule requires. D-200 and D-201, which spec 161
 adds in #3001, are kept: D-200's reads are v2's first commands, and D-201 is the output rule
