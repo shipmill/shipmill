@@ -255,6 +255,27 @@ def calls(text: str, job: Job) -> str | None:
     return _scalar(*uses) if uses is not None else None
 
 
+def grants(text: str, job: Job, permission: str) -> bool:
+    """Whether the job's token holds `<permission>: write`: read from the job's own `permissions`,
+    else the workflow's top-level one, as GitHub does, a job's replacing the file's entirely.
+    `write-all` grants every permission, `read-all` and `{}` none; no `permissions` at all reads as
+    not granted, since the repository's default isn't in the file"""
+    found = _job_keys(text, job).get("permissions") or _keys(text.splitlines()).get("permissions")
+    if found is None:
+        return False
+    value, under = found
+    plain = _COMMENT.sub("", value).strip()
+    if plain.startswith("{"):
+        flow = " ".join([plain, *(_COMMENT.sub("", line).strip() for line in under)]).strip().strip("{}")
+        pairs = [entry.partition(":") for entry in flow.split(",")]
+        given = {key.strip().strip("'\""): access.strip().strip("'\"") for key, _, access in pairs}
+    elif plain:
+        return plain.strip("'\"") == "write-all"
+    else:
+        given = {key: _scalar(*held) for key, held in _keys(under).items()}
+    return given.get(permission) == "write"
+
+
 _ON = re.compile(r"""^(?:on|'on'|"on"):(?:[ \t]+(?P<value>.*))?$""")
 _ITEM = re.compile(r"^-(?:[ \t]|$)")  # a block sequence's item at column 0
 

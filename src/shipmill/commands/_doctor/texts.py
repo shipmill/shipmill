@@ -8,6 +8,8 @@ from pathlib import Path
 from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.release.caller import OPERATE_CALLER
 from shipmill.domain.release.downstream import INPUTS, RUN_NAME_RULE, declares_sha
+from shipmill.domain.release.workflow_file import Job, grants, jobs
+from shipmill.domain.release.workflow_file import calls as called_by
 
 BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 
@@ -113,20 +115,18 @@ def sets_environment(path: Path, seen: set[Path]) -> bool:
 LOCAL_OPERATE = re.compile(rf"^\s+uses:\s*\./\.github/workflows/{re.escape(OPERATE_CALLER.name)}\b", re.MULTILINE)
 
 
-_JOB = re.compile(r"^  (?P<name>[\w-]+):[ \t]*(?:#.*)?$", re.MULTILINE)
+def _calling(text: str, workflow: str) -> list[Job]:
+    """The jobs whose own `uses:` key calls the workflow, read from the workflow's jobs, so a
+    commented-out call or a `uses:` inside a step's string is no call"""
+    called = re.compile(rf"\S*/\.github/workflows/{re.escape(workflow)}(?:@\S*)?")
+    return [job for job in jobs(text) if called.fullmatch(called_by(text, job) or "")]
 
 
 def job_grants(text: str, workflow: str, permission: str) -> bool | None:
-    """Whether the caller's job that calls shipmill's workflow grants `<permission>: write`;
-    None when no job calls it. A text check, not a YAML parse: a job runs to the next
-    two-space key"""
-    starts = [m.start() for m in _JOB.finditer(text)] + [len(text)]
-    for start, end in zip(starts, starts[1:], strict=False):
-        job = text[start:end]
-        if re.search(rf"^\s+uses:\s*\S*\.github/workflows/{re.escape(workflow)}\b", job, re.MULTILINE):
-            grant = rf"^\s+(?:{permission}:\s*write|permissions:\s*write-all)\b"
-            return re.search(grant, job, re.MULTILINE) is not None
-    return None
+    """Whether the caller's job that calls shipmill's workflow grants `<permission>: write`, in
+    its own `permissions` or else the file's top-level one; None when no job calls it"""
+    found = _calling(text, workflow)
+    return grants(text, found[0], permission) if found else None
 
 
 def downstream_lacks(text: str) -> list[str]:
@@ -166,8 +166,8 @@ RUNS_ITSELF = frozenset(re.findall(r"Bash\((\S+) \*\)", HEADLESS_TOOLS))
 
 
 def calls(text: str, workflow: str) -> bool:
-    """Whether a workflow's job calls shipmill's reusable workflow"""
-    return re.search(rf"uses:\s*\S*/\.github/workflows/{re.escape(workflow)}\b", text) is not None
+    """Whether a workflow's job calls shipmill's reusable workflow with its own `uses:` key"""
+    return bool(_calling(text, workflow))
 
 
 @dataclass(frozen=True, slots=True)
