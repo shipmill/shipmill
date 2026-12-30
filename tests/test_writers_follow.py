@@ -25,6 +25,7 @@ from shipmill.forge.record_gh import RecordGh
 from shipmill.forge.writer import Writer
 
 from . import revert_world as red_repo
+from . import test_item_done as item_done
 from . import test_relay_commands as relays
 from . import test_revert as revert
 from . import test_s171_project_check as check
@@ -146,11 +147,17 @@ def through_gh(tmp_path: Path) -> Run:
     return world, ("gh", "issue", "comment", str(NUMBER), "--body", "Fixed in the parser."), ItemRef(REPO, NUMBER)
 
 
+def done_relayed(tmp_path: Path) -> Run:
+    """#3876: a person's done report on their handed-off item"""
+    return item_done.world(tmp_path, item_done.HANDED), (*item_done.ITEM_DONE, "--by", "bob"), ItemRef(REPO, NUMBER)
+
+
 RUNS: dict[str, Callable[[Path], Run]] = {
     **{name.replace("-", "__").replace(" ", "_"): relayed(name) for name in relays.RELAYS},
     **{name: recorded(name) for name in ("decision_ask", "decision_decide", "link", "progress", "triage_verdict")},
     **{name: recorded(name) for name in ("unlink", "wait")},
     "gh": through_gh,
+    "item_done": done_relayed,
     "pool_propose_cluster": pooled("propose"),
     "pool_review": pooled("review"),
     "pool_take": pooled("take a duplicate", number=8),

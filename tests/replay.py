@@ -361,7 +361,7 @@ class Replay:
             "repository": {"nameWithOwner": repo},
             "milestone": None,
             "labels": _page(issue["labels"]),
-            "assignees": _page([]),
+            "assignees": _page(list(issue.get("assignees", []))),
             "closedByPullRequestsReferences": _page([]),
             "comments": _page(nodes),
             **{name: _page(ends) for name, ends in relations.items()},
