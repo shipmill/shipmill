@@ -180,11 +180,14 @@ def body_of(path: Path, rule: str, flag: str = "--body-file") -> str:
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, f"{flag} {path} can't be read: {exc}", rule=rule) from None
 
 
-def relay_arguments(command: str, about: str, *, own_text: bool = False) -> Arguments:
-    """The parser of a command that records a maintainer's words on an item"""
+MAINTAINER_SAID = "the maintainer who said it, a login the maintainer role names"
+
+
+def relay_arguments(command: str, about: str, *, own_text: bool = False, by: str = MAINTAINER_SAID) -> Arguments:
+    """The parser of a command that records a maintainer's words on an item; by is its `--by`'s help"""
     parser = arguments(command, about, own_text=own_text)
     parser.add_argument("number", type=item_number, help="the issue or pull request")
-    parser.add_argument("--by", required=True, help="the maintainer who said it, a login the maintainer role names")
+    parser.add_argument("--by", required=True, help=by)
     parser.add_argument("--relayed-by", default=AGENT, help=f"the relaying agent (default: {AGENT})")
     parser.add_argument("--dry-run", action="store_true", help="print the comment and the label step; write nothing")
     return parser

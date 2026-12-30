@@ -27,6 +27,7 @@ OPERATION_WRITES: Mapping[str, str] = MappingProxyType(
         "answers": "decision answer",
         "relay": "decision answer",
         "decision-note": "decision note",
+        "done": "item done",
         "status": "progress",
         "reverted": "revert open",
         "waits-on": "wait",

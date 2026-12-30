@@ -11,7 +11,7 @@ from shipmill.domain.items import item_marks
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line
 from shipmill.domain.items.change import Change, ItemClosed, Labelled, Reopened, changed
 from shipmill.domain.items.item import Closed
-from shipmill.domain.items.item_text import opens_as, same_login, triage_remarks
+from shipmill.domain.items.item_text import label_roles, opens_as, same_login, triage_remarks
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import HUMAN, ROLE, LabelName, Labels
 from shipmill.domain.items.origin import Origin, edited_origin, with_origin
@@ -68,6 +68,7 @@ class Sent(Result):
 def text_write(hub: TextHub, write: TextWrite, origin: Origin) -> Effect[Sent]:
     """The write as gh made it, once every rule passed. origin is where a new issue is filed from"""
     body = vetted(write, origin)
+    _done_by_hand(hub, write)
     record = None
     if body is not None and write.record is not None:
         record = hub.record(write.record)
@@ -209,6 +210,37 @@ def _relay(write: TextWrite, n: str) -> Refused:
         f"`{cli} goal-plan answer {n} accept|decline|hold|send-back --by <login>`, `{cli} project`, or "
         f"`{cli} opportunity` for a plan, a project, or an opportunity",
         f"{cli} decision answer {n} <option> --by <login>",
+    )
+
+
+def opens_with_done(text: str) -> bool:
+    """Whether a text's first line starts with the word `done`, in any case, as a person's done report on
+    their item does (spec 017): `Done: ran it`, never `doneness`"""
+    line = question_family.first_line(text)
+    word = line[:4]
+    return word.casefold() == "done" and not (line[4:5].isalnum() or line[4:5] == "_")
+
+
+def _done_by_hand(hub: TextHub, write: TextWrite) -> None:
+    """#3876: a new comment whose first line starts with the word `done`, on a person's item (a `human` or
+    `role:` label, read from the item), is a done report by hand, which no reader counts from shipmill's
+    own text (D-62, D-198): refused, naming `item done`, which relays it as the pair its readers count"""
+    if write.act is not Act.COMMENT or write.record is not None or write.body is None or len(write.on) != 1:
+        return
+    if not opens_with_done(write.body):
+        return
+    ref = write.on[0]
+    if not label_roles(hub.thread(ref).labels):
+        return
+    cli = cli_command()
+    command = f'{cli} item done {ref.number} --by <login> --note "<what they said>"'
+    raise refuse(
+        Code.RELAY_BY_OPERATION,
+        f"{write.what} is refused: #{ref.number} is a person's item, and a done report written as shipmill's own "
+        f"text is read by no reader, so the item would stay with its person. Relay the person's done report with "
+        f"`{command}` (the person who said it, an assignee or the maintainer), which writes the pair its readers "
+        "count (#3876)",
+        command,
     )
 
 

@@ -424,13 +424,13 @@ Closing: its parent {owner/repo#N} closed, and {the step was done in ... / the s
 Its parent {owner/repo#N} closed, and this step still waits on `@{assignee}`: {why it is still needed}.
 ```
 
-**STALE_HANDOFF**, its note `#M merged after the hand-off` (#1871), and those pull requests did every step the hand-off names: the done report, posted by the App as the `--bot-login` (D-62 counts it), so the item reads VERIFY_DUE and its `## Check` runs next. Its first line starts with `Done`; name each pull request, and mention nobody (D-61):
+**STALE_HANDOFF**, its note `#M merged after the hand-off` (#1871), and those pull requests did every step the hand-off names: the done report, relayed by `shipmill item done` with the App's own login as `--by` (the `--bot-login`), so the item reads VERIFY_DUE and its `## Check` runs next. Its note names each pull request and mentions nobody (D-61). A comment opening with `Done` posted through `shipmill gh` counts for nothing, and `shipmill gh` refuses it on a person's item (#3876):
 
-```markdown
-Done: the steps of the hand-off are on `main`: {step} in #{M}, {step} in #{N}.
-
-What's left is its ## Check: {the check, quoted}, run by {the session / someone other than its author, as the check asks}.
+```bash
+uvx shipmill==<version> item done {N} --by {the App's login} --note "the steps of the hand-off are on main: {step} in #{M}, {step} in #{K}; its ## Check runs next"
 ```
+
+**A person's done report said in a session** (they tell the session in chat that their step is finished): relay it with `shipmill item done {N} --by {their login}`, their words on one line in `--note`, never as a comment of the session's own. `--by` names an assignee of the item or the maintainer; the item then reads VERIFY_DUE. A person's own `done` typed on the item stays read through its reading (spec 160).
 
 **STALE_HANDOFF**, its note `#M merged after the hand-off`, and steps remain: the still-waits comment naming them, which ends the state until a newer pull request linking the item merges. Post it once, and mention nobody:
 

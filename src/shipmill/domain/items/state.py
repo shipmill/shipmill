@@ -229,6 +229,18 @@ def trusts(author: Author, bot_login: str | None) -> bool:
     return not author.bot and author_rules.trusted(author.association, author.login)
 
 
+def relays_done(author: Author, bot_login: str | None) -> bool:
+    """#3876, D-62: whether a relayed done report, `item done`'s `done` pair, by this author counts: by the
+    --bot-login alone; where it is no account's login (`item_text.ANY_APP`, any App), a Bot, as no person
+    writes as one; where no login is known, the maintainer's own account shipmill writes as, a trusted
+    author who is no bot. Anyone else's pair, an outsider's or another Bot's, counts for nothing"""
+    if bot_login is None:
+        return not author.bot and author_rules.trusted(author.association, author.login)
+    if LOGIN.fullmatch(bot_login) is None:
+        return author.bot
+    return author.login.lower() == bot_login.lower()
+
+
 def owed(text: TextFacts, bot_login: str | None, handed: Handed | None = None) -> bool:
     """S-160-11, section 3: whether a text is owed a reading: a person's text by an author D-16
     trusts (`trusts`), and on an issue handed to its assignees (``handed``), a comment by one of
