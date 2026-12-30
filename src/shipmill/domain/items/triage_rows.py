@@ -445,7 +445,9 @@ class OpenRules:
             self.started.get(number),
             self.held.get(number),
         )
-        waits = proposal(issue) or handed_to_intake(issue, setup.bot_login)
+        # the rules that read the node's comments run only where parked_at would read them, as before
+        parkable = row["state"] == "TRIAGED" and setup.parked_days != 0
+        waits = parkable and (proposal(issue) or handed_to_intake(issue, setup.bot_login))
         parked = parked_at(row["state"], setup.parked_days, issue.get("updatedAt"), waits)
         # spec 133: a check waiting until a time is read again then, with nothing changed on GitHub
         # #3839: a hold with no end of its own (an unread comment, a window that can't be read) is read again
