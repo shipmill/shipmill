@@ -48,12 +48,28 @@ def unsigned(body: str) -> str:
     return "".join(keep)
 
 
+def _paired(body: str) -> str:
+    """body with the visible line written right above each marker line that lacks it, indented as
+    that line is (#3933), so a body handed in with a bare marker carries the codec's pair; a marker
+    line with a later attribute keeps it. A body whose every marker line has its visible line above
+    is returned byte for byte"""
+    lines = body.splitlines(keepends=True)
+    out: list[str] = []
+    for line in lines:
+        if LINE.fullmatch(line.strip()) and not (out and out[-1].strip() == VISIBLE):
+            indent = line[: len(line) - len(line.lstrip())]
+            out.append(f"{indent}{VISIBLE}\n")
+        out.append(line)
+    return "".join(out)
+
+
 def marked(body: str) -> str:
-    """body as shipmill writes it: unchanged when it carries the marker already, else its text,
-    a blank line, and the visible line and the marker as its last two lines; the pair alone for a
-    blank body"""
+    """body as shipmill writes it: when it carries the marker already, as it is, with the visible
+    line written above each marker line that lacks it (spec 160); else its text, a blank line, and
+    the visible line and the marker as its last two lines; the pair alone for a blank body. A body
+    with one bare marker grows by less than ROOM"""
     if carries(body):
-        return body
+        return _paired(body)
     text = body.rstrip()
     return f"{text}\n\n{PAIR}" if text else PAIR
 
