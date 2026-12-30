@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.452.1] - 2026-12-30
+
+### Fixed
+
+- The merge gate offers `spec adopt` for a spec pull request only where it can write the `item spec_for=` pair: a body opening with another kind's pair or a malformed `item` pair is told to fix that pair or open the spec again with `spec open`, the fix `spec adopt`'s `MARKER_MALFORMED` refusal now names too (#3875)
+- A pull request's test selection keeps the tests that check a repository path exists, `tests/test_s176_applies_to.py` and `tests/test_s176_module_names.py`, whenever its diff adds, deletes or renames a file: such a check raises no audit event, so the test map never linked them to the path, and a moved module turned main red unseen (#3904)
+
 ## [0.452.0] - 2026-12-30
 
 ### Fixed
@@ -6648,7 +6655,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.452.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.452.1...HEAD
+[0.452.1]: https://github.com/shipmill/shipmill/compare/v0.452.0...v0.452.1
 [0.452.0]: https://github.com/shipmill/shipmill/compare/v0.451.2...v0.452.0
 [0.451.2]: https://github.com/shipmill/shipmill/compare/v0.451.1...v0.451.2
 [0.451.1]: https://github.com/shipmill/shipmill/compare/v0.451.0...v0.451.1
