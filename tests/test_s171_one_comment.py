@@ -24,6 +24,7 @@ LINES: dict[str, tuple[str, ...]] = {
     "decision_note": ("text", "until", "relayed-by"),
     "decision_veto": ("text", "note", "relayed-by"),
     "goal__plan_answer": ("reason", "note", "relayed-by"),  # its --until is a wake condition
+    "item_done": ("note", "relayed-by"),
     "opportunity_accept": ("note", "relayed-by"),
     "opportunity_decline": ("reason", "note", "relayed-by"),
     "progress": (),  # its one text may hold several lines
