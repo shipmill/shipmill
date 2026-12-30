@@ -1,4 +1,4 @@
-"""A command group's old name (#3825): refused with the name it has now, and prescribed nowhere"""
+"""A command group's old name (#3825, #3826): refused with the name it has now, and prescribed nowhere"""
 
 import io
 import json
@@ -63,6 +63,17 @@ def test_3825_spec_lists_its_ten_commands() -> None:
     assert verbs == sorted(
         ["adopt", "check", "contradictions", "coverage", "criteria", "find", "new", "open", "same-approval", "split"]
     )
+
+
+def test_3826_adr_lists_the_logs_commands_and_says_what_else_the_log_holds() -> None:
+    out = io.StringIO()
+    assert entry.answered(["adr", "--help"], out=out) == 0
+    assert re.findall(r"^  adr (\S+)", out.getvalue(), re.MULTILINE) == ["add", "check", "find", "split"]
+    assert "rules of process" in out.getvalue() and "the group `decision`" in out.getvalue()
+
+
+def test_3826_a_decision_on_an_item_keeps_its_group() -> None:
+    assert ("decision", "note") in MOVED and ("decision",) not in entry.RENAMED
 
 
 def test_3825_nothing_current_prescribes_an_old_name() -> None:

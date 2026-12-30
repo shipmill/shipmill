@@ -1,4 +1,4 @@
-"""`shipmill spec`, `script decisions` and `script test-proof` run by the CLI's own runner on a folder, in this
+"""`shipmill spec`, `adr` and `script test-proof` run by the CLI's own runner on a folder, in this
 process: a run's text on stdout, or its JSON when asked, and a refusal's messages on stderr"""
 
 import io

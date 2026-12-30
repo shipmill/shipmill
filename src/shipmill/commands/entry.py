@@ -32,9 +32,21 @@ VERSION_FLAG = "--version"
 PROGRAM = "shipmill"
 """What a refusal names as its command when the arguments name none"""
 
-RENAMED: Mapping[Words, Words] = {("script", "specs"): ("spec",), ("specs",): ("spec",)}
+RENAMED: Mapping[Words, Words] = {
+    ("script", "specs"): ("spec",),
+    ("specs",): ("spec",),
+    ("script", "decisions"): ("adr",),
+    ("decisions",): ("adr",),
+}
 """The groups that have another name since a release, and a guess at one, each to the group its commands are in now
-(#3825). A name that is gone writes nothing and says the new one"""
+(#3825, #3826). A name that is gone writes nothing and says the new one"""
+
+ABOUT_GROUP: Mapping[Words, str] = {
+    ("adr",): """The decisions log: the repository's standing rules, D-n, each with its reason and what supersedes it.
+It holds rules of process beside those of architecture. A decision on one issue or pull request
+is in the group `decision`."""
+}
+"""What a group's help says of it above its commands, where their lines leave a doubt (#3826)"""
 
 ABOUT = """Release lanes driven by a hand-written CHANGELOG, and the agents' side of a GitHub repo.
 --repo PATH names the repository checkout (default: .)."""
@@ -172,7 +184,8 @@ def answered(
     if word in HELP_FLAGS:
         lines = listing(group, moved, load)
         if group:
-            out.write(f"usage: shipmill {' '.join(group)} <command> [options]\n\n{lines}")
+            about = f"{ABOUT_GROUP[group]}\n\n" if group in ABOUT_GROUP else ""
+            out.write(f"usage: shipmill {' '.join(group)} <command> [options]\n\n{about}{lines}")
         else:
             out.write(f"usage: shipmill [--repo PATH] <command> [options]\n\n{ABOUT}\n\n")
             out.write(f"commands, each with its own --help:\n{lines}\n{NOTES}\n")

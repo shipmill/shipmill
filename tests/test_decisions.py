@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands import script_decisions_add
+from shipmill.commands import adr_add
 from shipmill.domain.errors import ShipmillError
 from shipmill.policy.decide import DecisionPolicy, Level, Zone
 from shipmill.policy.table import Table, raw
 
-from .repo_scripts import script
+from .repo_scripts import cli
 
 
 def decisions(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """`script decisions <args>` run on cwd in this process"""
-    return script(cwd, "decisions", *args)
+    """`adr <args>` run on cwd in this process"""
+    return cli(cwd, "adr", *args)
 
 
 def add(cwd: Path, title: str, applies: str, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -166,10 +166,10 @@ protected = "act"
 # proves: S-171-10, S-030-17, S-057-10, S-067-3, S-083-2
 def test_s171_10_the_logs_script_reads_decisions_by_the_policys_parser(tmp_path: Path) -> None:
     path = written(tmp_path, SETS)
-    found = script_decisions_add.policy(path, path)
+    found = adr_add.policy(path, path)
     assert found == DecisionPolicy.parse(Table(raw(SETS, str(path)), str(path)).table("decisions"))
     assert (int(found.veto_hours), found.level(Zone.TRIAGE_VERDICT)) == (12, Level.ASK)
-    assert script_decisions_add.policy(tmp_path / "none.toml", Path("none.toml")) == DecisionPolicy()
+    assert adr_add.policy(tmp_path / "none.toml", Path("none.toml")) == DecisionPolicy()
 
 
 # proves: S-171-10, S-057-10, S-067-3, S-083-2
@@ -186,6 +186,6 @@ def test_s171_10_the_logs_script_reads_decisions_by_the_policys_parser(tmp_path:
 def test_s171_10_a_malformed_table_is_the_scripts_refusal(tmp_path: Path, text: str, message: str) -> None:
     path = written(tmp_path, text)
     with pytest.raises(ShipmillError, match=re.escape(message)):
-        script_decisions_add.policy(path, path)
+        adr_add.policy(path, path)
     refused = add(tmp_path, "A reading", "src/a.py", "--zone", "interpretation", "--config", str(path))
     assert refused.returncode == 2 and message in refused.stderr

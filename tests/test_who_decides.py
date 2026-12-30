@@ -9,7 +9,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands import script_decisions_add
+from shipmill.commands import adr_add
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import marked
@@ -104,7 +104,7 @@ def test_s040_12_decisions_add_refuses_the_agent_stages_in_decisions_as_the_pack
     config = tmp_path / "shipmill.toml"
     config.write_text('[decisions]\nland = "ask"\n', encoding="utf-8")
     with pytest.raises(ShipmillError, match=r"land is set in \[autonomy\] land"):
-        script_decisions_add.policy(config, config)
+        adr_add.policy(config, config)
 
 
 def test_s030_21_the_four_paths() -> None:

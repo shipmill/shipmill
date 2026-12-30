@@ -1,4 +1,4 @@
-"""`shipmill script decisions split` (spec 177 section 4): a decisions log that is one file turned into a folder with a
+"""`shipmill adr split` (spec 177 section 4): a decisions log that is one file turned into a folder with a
 file for each entry, so two branches that each add one never conflict. It runs only when somebody runs it: the
 single file stays supported"""
 
@@ -13,7 +13,7 @@ from shipmill.domain.gate.decision_log import LOGS
 from shipmill.host.decision_file import DecisionFile, folder_of
 from shipmill.ops import decision_add
 
-NAME = "script decisions split"
+NAME = "adr split"
 HELP = "turn a decisions log that is one file into a file for each entry"
 UPDATE_FIRST = (
     "before this lands, update every shipmill that reads this repo: the plugin, each pinned version, and a gate "

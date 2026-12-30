@@ -1,4 +1,4 @@
-"""`shipmill script decisions check`: the decisions log is well formed. No id is there twice, each entry
+"""`shipmill adr check`: the decisions log is well formed. No id is there twice, each entry
 of a folder is in the file named by its id, its supersede links agree
 both ways, each Zone names a zone of the decision policy (spec 030), and no git conflict marker is left in it"""
 
@@ -14,7 +14,7 @@ from shipmill.domain.gate.decision_log import NO_LOG
 from shipmill.host.decision_file import LOG_HELP, DecisionFile
 from shipmill.policy.decide import ZONES
 
-NAME = "script decisions check"
+NAME = "adr check"
 HELP = "the decisions log's format, ids and links; exits 1 on a problem"
 
 

@@ -1,6 +1,6 @@
-"""`script decisions split`'s view: where the entries are now"""
+"""`adr split`'s view: where the entries are now"""
 
-from shipmill.commands.script_decisions_split import LogSplit
+from shipmill.commands.adr_split import LogSplit
 from shipmill.views.base import View
 
 VIEWS = (

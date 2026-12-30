@@ -1,4 +1,4 @@
-"""Spec 148, slice 6 (S-148-8), as spec 175 left it: `spec` and `script decisions` are commands of the
+"""Spec 148, slice 6 (S-148-8), as spec 175 left it: `spec` and `adr` are commands of the
 package, and no module of it loads a script by its path to read a spec or the decisions log"""
 
 import inspect
@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from shipmill.commands.script_decisions_add import policy
+from shipmill.commands.adr_add import policy
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.same_spec import TEMPLATE
 from shipmill.host import spec_tree

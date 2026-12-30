@@ -1,6 +1,6 @@
-"""`script decisions check`'s view: a line per problem"""
+"""`adr check`'s view: a line per problem"""
 
-from shipmill.commands.script_decisions_check import LogChecked, Outcome
+from shipmill.commands.adr_check import LogChecked, Outcome
 from shipmill.views.base import Exits, View
 
 VIEWS = (

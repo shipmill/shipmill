@@ -1,6 +1,6 @@
-"""`script decisions find`'s view: each decision with its rule"""
+"""`adr find`'s view: each decision with its rule"""
 
-from shipmill.commands.script_decisions_find import Applying, Outcome
+from shipmill.commands.adr_find import Applying, Outcome
 from shipmill.domain.gate.decision_log import NO_LOG
 from shipmill.views.base import Exits, View
 
