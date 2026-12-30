@@ -5,7 +5,7 @@
 ### Added
 
 - The decisions log can be the folder `docs/decisions/`, a file for each entry named by its id, so two pull requests that each add one no longer conflict. Every reader takes either form, `--file` and `--decisions` included, and a single file given there leads to the folder once its entries moved. `adr check` refuses entries in both forms, a file whose name isn't its entry's id, and a file with more than one entry (#3804)
-- `adr split` turns a single-file log into the folder, each entry byte for byte. It runs only when you run it. **Before a split lands, update every shipmill that reads the repo**: the plugin, each pinned version, and a gate session already running. An older one reads the log as empty and says nothing: its `zone classify` names no decision, so its merge gate judges pull requests without them. `split` prints this too (#3804)
+- `adr split` turns a single-file log into the folder, each entry byte for byte. It runs only when you run it. **Before a split lands, update every shipmill that reads the repo**: the plugin, each pinned version, and a gate session already running. An older one reads the log as empty and says nothing: its `decide classify` (now `zone classify`) names no decision, so its merge gate judges pull requests without them. `split` prints this too (#3804)
 
 ### Changed
 
