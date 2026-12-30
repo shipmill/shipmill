@@ -427,7 +427,7 @@ Its parent {owner/repo#N} closed, and this step still waits on `@{assignee}`: {w
 **STALE_HANDOFF**, its note `#M merged after the hand-off` (#1871), and those pull requests did every step the hand-off names: the done report, relayed by `shipmill item done` with the App's own login as `--by` (the `--bot-login`), so the item reads VERIFY_DUE and its `## Check` runs next. Its note names each pull request and mentions nobody (D-61). A comment opening with `Done` posted through `shipmill gh` counts for nothing, and `shipmill gh` refuses it on a person's item (#3876):
 
 ```bash
-shipmill item done {N} --by {the App's login} --note "the steps of the hand-off are on main: {step} in #{M}, {step} in #{K}; its ## Check runs next"
+uvx shipmill==<version> item done {N} --by {the App's login} --note "the steps of the hand-off are on main: {step} in #{M}, {step} in #{K}; its ## Check runs next"
 ```
 
 **A person's done report said in a session** (they tell the session in chat that their step is finished): relay it with `shipmill item done {N} --by {their login}`, their words on one line in `--note`, never as a comment of the session's own. `--by` names an assignee of the item or the maintainer; the item then reads VERIFY_DUE. A person's own `done` typed on the item stays read through its reading (spec 160).
