@@ -17,7 +17,7 @@ from shipmill.domain.gate.gate_records import ago
 from shipmill.domain.gate.kept_report import Kept, KeptWalk, Open, Pull, Readings
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_feedback import ACCEPTED, NEW_FEEDBACK, SPEC_DUE
-from shipmill.domain.gate.watch_issues import SPEC_UNSPLIT, UNTRUSTED, IssuesPlaced, decided_in, issue_rows
+from shipmill.domain.gate.watch_issues import UNTRUSTED, IssuesPlaced, decided_in, issue_rows
 from shipmill.domain.gate.watch_landing import Placed, pull_rows, shared_rows
 from shipmill.domain.gate.watch_plans import with_goals
 from shipmill.domain.gate.watch_questions import Upgrades, triage_directions
@@ -278,7 +278,7 @@ def placed_issues(
     and that placement. The specs nobody split are no issue's, and stay"""
     untrusted = frozenset(named(rows, UNTRUSTED))
     found = issue_rows(repo, issues, True, Upgrades([], [], owned), untrusted, triage_directions(issues))
-    unsplit = [row for row in rows if row.state == ISSUES and row.detail.startswith(f"{SPEC_UNSPLIT} ")]
+    unsplit = [row for row in rows if row.state == ISSUES and row.spec]
     held = [row for row in found.rows if row.state == HELD_ISSUES]
     acted = [row for row in found.rows if row.state == ISSUES]
     return put(put(rows, {ISSUES}, [*acted, *unsplit]), {HELD_ISSUES}, held), found

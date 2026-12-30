@@ -40,7 +40,7 @@ GATED = 'name = "web"\nmode = "off"\n\n[agents]\nprompt = "/t"\n'
 HOUR = dt.timedelta(hours=1)
 SHA = "a" * 40
 
-FAILED = made("BOT_FAILED", "release.yml", "failure: https://x/runs/1", "rerun it")
+FAILED = made("BOT_FAILED", "release.yml", "failure: https://x/runs/1", "rerun it", run="https://x/runs/1")
 TO_LAND = made("PRS_OPEN", REPO, "#8 #9", None, ((8, SHA), (9, SHA)), named=(8, 9))
 PARKED = made(
     "PRS_PARKED",
@@ -57,7 +57,8 @@ GOALS = made("GOALS", REPO, "G-1 on track")
 PLANS = made("PLANS", REPO, "PLAN_DUE G-1", "/shipmill:product-intake acme/web")
 STALLED = made("CHAIN_STALLED", "acme/web#4", "idle 9 days", "shipmill chains show 4")
 HELD = made("HOLD", "#20", "stop; opened by @amy 2 h ago", "close #20")
-FULL = (FAILED, TO_LAND, PARKED, ASKED, OUTSIDERS, PLAN, GOALS, PLANS, STALLED, HELD)
+UNSPLIT = made("ISSUES", "docs/specs/007-x.md", "SPEC_UNSPLIT S-007 x", "split it", spec="S-007")
+FULL = (FAILED, TO_LAND, PARKED, ASKED, OUTSIDERS, PLAN, GOALS, PLANS, STALLED, HELD, UNSPLIT)
 
 
 def issue(number: int, state: str, **more: object) -> TriageRow:
@@ -330,7 +331,8 @@ def test_3843_newer_triage_readings_place_the_issues_and_keep_the_closed_ones() 
     shown = together(REPO, Kept(REPORT_READ, readings=readings))
     assert [(i.number, i.state) for i in shown.issues] == [(4, "NEEDS_DECISION"), (5, "NEW"), (3, "VERIFY_CLOSED")]
     assert row(shown, "NEEDS_DECISION").named == (4, 13)  # #13 is a pull request's, which triage doesn't place
-    assert "NEW #5" in row(shown, "ISSUES").detail
+    assert "NEW #5" in " ".join(r.detail for r in shown.rows if r.spec == "")
+    assert UNSPLIT in shown.rows  # a spec nobody split is no issue's row, so the readings leave it (#3818's `spec`)
 
 
 def test_3843_an_outsiders_issue_stays_as_the_full_read_placed_it() -> None:
@@ -339,7 +341,9 @@ def test_3843_an_outsiders_issue_stays_as_the_full_read_placed_it() -> None:
     kept = Kept(REPORT_READ, readings=readings, open=opened(NOW + HOUR, *EVERY, listed(30)))
     shown = together(REPO, kept)
     assert [(i.number, i.state) for i in shown.issues][:2] == [(4, "NEW"), (5, "NEEDS_DECISION")]
-    assert row(shown, "NEEDS_DECISION").named == (5, 13) and "NEW #4" in row(shown, "ISSUES").detail
+    assert row(shown, "NEEDS_DECISION").named == (5, 13) and "NEW #4" in " ".join(
+        r.detail for r in shown.rows if r.spec == ""
+    )
     assert 30 in shown.unplaced  # no read says where it stands
 
 
@@ -422,7 +426,7 @@ def test_3843_facts_without_a_full_read_say_so() -> None:
 
 
 def fields(r: WatchRow) -> tuple[object, ...]:
-    return r, r.named, r.people, r.to_merge, r.waits
+    return r, r.named, r.people, r.to_merge, r.waits, r.run, r.spec, r.finding
 
 
 def test_3843_a_report_reads_back_as_it_was_kept(tmp_path: Path) -> None:
@@ -449,7 +453,8 @@ def test_3843_a_walk_that_launches_keeps_its_rows_with_what_they_say(tmp_path: P
 
 def test_3843_the_state_folder_gives_every_part_without_a_github_read(tmp_path: Path) -> None:
     save_report(tmp_path, REPORT_READ)
-    save_swept(tmp_path / SWEEP, Swept(NOW, (PLANS,), None))
+    due = made("SPEC_DUE", REPO, "ACCEPTED #21 #22", "/x", named=(21, 22))
+    save_swept(tmp_path / SWEEP, Swept(NOW, (PLANS, due), None))
     reading = {"number": 4, "state": "NEW", "title": "t", "note": "", "links": [], "due": None, "updated": None}
     kept = {"flags": ["--role", "maintainer=amy"], "triage": {"4": reading}, "read": NOW.isoformat()}
     (tmp_path / SNAPSHOT).write_text(json.dumps(kept), encoding="utf-8")
@@ -458,6 +463,8 @@ def test_3843_the_state_folder_gives_every_part_without_a_github_read(tmp_path: 
     cache.close()
     found = load_kept(tmp_path, REPO, lambda: "")
     assert found.report is not None and found.swept is not None and found.walk is None
+    # sweep.json keeps no field of a row, and `status` lists a feedback row's issues from `named` (#3818)
+    assert [r.named for r in found.swept.rows] == [(), (21, 22)]
     assert found.readings is not None and [i.number for i in found.readings.issues] == [4]
     assert found.open is not None and (found.open.at, found.open.requests) == (NOW, frozenset({8}))
     assert load_kept(tmp_path / "none", REPO, lambda: "") == Kept()

@@ -268,7 +268,8 @@ names no slug.
   and its triage readings, each where it is newer, and over them the item cache's list of the open items. It
   starts neither the goals' report nor the chain walk, and names how old the facts are in the first line and,
   part by part, in the `facts` line; a part with no record reads `never read here`. It still asks GitHub for
-  the open items' list when the item cache keeps none, as after a write (D-211), the default branch's name when the config gives none, and for the issues of a pending config upgrade
+  the open items' list when the item cache keeps none, as after a write (D-211), for the default branch's
+  name when the config gives none, and for the issues of a pending config upgrade.
   A part that reads less than the full read replaces only what it read: an outsider's issue and a fork's pull
   request the gate's trusted reads leave out (D-16), the goals due for a plan (D-165), and a version tag older
   than the newest stay as the full read left them. An open item no kept read places is named on the `facts`

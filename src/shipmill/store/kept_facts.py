@@ -3,11 +3,13 @@ last walk's rows (`store.kept_report`), the sweep, tier 6's triage readings (spe
 of the open items (D-211). It reads files alone, never GitHub.
 """
 
+import dataclasses
 from collections.abc import Callable
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.kept_report import Kept, Open, Readings
+from shipmill.domain.gate.watch_feedback import with_named
 from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.triage_patch import KEPT
@@ -62,7 +64,9 @@ def load_kept(state: Path, repo: str, mounts: Callable[[], str]) -> Kept:
     read is a part this host doesn't keep; the gate check says what is wrong with the first"""
     try:
         swept = load_swept(state / SWEEP)
-    except ShipmillError:
+        if swept is not None:
+            swept = dataclasses.replace(swept, rows=tuple(with_named(row) for row in swept.rows))
+    except ShipmillError, ValueError:  # a ValueError: a feedback row of another release's words
         swept = None
     try:
         listed = load_open(state, repo, mounts)

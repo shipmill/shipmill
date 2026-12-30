@@ -24,6 +24,7 @@ from shipmill.store.gate_records import write
 
 REPORT = "report.json"
 WALKED = "walked.json"
+SAID = ("named", "people", "to_merge", "waits", "run", "spec", "finding")  # a row's fields of its detail (#3818)
 ROW_KEYS = frozenset({"state", "subject", "detail", "agent", "fix", "heads"})
 PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(Pull))
 
@@ -31,7 +32,7 @@ PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(Pull))
 def row_record(row: WatchRow) -> dict[str, object]:
     """A row with what its detail says, less what only the gate's walk reads"""
     found: dict[str, object] = {key: value for key, value in row.json().items() if key in ROW_KEYS}
-    said = {"named": row.named, "people": row.people, "to_merge": row.to_merge, "waits": row.waits}
+    said = {name: getattr(row, name) for name in SAID}
     return found | {name: value for name, value in said.items() if value}
 
 
@@ -39,6 +40,12 @@ def numbers(value: object) -> tuple[int, ...]:
     if not isinstance(value, list) or not all(type(n) is int for n in value):
         raise ValueError(f"expected numbers, got {str(value)[:100]}")
     return tuple(value)
+
+
+def words(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"expected text, got {str(value)[:100]}")
+    return value
 
 
 def waits(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:
@@ -59,6 +66,9 @@ def row_of(data: Mapping[str, Any]) -> WatchRow:
         people=waits(data.get("people", [])),
         to_merge=numbers(data.get("to_merge", [])),
         waits=waits(data.get("waits", [])),
+        run=words(data.get("run", "")),
+        spec=words(data.get("spec", "")),
+        finding=words(data.get("finding", "")),
     )
 
 

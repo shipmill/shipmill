@@ -3,6 +3,7 @@ opportunities the spec gate hasn't taken and the requests triage handed over a d
 `state intake`'s rows; none shows an issue's text (D-16). Lifted from `state/watch.py`.
 """
 
+import dataclasses
 import datetime as dt
 from dataclasses import dataclass
 
@@ -60,3 +61,11 @@ def feedback_rows(
             made(FEEDBACK_DUE, repo, f"{NEW_FEEDBACK} {listed}", fix, report_only=shown.observe, named=requests)
         )
     return Feedback(rows, frozenset(untrusted))
+
+
+def with_named(row: WatchRow) -> WatchRow:
+    """#3843: a kept feedback row with the issues it names: sweep.json keeps a row's detail and none of its
+    fields (#3818), and the detail is the state's word and the issues, as `feedback_rows` writes it"""
+    if row.state not in (SPEC_DUE, FEEDBACK_DUE) or row.named:
+        return row
+    return dataclasses.replace(row, named=tuple(int(n.removeprefix("#")) for n in row.detail.split(" ")[1:]))
