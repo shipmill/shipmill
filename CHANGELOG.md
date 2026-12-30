@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.455.0] - 2026-12-30
+
+### Added
+
+- `shipmill item done <n> --by <login> [--note TEXT] [--dry-run]` relays a person's done report said in a session onto their handed-off item, as a `done by=<login>` pair the App writes, so the item reads VERIFY_DUE; it counts from the `--bot-login` alone, an outsider's or another Bot's pair counting for nothing, and `--by` names an assignee, the maintainer, or the App itself for steps merged pull requests did. `shipmill gh issue comment` now refuses a comment whose first line starts with `done` on a person's item, naming `item done`, since such a comment of shipmill's own was accepted and never read, leaving the item with its person for good (#3876)
+
+### Changed
+
+- D-261 records that the full report, which reads the goals whole, is `shipmill status --fresh`, and that plain `status` shows the goals, plans and stalled chains as the last full read recorded them, naming their age; it refines D-165's clause on the full report. The shipmill-setup and github-ship-watch skills and `docs/gate-walk.md` now say so, and say which runs write `report.json` (#3919)
+
+### Fixed
+
+- The watch's CHAIN_CYCLE, CHAIN_STALLED, CHAIN_UNREADABLE, UPSTREAM_UNREADABLE and DRIFT rows name the pinned CLI in their fix (`uvx shipmill==<version> script chains show ...`, `state upstream <repo>`, `script trends <repo> --repo-dir .`) instead of `uv run --no-project python <path>` into the checkout or uv cache that ran the watch, so the report `status` keeps prints a command that still works from another checkout or after that one is gone (#3921)
+
 ## [0.454.0] - 2026-12-30
 
 ### Changed
@@ -6679,7 +6693,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.454.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.455.0...HEAD
+[0.455.0]: https://github.com/shipmill/shipmill/compare/v0.454.0...v0.455.0
 [0.454.0]: https://github.com/shipmill/shipmill/compare/v0.453.2...v0.454.0
 [0.453.2]: https://github.com/shipmill/shipmill/compare/v0.453.1...v0.453.2
 [0.453.1]: https://github.com/shipmill/shipmill/compare/v0.453.0...v0.453.1

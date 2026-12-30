@@ -1,3 +1,0 @@
-### Added
-
-- `shipmill item done <n> --by <login> [--note TEXT] [--dry-run]` relays a person's done report said in a session onto their handed-off item, as a `done by=<login>` pair the App writes, so the item reads VERIFY_DUE; it counts from the `--bot-login` alone, an outsider's or another Bot's pair counting for nothing, and `--by` names an assignee, the maintainer, or the App itself for steps merged pull requests did. `shipmill gh issue comment` now refuses a comment whose first line starts with `done` on a person's item, naming `item done`, since such a comment of shipmill's own was accepted and never read, leaving the item with its person for good (#3876)
