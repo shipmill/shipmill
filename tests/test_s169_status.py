@@ -102,8 +102,9 @@ class Reads:
             if isinstance(section, Exception):
                 raise section
             found = tuple(section)
-        action = any(WatchRow.of(r).action for r in found)
-        return Watched("state watch", REPO, action, found, ())
+        # #3818: the watch hands its rows over as rows, a line given here read as one
+        rows = tuple(r if isinstance(r, WatchRow) else WatchRow.of(r) for r in found)
+        return Watched("state watch", REPO, any(r.action for r in rows), rows, ())
 
     def triage(self, asked: TriageAsked, top: Path, now: dt.datetime) -> Triage:
         self.triaged.append(asked)

@@ -28,8 +28,9 @@ from tests.test_status_picture import (
 
 FIX = "                 fix: "
 HOLD = Row("HOLD", "#3", "freeze; opened by @a", False, fix=f"gh issue close 3 -R {REPO}")
-OPEN = Row("PRS_OPEN", REPO, "#408 #409", False)
-PARKED = Row("PRS_PARKED", REPO, "TO_MERGE #409", False)  # #409, labelled shipmill-ready and reviewed (#2857)
+OPEN = Row("PRS_OPEN", REPO, "#408 #409", False, named=(408, 409))
+# #409, labelled shipmill-ready and reviewed (#2857)
+PARKED = Row("PRS_PARKED", REPO, "TO_MERGE #409", False, to_merge=(409,))
 MERGE = (
     'merge each pull request named once you have read it, or set land = "act" in [autonomy] in .github/shipmill.toml'
 )
@@ -125,7 +126,7 @@ def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix(
 
 def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_are_the_gates() -> None:
     pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(Row("PRS_OPEN", REPO, "#408", False), PARKED, pulls=pulls)  # the watch's rows (#2857)
+    found = facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), PARKED, pulls=pulls)  # the watch's rows (#2857)
     done = report(found)
     assert done.verdict is Verdict.WAITS
     assert [(r.text, r.fix) for r in done.reasons] == [
@@ -143,9 +144,10 @@ def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_
 
 def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
     # watch_state.py now lists the ready one in PRS_PARKED as TO_MERGE, not in PRS_OPEN
-    parked = Row("PRS_PARKED", REPO, "WITH_PERSON #160 (@romamo); TO_MERGE #409", False)
+    said = "WITH_PERSON #160 (@romamo); TO_MERGE #409"
+    parked = Row("PRS_PARKED", REPO, said, False, people=((160, ("@romamo",)),), to_merge=(409,))
     pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(Row("PRS_OPEN", REPO, "#408", False), parked, pulls=pulls)
+    found = facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), parked, pulls=pulls)
     done = report(found)
     assert done.verdict is Verdict.WAITS
     assert [(r.text, r.fix) for r in done.reasons] == [
@@ -157,12 +159,12 @@ def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
     assert f"  parked         #160 {URL}/pull/160 (@romamo)" in text
     assert not any("409" in line for line in text if "(@" in line)  # not on the parked line
     # the ready one alone: still yours to merge, with nothing to land
-    alone = report(facts(Row("PRS_PARKED", REPO, "TO_MERGE #409", False), pulls=pulls[:1]))
+    alone = report(facts(PARKED, pulls=pulls[:1]))
     assert [r.text for r in alone.reasons] == ["pull request #409 labelled shipmill-ready wait on you to merge"]
     assert alone.working == []
-    for detail in ("TO_MERGE", "TO_MERGE #9; WITH_PERSON #1 (@a)", "WITH_PERSON #1 (@a); TO_MERGE #9; TO_MERGE #8"):
-        with pytest.raises(ShipmillError, match="PRS_PARKED row is unreadable"):
-            lines(facts(Row("PRS_PARKED", REPO, detail, False)))
+    # #3818: the row's to_merge, never its detail: one in another form no longer stops the report
+    other = report(facts(Row("PRS_PARKED", REPO, "TO_MERGE", False, to_merge=(409,)), pulls=pulls[:1]))
+    assert other.reasons == alone.reasons
 
 
 def test_s040_11_under_act_every_open_pull_request_is_the_gates_work() -> None:
@@ -172,7 +174,8 @@ def test_s040_11_under_act_every_open_pull_request_is_the_gates_work() -> None:
     assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])
     assert not any(line.startswith("  to merge") for line in lines(found))
     # under a hold, act lowers to propose: the ready one is yours to merge
-    held_rows = (HOLD, Row("PRS_OPEN", REPO, "#408", False), PARKED)  # the watch's rows under the hold (#2857)
+    # the watch's rows under the hold (#2857)
+    held_rows = (HOLD, Row("PRS_OPEN", REPO, "#408", False, named=(408,)), PARKED)
     held = report(facts(*held_rows, pulls=pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT)))
     assert "pull request #409 labelled shipmill-ready wait on you to merge" in [r.text for r in held.reasons]
     assert "  landing        propose (held): the gate reviews and labels shipmill-ready, a person merges" in lines(

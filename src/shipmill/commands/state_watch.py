@@ -1871,17 +1871,18 @@ def fresh_snapshot(
 
 @dataclass(frozen=True, slots=True)
 class Watched(ops.Result):
-    """Whether a row needs action, the rows, incidents and holds first, each with the keys its state has,
-    and what the read has to say beside them"""
+    """Whether a row needs action, the rows, incidents and holds first, and what the read has to say beside
+    them. Each row is the watch's own (#3818), with the fields of what its detail says for a reader in this
+    process, and prints as its `json()` line, with the keys its state has"""
 
     repo: str
     action: bool
-    rows: tuple[Mapping[str, object], ...]
+    rows: tuple[WatchRow, ...]
     notes: tuple[str, ...]
 
 
 def watched(repo: str, rows: Sequence[WatchRow], notes: Sequence[str] = ()) -> Watched:
-    return Watched(NAME, repo, any(r.action for r in rows), tuple(r.json() for r in rows), tuple(notes))
+    return Watched(NAME, repo, any(r.action for r in rows), tuple(rows), tuple(notes))
 
 
 def now_arg(text: str) -> dt.datetime:

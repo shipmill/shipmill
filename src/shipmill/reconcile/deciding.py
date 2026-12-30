@@ -185,7 +185,8 @@ def waiting_rows(ports: Ports, given: Given, walked: WalkedTick, source: Source)
     stored, changes = sorted(ports.files.decisions()), walked.changes
     if changes.asked or changes.forced or set(changes.updated) & set(stored):
         return [r for r in source.tier(WAITING_TIER, changes) if r.state == NEEDS_DECISION]
-    return [WatchRow(NEEDS_DECISION, given.repo, " ".join(f"#{n}" for n in stored), False)] if stored else []
+    detail = " ".join(f"#{n}" for n in stored)
+    return [WatchRow(NEEDS_DECISION, given.repo, detail, False, named=tuple(stored))] if stored else []
 
 
 def decided(

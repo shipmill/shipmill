@@ -2,6 +2,7 @@
 PLAN_OPEN) is a WAITS ON YOU reason in `shipmill status`, read as fleet.py queue reads it,
 and never an action of the gate's"""
 
+import dataclasses
 import datetime as dt
 import importlib.util
 import json
@@ -14,7 +15,6 @@ import pytest
 
 from shipmill.commands import status
 from shipmill.commands.status import Row, report
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
@@ -145,19 +145,21 @@ def test_intake_names_a_plans_openers_association() -> None:
         }
 
 
-def plan_row(detail: str = "#23") -> Row:
-    return Row("PLAN_OPEN", REPO, detail, False, fix="answer the goal plan")
+def plan_row(*numbers: int) -> Row:
+    """The PLAN_OPEN row of the plans, #23 alone without numbers; status reads its named (#3818)"""
+    named = numbers or (23,)
+    return Row("PLAN_OPEN", REPO, " ".join(f"#{n}" for n in named), False, fix="answer the goal plan", named=named)
 
 
 def test_status_waits_on_you_for_an_open_plan() -> None:
     assert report(facts()).verdict is Verdict.IDLE  # nothing else open
-    found = report(facts(plan_row("#23 #25")))
+    found = report(facts(plan_row(23, 25)))
     assert found.verdict is Verdict.WAITS
     assert [(r.text, r.fix) for r in found.reasons] == [
         (f"goal plan #23 {URL}/issues/23 waits on your answer", "answer the goal plan"),
         (f"goal plan #25 {URL}/issues/25 waits on your answer", "answer the goal plan"),
     ]
-    text = lines(facts(plan_row("#23 #25")))
+    text = lines(facts(plan_row(23, 25)))
     at = text.index(f"  goal plan      #23 {URL}/issues/23")
     assert text[at + 1 : at + 3] == [
         f"                 #25 {URL}/issues/25",
@@ -167,6 +169,7 @@ def test_status_waits_on_you_for_an_open_plan() -> None:
     assert "PLAN_OPEN" in status.PLACED
 
 
-def test_status_refuses_an_unreadable_plan_row() -> None:
-    with pytest.raises(ShipmillError, match="PLAN_OPEN"):
-        report(facts(plan_row("#23 the title")))
+def test_3818_status_reads_the_plans_a_row_names_never_its_detail() -> None:
+    # #3818: a detail in another form no longer stops the report, nor changes the plans it lists
+    row = dataclasses.replace(plan_row(23), detail="#23 the title")
+    assert [r.text for r in report(facts(row)).reasons] == [f"goal plan #23 {URL}/issues/23 waits on your answer"]

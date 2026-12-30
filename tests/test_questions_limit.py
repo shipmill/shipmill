@@ -72,7 +72,7 @@ def limited(questions: int, *rows: Row, **changes: Any) -> Facts:
 
 
 def test_s120_9_status_shows_the_limit_against_what_waits() -> None:
-    row = Row("NEEDS_DECISION", REPO, "#8 #12", False)
+    row = Row("NEEDS_DECISION", REPO, "#8 #12", False, named=(8, 12))
     waiting = {"issues": [Issue(8, "NEEDS_DECISION")], "pulls": [Pull(12, False, MergeState.CLEAN, "main")]}
     at_limit = [line for line in lines(limited(2, row, **waiting)) if line.startswith("  questions")]
     assert at_limit == [

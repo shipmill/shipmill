@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.gate.watch_facts import WatchRefused
-from shipmill.domain.gate.watch_row import WatchRow, made
+from shipmill.domain.gate.watch_row import PRS_PARKED, WatchRow, made
 from shipmill.domain.gate.watch_tiers import VETOED, skill_fix
 from shipmill.domain.grammar import LOGIN, SHA
 from shipmill.domain.items import answers
@@ -428,17 +428,21 @@ def pull_rows(repo: str, found: Placed, land: str | None, queue: Queue | None) -
     if queue is not None and found.queued:
         rows += land_rows(queue, found.queued, repo)
     if found.ready:
-        listed = " ".join(f"#{n}" for n in answered_first([n for n, _ in found.ready], found.answers))
-        rows.append(made("PRS_OPEN", repo, listed, land_fix(land, repo), tuple(sorted(found.ready))))
+        order = tuple(answered_first([n for n, _ in found.ready], found.answers))
+        listed = " ".join(f"#{n}" for n in order)
+        rows.append(made("PRS_OPEN", repo, listed, land_fix(land, repo), tuple(sorted(found.ready)), named=order))
+    people = tuple((n, tuple(who)) for n, who in sorted(found.parked))
+    to_merge = tuple(sorted(found.to_merge))
+    waits = tuple((n, tuple(on)) for n, on in sorted(found.waits))
     parts = []
-    if found.parked:
-        parts.append("WITH_PERSON " + " ".join(f"#{n} ({' '.join(people)})" for n, people in sorted(found.parked)))
-    if found.to_merge:
-        parts.append("TO_MERGE " + " ".join(f"#{n}" for n in sorted(found.to_merge)))
-    if found.waits:
-        parts.append("WAITS_ON " + " ".join(f"#{n} ({' '.join(on)})" for n, on in sorted(found.waits)))
+    if people:
+        parts.append("WITH_PERSON " + " ".join(f"#{n} ({' '.join(who)})" for n, who in people))
+    if to_merge:
+        parts.append("TO_MERGE " + " ".join(f"#{n}" for n in to_merge))
+    if waits:
+        parts.append("WAITS_ON " + " ".join(f"#{n} ({' '.join(on)})" for n, on in waits))
     if parts:
-        rows.append(made("PRS_PARKED", repo, "; ".join(parts)))
+        rows.append(made(PRS_PARKED, repo, "; ".join(parts), people=people, to_merge=to_merge, waits=waits))
     if found.drafts:
         fix = f"mark each ready, then land it: {skill_fix('github-pr-triage', repo)}"
         rows.append(made("AGENT_DRAFT", repo, " ".join(f"#{n}" for n in sorted(found.drafts)), fix))
@@ -456,12 +460,15 @@ def shared_rows(repo: str, vetoed: Sequence[int], waiting: Sequence[int], untrus
         take_up = f"take up each veto (needs-decision.md): {skill_fix('github-issue-triage', repo)}"
         rows.append(made(VETOED, repo, named, take_up))
     if waiting:
-        named = " ".join(f"#{n}" for n in sorted(set(waiting)))
-        rows.append(made("NEEDS_DECISION", repo, named, f"answer the needs-decision question on {repo} {named}"))
+        asked = tuple(sorted(set(waiting)))
+        named = " ".join(f"#{n}" for n in asked)
+        fix = f"answer the needs-decision question on {repo} {named}"
+        rows.append(made("NEEDS_DECISION", repo, named, fix, named=asked))
     if untrusted:
         review = (
             f"review them in an interactive session: {skill_fix('github-issue-triage', repo)} for issues,"
             f" {skill_fix('github-pr-triage', repo)} for pull requests"
         )
-        rows.append(made("UNTRUSTED", repo, " ".join(f"#{n}" for n in sorted(set(untrusted))), review))
+        outsiders = tuple(sorted(set(untrusted)))
+        rows.append(made("UNTRUSTED", repo, " ".join(f"#{n}" for n in outsiders), review, named=outsiders))
     return rows

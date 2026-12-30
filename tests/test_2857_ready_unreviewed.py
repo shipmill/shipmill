@@ -212,11 +212,11 @@ def test_2857_the_watch_asks_the_gates_check_for_its_repo_and_bot_and_refuses_wh
 
 def test_2857_status_reads_a_ready_pr_the_watch_lists_open_as_the_gates_work_not_yours_to_merge() -> None:
     pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(Row("PRS_OPEN", STATUS_REPO, "#408 #409", False), pulls=pulls)
+    found = facts(Row("PRS_OPEN", STATUS_REPO, "#408 #409", False, named=(408, 409)), pulls=pulls)
     done = report(found)
     assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])
     assert not any(line.startswith("  to merge") for line in lines(found))
     # the one the watch lists TO_MERGE is still yours
-    parked = Row("PRS_PARKED", STATUS_REPO, "TO_MERGE #409", False)
-    text = lines(facts(Row("PRS_OPEN", STATUS_REPO, "#408", False), parked, pulls=pulls))
+    parked = Row("PRS_PARKED", STATUS_REPO, "TO_MERGE #409", False, to_merge=(409,))
+    text = lines(facts(Row("PRS_OPEN", STATUS_REPO, "#408", False, named=(408,)), parked, pulls=pulls))
     assert f"  to merge       #409 {URL}/pull/409" in text

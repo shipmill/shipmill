@@ -241,15 +241,15 @@ def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path)
     "found",
     [
         facts(issues=[Issue(6, "NEEDS_DECISION")]),
-        facts(Row("NEEDS_DECISION", REPO, "#9", False), pulls=[Pull(9, False, MergeState.CLEAN, "main")]),
+        facts(Row("NEEDS_DECISION", REPO, "#9", False, named=(9,)), pulls=[Pull(9, False, MergeState.CLEAN, "main")]),
         facts(gate=gate(job=job(last="WAITING: session s waits on you: claude attach s"))),
         *(facts(Row(s, "x", "y", False)) for s in ("HOLD", "PROMOTION_DUE", "POSTMORTEM_DUE", "UNTRUSTED")),
         facts(Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; claude plugin update x", False)),
         facts(Row("BRANCH_DELETE_OFF", REPO, "turn it on", False)),
         facts(cli="0.25.0"),
         facts(gate=gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None)),
-        facts(Row("PRS_OPEN", REPO, "#8", False), autonomy=OBSERVE),
-        facts(Row("PRS_OPEN", REPO, "#8", False), gate=gate(agents=None)),
+        facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), autonomy=OBSERVE),
+        facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), gate=gate(agents=None)),
     ],
 )
 def test_s009_5_what_a_person_owes_waits_on_you(found: Facts) -> None:
@@ -265,7 +265,7 @@ def test_s009_6_agent_work_or_a_gate_session_or_a_run_is_working() -> None:
     assert report(facts(session)).verdict is Verdict.WORKING
     headless = gate(job=job(last="RUNNING: session s is still working: tail -f x"))
     assert report(facts(gate=headless)).verdict is Verdict.WORKING
-    assert report(facts(Row("PRS_OPEN", REPO, "#8", False))).verdict is Verdict.WORKING
+    assert report(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)))).verdict is Verdict.WORKING
     mine = Row("AGENT_SESSION", "s2", "interactive busy, started 1 min ago: me", False)
     assert report(facts(mine)).verdict is Verdict.IDLE
 
@@ -341,7 +341,7 @@ def repo_with_release(root: Path, repo: str = REPO) -> Path:
 
 
 FAILED = {"state": "BOT_FAILED", "subject": REPO, "detail": "failed", "agent": True, "fix": "rerun it"}
-PASSED = {"state": "PRS_OPEN", "subject": REPO, "detail": "#8", "agent": False, "fix": None}
+PASSED = Row("PRS_OPEN", REPO, "#8", False, named=(8,))  # #3818: the watch's row, the pull request it lists
 VERSION_ROW = {**VERSION_JSON, "fix": None}  # as the watch's result holds it
 NEW = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
 
@@ -532,7 +532,7 @@ def test_s009_16_the_heading_is_the_repo_its_link_and_the_verdict_with_no_reason
 
 def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
     found = facts(
-        Row("NEEDS_DECISION", REPO, "#206", False),
+        Row("NEEDS_DECISION", REPO, "#206", False, named=(206,)),
         issues=[Issue(206, "NEEDS_DECISION"), Issue(26, "POSTPONED")],
         gate=gate(agents=dataclasses.replace(AGENTS, mode=Mode.INTERACTIVE)),
     )
@@ -569,7 +569,7 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
             "  operate        operate.yml failure: ",
         ),
         (Row("UNHEALTHY", "prod", "v1.2.0: failing, since 1 h ago", False), "  operate        prod v1.2.0: failing"),
-        (Row("UNTRUSTED", REPO, "#9", False), f"  untrusted      #9 {URL}/issues/9"),
+        (Row("UNTRUSTED", REPO, "#9", False, named=(9,)), f"  untrusted      #9 {URL}/issues/9"),
         (Row("BRANCH_DELETE_OFF", REPO, "turn it on: gh api x", False), "  branches       merged branches kept"),
         (
             Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; claude plugin update x", False),
@@ -643,7 +643,7 @@ def test_s009_17_a_repo_without_a_release_workflow_says_so_and_is_no_reason() ->
 
 
 def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
-    rows = (Row("NEEDS_DECISION", REPO, "#6 #9", False), Row("PRS_OPEN", REPO, "#8", False))
+    rows = (Row("NEEDS_DECISION", REPO, "#6 #9", False, named=(6, 9)), Row("PRS_OPEN", REPO, "#8", False, named=(8,)))
     issues = [
         Issue(6, "NEEDS_DECISION"),
         Issue(5, "NEW"),
@@ -680,7 +680,7 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
 
 
 def test_s009_18_an_untrusted_pull_request_links_to_the_pull() -> None:
-    found = facts(Row("UNTRUSTED", REPO, "#9", False), pulls=[Pull(9, False, MergeState.CLEAN, "main")])
+    found = facts(Row("UNTRUSTED", REPO, "#9", False, named=(9,)), pulls=[Pull(9, False, MergeState.CLEAN, "main")])
     assert f"  untrusted      #9 {URL}/pull/9" in lines(found)
 
 
@@ -788,7 +788,8 @@ def test_s009_23_gate_sessions_and_runs_are_counted_with_their_links() -> None:
 
 
 def test_s009_24_open_pull_requests_are_listed_to_land_newest_first() -> None:
-    found = facts(Row("PRS_OPEN", REPO, "#408 #409", False), issues=[Issue(3, "IN_PROGRESS"), Issue(2, "TRIAGED")])
+    row = Row("PRS_OPEN", REPO, "#408 #409", False, named=(408, 409))
+    found = facts(row, issues=[Issue(3, "IN_PROGRESS"), Issue(2, "TRIAGED")])
     text = lines(found)
     assert text[3:7] == [
         f"  in progress    #3 {URL}/issues/3",
@@ -800,9 +801,10 @@ def test_s009_24_open_pull_requests_are_listed_to_land_newest_first() -> None:
     assert not any(line.startswith("  to land") for line in lines(facts()))
 
 
-def test_s009_24_an_unreadable_pull_request_row_fails() -> None:
-    with pytest.raises(ShipmillError, match="PRS_OPEN row is unreadable"):
-        report(facts(Row("PRS_OPEN", REPO, "#408, #409", False)))
+def test_3818_the_pull_requests_to_land_are_the_rows_named_never_its_detail() -> None:
+    # #3818: a detail in another form no longer stops the report, nor changes what it lists
+    found = report(facts(Row("PRS_OPEN", REPO, "#408, #409", False, named=(408, 409)), gate=gate(agents=NO_PRS)))
+    assert found.working == ["pull request #409 #408 to land"]
 
 
 @pytest.mark.parametrize(
@@ -824,17 +826,17 @@ def test_s009_25_the_landing_line_says_whether_the_gate_lands_pull_requests(
 
 
 def test_s009_26_pull_requests_no_gate_lands_wait_on_you() -> None:
-    row = Row("PRS_OPEN", REPO, "#408 #409", False)
+    row = Row("PRS_OPEN", REPO, "#408 #409", False, named=(408, 409))
     off = report(facts(row, autonomy=OBSERVE))
     assert off.verdict is Verdict.WAITS
     assert texts(off) == ["pull request #409 #408 wait to land: [autonomy] land is observe, so no session lands them"]
-    bare = report(facts(Row("PRS_OPEN", REPO, "#7", False), gate=gate(agents=None)))
+    bare = report(facts(Row("PRS_OPEN", REPO, "#7", False, named=(7,)), gate=gate(agents=None)))
     assert bare.verdict is Verdict.WAITS
     assert texts(bare) == ["pull request #7 wait to land: no gate lands pull requests (no [agents] in the config)"]
 
 
 def test_s009_26_pull_requests_the_gate_lands_are_work_not_waiting() -> None:
-    found = report(facts(Row("PRS_OPEN", REPO, "#408 #409", False), gate=gate(agents=NO_PRS)))
+    found = report(facts(Row("PRS_OPEN", REPO, "#408 #409", False, named=(408, 409)), gate=gate(agents=NO_PRS)))
     assert found.verdict is Verdict.WORKING
     assert (found.reasons, found.working) == ([], ["pull request #409 #408 to land"])
     assert report(facts(autonomy=OBSERVE)).verdict is Verdict.IDLE
@@ -874,8 +876,9 @@ def test_a_person_item_with_its_person_is_parked_with_the_logins_it_waits_on() -
 
 def test_853_a_persons_pull_request_is_parked_with_whom_it_waits_on_not_to_land() -> None:
     # a pull request the maintainer holds for their own merge: labelled role:maintainer and assigned
-    held = Row("PRS_PARKED", REPO, "WITH_PERSON #160 (@romamo) #158 (@ann @bo-b)", False)
-    found = facts(held, Row("PRS_OPEN", REPO, "#161", False), issues=[Issue(4, "TRIAGED")])
+    people = ((158, ("@ann", "@bo-b")), (160, ("@romamo",)))
+    held = Row("PRS_PARKED", REPO, "WITH_PERSON #158 (@ann @bo-b) #160 (@romamo)", False, people=people)
+    found = facts(held, Row("PRS_OPEN", REPO, "#161", False, named=(161,)), issues=[Issue(4, "TRIAGED")])
     text = lines(found)
     assert text[3:7] == [
         f"  to land        #161 {URL}/pull/161",
@@ -884,9 +887,9 @@ def test_853_a_persons_pull_request_is_parked_with_whom_it_waits_on_not_to_land(
         f"                 #158 {URL}/pull/158 (@ann @bo-b)",
     ]
     assert not any("160" in line for line in text if "to land" in line) and "PRS_PARKED" not in "\n".join(text)
-    for detail in ("#160 (@romamo)", "WITH_PERSON #160", "WITH_PERSON #160 (@romamo) trailing", "WITH_PERSON #1 (x y)"):
-        with pytest.raises(ShipmillError, match="PRS_PARKED row is unreadable"):
-            lines(facts(Row("PRS_PARKED", REPO, detail, False)))
+    # #3818: the row's people, never its detail: one in another form no longer stops the report
+    other = dataclasses.replace(held, detail="#160 (@romamo) trailing")
+    assert lines(facts(other, Row("PRS_OPEN", REPO, "#161", False, named=(161,)), issues=[Issue(4, "TRIAGED")])) == text
 
 
 def test_a_person_items_close_to_check_is_listed_with_suspect_close_and_not_open() -> None:

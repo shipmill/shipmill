@@ -39,7 +39,6 @@ from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.start_record import start_of
 from shipmill.domain.gate.triage_line import TriageIssue, kept_of
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.domain.grammar import LOGIN
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
@@ -169,7 +168,6 @@ INTAKE_LINES = (("spec due", "SPEC_DUE"), ("feedback due", "FEEDBACK_DUE"))
 # #1680: watch_state.py's goal plans waiting on the maintainer's answer, `#N ...`, as fleet.py
 # queue lists them: each a WAITS ON YOU reason naming its link, on the goal plan line
 PLAN_OPEN = "PLAN_OPEN"
-PLAN_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")
 YOURS_ROWS = (
     "HOLD",
     "PROMOTION_DUE",
@@ -542,22 +540,13 @@ def numbers(found: Sequence[int]) -> str:
 
 
 def _row_numbers(rows: Sequence[Row], state: str) -> list[int]:
-    return [int(n) for r in rows if r.state == state for n in re.findall(r"#(\d+)", r.detail)]
+    """The items the state's rows list (#3818: their named)"""
+    return [n for r in rows if r.state == state for n in r.named]
 
 
 def to_land(rows: Sequence[Row]) -> list[int]:
-    """The pull requests in the PRS_OPEN row, newest first; its detail is only `#N` tokens"""
-    for r in rows:
-        if r.state == "PRS_OPEN" and re.fullmatch(r"#\d+(?: #\d+)*", r.detail) is None:
-            raise ShipmillError(f"watch_state.py's PRS_OPEN row is unreadable: {r.detail!r}")
-    return sorted(set(_row_numbers(rows, "PRS_OPEN")), reverse=True)
-
-
-PARKED_PULL = re.compile(r" #(\d+) \((@[^()]+)\)")
-PARKED_MERGE = re.compile(r"TO_MERGE((?: #\d+)+)")
-# spec 041 (#1645): a pull request that depends on items still open (S-160-23), and those items
-PARKED_WAIT = re.compile(r" #(\d+) \(([\w.-]+/[\w.-]+#\d+(?: [\w.-]+/[\w.-]+#\d+)*)\)")
-PARKED_PARTS = ("WITH_PERSON ", "TO_MERGE ", "WAITS_ON ")  # the order watch_state.py writes them in
+    """The pull requests the PRS_OPEN row lists (#3818: its named), newest first"""
+    return sorted({n for r in rows if r.state == "PRS_OPEN" for n in r.named}, reverse=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -572,37 +561,12 @@ class Parked:
 
 
 def parked(rows: Sequence[Row]) -> Parked:
-    """The PRS_PARKED rows as watch_state.py writes them: `WITH_PERSON #N (@login ...) ...`,
-    `TO_MERGE #N ...`, and `WAITS_ON #N (owner/repo#M ...) ...`, each at most once, in that
-    order, joined by `; `, and nothing else"""
-    people: list[tuple[int, str]] = []
-    merge: list[int] = []
-    waits: list[tuple[int, tuple[str, ...]]] = []
-    for r in rows:
-        if r.state != PRS_PARKED:
-            continue
-        parts = r.detail.split("; ")
-        kinds = [next((i for i, k in enumerate(PARKED_PARTS) if part.startswith(k)), -1) for part in parts]
-        if -1 in kinds or kinds != sorted(set(kinds)):
-            raise ShipmillError(f"watch_state.py's {PRS_PARKED} row is unreadable: {r.detail!r}")
-        for part in parts:
-            if (to_merge := PARKED_MERGE.fullmatch(part)) is not None:
-                merge += [int(n) for n in re.findall(r"#(\d+)", to_merge.group(1))]
-                continue
-            if part.startswith("WAITS_ON "):
-                rest = part.removeprefix("WAITS_ON")
-                held = PARKED_WAIT.findall(rest)
-                if not held or "".join(f" #{n} ({on})" for n, on in held) != rest:
-                    raise ShipmillError(f"watch_state.py's {PRS_PARKED} row is unreadable: {r.detail!r}")
-                waits += [(int(n), tuple(on.split(" "))) for n, on in held]
-                continue
-            rest = part.removeprefix("WITH_PERSON")
-            pulls = PARKED_PULL.findall(rest)
-            named = all(p[:1] == "@" and LOGIN.fullmatch(p[1:]) for _, who in pulls for p in who.split(" "))
-            if rest == part or not pulls or "".join(f" #{n} ({p})" for n, p in pulls) != rest or not named:
-                raise ShipmillError(f"watch_state.py's {PRS_PARKED} row is unreadable: {r.detail!r}")
-            people += [(int(n), who) for n, who in pulls]
-    return Parked(sorted(people, reverse=True), sorted(set(merge), reverse=True), sorted(waits, reverse=True))
+    """The PRS_PARKED rows' pull requests (#3818: their people, to_merge and waits): each person's with
+    whom it waits on as @login, the ones to merge, and the ones that wait on open items"""
+    people = [(n, " ".join(who)) for r in rows if r.state == PRS_PARKED for n, who in r.people]
+    merge = {n for r in rows if r.state == PRS_PARKED for n in r.to_merge}
+    waits = [wait for r in rows if r.state == PRS_PARKED for wait in r.waits]
+    return Parked(sorted(people, reverse=True), sorted(merge, reverse=True), sorted(waits, reverse=True))
 
 
 def parked_pulls(rows: Sequence[Row]) -> list[tuple[int, str]]:
@@ -618,11 +582,8 @@ def open_plans(facts: Facts) -> list[tuple[int, str]]:
     asked = set(waiting(facts).issues)
     found = []
     for r in facts.rows:
-        if r.state == PLAN_OPEN:
-            if PLAN_NUMBERS.fullmatch(r.detail) is None:
-                raise ShipmillError(f"watch_state.py's {PLAN_OPEN} row is unreadable: {r.detail!r}")
-            numbers = (int(n) for n in re.findall(r"#(\d+)", r.detail))
-            found += [(n, row_fix(facts.repo, r)) for n in numbers if n not in asked]
+        if r.state == PLAN_OPEN:  # #3818: the plans it lists, its named
+            found += [(n, row_fix(facts.repo, r)) for n in r.named if n not in asked]
     return found
 
 
@@ -921,7 +882,7 @@ def item_lines(facts: Facts) -> list[str]:
     lines += _fixed("postmortem", [(_subject_item(repo, r), fixed(r)) for r in of("POSTMORTEM_DUE")])
     lines += _fixed("promotion", [(_promotion(repo, r), fixed(r)) for r in of("PROMOTION_DUE")])
     lines += _fixed("operate", [(f"{r.subject} {r.detail}", fixed(r)) for r in of("OPERATE_FAILED", "UNHEALTHY")])
-    untrusted = [(r, int(n)) for r in of("UNTRUSTED") for n in re.findall(r"#(\d+)", r.detail)]
+    untrusted = [(r, n) for r in of("UNTRUSTED") for n in r.named]
     lines += _fixed("untrusted", [(item(repo, n, n in pulls), fixed(r)) for r, n in untrusted])
     lines += _fixed("chain", [(chain_value(r), fixed(r)) for r in of(*CHAIN_ROWS)])
     # spec 086: each head idle a week or more, its subject and detail, and its chains.py show
@@ -1301,7 +1262,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         notes += watched.notes
         if gate is None:
             return StatusRows(NAME, repo, watched.action, watched.rows, tuple(notes))
-        rows = tuple(WatchRow.of(r) for r in watched.rows) + host_rows(repo, top, now, host)
+        rows = watched.rows + host_rows(repo, top, now, host)
         failed = {section: error for section, error in host_failures(rows)}
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
         rows = tuple(r for r in rows if r.state != FAILED_SECTION)
@@ -1360,7 +1321,7 @@ def host_rows(repo: str, top: Path, now: dt.datetime, host: Host) -> tuple[Watch
     found: list[WatchRow] = []
     for section in HOST_SECTIONS:
         try:
-            found += (WatchRow.of(r) for r in host.watch(WatchAsked(repo, host=section), top, now, None).rows)
+            found += host.watch(WatchAsked(repo, host=section), top, now, None).rows
         except CHECK_FAILURES as exc:
             found.append(WatchRow(FAILED_SECTION, section, first_line(exc), False))
     return tuple(found)
