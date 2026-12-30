@@ -11,7 +11,8 @@ its own workflows.
   wheel because the plugin's skills and the scripts' guards need them
 - `.github/workflows/`: CI and the reusable release and operate workflows
 - `.claude-plugin/`: the `shipmill@shipmill` plugin and marketplace
-- `docs/decisions.md`, `docs/specs/`, `docs/postmortems/`, `docs/flow.md`
+- `docs/decisions/` (one file per decision; `docs/decisions.md` says how the log works), `docs/specs/`,
+  `docs/postmortems/`, `docs/flow.md`
 - `docs/foundation.md`: the domain model in one place (the Foundation) and where a concept
   belongs (D-195); `docs/domain-inventory.md` has the detail
 - A command's name follows the naming rule, D-260; `tests/test_command_names.py` checks its form
@@ -46,7 +47,7 @@ actionlint .github/workflows/*.yml
   `changelog.d/<issue>-<slug>.md`, holding a `### <heading>` and its `- ` entry (Keep a
   Changelog), and leaves `CHANGELOG.md` alone (spec 013); never write a version section by
   hand, the release workflow writes the fragments into it
-- Check a change against every entry in `docs/decisions.md` whose "Applies to" it touches.
+- Check a change against every entry in `docs/decisions/` whose "Applies to" it touches.
   Change a rule by adding a new `D-N` that supersedes it, never by editing an old one
 - A feature starts as a spec `docs/specs/NNN-<slug>.md` from `TEMPLATE.md`, merged before
   its build; a test that proves a criterion names its id (`S-NNN-1`)

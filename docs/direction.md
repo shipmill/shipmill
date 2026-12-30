@@ -2,7 +2,7 @@
 
 A guide for the maintainer of a repository whose agents implement. It explains the file
 you are asked to write, `docs/product.md`, what the agents do with it, and how you change
-it. The rules behind it are D-34 in [decisions.md](decisions.md) and
+it. The rules behind it are [D-34](decisions/D-34.md) and
 [spec 024](specs/024-product-direction.md).
 
 ## What it is

@@ -1,6 +1,6 @@
 # S-177: Numbers are reserved on GitHub, and each decision is a file of its own
 
-status: approved
+status: built
 serves: G-22
 
 ## Problem
@@ -209,3 +209,47 @@ Files, besides the ones added: `src/shipmill/commands/script_decisions_add.py`,
 - shipmill/shipmill#3805: S-177-20, S-177-21, S-177-22
 
 ## Verification
+
+Checked with the pull request that adds this section: every test file named below ran and passed. Each line gives the
+pull request that built it. Since then `script decisions` is named `adr` (shipmill/shipmill#3826), `script specs` is
+`spec` (shipmill/shipmill#3825) and `decide` is `zone` (shipmill/shipmill#3827); the criteria keep the names they were
+written with.
+
+- S-177-1: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: each of the four commands creates its
+  number's ref before its file, above every number in use, holds
+- S-177-2: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: two callers that read the same refs take two
+  numbers, holds
+- S-177-3: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: a refusal that needs no number creates no
+  ref, holds
+- S-177-4: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: any other failure of the create exits 2 with
+  no file, holds
+- S-177-5: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: an id retired on either branch is skipped,
+  holds
+- S-177-6: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: without a way to reserve each command stops,
+  and `--unreserved` counts as before, holds
+- S-177-7: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: `script ids reserve` creates each ref, and a
+  taken id exits 1, holds
+- S-177-8: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: `script ids check` names each new number
+  without a ref, and reads no refs without one, holds
+- S-177-9: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: CI runs both checks on a pull request, holds
+- S-177-10: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: a gap and any order pass, an id twice is
+  refused, holds
+- S-177-11: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: an entry is a file of its own, and no other
+  decision's file changes, holds
+- S-177-12: shipmill/shipmill#3819: `tests/test_s177_reserved_numbers.py`: a single-file log gets the entry with its
+  reserved number, holds
+- S-177-13: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: the split keeps each entry byte for byte, and
+  refuses with nothing written, holds
+- S-177-14: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: an entry in the wrong place is refused, holds
+- S-177-15: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: every reader answers alike for both forms,
+  holds
+- S-177-16: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: the git calls don't grow with the log, holds
+- S-177-17: the pull request that adds this section: `tests/test_s177_decision_files.py`: this repo's log is the
+  folder and passes its check. Its 259 entries were compared with the single file's: each is the same text byte for
+  byte, holds
+- S-177-18: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: a change to the log is `controls`, holds
+- S-177-19: shipmill/shipmill#3866: `tests/test_s177_decision_files.py`: the skills and docs name both forms, holds
+- S-177-20: shipmill/shipmill#3874: `tests/test_specs.py`, `tests/test_pr_gate.py`, `tests/test_s171_gate_answers.py`
+  and `tests/test_answer_per_ask.py`: a renumbered decision asks again, a renumbered criterion doesn't, holds
+- S-177-21: shipmill/shipmill#3874: `tests/test_s177_decision_files.py`: the carry-over is gone, holds
+- S-177-22: shipmill/shipmill#3874: `tests/test_s177_decision_files.py`: the log holds D-252 and D-257, holds
