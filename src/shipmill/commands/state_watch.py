@@ -443,6 +443,26 @@ def bot_workflow(root: Path, config: Config | None) -> tuple[str, bool] | None:
     return watch_checkout.called_bot(root, config.path, lambda: config.settings.mode is Mode.OFF)
 
 
+# The lines the plan prints under its error line: its fix, who's next, what it wrote (#3889)
+PLAN_TOLD = ("shipmill: fix: ", "shipmill: next: ", "shipmill: written: ")
+
+
+def planner_error(stderr: str) -> str | None:
+    """The planner's own error from a failed plan's stderr, or None when the failure isn't its own:
+    its last `shipmill: ` line, followed by nothing but its fix, next and written lines, so uvx's
+    output after it is no planner error. A fix under it follows it, `<error>; fix: <fix>`, its
+    lines joined by `; ` (#3889)"""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    tail = 0
+    while tail < len(lines) and lines[len(lines) - 1 - tail].startswith(PLAN_TOLD):
+        tail += 1
+    if tail == len(lines) or not lines[-1 - tail].startswith("shipmill: "):
+        return None
+    fix = [line.removeprefix(PLAN_TOLD[0]) for line in lines[len(lines) - tail :] if line.startswith(PLAN_TOLD[0])]
+    error = lines[-1 - tail]
+    return f"{error}; fix: {'; '.join(fix)}" if fix else error
+
+
 def planned_release(w: Watch, branch: str, execute: Spawn = spawn) -> Due | None:
     """What the shipmill planner would release now on the landing branch, or None. The plan's
     own failure (its `shipmill: ` error line) raises PlanFailed (#276); a failed worktree add
@@ -464,9 +484,9 @@ def planned_release(w: Watch, branch: str, execute: Spawn = spawn) -> Due | None
     if version is not None:
         raise PypiWait(version)
     if proc.returncode != 0:
-        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
-        if lines and lines[-1].startswith("shipmill: "):  # the planner's own error, not uvx's
-            raise PlanFailed(lines[-1])
+        error = planner_error(proc.stderr)
+        if error is not None:
+            raise PlanFailed(error)
     out = checked(shipmill, proc)
     try:
         decision = json.loads(out)
