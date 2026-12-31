@@ -3,15 +3,22 @@ place, so two writers of one file (the credential and host pauses the gates of a
 other's file away; a write that fails raises `ShipmillError` naming the file, leaves no temporary file behind
 and the old file as it was"""
 
+import datetime as dt
 import json
 import threading
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from shipmill.commands import gate
 from shipmill.domain.errors import ShipmillError
-from shipmill.store.gate_records import HANDED, write
-from shipmill.store.walk_records import CURSOR, LISTED, restored
+from shipmill.domain.gate.gate_records import Hand, Handed, WalkRun
+from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.walk_records import Cursor
+from shipmill.store.gate_records import HANDED, load_handed, save_handed, write
+from shipmill.store.walk_records import CURSOR, LISTED, load_cursor, restored, save_cursor
 
 WRITES = 2000  # each writer's; #3820 measured 1,567 lost of 3,000 with one temporary name per file
 
@@ -77,3 +84,41 @@ def test_restored_writes_its_files_through_the_one_write(tmp_path: Path) -> None
     assert (tmp_path / CURSOR).read_bytes() == b'{"at": 1}\n' and (tmp_path / HANDED).read_bytes() == b"{}\n"
     assert not (tmp_path / LISTED).exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted([CURSOR, HANDED])
+
+
+# -- #3871 (part 2): a walk's hands before its cursor, "read" marked last
+
+READ = dt.datetime(2026, 12, 30, 9, 0, tzinfo=dt.UTC)
+EARLIER, LATER = Cursor(READ - dt.timedelta(hours=1), "before"), Cursor(READ, "after")
+HAND = Handed({"ISSUES NEW #7": Hand(GateSession("s1"), READ)})
+
+
+def keep_walk(state: Path) -> None:
+    said: Any = SimpleNamespace(said=SimpleNamespace(run=WalkRun(True, (), False)))
+    walked: Any = SimpleNamespace(cursor=LATER, handed=HAND, listed=None, unlisted=False, decision=said, rows=())
+    tick: Any = SimpleNamespace(state=state, dry_run=False, now=READ)
+    gate.Files(tick).keep_walk(walked)
+
+
+@pytest.mark.parametrize("refused", [HANDED, CURSOR])
+def test_a_walk_cut_between_its_two_writes_leaves_the_change_unread_or_its_hand_kept(
+    tmp_path: Path, refused: str
+) -> None:
+    """A write the disk refuses (a folder where the file goes) cuts keep_walk between handed.json and cursor.json.
+    Whichever it refuses, cursor.json never moves past a hand that handed.json lacks: either the cursor stays at the
+    read before, so the next walk reads the change again, or the hand is kept. The next pass writes both, the hand
+    as it was: handing the item again is the same hand, kept once"""
+    save_cursor(tmp_path / CURSOR, EARLIER)
+    save_handed(tmp_path / HANDED, Handed({}))
+    blocked = tmp_path / refused
+    blocked.unlink()
+    blocked.mkdir()  # os.replace onto a folder fails
+    with pytest.raises(ShipmillError, match=f"{refused} can't be written"):
+        keep_walk(tmp_path)
+    unread = refused == CURSOR or load_cursor(tmp_path / CURSOR) == EARLIER  # a refused cursor didn't move
+    kept = refused != HANDED and load_handed(tmp_path / HANDED) == HAND
+    assert unread or kept, "the change is marked read and its hand is lost"
+    blocked.rmdir()
+    keep_walk(tmp_path)  # the next pass
+    keep_walk(tmp_path)  # and one after, handing the same item again
+    assert (load_cursor(tmp_path / CURSOR), load_handed(tmp_path / HANDED)) == (LATER, HAND)
