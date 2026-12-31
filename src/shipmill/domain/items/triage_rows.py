@@ -232,7 +232,7 @@ class OpenRules:
         setup, issues, repo = read.setup, read.issues, read.repo
         self.gates = gates
         untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
-        self.loops = cycles_facts(issues, repo, setup.marker, untrusted, read.items, setup.bot_login)
+        self.loops = cycles_facts(issues, repo, untrusted, read.items, setup.bot_login)
         self.windows = window_notes(vetoes)
         self.grouped = grouped_in_facts(issues, repo, read.items)  # #1643: the requests open opportunities name
         projects = projects_of(issues, repo, setup.bot_login, read.items)

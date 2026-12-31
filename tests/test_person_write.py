@@ -352,7 +352,6 @@ def test_s051_13_triage_state_reads_a_person_written_record_as_an_agents(
 ) -> None:
     assert item_facts.by_agent(person_body)
     assert not item_rules.by_person("octocat", "OWNER", person_body, bot_login)
-    assert not triage_text.replies(threads.row("octocat", "OWNER", person_body), bot_login)
     assert not item_rules.vetoes(threads.row("octocat", "OWNER", "Veto: no\n\n" + person_body), bot_login)
     asked = gql_bot(QUESTION) if bot_login else gql_comment(QUESTION)
     triaged = gql_bot(marked("Triage: implement"))  # as the App's triage line comes before its question

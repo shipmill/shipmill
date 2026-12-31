@@ -170,7 +170,7 @@ LOOPS = {  # each fixture with a loop, by the issues on it; every other one has 
 def test_cycles_read_from_the_facts(tmp_path: Path, name: str) -> None:
     issues, skipped = CYCLES[name]
     for source in sources(issues, tmp_path):
-        assert triage_context.cycles_facts(issues, REPO, "Triage:", skipped, source, BOT) == LOOPS.get(name, {})
+        assert triage_context.cycles_facts(issues, REPO, skipped, source, BOT) == LOOPS.get(name, {})
 
 
 def test_the_cycle_fixtures_name_their_loops_and_hold_a_refused_issue() -> None:

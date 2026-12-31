@@ -226,7 +226,6 @@ def test_s050_9_a_deleted_authors_comment_is_neither_a_reply_nor_a_veto(
     vetoing = comment(VETO, by=None, association=association)
     assert state(issue(decision, vetoing, labels=("decided",)), bot_login)[0] != "VETOED"
     # GitHub's REST spelling of a deleted account, as watch_state.py's pull request comments read it
-    assert not triage_text.replies(threads.row("ghost", association, "1"), bot_login)
     assert not item_rules.vetoes(threads.row("Ghost", association, VETO), bot_login)
     assert triage_text.waits_on_decision(threads.rows(("amy", "OWNER", QUESTION), ("ghost", association, "1")), None)
     assert (

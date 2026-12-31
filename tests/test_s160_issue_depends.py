@@ -161,10 +161,7 @@ def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
     node = {**issue("Needs the parser.", comments=(pasted,)), "labels": {"nodes": [{"name": TEXT_WAIT}]}}
     for login in (None, "amy"):  # no --bot-login, and shipmill writing as a person
         assert depends(node, login) == []
-        assert (
-            triage_text.cycle_links({**node, "labels": {"nodes": [{"name": "human"}]}}, ("o", "r"), "Triage:", login)
-            == []
-        )
+        assert triage_text.cycle_links({**node, "labels": {"nodes": [{"name": "human"}]}}, ("o", "r"), login) == []
     app = issue("Needs the parser.", comments=(refused_wait("o/r#12"),))
     assert depends(app, item_text.ANY_APP) == ["o/r#12"]  # the App's, its login unknown
 
