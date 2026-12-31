@@ -122,6 +122,22 @@ def test_3943_the_last_landed_is_the_newest_record_that_holds_one(tmp_path: Path
     assert status.kept_flight(gate, tmp_path / "none") is None
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+def test_3943_a_journal_that_cant_be_read_is_a_note_not_the_reports_end(tmp_path: Path) -> None:
+    """D-55: a part of the gate's records that can't be read is said, and the rest of the report still answers"""
+    root = checkout(tmp_path / "repo", GATED)
+    journal = gated(root) / "ticks.jsonl"
+    journal.write_text(tick_line(LATER, InFlight(landed=Landed(9, T0))), encoding="utf-8")
+    journal.chmod(0)
+    try:
+        given, _ = no_live(tmp_path, now=lambda: LATER)
+        ran = shipmill(given, "--repo", str(root), "status", "--text")
+    finally:
+        journal.chmod(0o600)
+    assert "  last           no landed pull request recorded yet" in ran.out.splitlines(), ran.out
+    assert "the gate's journal wasn't read, so no landed pull request is named" in ran.out
+
+
 # -- how old the `now` line's record is, and an App's question with no App check ---------------------------
 
 
