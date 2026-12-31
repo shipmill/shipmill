@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.461.0] - 2026-12-31
+
+### Changed
+
+- `shipmill status`, `shipmill goals report` and `shipmill product plans` print no `reads as app <app_id>` line on stderr when their reads went as the App, so a normal run's stderr no longer lands above the JSON. `reads as host: <why>` stays as a warning when `[agents] app_id` is set and the reads fell back to your `gh` login (#3947)
+
+### Fixed
+
+- `shipmill status` says in a note that the gate's journal can't be read, and still prints the rest of the report, instead of ending with an INTERNAL refusal (#3950)
+
 ## [0.460.0] - 2026-12-31
 
 ### Changed
@@ -6743,7 +6753,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.460.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.461.0...HEAD
+[0.461.0]: https://github.com/shipmill/shipmill/compare/v0.460.0...v0.461.0
 [0.460.0]: https://github.com/shipmill/shipmill/compare/v0.459.0...v0.460.0
 [0.459.0]: https://github.com/shipmill/shipmill/compare/v0.458.0...v0.459.0
 [0.458.0]: https://github.com/shipmill/shipmill/compare/v0.457.1...v0.458.0
