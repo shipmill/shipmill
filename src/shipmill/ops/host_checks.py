@@ -28,7 +28,7 @@ from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
-from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, SHIPMILL_VERSION, WatchRow
 from shipmill.domain.grammar import TOKEN_FIX, TOKEN_REJECTED
 from shipmill.domain.release.version import Version
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, first_line
@@ -357,16 +357,15 @@ def launchd_reasons(gate: Gate, repo: str, now: dt.datetime, command: str) -> tu
     return stuck, yours
 
 
-def latest_shipmill(rows: Sequence[Row]) -> tuple[str | None, str]:
-    """shipmill's latest release and the plugin installs, from the SHIPMILL_VERSION row"""
+def shipmill_version(rows: Sequence[Row]) -> Row | None:
+    """The SHIPMILL_VERSION row: shipmill's latest release and the plugin installs, as its fields say
+    (#3818); one without its latest release is unreadable"""
     for r in rows:
-        if r.state == "SHIPMILL_VERSION":
-            found = re.match(r"^latest (\S+); plugin: (.*)$", r.detail)
-            if found is None:
-                raise ShipmillError(f"watch_state.py's SHIPMILL_VERSION row is unreadable: {r.detail!r}")
-            plugin = re.sub(r" \([^)]*\)", "", found.group(2))  # the project folders, for one line
-            return found.group(1), plugin
-    return None, "not read"
+        if r.state == SHIPMILL_VERSION:
+            if not r.latest:
+                raise ShipmillError(f"the watch's SHIPMILL_VERSION row names no latest release: {r.detail!r}")
+            return r
+    return None
 
 
 def cli_outdated(cli: str, latest: str | None) -> bool:
@@ -380,14 +379,10 @@ def cli_update(command: str) -> str:
 
 
 def row_fix(repo: str, r: Row) -> str:
-    """The fix of a row that is a reason: watch_state.py's own (spec 011's `fix`), or from a
-    watch_state.py without the field, the fix a SHIPMILL_OUTDATED detail carries, else the
-    watch, whose report gives each row's repair"""
-    if r.fix is not None:
-        return r.fix
-    if r.state == "SHIPMILL_OUTDATED" and "; " in r.detail:
-        return r.detail.partition("; ")[2]
-    return f"/shipmill:github-ship-watch {repo}"
+    """The fix of a row that is a reason: the watch's own (spec 011's `fix`), else the watch,
+    whose report gives each row's repair. A SHIPMILL_OUTDATED row the watch makes always has its
+    fix (#3818: never read back out of its detail)"""
+    return r.fix if r.fix is not None else f"/shipmill:github-ship-watch {repo}"
 
 
 def headless_running(gate: Gate) -> str | None:
@@ -421,13 +416,18 @@ def checkout_state(m: Main, checkout: Path) -> str:
     return f"{m.ahead} ahead" if m.ahead else "in sync"
 
 
+def gate_sessions(rows: Sequence[Row]) -> list[Row]:
+    """The AGENT_SESSION rows of the gate's own sessions, by their holder (#3818)"""
+    return [r for r in rows if r.state == AGENT_SESSION and r.who == GATE_HOLDER]
+
+
 def session_values(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> list[str]:
     """The gate's sessions, counted: those `claude agents` lists, and each live one tick.json
     names above max_sessions 1 (S-116-17), else the headless one the gate's log says runs; or
     why the sessions weren't read"""
     unknown = [f"not read: {r.detail}" for r in rows if r.state == "HOST_UNKNOWN"]
-    gates = [r for r in rows if r.state == "AGENT_SESSION" and r.detail.startswith("gate ")]
-    shown = [f"{r.detail.split(',')[0]} ({r.subject})" for r in gates]
+    gates = gate_sessions(rows)
+    shown = [f"{r.who} {r.doing} ({r.subject})" for r in gates]  # #3818: whose it is and what it does
     tick = None if gate is None else gate.tick
     if tick is not None and tick.live is not None:
         shown += [live_session_shown(s, minutes_between(tick.at, now)) for s in tick.live.sessions]
@@ -609,13 +609,14 @@ def shipmill_check(
     fix (spec 044). gate_cli is the version the gate last ran as, cli_error why it wasn't read"""
     if cli_error is not None:
         return failed_check("shipmill", cli_error, command)
-    latest, plugin = latest_shipmill(rows)
+    version = shipmill_version(rows)
+    latest = None if version is None else version.latest
     parts = [cli]
-    if any(v != cli for v in re.findall(r"\d+\.\d+\.\d+[^\s,;]*", plugin)):
-        parts.append(f"plugin {plugin}")
+    if version is not None and any(v != cli for v in version.versions):  # #3818: the versions it names
+        parts.append(f"plugin {version.plugin}")
     outdated = [r for r in rows if r.state == "SHIPMILL_OUTDATED"]
     yours = [Reason(said(r), row_fix(repo, r)) for r in outdated]
-    fixes = list(dict.fromkeys(r.detail.partition("; ")[2] for r in outdated))
+    fixes = list(dict.fromkeys(row_fix(repo, r) for r in outdated))
     # S-031-29: the shipmill on PATH row and this CLI's own lag may name the same upgrade, once
     if cli_outdated(cli, latest):
         yours.append(Reason(f"the shipmill CLI {cli} is older than {latest}", cli_update(command)))

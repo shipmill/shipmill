@@ -60,7 +60,7 @@ def test_s116_17_the_sessions_check_keeps_the_gate_log_line_without_live() -> No
 
 
 def test_s116_17_the_sessions_check_lists_claude_agents_gate_sessions_beside_the_live_ones() -> None:
-    row = Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False)
+    row = Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False, who="gate", doing="busy")
 
     check = sessions_check((row,), live_gate(NOW), NOW)
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from shipmill.domain.gate.credential import AUTH_FIX
 from shipmill.domain.gate.gate_records import age
 from shipmill.domain.gate.watch_facts import WatchRefused
-from shipmill.domain.gate.watch_row import WatchRow, made
+from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, WatchRow, made
 from shipmill.domain.grammar import (
     GATE_DECISION,
     GATE_JOB_REPO,
@@ -78,9 +78,10 @@ def session_rows(text: str, repo: str, repo_dir: Path, now: dt.datetime) -> list
             continue
         started = dt.datetime.fromtimestamp(s["startedAt"] / 1000, tz=dt.UTC)
         status = "/".join(str(s[k]) for k in ("status", "state") if s.get(k))
-        who = "gate" if gate else str(s.get("kind") or "session")
+        who = GATE_HOLDER if gate else str(s.get("kind") or "session")
         detail = f"{who} {status}, started {age(now - started)} ago: {name or s.get('sessionId', '')}"
-        rows.append(made("AGENT_SESSION", str(s.get("id") or s.get("pid") or ""), detail))
+        # #3818: whose session it is and what it does, which status and its sessions check read
+        rows.append(made(AGENT_SESSION, str(s.get("id") or s.get("pid") or ""), detail, who=who, doing=status))
     return rows
 
 

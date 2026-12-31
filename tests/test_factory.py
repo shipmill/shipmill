@@ -37,7 +37,6 @@ from tests.test_status_picture import (
     REPO,
     SHA,
     VERSION,
-    VERSION_JSON,
     app_checkout,
     app_host,
     facts,
@@ -53,7 +52,7 @@ CHECKOUT = Path("/src/web")
 IN_SYNC = Main("main", SHA, SHA, 0, 0, True)
 LABELS = ["gate", "sessions", "github app", "shipmill", "checkout", "worktrees", "prune"]  # prune: spec 045
 STATUS_LABELS = [c for c in LABELS if c != "worktrees"]
-SESSION = Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False)
+SESSION = Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False, who="gate", doing="busy")
 
 
 def tree(path: str, verdict: Kept, reason: str | None, hours: int | None) -> Judged:
@@ -145,7 +144,7 @@ def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed
 PICTURE = ("repo", "autonomy", "to triage", "open issues", "pull requests", "mode", "landing")
 NEW_ISSUE = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
 BOT_OK = {"state": "BOT_OK", "subject": test_app.REPO, "detail": "release.yml ok", "agent": False, "fix": None}
-VERSION_ROW = {**VERSION_JSON, "fix": None}
+VERSION_ROW = VERSION  # #3818: the watch's row, with what its detail says
 
 
 def test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on(tmp_path: Path) -> None:

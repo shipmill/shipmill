@@ -512,11 +512,7 @@ def installs(repo: str, root: Path, home: Path) -> list[plugin_rows.PluginRow]:
         found = read_watch(Asked(repo, host="shipmill"), root, dt.datetime.now(dt.UTC), home)
     except (ShipmillError, OSError) as exc:  # OSError: gh or git missing
         raise ShipmillError(f"the watch stopped: {exc}") from None
-    return [
-        plugin_rows.PluginRow(str(row["state"]), str(row["subject"]), str(row["detail"]))
-        for row in found.rows
-        if row["state"] != SHADOWED
-    ]
+    return [row for row in found.rows if row.state != SHADOWED]  # #3818: the rows, read by their fields
 
 
 def hook_test(root: Path, environ: Mapping[str, str], home: Path) -> HookTest:

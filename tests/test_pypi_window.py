@@ -333,7 +333,7 @@ def test_a_tool_install_keeps_uv_tool_upgrade(tmp_path: Path) -> None:
 
 def session_rows(ws: ModuleType) -> list[PluginRow]:
     rows = ws.plugin_rows([{"id": "shipmill@shipmill", "scope": "user", "version": "0.66.0"}], None, "v0.66.0", [], [])
-    return [PluginRow(r.state, r.subject, r.detail) for r in rows]
+    return list(rows)
 
 
 def test_doctor_warns_on_a_job_on_v0_with_its_rewrite(ws: ModuleType, tmp_path: Path) -> None:

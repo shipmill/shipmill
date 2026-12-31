@@ -75,6 +75,7 @@ from shipmill.ops.host_checks import (
     CANT,
     CHECKOUT_MISSING,
     checkout_state,
+    gate_sessions,
     github,
     headless_running,
     item,
@@ -673,9 +674,7 @@ def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     yours += land_yours
     working = [said(r) for r in rows if r.agent and r.state not in STUCK_ROWS]
     working += land_working
-    working += [
-        f"session {r.subject}: {r.detail}" for r in rows if r.state == "AGENT_SESSION" and r.detail.startswith("gate ")
-    ]
+    working += [f"session {r.subject}: {r.detail}" for r in gate_sessions(rows)]  # #3818: by its holder
     running = headless_running(facts.gate)
     if running is not None:
         working.append(f"the gate: {running}")
@@ -899,8 +898,7 @@ def item_lines(facts: Facts) -> list[str]:
     lines += _group("drafts", ready)  # S-011-19
     lines += _group("sessions", session_values(facts.rows, facts.gate, facts.now))
     runs = of("RUNS_ACTIVE")
-    # the run's link, before the "; " that starts what its jobs do (#1014)
-    shown = ", ".join(f"{r.subject} {r.detail.partition('; ')[0].rsplit(', ', 1)[-1]}" for r in runs)
+    shown = ", ".join(f"{r.subject} {r.run}" for r in runs)  # each run's link (#1014; #3818: its run)
     lines += _group("runs", [f"{len(runs)}: {shown}"] if runs else [])
     other = [(f"{r.state} {r.subject} {r.detail}", r.fix) for r in rows if r.state not in PLACED]
     lines += _fixed("other", other)

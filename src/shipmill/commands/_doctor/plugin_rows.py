@@ -1,27 +1,19 @@
 """The rows of shipmill itself on this host: the plugin's installs, the gate's own CLI and what PyPI serves"""
 
 from collections.abc import Callable
-from dataclasses import dataclass
 
 from shipmill.commands._doctor.row import Row, Status
-from shipmill.commands._doctor.texts import LATEST, SESSION_LOADS
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.plugin_install import GateCli, PyPI, publish_fix
 from shipmill.domain.gate.watch_plugin import USER_UPDATE
 from shipmill.domain.gate.watch_release import PLUGIN
+from shipmill.domain.gate.watch_row import SHIPMILL_VERSION, WatchRow
 from shipmill.domain.release.version import Version
 from shipmill.policy.requires import FILE as CONFIG_FILE
 from shipmill.policy.requires import Requires
 
-
-@dataclass(frozen=True, slots=True)
-class PluginRow:
-    """One of github-ship-watch's SHIPMILL_VERSION or SHIPMILL_OUTDATED rows"""
-
-    state: str
-    subject: str
-    detail: str
-
+PluginRow = WatchRow
+"""One of the watch's SHIPMILL_VERSION, SHIPMILL_OUTDATED or PLUGIN_SHADOWING rows, read by its fields (#3818)"""
 
 type PluginRows = Callable[[], list[PluginRow]]  # the rows, or ShipmillError when they can't be read
 
@@ -45,19 +37,18 @@ def plugin_rows(
     rows = []
     latest, loads = None, None
     for row in installs:
-        if row.state == "SHIPMILL_VERSION":
+        if row.state == SHIPMILL_VERSION:  # #3818: its latest release and the install a session loads
             rows.append(Row(Status.PASS, "plugin", row.detail))
-            found = LATEST.match(row.detail)
-            latest = None if found is None else Version.of_tag(found.group(1))
-            loads = SESSION_LOADS.search(row.detail)
+            latest = Version.of_tag(row.latest) if row.latest else None
+            loads = row.loads
         elif row.state in ("SHIPMILL_OUTDATED", "PLUGIN_SHADOWING"):  # S-039-6: a person's fix, a WARN
             rows.append(Row(Status.WARN, "plugin", f"{row.subject} {row.detail}"))
         else:
             raise ShipmillError(f"watch_state.py's shipmill_rows returned a {row.state} row")
     if gate_cli is not None and latest is not None and gate_cli.owes(latest):
         rows.append(Row(Status.WARN, "gate cli", gate_cli.line(latest)))
-    if bound is not None and loads is not None and not bound.met(Version.parse(loads.group(2))):
-        scope, version = loads.group(1), loads.group(2)
+    if bound is not None and loads is not None and not bound.met(Version.parse(loads[1])):
+        scope, version = loads
         lower = f"or lower requires in {CONFIG_FILE}"
         if latest is not None and bound.met(latest):
             fix = f"{USER_UPDATE}; {lower}"  # S-039-2: the user install, whatever scope sessions load
@@ -69,7 +60,7 @@ def plugin_rows(
         )
         rows.append(Row(Status.WARN, "requires", detail))
     if pypi is not None and loads is not None:
-        rows.append(pypi_row(pypi(Version.parse(loads.group(2)))))
+        rows.append(pypi_row(pypi(Version.parse(loads[1]))))
     return rows
 
 

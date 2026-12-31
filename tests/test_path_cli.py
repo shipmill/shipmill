@@ -60,7 +60,7 @@ def person(rows: list[Any]) -> list[Any]:
 
 
 def doctor_rows(rows: list[Any]) -> list[PluginRow]:
-    return [PluginRow(r.state, r.subject, r.detail) for r in rows]
+    return list(rows)
 
 
 def test_s031_25_version_prints_the_package_version_without_a_repo_command_or_config(tmp_path: Path) -> None:
@@ -278,7 +278,7 @@ def test_s031_28_no_shipmill_on_path_or_no_loaded_install_gives_no_row(ws: Modul
 def status_row(r: Any) -> Row:
     """A watch_state.py row as status reads it from the JSON line"""
     raw = r.json()
-    return Row(raw["state"], raw["subject"], raw["detail"], raw["agent"], raw["fix"])
+    return Row(raw["state"], raw["subject"], raw["detail"], raw["agent"], fix=raw["fix"])
 
 
 def path_row(ws: ModuleType, tmp_path: Path, version: str, plugin: str = "0.26.0") -> Any:

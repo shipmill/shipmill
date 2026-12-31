@@ -39,7 +39,7 @@ def install(scope: str, version: str, where: Path | None = None) -> dict[str, ob
 def checked(ws: ModuleType, plugins: object) -> list[Row]:
     """doctor's plugin checks for watch_state's rows of these installs, latest v0.32.1"""
     rows = ws.plugin_rows(plugins, None, "v0.32.1", [REPO], [GATE])
-    return plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
+    return plugin_checks(lambda: list(rows))
 
 
 def shadowing(ws: ModuleType, said: str) -> str:
@@ -76,7 +76,7 @@ def test_a_current_user_install_passes(ws: ModuleType) -> None:
 def test_s031_15_a_lagging_user_install_warns_with_its_fix_and_none_says_the_gate_pauses(ws: ModuleType) -> None:
     fix = "claude plugin marketplace update shipmill && claude plugin update shipmill@shipmill --scope user"
     rows = ws.plugin_rows([install("user", "0.31.0")], None, "v0.32.1", [REPO], [GATE], REPO)
-    found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
+    found = plugin_checks(lambda: list(rows))
     assert found[1] == a_row("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {fix}")
     assert not any("starts no session" in c.detail or "D-35" in c.detail for c in found)
 
@@ -96,7 +96,7 @@ def test_s031_15_the_install_a_session_loads_is_named_and_its_lag_is_reported_no
     # keyed on the worktree; spec 031: when it is behind, its own row warns and the gate still runs
     plugins = [install("user", "0.32.1"), install("local", "0.31.0", REPO), install("local", "0.25.0", GATE)]
     rows = ws.plugin_rows(plugins, None, "v0.32.1", [REPO], [GATE], REPO)
-    found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
+    found = plugin_checks(lambda: list(rows))
     assert found[0] == a_row(
         "PASS",
         "plugin",
@@ -107,12 +107,12 @@ def test_s031_15_the_install_a_session_loads_is_named_and_its_lag_is_reported_no
     current = [install("user", "0.31.0"), install("local", "0.32.1", REPO)]
     rows = ws.plugin_rows(current, None, "v0.32.1", [REPO], [GATE], REPO)
     assert rows[0].detail.endswith(f"; a session loads local 0.32.1 ({REPO})")
-    assert plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])[0].status == "PASS"
+    assert plugin_checks(lambda: list(rows))[0].status == "PASS"
 
 
 def session_rows(ws: ModuleType, version: str) -> PluginRows:
     rows = ws.plugin_rows([install("user", version)], None, "v0.32.1", [REPO], [GATE], REPO)
-    return lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows]
+    return lambda: list(rows)
 
 
 @pytest.mark.parametrize(
@@ -216,7 +216,7 @@ def test_doctor_asks_pypi_nothing_when_no_install_is_loaded(ws: ModuleType) -> N
         raise AssertionError(url)
 
     rows = ws.plugin_rows([], None, "v0.32.1", [REPO], [GATE], REPO)
-    found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows], pypi=never)
+    found = plugin_checks(lambda: list(rows), pypi=never)
     assert "pypi" not in {c.name for c in found}
     assert "pypi" not in {c.name for c in plugin_checks(session_rows(ws, "0.32.1"))}
 
