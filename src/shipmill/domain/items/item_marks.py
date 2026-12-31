@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import readings
 from shipmill.domain.items.item import ItemFacts, TextFacts
+from shipmill.domain.items.plan_section import unfenced
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import Marker, Token
 from shipmill.domain.reference import GoalRef, ItemRef
@@ -274,8 +275,9 @@ CHECK_HEADING = "## Check"
 
 
 def has_check_heading(body: str) -> bool:
-    """Whether a line of body is the `## Check` heading, past its line end and trailing spaces"""
-    return any(line.rstrip() == CHECK_HEADING for line in body.splitlines())
+    """Whether a line of body outside a code fence is the `## Check` heading, past its line end and
+    trailing spaces: a heading a fence quotes is an example, not the body's check"""
+    return any(line.rstrip() == CHECK_HEADING for line in unfenced(body))
 
 
 def check_first(body: str) -> str:

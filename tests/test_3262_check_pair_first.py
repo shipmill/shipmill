@@ -87,6 +87,11 @@ def test_create_without_a_check_heading_is_sent_as_before(prose: str) -> None:
     assert create(prose) == marked(f"{FILED}\n\n{prose}")
 
 
+def test_create_whose_check_heading_stands_only_in_a_code_fence_is_sent_as_before() -> None:
+    prose = "An example body:\n\n```\n## Check\n\nRun it.\n```"
+    assert create(prose) == marked(f"{FILED}\n\n{prose}")
+
+
 def test_create_of_a_crlf_body_ends_the_lines_it_adds_as_the_body_does() -> None:
     body = create("Prose.\r\n\r\n## Check\r\n\r\nIt holds.\r\n")
     assert body.startswith(ITEM_CHECK.replace("\n", "\r\n") + "\r\n" + FILED.replace("\n", "\r\n") + "\r\n\r\nProse.")
