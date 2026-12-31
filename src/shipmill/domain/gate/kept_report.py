@@ -7,7 +7,7 @@ together. #3920: the goals' report a full `state watch` read last (`KeptGoals`),
 
 import datetime as dt
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_plans import GOALS
@@ -39,6 +39,8 @@ class KeptPull:
     asked: bool = False
     branch: str | None = None
     fork: bool = False
+    # #3235: shown text, never compared and never written to the kept report: the open items' list has it
+    title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
