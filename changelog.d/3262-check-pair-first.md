@@ -1,3 +1,0 @@
-### Fixed
-
-- An issue shipmill files or edits with a `## Check` section now reads as having a check: `shipmill gh issue create` and `shipmill gh issue edit --body`/`--body-file` put an `item check=yes` pair first in shipmill's own issue body when its `## Check` heading has none there, moving an item pair that stood under another opening pair (such as `filed`) and adding `check=yes` to one that lacked it. Before, such an issue read UNBLOCKED or NEEDS_PR instead of VERIFY_DUE, and the gate handed it out as build work. A body without the heading, a person's body, a pull request's and a comment's are sent as before (#3262)

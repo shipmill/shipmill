@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.462.1] - 2026-12-31
+
+### Fixed
+
+- An issue shipmill files or edits with a `## Check` section now reads as having a check: `shipmill gh issue create` and `shipmill gh issue edit --body`/`--body-file` put an `item check=yes` pair first in shipmill's own issue body when its `## Check` heading has none there, moving an item pair that stood under another opening pair (such as `filed`) and adding `check=yes` to one that lacked it. Before, such an issue read UNBLOCKED or NEEDS_PR instead of VERIFY_DUE, and the gate handed it out as build work. A body without the heading, a person's body, a pull request's and a comment's are sent as before (#3262)
+
 ## [0.462.0] - 2026-12-31
 
 ### Added
@@ -6759,7 +6765,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.462.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.462.1...HEAD
+[0.462.1]: https://github.com/shipmill/shipmill/compare/v0.462.0...v0.462.1
 [0.462.0]: https://github.com/shipmill/shipmill/compare/v0.461.0...v0.462.0
 [0.461.0]: https://github.com/shipmill/shipmill/compare/v0.460.0...v0.461.0
 [0.460.0]: https://github.com/shipmill/shipmill/compare/v0.459.0...v0.460.0
