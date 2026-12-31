@@ -270,7 +270,7 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-11: dropped in #212
 - S-009-12: dropped in #212
 - S-009-13: `test_s009_13_a_row_the_report_doesnt_place_is_printed_under_other` and `test_s009_13_a_row_the_sessions_line_shows_is_not_under_other_too`, passing
-- S-009-14: `test_s009_14_rows_json_and_the_exit_code_stay_spec_008s`, passing for exit 0 and 1
+- S-009-14: `test_s009_14_rows_and_the_exit_code_stay_spec_008s`, passing for exit 0 and 1
 - S-009-15: `test_s009_15_with_the_app_the_reads_pass_its_bot_login`, passing
 - S-009-16: `test_s009_16_the_heading_is_the_repo_its_link_and_the_verdict_with_no_reasons_list`, `test_s009_16_the_whole_summary_reads_as_the_spec_shows_it`, `test_s009_16_each_reason_is_a_line_of_the_summary`, and `test_s009_16_the_gate_reasons_are_lines_too`, passing
 - S-009-17: dropped in #3967
@@ -282,11 +282,11 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-23: dropped in #3967
 - S-009-24: dropped in #3967
 - S-009-25: dropped in #3967
-- S-009-26: `test_s009_26_pull_requests_no_gate_lands_wait_on_you` and `test_s009_26_pull_requests_the_gate_lands_are_work_not_waiting`, passing
+- S-009-26: `test_s009_26_pull_requests_no_gate_lands_wait_on_you` and `test_s009_37_an_issue_its_open_pull_request_closes_is_folded_into_it`, passing
 - S-009-27: `test_s009_27_rows_and_json_read_the_apps_question_as_answered`, `test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before`, `test_s009_27_a_refused_login_read_warns_and_reads_as_before`, and `test_s009_27_a_failed_app_check_still_reads_with_the_bot_login`, passing
 - S-009-28: `test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk`, passing
-- S-009-29: `test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_facts`, passing
-- S-009-30: `test_s009_30_fresh_reads_everything_live_and_says_so` and `test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why`, passing
+- S-009-29: `test_s009_29_the_answer_matches_the_live_reads_on_the_same_facts`, passing
+- S-009-30: `test_s009_30_fresh_reads_everything_live_and_keeps_it` and `test_s009_30_with_no_record_to_answer_from_status_reads_live`, passing
 - S-009-31: dropped in #3967
 - S-009-32: dropped in #3967
 - S-009-33: dropped in #3967

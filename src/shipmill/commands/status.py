@@ -94,7 +94,7 @@ from shipmill.ops.host_checks import (
     gate_sessions,
 )
 from shipmill.ops.item_answer import direction_of
-from shipmill.ops.status_report import MAINTAINER_LABELS, READY_LABEL, Facts, GoalSeen, report
+from shipmill.ops.status_report import MAINTAINER_LABELS, READY_LABEL, Facts, GoalSeen, report, works
 from shipmill.policy import requires, role_table
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Filler, RolesConfig
 from shipmill.policy.autonomy import AutonomyPolicy
@@ -651,9 +651,6 @@ def kept_flight(gate: Gate, state: Path | None) -> InFlight | None:
     return None
 
 
-SESSION_WORKS = frozenset({"busy", "working", "blocked"})  # a listed session's status or state until it is over
-
-
 def launched_now(state: Path, rows: Sequence[WatchRow], now: dt.datetime) -> tuple[Running, ...]:
     """#3943: the gate's sessions running now, for a tick that names none: gate.json's headless launches whose
     process runs (D-17), else its sessions `claude agents` lists as busy, working or blocked, each with the item
@@ -664,7 +661,7 @@ def launched_now(state: Path, rows: Sequence[WatchRow], now: dt.datetime) -> tup
     if headless:
         return headless
     ours = {launch.session: Running(launch.session, launch.item, launch.minutes(now), None) for launch in every}
-    working = [r.subject for r in gate_sessions(rows) if SESSION_WORKS & set(r.doing.split("/"))]
+    working = [r.subject for r in gate_sessions(rows) if works(r)]
     return tuple(ours.get(session, Running(session, None, None, None)) for session in working)
 
 
@@ -810,13 +807,14 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         here = gate_here(gate, state)
         bot = known_bot(gate, agents, state, host.home)
         kept = Kept()
-        if state is not None and here and not asked.fresh and needs.pipeline:
+        if state is not None and here and needs.pipeline:  # a live read takes the open items' labels from it alone
             kept = load_kept(state, repo, host.mounts)
-        if state is not None and kept.answers:  # #3920: the goals' report the last full watch kept
+        answered = kept.answers and not asked.fresh
+        if state is not None and answered:  # #3920: the goals' report the last full watch kept
             kept = dataclasses.replace(kept, goals=load_goals(state))
         if not needs.pipeline:
             found = Found()
-        elif kept.answers and state is not None:
+        elif answered and state is not None:
             if needs.items:
                 kept = with_open(kept, repo, top, state, bot, host, notes)
             loop = dead_sessions(repo, gate)

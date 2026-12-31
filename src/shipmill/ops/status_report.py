@@ -734,6 +734,14 @@ def session_run(facts: Facts, running: Running, at: dt.datetime) -> Run:
     return Run(RunKind.SESSION, f"gate session {running.session[:8]}{doing}", refs, since)
 
 
+SESSION_WORKS = frozenset({"busy", "working", "blocked"})  # a listed session's status or state until it is over
+
+
+def works(session: Row) -> bool:
+    """Whether a session `claude agents` lists still works: one idle, done or failed doesn't"""
+    return bool(SESSION_WORKS & set(session.doing.split("/")))
+
+
 def running_of(facts: Facts) -> tuple[Run, ...]:
     """#3943: the gate's sessions its last tick says run, else those found running now, and the workflow runs a live
     read saw. A gate that stopped ticking says nothing of now, so none of its sessions is said to run"""
@@ -750,7 +758,9 @@ def running_of(facts: Facts) -> tuple[Run, ...]:
             named_, at = facts.launched, facts.now
         found = [session_run(facts, running, at) for running in named_]
         if not found:  # a host whose records name none: the sessions it lists, else the one the gate's log says runs
-            found = [Run(RunKind.SESSION, f"gate session {r.subject[:8]}") for r in gate_sessions(facts.rows)]
+            found = [
+                Run(RunKind.SESSION, f"gate session {r.subject[:8]}") for r in gate_sessions(facts.rows) if works(r)
+            ]
         if not found and headless_running(facts.gate) is not None:
             found = [Run(RunKind.SESSION, "gate session")]
     found += [Run(RunKind.WORKFLOW, r.subject, url=r.run or None) for r in facts.rows if r.state == "RUNS_ACTIVE"]

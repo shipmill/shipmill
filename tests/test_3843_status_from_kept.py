@@ -182,6 +182,24 @@ def test_s009_29_the_answer_matches_the_live_reads_on_the_same_facts(tmp_path: P
     assert [n for n in notices(kept) if "weren't listed" not in n] == notices(fresh)
 
 
+def test_s009_29_an_accepted_opportunity_asks_for_no_accept_by_either_read(tmp_path: Path) -> None:
+    """Its `planned` label is in the item cache's list alone, which a live read looks up too"""
+    root = checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    accepted = issue(4, "TRIAGED", verdict="opportunity", proposal=True)
+    save_report(state, replace(REPORT_READ, rows=(), issues=(accepted,), pulls=()))
+
+    def listing(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+        return Listing({4: listed(4, Kind.ISSUE, "opportunity", "planned")})
+
+    asked = ("--repo", str(root), "status", "--json")
+    kept = shipmill(no_live(tmp_path, listing=listing)[0], *asked)
+    fresh = shipmill(host(tmp_path, Reads(rows=(), issues=(accepted,)), **OFF_HOST), *asked, "--fresh")
+    for ran in (kept, fresh):
+        assert "accept" not in ran.answer["waits_on_you"]["by_action"]
+        assert ran.answer["waits_on_others"]["by_on"] == {"nothing": 1}
+
+
 def test_s009_30_fresh_reads_everything_live_and_keeps_it(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     state = gate_here(root)
