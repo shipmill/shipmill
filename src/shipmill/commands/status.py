@@ -39,7 +39,7 @@ from shipmill.domain.gate import watch_host, watch_waits
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.app_tokens import BOT_IDS
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
-from shipmill.domain.gate.gate_records import LANDED, Action, InFlight, ago, minutes_between
+from shipmill.domain.gate.gate_records import LANDED, Action, InFlight, Running, ago, minutes_between
 from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.triage_line import TriageIssue
@@ -72,6 +72,7 @@ from shipmill.host.gate_checkout import read_main as read_main
 from shipmill.host.git import Git
 from shipmill.host.launchd import host_run
 from shipmill.host.origin_head import state_folder
+from shipmill.host.processes import start_time
 from shipmill.host.repo_checkout import repo_of, top_of
 from shipmill.ops import status_facts
 from shipmill.ops.host_checks import (
@@ -137,6 +138,8 @@ from shipmill.store.gate_records import HANDED, PRUNE, TICKS, in_flight_of, load
 from shipmill.store.gates import app_login
 from shipmill.store.kept_facts import load_kept, load_open
 from shipmill.store.kept_report import load_goals, save_report
+from shipmill.store.launches import RECORD, load_launches
+from shipmill.store.live_sessions import running_of
 from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
@@ -336,6 +339,7 @@ class Facts:
     asked: Mapping[int, dt.datetime] = field(default_factory=dict)
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
+    launched: tuple[Running, ...] = ()  # #3943: the gate's sessions found running now (`launched_now`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -933,17 +937,19 @@ NAMED_PULLS = 5  # the open pull requests the `now` line names before it counts 
 
 def running_values(facts: Facts) -> list[str]:
     """#3943: the sessions the gate's last tick says run, each with its item and how long, aged from the tick to
-    now: its live sessions above max_sessions 1 (S-116-16), else a RUNNING or STALLED tick's session"""
+    now: its live sessions above max_sessions 1 (S-116-16), else a RUNNING or STALLED tick's session. A tick that
+    names none, as the one that launched a session does, leaves it to those found running now"""
     tick = facts.gate.tick
-    if tick is None:
-        return []
-    since = minutes_between(tick.at, facts.now)
-    if tick.live is not None:
-        found = [s.running for s in tick.live.sessions]
-    elif tick.action in RUNNING_ACTIONS and tick.running is not None:
-        found = [tick.running]
-    else:
-        found = []
+    found: Sequence[Running] = ()
+    since = 0
+    if tick is not None:
+        since = minutes_between(tick.at, facts.now)
+        if tick.live is not None:
+            found = [s.running for s in tick.live.sessions]
+        elif tick.action in RUNNING_ACTIONS and tick.running is not None:
+            found = [tick.running]
+    if not found:
+        found, since = facts.launched, 0  # their minutes are as of now
     shown = []
     for running in found:
         took = "" if running.minutes is None else f", {running.minutes + since} min"
@@ -1438,6 +1444,23 @@ def kept_flight(gate: Gate, state: Path | None) -> InFlight | None:
     return None
 
 
+SESSION_WORKS = frozenset({"busy", "working", "blocked"})  # a listed session's status or state until it is over
+
+
+def launched_now(state: Path, rows: Sequence[Row], now: dt.datetime) -> tuple[Running, ...]:
+    """#3943: the gate's sessions running now, for a tick that names none: gate.json's headless launches whose
+    process runs (D-17), else its sessions `claude agents` lists as busy, working or blocked, each with the item
+    and the minutes of the newest launch when that is its own"""
+    launches = load_launches(state / RECORD)
+    every = () if launches is None else (launches.newest, *launches.others)
+    headless = tuple(running_of(launch, state, now) for launch in every if launch.runs(start_time))
+    if headless:
+        return headless
+    ours = {launch.session: Running(launch.session, launch.item, launch.minutes(now), None) for launch in every}
+    working = [r.subject for r in gate_sessions(rows) if SESSION_WORKS & set(r.doing.split("/"))]
+    return tuple(ours.get(session, Running(session, None, None, None)) for session in working)
+
+
 def known_bot(gate: Gate, agents: AgentsConfig | None, state: Path | None, home: Path) -> str | None:
     """#3943: the App bot's login a question is read by: the App check's, else `<slug>[bot]` from the slug the gate's
     bot-id cache keeps for [agents] app_id (#1034), as the App check reads that cache, with no GitHub call; None
@@ -1560,6 +1583,12 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         failed = {section: error for section, error in host_failures(rows)}
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
         rows = tuple(r for r in rows if r.state != FAILED_SECTION)
+        launched: tuple[Running, ...] = ()
+        if here and state is not None:
+            try:
+                launched = launched_now(state, rows, now)
+            except ShipmillError as exc:
+                notes.append(f"the gate's launches weren't read, so a new session isn't named: {first_line(exc)}")
         settings = config.settings
         main = read_main(git, landing_branch(repo, settings))
         facts = Facts(
@@ -1584,6 +1613,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             released=found.age is None or kept.report is not None,
             here=here,
             flight=kept_flight(gate, state) if here else None,
+            launched=launched,
         )
     wait = waiting(facts)
     bot = known_bot(gate, agents, state, host.home)
