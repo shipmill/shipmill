@@ -1,3 +1,0 @@
-### Added
-
-- `shipmill status --json` gives a script what it still had to take out of a reason's text or read from GitHub: each of `reasons` has `items`, the numbers of the repo's own items it is about; each of `items` has `asked_at`, when the question it waits on was asked, and `parent`, the open issue it is a sub-issue of with its `repo`, `number` and `title` (null for a parent in another repository); and `landed` is the last landed pull request's `number`, `at` and `title`. Every key there was and the text output stay as they were, and a default run makes no more GitHub calls. The title of a landed pull request shows once a gate on this release has run its change check (#3948)

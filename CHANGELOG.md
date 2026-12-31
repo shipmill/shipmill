@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.462.0] - 2026-12-31
+
+### Added
+
+- `shipmill status --json` gives a script what it still had to take out of a reason's text or read from GitHub: each of `reasons` has `items`, the numbers of the repo's own items it is about; each of `items` has `asked_at`, when the question it waits on was asked, and `parent`, the open issue it is a sub-issue of with its `repo`, `number` and `title` (null for a parent in another repository); and `landed` is the last landed pull request's `number`, `at` and `title`. Every key there was and the text output stay as they were, and a default run makes no more GitHub calls. The title of a landed pull request shows once a gate on this release has run its change check (#3948)
+
 ## [0.461.0] - 2026-12-31
 
 ### Changed
@@ -6753,7 +6759,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.461.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.462.0...HEAD
+[0.462.0]: https://github.com/shipmill/shipmill/compare/v0.461.0...v0.462.0
 [0.461.0]: https://github.com/shipmill/shipmill/compare/v0.460.0...v0.461.0
 [0.460.0]: https://github.com/shipmill/shipmill/compare/v0.459.0...v0.460.0
 [0.459.0]: https://github.com/shipmill/shipmill/compare/v0.458.0...v0.459.0
