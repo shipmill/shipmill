@@ -46,7 +46,9 @@ def chain_cycle_rows(repo: str, rows: Sequence[ChainRow], shipmill: str) -> list
         if all(ref.repo.casefold() == repo.casefold() for ref in loop):
             continue
         fix = f"answer which link is wrong and remove it: {shipmill} script chains show {loop[0]}"
-        found.append(made("CHAIN_CYCLE", str(loop[0]), " -> ".join(map(str, loop)), fix))
+        # #3948: the loop's items that are the repo's own, each once
+        own = tuple(dict.fromkeys(ref.number for ref in loop if ref.repo.casefold() == repo.casefold()))
+        found.append(made("CHAIN_CYCLE", str(loop[0]), " -> ".join(map(str, loop)), fix, named=own))
     return found
 
 

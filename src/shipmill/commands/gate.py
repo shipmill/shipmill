@@ -202,7 +202,7 @@ from shipmill.store.launches import (
     save_unreleased,
 )
 from shipmill.store.live_sessions import checked_live, live_record, live_sessions, running_of, still_running
-from shipmill.store.precheck import PRECHECK, keep_prechecks, known_changes, load_prechecks
+from shipmill.store.precheck import LANDED_TITLES, PRECHECK, keep_prechecks, known_changes, load_prechecks
 from shipmill.store.precheck_side import GateSide
 from shipmill.store.preflight_pauses import (
     EndSeams,
@@ -260,6 +260,7 @@ STATE_FILES = (
     session_waits.SANDBOX_READ,
     session_waits.DENIED_RECORD,
     PRECHECK,
+    LANDED_TITLES,
     gate_snapshot.SNAPSHOT,
     walk_records.CURSOR,
     HANDED,

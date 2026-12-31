@@ -62,6 +62,7 @@ OF_AN_ITEM = frozenset(
     }
 )
 # rows that list open items in their detail, after these words
+CHAIN_CYCLE = "CHAIN_CYCLE"
 LISTS = {UNTRUSTED: "", PRS_OPEN: "", PLAN_OPEN: "", "AGENT_DRAFT": "", SPEC_DUE: f"{ACCEPTED} "}
 LISTS |= {FEEDBACK_DUE: f"{NEW_FEEDBACK} "}
 ASKED_TIERS = frozenset({3, 4})  # the walk's tiers that read NEEDS_DECISION
@@ -167,6 +168,8 @@ def pruned(row: WatchRow, open_: Collection[int], repo: str) -> list[WatchRow]:
         return pull_rows(repo, placed, None, None)
     if row.state == VETOED:
         return [row]  # it names closed pull requests too, which no list of the open ones holds
+    if row.state == CHAIN_CYCLE:
+        return [row]  # #3948: its named only say which items of its loop are the repo's own
     kept = left(row.named)
     if kept == row.named:
         return [row]

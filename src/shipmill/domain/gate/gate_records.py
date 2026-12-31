@@ -402,10 +402,13 @@ LANDED = 10  # the default branch's newest commits whose merged pull requests th
 
 @dataclass(frozen=True, slots=True)
 class Landed:
-    """A pull request merged into the default branch, and when"""
+    """A pull request merged into the default branch, and when. title, shown text never compared, is as the change
+    check read it: no record holds it, since an older release refuses a key it doesn't know there, so one read back
+    has none (#3948: landed.json keeps it)"""
 
     number: int
     at: dt.datetime
+    title: str | None = field(default=None, repr=False, compare=False)
 
     def record(self) -> dict[str, object]:
         return {"number": self.number, "at": self.at.isoformat()}

@@ -43,7 +43,7 @@ from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up re
 from shipmill.domain.gate.gate_records import LANDED, Action, InFlight, Running, ago, minutes_between
 from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.plugin_install import GateCli
-from shipmill.domain.gate.status_items import IN_NO_ROW, NamedItem, StatusItem, WalkSeen, placed_items
+from shipmill.domain.gate.status_items import IN_NO_ROW, NamedItem, StatusItem, StatusParent, WalkSeen, placed_items
 from shipmill.domain.gate.tick_items import ITEMS
 from shipmill.domain.gate.triage_line import TriageIssue
 from shipmill.domain.gate.triage_line import issue_of as issue_of
@@ -146,6 +146,7 @@ from shipmill.store.kept_facts import load_kept, load_open
 from shipmill.store.kept_report import load_goals, save_report
 from shipmill.store.launches import RECORD, load_launches
 from shipmill.store.live_sessions import running_of
+from shipmill.store.precheck import load_titles
 from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
@@ -351,6 +352,7 @@ class Facts:
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
     launched: tuple[Running, ...] = ()  # #3943: the gate's sessions found running now (`launched_now`)
+    landed_titles: Mapping[int, str] = field(default_factory=dict)  # #3948: as landed.json keeps them
 
 
 @dataclass(frozen=True, slots=True)
@@ -618,13 +620,16 @@ def landing_reasons(facts: Facts) -> tuple[list[Reason], list[str]]:
     if not found and not merge:
         return [], []
     fix = landing_fix(facts)
-    listed = f"pull request {numbers(found)}"
+    listed, each = f"pull request {numbers(found)}", tuple(found)
     if facts.gate.agents is None and fix is not None:
-        return [Reason(f"{listed} wait to land: no gate lands pull requests (no [agents] in the config)", fix)], []
+        said = f"{listed} wait to land: no gate lands pull requests (no [agents] in the config)"
+        return [Reason(said, fix, items=each)], []
     if fix is not None:
-        return [Reason(f"{listed} wait to land: [autonomy] land is observe, so no session lands them", fix)], []
+        said = f"{listed} wait to land: [autonomy] land is observe, so no session lands them"
+        return [Reason(said, fix, items=each)], []
     rest = [n for n in found if n not in merge]
-    yours = [Reason(f"pull request {numbers(merge)} labelled {READY_LABEL} wait on you to merge", MERGE_FIX)]
+    asks = f"pull request {numbers(merge)} labelled {READY_LABEL} wait on you to merge"
+    yours = [Reason(asks, MERGE_FIX, items=tuple(merge))]
     working = [f"pull request {numbers(rest)} to land"]
     return (yours if merge else []), (working if rest else [])
 
@@ -679,6 +684,19 @@ def questions_room(facts: Facts) -> QuestionsRoom | None:
     return QuestionsRoom(agents.questions, len(set(_row_numbers(facts.rows, "NEEDS_DECISION"))))
 
 
+def row_items(repo: str, r: Row) -> tuple[int, ...]:
+    """#3948: the repo's own items a row is about: the one its subject names, then those it lists (#3818), never a
+    number read out of its detail"""
+    found = list(r.named)
+    try:
+        subject = ItemRef.parse(r.subject, repo)
+    except ShipmillError:  # a workflow, a tag, an environment: no item
+        return tuple(dict.fromkeys(found))
+    if subject.repo.casefold() == repo.casefold():
+        found.insert(0, subject.number)
+    return tuple(dict.fromkeys(found))
+
+
 def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     """The worst verdict that applies with every reason for it, worst first, each with its
     fix (S-011-12); for WORKING or IDLE, what is going on instead"""
@@ -686,7 +704,7 @@ def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     checks = host_checks(facts)  # S-044-3: the host's reasons, read through the factory checks
     # #3235: a stuck row an agent's session is started on is the agent's, any other the maintainer's
     stuck = [
-        Reason(said(r), row_fix(repo, r), Holder.AGENT if r.agent else Holder.MAINTAINER)
+        Reason(said(r), row_fix(repo, r), Holder.AGENT if r.agent else Holder.MAINTAINER, row_items(repo, r))
         for r in rows
         if r.state in STUCK_ROWS
     ]
@@ -694,12 +712,16 @@ def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     wait = waiting(facts)
     yours = []
     if wait.issues:
-        yours.append(Reason(f"issue {numbers(wait.issues)} waits on your decision", DECISION_FIX))
+        yours.append(
+            Reason(f"issue {numbers(wait.issues)} waits on your decision", DECISION_FIX, items=tuple(wait.issues))
+        )
     if wait.pulls:
-        yours.append(Reason(f"pull request {numbers(wait.pulls)} waits on your decision", DECISION_FIX))
-    yours += [Reason(f"goal plan {item(repo, n, False)} waits on your answer", f) for n, f in open_plans(facts)]
+        asks = f"pull request {numbers(wait.pulls)} waits on your decision"
+        yours.append(Reason(asks, DECISION_FIX, items=tuple(wait.pulls)))
+    plans = open_plans(facts)
+    yours += [Reason(f"goal plan {item(repo, n, False)} waits on your answer", f, items=(n,)) for n, f in plans]
     yours += [r for c in checks if c.check in GATE_CHECKS for r in c.yours]
-    yours += [Reason(said(r), row_fix(repo, r)) for r in rows if r.state in YOURS_ROWS]
+    yours += [Reason(said(r), row_fix(repo, r), items=row_items(repo, r)) for r in rows if r.state in YOURS_ROWS]
     yours += [r for c in checks if c.check not in GATE_CHECKS for r in c.yours]
     land_yours, land_working = landing_reasons(facts)
     yours += land_yours
@@ -1064,6 +1086,23 @@ def last_value(facts: Facts) -> str:
     return f"{item(facts.repo, landed.number, True)} landed {ago(facts.now - landed.at)} ago"
 
 
+@dataclass(frozen=True, slots=True)
+class LastLanded:
+    """#3948: the last landed pull request, as the `last` line gives it, and its title, None when the gate kept none
+    of it"""
+
+    number: int
+    at: dt.datetime
+    title: str | None
+
+
+def landed_of(facts: Facts) -> LastLanded | None:
+    landed = None if facts.flight is None else facts.flight.landed
+    if landed is None:
+        return None
+    return LastLanded(landed.number, landed.at, facts.landed_titles.get(landed.number))
+
+
 def work_lines(facts: Facts) -> list[str]:
     """#3943: what runs now and what landed last, after the work lines"""
     return [line_of("now", now_value(facts)), line_of("last", last_value(facts))]
@@ -1266,7 +1305,23 @@ def items_of(facts: Facts) -> tuple[StatusItem, ...]:
     plans = [n for n, _ in open_plans(facts)]
     named = [*(pull_named(facts, p) for p in facts.pulls), *issues_named(facts, plans)]
     unplaced = {n: (kind, facts.titles.get(n)) for n, kind in facts.unplaced.items()}
-    return placed_items(facts.repo, facts.issues, named, CLOSED_STATES, unplaced, facts.walked, facts.now)
+    found = placed_items(facts.repo, facts.issues, named, CLOSED_STATES, unplaced, facts.walked, facts.now)
+    parents = parents_of(facts)
+    return tuple(
+        dataclasses.replace(i, asked_at=facts.asked.get(i.number), parent=parents.get(i.number)) for i in found
+    )
+
+
+def parents_of(facts: Facts) -> dict[int, StatusParent]:
+    """#3948: each issue's open parent, as the triage read gives it, titled when it is one of this repo's open items"""
+    titles = {i.number: i.title for i in facts.issues if i.title is not None} | dict(facts.titles)
+    found = {}
+    for issue in facts.issues:
+        if issue.parent is not None:
+            up = issue.parent
+            own = up.repo.casefold() == facts.repo.casefold()
+            found[issue.number] = StatusParent(up.repo, up.number, titles.get(up.number) if own else None)
+    return found
 
 
 def report(facts: Facts) -> Report:
@@ -1422,6 +1477,7 @@ class Status(ops.Result):
     # #3235: the items and the release line as fields, so no reader parses the lines
     items: tuple[StatusItem, ...] = ()
     release: Release | None = None
+    landed: LastLanded | None = None  # #3948: None without a gate here, or a landing it recorded
 
     @property
     def heading(self) -> str:
@@ -1744,6 +1800,12 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
                 walked = walked_here(repo, gate, state)
             except CHECK_FAILURES as exc:  # a record of another release's form: the items' states still answer
                 notes.append(f"the gate's last walk wasn't read, so no item says what it did: {first_line(exc)}")
+        titled: Mapping[int, str] = {}
+        if here and state is not None:
+            try:
+                titled = load_titles(state)
+            except (ShipmillError, OSError) as exc:
+                notes.append(f"the landed titles weren't read, so the last landed has none: {first_line(exc)}")
         listed = {} if kept.open is None else kept.open.listing.items
         rows = found.rows + host_rows(repo, top, now, host)
         failed = {section: error for section, error in host_failures(rows)}
@@ -1789,6 +1851,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             here=here,
             flight=flight,
             launched=launched,
+            landed_titles=titled,
         )
     wait = waiting(facts)
     bot = known_bot(gate, agents, state, host.home)
@@ -1816,6 +1879,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         tuple(str(path) for path in facts.gate.saved_edits),
         items_of(facts),
         release_of(facts),
+        landed_of(facts),
     )
 
 

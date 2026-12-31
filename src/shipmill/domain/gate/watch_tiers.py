@@ -381,7 +381,7 @@ def incident_rows(
             fix = f"land the hotfix pull request linked to it: {hotfix}"
         else:
             fix = f"{skill_fix('github-issue-resolve', repo)}#{issue.number}"
-        rows.append(made("INCIDENT_OPEN", f"#{issue.number}", detail, fix))
+        rows.append(made("INCIDENT_OPEN", f"#{issue.number}", detail, fix, named=tuple(issue.closing_prs)))
     return rows
 
 

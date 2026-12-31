@@ -1,15 +1,22 @@
 """`precheck.json` (spec 103): what the pre-check keeps between ticks, in the gate's state directory, and the
-last change check's `known.json` as the pre-check reads it. Lifted from `gate.py` (spec 173, slice 12)"""
+last change check's `known.json` as the pre-check reads it; and `landed.json`, the titles of the pull requests
+the change check read as the last landed (#3948). Lifted from `gate.py` (spec 173, slice 12)"""
 
 import json
+from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.precheck import Prechecks, kept_reads
 from shipmill.domain.grammar import zoned as moment
-from shipmill.store.gate_records import in_flight_of, malformed, read, text, write
+from shipmill.store.gate_records import in_flight_of, malformed, number_of, read, text, write
 
 PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept (spec 103)
+# #3948: a file of its own, since an older release refuses a new key in precheck.json or a tick's in_flight
+LANDED_TITLES = "landed.json"
+TITLES_KEPT = 10  # the newest, as the last tick to record a landing may be some landings old
 PRECHECK_KEYS = {"reads", "checked", "hold", "flight", "default"}
 # keys a precheck.json may lack: written before #2483 (outside)
 PRECHECK_LATER = frozenset({"outside"})
@@ -47,7 +54,7 @@ def load_prechecks(state: Path) -> Prechecks | None:
 
 
 def keep_prechecks(state: Path, dry_run: bool, kept: Prechecks) -> None:
-    """S-103-8: a dry run writes no precheck.json"""
+    """S-103-8: a dry run writes no precheck.json, nor landed.json"""
     if dry_run:
         return
     data = {
@@ -59,6 +66,35 @@ def keep_prechecks(state: Path, dry_run: bool, kept: Prechecks) -> None:
         "outside": kept.outside,
     }
     write(state / PRECHECK, data)
+    landed = None if kept.flight is None else kept.flight.landed
+    if landed is not None and landed.title is not None:  # only a change check just made gives one
+        keep_title(state, landed.number, landed.title)
+
+
+def titles_of(data: object) -> dict[int, str]:
+    if not isinstance(data, list):
+        raise ValueError("expected a list of landed pull requests")
+    return {number_of(one["number"], "number"): text(one["title"], "title") for one in data}
+
+
+def load_titles(state: Path) -> Mapping[int, str]:
+    """#3948: the title of each pull request landed.json keeps, by number; none without the file"""
+    return read(state / LANDED_TITLES, titles_of) or {}
+
+
+def keep_title(state: Path, number: int, title: str) -> None:
+    """#3948: the title of the pull request a change check read as the last landed, beside the TITLES_KEPT newest.
+    A file that can't be read is written anew, and one that can't be written stays as it was: it holds shown text
+    alone, so it never fails a tick, and `status` gives no title then"""
+    try:
+        before = load_titles(state)
+    except ShipmillError, OSError:
+        before = {}
+    if before.get(number) == title:
+        return
+    kept = [*((n, t) for n, t in before.items() if n != number), (number, title)][-TITLES_KEPT:]
+    with suppress(ShipmillError, OSError):
+        write(state / LANDED_TITLES, [{"number": n, "title": t} for n, t in kept])
 
 
 def known_changes(path: Path) -> Changes | None:

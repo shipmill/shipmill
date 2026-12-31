@@ -294,6 +294,16 @@ names no slug.
 - S-009-33: the JSON's `release` is the repo line's release as fields: `version`, the newest version tag or null
   before the first, `commits_since`, `state` (`ok`, `problem`, `no_workflow` or `unread`), and `problems`, each release
   row's `state` and what it is `on`. The repo line is built from the same record, and every other key stays as it was
+- S-009-34: the JSON's `reasons` each have `items`, the numbers of the repo's own items the reason is about, taken from
+  the fields of the row or the list it is made from and never from its words; empty for a reason about none, this host's
+  machinery included, and without another repo's item, which its text names as `owner/name#N`
+- S-009-35: each of the JSON's `items` has `asked_at`, when the question it waits on was asked, by the rule the text's
+  `asked ... ago` goes by, null without one or when the item cache keeps no time of it; and `parent`, the open issue it
+  is a sub-issue of as the triage read last gave it: its `repo`, `number` and `title`, null without one. The title is
+  the open items' list's, so it is null for a parent in another repo, which the caller may have no right to read
+- S-009-36: the JSON's `landed` is the last landed pull request the text's `last` line names: its `number`, `at` and
+  `title`, null without a gate here or a landing it recorded. The title comes from the change check's one query (spec
+  048), and the gate keeps the newest few in `landed.json`; it is null when the gate kept none of that pull request
 
 ## Out of scope
 
@@ -324,6 +334,7 @@ names no slug.
 - shipmill/shipmill#311: S-009-27
 - shipmill/shipmill#3843: S-009-28, S-009-29, S-009-30
 - shipmill/shipmill#3235: S-009-31, S-009-32, S-009-33
+- shipmill/shipmill#3948: S-009-34, S-009-35, S-009-36
 
 ## Verification
 
@@ -365,3 +376,6 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-31: `test_s009_31_each_reason_names_who_holds_it`, passing
 - S-009-32: `test_s009_32_an_issue_has_its_title_state_holder_and_the_walks_reason`, `test_s009_32_an_item_is_held_by_who_holds_what_it_waits_on`, `test_s009_32_a_pull_request_is_placed_by_the_row_that_names_it`, `test_s009_32_a_pull_request_no_session_lands_waits_on_the_maintainer`, `test_s009_32_a_hold_and_a_goal_plan_are_items_too`, `test_s009_32_an_item_no_kept_read_placed_says_so_and_invents_no_state`, `test_s009_32_an_item_a_newer_row_names_is_placed_by_it_though_triage_has_not_read_it`, `test_s009_32_an_issue_triage_reads_too_is_held_as_the_verdicts_reason_says`, `test_s009_32_a_newer_row_wins_over_a_kept_held_draft`, `test_s009_32_what_the_gates_walk_did_with_an_item_is_its_reason_while_it_holds`, and `test_s009_32_the_kept_facts_and_the_tick_give_every_item_with_no_read_more`, passing
 - S-009-33: `test_s009_33_the_release_is_fields_and_the_repo_line_says_the_same` and `test_s009_33_before_the_first_release_the_version_is_null`, passing
+- S-009-34: `test_s009_34_a_rows_reason_names_the_repos_own_items_it_is_about`, `test_s009_34_an_incidents_reason_names_the_pull_requests_that_would_close_it`, `test_s009_34_a_chain_cycles_reason_names_each_of_its_items_in_the_repo_once`, `test_s009_34_a_waiting_item_a_goal_plan_and_a_pull_request_to_land_are_their_reasons_items`, passing
+- S-009-35: `test_s009_35_an_item_says_when_its_question_was_asked_and_what_it_is_part_of`, `test_s009_35_the_kept_triage_read_gives_the_parent`, passing
+- S-009-36: `test_s009_36_the_change_checks_one_query_gives_the_landed_title_and_the_gate_keeps_it`, `test_s009_36_the_gate_keeps_the_newest_titles_and_replaces_a_file_it_cant_read`, `test_s009_36_a_title_file_the_gate_cant_use_never_fails_a_tick_or_status`, `test_s009_36_without_a_landing_or_a_kept_title_the_field_says_so`, `test_s009_36_a_default_run_gives_the_fields_with_no_read_more_and_the_text_as_it_was`, passing
