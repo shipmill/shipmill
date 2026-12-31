@@ -141,9 +141,11 @@ with the key D-54 names (a leading `--app-key`, else `SHIPMILL_APP_KEY`, else
 never reaches stdout, a process's arguments, a log, or any process but the read commands' own
 reads. `gh api user` (`host_login`) stays the person's login.
 
-The command prints one line on stderr, so its stdout, JSON included, is unchanged:
+Since #3947, the command says whose its reads were on stderr only when they fell back, a warning
+that the App is configured and the person's own budget is spent. Its stdout, JSON included, is
+the same either way:
 
-- `reads as app <app_id>` when its reads went as the App
+- nothing when its reads went as the App: it went as configured, and nobody asked
 - `reads as host: <why>` when `[agents] app_id` is set and they fell back: a product repo of
   another owner, or the mint's error's first line (no key on this host, the App not installed),
   as S-093-9 words a tick's
@@ -202,7 +204,7 @@ scripts are.
 - S-112-17: with `[agents] app_id` set and the token minted, every `gh` read and script subprocess of `shipmill status` (report, `--item`, `--summary`), `shipmill queue` without `--fleet`, `shipmill goals report`, and `shipmill product plans` gets `GH_TOKEN` equal to the read token in that command's environment
 - S-112-18: in those commands `gh api user` runs without the read token, the process's own `os.environ` gains no `GH_TOKEN`, and `decision answer`'s move writes with no read token in its environment
 - S-112-19: the read token is asked with `TICK_READ_PERMISSIONS` over the repos `tick_repos` names, cached in the state folder's `app-token-tick.json` under S-093-6's reuse rule, and never appears on stdout or stderr or in a process's arguments
-- S-112-20: those commands print `reads as app <app_id>` on stderr when they read as the App, `reads as host: <why>` when `[agents] app_id` is set and they fell back, and no `reads as` line without `[agents] app_id`; their stdout is the same in all three cases
+- S-112-20: those commands print `reads as host: <why>` on stderr when `[agents] app_id` is set and they fell back, and no `reads as` line when they read as the App or without `[agents] app_id`; their stdout is the same in all three cases
 - S-112-21: with the mint failing with a shipmill error, the command reads as the host, its stdout and exit code are those of the same command reading as the host, and stderr reads `reads as host: <the error's first line>`
 - S-112-22: `shipmill goals report <owner/repo>` runs the wheel's `retro.py gather <owner/repo> --goals --checkout . --json`, passing `--checkout` and each `--bot` given, and prints its stdout and exits with its code
 - S-112-23: `shipmill product plans <owner/repo>` runs the wheel's `intake_state.py <owner/repo> --plans --goals --json`, passing `--checkout`, `--bot-login`, and `--wip` given, and prints its stdout and exits with its code
@@ -281,7 +283,7 @@ naming each criterion pass there (`pytest -k s112`, 97 passed). Beyond the tests
 - S-112-17: by #1936's build; `test_s112_17_*` in `tests/test_read_as_app.py`, passing, and the status run above read as the App; holds
 - S-112-18: by #1936's build; `test_s112_18_*` in `tests/test_read_as_app.py`, passing; holds
 - S-112-19: by #1936's build; `test_s112_19_*` in `tests/test_read_as_app.py`, passing; holds
-- S-112-20: by #1936's build; `test_s112_20_*` in `tests/test_read_as_app.py`, passing, and the status run above printed `reads as app` on stderr alone; holds
+- S-112-20: by #1936's build; `test_s112_20_*` in `tests/test_read_as_app.py`, passing, and the status run above printed `reads as app` on stderr alone; holds. Since #3947 the line on a read as the App is gone, and the same tests prove its absence
 - S-112-21: by #1936's build; `test_s112_21_*` in `tests/test_read_as_app.py`, passing; holds
 - S-112-22: by #1934's build; `test_s112_22_*` in `tests/test_goals_report.py`, passing; holds
 - S-112-23: by #1934's build; `test_s112_23_*` in `tests/test_goals_report.py`, passing; holds

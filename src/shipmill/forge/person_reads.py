@@ -28,8 +28,8 @@ from shipmill.host.checkout import gh_identity
 @dataclass(frozen=True, slots=True)
 class PersonReads:
     """Whose a command's reads are: the environment each runs with, None for this process's own as
-    the host, and the one line that says it on stderr (S-112-20), None without an App. No repr
-    shows the token"""
+    the host, and the one line on stderr that says they fell back to it (S-112-20), None when they
+    went as the App or without one. No repr shows the token"""
 
     env: Mapping[str, str] | None
     line: str | None
@@ -99,4 +99,4 @@ def settled(
     found = reads.reads_as
     if found is None:
         raise ShipmillError("the read command's reads were never settled")
-    return PersonReads(env, reads_line(found, gh_identity(top).app_id if found.identity is Reader.APP else None))
+    return PersonReads(env, reads_line(found))

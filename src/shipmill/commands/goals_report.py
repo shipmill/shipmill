@@ -52,8 +52,8 @@ def read(
     settled: Settle = settle,
     sources: Sources | None = None,
 ) -> Goals:
-    """The report, every GitHub read of it run as `settled` says (S-112-17), which one line on
-    stderr names (S-112-20)"""
+    """The report, every GitHub read of it run as `settled` says (S-112-17); one line on
+    stderr says when they fell back to the host (S-112-20)"""
     reads = settled(checkout.resolve(), repo.value)
     if reads.line is not None:
         print(reads.line, file=sys.stderr)

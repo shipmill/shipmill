@@ -216,14 +216,10 @@ def no_state(root: Path, why: str) -> Settle:
     return settled
 
 
-def reads_line(reads_as: ReadsAs, app_id: int | None) -> str | None:
-    """S-112-20: the one stderr line of a person's read command: `reads as app <app_id>` when
-    its reads went as the App, `reads as host: <why>` when an App is configured and they fell
-    back (S-093-9's why), and none without an App"""
-    if reads_as.identity is Reader.APP:
-        if app_id is None:
-            raise ValueError("reads as the App names its app_id")
-        return f"reads as app {app_id}"
+def reads_line(reads_as: ReadsAs) -> str | None:
+    """S-112-20: the one stderr line of a person's read command: `reads as host: <why>` when an
+    App is configured and its reads fell back (S-093-9's why), and none when they went as the App
+    or without one"""
     return f"reads as host: {reads_as.why}" if reads_as.fell_back else None
 
 
