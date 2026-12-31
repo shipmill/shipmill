@@ -1,0 +1,112 @@
+"""#3943: `shipmill status`'s text says how long each question has waited, what runs now and what landed last,
+from the item cache and the gate's records, and puts the `facts` line last; a default run asks GitHub no more"""
+
+import datetime as dt
+import json
+from dataclasses import replace
+from pathlib import Path
+
+from shipmill.commands import status
+from shipmill.domain.gate.gate_records import InFlight, Landed, Running, TickRecord
+from shipmill.forge import item_facts
+from shipmill.store.cache import Cache, NoReads
+from shipmill.store.gate_records import TICK, save_tick
+from shipmill.store.kept_report import save_report
+
+from .test_3843_status_from_kept import GATED, OFF_HOST, REPORT_READ, no_live
+from .test_s158_triage_facts import QUESTION, T0, issue, said
+from .test_s169_status import URL, Reads, checkout, host, shipmill
+
+LATER = T0 + dt.timedelta(hours=21)  # the question was asked at T0
+SESSION = "abcdef1234567890"
+
+
+def tick_line(at: dt.datetime, flight: InFlight | None) -> str:
+    """One ticks.jsonl line as a QUIET tick writes it (S-113-1)"""
+    record = TickRecord(at, "QUIET", "nothing", None, None, in_flight=flight).record()
+    return json.dumps(record | {"ended": at.isoformat()}) + "\n"
+
+
+def gate_records(state: Path) -> None:
+    """A gate whose last tick waits on its running session, an earlier QUIET tick that saw #770 land, and the
+    item cache's facts of #5, whose question shipmill asked at T0"""
+    running = Running(SESSION, "#42", 12, 3)
+    save_tick(state / TICK, TickRecord(LATER - dt.timedelta(minutes=5), "RUNNING", "working", None, None, running))
+    flight = InFlight(landed=Landed(770, LATER - dt.timedelta(hours=20)))
+    (state / "ticks.jsonl").write_text(tick_line(LATER - dt.timedelta(hours=1), flight), encoding="utf-8")
+    # asked as the host's person, shipmill's own by its agent marker, since this repo's gate has no App
+    question = issue(said(QUESTION, "amy", "OWNER", 0), number=5, labels=("needs-decision",))
+    facts = item_facts.issue_facts(question, ("acme", "web"), None)
+    cache = Cache(state, NoReads(), lambda: LATER, listed_mounts="")
+    try:
+        assert cache.write(facts, LATER - dt.timedelta(hours=2))
+    finally:
+        cache.close()
+
+
+def gated(root: Path) -> Path:
+    state = root / ".git" / "shipmill"
+    save_tick(state / TICK, TickRecord(LATER, "QUIET", "nothing", None, None))
+    save_report(state, replace(REPORT_READ, at=LATER - dt.timedelta(hours=3)))
+    return state
+
+
+def test_3943_the_text_says_how_long_each_question_waited_what_runs_and_what_landed(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    gate_records(gated(root))
+    given, _ = no_live(tmp_path, now=lambda: LATER)
+    lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
+    assert f"  needs decision #5 {URL}/issues/5, asked 21 h ago" in lines
+    assert f"                 #13 {URL}/pull/13" in lines  # the cache keeps no facts of it: no age
+    now = f"  now            session {SESSION[:8]} on #42, 17 min; open pull requests #13 #12 #11 #10 #9 and 1 more"
+    at = lines.index(now)
+    assert lines[at - 1].startswith("  pull requests  ")  # after the work lines
+    assert lines[at + 1] == f"  last           #770 {URL}/pull/770 landed 20 h ago"
+    assert lines[at + 2].startswith("  autonomy       ")  # then the settings, the factory, and the facts
+    assert lines[-1].startswith("  facts          goals, plans, stalled chains and the rest 3 h ago; read now: ")
+
+
+def test_3943_a_default_run_asks_github_no_more_than_without_the_records(tmp_path: Path) -> None:
+    """G-15: the ages, the session and the last landed come from this host's files alone"""
+    asked_gh = []
+    for name, records in (("bare", False), ("recorded", True)):
+        root = checkout(tmp_path / name, GATED)
+        state = gated(root)
+        if records:
+            gate_records(state)
+        given, reads = no_live(tmp_path, now=lambda: LATER)
+        ran = shipmill(given, "--repo", str(root), "status", "--text")
+        assert ("asked 21 h ago" in ran.out) is records
+        asked_gh.append(reads.gh)
+    bare, recorded = asked_gh
+    # the default branch's name, which this config doesn't give, and the issues of its pending upgrades
+    assert [cmd[1:3] for cmd in recorded] == [cmd[1:3] for cmd in bare] == [["repo", "view"], ["issue", "list"]]
+
+
+def test_3943_with_nothing_running_and_no_landing_recorded_the_lines_say_so(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    gated(root)
+    given, _ = no_live(tmp_path, now=lambda: LATER)
+    lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
+    assert "  now            nothing running; open pull requests #13 #12 #11 #10 #9 and 1 more" in lines
+    assert "  last           no landed pull request recorded yet" in lines
+
+
+def test_3943_with_no_gate_here_now_and_last_are_not_recorded_here(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    lines = shipmill(host(tmp_path, Reads(), **OFF_HOST), "--repo", str(root), "status", "--text").out.splitlines()
+    assert "  now            not recorded here: no gate of this repo runs on this host" in lines
+    assert "  last           not recorded here: no gate of this repo runs on this host" in lines
+    assert lines[-1] == "  facts          read live: no gate of this repo keeps a record on this host"
+
+
+def test_3943_the_last_landed_is_the_newest_record_that_holds_one(tmp_path: Path) -> None:
+    landed = InFlight(landed=Landed(9, T0))
+    newer = InFlight(landed=Landed(12, LATER))
+    journal = tmp_path / "ticks.jsonl"
+    journal.write_text(tick_line(T0, landed) + tick_line(LATER, newer) + "not json\n" + tick_line(LATER, None))
+    gate = status.Gate(None, False, False, None, None, None, None, None)
+    assert status.kept_flight(gate, tmp_path) == newer  # past the line it can't read and the tick with none
+    ticked = replace(gate, tick=TickRecord(LATER, "QUIET", "nothing", None, None, in_flight=landed))
+    assert status.kept_flight(ticked, tmp_path) == landed  # tick.json's is the newest tick's
+    assert status.kept_flight(gate, tmp_path / "none") is None
