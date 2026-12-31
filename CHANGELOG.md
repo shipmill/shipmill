@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.458.0] - 2026-12-31
+
+### Changed
+
+- The triage text's `replies`, which no code called, is gone, and the cycles read (`cycle_links`, `cycles_facts`) drops the triage marker it no longer read since spec 160; `state triage` prints the same rows (#3430)
+
 ## [0.457.1] - 2026-12-31
 
 ### Fixed
@@ -6725,7 +6731,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.457.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.458.0...HEAD
+[0.458.0]: https://github.com/shipmill/shipmill/compare/v0.457.1...v0.458.0
 [0.457.1]: https://github.com/shipmill/shipmill/compare/v0.457.0...v0.457.1
 [0.457.0]: https://github.com/shipmill/shipmill/compare/v0.456.1...v0.457.0
 [0.456.1]: https://github.com/shipmill/shipmill/compare/v0.456.0...v0.456.1
