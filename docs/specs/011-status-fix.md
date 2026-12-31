@@ -239,6 +239,7 @@ waiting it is unchanged.
 - S-011-12: every STUCK and WAITS ON YOU reason `status.py` gives has a non-empty fix, a
   test that builds each kind of reason fails when one has none, and the summary shows each
   fix on an indented `fix:` line after the line it clears, once per group sharing it
+  - Amended by #3967: the fix of a problem and of a notice is a field of its own, and a `waits_on_you` item's is its `step`
 - S-011-13: with pull requests in `PRS_OPEN` and no gate landing them, the landing line is
   followed by a `fix:` line naming `prs = true` under `[agents]` in `.github/shipmill.toml`
   and `/shipmill:github-pr-triage <repo>`; with `prs = true` no fix follows it

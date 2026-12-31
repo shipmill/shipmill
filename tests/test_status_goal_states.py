@@ -5,9 +5,9 @@ the command (#3048, D-205); without gh or the network"""
 
 import pytest
 
-from shipmill.commands.status import Row
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import item_status
+from shipmill.ops.status_report import Row
 
 from .test_status_picture import REPO, facts
 

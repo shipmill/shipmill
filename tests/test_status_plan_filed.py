@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Row
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import plan_rows
+from shipmill.ops.status_report import Row
 
 from . import watch_out
 from .test_status_picture import REPO

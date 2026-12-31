@@ -226,7 +226,7 @@ unfinished goal's version: the open milestone, with issues still open, is then o
 lane cuts next, and the `shipmill gh api` command that renames the milestone to it. The
 command only reads (`--json` prints one object, `{"milestones": [...], "error": null}`) and
 reads nothing without a lane that sets `milestone = true`. github-ship-watch's
-`watch_state.py` runs it, so `shipmill status`, its `--rows` and `--json`, and a watch pass
+`watch_state.py` runs it, so `shipmill status` (a step of yours and a notice), its `--rows`, and a watch pass
 show both rows, and under "watch" the pass renames an overtaken milestone.
 
 Spec 068 adds three readings. An open milestone titled a stable version whose tag exists,
@@ -1358,8 +1358,8 @@ QUIET: nothing needs an agent; read tiers 1-7; the questions limit holds build w
 
 A session the gate starts at the limit carries a `Questions limit:` line in its prompt, which
 tells it to dispatch no implementer; `shipmill gate --json` gains `questions` (`limit`,
-`waiting`, `held`, `free`), and `shipmill status` and `shipmill gate --dry-run --walk` show a `questions` line
-whenever the key is set. The limit is per repo, like `wip`, and takes the same range; without
+`waiting`, `held`, `free`), `shipmill gate --dry-run --walk` shows a `questions` line whenever the key is set, and
+`shipmill status` a notice once the limit is reached. The limit is per repo, like `wip`, and takes the same range; without
 the key there is no limit and nothing changes. A session started by hand is not held by it.
 
 `[roadmap]` is removed (D-32): shipmill no longer plans milestones. `shipmill upgrade --apply

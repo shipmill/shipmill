@@ -1,5 +1,5 @@
 """Spec 044: `shipmill factory` reports this host's machinery, each check on its own, and
-`shipmill status` keeps to the pipeline with one `factory` line"""
+`shipmill status` keeps to the pipeline with one `machinery` part"""
 
 import dataclasses
 import datetime as dt
@@ -13,21 +13,23 @@ import pytest
 from shipmill.commands import factory
 from shipmill.commands.factory import Factory, Worktrees, worktrees_check
 from shipmill.commands.factory import Reads as FactoryReads
-from shipmill.commands.status import Row, host_checks, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
+from shipmill.domain.gate.status_report import Verdict
 from shipmill.domain.gate.worktrees import Judged, Worktree
 from shipmill.domain.gate.worktrees import TreeVerdict as Kept
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.release.version import Version
-from shipmill.ops.host_checks import Check, Verdict
+from shipmill.ops.host_checks import Check
+from shipmill.ops.status_report import PLACES, Row, host_checks, report
 from shipmill.policy.gate_job import Gate
 from shipmill.present.render import json_of
 from shipmill.views.base import View
 from tests import test_app
+from tests.status_said import lines, notices, problems, steps
 from tests.test_s169_status import Reads, shipmill
 from tests.test_s169_status import host as new_host
 from tests.test_status_picture import (
@@ -39,12 +41,12 @@ from tests.test_status_picture import (
     VERSION,
     app_checkout,
     app_host,
+    checked,
     facts,
     gate,
     gate_at,
     identity,
     job,
-    lines,
     no_login,
 )
 
@@ -100,20 +102,26 @@ def label_of(line: str) -> str:
     return line[2:16].strip()
 
 
-def test_s044_1_status_prints_a_factory_line_after_landing_and_no_gate_app_or_shipmill_line() -> None:
-    labels = [label_of(line) for line in lines(facts())[1:]]
-    assert labels[-3:] == ["mode", "landing", "factory"]
-    for moved in ("gate", "github app", "shipmill", "claude auth"):
-        assert moved not in labels
-    assert [label_of(line) for line in lines(facts(gate=gate(agents=None)))][-1] == "factory"
+def test_s044_1_status_prints_one_machinery_line_last_and_no_gate_app_or_shipmill_line() -> None:
+    for found in (facts(), facts(gate=gate(agents=None))):
+        shown = lines(found)
+        assert shown[-2:] == ["  releases: ok", "  machinery: ok"]
+        for moved in ("gate", "github app", "shipmill", "claude auth"):
+            assert not any(line.strip().startswith(moved) for line in shown[1:])
 
 
-def test_s044_2_the_factory_line_reads_ok_or_the_problems_with_the_first() -> None:
-    assert "  factory        OK" in lines(facts())
+def test_s044_2_the_machinery_reads_ok_or_each_problem_with_its_fix() -> None:
+    assert report(facts()).machinery.ok
     two = facts(gate=gate(job=job(last_exit="2"), app=None, app_error="the App isn't installed"))
-    assert "  factory        2 problem(s): gate failed: exit 2, launchd every 15 min; shipmill factory" in lines(two)
-    # the fixes of the problems follow the line, so every reason's fix is still in the summary
-    assert "                 fix: shipmill app-install acme/web" in lines(two)
+    shown = lines(two)
+    assert not report(two).machinery.ok
+    assert shown[shown.index("  machinery: stuck") :] == [
+        "  machinery: stuck",
+        "    problem: the gate's last run exited 2",
+        "      fix: tail -n 50 /u/gate.log",
+        "    problem: the App check fails: the App isn't installed",
+        "      fix: shipmill app-install acme/web",
+    ]
     # the worktrees are never among status's checks
     assert [c.check for c in host_checks(facts())] == STATUS_LABELS
 
@@ -123,13 +131,13 @@ def test_s044_2_the_factory_line_reads_ok_or_the_problems_with_the_first() -> No
     [
         (gate(job=job(loaded=False)), Verdict.IDLE),  # #2592: an unloaded gate is off, the maintainer's choice
         (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), Verdict.STUCK),
-        (gate(job=None), Verdict.WAITS),  # no job on this Mac waits on you
+        (gate(job=None), Verdict.WAITS_ON_YOU),  # no job on this Mac waits on you
         (gate(app=None, app_error="the App isn't installed"), Verdict.STUCK),  # S-009-4
         (gate(app=None, app_key=Path("/k.pem")), Verdict.IDLE),  # a key missing here is no reason
-        (gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None), Verdict.WAITS),  # S-009-5
-        (gate(job=job(last="WAITING: session s waits on you: claude attach s")), Verdict.WAITS),
+        (gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None), Verdict.WAITS_ON_YOU),  # S-009-5
+        (gate(job=job(last="WAITING: session s waits on you: claude attach s")), Verdict.WAITS_ON_YOU),
         (gate(launchd=False, job=None), Verdict.IDLE),
-        (gate(cli=GateCli(Version.parse("0.25.0"), "uv tool upgrade shipmill")), Verdict.WAITS),
+        (gate(cli=GateCli(Version.parse("0.25.0"), "uv tool upgrade shipmill")), Verdict.IDLE),  # S-009-39: a notice
     ],
 )
 def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed: Gate, verdict: Verdict) -> None:
@@ -137,11 +145,18 @@ def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed
     done = report(found)
     assert done.verdict is verdict
     checks = host_checks(found)
-    assert done.reasons == [r for c in checks for r in (*c.stuck, *c.yours)]
-    assert report(facts(cli="0.25.0")).verdict is Verdict.WAITS  # an outdated CLI, the shipmill check's
+    assert [p.fix for p in done.machinery.problems] == [r.fix for c in checks for r in c.stuck]
+    # what waits on the maintainer is a step, save a newer release, the shipmill check's, which is a notice
+    yours = [r.fix for c in checks if c.check != "shipmill" for r in c.yours]
+    assert [step for _, _, step in steps(done)] == yours
+    newer = [r.fix for c in checks if c.check == "shipmill" for r in c.yours]
+    assert [n.fix for n in done.machinery.notices if n.fix is not None] == newer
+    outdated = report(facts(cli="0.25.0"))
+    assert (outdated.verdict, notices(outdated)) == (Verdict.IDLE, ["the shipmill CLI 0.25.0 is older than v0.26.0"])
 
 
-PICTURE = ("repo", "autonomy", "to triage", "open issues", "pull requests", "mode", "landing")
+PICTURE = ("running", "waits on you", "waits on others", "next", "goals", "last landed", "releases", "machinery")
+TO_TRIAGE = f"    triage: https://github.com/{test_app.REPO}/issues/4"
 NEW_ISSUE = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
 BOT_OK = {"state": "BOT_OK", "subject": test_app.REPO, "detail": "release.yml ok", "agent": False, "fix": None}
 VERSION_ROW = VERSION  # #3818: the watch's row, with what its detail says
@@ -154,12 +169,15 @@ def test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on(tmp_pa
     plist.write_text("not a plist\n", encoding="utf-8")
     reads = Reads((BOT_OK, VERSION_ROW), issues=(NEW_ISSUE,))
     ran = shipmill(new_host(tmp_path, reads, home=home, platform="darwin"), "--repo", str(root), "status", "--text")
-    assert ran.code == 0
+    assert ran.code == 1
     assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
-    factory_line = next(line for line in ran.out.splitlines() if line.startswith("  factory "))
-    assert factory_line.startswith("  factory        2 problem(s): gate ERROR: ")
-    for shown in PICTURE:
-        assert any(label_of(line) == shown for line in ran.out.splitlines()), shown
+    shown = ran.out.splitlines()
+    (problem,) = [line for line in shown if line.startswith("    problem: ")]
+    assert problem.startswith("    problem: the factory check gate failed to run: ")
+    assert "    do: the gate has no App: sessions write as your gh login" in shown  # the other checks still ran
+    for part in PICTURE:
+        assert any(line.startswith(f"  {part}: ") for line in shown), part
+    assert TO_TRIAGE in shown
 
 
 @pytest.mark.parametrize(
@@ -176,42 +194,47 @@ def test_s044_4_a_failed_host_section_read_is_its_checks_error_and_the_report_go
     sections: dict[str, Sequence[Mapping[str, object]] | Exception] = {"shipmill": [VERSION_ROW]}
     reads = Reads((BOT_OK,), {**sections, section: ShipmillError(error)}, issues=(NEW_ISSUE,))
     ran = shipmill(app_host(tmp_path, home, reads, identity, no_login), "--repo", str(root), "status", "--text")
-    assert ran.code == 0  # spec 008's code, of the rows read
+    assert ran.code == 1
     assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
-    factory_line = next(line for line in ran.out.splitlines() if line.startswith("  factory "))
-    assert factory_line.startswith(f"  factory        1 problem(s): {section} ERROR: {error}; ")
-    assert factory_line.endswith(" factory")
-    for label_ in PICTURE:
-        assert any(label_of(line) == label_ for line in ran.out.splitlines()), label_
+    shown = ran.out.splitlines()
+    (at,) = [i for i, line in enumerate(shown) if line.startswith("    problem: ")]
+    assert shown[at] == f"    problem: the factory check {section} failed to run: {error}"
+    assert shown[at + 1].startswith("      fix: ") and shown[at + 1].endswith(" factory")
+    for part in PICTURE:
+        assert any(line.startswith(f"  {part}: ") for line in shown), part
+    assert TO_TRIAGE in shown
     # the full run leaves the host's rows to the sections, each read once on its own
     report_read, *read = reads.asked
     assert report_read.no_host and [a.host for a in read] == ["sessions", "shipmill"]
     assert not any(a.host_wide for a in reads.asked)  # status reads the repo's shadowing row (#764)
 
 
-def test_s044_4_the_host_sections_rows_and_exit_code_join_the_pictures(tmp_path: Path) -> None:
+def test_s044_4_the_host_sections_rows_join_the_pictures(tmp_path: Path) -> None:
     root, home = app_checkout(tmp_path)
     row = {"state": "SHIPMILL_OUTDATED", "subject": "plugin user", "agent": False, "fix": "update it"}
     outdated = [VERSION_ROW, {**row, "detail": "0.25.0, latest v0.26.0; update it"}]
     reads = Reads((BOT_OK,), {"shipmill": outdated}, issues=(NEW_ISSUE,))
     ran = shipmill(app_host(tmp_path, home, reads, identity, no_login), "--repo", str(root), "status", "--text")
-    assert ran.code == 1  # spec 008: an action row among a section's
-    assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): WAITS ON YOU\n")
-    factory_line = next(line for line in ran.out.splitlines() if line.startswith("  factory "))
-    assert factory_line.startswith("  factory        1 problem(s): shipmill ")
-    assert "shipmill 0.26.0, update available: update it; " in factory_line  # the CLI the plugin's version
+    assert ran.code == 1  # the issue to triage
+    # S-009-39: a newer release is a notice, never the verdict
+    assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): READY\n")
+    shown = ran.out.splitlines()
+    (at,) = [i for i, line in enumerate(shown) if "plugin user" in line]
+    assert shown[at].startswith("    notice: ") and "0.25.0, latest v0.26.0" in shown[at]
+    assert shown[at + 1] == "      fix: update it"
+    assert TO_TRIAGE in shown
 
 
 def test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error() -> None:
     found = facts(gate=gate(cli_error="state/cli.json is not JSON"))
     assert report(found).verdict is Verdict.STUCK
-    assert "  factory        1 problem(s): shipmill ERROR: state/cli.json is not JSON; shipmill factory" in lines(found)
+    assert problems(report(found)) == ["the factory check shipmill failed to run: state/cli.json is not JSON"]
+    assert "      fix: shipmill factory" in lines(found)
 
 
 def test_s044_5_status_reads_no_worktree_row() -> None:
-    from shipmill.commands.status import PLACED
-
-    assert "WORKTREE_STALE" not in PLACED
+    assert "WORKTREE_STALE" not in PLACES
+    assert "worktrees" not in [c.check for c in host_checks(facts())]
 
 
 def test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values() -> None:
@@ -340,10 +363,11 @@ def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
     ]
     assert [(r.text, r.fix) for r in sessions.yours] == [(f"gate job dev.shipmill.gate.acme.old: {detail}", fix)]
     assert exit_code(found) == 1
-    # status's verdict waits on you for it, and its summary places the row on no "other" line
-    picture = facts(missing)
-    assert report(picture).verdict is Verdict.WAITS
-    assert not any(line.startswith("  other") for line in lines(picture))
+    # status's verdict waits on you for it, once: the row is no notice too
+    picture = report(facts(missing))
+    assert picture.verdict is Verdict.WAITS_ON_YOU
+    assert steps(picture) == [("do", f"gate job dev.shipmill.gate.acme.old: {detail}", fix)]
+    assert notices(picture) == []
 
 
 @pytest.mark.parametrize(
@@ -413,12 +437,15 @@ def test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem
     assert found[0].lines()[0] == "  gate           can't check here: no launchd"
     assert found[0].ok
     in_status = facts(gate=dataclasses.replace(GATE, launchd=False, job=None))
-    assert "  factory        can't check here: no launchd" in lines(in_status)
-    assert report(in_status).verdict is Verdict.IDLE
+    assert "  gate           can't check here: no launchd" in checked(in_status)
+    assert (report(in_status).verdict, report(in_status).machinery.ok) == (Verdict.IDLE, True)
 
 
 def test_agent_config_without_app_reads_as_a_problem_in_both_commands() -> None:
     no_app = gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None)
     found = run_checks(fake_host(found=no_app))
     assert [c.check for c in found if not c.ok] == ["github app"]
-    assert "  factory        1 problem(s): github app not active; shipmill factory" in lines(facts(gate=no_app))
+    in_status = report(facts(gate=no_app))
+    ((action, about, step),) = steps(in_status)
+    assert (action, about) == ("do", "the gate has no App: sessions write as your gh login")
+    assert [step] == [fix for c in found if c.check == "github app" for fix in c.fixes]

@@ -15,16 +15,18 @@ from typing import Any
 import pytest
 
 from shipmill.commands import state_watch
-from shipmill.commands.status import Pull, Row, report
 from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.domain.gate.status_report import TakenBy, Verdict, Work, WorkKind
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.items.item import MergeState
+from shipmill.domain.reference import ItemRef
 from shipmill.ops import gate_review
-from shipmill.ops.host_checks import Verdict
+from shipmill.ops.status_report import Pull, Row, report
 
 from . import reviews, watch_out
+from .status_said import steps
 from .test_status_picture import REPO as STATUS_REPO
-from .test_status_picture import URL, facts, lines
+from .test_status_picture import URL, facts
 
 REPO = "o/r"
 BOT = "shipmill-demo[bot]"
@@ -212,11 +214,12 @@ def test_2857_the_watch_asks_the_gates_check_for_its_repo_and_bot_and_refuses_wh
 
 def test_2857_status_reads_a_ready_pr_the_watch_lists_open_as_the_gates_work_not_yours_to_merge() -> None:
     pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(Row("PRS_OPEN", STATUS_REPO, "#408 #409", False, named=(408, 409)), pulls=pulls)
-    done = report(found)
-    assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])
-    assert not any(line.startswith("  to merge") for line in lines(found))
+    done = report(facts(Row("PRS_OPEN", STATUS_REPO, "#408 #409", False, named=(408, 409)), pulls=pulls))
+    assert (done.verdict, steps(done)) == (Verdict.READY, [])
+    to_land = [Work(ItemRef(STATUS_REPO, n), None, WorkKind.LAND, TakenBy.GATE) for n in (408, 409)]
+    assert list(done.next.items) == to_land
     # the one the watch lists TO_MERGE is still yours
     parked = Row("PRS_PARKED", STATUS_REPO, "TO_MERGE #409", False, to_merge=(409,))
-    text = lines(facts(Row("PRS_OPEN", STATUS_REPO, "#408", False, named=(408,)), parked, pulls=pulls))
-    assert f"  to merge       #409 {URL}/pull/409" in text
+    done = report(facts(Row("PRS_OPEN", STATUS_REPO, "#408", False, named=(408,)), parked, pulls=pulls))
+    assert steps(done) == [("merge", f"{STATUS_REPO}#409", f"merge it once you have read it: {URL}/pull/409")]
+    assert list(done.next.items) == to_land[:1]

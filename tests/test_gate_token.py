@@ -36,8 +36,9 @@ from shipmill.store.credential_pauses import save_pause
 from shipmill.store.launchd_jobs import cli_fix
 from shipmill.store.launches import RECORD, save_launch
 from tests.conftest import Repo
+from tests.status_said import lines
 from tests.test_agent_as_person import add_agents
-from tests.test_status_picture import checked, facts, gate_at, lines
+from tests.test_status_picture import checked, facts, gate_at
 from tests.test_status_picture import gate as status_gate
 
 from .connecting import printed_job

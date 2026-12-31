@@ -1,5 +1,5 @@
-"""#3843: `shipmill status` answers from what this host keeps and names its age, starting neither the goals' report
-nor the chain walk; `--fresh` reads everything live and keeps it; a repo with no gate here reads live and says so"""
+"""#3843: `shipmill status` answers from what this host keeps and dates it, starting neither the goals' report
+nor the chain walk; `--fresh` reads everything live and keeps it; a repo with no gate here reads live"""
 
 import datetime as dt
 import json
@@ -36,7 +36,8 @@ from shipmill.store.kept_facts import load_kept
 from shipmill.store.kept_report import REPORT, WALKED, load_report, load_walk, save_report, save_walk
 from shipmill.store.walk_records import SWEEP, save_swept
 
-from .test_s169_status import NOW, REPO, URL, Reads, checkout, host, shipmill
+from .test_s169_status import NOW, REPO, URL, Ran, Reads, checkout, commit, git, host, shipmill
+from .watch_out import whole
 
 GATED = 'name = "web"\nmode = "off"\n\n[agents]\nprompt = "/t"\n'
 HOUR = dt.timedelta(hours=1)
@@ -55,7 +56,7 @@ PARKED = made(
 ASKED = made("NEEDS_DECISION", REPO, "#5 #13", "answer them", named=(5, 13))
 OUTSIDERS = made("UNTRUSTED", REPO, "#6 #14", "review them", named=(6, 14))
 PLAN = made("PLAN_OPEN", REPO, "#7", "answer it", named=(7,))
-GOALS = made("GOALS", REPO, "G-1 on track")
+GOALS = made("GOALS", REPO, "G-1 not met (3 d)")
 PLANS = made("PLANS", REPO, "PLAN_DUE G-1", "/shipmill:product-intake acme/web")
 STALLED = made("CHAIN_STALLED", "acme/web#4", "idle 9 days", "shipmill chains show 4")
 HELD = made("HOLD", "#20", "stop; opened by @amy 2 h ago", "close #20")
@@ -110,74 +111,99 @@ OFF_HOST: dict[str, object] = {"listing": unlisted, "mounts": lambda: ""}
 # -- the command ------------------------------------------------------------------------------------------
 
 
-def test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk(tmp_path: Path) -> None:
+DIRECTION = """# web
+
+## Mission
+
+A site.
+
+## Users
+
+- U-1: a reader
+
+## Goals
+
+- G-1: Held: pages open fast. Threshold: p90 under 2 d. Source: the metrics
+
+## Non-goals
+
+- N-1: an app
+
+## Quality bar
+
+- Q-1: it works
+"""
+
+
+def directed(tmp_path: Path) -> Path:
+    """A checkout whose direction at origin/HEAD has one open goal, the measure G-1"""
     root = checkout(tmp_path / "repo", GATED)
+    (root / "docs").mkdir()
+    (root / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
+    commit(root, GATED, "direction")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return root
+
+
+def notices(ran: Ran) -> list[str]:
+    return [str(notice["what"]) for notice in ran.answer["machinery"]["notices"]]
+
+
+def test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk(tmp_path: Path) -> None:
+    root = directed(tmp_path)
     save_report(gate_here(root), replace(REPORT_READ, at=NOW - 3 * HOUR))
     given, reads = no_live(tmp_path)
-    ran = shipmill(given, "--repo", str(root), "status", "--text")
+    ran = shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all")
     assert ran.code == 1, ran.err
     assert [a.host for a in reads.asked] == ["sessions", "shipmill"]
     # the default branch's name, which this config doesn't give, and the issues of its pending upgrades
     assert [cmd[1:3] for cmd in reads.gh] == [["repo", "view"], ["issue", "list"]]
-    note, *lines = ran.out.splitlines()
-    assert note == "the open items weren't listed, so one closed since may still show: GitHub is down"
-    assert lines[0] == f"{REPO} ({URL}): STUCK, from facts, 3 h old"
-    # #3943: the facts line last
-    assert lines[-1].startswith("  facts          goals, plans, stalled chains and the rest 3 h ago; read now: ")
-    assert lines[-1].endswith(" status --fresh")
-    assert any("GOALS acme/web G-1 on track" in line for line in lines)
-    assert any(line.startswith("  stalled chains") for line in lines)
+    assert "the open items weren't listed, so one closed since may still show: GitHub is down" in notices(ran)
+    assert ran.answer["verdict"] == "STUCK"
+    assert ran.answer["oldest_fact_at"] == (NOW - 3 * HOUR).isoformat()
+    # the goals' states and the stalled chains, as the kept full read found them
+    assert [(g["id"], g["state"], g["reading"]) for g in ran.answer["goals"]] == [("G-1", "not_met", "3 d")]
+    assert any(n.startswith("nothing has moved for a week on an item others wait on: acme/web#4") for n in notices(ran))
 
 
-def test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_facts(tmp_path: Path) -> None:
+def test_s009_29_the_answer_matches_the_live_reads_on_the_same_facts(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     gate_here(root)
     live = Reads(rows=FULL, issues=ISSUES)
-    fresh = shipmill(host(tmp_path, live, **OFF_HOST), "--repo", str(root), "status", "--fresh", "--json")
+    asked = ("--repo", str(root), "status", "--json", "--limit", "all")
+    fresh = shipmill(host(tmp_path, live, **OFF_HOST), *asked, "--fresh")
     given, _ = no_live(tmp_path, now=lambda: NOW + HOUR)
-    kept = shipmill(given, "--repo", str(root), "status", "--json")
+    kept = shipmill(given, *asked)
     assert fresh.code == kept.code == 1
-    for key in ("verdict", "action", "reasons", "working", "autonomy", "refused"):
+    # all but the notices, the kept one's saying the open items weren't listed
+    for key in fresh.answer.keys() - {"machinery"}:
         assert kept.answer[key] == fresh.answer[key], key
-    assert kept.answer["rows"] == fresh.answer["rows"]
-    # all but the `facts` line, last, and the `now` line, which says how old the gate's tick is an hour on (#3943)
-    assert [line for line in kept.answer["lines"][:-1] if not line.startswith("  now ")] == [
-        line for line in fresh.answer["lines"][:-1] if not line.startswith("  now ")
-    ]
-    assert (fresh.answer["age"], kept.answer["age"]) == (None, "facts, 1 h old")
+    assert kept.answer["machinery"]["problems"] == fresh.answer["machinery"]["problems"]
+    assert [n for n in notices(kept) if "weren't listed" not in n] == notices(fresh)
 
 
-def test_s009_30_fresh_reads_everything_live_and_says_so(tmp_path: Path) -> None:
+def test_s009_30_fresh_reads_everything_live_and_keeps_it(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     state = gate_here(root)
     save_report(state, replace(REPORT_READ, at=NOW - 3 * HOUR))
     reads = Reads(rows=(TO_LAND,))
-    ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--fresh", "--text")
+    ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--fresh", "--json")
     assert reads.asked[0].host is None and len(reads.triaged) == 1
-    lines = ran.out.splitlines()
-    assert lines[-1] == "  facts          read live, as --fresh asks"  # #3943: the facts line last
-    assert ", from " not in lines[0]
+    assert (ran.answer["oldest_fact_at"], ran.answer["unread"]) == (NOW.isoformat(), [])
     kept = load_report(state)
     assert kept is not None and kept.at == NOW and kept.rows == (TO_LAND,)
 
 
-@pytest.mark.parametrize(
-    ("ticked", "said"),
-    [
-        (False, "read live: no gate of this repo keeps a record on this host"),
-        (True, "read live: this host's gate has kept no read of the issues yet"),
-    ],
-)
-def test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why(
-    tmp_path: Path, ticked: bool, said: str
-) -> None:
+@pytest.mark.parametrize("ticked", [False, True])
+def test_s009_30_with_no_record_to_answer_from_status_reads_live(tmp_path: Path, ticked: bool) -> None:
+    """No gate of the repo keeps a record on this host, or its gate has kept no read of the issues yet"""
     root = checkout(tmp_path / "repo", GATED)
     if ticked:
         gate_here(root)
     reads = Reads()
-    ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--text")
+    ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--json")
     assert reads.asked[0].host is None and len(reads.triaged) == 1
-    assert ran.out.splitlines()[-1] == f"  facts          {said}"  # #3943: the facts line last
+    assert (ran.answer["oldest_fact_at"], ran.answer["complete"]) == (NOW.isoformat(), True)
     assert (root / ".git" / "shipmill" / REPORT).exists() is ticked  # kept only where a gate runs
 
 
@@ -193,27 +219,28 @@ def test_3843_the_open_items_are_listed_once_when_the_cache_keeps_no_list(tmp_pa
     for _ in range(2):
         given, _reads = no_live(tmp_path, listing=listing)
         ran = shipmill(given, "--repo", str(root), "status", "--json")
-        assert ran.answer["age"] == "facts, 0 min to 1 h old" and ran.answer["notes"] == []
-        assert not any(line.startswith("  to triage") for line in ran.answer["lines"])
+        assert ran.answer["oldest_fact_at"] == (NOW - HOUR).isoformat()
+        assert not any("listed" in notice for notice in notices(ran))
+        assert "triage" not in ran.answer["next"]["by_kind"]  # #4 closed since
     assert asked == [REPO]
 
 
 def test_3843_without_a_full_read_the_release_is_not_called_ok(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo", GATED)
+    root = checkout(tmp_path / "repo", whole('mode = "release"\n[agents]\nprompt = "/t"\n'))
     reading = {"number": 4, "state": "NEW", "title": "t", "note": "", "links": [], "due": None, "updated": None}
     kept = {"flags": [], "triage": {"4": reading}, "read": NOW.isoformat()}
     (gate_here(root) / SNAPSHOT).write_text(json.dumps(kept), encoding="utf-8")
     given, _ = no_live(tmp_path)
-    out = shipmill(given, "--repo", str(root), "status", "--text").out
-    assert ", from part of the facts, 0 min old" in out
-    assert "release not read yet" in out and "release ok" not in out
+    answer = shipmill(given, "--repo", str(root), "status", "--json").answer
+    assert (answer["releases"], answer["complete"]) == ("unread", False)
+    assert answer["unread"] == ["goals, plans, stalled chains and the rest"]
 
 
 def test_3843_a_live_read_that_cant_be_kept_still_answers(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     (gate_here(root) / REPORT).mkdir()
     ran = shipmill(host(tmp_path, Reads(rows=(TO_LAND,))), "--repo", str(root), "status", "--fresh", "--json")
-    assert ran.answer["verdict"] and "this read isn't kept for the next run" in ran.answer["notes"][0]
+    assert ran.answer["verdict"] == "WAITS_ON_YOU" and "this read isn't kept for the next run" in notices(ran)[0]
 
 
 def test_3843_the_gates_backoff_is_read_from_its_files_on_each_run(tmp_path: Path) -> None:
@@ -225,8 +252,9 @@ def test_3843_the_gates_backoff_is_read_from_its_files_on_each_run(tmp_path: Pat
     pause = {"cause": "disk", "session": "s1", "at": NOW.isoformat()}
     (pauses / "disk.json").write_text(json.dumps(pause), encoding="utf-8")
     given, _ = no_live(tmp_path, home=tmp_path / "home")
-    found = shipmill(given, "--repo", str(root), "status", "--json").answer["rows"]
-    assert [r["subject"] for r in found if r["state"] == "GATE_PAUSED"] == ["disk"]
+    found = notices(shipmill(given, "--repo", str(root), "status", "--json"))
+    (paused,) = [n for n in found if n.startswith("the gate starts no session for now")]
+    assert paused.startswith("the gate starts no session for now: disk ")
 
 
 def test_3843_a_record_left_by_a_gate_that_is_gone_is_not_answered_from(tmp_path: Path) -> None:
@@ -546,7 +574,7 @@ def test_3843_a_list_read_answers_though_the_item_cache_cant_be_read(tmp_path: P
 
     given, _ = no_live(tmp_path, listing=listing)
     ran = shipmill(given, "--repo", str(root), "status", "--json")
-    assert not any(line.startswith("  to triage") for line in ran.answer["lines"])
+    assert ran.answer["ok"] is True and "triage" not in ran.answer["next"]["by_kind"]  # #4 closed since
 
 
 def test_s009_29_the_verdict_matches_the_live_read_over_facts_merged_from_newer_parts(tmp_path: Path) -> None:
@@ -569,13 +597,24 @@ def test_s009_29_the_verdict_matches_the_live_read_over_facts_merged_from_newer_
         return Listing({n: listed(n) for n in (4, 5, 30)})
 
     given, _ = no_live(tmp_path, listing=listing)
-    merged = shipmill(given, "--repo", str(root), "status", "--json")
+    asked = ("--repo", str(root), "status", "--json", "--limit", "all")
+    merged = shipmill(given, *asked)
     new = made("ISSUES", REPO, "NEW #5", "/shipmill:github-issue-triage acme/web")
-    live = Reads(rows=(asks, plan, GOALS, new), issues=issues)
-    fresh = shipmill(host(tmp_path, live, **OFF_HOST), "--repo", str(root), "status", "--fresh", "--json")
-    for key in ("verdict", "action", "reasons", "working"):
+    live = Reads(rows=(asks, plan, GOALS, new), issues=(*issues, ISSUES[2]))  # the closed one to check too
+    fresh = shipmill(host(tmp_path, live, **OFF_HOST), *asked, "--fresh")
+    for key in ("verdict", "action", "releases"):
         assert merged.answer[key] == fresh.answer[key], key
+    assert merged.answer["machinery"]["problems"] == fresh.answer["machinery"]["problems"] == []
+    # the titles are the list's in one and triage's in the other
+    assert placed(merged) == placed(fresh) and len(placed(merged)) == 4
 
 
 def line(row: TriageRow) -> dict[str, object]:
     return {"number": row.number, "state": row.state, "title": row.title, "note": row.note}
+
+
+def placed(ran: Ran) -> dict[str, tuple[str, str]]:
+    """Each open item's group and what it asks for or waits on"""
+    words = {"waits_on_you": "action", "waits_on_others": "on", "next": "kind"}
+    items = [(group, item) for group in words for item in ran.answer[group]["items"]]
+    return {item["ref"]: (group, item[words[group]]) for group, item in items if item["ref"] is not None}

@@ -13,13 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands import status
 from shipmill.domain import reference
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import gate_records, listing, pull_change
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.item_status import parse_issues
-from shipmill.domain.gate.triage_line import waits_on
+from shipmill.domain.gate.triage_line import TriageIssue, waits_on
 from shipmill.domain.items import kind, pool_findings, pool_record
 from shipmill.domain.items import listing as items_listing
 from shipmill.domain.items.item import ItemFacts
@@ -146,7 +145,7 @@ def test_s153_3_shown_is_the_number_in_home() -> None:
 # -- S-153-4: the record's references stop being text --------------------------------------------
 
 
-def lines(note: str, blocked_by: tuple[str, ...] = ()) -> list[status.Issue]:
+def lines(note: str, blocked_by: tuple[str, ...] = ()) -> list[TriageIssue]:
     relations = {"blocked_by": list(blocked_by)} if blocked_by else {}  # S-094-18: the line's relations
     found = [
         {"number": 3, "state": "BLOCKED", "title": "t", "note": note, "parent": "Acme/Home#7"} | relations,
@@ -158,10 +157,10 @@ def lines(note: str, blocked_by: tuple[str, ...] = ()) -> list[status.Issue]:
 def test_s153_4_the_records_references_are_item_refs() -> None:
     hints = typing.get_type_hints(ItemFacts)  # S-158-30: the record holds them as its facts
     assert hints["waits_on"] == tuple[ItemRef, ...] and hints["parent"] == ItemRef | None
-    assert typing.get_type_hints(status.Issue)["parent"] == ItemRef | None
+    assert typing.get_type_hints(TriageIssue)["parent"] == ItemRef | None
 
 
-def blocked(note: str, *on: str) -> status.Issue:
+def blocked(note: str, *on: str) -> TriageIssue:
     """#3, as the gate's walk reads it (triage_line.waits_on gives its record's waits_on), blocked by on"""
     return lines(note, on)[0]
 

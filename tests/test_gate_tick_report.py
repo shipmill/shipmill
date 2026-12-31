@@ -10,17 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands.status import host_checks, report
 from shipmill.domain.gate.gate_records import ERROR, Failing, InFlight, Landed, LastResult, Running, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.status_report import Problem, Verdict
 from shipmill.host.git import Git, state_dir
-from shipmill.ops.host_checks import Check, Verdict
+from shipmill.ops.host_checks import Check
+from shipmill.ops.status_report import host_checks, report
 from shipmill.policy.gate_job import Gate
 from shipmill.reconcile.recording import DRY_RUN_FIX
 from shipmill.store.gate_job import parse_job, with_tick
 from shipmill.store.gate_records import TICK, load_tick
+from tests.status_said import problems, steps
 from tests.test_factory import answer, fake_host, run_checks
-from tests.test_status_picture import FILES, NOW, facts, gate, job, lines
+from tests.test_status_picture import FILES, NOW, facts, gate, job
 
 SINCE = NOW - dt.timedelta(minutes=45)
 AT = NOW - dt.timedelta(minutes=5)
@@ -142,30 +144,26 @@ def test_s026_16_a_hooks_failed_tick_of_an_older_release_still_reads(tmp_path: P
     path.write_text(json.dumps(old.record()), encoding="utf-8")
     assert load_tick(path) == old
     found = report(facts(gate=ticked(old, "HOOKS_FAILED: uv missing; fix: brew install uv")))
-    assert "brew install uv" in [r.fix for r in found.reasons]
+    assert "brew install uv" in [problem.fix for problem in found.machinery.problems]
 
 
 @pytest.mark.parametrize(("record", "last", "failed"), WAITS)
 def test_s048_13_status_shows_the_cause_first_and_waits_on_you(record: TickRecord, last: str, failed: bool) -> None:
-    found = facts(gate=ticked(record, last, failed=failed))
-    assert report(found).verdict is Verdict.WAITS
-    (line,) = [line for line in lines(found) if line.startswith("  factory ")]
+    found = report(facts(gate=ticked(record, last, failed=failed)))
+    assert found.verdict is Verdict.WAITS_ON_YOU
+    ((action, title, step),) = steps(found)
     assert record.failing is not None
     since = record.failing.since.isoformat(timespec="minutes")
     count = record.failing.count
-    assert line.startswith(
-        f"  factory        1 problem(s): gate failing since {since} ({count} ticks): {record.action}: "
-    )
-    assert f"                 fix: {record.fix}" in lines(found)
+    assert title.startswith(f"the gate: failing since {since} ({count} ticks): {record.action}: ")
+    assert (action, step) == ("do", record.fix)
 
 
 def test_s048_13_an_errored_tick_is_stuck() -> None:
-    found = facts(gate=ticked(ERRORED, f"shipmill: {ERROR_REASON}", failed=True))
-    assert report(found).verdict is Verdict.STUCK
-    (line,) = [line for line in lines(found) if line.startswith("  factory ")]
-    assert line.startswith(
-        "  factory        1 problem(s): gate failing since 2026-10-07T11:15+00:00 (2 ticks): ERROR: "
-    )
+    found = report(facts(gate=ticked(ERRORED, f"shipmill: {ERROR_REASON}", failed=True)))
+    assert found.verdict is Verdict.STUCK
+    (what,) = problems(found)
+    assert what.startswith("the gate: failing since 2026-10-07T11:15+00:00 (2 ticks): ERROR: ")
 
 
 STALL_FIX = "tail -n 20 /repo/.git/shipmill/sessions/s1.log"
@@ -179,9 +177,9 @@ def test_s048_13_a_stalled_tick_is_stuck_with_its_fix() -> None:
     shown = "stalled: session s1 on NEW #774, running 80 min, its log silent for 31 min; stopped it"
     assert check.value == f"{shown}, launchd every 15 min"
     assert check.fixes == (STALL_FIX,)
-    found = facts(gate=stalled)
-    assert report(found).verdict is Verdict.STUCK
-    assert f"  factory        1 problem(s): gate {shown}, launchd every 15 min; shipmill factory" in lines(found)
+    found = report(facts(gate=stalled))
+    assert found.verdict is Verdict.STUCK
+    assert found.machinery.problems == (Problem(f"the gate: {shown}", STALL_FIX),)
 
 
 @pytest.mark.parametrize(

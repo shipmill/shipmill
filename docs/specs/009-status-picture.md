@@ -16,174 +16,100 @@ or when it last ran.
 
 ## Behaviour
 
-### The report
+### The answer
 
-`shipmill status` (in `src/shipmill/cli.py`, the report built in `src/shipmill/status.py`)
-prints a short summary instead of the rows: a heading with the verdict, then one line per
-thing worth knowing, each a label and a value. Items are links, not descriptions; the link
-carries the description (#212):
+`shipmill status` (`src/shipmill/commands/status.py`) answers with one object: what runs, what waits on the
+maintainer with the step to take, what waits on others, what comes next, how each open goal stands, and what
+stops the machinery. The object is `src/shipmill/domain/gate/status_report.py`'s `Report`, placed from the facts
+by `src/shipmill/ops/status_report.py`. `--json` prints it, `--text` is worked out from the same object
+(`src/shipmill/views/status.py`), and `--schema` prints its JSON Schema
+(`src/shipmill/domain/gate/status_schema.py`), whose descriptions are the reference of each field. Nobody has to
+know a state of the watch or of triage to read it:
 
 ```
 shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
-  repo           in sync at v0.28.0, release ok
-  needs decision #206 https://github.com/shipmill/shipmill/issues/206
-  parked         #26 https://github.com/shipmill/shipmill/issues/26
-  open issues    2 https://github.com/shipmill/shipmill/issues
-  pull requests  none
-  gate           OK, launchd every 15 min
-  mode           interactive
-  landing        on
-  github app     active
-  shipmill       0.28.0, up to date
+  2 to answer, 1 to merge
+  running: nothing
+  waits on you: 3 (2 answer, 1 merge)
+    answer: https://github.com/shipmill/shipmill/issues/206 (frees 2)
+      answer the question on https://github.com/shipmill/shipmill/issues/206
+    ...
+  waits on others: 4 (3 item, 1 time)
+    https://github.com/shipmill/shipmill/issues/26 waits on shipmill/shipmill#24
+    ...
+  next: 7 (4 build, 3 triage)
+    build: https://github.com/shipmill/shipmill/issues/31
+    ...
+    2 more: uvx shipmill==0.463.0 status --section next --limit all
+  goals: 1
+    G-2 not met: p90 9.6 d
+  last landed: https://github.com/shipmill/shipmill/pull/30, 2 h ago
+  releases: ok
+  machinery: ok
+    notice: the shipmill plugin is older than the latest release
+  oldest fact: 2026-10-07 12:00Z
 ```
 
-The heading is `owner/name (<the repo's GitHub URL>): <VERDICT>`. There is no separate
-list of reasons: each reason the verdict has is a line of the summary, so a line that
-holds something is either a fact a person asked for (repo, open issues, pull requests,
-gate, mode, landing, github app, shipmill) or a reason. A line whose label has nothing to report
-is dropped, except the always-shown lines named below.
+### Where an item goes
+
+Each open issue and pull request is counted exactly once, whatever `--limit` says:
+
+- `waits_on_you`: the maintainer can take a step on it now, and `step` says which: `answer`, `accept`, `merge`,
+  `approve_promotion`, or `do`. An item whose chain ends at a step of the maintainer's isn't here: it waits on the
+  item that has the step, whose `frees` counts it. Steps about no open item, such as a postmortem that is due, are
+  here too, with no `ref`
+- `waits_on_others`: nobody can take a step on it now. `on` says what it waits on: an open `item`, an item of
+  another repository (`upstream`), a held `project`, a `person`, a `time`, a `change` of files, or `nothing` that
+  is named
+- `next`: an agent's work that waits for nothing: `land`, `build`, `verify` or `triage`, in the gate's order, and
+  who takes it (`gate`, a running `session`, or `nobody` where no gate would)
+- `folded`: an issue its open pull request closes, counted as that pull request
+- `unplaced`: an open item no read here has placed yet
 
 ### The verdict
 
-The verdict is the worst that applies; each reason that applies shows as its line of the
-summary (Each line):
+The first that holds:
 
-- **STUCK**: the pipeline can't move without a repair. A release run failed or stalled
-  (`BOT_FAILED`, `BOT_STALLED`, `WORK_BRANCH_STALE`), a release is missing from its
-  registry (`NOT_PUBLISHED`), operate failed, an environment is unhealthy, or an incident
-  is open. With `[agents]` in the config, on a Mac, of a loaded launchd job of the gate's
-  (one installed but not loaded is off, the maintainer's choice, and no reason: #2592, the
-  maintainer's answer of 2026-12-10, option 1 `off`): it isn't running and the later of its last run and the host's last wake
-  (`sysctl -n kern.waketime`, since launchd skips the ticks a sleeping Mac misses) is more
-  than twice its interval ago; its last exit code is a number other than 0 (`(never
-  exited)` before the first run is not); the log's last line is a failed tick's; or its
-  last decision is `UNCHANGED` (the same work found again, retried only at the time the
-  line names). Or `[agents] app_id` is set and the App check fails
-- **WAITS ON YOU**: nothing is stuck, but a person owes an answer or a step. An issue or a
-  pull request waits on a decision (`NEEDS_DECISION`), the gate's last decision is
-  `WAITING`, a hold is open (`HOLD`: a person stopped the factory on purpose, D-15, so
-  it's theirs to lift, not a fault), a promotion waits on approval (`PROMOTION_DUE`), a
-  postmortem is due, an item is `UNTRUSTED`, a chain's item has no gate or the chain walk
-  fails (`CHAIN_NO_GATE`, `CHAIN_UNREADABLE`, spec 017), the plugin or the CLI is older than
-  shipmill's latest release, the repo keeps merged branches (`BRANCH_DELETE_OFF`), the
-  gate has no App, or `[agents]` is set and this Mac has no launchd job for the repo
-  (another host, or a `/loop`, may run the gate; the report reads only this one). Or open
-  pull requests (`PRS_OPEN`) wait to land and no gate lands them: with `[agents] prs =
-  false` the reason reads `pull request #409 #408 wait to land: the gate doesn't land pull
-  requests ([agents] prs = false); set [agents] prs = true, or land them by hand`, and
-  without `[agents]`, `pull request #N wait to land: no gate lands pull requests (no
-  [agents] in the config)` (#231: the gate logged QUIET while green pull requests waited)
-- **WORKING**: nothing above, and there is work for an agent (a row github-ship-watch marks
-  `agent`), a gate session runs (an `AGENT_SESSION` row whose detail starts with `gate`;
-  the interactive sessions in the checkout, such as the one running `status`, don't
-  count), the gate's last decision is `RUNNING` or `LAUNCH` (a headless session isn't in
-  `claude agents`, D-17), a workflow run is active, or open pull requests (`PRS_OPEN`)
-  wait for a gate with `[agents] prs = true` to land them (`pull request #N to land`)
+- **STUCK**: the machinery has a problem, so nothing moves until it is repaired. A release run failed or stalled
+  (`BOT_FAILED`, `BOT_STALLED`, `BOT_PLAN_FAILED`, `WORK_BRANCH_STALE`), a release is missing from its registry
+  (`NOT_PUBLISHED`), operate failed, an environment is unhealthy, an incident is open, or a check of this host
+  finds the gate not ticking (S-009-3) or the App not connected (S-009-4)
+- **WAITS_ON_YOU**: `waits_on_you` isn't empty
+- **WORKING**: something runs now: a gate session, a session started by hand on an item, or a workflow run
+- **READY**: `next` isn't empty, and nothing runs
+- **UNKNOWN**: none of these, but a part was never read here, so nobody can say that there is nothing to do
 - **IDLE**: none of these
 
-### Each line
-
-Spec 044 moved the gate, github app, and shipmill lines (and spec 035's claude auth line) to
-`shipmill factory`, which prints them with the values below; `shipmill status` prints one
-`factory` line after landing in their place, and reads the verdict through the same checks.
-
-Always shown, in this order around the item lines:
-
-- **repo** (first): the local default branch against GitHub's, after the fetch
-  `watch_state.py` makes: `in sync`, `N behind (git pull)`, `N ahead`, `diverged (N ahead,
-  M behind)`, or `no local <branch>`; then `at <version>`, the newest version tag on
-  GitHub's default branch and `+N` for the commits since (`git describe --tags --long`),
-  or `no release yet`; then `release ok`, or in its place the release problem: the
-  `BOT_FAILED`, `BOT_STALLED`, `WORK_BRANCH_STALE`, `NOT_PUBLISHED`, or `UNANNOUNCED` state
-  with its tag or a link to the failed run. A repo with no release workflow or policy
-  (`BOT_NONE`) reads `no release workflow` in place of `release ok`, which is no reason
-  for a verdict. The default branch is `gh repo view`'s
-- **open issues**: the count of open issues and the link to GitHub's issue list
-  (`https://github.com/<owner>/<name>/issues`), or `none`
-- **pull requests**: the count of open pull requests (`gh pr list`) and the link to the
-  list (`.../pulls`), or `none`
-- **gate**: with `[agents]` in the config, `OK, launchd every N min` when the launchd job
-  (`src/shipmill/launchd.py`'s label) is loaded, ran within twice its interval (or since
-  the last wake), last exited 0, and the log's last line is no failed tick and no
-  `UNCHANGED` decision; otherwise the problem in place of `OK`, with the schedule after
-  it: `not loaded` (no problem, no fix, #2592), `stale: last run <age> ago`, `failed: exit <code>`, `failed: <the
-  error line>` (a failed tick's `shipmill:`, `error:`, or traceback line), `offline at last
-  tick, next in <N> min` (no problem, fix `launchctl kickstart`) for a non-zero exit whose
-  log ends in uv's `Failed to fetch` caused by a `dns error` or `client error (Connect)`
-  (#848), `cooldown: same
-  findings, retry <when the line names>`, or `waiting on you: claude attach <id>` for a
-  `WAITING` decision. `HELD` reads `held by #N <link>`. Off a Mac it reads `can't check
-  here: no launchd`; on a Mac with no job for the repo, `no launchd job on this Mac`.
-  Without `[agents]`, `none: no [agents] in the config`
-- **mode**: `[agents] mode` as `interactive` or `headless`, or `interactive (not set)`
-  without the key; dropped without `[agents]`
-- **landing**: whether the gate lands pull requests: `on` with `[agents] prs = true`, `off:
-  [agents] prs = false (the gate opens PRs but never lands them)` otherwise; dropped without
-  `[agents]`
-- **github app**: with `[agents] app_id`, the gate's own App check (`app_check` in
-  `src/shipmill/app.py`, with the key the launchd job passes the gate, else the App's
-  default key): `active` when it passes, or the problem in its place (`not connected:
-  <the check's error>`, or `can't check here: no key at <path>`, which is no reason for a
-  verdict). Without an app_id, `not active`
-- **shipmill** (last): the installed CLI's version, then `up to date`, or `update
-  available:` with the commands the `SHIPMILL_OUTDATED` rows name (and `uv tool upgrade
-  shipmill` when the CLI is older). The plugin's version shows only when it differs from
-  the CLI's
-
-Shown only when they hold something, between repo and open issues, one item per line with
-its direct link (`https://github.com/<owner>/<name>/issues/<n>` or `.../pull/<n>`), the
-label on the first line of each group:
-
-- **needs decision**: the issues and pull requests in the `NEEDS_DECISION` row, each with
-  its own link, never a label search
-- **hold** (`HOLD`), **incident** (`INCIDENT_OPEN`), **postmortem** (`POSTMORTEM_DUE`),
-  **promotion** (`PROMOTION_DUE`, with the run's link), **operate** (`OPERATE_FAILED`,
-  `UNHEALTHY`), **untrusted** (`UNTRUSTED`), **chain** (`CHAIN_NO_GATE`,
-  `CHAIN_UNREADABLE`, spec 017, each a WAITS ON YOU reason with its fix), **suspect
-  close**, **verify close** (`VERIFY_CLOSED`, not counted among the open issues), and
-  **branches** (`BRANCH_DELETE_OFF`: `merged branches kept`)
-- **to triage**, **to build**, **in progress**, and **parked**, by `triage_state.py
-  --json`'s states as before: to triage (`NEW`, `REVISIT`, `SPEC_REFUSED`, `UNFILLED`,
-  `DONE_NOT_CLOSED`, and spec 017's `HANDOFF_DUE`, `VERIFY_DUE`, `NO_ASSIGNEE`), to build
-  (`NEEDS_PR`, `UNBLOCKED`), in progress (`IN_PROGRESS`), parked (`BLOCKED`, `POSTPONED`,
-  `TRIAGED`, and `WITH_PERSON` with the logins it waits on); **to land**, after in progress, the open
-  pull requests in the `PRS_OPEN` row (whose detail is only `#N` tokens; any other detail
-  fails the report), newest first; and **drafts**, the draft pull requests
-- **sessions** and **runs**: the gate's sessions (`AGENT_SESSION` rows whose detail starts
-  with `gate`) and active runs (`RUNS_ACTIVE`), counted, with the run links
-- **other**: any row github-ship-watch prints that the summary doesn't place, as the
-  script prints it, so a new state is never dropped
+A newer shipmill release, an outdated plugin, a checkout behind GitHub's branch and a gate its maintainer
+unloaded are `machinery.notices`: worth knowing, and no reason for a verdict.
 
 ### Reads
 
-Beyond `watch_state.py`, the report reads, all read-only: `triage_state.py <repo> --json`
-(the bundled script), `gh pr list`, `gh repo view`, the checkout's git refs and tags, the
-launchd plist, `launchctl print`, `sysctl -n kern.waketime`, the gate's log, and, with an
-App, the App check's GitHub reads. It still writes nothing (spec 008).
+Where a gate of the repo keeps records on this host, `status` answers from them and from the item cache
+(S-009-28), so a default run costs no walk of the repo. `oldest_fact_at` is the time of the oldest fact used, and
+`unread` names each part no read here covers; `complete` is false while there is one. `--fresh` reads everything
+from GitHub and keeps it for the next run. It writes nothing on GitHub (spec 008).
 
-The App check runs first: when it passes, both `watch_state.py` and `triage_state.py` read
-with `--bot-login <slug>[bot]`, as the gate does, so a needs-decision question the App's
-bot asked counts as a question and the maintainer's reply as its answer. The report still
-leaves out `--trusted-only`, so a person sees every item (spec 008).
-
-Without a passing check (`--rows` and `--json`, which skip it, or a failed check), the reads
-still pass `--bot-login <slug>[bot]` when the config sets `[agents] app_id` and the key the
-check would use is on this host (#311): the App's JWT and `GET /app` alone give the slug,
-one GitHub call. A key missing on this host, or a refused read, leaves the login out, as
-before; for `--rows` and `--json` a refused read prints a warning to stderr, and the picture
-shows the check's own failure. Without the key the login can't be read: the App's id alone
-names no slug.
+The App check runs before the reads: when it passes, the watch and triage read with `--bot-login <slug>[bot]`, as
+the gate does, so a needs-decision question the App's bot asked counts as a question and the maintainer's reply
+as its answer. The answer still counts every item, an outsider's included (spec 008). Without a passing check, or
+with `--rows` or a `--section` that skips it, the login comes from the App's JWT and `GET /app` alone when the
+config sets `[agents] app_id` and the key is on this host (#311). A refused read leaves the login out.
 
 ### Flags and exit codes
 
-- `--rows` prints `watch_state.py`'s table unchanged, as `shipmill status` did under spec
-  008; this replaces S-008-4's default
-- `--json` prints its JSON lines unchanged, as before
-- The exit code is spec 008's, decided by `watch_state.py`'s run (S-008-5, S-008-6),
-  whatever the verdict: a STUCK from this host's facts alone (the job, the log, the App)
-  can exit 0, so a script gates on the exit code for the pipeline and reads the verdict
-  for the host. The extra reads fail as any failed command does (exit 2 with its error),
-  except the App check, whose failure is the report's finding
+- `--limit N` lists at most N items of each group (5 by default, 0 for the counts alone, `all` for every item).
+  The totals and the splits always count everything
+- `--section <name>` prints that part alone, as `{repo, <section>, complete, unread}`, with no verdict, and makes
+  only the reads the part needs
+- `--schema` prints the JSON Schema and reads nothing
+- `--rows` prints the watch's rows unchanged, and exits 1 when one needs action
+- The answer exits 1 when `action` is true: the machinery has a problem, or `waits_on_you` or `next` isn't empty.
+  A `--section` exits 0. A failed read exits 2 with its error, except a check of this host's machinery, whose
+  failure is a problem of the answer (D-55)
+
+What `status` no longer says is where it belongs: the autonomy levels in `shipmill autonomy`, the host's checks
+one by one in `shipmill factory`, an item's own state in `shipmill items show N`.
 
 ## Acceptance criteria
 
@@ -199,13 +125,13 @@ names no slug.
 - S-009-4: the verdict is STUCK when `[agents] app_id` is set and the App check fails, and
   the app line shows the check's error; a key missing on this host is no reason, and the
   line says so
+  - Amended by #3967: the check's error is a problem of `machinery`
 - S-009-5: the verdict is WAITS ON YOU, not STUCK, when the only reasons are a decision
   waiting, a `WAITING` gate, `HOLD`, `PROMOTION_DUE`, `POSTMORTEM_DUE`, `UNTRUSTED`, an
   outdated plugin or CLI, `BRANCH_DELETE_OFF`, a gate without an App, or no gate job on
   this Mac
-- S-009-6: the verdict is WORKING when nothing above applies and a row is marked `agent`, a
-  gate session runs, the gate's last decision is `RUNNING` or `LAUNCH`, or a run is
-  active; an interactive session alone isn't; IDLE otherwise
+  - Amended by #3967: an outdated plugin or CLI is a notice and gives no verdict (S-009-39)
+- S-009-6: dropped in #3967, see S-009-39
 - S-009-7: dropped in #212, see S-009-18, S-009-19
 - S-009-8: dropped in #212, see S-009-18, S-009-19
 - S-009-9: dropped in #212, see S-009-17
@@ -213,51 +139,29 @@ names no slug.
 - S-009-11: dropped in #212, see S-009-20, S-009-21
 - S-009-12: dropped in #212, see S-009-22
 - S-009-13: a row the report doesn't place is printed under `other` as the script prints it
-- S-009-14: `--rows` prints `watch_state.py`'s table unchanged, `--json` its JSON lines
-  unchanged, and the exit code is spec 008's whatever the verdict
+  - Amended by #3967: a row whose state the answer doesn't know is a notice of `machinery`
+- S-009-14: `--rows` prints the watch's table unchanged and exits 1 exactly when a row needs action
+  - Amended by #3967: it held for `--json` and the summary's exit code too, see S-009-39 and S-009-40
 - S-009-15: with a passing App check, the report's `watch_state.py` and `triage_state.py`
   reads pass `--bot-login <slug>[bot]` and never `--trusted-only`; `--rows` and `--json`
   read as spec 008 does (amended in #311, see S-009-27)
-- S-009-16: the report's first line is `owner/name (https://github.com/owner/name):
-  <VERDICT>`, with no list of reasons under it; each reason the verdict has is a line of
-  the summary
-  - Amended by #3843: `, from facts, <age> old` follows the verdict when the facts are kept ones (S-009-28)
-- S-009-17: the repo line reads `<sync state> at <version>, release ok`: in sync, behind,
-  ahead, diverged, or missing; the newest version tag on GitHub's default branch with `+N`
-  commits since, or `no release yet`; and the release problem in place of `release ok`
-  when a release row is `BOT_FAILED`, `BOT_STALLED`, `WORK_BRANCH_STALE`, `NOT_PUBLISHED`,
-  or `UNANNOUNCED`
-  - Amended by D-69 (#921): the watch reports no UNANNOUNCED, so the release problem is one of the other four
-- S-009-18: each issue or pull request waiting on a decision is on a `needs decision` line
-  with its own direct link (`.../issues/N` or `.../pull/N`), never a label search URL; the
-  same holds for every item line (to triage, to build, in progress, parked, drafts, hold,
-  incident, postmortem, untrusted, suspect close)
-- S-009-19: `open issues` and `pull requests` show the count and the link to the repo's
-  issue or pull request list, or `none` without a link
-- S-009-20: the gate line reads `OK, launchd every N min` when the job is healthy, and the
-  problem in place of `OK` when it is not loaded, stale, last exited non-zero, failed its
-  last tick, or sits in an `UNCHANGED` cooldown, or when its last decision is `WAITING`;
-  `none: no [agents] in the config` without `[agents]`
-  - Amended by #2592: `not loaded` in place of `OK` is no problem and has no fix (S-009-3)
-- S-009-21: the mode line shows `interactive`, `headless`, or `interactive (not set)`, and
-  the github app line shows `active`, `not active` without an app_id, or the App check's
-  problem
-- S-009-22: the shipmill line shows the CLI's version and `up to date`, or `update
-  available:` with the commands; the plugin's version shows only when it differs
-- S-009-23: a label with nothing to report (needs decision, to triage, to build, in
-  progress, parked, drafts, sessions, runs, other, and the reason lines) is left out;
-  repo, open issues, pull requests, gate, and shipmill are always shown, mode and github
-  app whenever the config has `[agents]`
+- S-009-16: the text's first line is `owner/name (https://github.com/owner/name): <VERDICT>`
+  - Amended by #3967: the second line sums up why, and no age follows the verdict (S-009-30)
+- S-009-17: dropped in #3967, see S-009-42, S-009-45
+- S-009-18: each item the text lists has its own direct link (`.../issues/N` or `.../pull/N`), never a label search URL
+  - Amended by #3967: the lines are the answer's groups (S-009-44)
+- S-009-19: dropped in #3967, see S-009-38
+- S-009-20: dropped in #3967, see S-009-45
+- S-009-21: dropped in #3967, see S-009-45
+- S-009-22: dropped in #3967, see S-009-39
+- S-009-23: dropped in #3967, see S-009-44
 
-- S-009-24: each open pull request in the `PRS_OPEN` row is on a `to land` line after `in
-  progress`, newest first, with its own `.../pull/N` link, never under `other`; the line is
-  dropped without one, and a `PRS_OPEN` detail that isn't `#N` tokens fails the report
-- S-009-25: with `[agents]`, a `landing` line after `mode` reads `on` with `prs = true` and
-  `off: [agents] prs = false (the gate opens PRs but never lands them)` otherwise; it is
-  dropped without `[agents]`
+- S-009-24: dropped in #3967, see S-009-37
+- S-009-25: dropped in #3967, see S-009-37
 - S-009-26: open pull requests in `PRS_OPEN` are a WAITS ON YOU reason naming them, the
   setting, and the fix when `[agents] prs = false` or the config has no `[agents]`, and a
   WORKING reason (`pull request #N to land`), never WAITS, with `prs = true`
+  - Amended by #3967: the reason is the pull request itself: a `merge` step of the maintainer's when no gate lands it, else `land` work of `next`
 - S-009-27: with `[agents] app_id` set and its key on this host, `--rows`, `--json`, and a
   report whose App check failed read with `--bot-login <slug>[bot]`, the slug from one `GET
   /app`, so the App's question followed by an owner's reply reads DECIDED, not
@@ -275,35 +179,42 @@ names no slug.
   than the newest stay as the full read left them. An open item no kept read places is named on the `facts`
   line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
   (its job, pauses, backoff) is read on every run
+  - Amended by #3967: the age is `oldest_fact_at`, a part with no record is named in `unread`, and an open item no kept read places counts in `unplaced`
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
-- S-009-31: off a terminal or with `--json`, each of the verdict's `reasons` names its `holder` beside its `text`
-  and `fix`: `agent` for a STUCK row a session is started on, else `maintainer`, this host's own machinery
-  included. `nobody` holds no reason today, since each has a fix someone runs. What a WORKING verdict is made of
-  stays in `working`
-- S-009-32: the JSON's `items` lists every open issue and pull request, newest first, and each recently closed issue
-  triage still has to look at (`open` false), with its `number`, `kind`, `title`, `state`, `holder` and `why`. The
-  state is triage's for an issue and the watch row's name for a pull request (null in no row); the holder is one of
-  spec 094's seven, through what the item waits on, as `items show` gives it (S-149-3); the `why` is the gate's
-  walk's: what its last walk did with the item while that holds, else the item's state with what clears it. An issue
-  that a hold, an incident, an upgrade, the direction or a goal plan's row is about has that row's holder and reason,
-  as the verdict's reason says it, unless its own question waits. An open
-  item no kept read has placed has a null `state` and `holder`, and its `why` says so; a title no read gave is null.
-  No read is made for them
-- S-009-33: the JSON's `release` is the repo line's release as fields: `version`, the newest version tag or null
-  before the first, `commits_since`, `state` (`ok`, `problem`, `no_workflow` or `unread`), and `problems`, each release
-  row's `state` and what it is `on`. The repo line is built from the same record, and every other key stays as it was
-- S-009-34: the JSON's `reasons` each have `items`, the numbers of the repo's own items the reason is about, taken from
-  the fields of the row or the list it is made from and never from its words; empty for a reason about none, this host's
-  machinery included, and without another repo's item, which its text names as `owner/name#N`
-- S-009-35: each of the JSON's `items` has `asked_at`, when the question it waits on was asked, by the rule the text's
-  `asked ... ago` goes by, null without one or when the item cache keeps no time of it; and `parent`, the open issue it
-  is a sub-issue of as the triage read last gave it: its `repo`, `number` and `title`, null without one. The title is
-  the open items' list's, so it is null for a parent in another repo, which the caller may have no right to read
-- S-009-36: the JSON's `landed` is the last landed pull request the text's `last` line names: its `number`, `at` and
-  `title`, null without a gate here or a landing it recorded. The title comes from the change check's one query (spec
-  048), and the gate keeps the newest few in `landed.json`; it is null when the gate kept none of that pull request
+  - Amended by #3967: the answer says how old its oldest fact is, not where it was read
+- S-009-31: dropped in #3967, see S-009-37
+- S-009-32: dropped in #3967, see S-009-37
+- S-009-33: dropped in #3967, see S-009-42
+- S-009-34: dropped in #3967, see S-009-37
+- S-009-35: dropped in #3967, see S-009-37
+- S-009-36: dropped in #3967, see S-009-42
+- S-009-37: `status --json` puts each open issue and pull request into exactly one of `waits_on_you`, `waits_on_others`,
+  `next`, `folded` and `unplaced`. It is in `waits_on_you` only when the maintainer can take a step on it now, which
+  `action` and `step` name; an item that waits on another is in `waits_on_others` with that item, though the end of its
+  chain is the maintainer's; an issue its listed open pull request closes is folded into it
+- S-009-38: the totals and the splits count each open item once and are the same at every `--limit`; on a repository with
+  250 open items the default answer is under 10 KB
+- S-009-39: the verdict is the first that holds of STUCK, WAITS_ON_YOU, WORKING, READY, UNKNOWN and IDLE: WORKING only while
+  something runs, UNKNOWN when nothing was found and a part was never read. A pull request parked for the maintainer gives
+  WAITS_ON_YOU; a newer shipmill release is a notice and gives none. `action`, and exit 1 with it, holds exactly when the
+  machinery has a problem or `waits_on_you` or `next` isn't empty. `waits_on_you` starts with the step that `frees` most
+- S-009-40: `status --schema` prints a valid JSON Schema and reads nothing; every `status --json` answer, whole or one
+  section, validates against it, and each field has its description there
+- S-009-41: `running` lists only what runs now: the gate's sessions, a session started by hand on an item, and workflow
+  runs, each with the items it works on; an item in `next` that a session works on is taken by `session`. The sessions a gate
+  that stopped ticking last recorded aren't said to run
+- S-009-42: `goals` has each open goal of the direction at the default branch with its state, reading and date, and the open
+  items that serve it when a read here says which; `releases` says `off` when the config's `mode` is `off`, by every read;
+  `last_landed` is the last landed pull request the gate recorded
+- S-009-43: `--section <name>` prints `{repo, <section>, complete, unread}` and no verdict, the part as the whole answer has
+  it, makes only the reads that part needs, and exits 0; a flag that can't be read, or two that don't go together, exit 2
+  before any read
+- S-009-44: the text is worked out from the same object: it ends a cut list with how many more there are and the command that
+  prints them, and prints no title of an item (D-16)
+- S-009-45: each check of this host's machinery is a problem of `machinery` when it stops the factory or fails to run, a
+  `do` step of `waits_on_you` when the maintainer has to finish the setup, else a notice; a fix stands in its own field
 
 ## Out of scope
 
@@ -320,11 +231,13 @@ names no slug.
 - D-4: `[agents]` is read from `.github/shipmill.toml`
 - D-14: the App line runs the gate's App check, which writes nothing
 - D-15: a hold stops the gate on purpose; the report counts it as the person's to lift
-- D-16: `--trusted-only` stays the unattended gate's; the report shows every item
+- D-16: `--trusted-only` stays the unattended gate's; the report shows every item, and an outsider's title only as a
+  JSON field
+- D-55: a check that fails to run is a problem of the answer, and the rest is still answered
 - D-17: a headless session never reads as waiting on the user, and isn't in `claude agents`
 - D-98 (supersedes D-19): a gate without an App is unfinished setup: a reason the report waits on you, and
   `GATE_NO_APP` is placed on the app line
-- D-20: `[agents] mode` is written explicitly; the mode line says when it isn't
+- D-201: one answer object, whose JSON is its full serialization and whose text is worked out from it
 
 ## Issues
 
@@ -335,6 +248,7 @@ names no slug.
 - shipmill/shipmill#3843: S-009-28, S-009-29, S-009-30
 - shipmill/shipmill#3235: S-009-31, S-009-32, S-009-33
 - shipmill/shipmill#3948: S-009-34, S-009-35, S-009-36
+- shipmill/shipmill#3967: S-009-37, S-009-38, S-009-39, S-009-40, S-009-41, S-009-42, S-009-43, S-009-44, S-009-45
 
 ## Verification
 
@@ -348,7 +262,7 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-3: `test_s009_3_a_gate_that_isnt_ticking_is_stuck`, `test_s009_3_a_gate_after_sleep_or_before_its_first_run_isnt_stuck`, `test_s009_3_no_job_on_this_host_waits_on_you_rather_than_stuck`, `test_s009_3_the_log_failure_after_a_decision_is_its_last_line`, and `test_s009_3_a_traceback_shows_its_error_and_a_named_exit_code_is_still_a_number`, passing
 - S-009-4: `test_s009_4_a_failed_app_check_is_stuck_and_shown` and `test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure`, passing
 - S-009-5: `test_s009_5_what_a_person_owes_waits_on_you`, passing
-- S-009-6: `test_s009_6_agent_work_or_a_gate_session_or_a_run_is_working`, passing
+- S-009-6: dropped in #3967
 - S-009-7: dropped in #212
 - S-009-8: dropped in #212
 - S-009-9: dropped in #212
@@ -359,23 +273,32 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-14: `test_s009_14_rows_json_and_the_exit_code_stay_spec_008s`, passing for exit 0 and 1
 - S-009-15: `test_s009_15_with_the_app_the_reads_pass_its_bot_login`, passing
 - S-009-16: `test_s009_16_the_heading_is_the_repo_its_link_and_the_verdict_with_no_reasons_list`, `test_s009_16_the_whole_summary_reads_as_the_spec_shows_it`, `test_s009_16_each_reason_is_a_line_of_the_summary`, and `test_s009_16_the_gate_reasons_are_lines_too`, passing
-- S-009-17: `test_s009_17_the_repo_line_compares_local_with_github`, `test_s009_17_the_repo_line_names_the_version_and_the_release_problem`, and `test_s009_17_a_repo_without_a_release_workflow_says_so_and_is_no_reason`, passing
+- S-009-17: dropped in #3967
 - S-009-18: `test_s009_18_each_item_has_its_own_link_never_a_search` and `test_s009_18_an_untrusted_pull_request_links_to_the_pull`, passing
-- S-009-19: `test_s009_19_open_issues_and_pull_requests_are_counted_with_the_list_link`, passing
-- S-009-20: `test_s009_20_the_gate_line_reads_ok_or_the_problem`, passing
-- S-009-21: `test_s009_21_the_mode_and_github_app_lines`, passing
-- S-009-22: `test_s009_22_the_shipmill_line_shows_the_version_and_the_updates`, passing
-- S-009-23: `test_s009_23_empty_lines_are_dropped_and_the_fixed_ones_always_shown` and `test_s009_23_gate_sessions_and_runs_are_counted_with_their_links`, passing
-- S-009-24: `test_s009_24_open_pull_requests_are_listed_to_land_newest_first` and `test_s009_24_an_unreadable_pull_request_row_fails`, passing
-- S-009-25: `test_s009_25_the_landing_line_says_whether_the_gate_lands_pull_requests`, passing
+- S-009-19: dropped in #3967
+- S-009-20: dropped in #3967
+- S-009-21: dropped in #3967
+- S-009-22: dropped in #3967
+- S-009-23: dropped in #3967
+- S-009-24: dropped in #3967
+- S-009-25: dropped in #3967
 - S-009-26: `test_s009_26_pull_requests_no_gate_lands_wait_on_you` and `test_s009_26_pull_requests_the_gate_lands_are_work_not_waiting`, passing
 - S-009-27: `test_s009_27_rows_and_json_read_the_apps_question_as_answered`, `test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before`, `test_s009_27_a_refused_login_read_warns_and_reads_as_before`, and `test_s009_27_a_failed_app_check_still_reads_with_the_bot_login`, passing
 - S-009-28: `test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk`, passing
 - S-009-29: `test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_facts`, passing
 - S-009-30: `test_s009_30_fresh_reads_everything_live_and_says_so` and `test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why`, passing
-- S-009-31: `test_s009_31_each_reason_names_who_holds_it`, passing
-- S-009-32: `test_s009_32_an_issue_has_its_title_state_holder_and_the_walks_reason`, `test_s009_32_an_item_is_held_by_who_holds_what_it_waits_on`, `test_s009_32_a_pull_request_is_placed_by_the_row_that_names_it`, `test_s009_32_a_pull_request_no_session_lands_waits_on_the_maintainer`, `test_s009_32_a_hold_and_a_goal_plan_are_items_too`, `test_s009_32_an_item_no_kept_read_placed_says_so_and_invents_no_state`, `test_s009_32_an_item_a_newer_row_names_is_placed_by_it_though_triage_has_not_read_it`, `test_s009_32_an_issue_triage_reads_too_is_held_as_the_verdicts_reason_says`, `test_s009_32_a_newer_row_wins_over_a_kept_held_draft`, `test_s009_32_what_the_gates_walk_did_with_an_item_is_its_reason_while_it_holds`, and `test_s009_32_the_kept_facts_and_the_tick_give_every_item_with_no_read_more`, passing
-- S-009-33: `test_s009_33_the_release_is_fields_and_the_repo_line_says_the_same` and `test_s009_33_before_the_first_release_the_version_is_null`, passing
-- S-009-34: `test_s009_34_a_rows_reason_names_the_repos_own_items_it_is_about`, `test_s009_34_an_incidents_reason_names_the_pull_requests_that_would_close_it`, `test_s009_34_a_chain_cycles_reason_names_each_of_its_items_in_the_repo_once`, `test_s009_34_a_waiting_item_a_goal_plan_and_a_pull_request_to_land_are_their_reasons_items`, passing
-- S-009-35: `test_s009_35_an_item_says_when_its_question_was_asked_and_what_it_is_part_of`, `test_s009_35_the_kept_triage_read_gives_the_parent`, passing
-- S-009-36: `test_s009_36_the_change_checks_one_query_gives_the_landed_title_and_the_gate_keeps_it`, `test_s009_36_the_gate_keeps_the_newest_titles_and_replaces_a_file_it_cant_read`, `test_s009_36_a_title_file_the_gate_cant_use_never_fails_a_tick_or_status`, `test_s009_36_without_a_landing_or_a_kept_title_the_field_says_so`, `test_s009_36_a_default_run_gives_the_fields_with_no_read_more_and_the_text_as_it_was`, passing
+- S-009-31: dropped in #3967
+- S-009-32: dropped in #3967
+- S-009-33: dropped in #3967
+- S-009-34: dropped in #3967
+- S-009-35: dropped in #3967
+- S-009-36: dropped in #3967
+- S-009-37: the `test_s009_37_*` tests of `tests/test_3967_status_answer.py`, passing
+- S-009-38: `test_s009_38_each_open_item_is_counted_once_at_every_limit`, `test_s009_38_the_default_answer_on_250_open_items_is_under_10_kb`, passing
+- S-009-39: the `test_s009_39_*` and `test_3965_*` tests of `tests/test_3967_status_answer.py`, passing
+- S-009-40: `test_s009_40_schema_prints_a_valid_json_schema_and_reads_nothing`, `test_s009_40_the_schema_has_each_field_of_each_object_and_describes_it`, and `tests/status_said.py`'s `valid` on every answer the suite builds, passing
+- S-009-41: `test_s009_41_only_what_runs_is_running_and_its_item_is_taken_by_the_session`, `test_s009_41_a_stale_gates_last_sessions_are_not_said_to_run`, passing
+- S-009-42: the `test_s009_42_*` and `test_3954_*` tests of `tests/test_3967_status_answer.py`, passing
+- S-009-43: the `test_s009_43_*` tests of `tests/test_3967_status_answer.py`, passing
+- S-009-44: `test_s009_44_the_text_ends_a_cut_list_with_the_command_that_prints_the_rest`, passing
+- S-009-45: `test_s009_45_a_check_that_fails_is_the_machinerys_problem_and_the_rest_still_answers`, passing

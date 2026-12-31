@@ -2,9 +2,11 @@
 the files restored, so they don't stop every tick after it"""
 
 import datetime as dt
+import json
 import shutil
 from collections.abc import Collection
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -262,21 +264,20 @@ def test_3790_status_names_each_copy_in_its_text_and_json_and_never_what_it_hold
     (copy / "files").mkdir(parents=True)
     (copy / "files" / "secret.txt").write_bytes(b"what the session wrote\n")
     named = str(copy.resolve())
-    line = f"  saved edits    {named}: read it, then delete the folder"
+    what = f"edits the gate set aside: {named}: read it, then delete the folder"
 
-    def status(*flags: str) -> tuple[str, dict[str, object]]:
+    def status(*flags: str) -> tuple[str, dict[str, Any]]:
         ran = shipmill(status_host(tmp_path, Reads((PASSED, VERSION_ROW))), "--repo", str(root), "status", *flags)
         return ran.out, ran.answer if "--json" in flags else {}
 
     text, _ = status("--text")
-    assert line in text.splitlines()
+    assert f"    notice: {what}" in text.splitlines()
     out, answer = status("--json")
-    assert answer["saved_edits"] == [named]
-    assert line in answer["lines"]  # type: ignore[operator]
+    assert {"what": what, "fix": None} in answer["machinery"]["notices"]
     for shown in (text, out):
         assert "what the session wrote" not in shown and "rm " not in shown and "secret.txt" not in shown
 
     shutil.rmtree(copy)  # a person read it
     text, _ = status("--text")
     _, answer = status("--json")
-    assert "saved edits" not in text and answer["saved_edits"] == []
+    assert "set aside" not in text and named not in json.dumps(answer)

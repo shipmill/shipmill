@@ -8,9 +8,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands.status import Row
 from shipmill.domain.gate import item_status
 from shipmill.domain.items import plan_rows
+from shipmill.ops.status_report import Row
 
 from . import watch_out
 from .test_status_picture import REPO, facts

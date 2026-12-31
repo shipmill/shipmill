@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands.status import Issue
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.item_status import accepts, parse_issues
 from shipmill.domain.gate.triage_line import waits_on
 from shipmill.domain.items.holder import Condition, Holder, Who, own_holder
 from shipmill.domain.items.item_rules import held_by
 from shipmill.domain.reference import ItemRef
+from shipmill.ops.status_report import Issue
 from tests import items as bodies
 from tests import verdicts
 from tests.in_process import gh_answering, triage_run

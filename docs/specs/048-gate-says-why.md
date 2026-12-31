@@ -253,6 +253,7 @@ few in `landed.json`, since an older release refuses a new key in `in_flight` (S
 - S-048-13: `shipmill status`'s factory line shows a failing tick's cause as its first
   problem, with the verdict waiting on the maintainer for CLAUDE_AUTH, GITHUB_AUTH, and
   PLUGIN_MISSING, and STUCK for an error and for STALLED
+  - Amended by #3967: the cause is in the problem of `machinery` that names the gate
 - S-048-14: `gate.json` records the launch's item; one without it reads `item not recorded`
 - S-048-15: a headless RUNNING line names the session, its item, the minutes it has run, and
   the minutes since its log last grew; an interactive RUNNING for the gate's last launch

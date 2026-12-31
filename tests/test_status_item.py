@@ -1,5 +1,5 @@
 """Spec 088's criteria that outlive `shipmill status --item` (dropped in #3048, see D-205): a
-triaged line's verdict, as triage_state.py writes it and the picture lists it; and the picture's
+triaged line's verdict, as triage_state.py writes it and the picture places the issue by it; and the picture's
 Fake, which other tests read through"""
 
 import json
@@ -9,10 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands.status import Issue, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.item_status import TRIAGE_VERDICTS, parse_issues
+from shipmill.domain.gate.status_report import On, Wait
 from shipmill.domain.items import triage_rows, triage_text
+from shipmill.domain.reference import ItemRef
+from shipmill.ops.status_report import Issue, report
+from tests.status_said import steps
 from tests.test_status_picture import REPO, VERSION_JSON, facts
 from tests.triage_out import answer_triage_out, answering
 
@@ -146,11 +149,18 @@ def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None
     assert 'if state == "TRIAGED":  # spec 088' in source
 
 
-def test_s088_8_the_parked_line_says_a_triaged_issues_verdict() -> None:
-    found = facts(issues=[Issue(4, "TRIAGED", verdict="opportunity", proposal=True), Issue(3, "TRIAGED")])
-    parked = [line for line in report(found).lines if line.startswith("  parked")]
-    assert parked == [f"  parked         #4 https://github.com/{REPO}/issues/4 triaged: opportunity"]
-    assert any(line.strip() == f"#3 https://github.com/{REPO}/issues/3 triaged" for line in report(found).lines)
+def test_s088_8_a_triaged_issues_verdict_says_whose_step_it_is() -> None:
+    issues = [
+        Issue(5, "TRIAGED", verdict="plan", proposal=True),  # its PLAN_OPEN row asks for the accept
+        Issue(4, "TRIAGED", verdict="opportunity", proposal=True),
+        Issue(3, "TRIAGED"),
+    ]
+    found = report(facts(issues=issues))
+    accept = "shipmill opportunity accept 4 G-<n> --by <login>"
+    assert steps(found) == [("accept", f"{REPO}#4", accept)]
+    assert found.waits_on_others.items == tuple(Wait(ItemRef(REPO, n), None, On.NOTHING) for n in (5, 3))
+    # accepted, it is an agent's or nobody's, never the maintainer's again
+    assert steps(report(facts(issues=issues, planned=frozenset({4})))) == []
 
 
 def test_s088_8_a_verdict_triage_state_doesnt_write_is_refused() -> None:

@@ -15,22 +15,23 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import SPEC_UNSPLIT, Row, report
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
+from shipmill.domain.gate.status_report import TakenBy, Work, WorkKind
 from shipmill.domain.gate.walk_order import KINDS as TIERS
 from shipmill.domain.gate.walk_order import tier_of
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.ops.status_report import SPEC_UNSPLIT, Row, report
 from shipmill.reconcile.walk import Rows
 
 from . import watch_out
 from .gh_fakes import ARGS
 from .in_process import GhFailed, gh_answering, triage_run
 from .prompt_text import prompt
-from .test_status_picture import REPO, facts
+from .test_status_picture import facts
 from .test_triage_state import first_page, forward, open_issue
 from .tick_parts import walk
 
@@ -350,12 +351,11 @@ def test_s053_13_the_session_is_handed_the_spec_and_github_issue_triage() -> Non
 
 
 def test_s053_13_shipmill_status_lists_it_to_split() -> None:
-    # D-55: shipmill status reports the pipeline, so the row has a line of its own there
+    # D-55: shipmill status reports the pipeline, so the row is work of its own there
     path = "docs/specs/001-unsplit.md"
     row = Row("ISSUES", path, f"{SPEC_UNSPLIT} S-001 Spec 1 ({path}): {SAID}", True, fix=FIX, spec="S-001")
-    shown = report(facts(row)).text(REPO).splitlines()
-    at = next(i for i, text in enumerate(shown) if re.fullmatch(rf"\s+to split\s+S-001 {re.escape(path)}", text))
-    assert shown[at + 1].split() == ["fix:", *FIX.split()]
+    split = Work(None, "split spec S-001 into build issues", WorkKind.PLAN, TakenBy.GATE)
+    assert report(facts(row)).next.items == (split,)
 
 
 def folded(path: Path) -> str:

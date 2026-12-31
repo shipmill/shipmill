@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 import shipmill
-from shipmill.commands.status import Pull, read_pulls
+from shipmill.commands.status import read_pulls
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items import kind as items_kind
@@ -33,6 +33,7 @@ from shipmill.domain.items.pool_item import PoolItem
 from shipmill.domain.release import hub_items
 from shipmill.forge import item_list
 from shipmill.forge.credit_reads import issue_of
+from shipmill.ops.status_report import Pull
 from shipmill.policy.land_window import LandWindow
 
 from . import source_tree

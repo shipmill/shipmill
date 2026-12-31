@@ -12,16 +12,18 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands import status
 from shipmill.commands._state_setup import host_rows
 from shipmill.commands.state_watch import Asked
+from shipmill.domain.gate.status_report import Verdict
 from shipmill.domain.gate.watch_plugin import USER_INSTALL, USER_UPDATE
 from shipmill.domain.gate.watch_row import ACTION
 from shipmill.ops import host_checks
+from shipmill.ops.status_report import Row, report
 from shipmill.policy import requires
 from shipmill.policy.requires import Requires
 from tests.conftest import Repo
-from tests.test_status_picture import facts, lines
+from tests.status_said import lines, steps
+from tests.test_status_picture import facts
 
 from . import watch_out
 from .doctoring import PluginRow, a_row, doctor, plugin_checks
@@ -91,9 +93,10 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(ws:
     found = plugin_checks(lambda: list(rows))
     assert found[1] == a_row("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {USER_FIX}")
     # status
-    row = status.Row(outdated.state, outdated.subject, outdated.detail, False, fix=outdated.fix)
+    row = Row(outdated.state, outdated.subject, outdated.detail, False, fix=outdated.fix)
     assert host_checks.row_fix("o/r", row) == USER_FIX
-    assert f"                 fix: {USER_FIX}" in lines(facts(row)) or any(USER_FIX in x for x in lines(facts(row)))
+    assert [one.fix for one in report(facts(row)).machinery.notices] == [USER_FIX]
+    assert f"      fix: {USER_FIX}" in lines(facts(row))
     # state setup
     (shown, *_) = host_rows.outdated_rows([(r.state, f"{r.subject}: {r.detail}") for r in rows])
     assert shown.state == "PLUGIN_OUTDATED" and shown.detail.endswith(f"; {USER_FIX}")
@@ -245,12 +248,13 @@ def test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code(ws: ModuleType
 def test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix(ws: ModuleType) -> None:
     plugins = [install("user", "0.82.0"), install("project", "0.25.0", REPO)]
     (row,) = [r for r in ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE]) if r.state == "PLUGIN_SHADOWING"]
-    found = facts(status.Row(row.state, row.subject, row.detail, False, fix=row.fix))
-    done = status.report(found)
-    assert done.verdict is host_checks.Verdict.WAITS
-    assert any(r.fix == clean(ws) for r in done.reasons)
-    assert "PLUGIN_SHADOWING" in status.YOURS_ROWS
-    assert any(clean(ws) in line for line in lines(found))
+    found = facts(Row(row.state, row.subject, row.detail, False, fix=row.fix))
+    done = report(found)
+    assert done.verdict is Verdict.WAITS_ON_YOU
+    ((action, about, step),) = steps(done)
+    assert (action, step) == ("do", clean(ws))
+    assert about.startswith("project installs of the plugin hide the user's own: ")
+    assert f"      {clean(ws)}" in lines(found)
     assert "PLUGIN_SHADOWING" in ACTION  # what the fleet's report counts as an action
 
 

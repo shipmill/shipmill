@@ -1,7 +1,5 @@
-"""#1824: every state watch_state.py can print has a deliberate place in the `shipmill status`
-summary: PLACED (another line says it, or it is silent on purpose) or OTHER_ROWS (shown on the
-"other" line on purpose, S-009-13), never both and never neither, so a new state can't slip
-under "other" as an unknown reading. The states are read from watch_state.py's source, its
+"""#1824: every state watch_state.py can print has a deliberate place in `shipmill status`'s answer, `PLACES`
+(S-009-13), so a new state can't slip in as an unknown one. The states are read from watch_state.py's source, its
 `Row(...)` calls, without running it"""
 
 import ast
@@ -9,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands.status import OTHER_ROWS, PLACED, Row
+from shipmill.ops.status_report import PLACES, Place, Row, report
 
-from .test_status_picture import facts, lines
+from .status_said import notices
+from .test_status_picture import facts
 
 # `state watch`'s command (S-169-30)
 WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "commands" / "state_watch.py"
@@ -78,17 +77,10 @@ def emitted() -> frozenset[str]:
     return frozenset(found)
 
 
-def test_1824_every_watch_state_is_placed_or_left_to_other_on_purpose() -> None:
+def test_1824_every_watch_state_has_a_place_and_no_other_does() -> None:
     states = emitted()
-    neither = sorted(states - PLACED - OTHER_ROWS)
-    assert not neither, f"place each in PLACED or name it in OTHER_ROWS with why: {neither}"
-    assert not PLACED & OTHER_ROWS
-
-
-def test_1824_both_lists_name_only_states_watch_state_prints() -> None:
-    states = emitted()
-    assert not OTHER_ROWS - states
-    assert not PLACED - states
+    assert not sorted(states - PLACES.keys()), "give each its place in PLACES"
+    assert not sorted(PLACES.keys() - states)
 
 
 def test_1824_the_collector_reads_every_kind_of_call() -> None:
@@ -99,13 +91,24 @@ def test_1824_the_collector_reads_every_kind_of_call() -> None:
     assert {"WORK_BRANCH_STALE", "HOLD", "GATE_IDLE", "RUNS_ACTIVE"} <= states  # a call over several lines
 
 
-@pytest.mark.parametrize("state", sorted(OTHER_ROWS))
-def test_1824_a_row_left_to_other_shows_there(state: str) -> None:
-    text = lines(facts(Row(state, "x", "y", False, fix="the fix")))
-    assert any(line.startswith("  other") and f"{state} x y" in line for line in text)
+SHOWN = (Place.PROBLEM, Place.YOURS, Place.NEXT, Place.NOTICE)
+
+
+def test_1824_a_row_the_answer_shows_has_its_words_and_one_it_never_shows_has_none() -> None:
+    wordless = [state for state, (place, words) in PLACES.items() if place in SHOWN and words is None]
+    assert wordless == ["ISSUES"]  # its issues are triage's rows
+    assert not [state for state, (place, words) in PLACES.items() if place not in SHOWN and words is not None]
+
+
+@pytest.mark.parametrize("state", sorted(state for state, (place, _) in PLACES.items() if place is Place.NOTICE))
+def test_1824_a_row_worth_knowing_is_a_notice_with_its_fix(state: str) -> None:
+    assert f"{PLACES[state][1]}: x y" in notices(report(facts(Row(state, "x", "y", False, fix="the fix"))))
+
+
+def test_1824_a_state_this_release_does_not_know_is_a_notice() -> None:
+    assert "the watch reports NEW_STATE: x y" in notices(report(facts(Row("NEW_STATE", "x", "y", False))))
 
 
 @pytest.mark.parametrize("state", ["AGENT_DRAFT_HELD", "PLAN_STATE"])  # PLAN_HELD: no read prints it (#3086)
-def test_1824_a_placed_row_never_shows_under_other(state: str) -> None:
-    text = lines(facts(Row(state, "x", "y", False)))
-    assert not any(line.startswith("  other") for line in text)
+def test_1824_a_row_another_part_reads_is_no_notice(state: str) -> None:
+    assert not [said for said in notices(report(facts(Row(state, "x", "y", False)))) if "x y" in said]

@@ -14,14 +14,16 @@ from typing import Any
 import pytest
 
 from shipmill.commands.state_intake import Asked
-from shipmill.commands.status import Row as StatusRow
-from shipmill.commands.status import report
 from shipmill.domain.gate import gate_records, walk_order
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import handing
+from shipmill.domain.gate.status_report import TakenBy, Work, WorkKind
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.reference import ItemRef
+from shipmill.ops.status_report import Issue, report
+from shipmill.ops.status_report import Row as StatusRow
 from shipmill.reconcile import walk as v2_walk
 
 from . import verdicts, watch_out
@@ -376,16 +378,16 @@ def replace_agent(finding: Finding) -> Finding:
     return Finding(finding.state, finding.subject, finding.detail, False, (), finding.fix)
 
 
-def test_s074_8_shipmill_status_lists_both_rows_with_their_fix() -> None:
+def test_s074_8_shipmill_status_lists_what_both_rows_name_as_an_agents_next_work() -> None:
     rows = (
         StatusRow("SPEC_DUE", STATUS_REPO, "ACCEPTED #5 #9", True, fix=TRIAGE_FIX, named=(5, 9)),
         StatusRow("FEEDBACK_DUE", STATUS_REPO, "NEW_FEEDBACK #7", True, fix=INTAKE_FIX, named=(7,)),
     )
-    text = report(facts(*rows)).text(STATUS_REPO).splitlines()
-    spec = next(i for i, t in enumerate(text) if re.match(r"\s+spec due\s+", t))
-    assert "#5" in text[spec] and "#9" in text[spec + 1] and text[spec + 2].split() == ["fix:", *TRIAGE_FIX.split()]
-    due = next(i for i, t in enumerate(text) if re.match(r"\s+feedback due\s+", t))
-    assert "#7" in text[due] and text[due + 1].split() == ["fix:", *INTAKE_FIX.split()]
+    issues = [Issue(n, "TRIAGED") for n in (5, 7, 9)]  # which alone wait on nothing an agent does
+    assert report(facts(issues=issues)).next.total == 0
+    kinds = {5: WorkKind.PLAN, 7: WorkKind.TRIAGE, 9: WorkKind.PLAN}
+    due = [Work(ItemRef(STATUS_REPO, n), None, kind, TakenBy.GATE) for n, kind in kinds.items()]
+    assert list(report(facts(*rows, issues=issues)).next.items) == due
 
 
 # -- S-074-9: numbers only -----------------------------------------------------------------

@@ -9,17 +9,16 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Row as StatusRow
-from shipmill.commands.status import report
+from shipmill.domain.gate.status_report import Problem
+from shipmill.ops.status_report import Row as StatusRow
+from shipmill.ops.status_report import report
 
 from . import chains_out, watch_out
 from .test_chains_show import GATED, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
-from .test_status_picture import REPO as STATUS_REPO
-from .test_status_picture import facts, lines
+from .test_status_picture import facts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills"
-STATUS_URL = f"https://github.com/{STATUS_REPO}"
 
 
 def ago(days: int) -> str:
@@ -88,21 +87,15 @@ def test_s086_8_only_a_head_idle_7_days_or_more_gives_a_row(ws: ModuleType) -> N
     ]
 
 
-def test_s086_8_status_lists_it_on_stalled_chains_with_the_same_verdict() -> None:
+def test_s086_8_status_lists_it_as_a_notice_with_the_same_verdict() -> None:
     fix = "see its chain: uv run --no-project python chains.py show o/x#3"
     stalled = StatusRow(
         "CHAIN_STALLED", "o/x#3", "holds 2 open issue(s), no event for 9 day(s), waits for agent", False, fix=fix
     )
     for others in [(), (StatusRow("HOLD", "#3", "freeze", False, fix="close #3"),)]:
         assert report(facts(stalled, *others)).verdict is report(facts(*others)).verdict
-    text = lines(facts(stalled))
-    at = text.index(
-        "  stalled chains o/x#3 https://github.com/o/x/issues/3:"
-        " holds 2 open issue(s), no event for 9 day(s), waits for agent"
-    )
-    assert text[at + 1] == f"                 fix: {fix}"
-    assert not any(line.startswith("  other") for line in text)
-    assert STATUS_URL in text[0]
+    said = "nothing has moved for a week on an item others wait on: o/x#3 " + stalled.detail
+    assert report(facts(stalled)).machinery.notices == (Problem(said, fix),)
 
 
 @pytest.fixture(scope="module")

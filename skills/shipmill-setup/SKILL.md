@@ -462,12 +462,13 @@ or the tags are wrong; fix those, not the version.
    person agrees
 
    The checklist reads the setup, not the factory. When checking an existing setup, also
-   run `$CR status <owner/repo> --json` in the repo's checkout and report its `verdict`
-   (`IDLE`, `WORKING`, `WAITS ON YOU`, or `STUCK`) and each of its `reasons`, a waits-on-you
-   or stuck verdict's, with its fix; `--text` prints the same report a person reads. Call the
-   setup healthy only when the checklist exits 0 and the verdict is `IDLE` or `WORKING`.
-   status's exit 1 says a row needs action and an unexpected failure exits 1 too, so read
-   `ok`: false is a refusal or a crash, never a verdict
+   run `$CR status <owner/repo> --json` in the repo's checkout and report its `verdict` with its
+   `summary`, each of `machinery`'s `problems` with its `fix`, and each item of `waits_on_you`
+   with its `step`; `--text` prints the same answer a person reads, and `--schema` describes
+   each field. Call the setup healthy only when the checklist exits 0 and the verdict is
+   `IDLE`, `READY` or `WORKING`; `UNKNOWN` names in `unread` what no read here covers, which
+   `--fresh` reads. status's exit 1 says something waits to be done and an unexpected failure
+   exits 1 too, so read `ok`: false is a refusal or a crash, never a verdict
 4. Ask the user to switch `mode = "release"` once the dry run looks right
 5. Ask where the agents will run: releasing needs none of them, but triage and landing
    do. Recommend on demand to start, and offer the other two:
@@ -535,8 +536,8 @@ decision line says how far the walk went (`read tiers 1-3`), and `--json` adds `
 `item`. `--walk` walks and `--sweep` sweeps whether or not they are due, for a run by hand;
 `--dry-run` writes none of these files. `shipmill status --fresh` reads the full report, the
 goals whole included; plain `shipmill status` answers from what the gate keeps on this host and
-shows the goals, the plans and the stalled chains as the last full read recorded them, naming
-their age (D-261).
+shows the goals, the plans and the stalled chains as the last full read recorded them, with the
+time of the oldest fact (D-261, D-263).
 
 A tick hands the items of tiers 3, 4, and 6 (open PRs, vetoes and decided items, and the
 issues triage owes) by their issues and pull requests, one by one (spec 061, D-87): each
@@ -596,8 +597,8 @@ open PR or live Claude Code session holds it, and prints a `pruned <path> (<bran
 for each, after the decision's lines (`would prune` under `--dry-run`, which judges every
 time). A prune that fails prints `prune failed: <first line>` and fails no tick: the
 decision and any launch stand, and `shipmill factory`'s `prune` line shows it failing since
-when, with its fix, `shipmill worktrees --prune`, which `shipmill status` counts on its
-`factory` line (spec 045). The worktrees a session leaves behind once it
+when, with its fix, `shipmill worktrees --prune`, which `shipmill status` has as a
+notice (spec 045). The worktrees a session leaves behind once it
 exits are the gate's prune's to remove (D-12); never the main checkout, the gate's own
 checkout, or a worktree elsewhere. `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> worktrees` lists every
 worktree as REMOVABLE or KEPT with why it is kept (`--json` for a record, `--prune
@@ -608,7 +609,7 @@ days with its fix, for a person to finish or remove.
 and log, its live sessions, the GitHub App, the shipmill installs, the local checkout, the
 worktrees, and the gate's last prune, each run on its own (spec 044). Off a terminal it is a JSON
 object: `passed`, and `checks`, each with its `ok`, `value` and `fixes`; `--text` prints the lines. `shipmill status` is the pipeline: what waits
-on whom, from GitHub, with one `factory` line summing up those checks.
+on whom, from GitHub, with the problems and notices those checks find under `machinery`.
 
 1. **Autonomy.** Ask once how far shipmill goes by itself, with AskUserQuestion (in a gate
    session through the needs-decision protocol), before you report the agent side

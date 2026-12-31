@@ -100,9 +100,10 @@ uvx shipmill==<plugin version> status
    With the plugin installed too, `shipmill doctor` and `shipmill status` warn when that
    `shipmill`'s version differs from the plugin's
 
-It answers STUCK, WAITS ON YOU, WORKING, or IDLE, with a link to each item that waits on you.
-One `factory` line sums up the machinery on this machine; `shipmill factory` prints it a line
-per check: the gate's launchd job, its sessions, the GitHub App, the shipmill installs, the
+It answers STUCK, WAITS ON YOU, WORKING, READY, or IDLE, then what runs, what waits on you with the
+step to take, what waits on others, and what comes next (`--limit all` lists every item). A script
+reads the same as JSON, described by `shipmill status --schema`. `shipmill factory` prints the
+machinery on this machine a line per check: the gate's launchd job, its sessions, the GitHub App, the shipmill installs, the
 checkout, and the worktrees.
 
 Prefer to set it up by hand, or want only the release lanes without agents? Follow

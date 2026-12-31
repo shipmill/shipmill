@@ -363,6 +363,7 @@ states above.
   `state/watch.py` holds only import lines, or is deleted
 - S-169-31: `status` runs from `commands/`, imports nothing of `gate`, and exits 1 exactly when a row
   needs action
+  - Amended by #3967: the answer exits 1 when its `action` is true (S-009-39); `--rows` still exits by the rows
 - S-169-32: `script fleet` runs from `commands/`, its refusals are `ops.Refused` (O-6)
 - S-169-33: `factory` runs from `commands/` and exits 1 exactly when a check fails
 - S-169-34: the seven commands of slice 23 run from `commands/`, and `roles --flags` and

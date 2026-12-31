@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands import status
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import (
     HEADLESS_ONLY,
@@ -27,12 +26,14 @@ from shipmill.domain.gate.credential import (
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.launchd_job import SANDBOX_FLAG, label
 from shipmill.host.claude import inspect
+from shipmill.ops.status_report import report
 from shipmill.policy import gate_job as policy_gate_job
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gates import job_credential
 from tests.conftest import Repo
+from tests.status_said import lines, steps
 from tests.test_agent_as_person import add_agents
-from tests.test_status_picture import checked, facts, gate_at, job, lines
+from tests.test_status_picture import checked, facts, gate_at, job
 from tests.test_status_picture import gate as status_gate
 
 from .doctoring import doctor
@@ -225,8 +226,8 @@ def test_s100_23_status_prints_the_sandbox_refusal_for_a_job_naming_the_key_with
 def test_s100_23_status_passes_the_ticks_sandbox_fix_on() -> None:
     fix = reinstall(Path("/u/keys/console-key"))
     line = f"CLAUDE_AUTH: Claude Code can't authenticate on this host ({NEEDS_SANDBOX}): no session starts; fix: {fix}"
-    found = status.report(facts(gate=status_gate(job=job(last=line))))
-    assert [r.fix for r in found.reasons if r.text == f"the gate: {line}"] == [fix]
+    found = report(facts(gate=status_gate(job=job(last=line))))
+    assert steps(found) == [("do", f"the gate: {line.removesuffix(f'; fix: {fix}')}", fix)]
 
 
 def test_s100_23_doctor_fails_a_job_naming_the_key_without_the_sandbox_never_opening_it(

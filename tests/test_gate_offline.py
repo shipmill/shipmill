@@ -6,8 +6,8 @@ import datetime as dt
 
 import pytest
 
-from shipmill.commands.status import report
-from shipmill.ops.host_checks import Verdict
+from shipmill.domain.gate.status_report import Verdict
+from shipmill.ops.status_report import report
 from shipmill.policy.gate_job import Gate, Job
 from shipmill.store.gate_job import parse_job
 from tests.test_gate_tick_report import LOG, gate_line

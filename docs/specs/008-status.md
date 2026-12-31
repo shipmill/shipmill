@@ -102,8 +102,10 @@ The module docstring's command list and exit codes in `src/shipmill/cli.py` name
   checkout's `origin`
 - S-008-4: `shipmill status` prints `watch_state.py`'s table unchanged, and `--json` prints
   its JSON lines unchanged
+  - Amended by #3967: `--json` alone prints spec 009's answer (S-009-37); the rows are `--rows`
 - S-008-5: `shipmill status` exits 1 when `watch_state.py` exits 1 having printed a row, and
   0 when it exits 0
+  - Amended by #3967: `--rows` alone exits by the rows; the answer exits by its `action` (S-009-39)
 - S-008-6: `shipmill status` exits 2 with the script's stderr when `watch_state.py` exits
   with any code but 0 or 1, or exits 1 with no row printed
 - S-008-7: the gate and `status` build the `watch_state.py` command through

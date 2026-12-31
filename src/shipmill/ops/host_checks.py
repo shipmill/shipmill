@@ -1,5 +1,5 @@
-"""The checks of this host's machinery for a repo (spec 044), which `factory` prints and `status` sums up on
-its `factory` line: each a line with its fixes, from facts already read, with nothing read here"""
+"""The checks of this host's machinery for a repo (spec 044), which `factory` prints and `status` reads for
+its `machinery`: each a line with its fixes, from facts already read, with nothing read here"""
 
 import datetime as dt
 import enum
