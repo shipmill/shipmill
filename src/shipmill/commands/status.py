@@ -38,7 +38,9 @@ from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_host, watch_waits
 from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.app_tokens import BOT_IDS
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
+from shipmill.domain.gate.gate_records import LANDED, Action, InFlight, Running, ago, minutes_between
 from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.status_items import IN_NO_ROW, NamedItem, StatusItem, WalkSeen, placed_items
@@ -76,6 +78,7 @@ from shipmill.host.gate_checkout import read_main as read_main
 from shipmill.host.git import Git
 from shipmill.host.launchd import host_run
 from shipmill.host.origin_head import state_folder
+from shipmill.host.processes import start_time
 from shipmill.host.repo_checkout import repo_of, top_of
 from shipmill.ops import status_facts
 from shipmill.ops.host_checks import (
@@ -86,6 +89,7 @@ from shipmill.ops.host_checks import (
     github,
     headless_running,
     item,
+    job_problems,
     line_of,
     said,
     session_values,
@@ -126,7 +130,8 @@ from shipmill.policy.upgrade_catalogue import pending
 from shipmill.policy.upgrade_issue import Offer, offers
 from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
 from shipmill.store import watch_host as watch_files
-from shipmill.store.cache import read_listing, recorded_waits
+from shipmill.store.app_files import BotIds
+from shipmill.store.cache import kept_facts, read_listing, recorded_waits
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
     gate_cli_of,
@@ -135,10 +140,12 @@ from shipmill.store.gate_job import (
 )
 from shipmill.store.gate_job import parse_job as parse_job
 from shipmill.store.gate_job import parse_waketime as parse_waketime
-from shipmill.store.gate_records import HANDED, PRUNE, gate_record, load_prune
+from shipmill.store.gate_records import HANDED, PRUNE, TICKS, gate_record, in_flight_of, load_prune
 from shipmill.store.gates import app_login
 from shipmill.store.kept_facts import load_kept, load_open
 from shipmill.store.kept_report import load_goals, save_report
+from shipmill.store.launches import RECORD, load_launches
+from shipmill.store.live_sessions import running_of
 from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
@@ -338,6 +345,12 @@ class Facts:
     titles: Mapping[int, str] = field(default_factory=dict)
     unplaced: Mapping[int, Kind] = field(default_factory=dict)
     walked: WalkSeen = field(default_factory=WalkSeen)
+    # #3943: when each item waiting on a decision was asked, as the item cache keeps it; one it keeps no time of
+    # is not in it
+    asked: Mapping[int, dt.datetime] = field(default_factory=dict)
+    here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
+    flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
+    launched: tuple[Running, ...] = ()  # #3943: the gate's sessions found running now (`launched_now`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -877,6 +890,14 @@ def upgrade_value(facts: Facts, offer: Offer) -> tuple[str, str]:
     return value, f"{github(facts.repo)}/issues/{offer.issue}"
 
 
+def asked_value(facts: Facts, number: int, pull: bool) -> str:
+    """S-009-18: an item waiting on a decision, its own link, and #3943: how long its question has waited, when the
+    item cache keeps its time. Never its title or its question (S-011-18, D-16)"""
+    shown = item(facts.repo, number, pull)
+    at = facts.asked.get(number)
+    return shown if at is None else f"{shown}, asked {ago(facts.now - at)} ago"
+
+
 def item_lines(facts: Facts) -> list[str]:
     """The lines shown only when they hold something, between repo and open issues"""
     repo, rows = facts.repo, facts.rows
@@ -889,7 +910,10 @@ def item_lines(facts: Facts) -> list[str]:
         return reason_fix(repo, r)
 
     wait = waiting(facts)
-    decide = [*(item(repo, n, False) for n in wait.issues), *(item(repo, n, True) for n in wait.pulls)]
+    decide = [
+        *(asked_value(facts, n, False) for n in wait.issues),
+        *(asked_value(facts, n, True) for n in wait.pulls),
+    ]
     lines = _fixed("needs decision", [(v, DECISION_FIX) for v in decide])
     room = questions_room(facts)  # S-120-9: only with [agents] questions
     lines += [] if room is None else [line_of("questions", room.text())]
@@ -961,6 +985,95 @@ def item_lines(facts: Facts) -> list[str]:
     return lines
 
 
+NOT_RECORDED = "not recorded here: no gate of this repo runs on this host"
+RUNNING_ACTIONS = frozenset({Action.RUNNING.value, Action.STALLED.value})  # a tick whose session still runs
+NAMED_PULLS = 5  # the open pull requests the `now` line names before it counts the rest
+
+
+def running_values(facts: Facts) -> list[str]:
+    """#3943: the sessions the gate's last tick says run, each with its item and how long, aged from the tick to
+    now: its live sessions above max_sessions 1 (S-116-16), else a RUNNING or STALLED tick's session. A tick that
+    names none, as the one that launched a session does, leaves it to those found running now"""
+    tick = facts.gate.tick
+    found: Sequence[Running] = ()
+    since = 0
+    if tick is not None:
+        since = minutes_between(tick.at, facts.now)
+        if tick.live is not None:
+            found = [s.running for s in tick.live.sessions]
+        elif tick.action in RUNNING_ACTIONS and tick.running is not None:
+            found = [tick.running]
+    if not found:
+        found, since = facts.launched, 0  # their minutes are as of now
+    shown = []
+    for running in found:
+        took = "" if running.minutes is None else f", {running.minutes + since} min"
+        shown.append(f"session {running.session[:8]} on {running.item or 'an item not recorded'}{took}")
+    return shown
+
+
+def open_pulls_value(facts: Facts) -> str:
+    """#3943: the open pull requests, newest first, the first NAMED_PULLS named and the rest counted"""
+    found = sorted((p.number for p in facts.pulls), reverse=True)
+    if not found:
+        return "no open pull request"
+    more = f" and {len(found) - NAMED_PULLS} more" if len(found) > NAMED_PULLS else ""
+    word = "pull request" if len(found) == 1 else "pull requests"
+    return f"open {word} {numbers(found[:NAMED_PULLS])}{more}"
+
+
+STALE_SHOWN = "stale: "  # how the factory's gate check shows a job past its stale bound (S-009-20)
+
+
+def gate_stale(facts: Facts) -> bool:
+    """#3943: whether the factory's gate check finds the gate's launchd job stale, by its own bound (S-009-20),
+    so its last tick says nothing of now; never off a Mac or without a loaded job, which has no bound"""
+    job = facts.gate.job
+    if not facts.gate.launchd or job is None or not job.loaded:
+        return False
+    problems = job_problems(facts.gate, job, facts.repo, facts.now)
+    return any(p.stalled and p.shown.startswith(STALE_SHOWN) for p in problems)
+
+
+def now_value(facts: Facts) -> str:
+    """#3943: what runs now, from the gate's records: its sessions, or `nothing running`, the open pull requests,
+    and how old the tick that says so is; a gate the factory calls stale has not ticked since, so no session is
+    said to run; with no gate here, that nothing records it"""
+    if not facts.here:
+        return NOT_RECORDED
+    tick = facts.gate.tick
+    if tick is not None and gate_stale(facts):
+        stopped = f"the gate has not ticked for {ago(facts.now - tick.at)}, so nothing is known to run"
+        return f"{stopped}; {open_pulls_value(facts)}"
+    found = [*(running_values(facts) or ["nothing running"]), open_pulls_value(facts)]
+    if tick is not None:
+        found.append(f"as of {ago(facts.now - tick.at)} ago")
+    return "; ".join(found)
+
+
+def last_value(facts: Facts) -> str:
+    """#3943: the last landed pull request and how long ago, as the gate's change check last recorded it (spec
+    048); with no gate here, that nothing records it"""
+    if not facts.here:
+        return NOT_RECORDED
+    if facts.flight is None:
+        return "no landed pull request recorded yet"
+    landed = facts.flight.landed
+    if landed is None:
+        return f"no landed pull request in the last {LANDED} commits"
+    return f"{item(facts.repo, landed.number, True)} landed {ago(facts.now - landed.at)} ago"
+
+
+def work_lines(facts: Facts) -> list[str]:
+    """#3943: what runs now and what landed last, after the work lines"""
+    return [line_of("now", now_value(facts)), line_of("last", last_value(facts))]
+
+
+def facts_lines(facts: Facts) -> list[str]:
+    """#3843's `facts` line, #3943: at the end, after the lines it qualifies"""
+    return [] if facts.read is None else [line_of("facts", facts.read)]
+
+
 def count_line(label_: str, count: int, link: str) -> str:
     """S-009-19: the count and the list's link, or none"""
     return line_of(label_, f"{count} {link}" if count else "none")
@@ -978,7 +1091,7 @@ def landing_value(land: StageLevel) -> str:
 
 
 def autonomy_lines(facts: Facts) -> list[str]:
-    """S-040-10: every stage's effective level, after the repo line, always shown"""
+    """S-040-10: every stage's effective level, always shown; #3943: after the work lines"""
     levels = stage_levels(facts.autonomy, facts.environments, facts.rows)
     return with_fixes(line_of("autonomy", autonomy_value(levels)), [])
 
@@ -1159,18 +1272,19 @@ def items_of(facts: Facts) -> tuple[StatusItem, ...]:
 def report(facts: Facts) -> Report:
     found, reasons, working = verdict(facts)
     open_ = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
-    lines = [
-        *([] if facts.read is None else [line_of("facts", facts.read)]),
+    lines = [  # #3943: the work first, then what runs and landed, the settings, the host, and the facts' age
         *repo_lines(facts),
-        *autonomy_lines(facts),
         *item_lines(facts),
         count_line("open issues", open_, f"{github(facts.repo)}/issues"),
         count_line("pull requests", len(facts.pulls), f"{github(facts.repo)}/pulls"),
+        *work_lines(facts),
+        *autonomy_lines(facts),
         *agents_lines(facts),
         *factory_lines(facts),
         *saved_edits_lines(facts),
         *refused_lines(facts),
         *agent_as_person_lines(facts),
+        *facts_lines(facts),
     ]
     return Report(found, reasons, working, lines)
 
@@ -1447,6 +1561,89 @@ def with_open(kept: Kept, repo: str, top: Path, state: Path, gate: Gate, host: H
     return dataclasses.replace(kept, open=listed or Open(began, found.listing, {}))
 
 
+JOURNAL_TAIL = 256 * 1024  # #3943: the bytes at the end of ticks.jsonl read for the newest in-flight record
+
+
+def kept_flight(gate: Gate, state: Path | None) -> InFlight | None:
+    """#3943: the newest in-flight record the gate kept (spec 048), with the last landed pull request: tick.json's,
+    else that of the newest ticks.jsonl line within its last JOURNAL_TAIL bytes that holds one, as `shipmill
+    history` reads each tick; None without one. A line this release can't read is passed over: the journal is the
+    gate's, and a cut first line is the tail's edge"""
+    if gate.tick is not None and gate.tick.in_flight is not None:
+        return gate.tick.in_flight
+    path = None if state is None else state / TICKS
+    if path is None or not path.is_file():
+        return None
+    with path.open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        handle.seek(max(size - JOURNAL_TAIL, 0))
+        lines = handle.read().decode("utf-8", errors="replace").splitlines()
+    for line in reversed(lines[1:] if size > JOURNAL_TAIL else lines):
+        try:
+            data = json.loads(line)
+            found = in_flight_of(data.get("in_flight")) if isinstance(data, dict) else None
+        except ValueError:  # json.JSONDecodeError is one, and so is a record of another form
+            continue
+        if found is not None:
+            return found
+    return None
+
+
+SESSION_WORKS = frozenset({"busy", "working", "blocked"})  # a listed session's status or state until it is over
+
+
+def launched_now(state: Path, rows: Sequence[Row], now: dt.datetime) -> tuple[Running, ...]:
+    """#3943: the gate's sessions running now, for a tick that names none: gate.json's headless launches whose
+    process runs (D-17), else its sessions `claude agents` lists as busy, working or blocked, each with the item
+    and the minutes of the newest launch when that is its own"""
+    launches = load_launches(state / RECORD)
+    every = () if launches is None else (launches.newest, *launches.others)
+    headless = tuple(running_of(launch, state, now) for launch in every if launch.runs(start_time))
+    if headless:
+        return headless
+    ours = {launch.session: Running(launch.session, launch.item, launch.minutes(now), None) for launch in every}
+    working = [r.subject for r in gate_sessions(rows) if SESSION_WORKS & set(r.doing.split("/"))]
+    return tuple(ours.get(session, Running(session, None, None, None)) for session in working)
+
+
+def known_bot(gate: Gate, agents: AgentsConfig | None, state: Path | None, home: Path) -> str | None:
+    """#3943: the App bot's login a question is read by: the App check's, else `<slug>[bot]` from the slug the gate's
+    bot-id cache keeps for [agents] app_id (#1034), as the App check reads that cache, with no GitHub call; None
+    without an app_id or a slug kept for it, or with a cache that can't be read, which the App check reports"""
+    if gate.login is not None:
+        return gate.login
+    app_id = None if agents is None else agents.app_id
+    if app_id is None:
+        return None
+    try:
+        kept = BotIds((state or home) / BOT_IDS, write=False).load().get(app_id)
+    except ShipmillError:
+        return None
+    return None if kept is None else f"{kept[0]}[bot]"
+
+
+@dataclass(frozen=True, slots=True)
+class Ages:
+    """#3943: what `asked_ages` found: each waiting item's question's time, and why the item cache couldn't be read"""
+
+    asked: Mapping[int, dt.datetime]
+    error: str | None = None
+
+
+def asked_ages(state: Path | None, repo: str, numbers: Sequence[int], bot: str | None, host: Host) -> Ages:
+    """#3943: when each item of numbers was asked its open question, from the item cache with no GitHub read (D-211);
+    an item it keeps no facts or no time of is left out. A cache that can't be read is the answer's error"""
+    if not numbers or state is None:
+        return Ages({})
+    kept = kept_facts(state, [ItemRef(repo, n) for n in numbers], host.mounts())
+    found = {}
+    for ref, facts in kept.facts.items():
+        at = status_facts.asked_at(facts, bot)
+        if at is not None:
+            found[ref.number] = at
+    return Ages(found, kept.error)
+
+
 def from_kept(repo: str, kept: Kept, now: dt.datetime, loop: Sequence[WatchRow], tag: str | None) -> Found:
     """#3843: the picture's facts from what this host keeps. loop: the rows of the gate's own files, read now;
     tag: `checked_tag`"""
@@ -1552,6 +1749,12 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         failed = {section: error for section, error in host_failures(rows)}
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
         rows = tuple(r for r in rows if r.state != FAILED_SECTION)
+        launched: tuple[Running, ...] = ()
+        if here and state is not None:
+            try:
+                launched = launched_now(state, rows, now)
+            except ShipmillError as exc:
+                notes.append(f"the gate's launches weren't read, so a new session isn't named: {first_line(exc)}")
         settings = config.settings
         main = read_main(git, landing_branch(repo, settings))
         facts = Facts(
@@ -1577,7 +1780,16 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             titles={n: i.title for n, i in listed.items()},
             unplaced={n: listed[n].kind for n in found.unplaced},
             walked=walked,
+            here=here,
+            flight=kept_flight(gate, state) if here else None,
+            launched=launched,
         )
+    wait = waiting(facts)
+    bot = known_bot(gate, agents, state, host.home)
+    ages = asked_ages(state, repo, [*wait.issues, *wait.pulls], bot, host)
+    if ages.error is not None:
+        notes.append(f"the item cache can't be read, so no question says how long it has waited: {ages.error}")
+    facts = dataclasses.replace(facts, asked=ages.asked)
     said = report(facts)
     levels = stage_levels(facts.autonomy, facts.environments, facts.rows)
     return Status(

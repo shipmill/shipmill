@@ -111,7 +111,7 @@ def test_s011_12_each_item_with_its_own_fix_shows_it_after_that_item() -> None:
         Row("HOLD", "#3", "freeze", False, fix=f"gh issue close 3 -R {REPO}"),
         Row("HOLD", "#4", "freeze", False, fix=f"gh issue close 4 -R {REPO}"),
     )
-    assert lines(facts(*holds))[3:7] == [
+    assert lines(facts(*holds))[2:6] == [  # #3943: no autonomy line before them
         f"  hold           #3 {URL}/issues/3",
         f"{FIX}gh issue close 3 -R {REPO}",
         f"                 #4 {URL}/issues/4",

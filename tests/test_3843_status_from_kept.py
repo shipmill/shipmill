@@ -122,8 +122,9 @@ def test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_wal
     note, *lines = ran.out.splitlines()
     assert note == "the open items weren't listed, so one closed since may still show: GitHub is down"
     assert lines[0] == f"{REPO} ({URL}): STUCK, from facts, 3 h old"
-    assert lines[1].startswith("  facts          goals, plans, stalled chains and the rest 3 h ago; read now: ")
-    assert lines[1].endswith(" status --fresh")
+    # #3943: the facts line last
+    assert lines[-1].startswith("  facts          goals, plans, stalled chains and the rest 3 h ago; read now: ")
+    assert lines[-1].endswith(" status --fresh")
     assert any("GOALS acme/web G-1 on track" in line for line in lines)
     assert any(line.startswith("  stalled chains") for line in lines)
 
@@ -139,7 +140,10 @@ def test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_fa
     for key in ("verdict", "action", "reasons", "working", "autonomy", "refused"):
         assert kept.answer[key] == fresh.answer[key], key
     assert kept.answer["rows"] == fresh.answer["rows"]
-    assert kept.answer["lines"][1:] == fresh.answer["lines"][1:]  # all but the `facts` line
+    # all but the `facts` line, last, and the `now` line, which says how old the gate's tick is an hour on (#3943)
+    assert [line for line in kept.answer["lines"][:-1] if not line.startswith("  now ")] == [
+        line for line in fresh.answer["lines"][:-1] if not line.startswith("  now ")
+    ]
     assert (fresh.answer["age"], kept.answer["age"]) == (None, "facts, 1 h old")
 
 
@@ -151,7 +155,7 @@ def test_s009_30_fresh_reads_everything_live_and_says_so(tmp_path: Path) -> None
     ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--fresh", "--text")
     assert reads.asked[0].host is None and len(reads.triaged) == 1
     lines = ran.out.splitlines()
-    assert lines[1] == "  facts          read live, as --fresh asks"
+    assert lines[-1] == "  facts          read live, as --fresh asks"  # #3943: the facts line last
     assert ", from " not in lines[0]
     kept = load_report(state)
     assert kept is not None and kept.at == NOW and kept.rows == (TO_LAND,)
@@ -173,7 +177,7 @@ def test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why(
     reads = Reads()
     ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--text")
     assert reads.asked[0].host is None and len(reads.triaged) == 1
-    assert ran.out.splitlines()[1] == f"  facts          {said}"
+    assert ran.out.splitlines()[-1] == f"  facts          {said}"  # #3943: the facts line last
     assert (root / ".git" / "shipmill" / REPORT).exists() is ticked  # kept only where a gate runs
 
 

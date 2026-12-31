@@ -906,6 +906,37 @@ def recorded_waits(folder: Path, repo: str, login: str | None, *, dry_run: bool 
         return {}
 
 
+@dataclass(frozen=True, slots=True)
+class KeptFacts:
+    """`kept_facts`' answer: the facts the cache keeps for each ref it has a row of, and why it couldn't be read"""
+
+    facts: Mapping[ItemRef, ItemFacts]
+    error: str | None = None
+
+
+def kept_facts(folder: Path, refs: Sequence[ItemRef], mounts: str) -> KeptFacts:
+    """#3943: the facts the cache in folder keeps for each of refs, whatever their age or the login that extracted
+    them, with no GitHub read (D-211); a ref with no row is left out. No cache there reads nothing and makes no
+    file; one that can't be opened or read is the answer's error"""
+    if not refs or not (folder / NAME).is_file():
+        return KeptFacts({})
+    try:
+        cache = Cache(folder, NoReads(), listed_mounts=mounts)
+    except ShipmillError as error:
+        return KeptFacts({}, " ".join(str(error).split()))
+    try:
+        found = {}
+        for ref in refs:
+            known = cache.known(ref)
+            if known is not None:
+                found[ref] = known.facts
+        return KeptFacts(found)
+    except ShipmillError as error:
+        return KeptFacts({}, " ".join(str(error).split()))
+    finally:
+        cache.close()
+
+
 def _keep_listing(
     folder: Path,
     repo: str,

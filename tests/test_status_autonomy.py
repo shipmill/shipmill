@@ -41,24 +41,27 @@ def autonomy_line(found: list[str]) -> int:
     return at
 
 
-def test_s040_10_the_autonomy_line_follows_the_repo_line_with_every_stage() -> None:
+def test_s040_10_the_autonomy_line_follows_the_work_lines_with_every_stage() -> None:
+    """#3943: after the work lines and the now and last lines"""
     text = lines(facts())
-    assert text[1].startswith("  repo ")
-    assert text[2] == AUTONOMY
+    at = autonomy_line(text)
+    assert text[1].startswith("  repo ") and text[at - 1].startswith("  last ")
+    assert text[at] == AUTONOMY
     deploy = AutonomyPolicy(
         triage=Autonomy.PROPOSE, deploy={EnvironmentName("production"): Autonomy.PROPOSE}, explicit=frozenset()
     )
     shown = lines(facts(autonomy=deploy, environments=(EnvironmentName("staging"),)))
-    assert shown[2] == (
+    at = autonomy_line(shown)
+    assert shown[at] == (
         "  autonomy       triage propose · fix act · land propose · release act · deploy.production propose"
         " · deploy.staging act · rollback act · intake propose · upgrade propose · revert observe"
     )
-    assert not shown[3].startswith(FIX)
+    assert not shown[at + 1].startswith(FIX)
 
 
 def test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix() -> None:
     text = lines(facts(HOLD))
-    assert text[2] == (
+    assert text[autonomy_line(text)] == (
         "  autonomy       triage propose (held) · fix propose (held) · land propose · release propose (held)"
         " · rollback propose (held) · intake propose · upgrade propose · revert observe"
     )

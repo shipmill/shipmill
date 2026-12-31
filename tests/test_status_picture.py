@@ -15,6 +15,7 @@ import pytest
 from shipmill.commands.factory import config_of
 from shipmill.commands.status import (
     CLOSED_STATES,
+    NOT_RECORDED,
     Described,
     Facts,
     Host,
@@ -69,7 +70,7 @@ JOB = Job(dt.timedelta(minutes=15), True, False, "0", NOW - dt.timedelta(minutes
 GATE = Gate(AGENTS, True, True, JOB, None, APP, None, None)
 NO_PRS = dataclasses.replace(AGENTS)
 CHECKOUT = Path("/src/web")
-# spec 040: the autonomy line after the repo line, every stage at its default (S-040-10)
+# spec 040: the autonomy line, every stage at its default (S-040-10); after the work lines (#3943)
 AUTONOMY = (
     "  autonomy       triage act · fix act · land propose · release act · rollback act · intake propose"
     " · upgrade propose · revert observe"
@@ -372,9 +373,10 @@ def test_s009_14_rows_json_and_the_exit_code_stay_spec_008s(tmp_path: Path, code
     picture = shipmill(new_host(tmp_path, Reads(rows, issues=(NEW,))), "--repo", str(root), "status", "--text")
     assert picture.code == code
     heading = "STUCK" if code else "WAITS ON YOU"  # a pull request no gate lands: yours, no action row
-    first, _facts, third, *_ = picture.out.splitlines()
+    first, second, *_, facts_line = picture.out.splitlines()  # #3943: the facts line comes last
     assert first == f"{REPO} (https://github.com/{REPO}): {heading}"
-    assert third.startswith("  repo           in sync at v1.0.0")
+    assert second.startswith("  repo           in sync at v1.0.0")
+    assert facts_line.startswith("  facts          ")
     assert f"  to triage      #4 https://github.com/{REPO}/issues/4" in picture.out
     listed = Reads(rows)
     shown = shipmill(new_host(tmp_path, listed), "--repo", str(root), "status", "--rows", "--text")
@@ -561,12 +563,14 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
         [
             f"{REPO} ({URL}): WAITS ON YOU",
             "  repo           in sync at v0.26.0, release ok",
-            AUTONOMY,
             f"  needs decision #206 {URL}/issues/206",
             "                 fix: answer the needs-decision question on each item named",
             f"  parked         #26 {URL}/issues/26 postponed",
             f"  open issues    2 {URL}/issues",
             "  pull requests  none",
+            f"  now            {NOT_RECORDED}",  # #3943: what runs and landed, after the work
+            f"  last           {NOT_RECORDED}",
+            AUTONOMY,
             "  mode           interactive",
             "  landing        propose: the gate reviews and labels shipmill-ready, a person merges",
             "  factory        OK",
@@ -687,9 +691,8 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
     ]
     found = facts(*rows, issues=issues, pulls=pulls)
     text = lines(found)
-    assert text[1:14] == [
+    assert text[1:13] == [  # #3943: the autonomy line follows the work
         "  repo           in sync at v0.26.0, release ok",
-        AUTONOMY,
         f"  needs decision #6 {URL}/issues/6",
         f"                 #9 {URL}/pull/9",
         "                 fix: answer the needs-decision question on each item named",
@@ -785,17 +788,19 @@ def test_s009_22_the_shipmill_line_shows_the_version_and_the_updates() -> None:
 
 def test_s009_23_empty_lines_are_dropped_and_the_fixed_ones_always_shown() -> None:
     labels = [line[2:16].strip() for line in lines(facts())[1:]]
-    assert labels == [
+    assert labels == [  # #3943: now and last after the work, then the settings
         "repo",
-        "autonomy",
         "open issues",
         "pull requests",
+        "now",
+        "last",
+        "autonomy",
         "mode",
         "landing",
         "factory",
     ]
     bare = [line[2:16].strip() for line in lines(facts(gate=gate(agents=None)))[1:]]
-    assert bare == ["repo", "autonomy", "open issues", "pull requests", "factory"]
+    assert bare == ["repo", "open issues", "pull requests", "now", "last", "autonomy", "factory"]
 
 
 def test_s009_23_gate_sessions_and_runs_are_counted_with_their_links() -> None:
@@ -832,7 +837,7 @@ def test_s009_24_open_pull_requests_are_listed_to_land_newest_first() -> None:
     row = Row("PRS_OPEN", REPO, "#408 #409", False, named=(408, 409))
     found = facts(row, issues=[Issue(3, "IN_PROGRESS"), Issue(2, "TRIAGED")])
     text = lines(found)
-    assert text[3:7] == [
+    assert text[2:6] == [  # #3943: no autonomy line before them
         f"  in progress    #3 {URL}/issues/3",
         f"  to land        #409 {URL}/pull/409",
         f"                 #408 {URL}/pull/408",
@@ -905,9 +910,8 @@ def test_a_person_item_with_its_person_is_parked_with_the_logins_it_waits_on() -
     issue = Issue(7, "WITH_PERSON", "with @ann since 2026-10-09T10:00:00Z", ("ann", "bo-b"))
     found = facts(issues=[issue, Issue(4, "TRIAGED")])
     text = lines(found)
-    assert text[1:5] == [
+    assert text[1:4] == [  # #3943: the autonomy line follows the work
         "  repo           in sync at v0.26.0, release ok",
-        AUTONOMY,
         f"  parked         #7 {URL}/issues/7 (@ann @bo-b)",
         f"                 #4 {URL}/issues/4 triaged",
     ]
@@ -921,7 +925,7 @@ def test_853_a_persons_pull_request_is_parked_with_whom_it_waits_on_not_to_land(
     held = Row("PRS_PARKED", REPO, "WITH_PERSON #158 (@ann @bo-b) #160 (@romamo)", False, people=people)
     found = facts(held, Row("PRS_OPEN", REPO, "#161", False, named=(161,)), issues=[Issue(4, "TRIAGED")])
     text = lines(found)
-    assert text[3:7] == [
+    assert text[2:6] == [  # #3943: no autonomy line before them
         f"  to land        #161 {URL}/pull/161",
         f"  parked         #4 {URL}/issues/4 triaged",
         f"                 #160 {URL}/pull/160 (@romamo)",
@@ -936,9 +940,8 @@ def test_853_a_persons_pull_request_is_parked_with_whom_it_waits_on_not_to_land(
 def test_a_person_items_close_to_check_is_listed_with_suspect_close_and_not_open() -> None:
     issues = [Issue(9, "VERIFY_CLOSED", "closed by @ann: run its ## Check"), Issue(1, "SUSPECT_CLOSE"), Issue(5, "NEW")]
     text = lines(facts(issues=issues))
-    assert text[1:6] == [
+    assert text[1:5] == [  # #3943: the autonomy line follows the work
         "  repo           in sync at v0.26.0, release ok",
-        AUTONOMY,
         f"  suspect close  #1 {URL}/issues/1",
         f"  verify close   #9 {URL}/issues/9: run its ## Check",
         f"  to triage      #5 {URL}/issues/5",
@@ -953,7 +956,7 @@ def test_a_chain_item_without_a_gate_waits_on_you_with_its_fix() -> None:
     assert report(found).verdict is Verdict.WAITS
     assert texts(report(found)) == [f"CHAIN_NO_GATE o/x#3: {detail}"]
     text = lines(found)
-    assert text[3:5] == [
+    assert text[2:4] == [  # #3943: no autonomy line before them
         f"  chain          CHAIN_NO_GATE o/x#3 https://github.com/o/x/issues/3: {detail}",
         f"                 fix: {fix}",
     ]
@@ -965,7 +968,7 @@ def test_a_chain_walk_that_fails_waits_on_you_with_its_fix() -> None:
     found = facts(Row("CHAIN_UNREADABLE", REPO, "error: gh api graphql failed", False, fix=fix))
     assert report(found).verdict is Verdict.WAITS
     text = lines(found)
-    assert text[3:5] == [
+    assert text[2:4] == [  # #3943: no autonomy line before them
         f"  chain          CHAIN_UNREADABLE {REPO}: error: gh api graphql failed",
         f"                 fix: {fix}",
     ]
