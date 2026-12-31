@@ -38,7 +38,7 @@ def test_2801_an_app_read_command_runs_gh_through_the_report_budget(
     reads = Reads()
     environ = {"PATH": os.pathsep.join([str(real.parent), "/usr/bin", "/bin"])}
     cli(root, form, reads, api(), home(tmp_path), environ)
-    assert "reads as app" in capsys.readouterr().err
+    assert "reads as" not in capsys.readouterr().err  # S-112-20: no fallback
     found = reads.github()
     assert found and all(env is not None for env in found)
     folders = {env["PATH"].split(os.pathsep)[0] for env in found if env is not None}

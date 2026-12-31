@@ -1,7 +1,7 @@
 """Spec 112, A person's read commands read as the App: with [agents] app_id, `status` (every
 form) and `product plans` give each gh read and script (`goals report` is test_goals_report.py's)
-they run spec 093's read token in that one command's environment, and say whose reads they
-were on stderr (S-112-17 to S-112-21), and the docs name them (S-112-24). No test reaches the
+they run spec 093's read token in that one command's environment, and say on stderr only that
+the reads fell back to the host (S-112-17 to S-112-21), and the docs name them (S-112-24). No test reaches the
 network: GitHub is TickApi, each read a recorded fake"""
 
 import datetime as dt
@@ -177,7 +177,7 @@ def test_s112_17_every_gh_read_and_script_gets_the_read_token(
     assert all(env is not None and env["GH_TOKEN"] == TOKEN for env in found)
     # any other process (launchctl, sysctl) never sees it: each runs with this process's own environment
     assert status.Host().run is host_run
-    assert reads_lines(capsys.readouterr().err) == [f"reads as app {APP_ID}"]
+    assert reads_lines(capsys.readouterr().err) == []
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -245,13 +245,13 @@ def test_s112_19_the_token_never_reaches_stdout_stderr_or_a_processs_arguments(
 
 
 @pytest.mark.parametrize("form", FORMS)
-def test_s112_20_one_reads_as_line_and_the_same_stdout_as_app_as_host_and_without_app(
+def test_s112_20_a_reads_as_line_on_a_fallback_alone_and_the_same_stdout_as_app_and_as_host(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], form: tuple[str, ...]
 ) -> None:
     root = repo(tmp_path / "app")
     as_app = cli(root, form, Reads(), api(), home(tmp_path / "app"))
     app_said = capsys.readouterr()
-    assert reads_lines(app_said.err) == [f"reads as app {APP_ID}"]
+    assert reads_lines(app_said.err) == []
     # no key on this host and no token cached: the host, saying why
     (state_dir(Git(root)) / TICK_CACHE).unlink()
     fell_back = Reads()

@@ -1682,7 +1682,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
     agents = config.agents
     resolved = resolve(RolesConfig() if agents is None else agents.roles, login, host.maintainer)
     reads = host.settle(top, repo)
-    if reads.line is not None:  # S-112-20: whose reads they are, one line on stderr, as `goals report` says it
+    if reads.line is not None:  # S-112-20: they fell back to the host, one line on stderr, as `goals report` says it
         print(reads.line, file=sys.stderr)
     notes: list[str] = []
     now = host.now()

@@ -314,7 +314,7 @@ def test_s112_23_product_plans_takes_the_bots_login_and_the_wip_limit(tmp_path: 
     assert (row["state"], asked) == ("PLAN_WAITS", [2])
 
 
-def test_s112_17_product_plans_reads_get_the_read_token_and_one_line_says_whose_they_are(
+def test_s112_17_product_plans_reads_get_the_read_token_and_only_a_fallback_says_whose_they_are(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = checkout(tmp_path, direction("G-1"))
@@ -325,10 +325,13 @@ def test_s112_17_product_plans_reads_get_the_read_token_and_one_line_says_whose_
         envs.append(gh_call.placed(None))
         return answered(cmd)
 
-    done = plans(root, execute, PersonReads({"GH_TOKEN": "token-1"}, "reads as app 42"))
-    assert capsys.readouterr().err == "reads as app 42\n"  # S-112-20
+    done = plans(root, execute, PersonReads({"GH_TOKEN": "token-1"}, None))
+    assert capsys.readouterr().err == ""  # S-112-20
     assert "token-1" not in done.out
     assert envs and all(env is not None and env["GH_TOKEN"] == "token-1" for env in envs)
+    fell_back = plans(root, gh(), PersonReads(None, "reads as host: no key"))
+    assert capsys.readouterr().err == "reads as host: no key\n"
+    assert (fell_back.code, fell_back.out) == (done.code, done.out)
 
 
 @pytest.mark.parametrize(
