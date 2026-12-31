@@ -112,7 +112,6 @@ def each_open[T](
 def cycles_facts(
     issues: list[dict[str, Any]],
     repo: tuple[str, str],
-    marker: str,
     skipped: set[int],
     source: ItemSource,
     bot_login: str | None,
@@ -120,7 +119,7 @@ def cycles_facts(
     """#2923, S-158-6: cycles over each open issue's facts read through the source (cycle_facts);
     one it couldn't read takes part by its text (cycle_links)"""
     links = each_open(
-        issues, repo, source, lambda i: cycle_links(i, repo, marker, bot_login), lambda f, _: cycle_facts(f, bot_login)
+        issues, repo, source, lambda i: cycle_links(i, repo, bot_login), lambda f, _: cycle_facts(f, bot_login)
     )
     return loops_of(links, repo, skipped)
 

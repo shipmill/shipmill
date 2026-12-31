@@ -67,7 +67,7 @@ def cycles(
     issues: list[dict[str, Any]], repo: Repo, skipped: set[int] | None = None, bot_login: str | None = None
 ) -> dict[int, list[Ref]]:
     source = items_of(issues, repo, bot_login)
-    return triage_context.cycles_facts(issues, repo, "Triage:", skipped or set(), source, bot_login)
+    return triage_context.cycles_facts(issues, repo, skipped or set(), source, bot_login)
 
 
 def unread_items(issues: Sequence[dict[str, Any]], repo: Repo) -> triage_facts.ReadItems:

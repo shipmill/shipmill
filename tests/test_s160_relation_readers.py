@@ -54,8 +54,8 @@ def test_s160_23_unfilled_and_malformed_depends_are_retired() -> None:
 
 def test_s160_a_cycle_runs_through_readings_never_lines() -> None:
     line = issue(labels=("human",), body=DEPENDS)  # a person's item counts as triaged
-    assert triage_text.cycle_links(line, REPO, "Triage:", BOT) == []
-    assert triage_text.cycle_links(read_as(line, depends=refs(12)), REPO, "Triage:", BOT) == [("o", "r", 12)]
+    assert triage_text.cycle_links(line, REPO, BOT) == []
+    assert triage_text.cycle_links(read_as(line, depends=refs(12)), REPO, BOT) == [("o", "r", 12)]
 
 
 def timeline(source: dict[str, Any], will: bool = False) -> dict[str, Any]:

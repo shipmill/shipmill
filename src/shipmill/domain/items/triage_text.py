@@ -26,7 +26,6 @@ from shipmill.domain.items.item_rules import (
     assignees,
     check_seen,
     comment_tuples,
-    comment_turn,
     hold_refs,
     native_holds,
     node_body_turn,
@@ -104,7 +103,7 @@ def moment_or_none(text: Any) -> dt.datetime | None:
     return moment if moment.tzinfo is not None else None
 
 
-def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str, bot_login: str | None) -> list[Ref] | None:
+def cycle_links(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref] | None:
     """An issue's links as cycles reads them from its node: its body's reading's depends
     (item_depends) and the forge's relations; None for one neither triaged nor a person's item,
     which has none"""
@@ -128,12 +127,6 @@ def triage_verdict(issue: dict[str, Any], marker: str, bot_login: str | None = N
     triage = triage_comments(issue["comments"]["nodes"], bot_login)
     found = verdict_marks.word(triage[-1][1]["body"]) if triage else None
     return found if found in TRIAGE_VERDICTS else None
-
-
-def replies(comment: Comment, bot_login: str | None) -> bool:
-    """A person's reply to some question, as the label's rule asks (`ops.label_move`): a comment by a
-    person (by_person) whose reading records a direct answer (S-055-8, spec 160 section 3)"""
-    return comment_turn(comment, bot_login).reading is not None
 
 
 def answered(

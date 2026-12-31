@@ -57,7 +57,7 @@ def test_an_outsiders_verdict_takes_up_no_closed_hold() -> None:
 def test_an_outsiders_verdict_links_no_cycle_and_parks_nothing(tmp_path: Path) -> None:
     node = issue(outsider(CLARIFY, 1))
     facts = round_trip(tmp_path / "shipmill", facts_of(node, BOT))
-    assert triage_text.cycle_links(node, REPO, "Triage:", BOT) is None
+    assert triage_text.cycle_links(node, REPO, BOT) is None
     assert item_rules.cycle_facts(facts, BOT) is None
     found = ("TRIAGED", "")
     assert item_rules.parked_due(node, found, "Triage:", 7, NOW, BOT) == found
