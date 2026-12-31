@@ -208,7 +208,8 @@ def pull_of(
         draft, merge, base = before.draft, before.merge, before.base
     maintainer = label_names.HUMAN in item.labels or f"{label_names.ROLE}maintainer" in item.labels
     asked = label_names.NEEDS_DECISION in item.labels
-    return KeptPull(item.number, draft, merge, base, READY in item.labels, maintainer, asked, item.branch, item.fork)
+    ready = READY in item.labels
+    return KeptPull(item.number, draft, merge, base, ready, maintainer, asked, item.branch, item.fork, item.title)
 
 
 def hold_rows(listed: Open, before: Sequence[WatchRow], repo: str) -> list[WatchRow]:

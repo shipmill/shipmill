@@ -24,6 +24,7 @@ from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items.agent_as_person import Flagged, Record
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
+from shipmill.domain.reference import ItemRef
 from shipmill.store.gate_records import write
 
 REPORT = "report.json"
@@ -31,7 +32,8 @@ WALKED = "walked.json"
 GOALS_KEPT = "goals.json"
 SAID = ("named", "people", "to_merge", "waits", "run", "spec", "finding")  # a row's fields of its detail (#3818)
 ROW_KEYS = frozenset({"state", "subject", "detail", "agent", "fix", "heads"})
-PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(KeptPull))
+# #3235: less the title, shown text the open items' list gives, so another release still reads the file
+PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(KeptPull)) - {"title"}
 
 
 def row_record(row: WatchRow) -> dict[str, object]:
@@ -64,13 +66,22 @@ def waits(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:
     return tuple(found)
 
 
+def item_waits(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:
+    """What each pull request waits on; a reference that is no owner/name#N refuses the file (#3235)"""
+    found = waits(value)
+    for _, on in found:
+        for ref in on:
+            ItemRef.parse(ref)
+    return found
+
+
 def row_of(data: Mapping[str, Any]) -> WatchRow:
     return dataclasses.replace(
         WatchRow.of(data),
         named=numbers(data.get("named", [])),
         people=waits(data.get("people", [])),
         to_merge=numbers(data.get("to_merge", [])),
-        waits=waits(data.get("waits", [])),
+        waits=item_waits(data.get("waits", [])),
         run=words(data.get("run", "")),
         spec=words(data.get("spec", "")),
         finding=words(data.get("finding", "")),
@@ -154,7 +165,7 @@ def save_report(state: Path, report: KeptReport) -> None:
         "at": report.at.isoformat(),
         "rows": [row_record(r) for r in report.rows],
         "issues": [dataclasses.asdict(i) for i in report.issues],
-        "pulls": [dataclasses.asdict(p) for p in report.pulls],
+        "pulls": [{k: v for k, v in dataclasses.asdict(p).items() if k in PULL_FIELDS} for p in report.pulls],
         "people": people,
     }
     write(state / REPORT, found)

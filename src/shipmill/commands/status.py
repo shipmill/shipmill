@@ -20,6 +20,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,8 @@ from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up re
 from shipmill.domain.gate.gate_records import LANDED, Action, InFlight, Running, ago, minutes_between
 from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.plugin_install import GateCli
+from shipmill.domain.gate.status_items import IN_NO_ROW, NamedItem, StatusItem, WalkSeen, placed_items
+from shipmill.domain.gate.tick_items import ITEMS
 from shipmill.domain.gate.triage_line import TriageIssue
 from shipmill.domain.gate.triage_line import issue_of as issue_of
 from shipmill.domain.gate.watch_row import WatchRow
@@ -49,10 +52,13 @@ from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
+from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import MergeState
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import UPGRADE
 from shipmill.domain.items.listing import Listing, RecordedWaits
+from shipmill.domain.items.state import WAITING, plan_waits
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.domain.reference import ItemRef
@@ -134,7 +140,7 @@ from shipmill.store.gate_job import (
 )
 from shipmill.store.gate_job import parse_job as parse_job
 from shipmill.store.gate_job import parse_waketime as parse_waketime
-from shipmill.store.gate_records import HANDED, PRUNE, TICKS, in_flight_of, load_prune
+from shipmill.store.gate_records import HANDED, PRUNE, TICKS, gate_record, in_flight_of, load_prune
 from shipmill.store.gates import app_login
 from shipmill.store.kept_facts import load_kept, load_open
 from shipmill.store.kept_report import load_goals, save_report
@@ -334,6 +340,11 @@ class Facts:
     maintainer: tuple[Filler, ...] = ()
     read: str | None = None  # #3843: how old the facts are, part by part, or why they were read live
     released: bool = True  # #3843: whether some read here covers the releases, so their silence means they are ok
+    # #3235: the titles the open items' list gives, the open items no kept read has placed, and what the gate's
+    # last walk recorded of each item
+    titles: Mapping[int, str] = field(default_factory=dict)
+    unplaced: Mapping[int, Kind] = field(default_factory=dict)
+    walked: WalkSeen = field(default_factory=WalkSeen)
     # #3943: when each item waiting on a decision was asked, as the item cache keeps it; one it keeps no time of
     # is not in it
     asked: Mapping[int, dt.datetime] = field(default_factory=dict)
@@ -398,7 +409,7 @@ def read_pulls(repo: str, run: Runner | None = None, pause: Callable[[float], No
     D-153's role:maintainer or human, spec 130's needs-decision) and the head the start
     predicate's stack clause reads (spec 130); a head the read gave no branch of is none a stack
     can branch from, so the blocker clause holds what waits on it"""
-    fields = "number,isDraft,mergeStateStatus,baseRefName,labels,headRefName,isCrossRepository"
+    fields = "number,title,isDraft,mergeStateStatus,baseRefName,labels,headRefName,isCrossRepository"
     cmd = ["gh", "pr", "list", "-R", repo, "--json", fields, "-L", "1000"]
     found = json.loads(gh_read(cmd, run, "gh pr list", pause))
     pulls = []
@@ -415,6 +426,7 @@ def read_pulls(repo: str, run: Runner | None = None, pause: Callable[[float], No
                 label_names.NEEDS_DECISION in labels,
                 head_branch(p),
                 cross_repo(p),
+                p.get("title"),
             )
         )
     return pulls
@@ -672,7 +684,12 @@ def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     fix (S-011-12); for WORKING or IDLE, what is going on instead"""
     rows, repo = facts.rows, facts.repo
     checks = host_checks(facts)  # S-044-3: the host's reasons, read through the factory checks
-    stuck = [Reason(said(r), row_fix(repo, r)) for r in rows if r.state in STUCK_ROWS]
+    # #3235: a stuck row an agent's session is started on is the agent's, any other the maintainer's
+    stuck = [
+        Reason(said(r), row_fix(repo, r), Holder.AGENT if r.agent else Holder.MAINTAINER)
+        for r in rows
+        if r.state in STUCK_ROWS
+    ]
     stuck += [r for c in checks for r in c.stuck]
     wait = waiting(facts)
     yours = []
@@ -735,15 +752,53 @@ def repo_lines(facts: Facts) -> list[str]:
     return with_fixes(repo_line(facts), fixes)
 
 
+class ReleaseState(StrEnum):
+    """#3235: how the releases stand, as the repo line says it"""
+
+    OK = "ok"
+    PROBLEM = "problem"  # a release row is a fault, each in the release's problems
+    NO_WORKFLOW = "no_workflow"  # no release workflow or policy, so no release to call ok; no verdict reason
+    UNREAD = "unread"  # no kept read covers the releases yet, so their silence says nothing
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseProblem:
+    """A release row that is a fault: its state, and the failed run or what it is about"""
+
+    state: str
+    on: str
+
+
+@dataclass(frozen=True, slots=True)
+class Release:
+    """#3235: the repo line's release as fields: the newest version tag origin's branch descends from, None before
+    the first, the commits since it (all of them before the first), how the releases stand, and each fault"""
+
+    version: str | None
+    commits_since: int
+    state: ReleaseState
+    problems: tuple[ReleaseProblem, ...] = ()
+
+
+def release_of(facts: Facts) -> Release:
+    # #3818: a BOT_FAILED row's failed run
+    problems = tuple(ReleaseProblem(r.state, r.run or r.subject) for r in facts.rows if r.state in RELEASE_PROBLEMS)
+    if problems:
+        state = ReleaseState.PROBLEM
+    elif any(r.state == "BOT_NONE" for r in facts.rows):
+        state = ReleaseState.NO_WORKFLOW
+    else:
+        state = ReleaseState.OK if facts.released else ReleaseState.UNREAD
+    return Release(facts.version.tag, facts.version.past, state, problems)
+
+
 def repo_line(facts: Facts) -> str:
     state = checkout_state(facts.main, facts.checkout)
-    # BOT_NONE: no release workflow or policy, so no release to call ok; no verdict reason
+    found = release_of(facts)
     problems = ["no release workflow"] if any(r.state == "BOT_NONE" for r in facts.rows) else []
-    for r in facts.rows:
-        if r.state in RELEASE_PROBLEMS:
-            problems.append(f"{r.state} {r.run or r.subject}")  # #3818: a BOT_FAILED row's failed run
+    problems += [f"{p.state} {p.on}" for p in found.problems]
     at = f" {facts.version.text()}" if facts.version.tag is not None else f", {facts.version.text()}"
-    silent = "release ok" if facts.released else "release not read yet"
+    silent = "release not read yet" if found.state is ReleaseState.UNREAD else "release ok"
     return line_of("repo", f"{state}{at}, {'; '.join(problems) or silent}")
 
 
@@ -1128,6 +1183,92 @@ def refused_lines(facts: Facts) -> list[str]:
     return [line for r in facts.refused for line in with_fixes(line_of("FAIL", f"refused: {r.what}"), [r.fix])]
 
 
+# -- the items as fields (#3235) -------------------------------------------------------------
+
+# the rows that name the one open issue they are about, by its subject, `#N`
+ISSUE_ROWS = ("HOLD", "INCIDENT_OPEN", "UPGRADE_PENDING", "DIRECTION_PENDING")
+# the rows that name a pull request beside PRS_OPEN and PRS_PARKED, and who holds one there
+PULL_ROWS: Mapping[str, tuple[Holder, str]] = {
+    "UNTRUSTED": (WAITING["UNTRUSTED"], "opened by an author the gate doesn't trust"),
+    "VETOED": (Holder.AGENT, "a veto to take up"),
+    "LAND_DUE": (Holder.AGENT, "the land window is open for it"),
+    "LAND_QUEUED": (WAITING["LAND_QUEUED"], "waits for the land window"),
+    "AGENT_DRAFT": (Holder.AGENT, "the App's draft, to mark ready and land"),
+}
+DRAFT_HELD = "AGENT_DRAFT_HELD"
+
+
+def row_names(r: Row, number: int) -> bool:
+    return number in r.named or r.subject == f"#{number}"
+
+
+def merge_said(p: Pull) -> str:
+    """What GitHub says keeps a pull request from merging (S-011-17)"""
+    return {MergeState.BEHIND: f", behind {p.base}", MergeState.DIRTY: f", conflicts with {p.base}"}.get(p.merge, "")
+
+
+def pull_named(facts: Facts, p: Pull) -> NamedItem:
+    """An open pull request by the watch row that names it, as the gate's walk lists it (S-141-4)"""
+    left = parked(facts.rows)
+    people, waits = dict(left.people), dict(left.waits)
+
+    def named(state: str | None, holder: Holder, why: str, on: tuple[ItemRef, ...] = ()) -> NamedItem:
+        return NamedItem(p.number, Kind.PULL, p.title, state, holder, f"{state}: {why}" if state else why, on)
+
+    if p.number in waiting(facts).pulls:
+        return named("NEEDS_DECISION", WAITING["NEEDS_DECISION"], "waits on your decision")
+    if p.number in left.merge:
+        row = "PRS_PARKED TO_MERGE"
+        return named(row, WAITING[row], f"labelled {READY_LABEL}, waits on you to merge")
+    if p.number in people:
+        row, who = "PRS_PARKED WITH_PERSON", people[p.number]
+        mine = {str(f).removeprefix("@").casefold() for f in facts.maintainer}
+        yours = p.maintainer and any(w.removeprefix("@").casefold() in mine for w in who.split())
+        return named(row, Holder.MAINTAINER if yours else WAITING[row], f"waits on {who}")  # D-153
+    if p.number in waits:
+        row, on = "PRS_PARKED WAITS_ON", tuple(ItemRef.parse(ref) for ref in waits[p.number])
+        elsewhere = any(ref.repo.casefold() != facts.repo.casefold() for ref in on)
+        return named(row, Holder.ELSEWHERE if elsewhere else WAITING[row], f"waits on {', '.join(map(str, on))}", on)
+    for r in facts.rows:
+        if r.state in PULL_ROWS and row_names(r, p.number):
+            return named(r.state, *PULL_ROWS[r.state])
+    if p.number in to_land(facts.rows):
+        fix = landing_fix(facts)
+        if fix is None:
+            return named("PRS_OPEN", Holder.AGENT, f"to land{merge_said(p)}")
+        return named("PRS_OPEN", Holder.MAINTAINER, f"waits to land, no session lands it{merge_said(p)}")
+    # last: the walk never reads this row again, so a kept one may be older than a row above
+    if any(r.state == DRAFT_HELD and row_names(r, p.number) for r in facts.rows):
+        return named(DRAFT_HELD, WAITING[DRAFT_HELD], "the App's draft, held by what it waits on")
+    if p.draft:
+        return named("DRAFT", WAITING["DRAFT"], f"a draft {IN_NO_ROW}")
+    return named(None, Holder.NOBODY, IN_NO_ROW)
+
+
+def issues_named(facts: Facts, plans: Sequence[int]) -> list[NamedItem]:
+    """The open issues a watch row is about: a hold, an incident, an upgrade, the direction's question and a goal
+    plan"""
+    found = [
+        NamedItem(n, Kind.ISSUE, facts.titles.get(n), PLAN_OPEN, Holder.MAINTAINER, f"{PLAN_OPEN}: {plan_waits(None)}")
+        for n in plans
+    ]
+    for r in facts.rows:
+        if r.state in ISSUE_ROWS and r.subject.removeprefix("#").isdecimal():
+            n = int(r.subject.removeprefix("#"))
+            holder = Holder.AGENT if r.agent else Holder.MAINTAINER
+            found.append(NamedItem(n, Kind.ISSUE, facts.titles.get(n), r.state, holder, said(r)))
+    return found
+
+
+def items_of(facts: Facts) -> tuple[StatusItem, ...]:
+    """#3235: every open issue and pull request, and each closed issue triage still has to look at, with its
+    state, who holds it and why"""
+    plans = [n for n, _ in open_plans(facts)]
+    named = [*(pull_named(facts, p) for p in facts.pulls), *issues_named(facts, plans)]
+    unplaced = {n: (kind, facts.titles.get(n)) for n, kind in facts.unplaced.items()}
+    return placed_items(facts.repo, facts.issues, named, CLOSED_STATES, unplaced, facts.walked, facts.now)
+
+
 def report(facts: Facts) -> Report:
     found, reasons, working = verdict(facts)
     open_ = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
@@ -1278,6 +1419,9 @@ class Status(ops.Result):
     age: str | None = None
     refused: tuple[Mapping[str, str], ...] = ()  # S-052-11: the config's refused keys, as autonomy gives them
     saved_edits: tuple[str, ...] = ()  # D-251: the folders of tracked changes the gate set aside, until deleted
+    # #3235: the items and the release line as fields, so no reader parses the lines
+    items: tuple[StatusItem, ...] = ()
+    release: Release | None = None
 
     @property
     def heading(self) -> str:
@@ -1334,6 +1478,7 @@ class Found:
     line: str
     parts: tuple[Mapping[str, object], ...]
     age: str | None = None
+    unplaced: tuple[int, ...] = ()  # #3235: the open items no kept read has placed yet
 
 
 NO_GATE = "read live: no gate of this repo keeps a record on this host"
@@ -1504,7 +1649,21 @@ def from_kept(repo: str, kept: Kept, now: dt.datetime, loop: Sequence[WatchRow],
     tag: `checked_tag`"""
     shown = status_facts.together(repo, kept, tag)
     line, parts = shown.value(now, cli_command()), tuple(part.record() for part in shown.parts)
-    return Found((*shown.rows, *loop), shown.issues, shown.pulls, shown.people, line, parts, shown.age(now))
+    age = shown.age(now)
+    return Found((*shown.rows, *loop), shown.issues, shown.pulls, shown.people, line, parts, age, shown.unplaced)
+
+
+def walked_here(repo: str, gate: Gate, state: Path) -> WalkSeen:
+    """#3235: what the gate here recorded of its last walk, as `items show` reads it (`gate_record`), with the
+    state of each issue and the row of each pull request that walk read it in"""
+    record = gate_record(state, repo, True)  # refuses an item record it can't read
+    records = [] if gate.tick is None or gate.tick.items is None else gate.tick.items.get(ITEMS)
+    states: dict[int, str | None] = {}
+    for r in records if isinstance(records, list) else []:
+        read_in = r.get("row") if r.get("kind") == Kind.PULL else r.get("state")
+        states[int(r["number"])] = read_in if isinstance(read_in, str) else None
+    retry = RETRY_HOURS if gate.agents is None else gate.agents.retry_hours
+    return WalkSeen(record, states, dt.timedelta(hours=retry))
 
 
 def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusRows:
@@ -1579,6 +1738,13 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
                     save_report(state, KeptReport(now, found.rows, issues, pulls, found.people))
                 except ShipmillError as exc:  # a cache (N-2): the read still answers
                     notes.append(f"this read isn't kept for the next run: {first_line(exc)}")
+        walked = WalkSeen()
+        if here and state is not None:
+            try:
+                walked = walked_here(repo, gate, state)
+            except CHECK_FAILURES as exc:  # a record of another release's form: the items' states still answer
+                notes.append(f"the gate's last walk wasn't read, so no item says what it did: {first_line(exc)}")
+        listed = {} if kept.open is None else kept.open.listing.items
         rows = found.rows + host_rows(repo, top, now, host)
         failed = {section: error for section, error in host_failures(rows)}
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
@@ -1611,6 +1777,9 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             maintainer=maintainer_of(resolved),
             read=found.line,
             released=found.age is None or kept.report is not None,
+            titles={n: i.title for n, i in listed.items()},
+            unplaced={n: listed[n].kind for n in found.unplaced},
+            walked=walked,
             here=here,
             flight=kept_flight(gate, state) if here else None,
             launched=launched,
@@ -1639,6 +1808,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         found.age,
         tuple(key.record() for key in facts.refused),
         tuple(str(path) for path in facts.gate.saved_edits),
+        items_of(facts),
+        release_of(facts),
     )
 
 
