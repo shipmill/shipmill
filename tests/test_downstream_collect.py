@@ -388,6 +388,76 @@ def test_a_read_that_fails_once_is_looked_at_again_on_the_next_poll(tmp_path: Pa
     assert api.clock.slept == [30]
 
 
+def test_a_refused_check_write_stops_collect_at_once(tmp_path: Path) -> None:
+    """#3886: only a failed read of the downstream's runs is looked at again; a write of this repository's
+    check that fails ends collect on the poll it failed in, with no check marked couldn't read"""
+    library, api, key = started(tmp_path)
+    library.refuse_writes = True
+    api.timelines[CONSUMER_RUNS] = [(dt.timedelta(), [a_run(101, CONSUMER_ID)])]
+    api.timelines[PRIVATE_RUNS] = [(dt.timedelta(), [a_run(202, PRIVATE_ID)])]
+    with pytest.raises(ShipmillError, match="HTTP 403"):
+        collected(library, api, key)
+    assert api.clock.slept == []
+    assert all(check.title != "couldn't read" for _, check in library.checks.values())
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "GET /repos/example-org/consumer-app/actions/workflows/library-tests.yml/runs gave no workflow_runs",
+        "GET /repos/example-org/consumer-app/actions/workflows/library-tests.yml/runs answered 422: {}",
+    ],
+)
+def test_a_read_that_isnt_transient_stops_collect_at_once(tmp_path: Path, error: str) -> None:
+    """#3886: a malformed answer or a client 4xx is no transient failure (docs/retry-policy.md), so it isn't
+    read again: collect exits 2 on the poll it failed in"""
+
+    @dataclass
+    class Malformed:
+        runs: Runs
+
+        def find(self, downstream: Downstream, sid: str, since: dt.datetime) -> Run | DispatchRefused | None:
+            if downstream.name == REQUIRED.name:
+                raise ShipmillError(error)
+            return self.runs.find(downstream, sid, since)
+
+        def failed_jobs(self, downstream: Downstream, run: Run) -> tuple[str, ...]:
+            return self.runs.failed_jobs(downstream, run)
+
+    library, api, key = started(tmp_path)
+    api.timelines[PRIVATE_RUNS] = [(dt.timedelta(), [a_run(202, PRIVATE_ID)])]
+    runs = Malformed(AppRuns(APP, key, FakeSigner(), api, api.clock))
+    with pytest.raises(ShipmillError, match="workflow_runs|answered 422"):
+        collect(CONFIG, library, runs, 12, SHA, api.clock, api.clock.sleep)
+    assert api.clock.slept == []
+
+
+def test_github_unreachable_is_read_again_on_the_next_poll(tmp_path: Path) -> None:
+    library, api, key = started(tmp_path)
+    api.timelines[CONSUMER_RUNS] = [(dt.timedelta(), [a_run(101, CONSUMER_ID)])]
+    api.timelines[PRIVATE_RUNS] = [(dt.timedelta(), [a_run(202, PRIVATE_ID)])]
+
+    @dataclass
+    class Unreachable:
+        runs: Runs
+        looks: int = 0
+
+        def find(self, downstream: Downstream, sid: str, since: dt.datetime) -> Run | DispatchRefused | None:
+            if downstream.name == REQUIRED.name:
+                self.looks += 1
+                if self.looks == 1:
+                    raise ShipmillError("GitHub's API is unreachable for GET /repos/x/y: timed out")
+            return self.runs.find(downstream, sid, since)
+
+        def failed_jobs(self, downstream: Downstream, run: Run) -> tuple[str, ...]:
+            return self.runs.failed_jobs(downstream, run)
+
+    runs = Unreachable(AppRuns(APP, key, FakeSigner(), api, api.clock))
+    lines = collect(CONFIG, library, runs, 12, SHA, api.clock, api.clock.sleep).said.split("\n")
+    assert lines == ["downstream: private-app: report-only: passed", "downstream: consumer-app: passed"]
+    assert api.clock.slept == [30]
+
+
 def test_s032_13_collect_exits_2_when_the_pull_request_cant_be_read(tmp_path: Path) -> None:
     library, api, key = started(tmp_path)
     library.answer = None
