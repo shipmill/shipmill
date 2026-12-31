@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.460.0] - 2026-12-31
+
+### Changed
+
+- `shipmill status` says how long each item that waits on your decision has waited (`asked 21 h ago`), from the item cache, and gains a `now` line (the gate's running session and its item, or `nothing running`, and the open pull requests, with how old the gate's tick is, or that the gate has not ticked since its launchd job went stale) and a `last` line (the last landed pull request and how long ago), both from the gate's own records and `not recorded here` where no gate of the repo runs. The `autonomy`, `mode` and `landing` lines move below the work, and the `facts` line moves to the end. The text is reordered, so read `--json` in a script; a default run makes no more GitHub calls than before (#3943)
+
 ## [0.459.0] - 2026-12-31
 
 ### Added
@@ -6737,7 +6743,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.459.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.460.0...HEAD
+[0.460.0]: https://github.com/shipmill/shipmill/compare/v0.459.0...v0.460.0
 [0.459.0]: https://github.com/shipmill/shipmill/compare/v0.458.0...v0.459.0
 [0.458.0]: https://github.com/shipmill/shipmill/compare/v0.457.1...v0.458.0
 [0.457.1]: https://github.com/shipmill/shipmill/compare/v0.457.0...v0.457.1
