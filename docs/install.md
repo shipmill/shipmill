@@ -776,8 +776,9 @@ it can't be minted, the tick reads as your login, and its line ends `; reads as 
 commands you run yourself in the checkout read as the App with that same read-only token
 too: `shipmill status`, `shipmill gate --dry-run --walk` (the gate's
 dry run, spec 141), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
-its own reads alone, never to your shell. When the token can't be minted it reads as your `gh`
-login, prints the same report, and warns on stderr with `reads as host: <why>` (spec 112).
+its own reads alone, never to your shell. When the token can't be minted, the command reads as
+your `gh` login, prints the same report, and says `reads as host: <why>`: a warning on stderr
+(spec 112), or the end of the line the gate's dry run prints (spec 093).
 Remove `app_id` and sessions launch as before, as your `gh` login
 
 ### Give the sessions a Claude token

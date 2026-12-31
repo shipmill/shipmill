@@ -142,10 +142,10 @@ never reaches stdout, a process's arguments, a log, or any process but the read 
 reads. `gh api user` (`host_login`) stays the person's login.
 
 Since #3947, the command says whose its reads were on stderr only when they fell back, a warning
-that the App is configured and the person's own budget is spent. Its stdout, JSON included, is
+that the App is configured and the reads draw on the person's own budget. Its stdout, JSON included, is
 the same either way:
 
-- nothing when its reads went as the App: it went as configured, and nobody asked
+- nothing when its reads went as the App, as configured
 - `reads as host: <why>` when `[agents] app_id` is set and they fell back: a product repo of
   another owner, or the mint's error's first line (no key on this host, the App not installed),
   as S-093-9 words a tick's
