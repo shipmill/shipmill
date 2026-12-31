@@ -100,6 +100,7 @@ def vetted(write: TextWrite, origin: Origin) -> str | None:
         _by_hand(write, [pair for pair in added(body, "") if pair[1] == FILED_KIND], "holds")
         if write.what.startswith("gh issue"):
             body = filed(body, origin)
+        body = item_marks.check_first(body)  # #3262: marked below, so the item pair is the one read
     if write.act not in (Act.EDIT, Act.OTHER) and write.record is None:
         body = _sized(write, marked(body))
     _operations(write, body)
@@ -314,8 +315,12 @@ def _spec_for(write: TextWrite, why: str) -> Refused:
 def replaced(write: TextWrite, record: TextRecord, body: str, *, keep_origin: bool) -> str:
     """The body an edit sends in the record's place: marked exactly when the record is, and with a pull
     request's origin lines kept. An edit that writes, drops or changes a pair an operation owns is
-    refused, and so is any edit of a question"""
+    refused, and so is any edit of a question. An edit of shipmill's own issue body with a `## Check`
+    section opens with an `item check=yes` pair (#3262), put there before the checks, so a pair it
+    moves is held to them as one the session wrote"""
     was = record.body
+    if write.kind is Kind.ISSUE and not write.edits_comment and record.kind is not Kind.PULL and carries(was):
+        body = item_marks.check_first(body)
     _by_hand(write, added(body, was), "adds or changes")
     _over(write, was, marked(body))
     if write.edits_comment and question_family.is_question(was):

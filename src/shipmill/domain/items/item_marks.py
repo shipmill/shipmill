@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import readings
 from shipmill.domain.items.item import ItemFacts, TextFacts
+from shipmill.domain.items.plan_section import unfenced
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import Marker, Token
 from shipmill.domain.reference import GoalRef, ItemRef
@@ -267,6 +268,60 @@ def _with_key(body: str, repo: str, key: str, value: ItemRef | tuple[ItemRef, ..
     visible, line = codec.render(Marker.of(KIND, repo, **{key: value}))
     newline = "\r\n" if lines[0].endswith("\r") else "\n"
     return newline.join([visible, line, "", body]) if body else newline.join([visible, line])
+
+
+CHECK_HEADING = "## Check"
+"""The heading of an item's check section (spec 042), matched as a whole line: `## Check in code` is none"""
+
+
+def has_check_heading(body: str) -> bool:
+    """Whether a line of body outside a code fence is the `## Check` heading, past its line end and
+    trailing spaces: a heading a fence quotes is an example, not the body's check"""
+    return any(line.rstrip() == CHECK_HEADING for line in unfenced(body))
+
+
+def check_first(body: str) -> str:
+    """#3262: body with an item pair holding `check=yes` first among the pairs that open it, when a
+    line of it is the `## Check` heading, so the one pair a reader reads says the item has a check
+    (D-62): a new `item check=yes` pair above the body when no item pair opens it, the first item pair
+    moved above the opening pairs over it, `check=yes` added to it keeping its other keys. Every other
+    line stays byte for byte, and each line added ends as the line it goes above. A body without the
+    heading, one whose item pair already holds the key, and one whose opening item pair holds a key
+    this registry doesn't know, which the write check refuses, are returned as they are. Whether body
+    is shipmill's own is the caller's check"""
+    if not has_check_heading(body):
+        return body
+    lines = body.splitlines(keepends=True)
+    opens = sorted(codec.opening_lines(body))  # each pair's marker line, counted from 1
+    markers = {line: m for line, _, m in codec.written(body, HOME) if isinstance(m, Marker) and m.kind == KIND}
+    items = [n for n in opens if n in markers]
+    top = min(opens) - 2 if opens else 0  # where the first opening pair's visible line stands, from 0
+    if not items:
+        visible, line = codec.render(Marker.of(KIND, HOME, check=True))
+        end = _ending(lines[top])
+        gap = "" if opens else end  # a blank line between the pair and prose, none above another pair
+        return "".join([*lines[:top], visible + end, line + end + gap, *lines[top:]])
+    at = items[0]
+    found = markers[at]
+    if found.unknown:
+        return body
+    holds = found.values.get("check") is True
+    if holds and at - 2 == top:
+        return body
+    above, under = lines[at - 2 : at]
+    end = _ending(above)
+    if holds:
+        pair = [above, under.rstrip("\r\n") + _ending(under, end)]
+    else:
+        visible, line = codec.render(Marker.of(KIND, HOME, **{**found.values, "check": True}))
+        pair = [visible + end, line + _ending(under, end)]
+    rest = [*lines[: at - 2], *lines[at:]]
+    return "".join([*rest[:top], *pair, *rest[top:]])
+
+
+def _ending(line: str, otherwise: str = "\n") -> str:
+    """A line's own line end; otherwise for the last line of a text that ends with none"""
+    return line[len(line.rstrip("\r\n")) :] or otherwise
 
 
 def _carriage(line: str) -> str:
