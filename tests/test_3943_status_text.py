@@ -3,15 +3,22 @@ from the item cache and the gate's records, and puts the `facts` line last; a de
 
 import datetime as dt
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from shipmill.commands import status
 from shipmill.domain.gate.gate_records import InFlight, Landed, Running, TickRecord
+from shipmill.domain.gate.launch import Launch, Launches, Process
+from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, WatchRow, made
 from shipmill.forge import item_facts
+from shipmill.host.processes import start_time
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.kept_report import save_report
+from shipmill.store.launches import RECORD, save_launches
 
 from .test_3843_status_from_kept import GATED, OFF_HOST, REPORT_READ, no_live
 from .test_s158_triage_facts import QUESTION, T0, issue, said
@@ -178,3 +185,75 @@ def test_3943_an_apps_question_has_its_age_from_the_bot_slug_the_gate_keeps(tmp_
     ran = shipmill(given, "--repo", str(root), "status", "--text")
     assert f"  needs decision #5 {URL}/issues/5, asked 21 h ago" in ran.out.splitlines(), ran.out
     assert [cmd[1:3] for cmd in reads.gh] == [["repo", "view"], ["issue", "list"]]
+
+
+# -- a session the gate's last tick does not name -----------------------------------------------------------
+
+
+def last_tick(root: Path, action: str) -> Path:
+    """A gate whose last tick, 2 minutes ago, did action and names no session, as a launching tick writes it"""
+    state = gated(root)
+    save_tick(state / TICK, TickRecord(LATER - dt.timedelta(minutes=2), action, "NEW #42 needs an agent", None, None))
+    return state
+
+
+def headless(started: str) -> Launch:
+    """A headless launch 2 minutes ago, whose process is this test's own, begun at started"""
+    session = "abcdef12-0000-4000-8000-000000000000"
+    process = Process(os.getpid(), started)
+    return Launch("f" * 16, session, LATER - dt.timedelta(minutes=2), process, item="NEW #42")
+
+
+def own_start() -> str:
+    found = start_time(os.getpid())
+    assert found is not None
+    return found
+
+
+def now_line(tmp_path: Path, root: Path, *sessions: WatchRow) -> str:
+    given, reads = no_live(tmp_path, now=lambda: LATER)
+    reads.sections = {"sessions": sessions}
+    ran = shipmill(given, "--repo", str(root), "status", "--text")
+    assert [cmd[1:3] for cmd in reads.gh] == [["repo", "view"], ["issue", "list"]]  # G-15: no call more
+    (line,) = [line for line in ran.out.splitlines() if line.startswith("  now ")]
+    return line.removeprefix("  now").strip()
+
+
+def gate_session(doing: str, subject: str = "abcdef12") -> WatchRow:
+    return made(AGENT_SESSION, subject, f"gate {doing}", who=GATE_HOLDER, doing=doing)
+
+
+@pytest.mark.parametrize("action", ["LAUNCH", "SESSION_DEAD"])
+def test_3943_a_headless_session_the_last_tick_launched_runs_now(tmp_path: Path, action: str) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    save_launches(last_tick(root, action) / RECORD, Launches(headless(own_start())))
+    # `claude agents` lists the same session by its pid: named once
+    shown = now_line(tmp_path, root, gate_session("busy", str(os.getpid())))
+    assert shown.startswith("session abcdef12 on NEW #42, 2 min; open pull requests ")
+    assert shown.endswith("; as of 2 min ago")
+
+
+def test_3943_a_launched_session_whose_process_ended_does_not_run(tmp_path: Path) -> None:
+    """The pid is another process's now, so its start time differs (D-17)"""
+    root = checkout(tmp_path / "repo", GATED)
+    ended = headless("Thu Jan  1 00:00:00 2015 UTC")
+    save_launches(last_tick(root, "SESSION_DEAD") / RECORD, Launches(ended))
+    assert now_line(tmp_path, root).startswith("nothing running; ")
+
+
+@pytest.mark.parametrize(("action", "doing"), [("LAUNCH", "busy/working"), ("WAITING", "idle/blocked")])
+def test_3943_an_interactive_session_runs_now_by_the_hosts_session_list(
+    tmp_path: Path, action: str, doing: str
+) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    launched = Launch("f" * 16, "abcdef12", LATER - dt.timedelta(minutes=2), item="NEW #42")
+    save_launches(last_tick(root, action) / RECORD, Launches(launched))
+    shown = now_line(tmp_path, root, gate_session(doing))
+    assert shown.startswith("session abcdef12 on NEW #42, 2 min; open pull requests ")
+
+
+def test_3943_a_finished_or_idle_session_does_not_run(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    last_tick(root, "QUIET")
+    found = (gate_session("idle/done"), gate_session("failed", "12345678"), gate_session("idle", "87654321"))
+    assert now_line(tmp_path, root, *found).startswith("nothing running; ")
