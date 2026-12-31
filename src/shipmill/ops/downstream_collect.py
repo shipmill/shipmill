@@ -34,6 +34,9 @@ UNREAD_FIX = (
 )
 
 
+UNREACHABLE = "GitHub's API is unreachable"  # forge.app_api's error for a call that got no answer
+
+
 def answered_status(text: str) -> int | None:
     """The HTTP status an error names as `answered <status>`, None when it names none"""
     _, found, rest = text.partition(" answered ")
@@ -41,6 +44,32 @@ def answered_status(text: str) -> int | None:
     if found and len(code) == 3 and code.isdigit() and not rest[3:4].isdigit():
         return int(code)
     return None
+
+
+def transient(exc: ShipmillError) -> bool:
+    """A failed read docs/retry-policy.md calls transient: no answer from GitHub, or a 5xx. A client
+    4xx or a malformed answer is not, and reading again wouldn't change it"""
+    text = str(exc)
+    status = answered_status(text)
+    return text.startswith(UNREACHABLE) or (status is not None and status >= 500)
+
+
+class _Unread(Exception):
+    """A transient failure of a read of the downstream's runs or jobs: collect looks again on the next poll"""
+
+    def __init__(self, error: ShipmillError) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
+def _read[T](read: Callable[[], T]) -> T:
+    """One read of the downstream's runs; a transient failure becomes _Unread, any other error stays as it is"""
+    try:
+        return read()
+    except ShipmillError as exc:
+        if transient(exc):
+            raise _Unread(exc) from exc
+        raise
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -96,7 +125,7 @@ def _look(library: Library, runs: Runs, repo: str, sha: str, w: _Watch, now: dt.
     """One look at a check's downstream run: the watch while it waits, else the line saying
     how its check was concluded"""
     d = w.downstream
-    found = runs.find(d, w.sid, w.dispatched)
+    found = _read(lambda: runs.find(d, w.sid, w.dispatched))
     if isinstance(found, DispatchRefused):
         refused = (
             f"Testing {repo} at {sha}: GitHub answered {found.status} to reading the runs of {d.workflow} "
@@ -120,15 +149,15 @@ def _look(library: Library, runs: Runs, repo: str, sha: str, w: _Watch, now: dt.
         library.update_check(w.check_id, linked)
         w = replace(w, check=linked)
     if found.conclusion is RunConclusion.SUCCESS:
-        summary = _result(repo, sha, d, found, runs.failed_jobs(d, found), "")
+        summary = _result(repo, sha, d, found, _read(lambda: runs.failed_jobs(d, found)), "")
         return _conclude(library, w, ended(d, Conclusion.SUCCESS, "passed", summary, found.url))
     if found.conclusion is not None:
-        summary = _result(repo, sha, d, found, runs.failed_jobs(d, found), "")
+        summary = _result(repo, sha, d, found, _read(lambda: runs.failed_jobs(d, found)), "")
         return _conclude(library, w, ended(d, Conclusion.FAILURE, f"failed: {found.conclusion}", summary, found.url))
     if now - w.dispatched < dt.timedelta(minutes=d.timeout_minutes):
         return w
     how = f"; the run didn't complete within {d.timeout_minutes} minutes of the dispatch and is left running"
-    summary = _result(repo, sha, d, found, runs.failed_jobs(d, found), how)
+    summary = _result(repo, sha, d, found, _read(lambda: runs.failed_jobs(d, found)), how)
     title = f"timed out after {d.timeout_minutes} minutes"
     return _conclude(library, w, ended(d, Conclusion.TIMED_OUT, title, summary, found.url))
 
@@ -145,9 +174,11 @@ def collect(
     """Each `downstream: <name>` check on sha still without a
     result is linked to the downstream run start dispatched, found by its shipmill-id, and
     concluded once that run completes, its timeout passes, or no run shows within 2 minutes.
-    It looks every POLL_SECONDS. The answer says how each ended. A look that fails is tried again on
-    the next poll until the downstream's timeout, then its check fails with GitHub's status and the
-    fix, and collect raises the error once every other check has ended"""
+    It looks every POLL_SECONDS. The answer says how each ended. A read of the downstream's runs that
+    fails transiently (no answer, or a 5xx) is tried again on the next poll until the downstream's
+    timeout, then its check fails with GitHub's status and the fix, and collect raises the error once
+    every other check has ended. Any other error, a failed write of a check or a malformed answer
+    included, raises at once"""
     if not SHA.fullmatch(sha):
         raise ShipmillError(f"--head is the full 40-character head SHA, got {sha!r}")
     pull = library.pull(pr)
@@ -174,8 +205,8 @@ def collect(
         for w in watching:
             try:
                 looked = _look(library, runs, pull.repo, sha, w, now)
-            except ShipmillError as exc:  # this downstream alone; the others are still looked at (#3830)
-                looked = _unread(library, pull.repo, sha, w, now, exc, failed)
+            except _Unread as unread:  # this downstream's read alone; the others are still looked at (#3830)
+                looked = _unread(library, pull.repo, sha, w, now, unread.error, failed)
             if isinstance(looked, str):
                 lines.append(looked)
             else:
