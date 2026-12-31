@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.457.0] - 2026-12-31
+
+### Changed
+
+- `status`, `factory` and `doctor` read the gate's sessions, the active workflow runs, and shipmill's latest release and plugin installs from fields the watch fills when it makes each row (whose session it is and what it does, a run's link, the latest release, the installs without their folders, the versions they name, and the install a session loads) instead of reading the row's detail text back, and an outdated install's update is always the row's own fix; what every command prints is unchanged (#3818)
+
+### Fixed
+
+- `shipmill gate` now saves a walk's `handed.json` before its `cursor.json`, as D-259 orders it ("read" marked last): a tick killed, or refused by the disk, between the two writes no longer leaves the change marked read and the hand it led to lost; the next walk reads the change again and finds its hand (#3871)
+
 ## [0.456.1] - 2026-12-31
 
 ### Fixed
@@ -6709,7 +6719,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.456.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.457.0...HEAD
+[0.457.0]: https://github.com/shipmill/shipmill/compare/v0.456.1...v0.457.0
 [0.456.1]: https://github.com/shipmill/shipmill/compare/v0.456.0...v0.456.1
 [0.456.0]: https://github.com/shipmill/shipmill/compare/v0.455.0...v0.456.0
 [0.455.0]: https://github.com/shipmill/shipmill/compare/v0.454.0...v0.455.0
