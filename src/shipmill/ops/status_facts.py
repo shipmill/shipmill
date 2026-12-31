@@ -36,7 +36,8 @@ from shipmill.domain.gate.watch_row import (
 from shipmill.domain.gate.watch_tiers import SWEPT, TIERS, VETOED, hold_fix
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items.agent_as_person import Flagged
-from shipmill.domain.items.item import MergeState, PullFacts
+from shipmill.domain.items.item import ItemFacts, MergeState, PullFacts
+from shipmill.domain.items.item_rules import BODY_AT, facts_asked_at
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label_registry import READY, UPGRADE
 from shipmill.domain.items.listing import Listed
@@ -118,6 +119,18 @@ class Shown:
         if self.unplaced:
             found.append(f"open and not placed yet: {' '.join(f'#{n}' for n in self.unplaced)}")
         return f"{'; '.join(found)}; read now: {command} status --fresh"
+
+
+def asked_at(facts: ItemFacts, bot_login: str | None) -> dt.datetime | None:
+    """#3943: when the item's open question was asked, as the item cache keeps its facts: the time of the
+    comment that asks it, or of its body where the body does; None while no question stands, or when the
+    cache keeps no time for it. Never its text, which no read keeps (S-158-1)"""
+    at = facts_asked_at(facts, bot_login)
+    if at is None:
+        return None
+    if at == BODY_AT:
+        return None if facts.body is None else facts.body.at
+    return facts.comments[at].at
 
 
 def newer[Found: (KeptWalk, Swept, IssueReadings, Open, KeptGoals)](

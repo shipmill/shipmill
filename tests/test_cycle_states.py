@@ -261,7 +261,7 @@ def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: 
     found = facts(Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3", False, fix=fix))
     assert report(found).verdict is Verdict.WAITS
     text = lines(found)
-    assert text[3:5] == [
+    assert text[2:4] == [  # #3943: no autonomy line before them
         "  chain          CHAIN_CYCLE o/x#3 https://github.com/o/x/issues/3: o/x#3 -> a/b#2 -> o/x#3",
         f"                 fix: {fix}",
     ]

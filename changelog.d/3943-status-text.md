@@ -1,0 +1,3 @@
+### Changed
+
+- `shipmill status` says how long each item that waits on your decision has waited (`asked 21 h ago`), from the item cache, and gains a `now` line (the gate's running session and its item, or `nothing running`, and the open pull requests) and a `last` line (the last landed pull request and how long ago), both from the gate's own records and `not recorded here` where no gate of the repo runs. The `autonomy`, `mode` and `landing` lines move below the work, and the `facts` line moves to the end. The text is reordered, so read `--json` in a script; a default run makes no more GitHub calls than before (#3943)

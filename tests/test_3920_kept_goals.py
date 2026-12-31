@@ -60,7 +60,8 @@ def test_3920_a_kept_retro_record_shows_its_goals_with_its_age_and_reads_nothing
     ran = shipmill(given, "--repo", str(root), "status", "--text")
     assert ran.code == 1, ran.err
     lines = ran.out.splitlines()[1:]
-    assert lines[1].startswith("  facts          goals and plans 1 h ago; stalled chains and the rest 3 h ago;")
+    # #3943: the facts line last
+    assert lines[-1].startswith("  facts          goals and plans 1 h ago; stalled chains and the rest 3 h ago;")
     assert any("GOALS acme/web G-1 met" in line for line in lines)
     assert not any("G-1 on track" in line for line in lines)
     assert any(line.startswith("  stalled chains") for line in lines)  # still from the full read
