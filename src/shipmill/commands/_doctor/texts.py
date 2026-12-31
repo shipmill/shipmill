@@ -1,5 +1,5 @@
 """The texts `doctor` reads by pattern, each a file of the repository or a program's own line: workflow files,
-the plugin's versions row, gitleaks' version, an [agents] prompt's words"""
+gitleaks' version, an [agents] prompt's words. The plugin's versions row is read by its fields (#3818)"""
 
 import re
 from dataclasses import dataclass
@@ -15,13 +15,6 @@ BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 
 
 LOCAL_USES = re.compile(r"uses:\s*\./\.github/workflows/(?P<file>[\w.-]+\.ya?ml)")
-
-
-# SHIPMILL_VERSION's latest release and the install a session in the gate's folder loads
-LATEST = re.compile(r"^latest (v\d+\.\d+\.\d+);")
-
-
-SESSION_LOADS = re.compile(r"; a session loads (\w+) (\d+\.\d+\.\d+\S*) \(")
 
 
 _DOWNSTREAM_USES = "shipmill/shipmill/.github/workflows/downstream.yml"  # the reusable workflow the caller calls

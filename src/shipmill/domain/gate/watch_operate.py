@@ -14,7 +14,7 @@ from typing import Protocol
 from shipmill.domain.gate.gate_records import age
 from shipmill.domain.gate.watch_facts import Issue, Job, Run, WatchRefused
 from shipmill.domain.gate.watch_release import version_key
-from shipmill.domain.gate.watch_row import WatchRow, made
+from shipmill.domain.gate.watch_row import RUNS_ACTIVE, WatchRow, made
 from shipmill.domain.gate.watch_tiers import ACTIVE, skill_fix
 from shipmill.domain.grammar import ENVIRONMENT_NAME, POSTMORTEM_NAMES
 from shipmill.domain.items.label import HOLD
@@ -282,9 +282,10 @@ def active_rows(
     a run queued behind another's job on the one runner reads no job started, not a stall"""
     return [
         made(
-            "RUNS_ACTIVE",
+            RUNS_ACTIVE,
             r.workflow,
             f"{r.status} {age(now - r.created)}: {r.event} on {r.branch}, {r.url}; {jobs_note(jobs(r))}",
+            run=r.url,  # #3818: the run's link, which status lists
         )
         for r in sorted(runs, key=lambda r: r.created)
         if r.status in ACTIVE

@@ -88,10 +88,10 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(ws:
     (outdated,) = [r for r in rows if r.state == "SHIPMILL_OUTDATED"]
     assert outdated.fix == USER_FIX and outdated.detail == f"0.31.0, latest v0.32.1; {USER_FIX}"
     # doctor
-    found = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows])
+    found = plugin_checks(lambda: list(rows))
     assert found[1] == a_row("WARN", "plugin", f"plugin user 0.31.0, latest v0.32.1; {USER_FIX}")
     # status
-    row = status.Row(outdated.state, outdated.subject, outdated.detail, False, outdated.fix)
+    row = status.Row(outdated.state, outdated.subject, outdated.detail, False, fix=outdated.fix)
     assert host_checks.row_fix("o/r", row) == USER_FIX
     assert f"                 fix: {USER_FIX}" in lines(facts(row)) or any(USER_FIX in x for x in lines(facts(row)))
     # state setup
@@ -104,7 +104,7 @@ def test_s039_2_requires_names_the_user_scope(ws: ModuleType) -> None:
     said = requires.unmet(">=0.90", "0.82.0")
     assert f"update the plugin: {USER_FIX}\n" in said and "<scope>" not in said
     rows = ws.plugin_rows([install("project", "0.31.0", REPO)], None, "v0.32.1", [REPO], [GATE], REPO)
-    checks = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows], bound=Requires(0, 32))
+    checks = plugin_checks(lambda: list(rows), bound=Requires(0, 32))
     (warn,) = [c for c in checks if c.name == "requires"]
     assert warn.status == "WARN" and warn.detail.endswith(
         f"fix: {USER_FIX}; or lower requires in .github/shipmill.toml"
@@ -230,7 +230,7 @@ def test_s039_5_without_a_user_install_the_fix_installs_it_first(ws: ModuleType)
 
 def shadowing_rows(ws: ModuleType) -> list[PluginRow]:
     plugins = [install("user", "0.82.0"), install("project", "0.25.0", REPO)]
-    return [PluginRow(r.state, r.subject, r.detail) for r in ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE])]
+    return list(ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE]))
 
 
 def test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code(ws: ModuleType, repo: Repo) -> None:

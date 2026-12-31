@@ -33,13 +33,15 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "acme/web"
 URL = f"https://github.com/{REPO}"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
-VERSION = {
-    "state": "SHIPMILL_VERSION",
-    "subject": "shipmill",
-    "detail": "latest v0.26.0; plugin: user 0.26.0",
-    "agent": False,
-    "fix": None,
-}
+VERSION = WatchRow(  # #3818: the watch's row, with what its detail says
+    "SHIPMILL_VERSION",
+    "shipmill",
+    "latest v0.26.0; plugin: user 0.26.0",
+    False,
+    latest="v0.26.0",
+    plugin="user 0.26.0",
+    versions=("0.26.0",),
+)
 FAILED = {"state": "BOT_FAILED", "subject": REPO, "detail": "failed", "agent": True, "fix": "rerun it"}
 NEEDED = 'name = "web"\nmode = "off"\n\n'
 OPEN = {"state": "PRS_OPEN", "subject": REPO, "detail": "#8", "agent": False, "fix": None}

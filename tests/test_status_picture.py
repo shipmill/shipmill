@@ -53,7 +53,15 @@ from . import watch_out
 REPO = "acme/web"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
 SHA = "a" * 40
-VERSION = Row("SHIPMILL_VERSION", "shipmill", "latest v0.26.0; plugin: user 0.26.0, local 0.26.0 (/x)", False)
+VERSION = Row(  # #3818: with what its detail says, as the watch makes it
+    "SHIPMILL_VERSION",
+    "shipmill",
+    "latest v0.26.0; plugin: user 0.26.0, local 0.26.0 (/x)",
+    False,
+    latest="v0.26.0",
+    plugin="user 0.26.0, local 0.26.0",
+    versions=("0.26.0", "0.26.0"),
+)
 AGENTS = AgentsConfig(prompt="/triage {repo}", retry_hours=24, app_id=7, mode=Mode.HEADLESS)
 APP = Identity(7, "acme-bot", 99, Path("/k.pem"))
 FILES = JobFiles(Path("/u/Library/LaunchAgents/web.plist"), Path("/u/gate.log"), 501)
@@ -244,7 +252,15 @@ def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path)
         facts(Row("NEEDS_DECISION", REPO, "#9", False, named=(9,)), pulls=[Pull(9, False, MergeState.CLEAN, "main")]),
         facts(gate=gate(job=job(last="WAITING: session s waits on you: claude attach s"))),
         *(facts(Row(s, "x", "y", False)) for s in ("HOLD", "PROMOTION_DUE", "POSTMORTEM_DUE", "UNTRUSTED")),
-        facts(Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; claude plugin update x", False)),
+        facts(
+            Row(
+                "SHIPMILL_OUTDATED",
+                "plugin user",
+                "0.25.0, latest v0.26.0; claude plugin update x",
+                False,
+                fix="claude plugin update x",
+            )
+        ),
         facts(Row("BRANCH_DELETE_OFF", REPO, "turn it on", False)),
         facts(cli="0.25.0"),
         facts(gate=gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None)),
@@ -261,12 +277,14 @@ def test_s009_6_agent_work_or_a_gate_session_or_a_run_is_working() -> None:
     assert (
         report(facts(Row("RUNS_ACTIVE", "CI", "in_progress 1 min: push on main, u", False))).verdict is Verdict.WORKING
     )
-    session = Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False)
+    session = Row(
+        "AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False, who="gate", doing="busy"
+    )
     assert report(facts(session)).verdict is Verdict.WORKING
     headless = gate(job=job(last="RUNNING: session s is still working: tail -f x"))
     assert report(facts(gate=headless)).verdict is Verdict.WORKING
     assert report(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)))).verdict is Verdict.WORKING
-    mine = Row("AGENT_SESSION", "s2", "interactive busy, started 1 min ago: me", False)
+    mine = Row("AGENT_SESSION", "s2", "interactive busy, started 1 min ago: me", False, who="interactive", doing="busy")
     assert report(facts(mine)).verdict is Verdict.IDLE
 
 
@@ -342,7 +360,7 @@ def repo_with_release(root: Path, repo: str = REPO) -> Path:
 
 FAILED = {"state": "BOT_FAILED", "subject": REPO, "detail": "failed", "agent": True, "fix": "rerun it"}
 PASSED = Row("PRS_OPEN", REPO, "#8", False, named=(8,))  # #3818: the watch's row, the pull request it lists
-VERSION_ROW = {**VERSION_JSON, "fix": None}  # as the watch's result holds it
+VERSION_ROW = VERSION  # as the watch's result holds it: its row, with what its detail says (#3818)
 NEW = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
 
 
@@ -575,7 +593,13 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
         (Row("UNTRUSTED", REPO, "#9", False, named=(9,)), f"  untrusted      #9 {URL}/issues/9"),
         (Row("BRANCH_DELETE_OFF", REPO, "turn it on: gh api x", False), "  branches       merged branches kept"),
         (
-            Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; claude plugin update x", False),
+            Row(
+                "SHIPMILL_OUTDATED",
+                "plugin user",
+                "0.25.0, latest v0.26.0; claude plugin update x",
+                False,
+                fix="claude plugin update x",
+            ),
             "  factory        1 problem(s): shipmill 0.26.0, update available: claude plugin update x",
         ),
     ],
@@ -742,10 +766,17 @@ def test_s009_21_the_mode_and_github_app_lines() -> None:
 
 def test_s009_22_the_shipmill_line_shows_the_version_and_the_updates() -> None:
     assert shipmill_line(facts()) == "  shipmill       0.26.0, up to date"
-    old = Row(
-        "SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; claude plugin update shipmill@shipmill", False
+    update = "claude plugin update shipmill@shipmill"
+    old = Row("SHIPMILL_OUTDATED", "plugin user", f"0.25.0, latest v0.26.0; {update}", False, fix=update)
+    plugin = Row(  # #3818: with what its detail says, as the watch makes it
+        "SHIPMILL_VERSION",
+        "shipmill",
+        "latest v0.26.0; plugin: user 0.25.0 (/x)",
+        False,
+        latest="v0.26.0",
+        plugin="user 0.25.0",
+        versions=("0.25.0",),
     )
-    plugin = Row("SHIPMILL_VERSION", "shipmill", "latest v0.26.0; plugin: user 0.25.0 (/x)", False)
     found = dataclasses.replace(facts(cli="0.25.0"), rows=[old, plugin])
     assert shipmill_line(found) == (
         "  shipmill       0.25.0, update available: claude plugin update shipmill@shipmill; uv tool upgrade shipmill"
@@ -768,10 +799,16 @@ def test_s009_23_empty_lines_are_dropped_and_the_fixed_ones_always_shown() -> No
 
 
 def test_s009_23_gate_sessions_and_runs_are_counted_with_their_links() -> None:
-    rows = (
-        Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False),
-        Row("AGENT_SESSION", "s2", "interactive busy, started 1 min ago: me", False),
-        Row("RUNS_ACTIVE", "CI", f"in_progress 1 min: push on main, {URL}/actions/runs/3", False),
+    rows = (  # #3818: with what their detail says, as the watch makes them
+        Row("AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False, who="gate", doing="busy"),
+        Row("AGENT_SESSION", "s2", "interactive busy, started 1 min ago: me", False, who="interactive", doing="busy"),
+        Row(
+            "RUNS_ACTIVE",
+            "CI",
+            f"in_progress 1 min: push on main, {URL}/actions/runs/3",
+            False,
+            run=f"{URL}/actions/runs/3",
+        ),
     )
     text = lines(facts(*rows))
     assert "  sessions       1: gate busy (s1)" in text
@@ -782,6 +819,7 @@ def test_s009_23_gate_sessions_and_runs_are_counted_with_their_links() -> None:
         "CI",
         f"in_progress 1 min: push on main, {URL}/actions/runs/4; running: a since 11:00 UTC, b since 11:01 UTC",
         False,
+        run=f"{URL}/actions/runs/4",
     )
     assert f"  runs           1: CI {URL}/actions/runs/4" in lines(facts(noted))
     headless = gate(job=job(last="RUNNING: session s is still working: claude attach s"))

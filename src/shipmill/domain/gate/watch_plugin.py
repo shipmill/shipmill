@@ -10,7 +10,7 @@ from pathlib import Path
 
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_release import PLUGIN, SHIPMILL_REPO, version_key
-from shipmill.domain.gate.watch_row import PLUGIN_SHADOWING, WatchRow, made
+from shipmill.domain.gate.watch_row import PLUGIN_SHADOWING, SHIPMILL_VERSION, WatchRow, made
 
 type Cli = Callable[[], Sequence[str]]
 """How the plugin runs its pinned shipmill, read only when a fix names it"""
@@ -174,7 +174,8 @@ def plugin_rows(
     if newest is None:
         raise WatchRefused(f"{SHIPMILL_REPO}'s latest release {latest!r} is not a version tag")
     if plugins is None:
-        return [made("SHIPMILL_VERSION", "shipmill", f"latest {latest}; plugin: claude isn't on PATH, not read")]
+        unread = "claude isn't on PATH, not read"
+        return [made(SHIPMILL_VERSION, "shipmill", f"latest {latest}; plugin: {unread}", latest=latest, plugin=unread)]
     if not isinstance(plugins, list):
         raise WatchRefused("claude plugin list --json: expected a JSON array")
     installs = []
@@ -206,18 +207,27 @@ def plugin_rows(
             rows.append(
                 made("SHIPMILL_OUTDATED", f"plugin {scope}", f"{version}, latest {latest}; {USER_UPDATE}", USER_UPDATE)
             )
+    # #3818: what the row says of the installs, with their folders for the detail and without them for
+    # a line of its own (`plugin`), and the versions it names (`versions`)
     found = ", ".join(f"{scope} {version}" + (f" ({where})" if where else "") for scope, version, where in installs)
-    detail = f"latest {latest}; plugin: {found or 'not installed for this repo on this host'}"
+    bare = ", ".join(f"{scope} {version}" for scope, version, _ in installs)
+    none = "not installed for this repo on this host"
+    said, shown = [found or none], [bare or none]
+    named = [version for _, version, _ in installs]
+    loads: tuple[str, str] | None = None
     if session is not None:
         loads = session_install(keyed, unkeyed, versions, session)
         if loads is None:
-            detail += f"; a session loads none ({session})"
+            said.append(f"a session loads none ({session})")
+            shown.append("a session loads none")
         else:
             key = version_key(f"v{loads[1]}")
             if key is None:
                 raise WatchRefused(f"{PLUGIN} {loads[0]} install has version {loads[1]!r}")
             behind = f", older than {latest}" if key < newest else ""
-            detail += f"; a session loads {loads[0]} {loads[1]} ({session}){behind}"
+            said.append(f"a session loads {loads[0]} {loads[1]} ({session}){behind}")
+            shown.append(f"a session loads {loads[0]} {loads[1]}{behind}")
+            named += [loads[1], *([latest.removeprefix("v")] if behind else [])]
             person = None if cli is None else cli()
             if person is not None:
                 row = path_cli_row(person, loads[1], plugin_fix(loads[0], user, pinned_cli))
@@ -230,8 +240,20 @@ def plugin_rows(
     for m in marketplaces if isinstance(marketplaces, list) else []:
         origin = m.get("repo") if isinstance(m, dict) and m.get("name") == market else None
         if isinstance(origin, str) and origin.lower() != SHIPMILL_REPO:
-            detail += f"; marketplace source {origin}, now {SHIPMILL_REPO}"
-    return [made("SHIPMILL_VERSION", "shipmill", detail), *rows]
+            said.append(f"marketplace source {origin}, now {SHIPMILL_REPO}")
+            shown.append(said[-1])
+    plugin = "; ".join(shown)
+    detail = f"latest {latest}; plugin: {'; '.join(said)}"
+    version = made(
+        SHIPMILL_VERSION,
+        "shipmill",
+        detail,
+        latest=latest,
+        plugin=plugin,
+        versions=tuple(named),
+        loads=loads,
+    )
+    return [version, *rows]
 
 
 def skill_shadowed_row(name: str, path: Path, target: Path | None) -> WatchRow:
