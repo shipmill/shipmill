@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.457.1] - 2026-12-31
+
+### Fixed
+
+- `downstream collect` no longer stops at one downstream's read that failed with no answer or a 5xx: it looks at that downstream again on each poll until its timeout, then fails its check naming the error, and still concludes the others; `downstream start` starts the collector for the runs it started even when a later check can't be written, and both exit 2 naming the downstream and the error (#3830)
+
 ## [0.457.0] - 2026-12-31
 
 ### Changed
@@ -6719,7 +6725,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.457.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.457.1...HEAD
+[0.457.1]: https://github.com/shipmill/shipmill/compare/v0.457.0...v0.457.1
 [0.457.0]: https://github.com/shipmill/shipmill/compare/v0.456.1...v0.457.0
 [0.456.1]: https://github.com/shipmill/shipmill/compare/v0.456.0...v0.456.1
 [0.456.0]: https://github.com/shipmill/shipmill/compare/v0.455.0...v0.456.0
