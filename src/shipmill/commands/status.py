@@ -1755,6 +1755,12 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
                 launched = launched_now(state, rows, now)
             except ShipmillError as exc:
                 notes.append(f"the gate's launches weren't read, so a new session isn't named: {first_line(exc)}")
+        flight = None
+        if here:
+            try:
+                flight = kept_flight(gate, state)
+            except CHECK_FAILURES as exc:  # D-55: a record that can't be read is said, never the report's end
+                notes.append(f"the gate's journal wasn't read, so no landed pull request is named: {first_line(exc)}")
         settings = config.settings
         main = read_main(git, landing_branch(repo, settings))
         facts = Facts(
@@ -1781,7 +1787,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             unplaced={n: listed[n].kind for n in found.unplaced},
             walked=walked,
             here=here,
-            flight=kept_flight(gate, state) if here else None,
+            flight=flight,
             launched=launched,
         )
     wait = waiting(facts)
