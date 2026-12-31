@@ -3,6 +3,7 @@ and write it, and a check that has ended"""
 
 from typing import Protocol
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.release.downstream import CheckRun, Conclusion, Pull, Status, Written, check_name
 from shipmill.policy.downstream import Downstream
 
@@ -48,6 +49,14 @@ def put(library: Library, sha: str, check: CheckRun) -> int:
         return library.create_check(sha, check)
     library.update_check(found.id, check)
     return found.id
+
+
+def named(name: str, exc: ShipmillError) -> ShipmillError:
+    """The error to exit 2 with for a downstream's failure: a plain ShipmillError gains the check's name, and
+    a narrower kind is kept as it is, so whatever reads its type still reads it"""
+    if type(exc) is ShipmillError:
+        return ShipmillError(f"{name}: {exc}", exc.fix)
+    return exc
 
 
 def ref_text(d: Downstream) -> str:
