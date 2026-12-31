@@ -709,8 +709,10 @@ class Files:
             if walked.handed != load_handed(hands):
                 save_handed(hands, walked.handed)
             return
-        walk_records.save_cursor(self.state / walk_records.CURSOR, walked.cursor)
+        # D-259: the hands before the cursor, "read" marked last; cut between them, the next walk reads the change
+        # again and finds its hand, rather than finding it read and its hand lost (#3871)
         save_handed(hands, walked.handed)
+        walk_records.save_cursor(self.state / walk_records.CURSOR, walked.cursor)
         tiers = walked.decision.said.run.tiers
         if tiers:  # #3843: what `status` answers from, whether or not the tick launches; a sweep alone walks none
             with contextlib.suppress(ShipmillError):  # a cache of what status shows (N-2), which fails no tick
