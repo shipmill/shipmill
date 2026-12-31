@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.456.1] - 2026-12-31
+
+### Fixed
+
+- A headless gate session whose `git commit -m` message has a line starting with `#` now learns why Claude Code denied it: the delivery hook's new `commit-message` rule refuses the commit first, naming the line and the fix (rewrap it, or write "issue N"), and the implementer brief and needs-decision's "A denied tool call is a decision" say it is reworded and rerun, never an allowlist question (#3928)
+
 ## [0.456.0] - 2026-12-30
 
 ### Fixed
@@ -6703,7 +6709,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.456.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.456.1...HEAD
+[0.456.1]: https://github.com/shipmill/shipmill/compare/v0.456.0...v0.456.1
 [0.456.0]: https://github.com/shipmill/shipmill/compare/v0.455.0...v0.456.0
 [0.455.0]: https://github.com/shipmill/shipmill/compare/v0.454.0...v0.455.0
 [0.454.0]: https://github.com/shipmill/shipmill/compare/v0.453.2...v0.454.0
