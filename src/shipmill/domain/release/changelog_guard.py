@@ -16,6 +16,13 @@ BULLET = ("- ", "* ")
 ORDER = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
 BREAKING = re.compile(r"(?:\*\*breaking:?\*\*|breaking:)", re.IGNORECASE)
 """How an entry marked breaking starts, after its bullet (D-78)"""
+TEST_FOLDERS = frozenset({"__tests__"})
+"""A folder whose every file is a test (Jest's); a tests/ folder also holds fixtures, data no test opens by
+the path it names"""
+TEST_NAME = re.compile(r"^(?:test_.+|.+_(?:test|spec)\.\w+|.+\.(?:test|spec)\.\w+|.+Tests?\.\w+)$")
+"""A test file's name, as pytest, Go, RSpec, Jest and JUnit name one: test_x.py, x_test.go, x_spec.rb,
+x.test.ts, x.spec.js, XTest.java"""
+FOLDS = "the stable release folds the fragments into the changelog before its CI runs, so the file is gone there"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +120,22 @@ def breaking_problems(lines: list[str], first: int, end: int, label: str, majors
                 f" move it under {CATEGORY}{majors[0]}"
             )
     return problems
+
+
+def is_test_file(path: str) -> bool:
+    """Whether a repo path is a test suite's file, in any language: named as a test, or in a test-only folder"""
+    *folders, name = path.split("/")
+    return not TEST_FOLDERS.isdisjoint(folders) or TEST_NAME.match(name) is not None
+
+
+def fragment_mentions(path: str, text: str, fragments: Sequence[str]) -> list[str]:
+    """A line for each fragment path the test file's text names as a path from the repo's root (#3962); a
+    path under another folder, such as a fixture's temporary one, or a longer name, is another file"""
+    return [
+        f"{path}: names {fragment}, a changelog fragment; {FOLDS}"
+        for fragment in fragments
+        if re.search(rf"(?<![\w.-])(?<![\w}}]/){re.escape(fragment)}(?![\w.-])", text)
+    ]
 
 
 def moved(lines: list[str], old: list[str], changed: Changes, base: str) -> Edit | None:

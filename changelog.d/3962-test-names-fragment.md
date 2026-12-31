@@ -1,0 +1,3 @@
+### Added
+
+- `script changelog-guard check` reports, with exit 1, a test file the pull request adds or changes whose text names a changelog fragment in the tree (`<fragments folder>/<name>.md`, its `README.md` aside), one line naming the test file and the fragment: the stable release folds the fragments into the changelog before its CI runs, so such a test passed every pull request and release candidate and failed only the stable release. A test file is one named as a test (`test_x.py`, `x_test.go`, `x_spec.rb`, `x.test.ts`, `x.spec.js`, `XTest.java`) or under `__tests__/`; a fixture's own fragments folder under a temporary path names no real fragment and passes (#3962)
