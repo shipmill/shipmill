@@ -448,7 +448,9 @@ def pull_rows(repo: str, found: Placed, land: str | None, queue: Queue | None) -
         drafts = tuple(sorted(found.drafts))
         rows.append(made("AGENT_DRAFT", repo, " ".join(f"#{n}" for n in drafts), fix, named=drafts))
     if found.held:
-        rows.append(made("AGENT_DRAFT_HELD", repo, " ".join(f"#{n} ({why})" for n, why in sorted(found.held))))
+        held = sorted(found.held)
+        said = " ".join(f"#{n} ({why})" for n, why in held)
+        rows.append(made("AGENT_DRAFT_HELD", repo, said, named=tuple(n for n, _ in held)))
     return rows
 
 

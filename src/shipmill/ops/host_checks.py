@@ -30,6 +30,7 @@ from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
 from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, SHIPMILL_VERSION, WatchRow
 from shipmill.domain.grammar import TOKEN_FIX, TOKEN_REJECTED
+from shipmill.domain.items.holder import Holder
 from shipmill.domain.release.version import Version
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, first_line
 from shipmill.policy.table import CONFIG_PATH
@@ -76,10 +77,13 @@ class Verdict(enum.IntEnum):
 @dataclass(frozen=True, slots=True)
 class Reason:
     """A STUCK or WAITS ON YOU reason: what is wrong, and the fix that clears it, an exact
-    command or the decision to make, built from trusted values only (S-011-12)"""
+    command or the decision to make, built from trusted values only (S-011-12), and who holds it (#3235):
+    the maintainer, an agent or nobody. A fault of this host's own machinery is the maintainer's, since the
+    gate that starts the agents runs on it"""
 
     text: str
     fix: str
+    holder: Holder = Holder.MAINTAINER
 
     def __post_init__(self) -> None:
         if not self.fix.strip():

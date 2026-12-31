@@ -278,6 +278,22 @@ names no slug.
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
+- S-009-31: off a terminal or with `--json`, each of the verdict's `reasons` names its `holder` beside its `text`
+  and `fix`: `agent` for a STUCK row a session is started on, else `maintainer`, this host's own machinery
+  included. `nobody` holds no reason today, since each has a fix someone runs. What a WORKING verdict is made of
+  stays in `working`
+- S-009-32: the JSON's `items` lists every open issue and pull request, newest first, and each recently closed issue
+  triage still has to look at (`open` false), with its `number`, `kind`, `title`, `state`, `holder` and `why`. The
+  state is triage's for an issue and the watch row's name for a pull request (null in no row); the holder is one of
+  spec 094's seven, through what the item waits on, as `items show` gives it (S-149-3); the `why` is the gate's
+  walk's: what its last walk did with the item while that holds, else the item's state with what clears it. An issue
+  that a hold, an incident, an upgrade, the direction or a goal plan's row is about has that row's holder and reason,
+  as the verdict's reason says it, unless its own question waits. An open
+  item no kept read has placed has a null `state` and `holder`, and its `why` says so; a title no read gave is null.
+  No read is made for them
+- S-009-33: the JSON's `release` is the repo line's release as fields: `version`, the newest version tag or null
+  before the first, `commits_since`, `state` (`ok`, `problem`, `no_workflow` or `unread`), and `problems`, each release
+  row's `state` and what it is `on`. The repo line is built from the same record, and every other key stays as it was
 
 ## Out of scope
 
@@ -307,6 +323,7 @@ names no slug.
 - shipmill/shipmill#231: S-009-24, S-009-25, S-009-26
 - shipmill/shipmill#311: S-009-27
 - shipmill/shipmill#3843: S-009-28, S-009-29, S-009-30
+- shipmill/shipmill#3235: S-009-31, S-009-32, S-009-33
 
 ## Verification
 
@@ -345,3 +362,6 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-28: `test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk`, passing
 - S-009-29: `test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_facts`, passing
 - S-009-30: `test_s009_30_fresh_reads_everything_live_and_says_so` and `test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why`, passing
+- S-009-31: `test_s009_31_each_reason_names_who_holds_it`, passing
+- S-009-32: `test_s009_32_an_issue_has_its_title_state_holder_and_the_walks_reason`, `test_s009_32_an_item_is_held_by_who_holds_what_it_waits_on`, `test_s009_32_a_pull_request_is_placed_by_the_row_that_names_it`, `test_s009_32_a_pull_request_no_session_lands_waits_on_the_maintainer`, `test_s009_32_a_hold_and_a_goal_plan_are_items_too`, `test_s009_32_an_item_no_kept_read_placed_says_so_and_invents_no_state`, `test_s009_32_an_item_a_newer_row_names_is_placed_by_it_though_triage_has_not_read_it`, `test_s009_32_an_issue_triage_reads_too_is_held_as_the_verdicts_reason_says`, `test_s009_32_a_newer_row_wins_over_a_kept_held_draft`, `test_s009_32_what_the_gates_walk_did_with_an_item_is_its_reason_while_it_holds`, and `test_s009_32_the_kept_facts_and_the_tick_give_every_item_with_no_read_more`, passing
+- S-009-33: `test_s009_33_the_release_is_fields_and_the_repo_line_says_the_same` and `test_s009_33_before_the_first_release_the_version_is_null`, passing
