@@ -58,7 +58,8 @@ def test_3943_the_text_says_how_long_each_question_waited_what_runs_and_what_lan
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
     assert f"  needs decision #5 {URL}/issues/5, asked 21 h ago" in lines
     assert f"                 #13 {URL}/pull/13" in lines  # the cache keeps no facts of it: no age
-    now = f"  now            session {SESSION[:8]} on #42, 17 min; open pull requests #13 #12 #11 #10 #9 and 1 more"
+    pulls = "open pull requests #13 #12 #11 #10 #9 and 1 more"
+    now = f"  now            session {SESSION[:8]} on #42, 17 min; {pulls}; as of 5 min ago"
     at = lines.index(now)
     assert lines[at - 1].startswith("  pull requests  ")  # after the work lines
     assert lines[at + 1] == f"  last           #770 {URL}/pull/770 landed 20 h ago"
@@ -88,7 +89,9 @@ def test_3943_with_nothing_running_and_no_landing_recorded_the_lines_say_so(tmp_
     gated(root)
     given, _ = no_live(tmp_path, now=lambda: LATER)
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
-    assert "  now            nothing running; open pull requests #13 #12 #11 #10 #9 and 1 more" in lines
+    assert (
+        "  now            nothing running; open pull requests #13 #12 #11 #10 #9 and 1 more; as of 0 min ago" in lines
+    )
     assert "  last           no landed pull request recorded yet" in lines
 
 

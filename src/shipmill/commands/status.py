@@ -37,6 +37,7 @@ from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_host, watch_waits
 from shipmill.domain.gate.app_identity import Identity
+from shipmill.domain.gate.app_tokens import BOT_IDS
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
 from shipmill.domain.gate.gate_records import LANDED, Action, InFlight, ago, minutes_between
 from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
@@ -81,6 +82,7 @@ from shipmill.ops.host_checks import (
     github,
     headless_running,
     item,
+    job_problems,
     line_of,
     said,
     session_values,
@@ -121,6 +123,7 @@ from shipmill.policy.upgrade_catalogue import pending
 from shipmill.policy.upgrade_issue import Offer, offers
 from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
 from shipmill.store import watch_host as watch_files
+from shipmill.store.app_files import BotIds
 from shipmill.store.cache import Cache, NoReads, read_listing, recorded_waits
 from shipmill.store.files import NAME as DATABASE
 from shipmill.store.gate_job import DECISION as DECISION
@@ -959,12 +962,33 @@ def open_pulls_value(facts: Facts) -> str:
     return f"open {word} {numbers(found[:NAMED_PULLS])}{more}"
 
 
+STALE_SHOWN = "stale: "  # how the factory's gate check shows a job past its stale bound (S-009-20)
+
+
+def gate_stale(facts: Facts) -> bool:
+    """#3943: whether the factory's gate check finds the gate's launchd job stale, by its own bound (S-009-20),
+    so its last tick says nothing of now; never off a Mac or without a loaded job, which has no bound"""
+    job = facts.gate.job
+    if not facts.gate.launchd or job is None or not job.loaded:
+        return False
+    problems = job_problems(facts.gate, job, facts.repo, facts.now)
+    return any(p.stalled and p.shown.startswith(STALE_SHOWN) for p in problems)
+
+
 def now_value(facts: Facts) -> str:
-    """#3943: what runs now, from the gate's records: its sessions, or `nothing running`, and the open pull
-    requests; with no gate here, that nothing records it"""
+    """#3943: what runs now, from the gate's records: its sessions, or `nothing running`, the open pull requests,
+    and how old the tick that says so is; a gate the factory calls stale has not ticked since, so no session is
+    said to run; with no gate here, that nothing records it"""
     if not facts.here:
         return NOT_RECORDED
-    return "; ".join([*(running_values(facts) or ["nothing running"]), open_pulls_value(facts)])
+    tick = facts.gate.tick
+    if tick is not None and gate_stale(facts):
+        stopped = f"the gate has not ticked for {ago(facts.now - tick.at)}, so nothing is known to run"
+        return f"{stopped}; {open_pulls_value(facts)}"
+    found = [*(running_values(facts) or ["nothing running"]), open_pulls_value(facts)]
+    if tick is not None:
+        found.append(f"as of {ago(facts.now - tick.at)} ago")
+    return "; ".join(found)
 
 
 def last_value(facts: Facts) -> str:
@@ -1415,6 +1439,22 @@ def kept_flight(gate: Gate, state: Path | None) -> InFlight | None:
     return None
 
 
+def known_bot(gate: Gate, agents: AgentsConfig | None, state: Path | None, home: Path) -> str | None:
+    """#3943: the App bot's login a question is read by: the App check's, else `<slug>[bot]` from the slug the gate's
+    bot-id cache keeps for [agents] app_id (#1034), as the App check reads that cache, with no GitHub call; None
+    without an app_id or a slug kept for it, or with a cache that can't be read, which the App check reports"""
+    if gate.login is not None:
+        return gate.login
+    app_id = None if agents is None else agents.app_id
+    if app_id is None:
+        return None
+    try:
+        kept = BotIds((state or home) / BOT_IDS, write=False).load().get(app_id)
+    except ShipmillError:
+        return None
+    return None if kept is None else f"{kept[0]}[bot]"
+
+
 @dataclass(frozen=True, slots=True)
 class Ages:
     """#3943: what `asked_ages` found: each waiting item's question's time, and why the item cache couldn't be read"""
@@ -1556,7 +1596,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             flight=kept_flight(gate, state) if here else None,
         )
     wait = waiting(facts)
-    ages = asked_ages(state, repo, [*wait.issues, *wait.pulls], gate.login, host)
+    bot = known_bot(gate, agents, state, host.home)
+    ages = asked_ages(state, repo, [*wait.issues, *wait.pulls], bot, host)
     if ages.error is not None:
         notes.append(f"the item cache can't be read, so no question says how long it has waited: {ages.error}")
     facts = dataclasses.replace(facts, asked=ages.asked)

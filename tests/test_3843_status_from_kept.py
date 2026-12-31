@@ -140,7 +140,10 @@ def test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_fa
     for key in ("verdict", "action", "reasons", "working", "autonomy", "refused"):
         assert kept.answer[key] == fresh.answer[key], key
     assert kept.answer["rows"] == fresh.answer["rows"]
-    assert kept.answer["lines"][:-1] == fresh.answer["lines"][:-1]  # all but the `facts` line, last (#3943)
+    # all but the `facts` line, last, and the `now` line, which says how old the gate's tick is an hour on (#3943)
+    assert [line for line in kept.answer["lines"][:-1] if not line.startswith("  now ")] == [
+        line for line in fresh.answer["lines"][:-1] if not line.startswith("  now ")
+    ]
     assert (fresh.answer["age"], kept.answer["age"]) == (None, "facts, 1 h old")
 
 
