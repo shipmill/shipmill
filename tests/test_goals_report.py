@@ -133,7 +133,7 @@ def test_s112_17_goals_reports_reads_get_the_read_token_and_os_environ_gains_non
     assert [env["GH_TOKEN"] for env in seen.envs] == [TOKEN, TOKEN]
     assert dict(os.environ) == before
     said = capsys.readouterr().err
-    assert reads_lines(said) == [f"reads as app {APP_ID}"]
+    assert reads_lines(said) == []  # S-112-20
     assert TOKEN not in said and TOKEN not in as_text(found)
     # S-112-19: the next read command reuses the kept token, and asks for none
     github = api()
