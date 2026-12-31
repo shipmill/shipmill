@@ -110,3 +110,68 @@ def test_3943_the_last_landed_is_the_newest_record_that_holds_one(tmp_path: Path
     ticked = replace(gate, tick=TickRecord(LATER, "QUIET", "nothing", None, None, in_flight=landed))
     assert status.kept_flight(ticked, tmp_path) == landed  # tick.json's is the newest tick's
     assert status.kept_flight(gate, tmp_path / "none") is None
+
+
+# -- how old the `now` line's record is, and an App's question with no App check ---------------------------
+
+
+def now_of(found: status.Facts) -> str:
+    (line,) = [line for line in status.report(found).lines if line.startswith("  now ")]
+    return line.removeprefix("  now").strip()
+
+
+def test_3943_the_now_line_says_how_old_its_record_is_and_a_stale_gate_runs_nothing() -> None:
+    """The clock is the facts' own: a tick 5 minutes old names its session and its age; past the bound the factory's
+    gate check calls stale, the gate has not ticked since, so no session is said to run"""
+    from .test_status_picture import NOW, facts, gate, job
+
+    running = Running(SESSION, "#42", 12, 3)
+    ticked = TickRecord(NOW - dt.timedelta(minutes=5), "RUNNING", "working", None, None, running)
+    recent = gate(tick=ticked, job=job(last_run=NOW - dt.timedelta(minutes=5)))
+    assert now_of(facts(gate=recent, here=True)) == (
+        f"session {SESSION[:8]} on #42, 17 min; no open pull request; as of 5 min ago"
+    )
+    old = NOW - dt.timedelta(hours=3)
+    stale = gate(tick=replace(ticked, at=old), job=job(last_run=old))  # every 15 min, so stale after 30
+    shown = now_of(facts(gate=stale, here=True))
+    assert shown == "the gate has not ticked for 3 h, so nothing is known to run; no open pull request"
+    assert SESSION[:8] not in shown
+    off_a_mac = gate(tick=replace(ticked, at=old), launchd=False, job=None)  # no launchd job, so no bound
+    assert now_of(facts(gate=off_a_mac, here=True)).endswith("; as of 3 h ago")
+
+
+def test_3943_an_apps_question_has_its_age_from_the_bot_slug_the_gate_keeps(tmp_path: Path) -> None:
+    """The App check failed, so it gave no login: the slug the gate's bot-id cache keeps for [agents] app_id names
+    the bot, with no GitHub call"""
+    from shipmill.domain.errors import ShipmillError
+    from shipmill.domain.gate.app_identity import Identity
+    from shipmill.domain.gate.app_tokens import BOT_IDS
+
+    from .test_s158_triage_facts import BOT, asked
+
+    root = checkout(tmp_path / "repo", GATED.replace('prompt = "/t"', 'prompt = "/t"\napp_id = 7'))
+    state = gated(root)
+    (state / BOT_IDS).write_text(json.dumps({"7": {"slug": BOT.removesuffix("[bot]"), "bot_id": 99}}))
+    question = issue(asked(0), number=5, labels=("needs-decision",))
+    cache = Cache(state, NoReads(), lambda: LATER, listed_mounts="")
+    try:
+        assert cache.write(item_facts.issue_facts(question, ("acme", "web"), BOT), LATER)
+    finally:
+        cache.close()
+    key = tmp_path / "home" / ".config" / "shipmill" / "app-7.pem"
+    key.parent.mkdir(parents=True)
+    key.write_text("key")
+
+    def apps(repo: str, at: Path | None, home: Path) -> tuple[object, object]:
+        def check(app_id: int, path: Path) -> Identity:
+            raise ShipmillError("GitHub is down")
+
+        def login(app_id: int, path: Path) -> str | None:
+            raise AssertionError("no login read on a default run")
+
+        return check, login
+
+    given, reads = no_live(tmp_path, now=lambda: LATER, apps=apps)
+    ran = shipmill(given, "--repo", str(root), "status", "--text")
+    assert f"  needs decision #5 {URL}/issues/5, asked 21 h ago" in ran.out.splitlines(), ran.out
+    assert [cmd[1:3] for cmd in reads.gh] == [["repo", "view"], ["issue", "list"]]
