@@ -3,7 +3,7 @@ status (`CheckEntry`, which `forge.check_reads` makes), the newest run of each, 
 after a failure, which one a `repairs=` URL names (D-75), and which failure is a release's rather than the
 head's (`released`). Both read a base by these rules, so they never disagree on it"""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
@@ -17,7 +17,7 @@ _NEVER = datetime.min.replace(tzinfo=UTC)
 class CheckEntry:
     """A run of a check, or a commit status, whose name is its context and whose conclusion its state.
     group tells two checks of one name apart: a run's workflow, or its check suite, which a rerun of
-    its jobs stays in"""
+    its jobs stays in, until `by_workflow` names the suite's workflow"""
 
     name: str
     conclusion: str
@@ -90,6 +90,25 @@ class CheckEntry:
             if check_run is not None and int(check_run[1]) == self.id:
                 return True
         return False
+
+
+def shares_a_name(entries: Iterable[CheckEntry]) -> bool:
+    """Whether a check run of one name is in more than one group, the one case `by_workflow` changes"""
+    groups: dict[str, str] = {}
+    return any(groups.setdefault(e.name, e.group) != e.group for e in entries if not e.commit_status)
+
+
+def by_workflow(entries: Iterable[CheckEntry], workflows: Mapping[str, str]) -> list[CheckEntry]:
+    """Each Actions job grouped by its workflow's path, its `@ref` dropped, and not by the check suite
+    workflows maps to that path (#3958): each workflow_dispatch run has a suite of its own, so a newer run of
+    the job on the commit replaces an older one. A rerun's attempts share the run, so they still group; a
+    commit status, and a check run of a suite no workflow run holds (another app's), keep their group"""
+    return [
+        replace(e, group=f"workflow {workflows[e.group].split('@', 1)[0]}")
+        if not e.commit_status and e.group in workflows
+        else e
+        for e in entries
+    ]
 
 
 def newest_entries(entries: Iterable[CheckEntry]) -> list[CheckEntry]:
