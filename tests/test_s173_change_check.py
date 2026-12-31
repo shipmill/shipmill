@@ -18,6 +18,18 @@ from .tick_parts import watch_state
 RECORDED: dict[str, Any] = {found["case"]: found for found in json.loads(RECORD.read_text(encoding="utf-8"))}
 
 
+def with_landed_title(found: dict[str, Any]) -> dict[str, Any]:
+    """#3948: the one field asked for since 0.415.1, in the same query: the last landed pull request's title, which
+    these answers, recorded without it, don't give"""
+    text = json.dumps(found).replace("nodes { number mergedAt }", "nodes { number title mergedAt }")
+    wanted: dict[str, Any] = json.loads(text)
+    gave = wanted.get("gave")
+    flight = gave.get("flight") if isinstance(gave, dict) else None
+    if flight is not None and flight["landed"] is not None:
+        flight["landed"]["title"] = None
+    return wanted
+
+
 def test_s173_15_each_case_is_recorded_once() -> None:
     names = [case.name for case in cases()]
     assert names == list(RECORDED) and len(names) == len(set(names))
@@ -31,7 +43,7 @@ def test_s173_15_the_change_check_asks_and_answers_as_0_415_1_did(case: Case, tm
     def source(root: Path, gh: Gh) -> WatchState:
         return watch_state(REPO, root, read, root / "state", NOW, gh=gh)
 
-    assert ran(case, tmp_path, source, ItemRef, ShipmillError) == RECORDED[case.name]
+    assert ran(case, tmp_path, source, ItemRef, ShipmillError) == with_landed_title(RECORDED[case.name])
 
 
 @pytest.mark.parametrize(("minutes", "opened"), [(-3, False), (-10, True)])

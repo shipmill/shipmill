@@ -207,6 +207,8 @@ CI (#771, #773), 1 waits to land (#772); last landed #770 3 h ago; last result: 
 on PRS_OPEN #770, ended 3 h ago`. `shipmill gate --json` adds `"in_flight": {"ci": [...],
 "landing": [...], "failing": [...], "landed": {"number", "at"} | null, "result": {"session",
 "item", "at"} | null}` on QUIET, null on any other decision. `tick.json` carries the same.
+The same query reads the last landed pull request's title, for `shipmill status --json` alone; the gate keeps the newest
+few in `landed.json`, since an older release refuses a new key in `in_flight` (S-009-36, shipmill/shipmill#3948).
 
 ### Docs
 

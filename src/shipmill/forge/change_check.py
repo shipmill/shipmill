@@ -79,7 +79,7 @@ CONNECTIONS = {
 # the default branch's last LANDED commits, each with the pull request it came in by (spec 048)
 HISTORY = (
     f"... on Commit {{ history(first: {LANDED}) {{ nodes {{ associatedPullRequests(first: 1)"
-    " { nodes { number mergedAt } } } } }"
+    " { nodes { number title mergedAt } } } } }"
 )
 # spec 079: the default head's check rollup, so a check finishing there is a change the gate sees
 BASE_ROLLUP = "... on Commit { statusCheckRollup { state } }"
@@ -458,7 +458,7 @@ def last_landed(default: Mapping[str, Any]) -> Landed | None:
         try:
             for pr in commit["associatedPullRequests"]["nodes"]:
                 if pr["mergedAt"] is not None:
-                    merged.append(Landed(int(pr["number"]), zoned(pr["mergedAt"], "mergedAt")))
+                    merged.append(Landed(int(pr["number"]), zoned(pr["mergedAt"], "mergedAt"), pr.get("title")))
         except (KeyError, TypeError, ValueError) as exc:
             raise ShipmillError(
                 f"gh api graphql printed {str(commit)[:300]} for a commit of the default branch"

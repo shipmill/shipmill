@@ -79,11 +79,13 @@ class Reason:
     """A STUCK or WAITS ON YOU reason: what is wrong, and the fix that clears it, an exact
     command or the decision to make, built from trusted values only (S-011-12), and who holds it (#3235):
     the maintainer, an agent or nobody. A fault of this host's own machinery is the maintainer's, since the
-    gate that starts the agents runs on it"""
+    gate that starts the agents runs on it. items (#3948): the numbers of the repo's own items it is about, none for
+    one such as this host's machinery"""
 
     text: str
     fix: str
     holder: Holder = Holder.MAINTAINER
+    items: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.fix.strip():

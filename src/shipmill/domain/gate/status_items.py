@@ -24,10 +24,21 @@ IN_NO_ROW = "in no row of the watch"
 
 
 @dataclass(frozen=True, slots=True)
+class StatusParent:
+    """#3948: the open issue an issue is a sub-issue of. title is None when the open items' list doesn't give it, as
+    for one in another repository, whose title the caller may have no right to read"""
+
+    repo: str
+    number: int
+    title: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class StatusItem:
     """One item of the picture. title is None when no read here gave one; state is triage's for an issue and the
     watch row's name for a pull request; state and holder are None for an item no kept read has placed, whose why
-    says so. open is False for a recently closed issue triage still has to look at"""
+    says so. open is False for a recently closed issue triage still has to look at. #3948: asked_at is when the question
+    it waits on was asked, None without one or when the item cache keeps no time of it"""
 
     number: int
     kind: Kind
@@ -36,6 +47,8 @@ class StatusItem:
     holder: Holder | None
     why: str
     open: bool = True
+    asked_at: dt.datetime | None = None
+    parent: StatusParent | None = None
 
 
 @dataclass(frozen=True, slots=True)
