@@ -1804,7 +1804,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         if here and state is not None:
             try:
                 titled = load_titles(state)
-            except ShipmillError as exc:
+            except (ShipmillError, OSError) as exc:
                 notes.append(f"the landed titles weren't read, so the last landed has none: {first_line(exc)}")
         listed = {} if kept.open is None else kept.open.listing.items
         rows = found.rows + host_rows(repo, top, now, host)

@@ -17,7 +17,9 @@ from shipmill.domain.gate.kept_report import Open
 from shipmill.domain.gate.precheck import Prechecks
 from shipmill.domain.gate.status_items import StatusParent
 from shipmill.domain.gate.watch_chains import chain_cycle_rows
+from shipmill.domain.gate.watch_facts import Issue as Incident
 from shipmill.domain.gate.watch_row import WatchRow, made
+from shipmill.domain.gate.watch_tiers import incident_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.reference import ItemRef
@@ -63,6 +65,13 @@ def reasons(*rows: WatchRow, **more: Any) -> dict[str, tuple[int, ...]]:
 )
 def test_s009_34_a_rows_reason_names_the_repos_own_items_it_is_about(row: WatchRow, items: tuple[int, ...]) -> None:
     assert list(reasons(row).values())[0] == items
+
+
+# proves: S-009-34
+def test_s009_34_an_incidents_reason_names_the_pull_requests_that_would_close_it() -> None:
+    opened = Incident(21, "down", "", NOW, "amy", ("incident",), (30, 31))
+    (row,) = incident_rows([opened], "incident", NOW, REPO, lambda _: True)
+    assert list(reasons(row).values()) == [(21, 30, 31)]
 
 
 # proves: S-009-34
@@ -157,6 +166,24 @@ def test_s009_36_the_gate_keeps_the_newest_titles_and_replaces_a_file_it_cant_re
     keep_prechecks(tmp_path, False, landed(4, "pull 4, renamed"))
     assert list(load_titles(tmp_path)) == [3, *range(5, TITLES_KEPT + 3), 4]
     assert load_titles(tmp_path)[4] == "pull 4, renamed"
+
+
+# proves: S-009-36
+@pytest.mark.parametrize("fault", ["a folder", "unreadable"])
+def test_s009_36_a_title_file_the_gate_cant_use_never_fails_a_tick_or_status(tmp_path: Path, fault: str) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    state = gated(root)
+    gate_records(state)
+    path = state / LANDED_TITLES
+    if fault == "a folder":
+        path.mkdir()
+    else:
+        path.write_text("[]\n", encoding="utf-8")
+        path.chmod(0)
+    given, _ = no_live(tmp_path, now=lambda: LATER)
+    assert shipmill(given, "--repo", str(root), "status", "--json").answer["landed"]["title"] is None
+    keep_prechecks(state, False, landed(770, "Fix the thing"))
+    assert load_prechecks(state) is not None  # what the tick needs is kept
 
 
 # proves: S-009-36

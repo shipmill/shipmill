@@ -4,6 +4,7 @@ the change check read as the last landed (#3948). Lifted from `gate.py` (spec 17
 
 import json
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
@@ -83,15 +84,17 @@ def load_titles(state: Path) -> Mapping[int, str]:
 
 def keep_title(state: Path, number: int, title: str) -> None:
     """#3948: the title of the pull request a change check read as the last landed, beside the TITLES_KEPT newest.
-    A file that can't be read is written anew: it holds shown text alone, so it never fails a tick"""
+    A file that can't be read is written anew, and one that can't be written stays as it was: it holds shown text
+    alone, so it never fails a tick, and `status` gives no title then"""
     try:
         before = load_titles(state)
-    except ShipmillError:
+    except ShipmillError, OSError:
         before = {}
     if before.get(number) == title:
         return
     kept = [*((n, t) for n, t in before.items() if n != number), (number, title)][-TITLES_KEPT:]
-    write(state / LANDED_TITLES, [{"number": n, "title": t} for n, t in kept])
+    with suppress(ShipmillError, OSError):
+        write(state / LANDED_TITLES, [{"number": n, "title": t} for n, t in kept])
 
 
 def known_changes(path: Path) -> Changes | None:

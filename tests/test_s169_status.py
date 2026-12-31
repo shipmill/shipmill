@@ -221,6 +221,7 @@ def test_s169_31_a_check_that_fails_to_run_makes_the_verdict_stuck_and_the_repor
         "text": "the factory check sessions failed to run: claude agents failed",
         "fix": f"{cli_command()} factory",
         "holder": "maintainer",  # #3235
+        "items": [],  # #3948
     }
     assert failed in reasons
 
@@ -248,11 +249,13 @@ def test_s169_31_json_is_one_object_with_the_verdict_its_reasons_and_the_stages(
         "saved_edits",
         "items",  # #3235
         "release",
+        "landed",  # #3948
     }
     assert answer["refused"] == []  # S-052-11: the config's refused keys, none here
     assert answer["saved_edits"] == []  # D-251: no copy of tracked changes the gate set aside
     assert answer["verdict"] == "STUCK"
-    assert answer["reasons"] == [{"text": f"BOT_FAILED {REPO}: failed", "fix": "rerun it", "holder": "agent"}]
+    failed = {"text": f"BOT_FAILED {REPO}: failed", "fix": "rerun it", "holder": "agent", "items": []}
+    assert answer["reasons"] == [failed]
     assert [r["state"] for r in answer["rows"]] == ["BOT_FAILED", "SHIPMILL_VERSION"]
     assert {s["stage"] for s in answer["autonomy"]} >= {"triage", "land"}
     assert [c["check"] for c in answer["checks"]] == [

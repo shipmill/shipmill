@@ -408,7 +408,7 @@ class Landed:
 
     number: int
     at: dt.datetime
-    title: str | None = field(default=None, compare=False)
+    title: str | None = field(default=None, repr=False, compare=False)
 
     def record(self) -> dict[str, object]:
         return {"number": self.number, "at": self.at.isoformat()}
