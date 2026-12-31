@@ -124,8 +124,7 @@ from shipmill.policy.upgrade_issue import Offer, offers
 from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
 from shipmill.store import watch_host as watch_files
 from shipmill.store.app_files import BotIds
-from shipmill.store.cache import Cache, NoReads, read_listing, recorded_waits
-from shipmill.store.files import NAME as DATABASE
+from shipmill.store.cache import kept_facts, read_listing, recorded_waits
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
     gate_cli_of,
@@ -1466,24 +1465,15 @@ class Ages:
 def asked_ages(state: Path | None, repo: str, numbers: Sequence[int], bot: str | None, host: Host) -> Ages:
     """#3943: when each item of numbers was asked its open question, from the item cache with no GitHub read (D-211);
     an item it keeps no facts or no time of is left out. A cache that can't be read is the answer's error"""
-    if not numbers or state is None or not (state / DATABASE).is_file():
+    if not numbers or state is None:
         return Ages({})
-    try:
-        cache = Cache(state, NoReads(), listed_mounts=host.mounts())
-    except ShipmillError as exc:
-        return Ages({}, first_line(exc))
-    try:
-        found = {}
-        for number in numbers:
-            known = cache.known(ItemRef(repo, number))
-            at = None if known is None else status_facts.asked_at(known.facts, bot)
-            if at is not None:
-                found[number] = at
-        return Ages(found)
-    except ShipmillError as exc:
-        return Ages({}, first_line(exc))
-    finally:
-        cache.close()
+    kept = kept_facts(state, [ItemRef(repo, n) for n in numbers], host.mounts())
+    found = {}
+    for ref, facts in kept.facts.items():
+        at = status_facts.asked_at(facts, bot)
+        if at is not None:
+            found[ref.number] = at
+    return Ages(found, kept.error)
 
 
 def from_kept(repo: str, kept: Kept, now: dt.datetime, loop: Sequence[WatchRow], tag: str | None) -> Found:
