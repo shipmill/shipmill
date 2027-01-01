@@ -717,17 +717,25 @@ def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
     return sorted(found, key=lambda w: (-behind.get(w.ref, 0), -w.ref.number))
 
 
+GATE_STATE_RESTS: Mapping[GateState, str | None] = {  # #4013: every state placed, None where the gate ticks
+    GateState.ON: None,
+    GateState.OFF: "the gate's job on this host is not loaded",
+    GateState.MISSING: "no launchd job runs the gate on this host",
+    GateState.FAILING: None,
+    GateState.STALLED: None,
+}
+
+
 def gate_rests(facts: Facts) -> str | None:
-    """Why the gate's ticks hand out no work (#3992): no [agents], a hold (D-15), or its job on this host unloaded
-    (#2592); None when they do"""
+    """Why the gate's ticks hand out no work (#3992): no [agents], a hold (D-15), or no loaded job on this host
+    (#2592, #4013); None when they do"""
     if facts.gate.agents is None:
         return f"no gate takes work here: {CONFIG_PATH} has no [agents]"
     holds = [r.subject for r in facts.rows if r.state == "HOLD"]
     if holds:
         return f"the gate is on hold: {', '.join(holds)}"
-    if any(check.state is GateState.OFF for check in host_checks(facts)):
-        return "the gate's job on this host is not loaded"
-    return None
+    rests = [GATE_STATE_RESTS[check.state] for check in host_checks(facts) if check.state is not None]
+    return next((why for why in rests if why is not None), None)
 
 
 IDLE_HAND = "the gate stopped handing it out until it changes"  # spec 061
