@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.466.0] - 2027-01-01
+
+### Changed
+
+- `state setup` reads the plugin install a gate session loads, and whether it is older than the latest release, from fields the watch fills on its version row (the install, the project the session loads as, and whether it lags) instead of reading the row's detail text back; what it prints, as text and with `--json`, is unchanged (#3818)
+
+### Fixed
+
+- The credential and host pauses the gates of one host share are read again and written under an exclusive flock, so a pause another gate wrote between a gate's read and its write is no longer overwritten, nor its start or lift journalled twice; the triage read's `snapshot.json` is written through a temporary file of its own per write, so two reads no longer move each other's away (#3871)
+- `shipmill status` no longer exits 2 where the gate's hand of an issue or a pull request is idle; it reads the item as one the gate won't take until it changes (#3997)
+
 ## [0.465.1] - 2027-01-01
 
 ### Fixed
@@ -6813,7 +6824,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.465.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.466.0...HEAD
+[0.466.0]: https://github.com/shipmill/shipmill/compare/v0.465.1...v0.466.0
 [0.465.1]: https://github.com/shipmill/shipmill/compare/v0.465.0...v0.465.1
 [0.465.0]: https://github.com/shipmill/shipmill/compare/v0.464.0...v0.465.0
 [0.464.0]: https://github.com/shipmill/shipmill/compare/v0.463.0...v0.464.0
