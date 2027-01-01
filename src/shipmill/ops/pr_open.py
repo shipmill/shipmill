@@ -1,6 +1,7 @@
 """`pr open`: an agent's pull request with its plan and its origin (specs 156 and 119). The body it writes
 is what the merge gate reads: the plan by `domain.items.pull_plan`, the pair by `item_marks`"""
 
+import shlex
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -13,11 +14,12 @@ from shipmill.domain.gate.red_base import OpenItem
 from shipmill.domain.grammar import CHECK_RUN_URL, TYPED_PART_OF, TYPED_SPEC_FOR, WORKFLOW_RUN_URL
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.origin import OriginLines, with_origin
+from shipmill.domain.items.origin import Origin, OriginLines, with_origin
 from shipmill.domain.items.plan_path import path_problem
 from shipmill.domain.items.plan_section import PlanField, plans
 from shipmill.domain.items.pull_hub import PullDraft, PullWrites
 from shipmill.domain.items.pull_plan import DIRECTION, plan_problems
+from shipmill.domain.items.review_hub import PushedCommit
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.ops import pull_rules
 from shipmill.ops.done import NOTHING
@@ -100,6 +102,38 @@ class PullOpened(Result):
     lines: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class BranchCommit:
+    """A commit the pull request carries: its SHA, how many parents it has, and its whole message"""
+
+    sha: str
+    parents: int
+    message: str
+
+    @property
+    def subject(self) -> str:
+        return self.message.strip().partition("\n")[0].strip()
+
+    @property
+    def named(self) -> bool:
+        """Whether it names a session on a `Shipmill-Session:` line of its own, as the merge gate reads it"""
+        return bool(PushedCommit(self.sha, self.message).sessions())
+
+
+@dataclass(frozen=True, slots=True)
+class Carried:
+    """The commits a head carries over its base, and the commit origin's head was last fetched at, None
+    where it was never pushed, which the fix's push pins its lease to (D-36)"""
+
+    commits: Sequence[BranchCommit]
+    pushed: str | None
+
+
+type Commits = Callable[[str, str], Carried]
+"""The commits head carries over base, the default branch's name or --base; each read may raise a
+`ShipmillError`"""
+
+
 class PrHub(PullWrites, Protocol):
     @property
     def app(self) -> bool:
@@ -131,9 +165,11 @@ def pr_open(
     given: PrOpen,
     environ: Mapping[str, str],
     open_items: Callable[[], Iterable[OpenItem]],
+    commits: Commits | None,
 ) -> Effect[PullOpened]:
     """The pull request opened, once every rule holds. open_items reads the repo's open issues and pull
-    requests, asked only with --repairs"""
+    requests, asked only with --repairs; commits reads the branch's commits where D-132's session-trailer
+    rule is on, and is None where it is off"""
     found: list[Refusal | None] = [*_arguments(given, hub.app)]
     origin = origin_lines(NAME, given.session, environ)
     typed = _typed(given.body)
@@ -154,6 +190,9 @@ def pr_open(
         found.append(Refusal(Code.FAILED, str(error), error.fix))
     if given.repairs is not None and _repaired(given.repairs) is None and head:
         found.append(_already(hub, open_items, given.repairs, head, base))
+    hand = isinstance(origin, OriginLines) and origin.origin is Origin.HAND  # a person's, which names no session
+    if commits is not None and head and not hand:
+        found.append(_unnamed(commits, head, base, None if isinstance(origin, Refusal) else origin))
     body = compose(given, None if isinstance(origin, Refusal) else origin)
     if ids is not None and not typed:
         found.append(_unlisted(given, ids))
@@ -292,6 +331,33 @@ def _runs(url: str) -> set[tuple[str, ...]]:
     elif (check := CHECK_RUN_URL.fullmatch(url)) is not None:
         found.add((repo, "job", check[1]))
     return found
+
+
+def _unnamed(commits: Commits, head: str, base: str, origin: OriginLines | None) -> Refusal | None:
+    """#3964, D-132: a commit of fewer than two parents names its session, or the merge gate holds the pull
+    request for a person (S-118-12); read before the push, so the branch is mended first"""
+    try:
+        carried = commits(head, base)
+    except ShipmillError as error:
+        return Refusal(Code.FAILED, f"the commits of {head} over {base} can't be read: {error}", error.fix)
+    bare = [commit for commit in carried.commits if commit.parents < 2 and not commit.named]
+    if not bare:
+        return None
+    named = "\n".join(f"  {commit.sha[:7]} {commit.subject}" for commit in bare)
+    said = (
+        f"{'a commit' if len(bare) == 1 else f'{len(bare)} commits'} of {head} over {base} "
+        f"{'names' if len(bare) == 1 else 'name'} no session on a `Shipmill-Session:` line, so the merge gate "
+        f"would hold the pull request for a person (D-132):\n{named}"
+    )
+    session = "<session id>" if origin is None or origin.session.value is None else origin.session.value
+    trailer = f'--trailer "Shipmill-Session: {session}"'
+    onto, branch = shlex.quote(f"origin/{base}"), shlex.quote(head)  # head, not the branch checked out
+    rebase = f"git rebase {onto} {branch} --exec 'git commit --amend --no-edit {trailer}'"
+    # the pull request lists the pushed commits; the delivery hook takes a force push only with a lease
+    # pinned to a commit (D-36)
+    lease = "" if carried.pushed is None else f"{shlex.quote(f'--force-with-lease={head}:{carried.pushed}')} "
+    fix = f"{rebase} && git push {lease}origin {branch}"
+    return _refused(Code.COMMIT_WITHOUT_SESSION, said, fix)
 
 
 def _typed(body: str) -> list[Refusal]:
