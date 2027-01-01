@@ -1,6 +1,7 @@
 """`pr open`: an agent's pull request with its plan and its origin (specs 156 and 119). The body it writes
 is what the merge gate reads: the plan by `domain.items.pull_plan`, the pair by `item_marks`"""
 
+import shlex
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -341,8 +342,9 @@ def _unnamed(commits: Commits, head: str, base: str, origin: OriginLines | None)
     )
     session = "<session id>" if origin is None or origin.session.value is None else origin.session.value
     trailer = f'--trailer "Shipmill-Session: {session}"'
-    rebase = f"git rebase origin/{base} --exec 'git commit --amend --no-edit {trailer}'"
-    fix = f"{rebase} && git push --force-with-lease origin {head}"  # the pull request lists the pushed commits
+    onto, branch = shlex.quote(f"origin/{base}"), shlex.quote(head)  # head, not the branch checked out
+    rebase = f"git rebase {onto} {branch} --exec 'git commit --amend --no-edit {trailer}'"
+    fix = f"{rebase} && git push --force-with-lease origin {branch}"  # the pull request lists the pushed commits
     return _refused(Code.COMMIT_WITHOUT_SESSION, said, fix)
 
 

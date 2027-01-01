@@ -46,7 +46,7 @@ def test_3964_a_commit_that_names_no_session_is_refused_naming_it(tmp_path: Path
     found = refusal(held)
     assert (found["code"], found["rule"]) == ("COMMIT_WITHOUT_SESSION", "S-118-12")
     assert f"{bare[:7]} Add the second part" in found["message"] and named[:7] not in found["message"]
-    fix = f"git rebase origin/main --exec 'git commit --amend --no-edit --trailer \"{TRAILER}\"'"
+    fix = f"git rebase origin/main feat/x --exec 'git commit --amend --no-edit --trailer \"{TRAILER}\"'"
     assert found["fix"] == f"{fix} && git push --force-with-lease origin feat/x"
 
 
@@ -137,6 +137,25 @@ def test_3964_the_pushed_branch_is_read_beside_the_local_one(tmp_path: Path) -> 
     found = refusal(held)
     assert f"{bare[:7]} Add it" in found["message"]
     assert found["fix"].endswith(" && git push --force-with-lease origin feat/x")
+
+
+def test_3964_the_fix_mends_the_head_named_not_the_branch_checked_out(tmp_path: Path) -> None:
+    held = as_app(tmp_path)
+    bare = commit(held, "Add it")
+    Git(held.root).run("switch", "-q", "-c", "elsewhere", "origin/HEAD")
+    found = refusal(held, head="feat/x")
+    assert f"{bare[:7]} Add it" in found["message"]
+    assert found["fix"].startswith("git rebase origin/main feat/x --exec ")
+    assert found["fix"].endswith(" && git push --force-with-lease origin feat/x")
+
+
+def test_3964_the_fix_quotes_a_branch_name_for_the_shell(tmp_path: Path) -> None:
+    held = as_app(tmp_path)
+    Git(held.root).run("switch", "-q", "-c", "feat/a&b")
+    commit(held, "Add it")
+    fix = refusal(held)["fix"]
+    assert fix.startswith("git rebase origin/main 'feat/a&b' --exec ")
+    assert fix.endswith(" && git push --force-with-lease origin 'feat/a&b'")
 
 
 def test_3964_the_rule_off_reads_no_commit(tmp_path: Path) -> None:
