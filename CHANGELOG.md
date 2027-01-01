@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.471.0] - 2027-01-01
+
+### Added
+
+- A test validates every GraphQL query and mutation shipmill sends against a saved copy of GitHub's public schema, offline and with no token: each query is checked as sent, the ones built at run time from representative arguments, and a scan of the source fails the test by name on a query it doesn't reach, so a query GitHub would refuse no longer passes every test (#4014)
+
 ## [0.470.1] - 2027-01-01
 
 ### Fixed
@@ -6867,7 +6873,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.470.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.471.0...HEAD
+[0.471.0]: https://github.com/shipmill/shipmill/compare/v0.470.1...v0.471.0
 [0.470.1]: https://github.com/shipmill/shipmill/compare/v0.470.0...v0.470.1
 [0.470.0]: https://github.com/shipmill/shipmill/compare/v0.469.0...v0.470.0
 [0.469.0]: https://github.com/shipmill/shipmill/compare/v0.468.0...v0.469.0
