@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.467.0] - 2027-01-01
+
+### Changed
+
+- D-266 records that plain `shipmill status` works out a goal's state that follows from its date against today: a date goal the kept read recorded as written or planned whose date passed since reads overdue; it refines D-261's clause on the goals (#3993)
+
+### Fixed
+
+- `shipmill status` without `--fresh` reports a goal whose date passed after the last kept read of the goals as `overdue`, and its `next` asks for the goal's review instead of a plan, as `status --fresh` does; an overdue goal has the review alone in `next`, never a plan entry beside it (#3993)
+
 ## [0.466.0] - 2027-01-01
 
 ### Changed
@@ -6824,7 +6834,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.466.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.467.0...HEAD
+[0.467.0]: https://github.com/shipmill/shipmill/compare/v0.466.0...v0.467.0
 [0.466.0]: https://github.com/shipmill/shipmill/compare/v0.465.1...v0.466.0
 [0.465.1]: https://github.com/shipmill/shipmill/compare/v0.465.0...v0.465.1
 [0.465.0]: https://github.com/shipmill/shipmill/compare/v0.464.0...v0.465.0
