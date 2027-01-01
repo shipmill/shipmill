@@ -67,9 +67,8 @@ class Setup(ops.Result):
 
 
 def watched(repo: str, root: Path, home: Path) -> Watched:
-    """This host's plugin installs and user skills, as `state watch --host shipmill` reads them"""
-    found = read_watch(Asked(repo, host="shipmill"), root, dt.datetime.now(dt.UTC), home)
-    return [(str(row["state"]), f"{row['subject']}: {row['detail']}") for row in found.rows]
+    """This host's plugin installs and user skills, as `state watch --host shipmill` makes them (#3818)"""
+    return read_watch(Asked(repo, host="shipmill"), root, dt.datetime.now(dt.UTC), home).rows
 
 
 @dataclass(frozen=True)

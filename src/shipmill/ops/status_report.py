@@ -16,6 +16,7 @@ from pathlib import Path
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.gate_records import Action as TickAction
 from shipmill.domain.gate.gate_records import InFlight, Running
+from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.kept_report import KeptPull
 from shipmill.domain.gate.status_report import (
     Goal,
@@ -673,7 +674,8 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
     behind, titles, repo = freed(waits_of(facts, places)), titles_of(facts), facts.repo
     taken = {ref for run in runs for ref in run.refs}
     gate = TakenBy.GATE if gate_takes(facts) else TakenBy.NOBODY
-    idle = {ItemRef.parse(r.subject, repo) for r in facts.rows if r.state == "GATE_IDLE" and "#" in r.subject}
+    hands = [hand_subject(r.subject) for r in facts.rows if r.state == "GATE_IDLE"]  # #3997: its handed.json key
+    idle = {ItemRef(repo, hand[1]) for hand in hands if hand is not None}
 
     def by(ref: ItemRef) -> TakenBy:
         if ref in taken:

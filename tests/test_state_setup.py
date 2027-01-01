@@ -11,6 +11,7 @@ from shipmill.commands._state_setup import config_rows, host_rows, texts
 from shipmill.commands._state_setup.config_rows import Config, Sibling
 from shipmill.commands._state_setup.row import DONE, Row, State
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.host.setup_tree import RULES, SetupTree, app_keys
 from shipmill.policy.agents import Plugin
 from shipmill.policy.plugin_settings import PluginSettings
@@ -375,21 +376,45 @@ def test_s033_2_a_malformed_listing_is_refused(plugins: object) -> None:
 # proves: S-033-2
 def test_s039_6_installs_behind_or_shadowing_take_the_place_of_an_ok() -> None:
     """S-033-2, S-039-6, #233, #417: the user install's lag, the one a gate session loads, and the keyed ones"""
-    watched = [
-        ("SHIPMILL_VERSION", "plugin user: 0.80.1; a session loads user 0.80.1 (/w/r), older than v0.81.0"),
-        ("SHIPMILL_OUTDATED", "plugin user: 0.80.1, latest v0.81.0; claude plugin marketplace update shipmill"),
-        ("PLUGIN_SHADOWING", "plugin keyed: 1 project- or local-scope install of shipmill@shipmill"),
-        ("SKILL_SHADOWED", "github-pr-triage: a link"),
+    watched = [  # #3818: the watch's rows, the version row with the fields of what its detail says
+        WatchRow(
+            "SHIPMILL_VERSION",
+            "plugin user",
+            "0.80.1; a session loads user 0.80.1 (/w/r), older than v0.81.0",
+            False,
+            latest="v0.81.0",
+            loads=("user", "0.80.1"),
+            session=Path("/w/r"),
+            behind=True,
+        ),
+        WatchRow(
+            "SHIPMILL_OUTDATED",
+            "plugin user",
+            "0.80.1, latest v0.81.0; claude plugin marketplace update shipmill",
+            False,
+        ),
+        WatchRow("PLUGIN_SHADOWING", "plugin keyed", "1 project- or local-scope install of shipmill@shipmill", False),
+        WatchRow("SKILL_SHADOWED", "github-pr-triage", "a link", False),
     ]
     rows = on_host(listing(("user", None)), watched)
     assert rows == [
-        Row(State.PLUGIN_OUTDATED, watched[1][1]),
+        Row(State.PLUGIN_OUTDATED, "plugin user: 0.80.1, latest v0.81.0; claude plugin marketplace update shipmill"),
         Row(State.PLUGIN_OUTDATED, "gate: a session loads user 0.80.1 (/w/r), older than v0.81.0"),
-        Row(State.PLUGIN_SHADOWING, watched[2][1]),
+        Row(State.PLUGIN_SHADOWING, "plugin keyed: 1 project- or local-scope install of shipmill@shipmill"),
     ]
     assert all(row.action for row in rows)
-    assert host_rows.skill_rows(watched) == [Row(State.SKILL_SHADOWED, watched[3][1])]
-    current = [("SHIPMILL_VERSION", "plugin user: 0.81.0; a session loads user 0.81.0 (/w/r)")]
+    assert host_rows.skill_rows(watched) == [Row(State.SKILL_SHADOWED, "github-pr-triage: a link")]
+    current = [
+        WatchRow(
+            "SHIPMILL_VERSION",
+            "plugin user",
+            "0.81.0; a session loads user 0.81.0 (/w/r)",
+            False,
+            latest="v0.81.0",
+            loads=("user", "0.81.0"),
+            session=Path("/w/r"),
+        )
+    ]
     assert [row.state for row in on_host(listing(("user", None)), current)] == [State.PLUGIN_OK]
     assert [row.state for row in host_rows.skill_rows(current)] == [State.SKILLS_OK]
 

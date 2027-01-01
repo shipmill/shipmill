@@ -14,10 +14,12 @@ from shipmill.domain.gate.launch import Launch
 from shipmill.domain.grammar import CREDENTIAL_NAME
 from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import malformed, write
+from shipmill.store.host_lock import locked
 from shipmill.store.host_pauses import host_folder
 from shipmill.store.session_log import SessionLog, session_resets
 
 KEYS = frozenset({"cause", "session", "at", "resets_at", "notified", "lifted"})
+CREDENTIAL_LOCK = "credential.lock"  # the flock every write of a credential's pause takes (#3871)
 
 
 def pauses_dir(environ: Mapping[str, str], home: Path) -> Path:
@@ -54,7 +56,9 @@ def load_pause(folder: Path, credential: str) -> CredentialPause | None:
 
 
 def save_pause(folder: Path, credential: str, pause: CredentialPause) -> None:
-    write(pause_path(folder, credential), pause.record())
+    """The credential's pause written under the folder's flock, which every gate on the host takes"""
+    with locked(folder, CREDENTIAL_LOCK):
+        write(pause_path(folder, credential), pause.record())
 
 
 def note_pause(
@@ -69,13 +73,27 @@ def note_pause(
     """S-089-5: a session's limit or auth end written as its credential's pause, once per session: while
     gate.json keeps naming it, a later tick finds the record, lifted or not, and writes nothing. resets,
     the newest resetsAt its log carries, is read for a limit alone, and ended is when it ended. A dry run
-    writes nothing and returns the pause it would write. None when nothing is written"""
+    writes nothing and returns the pause it would write. None when nothing is written. The record is read again
+    and written under the folder's flock, so a pause another gate wrote since the first read is never lost (#3871)"""
     if not writes(load_pause(folder, credential), session, end):
         return None
     pause = CredentialPause(end, session, resets_at=resets() if end is End.LIMIT else None, at=ended())
-    if not dry_run:
-        save_pause(folder, credential, pause)
+    if dry_run:
+        return pause
+    with locked(folder, CREDENTIAL_LOCK):
+        if not writes(load_pause(folder, credential), session, end):  # another gate wrote one meanwhile
+            return None
+        write(pause_path(folder, credential), pause.record())
     return pause
+
+
+def lift_pause(folder: Path, credential: str, pause: CredentialPause, now: dt.datetime) -> None:
+    """The pause kept, marked lifted at now, under the folder's flock, unless another gate lifted or replaced it
+    since it was read (#3871)"""
+    with locked(folder, CREDENTIAL_LOCK):
+        if load_pause(folder, credential) != pause:
+            return
+        write(pause_path(folder, credential), pause.lifting(now).record())
 
 
 def held_pause(
@@ -97,7 +115,7 @@ def held_pause(
         return None
     reason = holding(found, credential, token, auth, usage, retry, now)
     if reason is None and not dry_run:
-        save_pause(folder, credential, found.lifting(now))
+        lift_pause(folder, credential, found, now)
     return reason
 
 

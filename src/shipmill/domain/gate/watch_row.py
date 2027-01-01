@@ -15,13 +15,16 @@ and a RUNS_ACTIVE row's active one (`run`), an ISSUES row's unsplit spec (`spec`
 PLUGIN_SHADOWING row's finding without its fix (`finding`), an AGENT_SESSION row's holder, the
 gate or the session's kind (`who`), and what the session does (`doing`), and a SHIPMILL_VERSION
 row's latest release (`latest`), what it says of the plugin's installs without their folders
-(`plugin`), the versions that names (`versions`) and the install a session loads (`loads`). A
+(`plugin`), the versions that names (`versions`), the install a session loads (`loads`), the
+project that session loads as (`session`) and whether that install is older than the latest
+release (`behind`). A
 reader in this process takes them, never the detail's words; a row read back from a line (`of`)
 has none of them.
 """
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from shipmill.domain.gate.start_record import Start, start_json
 from shipmill.domain.grammar import TRIAGE_STATE
@@ -147,8 +150,8 @@ class WatchRow(Mapping[str, object]):
     (number, Start) for each of its issues that is a candidate for build work (spec 130,
     S-130-11), which the start predicate reads. expedite, impact and start join no fingerprint
     (S-046-13, D-87). named, people, to_merge, waits, run, spec, finding, who, doing, latest,
-    plugin, versions and loads are what the detail says (#3818), in no comparison and no line:
-    the detail is built from them"""
+    plugin, versions, loads, session and behind are what the detail says (#3818), in no
+    comparison and no line: the detail is built from them"""
 
     state: str
     subject: str
@@ -173,6 +176,8 @@ class WatchRow(Mapping[str, object]):
     plugin: str = field(default="", compare=False, repr=False)
     versions: tuple[str, ...] = field(default=(), compare=False, repr=False)
     loads: tuple[str, str] | None = field(default=None, compare=False, repr=False)
+    session: Path | None = field(default=None, compare=False, repr=False)
+    behind: bool = field(default=False, compare=False, repr=False)
 
     def __getitem__(self, key: str) -> object:
         return self.json()[key]
@@ -283,13 +288,15 @@ def made(
     plugin: str = "",
     versions: tuple[str, ...] = (),
     loads: tuple[str, str] | None = None,
+    session: Path | None = None,
+    behind: bool = False,
 ) -> WatchRow:
     """A row as the watch finds it: an agent's by its state (AGENT), save report_only's, a
     FEEDBACK_DUE under [autonomy] intake = "observe" (spec 074), and needs_agent's, a BASE_RED
     whose reading says so itself (S-079-6). impact None: its read ran no chain walk. named, people,
-    to_merge, waits, run, spec, finding, who, doing, latest, plugin, versions and loads are what its
-    detail says, for a reader in this process (#3818). A row its state can't carry is a
-    programming error, a FIXED state without its fix among them"""
+    to_merge, waits, run, spec, finding, who, doing, latest, plugin, versions, loads, session and
+    behind are what its detail says, for a reader in this process (#3818). A row its state can't
+    carry is a programming error, a FIXED state without its fix among them"""
     if (people or to_merge or waits) and state != PRS_PARKED:
         raise ValueError(f"only a {PRS_PARKED} row has people, pull requests to merge or waits, not {state}")
     owned: tuple[tuple[object, frozenset[str]], ...] = (
@@ -297,7 +304,7 @@ def made(
         (spec, frozenset({ISSUES})),
         (finding, frozenset({PLUGIN_SHADOWING})),
         (who or doing, frozenset({AGENT_SESSION})),
-        (latest or plugin or versions or loads, frozenset({SHIPMILL_VERSION})),
+        (latest or plugin or versions or loads or session or behind, frozenset({SHIPMILL_VERSION})),
     )
     for value, owners in owned:
         if value and state not in owners:
@@ -334,6 +341,8 @@ def made(
         plugin=plugin,
         versions=versions,
         loads=loads,
+        session=session,
+        behind=behind,
     )
 
 
