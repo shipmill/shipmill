@@ -61,8 +61,8 @@ from shipmill.domain.grammar import (
     REF,
     WINDOW_UNTIL,
 )
+from shipmill.domain.items import issue_origin, label_registry
 from shipmill.domain.items import label as label_names
-from shipmill.domain.items import label_registry
 from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.goal_state import passed_since
@@ -292,6 +292,7 @@ class Facts:
     items_read: bool = True  # #4015: some read here covers the open items, the pull requests included
     titles: Mapping[int, str] = field(default_factory=dict)  # the open items' list's
     outsiders: Mapping[int, bool] = field(default_factory=dict)  # #4016: whether an outsider opened each, as it says
+    untrusted: frozenset[int] = frozenset()  # #4027: the issues the gate's own read leaves to a person (D-16)
     planned: frozenset[int] = frozenset()  # the open items labelled planned: opportunities already accepted
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
@@ -485,7 +486,10 @@ class Placing:
             return Folded(tuple(ref.number for ref in linked))
         if number in self.offered and not linked:  # no UPGRADE_PENDING row: it was put off (S-014-10)
             return Theirs(On.PERSON_TAKES_UP)
-        return self.by_state(issue)
+        where = self.by_state(issue)
+        # #4027: no agent takes up an issue the gate reads UNTRUSTED, whatever an attended read made of it
+        outsiders = isinstance(where, Agents) and number in self.facts.untrusted
+        return Yours(StepAction.DO, REVIEW_OUTSIDER) if outsiders else where
 
     def own(self, ref: ItemRef) -> bool:
         return ref.repo.casefold() == self.repo.casefold()
@@ -495,6 +499,8 @@ class Placing:
         match issue.state:
             case "UNTRUSTED":
                 return Yours(StepAction.DO, REVIEW_OUTSIDER)
+            case issue_origin.PROPOSED:
+                return Yours(StepAction.DO, note)
             case "UPSTREAM_UNOWNED":
                 return Yours(StepAction.DO, "report it where it belongs, then link it")
             case "WITH_PERSON":

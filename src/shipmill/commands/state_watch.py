@@ -25,7 +25,7 @@ import sys
 import traceback
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -878,6 +878,7 @@ def triage_asked(
     setup = TriageSettings.of(w.settings).setup(
         w.repo, w.asked.bot_login, w.asked.roles, trusted_only=w.asked.trusted_only, standing=standing
     )
+    setup = replace(setup, incident=w.incident_label)  # the fleet's --incident-label over the config's
     return TriageAsked(w.repo, setup, roles=w.asked.role, wip=wip, labels=tuple(labels), patch=patch, keep_facts=False)
 
 

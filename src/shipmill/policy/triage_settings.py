@@ -5,19 +5,21 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Self
 
+from shipmill.domain.items import label
 from shipmill.domain.items.item_rules import Roles, Setup
 from shipmill.policy.settings import Settings
 
 
 @dataclass(frozen=True, slots=True)
 class TriageSettings:
-    """The product's home, whether this repo is one, [agents] parked_days (spec 092) and the self-found
-    hold's date (spec 165). A checkout without a config has the defaults"""
+    """The product's home, whether this repo is one, [agents] parked_days (spec 092), the self-found
+    hold's date (spec 165) and [operate] incident_label. A checkout without a config has the defaults"""
 
     home: str | None = None
     coordinates: bool = False  # this repo is its product's home, which names its components
     parked_days: int = 0
     self_found_since: dt.date | None = None
+    incident: str = label.INCIDENT
 
     @classmethod
     def of(cls, settings: Settings | None) -> Self:
@@ -29,6 +31,7 @@ class TriageSettings:
             coordinates=product is not None and bool(product.repos),
             parked_days=0 if agents is None else agents.parked_days,
             self_found_since=None if agents is None else agents.self_found_held_since,
+            incident=settings.operate.incident_label,
         )
 
     def home_of(self, repo: str) -> str | None:
@@ -54,4 +57,5 @@ class TriageSettings:
             roles=roles,
             parked_days=self.parked_days if standing else 0,
             self_found_since=self.self_found_since if standing else None,
+            incident=self.incident,
         )

@@ -234,16 +234,12 @@ def nodes(found: Mapping[str, Any], key: str, where: str) -> list[dict[str, Any]
 
 
 def trusted_item(node: Mapping[str, Any], bot_login: str | None) -> bool:
-    """The watch's trust (D-16, D-30): an item an OWNER, MEMBER, or COLLABORATOR opened, or the --bot-login,
-    or the release workflow's own upgrade issue; nobody else's is on the queue"""
+    """The watch's trust (D-16): an item an OWNER, MEMBER, or COLLABORATOR opened, or the --bot-login, or an
+    issue the release workflow opened that any session may take up (issue_origin.KINDS); nobody else's is on
+    the queue"""
     if item_text.trusted(item_text.login(node["author"]), str(node["authorAssociation"]), bot_login):
         return True
-    author = node.get("author")
-    if node["__typename"] != "Issue" or not author:
-        return False
-    if not triage_text.workflow_opener(item_text.login(author), author.get("__typename") == "Bot"):
-        return False
-    return triage_text.workflow_upgrade(item_text.login(author), True, item_text.issue_labels(node), node["body"])
+    return node["__typename"] == "Issue" and triage_text.written_node(node, bot_login).any_session
 
 
 def labelled_since(node: Mapping[str, Any], label: str, where: str) -> dt.datetime | None:

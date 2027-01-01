@@ -222,6 +222,7 @@ def every_state() -> str:
         *("NEEDS_PR", "AGENT_DRAFT", "IN_PROGRESS", "AGENT_DRAFT_HELD", "WITH_PERSON", "BLOCKED"),
         *("TRIAGED", "POSTPONED", "UPSTREAM_UNOWNED", "UPSTREAM", "NEEDS_DECISION", "UNTRUSTED"),
         *("MARKER_MALFORMED", "UNREAD", "LEGACY"),  # spec 160's, numbered after main's 36
+        *("PROPOSED", "INCIDENT"),  # #4027's
     ]
     named = [(n, s) for n, s in enumerate(order, start=1) if s is not None]
     assert sorted(s for _, s in named) == sorted(item_rules.STATE_ROWS)

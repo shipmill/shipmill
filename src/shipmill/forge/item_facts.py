@@ -21,6 +21,7 @@ from typing import Any
 from shipmill.domain import author as authors
 from shipmill.domain.author import app_of
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import issue_origin
 from shipmill.domain.items.item import (
     Closed,
     ItemFacts,
@@ -105,7 +106,7 @@ from shipmill.domain.items.item_text import whole_thread as whole_thread
 from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.pull_plan import goals_served
-from shipmill.domain.items.triage_text import workflow_opener, workflow_upgrade
+from shipmill.domain.items.triage_text import written_node, wrote_node
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
 
@@ -358,14 +359,14 @@ def pull_depends(
 def body_facts(node: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> TextFacts | None:
     """Spec 160 part 3: an item's body as the prose rule reads it, its native facts and markers,
     never its text; None for a read that gave no body or no createdAt. D-62: where the App is set
-    (``app``), a body by anyone else is a person's, whatever lines it carries"""
+    (``app``), a body by anyone else is a person's, whatever lines it carries, save the opening pairs of an
+    issue of shipmill's own kind that the workflows' Bot opened (#4027)"""
     body, created = node.get("body"), node.get("createdAt")
     if not isinstance(body, str) or not created:
         return None
     author = author_of(node)
     at = timestamp(str(created)).astimezone(UTC)
-    marks, malformed = text_marks(body, author, at, repo, app)
-    own = own_text(body, author, app)
+    own, marks, malformed = issue_origin.body_marks(body, author, at, repo, app)
     return TextFacts(CommentRef(None), author, at, edited_at(node), own, marks, malformed)
 
 
@@ -376,12 +377,9 @@ def remarks(comments: Sequence[Mapping[str, Any]], repo: tuple[str, str], app: s
 
 
 def upgrade_node(issue: Mapping[str, Any]) -> bool:
-    """triage_text.workflow_upgrade over an issue's node (D-30, #3430): its author read first,
-    its labels and body only for the Bot github-actions[bot]'s, as the rule reads them"""
-    author = issue.get("author")
-    if not author or not workflow_opener(login(author), author.get("__typename") == "Bot"):
-        return False
-    return workflow_upgrade(login(author), True, issue_labels(issue), issue["body"])
+    """Whether the workflows' Bot opened an issue any session may take up, a config upgrade's: a kind of
+    issue_origin.KINDS over its node, whose labels and body are read for that Bot's issue alone (#3430)"""
+    return wrote_node(issue).workflow and written_node(issue, None).any_session
 
 
 def relation_refs(issue: Mapping[str, Any], field: str) -> tuple[ItemRef, ...]:

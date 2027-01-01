@@ -36,11 +36,11 @@ from shipmill.domain.gate.watch_waits import Subject, moment_of
 from shipmill.domain.grammar import JOBS_UNREADABLE, NO_INTEGRATION_ACCESS, SUBJECT_ALIAS, VERSION_TAG, WORK_BRANCH
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.item_rules import DECIDED_LABEL, Comment, comment_tuples
-from shipmill.domain.items.item_text import GHOST, Ref, trusted
-from shipmill.domain.items.item_text import login as login_of
+from shipmill.domain.items.item_text import GHOST, Ref
+from shipmill.domain.items.triage_text import written_node
 from shipmill.forge import whole_reads
 from shipmill.forge.gh_call import GH_FIELDS
-from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends, upgrade_node
+from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends
 from shipmill.forge.triage_queries import states_query
 from shipmill.forge.triage_reads import VETO_WINDOW, gh_thread_read, read_states
 
@@ -780,8 +780,8 @@ def proposed_titles(read: Read, repo: str, bot_login: str | None) -> frozenset[s
 
 def upgrade_untrusted(read: Read, repo: str, numbers: Sequence[int], bot_login: str | None) -> frozenset[int]:
     """#2494: the upgrade issues among numbers whose opener --trusted-only doesn't trust, by the triage
-    read's own rule (an OWNER, MEMBER, or COLLABORATOR, the --bot-login, or the release workflow's
-    upgrade issue, D-30), from one GraphQL read of their openers, so the sweep makes no triage read to
+    read's own rule (issue_origin.origin: a trusted person, the --bot-login, or the release workflow's
+    upgrade issue), from one GraphQL read of their openers, so the sweep makes no triage read to
     learn it. No query without a number"""
     wanted = sorted(set(numbers))
     if not wanted:
@@ -793,8 +793,7 @@ def upgrade_untrusted(read: Read, repo: str, numbers: Sequence[int], bot_login: 
         issue = issues[f"n{n}"]
         if issue is None:
             raise WatchRefused(f"{repo}#{n} is no issue")
-        opener, association = login_of(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-        if not trusted(opener, association, bot_login) and not upgrade_node(issue):
+        if not written_node(issue, bot_login).any_session:
             found.add(n)
     return frozenset(found)
 

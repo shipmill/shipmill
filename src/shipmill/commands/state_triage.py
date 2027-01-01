@@ -711,7 +711,6 @@ class Asked:
     stable: re.Pattern[str] = field(default_factory=lambda: re.compile(STABLE))
     roles: tuple[str, ...] = ()
     hold_label: str = "release-blocker"
-    incident_label: str = closed_rules.INCIDENT_LABEL
     closed: int = 20
     wip: int | None = None
     labels: tuple[str, ...] = ()
@@ -749,6 +748,7 @@ class Asked:
             self.stable.pattern,
             setup.parked_days,
             setup.self_found_since,
+            setup.incident,
         )
 
 
@@ -922,7 +922,7 @@ class Run:
             data,
             asked.closed,
             asked.hold_label,
-            asked.incident_label,
+            asked.setup.incident,
             bot,
             asked.setup.answerers(),
             [triage_facts.readable_closed(issue, asked.pair, bot) for issue in recent],
@@ -1226,6 +1226,7 @@ def asked_of(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Asked
         roles,
         args.parked_days,
         args.self_found_since,
+        args.incident_label,
     )
     return Asked(
         repo,
@@ -1233,7 +1234,6 @@ def asked_of(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Asked
         stable,
         tuple(args.role or ()),
         args.hold_label,
-        args.incident_label,
         args.closed,
         args.wip,
         tuple(args.label),

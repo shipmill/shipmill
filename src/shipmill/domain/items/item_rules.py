@@ -22,7 +22,16 @@ from shipmill.domain import author as authors
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GOAL_ID, NON_GOAL_ID, SEGMENT, glob_regex
-from shipmill.domain.items import answers, command_marks, item_marks, item_text, label_registry, plan_rule, readings
+from shipmill.domain.items import (
+    answers,
+    command_marks,
+    issue_origin,
+    item_marks,
+    item_text,
+    label_registry,
+    plan_rule,
+    readings,
+)
 from shipmill.domain.items import label as labels_of
 from shipmill.domain.items.clause import UNHELD, HoldState
 from shipmill.domain.items.holder import Holder
@@ -67,7 +76,7 @@ from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer, RepoReads, TagDiff, no_checkout
 from shipmill.domain.items.source import ItemSource, Known, Unread
 from shipmill.domain.items.state import PLAN_ROW, UNREAD, Derivation, PullRow, Triaged, relays_done
-from shipmill.domain.marks import codec, config_marks, plan_marks, question_family, thread_marks
+from shipmill.domain.marks import codec, plan_marks, question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import FILED_KIND, READINGS_KIND, CommentRef, Marker, Token
 from shipmill.domain.marks.question_family import is_decided, is_question, is_relay
@@ -129,10 +138,7 @@ DECISION_LABEL = labels_of.NEEDS_DECISION  # references/needs-decision.md
 # A report of a fault another repo owns, or a stand-in for another repo's work (spec 038): it
 # waits outside, for the product's coordinator or, without one, the maintainer
 UPSTREAM_LABEL = label_registry.UPSTREAM
-# A config upgrade's issue (spec 014), as the release workflow opens it: shipmill's
-# github.UPGRADE_LABEL, and the upgrade pair that opens its body (config_marks)
-UPGRADE_LABEL = label_registry.UPGRADE
-WORKFLOW_BOT = "github-actions[bot]"  # who the release workflow writes as
+UPGRADE_LABEL = label_registry.UPGRADE  # a config upgrade's issue (spec 014), a kind of issue_origin.KINDS
 
 
 LONGEST_WINDOW = dt.timedelta(hours=168)  # veto_hours' ceiling (spec 030)
@@ -2254,9 +2260,11 @@ def gate_rule(
     trusted_only: bool,
     home: str | None = None,
     maintainers: answers.Maintainers = None,
+    incident: str = labels_of.INCIDENT,
 ) -> tuple[str, str] | None:
     """#2915, S-158-6: the triage read's gate over an issue's facts, reading no GitHub and no
-    text. UNTRUSTED (with trusted_only), then UPSTREAM, then NEEDS_DECISION or DECIDED, then
+    text. UNTRUSTED (with trusted_only) or the state of a kind shipmill opened (#4027,
+    issue_origin.KINDS), then UPSTREAM, then NEEDS_DECISION or DECIDED, then
     VETOED, each read before any other state; None when none holds, and the issue reads as
     classify_open says. DECIDED comes first so the reply is acted on, whatever its text links
     (#309). An upstream report waits outside whatever its labels and holds (spec 038); ``home``
@@ -2264,8 +2272,10 @@ def gate_rule(
     relayed one naming one of ``maintainers`` too (D-103), which with None, no roles given, is nobody's"""
     author = facts.author if facts.author is not None else Author(GHOST, Association.NONE)
     association = author.association.value
-    if trusted_only and not trusted(author.login, association, bot_login) and not upgrade_issue(facts):
-        return "UNTRUSTED", f"opened by @{author.login} ({association.lower()})"
+    wrote = issue_origin.Wrote(author.login, association, author.bot)
+    opened = written_rule(facts, bot_login, incident).verdict(wrote, trusted_only)
+    if opened is not None:
+        return opened
     labels = facts.labels
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         remarks = facts.comments
@@ -2284,17 +2294,13 @@ def gate_rule(
     return None
 
 
-def upgrade_issue(facts: ItemFacts) -> bool:
-    """workflow_upgrade over facts (D-30): opened by the Bot github-actions[bot], labelled
-    shipmill-upgrade, its body opened by an upgrade pair (its marks, S-160-18)"""
-    author = facts.author
-    if author is None or not author.bot or not same_login(author.login, WORKFLOW_BOT):
-        return False
-    body = facts.body
-    opened = body is not None and any(
-        m.kind == config_marks.UPGRADE and m.spot is not None and m.spot.head for m in body.marks
-    )
-    return UPGRADE_LABEL in facts.labels and opened
+def written_rule(facts: ItemFacts, bot_login: str | None, incident: str = labels_of.INCIDENT) -> issue_origin.Written:
+    """issue_origin.origin over an issue's facts: who wrote it, and its kind's row where shipmill did"""
+    author = facts.author if facts.author is not None else Author(GHOST, Association.NONE)
+    wrote = issue_origin.Wrote(author.login, author.association.value, author.bot)
+    marks = () if facts.body is None else facts.body.marks
+    opened = issue_origin.Opened(facts.labels, issue_origin.fact_pairs(marks))
+    return issue_origin.origin(wrote, lambda: opened, bot_login, incident)
 
 
 def remark_person(remark: Remark, bot_login: str | None) -> bool:
@@ -2838,6 +2844,26 @@ STATES = (
     _row("UPSTREAM", None, None, None, "elsewhere", None, "an upstream report linked to the owning repo", "session"),
     _row("NEEDS_DECISION", None, None, None, "maintainer", "decide", "the needs-decision label", "session"),
     _row(
+        issue_origin.PROPOSED,
+        None,
+        None,
+        None,
+        "maintainer",
+        "decide",
+        "a release or a deploy shipmill proposes, by its author, label and opening pair",
+        "event",
+    ),
+    _row(
+        issue_origin.INCIDENT,
+        None,
+        None,
+        None,
+        "agent",
+        "triage",
+        "with --trusted-only, an incident shipmill opened, by its author, label and opening pair",
+        "event",
+    ),
+    _row(
         "UNTRUSTED",
         None,
         None,
@@ -2849,6 +2875,8 @@ STATES = (
     ),
 )
 STATE_ROWS = {r.name: r for r in STATES}
+NO_LINKS = issue_origin.STATES | {"UNTRUSTED"}
+"""The states of an issue no session acts on by its text, so no loop is read from its links"""
 
 
 def held_by(row: Mapping[str, Any], roles: Roles | None) -> str:
@@ -2994,6 +3022,7 @@ class Setup:
     parked_days: int = 0
     # Spec 165: --self-found-since, the config's [agents] self_found_held_since; None, no hold
     self_found_since: dt.date | None = None
+    incident: str = labels_of.INCIDENT  # --incident-label, the config's [operate] incident_label
 
     def __post_init__(self) -> None:
         if self.bot_login is not None and not self.bot_login.strip():
@@ -3194,7 +3223,8 @@ def read_state(
     prose_held then holds it UNREAD (#3045)"""
     gate = context.gates[number]
     if gate is not None:
-        return prose_held(gate, facts, setup.bot_login, None)
+        # #4027: no text on an issue of shipmill's own kind hands it to a session its row keeps from it
+        return gate if gate[0] in issue_origin.STATES else prose_held(gate, facts, setup.bot_login, None)
     bot = setup.bot_login
     if facts is None and issue is None:
         raise ValueError(f"#{number}: the state rule reads an issue's facts or its node")
@@ -3593,10 +3623,12 @@ def facts_context(
     }
     bot = setup.bot_login
     gates = {
-        n: owned_rule(gate_rule(f, bot, setup.trusted_only, setup.home, setup.answerers()), f, setup.home, bot)
+        n: owned_rule(
+            gate_rule(f, bot, setup.trusted_only, setup.home, setup.answerers(), setup.incident), f, setup.home, bot
+        )
         for n, f in opens.items()
     }
-    untrusted = {n for n, g in gates.items() if g is not None and g[0] == "UNTRUSTED"}
+    untrusted = {n for n, g in gates.items() if g is not None and g[0] in NO_LINKS}
     loops = loops_of({n: cycle_facts(f, bot) for n, f in opens.items()}, here, untrusted)
     builds = {n: item_marks.builds_of(f) for n, f in opens.items()}
     decided = reads.decided(repo, now) if any(builds.values()) else ()

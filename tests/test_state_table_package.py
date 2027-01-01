@@ -47,6 +47,7 @@ PINNED = {
             "OFF_MILESTONE",
             "PARKED_DUE",
             "OPPORTUNITY_CLOSED",
+            "INCIDENT",  # #4027: an unattended triage leaves it to the incident row of the watch
         ),
         "to triage",
     ),
@@ -65,6 +66,7 @@ STATE_PLACES = {
     "POSTPONED": "waits_on_others time",  # with no condition: the next stable release (spec 061)
     "UPSTREAM": "waits_on_others upstream",
     "NEEDS_DECISION": "waits_on_you answer",
+    "PROPOSED": "waits_on_you do",  # #4027: start the release or the deploy, or decline it
     "UNTRUSTED": "waits_on_you do",
     "UPSTREAM_UNOWNED": "waits_on_you do",
     # closed issues triage must still look at

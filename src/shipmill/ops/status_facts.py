@@ -103,6 +103,7 @@ class Shown:
     parts: tuple[Part, ...]
     unplaced: tuple[int, ...] = ()
     goals_at: dt.datetime | None = None  # #3993: when the goals' report its rows give was read
+    untrusted: frozenset[int] = frozenset()  # #4027: the issues the gate's readings leave to a person (D-16)
 
     @property
     def partial(self) -> bool:
@@ -457,4 +458,5 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     ]
     people = None if report is None else report.people
     goals_at = full if goals is None else goals.at
-    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at)
+    untrusted = frozenset(i.number for i in (() if readings is None else readings.issues) if i.state == UNTRUSTED)
+    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at, untrusted)

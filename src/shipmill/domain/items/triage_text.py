@@ -10,8 +10,10 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SPEC_FILE, SPEC_STATUS, SPEC_TITLE
-from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items import issue_origin, item_marks, readings
+from shipmill.domain.items import label as labels_of
 from shipmill.domain.items.answers import Maintainers, Turn, open_question, standing
+from shipmill.domain.items.issue_origin import Opened, Written, Wrote
 from shipmill.domain.items.item import Remark
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
@@ -19,9 +21,7 @@ from shipmill.domain.items.item_rules import (
     GITHUB_TIME,
     OPPORTUNITY_LABEL,
     UNOWNED_NOTE,
-    UPGRADE_LABEL,
     UPSTREAM_LABEL,
-    WORKFLOW_BOT,
     Comment,
     assignees,
     check_seen,
@@ -50,11 +50,9 @@ from shipmill.domain.items.item_text import (
     login,
     loose_labels,
     refused_id,
-    same_login,
     triage_comments,
     trusted,
 )
-from shipmill.domain.items.label import Labels
 from shipmill.domain.marks import config_marks, question_family
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.reference import ItemRef
@@ -178,22 +176,21 @@ def unread_upgrade(body: str) -> bool:
     return config_marks.unread(body, config_marks.UPGRADE)
 
 
-def workflow_opener(who: str, bot: bool) -> bool:
-    """D-30's opener: the Bot github-actions[bot], a User of a like name never; asked before an
-    issue's labels and body are read, so only its issue's are (#3430)"""
-    return bot and same_login(who, WORKFLOW_BOT)
+def written_node(issue: Mapping[str, Any], bot_login: str | None, incident: str = labels_of.INCIDENT) -> Written:
+    """issue_origin.origin over an issue's node: who wrote it, and its kind's row where shipmill did. Its labels
+    and body are read for the App's and the workflows' Bot's issue alone (#3430)"""
+
+    def opened() -> Opened:
+        return Opened(issue_labels(issue), issue_origin.text_pairs(issue.get("body") or ""))
+
+    return issue_origin.origin(wrote_node(issue), opened, bot_login, incident)
 
 
-def workflow_upgrade(who: str, bot: bool, labels: Labels, body: str | None) -> bool:
-    """D-30: an issue the release workflow opened for a config upgrade, which an unattended
-    session takes up too: authored by the Bot github-actions[bot] (a User of a like name
-    never counts), labelled shipmill-upgrade, opened by the upgrade pair. Any other
-    github-actions[bot] issue stays untrusted, a legacy one with no pair too. #3430: it reads
-    its opener's login (as login() spells it) and whether a Bot, its labels and its body, as the
-    caller read them (forge's upgrade_node over a node)"""
-    if not workflow_opener(who, bot):
-        return False
-    return UPGRADE_LABEL in labels and body is not None and upgrade_id(body) is not None
+def wrote_node(issue: Mapping[str, Any]) -> Wrote:
+    """An issue's author as its node gives it"""
+    author = issue.get("author")
+    bot = (author or {}).get("__typename") == "Bot"
+    return Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
 
 
 def direction_issue(issue: dict[str, Any], bot_login: str | None) -> bool:
@@ -300,8 +297,8 @@ def remark_notes(remarks: Sequence[Remark], bot_login: str | None) -> list[dict[
     ]
 
 
-def node_labels(node: dict[str, Any]) -> Labels:
-    return Labels.of(str(n["name"]) for n in ((node.get("labels") or {}).get("nodes") or []))
+def node_labels(node: dict[str, Any]) -> labels_of.Labels:
+    return labels_of.Labels.of(str(n["name"]) for n in ((node.get("labels") or {}).get("nodes") or []))
 
 
 def check_waiting(
@@ -346,24 +343,21 @@ def gated(
     trusted_only: bool,
     home: str | None = None,
     maintainers: Maintainers = None,
+    incident: str = labels_of.INCIDENT,
 ) -> tuple[str, str] | None:
     """gate_rule's reading of an issue's node, from its text: the triage read itself reads
     gate_rule over the node's facts (#2915), and this stays for a caller holding a node with no
     facts read from it, such as one read without its comments' times. Each state as gate_rule
     says; tests/test_s158_triage_facts.py holds the two equal"""
-    author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-    bot = (issue.get("author") or {}).get("__typename") == "Bot"
-    if (
-        trusted_only
-        and not trusted(author, association, bot_login)
-        and not (workflow_opener(author, bot) and workflow_upgrade(author, bot, issue_labels(issue), issue.get("body")))
-    ):
-        return "UNTRUSTED", f"opened by @{author} ({association.lower()})"
+    wrote = wrote_node(issue)
+    opened = written_node(issue, bot_login, incident).verdict(wrote, trusted_only)
+    if opened is not None:
+        return opened
     labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue, bot_login)
         own = readings.own_body(issue, bot_login)
-        body = node_body_turn(issue.get("body"), author, association, own, bot_login)
+        body = node_body_turn(issue.get("body"), wrote.login, wrote.association, own, bot_login)
         if UPSTREAM_LABEL in labels:
             asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers, body=body)
             return "UPSTREAM", upstream_note(home, asks)
