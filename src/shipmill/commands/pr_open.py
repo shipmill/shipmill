@@ -1,20 +1,57 @@
 """`shipmill pr open`: open an agent's pull request with its plan"""
 
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, body_of, desk, item_number
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.red_base import OpenItem
+from shipmill.forge import merge_reads
+from shipmill.forge.branch_gh import paged
 from shipmill.forge.pull_hub import PullHub
-from shipmill.forge.writer import AS_HOST, OneCall
+from shipmill.forge.writer import AS_HOST, OneCall, Writer
 from shipmill.host.pull_branch import PullBranch
 from shipmill.ops.pr_open import NAME, PlanKind, PrOpen, PullOpened, pr_open
 
 HELP = "open an agent's pull request, its body composed from its text, its plan and its origin"
 
 
-def run(argv: Sequence[str], at: At[object] = desk) -> ops.Effect[PullOpened]:
+class _Reads:
+    """`forge.branch_gh.BranchReads` as the identity that writes"""
+
+    def __init__(self, writer: Writer) -> None:
+        self._writer = writer
+        self.owner, _, self.name = writer.repo.partition("/")
+
+    def _text(self, args: list[str]) -> str:
+        return self._writer.read("api", *(arg.replace("{owner}/{repo}", self._writer.repo) for arg in args))
+
+    def json(self, args: list[str]) -> object:
+        try:
+            found: object = json.loads(self._text(args))
+        except json.JSONDecodeError as error:
+            raise ShipmillError(f"gh api {' '.join(args)[:200]} printed no JSON: {error}") from None
+        return found
+
+    def lines(self, path: str, jq: str) -> list[dict[str, Any]]:
+        try:
+            return [json.loads(line) for line in self._text(paged(path, jq)).splitlines() if line.strip()]
+        except json.JSONDecodeError as error:
+            raise ShipmillError(f"gh api {path} printed no JSON: {error}") from None
+
+
+def open_repairs(writer: Writer) -> list[OpenItem]:
+    """The repo's open issues and pull requests with the runs their `item repairs=` pairs name (#3961)"""
+    return merge_reads.open_items(_Reads(writer))
+
+
+def run(
+    argv: Sequence[str], at: At[object] = desk, open_items: Callable[[Writer], Sequence[OpenItem]] = open_repairs
+) -> ops.Effect[PullOpened]:
     parser = arguments(NAME, f"{HELP[0].upper()}{HELP[1:]}.")
     add = parser.add_argument
     add("--title", required=True, help="the pull request's title, on one line")
@@ -66,4 +103,5 @@ def run(argv: Sequence[str], at: At[object] = desk) -> ops.Effect[PullOpened]:
     elif not given.dry_run:
         here.writer.ready()
     tree = PullBranch(here.top, f"shipmill {NAME}")
-    return here.carry(lambda: pr_open(PullHub(here.writer), tree, given, here.writer.environ))
+    writer = here.writer
+    return here.carry(lambda: pr_open(PullHub(writer), tree, given, writer.environ, lambda: open_items(writer)))
