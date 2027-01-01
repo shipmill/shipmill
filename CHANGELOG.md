@@ -7,6 +7,25 @@ bot.
 
 ## [Unreleased]
 
+## [0.464.0] - 2027-01-01
+
+### Changed
+
+- In a headless gate session, the delivery hook now refuses the session's own `git commit` and its own `git switch` or `checkout` to a branch in the gate's checkout, and names a worktree of its own instead (`git worktree add tmp/<name> origin/main`); `switch --detach`, a checkout of a commit, file restores, and every read still pass, so a gate session can no longer leave the checkout on a branch that every later tick refuses (D-264, superseding D-155) (#3955)
+
+### Fixed
+
+- `state watch` no longer reads a pull request's question asked again at a new head as answered by the answer to the older one: like the merge gate, it counts an earlier repeat's answer only at the same head, so it lists the pull request as waiting on a decision rather than under PRS_OPEN (#3959)
+
+### Added
+
+- `script changelog-guard check` reports, with exit 1, a test file the pull request adds or changes whose text names a changelog fragment in the tree, its `README.md` aside, one line naming the test file and the fragment: the stable release folds the fragments into the changelog before its CI runs, so such a test passed every pull request and release candidate and failed only the stable release. A test names a fragment by its path from the repo's root (`<fragments folder>/<name>.md`) or by a path built from parts, the fragment's file name quoted in a file that also quotes the fragments folder's name (`ROOT / "changelog.d" / "<name>.md"`). A test file is one named as a test (`test_x.py`, `x_test.go`, `x_spec.rb`, `x.test.ts`, `x.spec.js`, `XTest.java`) or under `__tests__/`; a fixture that builds its own fragments folder under a temporary path, with a name no real fragment has, passes (#3962)
+- `shipmill factory --json` names the folder the gate's launchd job runs in as the gate check's `checkout`, read from the job's own definition (its `--repo`, else its WorkingDirectory), for the states `on`, `off`, `failing` and `stalled`, and null for `missing` or where no launchd job is read; the text line is unchanged (#3966)
+
+### Breaking
+
+- `shipmill status` answers with one object: what runs, what waits on you with the step to take, what waits on others, what comes next, how each open goal stands and what stops the machinery. Each open item is counted once, `--limit` cuts the lists (5 by default) and never the totals, `--section <name>` prints one part with only its own reads, and `--schema` prints the JSON Schema that describes every field. The text is worked out from the same object. The verdict says WORKING only while something runs, READY when an agent has work that nothing runs, and UNKNOWN when nothing was found but a part was never read here; a newer shipmill release is a notice and no verdict. With `mode = "off"` every read says releases are off. The old JSON keys are gone (`reasons`, `working`, `lines`, `rows`, `autonomy`, `checks`, `notes`, `facts`, `age`, `refused`, `saved_edits`, `items`, `release`, `landed`), and the verdict `WAITS ON YOU` is `WAITS_ON_YOU` in JSON (#3967)
+
 ## [0.463.0] - 2027-01-01
 
 ### Fixed
@@ -6776,7 +6795,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.463.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.464.0...HEAD
+[0.464.0]: https://github.com/shipmill/shipmill/compare/v0.463.0...v0.464.0
 [0.463.0]: https://github.com/shipmill/shipmill/compare/v0.462.1...v0.463.0
 [0.462.1]: https://github.com/shipmill/shipmill/compare/v0.462.0...v0.462.1
 [0.462.0]: https://github.com/shipmill/shipmill/compare/v0.461.0...v0.462.0
