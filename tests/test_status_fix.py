@@ -305,6 +305,15 @@ def test_a_gate_whose_sessions_end_dead_is_stuck_with_the_fix(tail: str, fix: st
     assert shown == fix and what.startswith(f"the gate: {last.partition('; ')[0]}")
 
 
+def test_s011_14_an_unchanged_tick_is_no_gate_problem_and_has_no_fix() -> None:
+    """Amended by #4028: a wait for a retry is a wait, so no `claude --resume <id>` fix"""
+    last = "UNCHANGED: same findings as session s1; retried after 2026-10-08T09:00"
+    found = facts(gate=gate(job=job(last=last)))
+    said = report(found)
+    assert (said.verdict, problems(said), fixes(said)) == (StatusVerdict.IDLE, [], [])
+    assert not any("claude --resume" in line for line in lines(found))
+
+
 def test_s011_14_a_job_without_a_log_points_at_launchd() -> None:
     no_log = dataclasses.replace(FILES, log=None)
     found = report(facts(gate=gate(job=job(last_exit="2", files=no_log))))
