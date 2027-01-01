@@ -98,7 +98,7 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(ws:
     assert [one.fix for one in report(facts(row)).machinery.notices] == [USER_FIX]
     assert f"      fix: {USER_FIX}" in lines(facts(row))
     # state setup
-    (shown, *_) = host_rows.outdated_rows([(r.state, f"{r.subject}: {r.detail}") for r in rows])
+    (shown, *_) = host_rows.outdated_rows(rows)
     assert shown.state == "PLUGIN_OUTDATED" and shown.detail.endswith(f"; {USER_FIX}")
     assert " in /" not in shown.detail.partition("; ")[2]  # no folder named
 

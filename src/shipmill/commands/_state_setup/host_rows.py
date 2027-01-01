@@ -7,17 +7,21 @@ from pathlib import Path
 from shipmill.commands._state_setup.row import Row, State
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_release import PLUGIN, SHIPMILL_REPO
+from shipmill.domain.gate.watch_row import SHIPMILL_VERSION, WatchRow
 from shipmill.policy.agents import Plugin
 from shipmill.policy.plugin_settings import FILE, PluginSettings
 from shipmill.policy.wanted_labels import WantedLabel
 
 INSTALL = f"claude plugin marketplace add {SHIPMILL_REPO} && claude plugin install {PLUGIN} --scope user"
 PRECEDENCE = ("local", "project", "user")  # the most specific install that applies is the one named
-BEHIND = "; a session loads "  # how the watch's version row opens the install a gate session loads
-OLDER = ", older than v"
 
-type Watched = Sequence[tuple[str, str]]
-"""The host's rows as `state watch` reads them: each state, and its subject and detail"""
+type Watched = Sequence[WatchRow]
+"""The host's rows as `state watch` makes them, with the fields of what each detail says (#3818)"""
+
+
+def watch_said(row: WatchRow) -> str:
+    """A watch row as a setup row says it: its subject and detail"""
+    return f"{row.subject}: {row.detail}"
 
 
 def host_install(plugins: object, project: Path) -> tuple[str, str] | None:
@@ -70,19 +74,22 @@ def plugin_rows(
 
 def outdated_rows(watched: Watched) -> list[Row]:
     """The installs that are behind the latest release, the one a gate session loads among them, then those
-    keyed on a folder, which shadow the person's own"""
-    rows = [Row(State.PLUGIN_OUTDATED, said) for state, said in watched if state == "SHIPMILL_OUTDATED"]
-    for state, said in watched:
-        loads = said.partition(BEHIND)[2].partition(";")[0]
-        if state == "SHIPMILL_VERSION" and OLDER in loads:
+    keyed on a folder, which shadow the person's own. The one a session loads comes from the version row's
+    fields, never its detail's words (#3818)"""
+    rows = [Row(State.PLUGIN_OUTDATED, watch_said(row)) for row in watched if row.state == "SHIPMILL_OUTDATED"]
+    for row in watched:
+        if row.state == SHIPMILL_VERSION and row.loads is not None and row.behind:
+            scope, version = row.loads
+            loads = f"{scope} {version} ({row.session}), older than {row.latest}"
             rows.append(Row(State.PLUGIN_OUTDATED, f"gate: a session loads {loads}"))
-    return rows + [Row(State.PLUGIN_SHADOWING, said) for state, said in watched if state == State.PLUGIN_SHADOWING]
+    shadows = [Row(State.PLUGIN_SHADOWING, watch_said(row)) for row in watched if row.state == State.PLUGIN_SHADOWING]
+    return rows + shadows
 
 
 def skill_rows(watched: Watched) -> list[Row]:
     """A row per user skill that answers in place of the plugin's (#236)"""
     none = "no link or copy in ~/.claude/skills or ~/.agents/skills shadows a shipmill skill"
-    shadowed = [Row(State.SKILL_SHADOWED, said) for state, said in watched if state == State.SKILL_SHADOWED]
+    shadowed = [Row(State.SKILL_SHADOWED, watch_said(row)) for row in watched if row.state == State.SKILL_SHADOWED]
     return shadowed or [Row(State.SKILLS_OK, none)]
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from shipmill.commands.state_setup import Machine, Setup, run
 from shipmill.domain.gate.watch_release import PLUGIN
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.forge.person_login import UrllibWeb
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import AppReach, OneCall, Writer
@@ -97,7 +98,7 @@ class Setups:
     hub: FakeHub
     environ: dict[str, str]
     installs: object = None
-    host: list[tuple[str, str]] = field(default_factory=list)  # the watch's rows of the host
+    host: list[WatchRow] = field(default_factory=list)  # the watch's rows of the host
     listings: int = 0  # how often the installs were read
 
     @classmethod
