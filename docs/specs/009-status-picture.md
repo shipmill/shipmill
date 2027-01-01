@@ -42,7 +42,7 @@ shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
     ...
     2 more: uvx shipmill==0.463.0 status --section next --limit all
   goals: 1
-    G-2 not met: p90 9.6 d
+    G-2 not met (p90 9.6 d), 3 open and 2 not read: a change reaches a release within a week
   last landed: https://github.com/shipmill/shipmill/pull/30 2026-10-07 09:12Z
   releases: ok
   default branch: main, checks green
@@ -60,8 +60,11 @@ Each open issue and pull request is counted exactly once, whatever `--limit` say
   it waits on the item that has the step, whose `frees` counts it. Steps about no open item, such as a postmortem
   that is due, are here too, with no `ref`
 - `waits_on_others`: nobody can take a step on it now. `on` says what it waits on: an open `item`, an item of
-  another repository (`upstream`), a held `project`, a `person`, a `time`, a `change` of files, or `nothing` that
-  is named
+  another repository (`upstream`), a held `project`, a `person`, a `time`, a `change` of files or of a condition its
+  note names, or `person_takes_up`: no read here names a condition that would move it, so it stays until a person takes
+  it up. `frees` counts the open items behind it, as a step's does. An issue postponed with no condition waits for
+  the next stable release, which sends it back to triage (spec 061), where the config releases on the stable lane and
+  triage gave the verdict
 - `next`: an agent's work that waits for nothing: `land`, `build`, `verify` or `triage`, in the gate's order, and
   who takes it (`gate`, a running `session`, or `nobody` where no gate would as things are, such as under a hold)
 - `folded`: an issue its open pull request closes, counted as that pull request
@@ -94,12 +97,14 @@ Beside what to do, the answer says what a reader needs to trust it, each in a fi
 - `serves` of a step and of a piece of work: the goals it serves, an issue's by triage's newest verdict, a pull
   request's by the `Serves:` line of its plan. A goal's `open_work` counts both, an issue folded into its pull request
   as that pull request, which serves the goals of both. A plan in a fork's pull request names no goal, since anybody
-  can write one (D-16)
+  can write one (D-16). Beside its total, `open_work` has `unread`: how many open items may serve the goal too, since
+  no read here says their goals. Where no read covers the open items, or says the goals of any, `open_work` is null,
+  never 0
 - `why` of a piece of work that nobody takes: no gate here, a hold, a gate that is unloaded or stopped handing the item
   out, or work no gate takes, such as a goal's plan (D-165)
 - `skipped`: what an answer from kept records left out rather than ask GitHub for it: the workflow runs, and how many
-  open items have goals no read here kept, which `open_work` then misses. It is no part of `unread`, so it
-  changes neither `complete` nor the verdict
+  open items have goals no read here kept, which `open_work` then misses, and how many questions have no date. It is no
+  part of `unread`, so it changes neither `complete` nor the verdict
 
 Checks are `green`, `red`, `running`, `none` (no check ran on the commit) or `unread`. They, the conflicts and when a
 pull request was opened come from the list of the open items, one read the gate makes on each tick and keeps. That
@@ -108,6 +113,10 @@ while the pull request hasn't changed since either. A live read of the list is k
 keeps records, and `oldest_fact_at` counts the list, so no answer shows older checks as newer ones. A default run reads
 nothing more for any of it where the list is kept. `status` doesn't read the repository's security alerts, and its
 schema says so.
+
+A question's `since` is when it was asked, as the item cache has it, or else when a tick of the gate on this host first
+saw it wait (`needs-decision.json`, S-005-12), which can be well after it was asked. A standing measure with no measure to read is
+`unmeasured`.
 
 A newer shipmill release, an outdated plugin, a checkout behind GitHub's branch and a gate its maintainer
 unloaded are `machinery.notices`: worth knowing, and no reason for a verdict.
@@ -261,6 +270,16 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - S-009-51: a default run makes no GitHub call for what S-009-46 to S-009-48 add where the open items' list is kept, and
   the one read of that list where it isn't. The schema says that `status` doesn't read
   the repository's security alerts
+- S-009-52: a goal's `open_work` says in `unread` how many open items its `total` may miss, those no read has placed
+  included, and the text says it beside the count; with the open items unread, or the goals of none known, it is null, and
+  the text says that they weren't read
+- S-009-53: no item waits on `nothing`: one that no read here names a condition for waits on `person_takes_up`, and the
+  text says that a person has to take it up. Such an item that holds others comes first in `waits_on_others`, whose items
+  each say in `frees` how many wait behind them. An issue a verdict postponed with no condition waits on the next stable release
+  where the config releases on the stable lane
+- S-009-54: a standing measure with no measure to read has the state `unmeasured`
+- S-009-55: a question's `since` comes from the item cache, else from the gate's record of the questions that wait;
+  `skipped` says how many questions have neither
 
 ## Out of scope
 
@@ -295,6 +314,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - shipmill/shipmill#3235: S-009-31, S-009-32, S-009-33
 - shipmill/shipmill#3948: S-009-34, S-009-35, S-009-36
 - shipmill/shipmill#3992: S-009-46, S-009-47, S-009-48, S-009-49, S-009-50, S-009-51
+- shipmill/shipmill#4015: S-009-52, S-009-53, S-009-54, S-009-55
 - shipmill/shipmill#3967: S-009-37, S-009-38, S-009-39, S-009-40, S-009-41, S-009-42, S-009-43, S-009-44, S-009-45
 
 ## Verification
@@ -355,3 +375,7 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-49: the `test_s009_49_*` tests of `tests/test_3992_status_health.py`, passing
 - S-009-50: `test_s009_50_work_nobody_takes_says_why_and_other_work_says_nothing`, `test_s009_50_a_reason_goes_with_nobody_alone`, passing
 - S-009-51: the `test_s009_51_*` tests of `tests/test_3992_status_health.py`, passing
+- S-009-52: the `test_s009_52_*` tests of `tests/test_4015_status_unread.py`, passing
+- S-009-53: the `test_s009_53_*` tests of `tests/test_4015_status_unread.py`, passing
+- S-009-54: `test_s009_54_a_standing_measure_with_no_measure_to_read_is_unmeasured_never_held`, passing
+- S-009-55: the `test_s009_55_*` tests of `tests/test_4015_status_unread.py`, passing

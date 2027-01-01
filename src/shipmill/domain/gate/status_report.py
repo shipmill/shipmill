@@ -55,7 +55,7 @@ class On(StrEnum):
     CHANGE = "change"
     TIME = "time"
     UPSTREAM = "upstream"
-    NOTHING = "nothing"
+    PERSON_TAKES_UP = "person_takes_up"  # #4015: no condition is named that would move it
 
 
 class WorkKind(StrEnum):
@@ -79,7 +79,7 @@ class GoalState(StrEnum):
     MET = "met"
     NOT_MET = "not_met"
     NO_DATA = "no_data"
-    HELD = "held"
+    UNMEASURED = "unmeasured"  # #4015: a standing measure with no measure to read
     UNREAD = "unread"
 
 
@@ -168,6 +168,7 @@ class OthersWait:
     title: str | None
     on: On
     waits_for: str | None = None
+    frees: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,10 +228,12 @@ class NextWork:
 
 @dataclass(frozen=True, slots=True)
 class OpenWork:
-    """The open items that serve a goal: an issue by triage's verdict, a pull request by its plan"""
+    """The open items that serve a goal: an issue by triage's verdict, a pull request by its plan; and how many open
+    items total may miss, since no read says all their goals (#4015)"""
 
     total: int
     refs: tuple[ItemRef, ...]
+    unread: int = 0
 
 
 @dataclass(frozen=True, slots=True)

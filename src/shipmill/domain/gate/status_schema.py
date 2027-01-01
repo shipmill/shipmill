@@ -121,8 +121,9 @@ DEFS: Mapping[str, Schema] = {
         frees=count("The open items that wait behind it, through any number of links"),
         since=or_null(
             "time",
-            "Since when it waits: when its question was asked, or for a merge when its pull request was opened; null"
-            " for any other step, or when not known",
+            "Since when it waits: when its question was asked, or the gate on this host first saw it wait where no kept"
+            " read has that, which can be well after it was asked; for a merge, when its pull request was opened. Null"
+            " for any other step, or when no read here says, and skipped then counts the questions",
         ),
         pull_request=or_null("pull_request", "How its open pull request stands; null for a step about none"),
         serves=serves(SERVES),
@@ -142,11 +143,15 @@ DEFS: Mapping[str, Schema] = {
             On,
             "item: another open item, one of the maintainer's steps included. person: an assignee or an author."
             " project: its project is held. change: postponed until a file or a named condition changes. time: a date"
-            " or a window. upstream: an item of another repository. nothing: no condition moves it, only a person",
+            " or a window, such as the next stable release, which sends an item postponed with no condition back to"
+            " triage. upstream: an item of another repository. person_takes_up: no read here names a condition that"
+            " would move it, so it stays until a person takes it up",
         ),
         waits_for=text_or_null(
-            "The item (owner/name#N), login, project's issue, file patterns or date; null when nothing is named"
+            "The item (owner/name#N), login, project's issue, file patterns, condition or date; null when nothing is"
+            " named"
         ),
+        frees=count("The open items that wait behind it, through any number of links, as a step's frees"),
     ),
     "work": fields(
         "One piece of work an agent can take",
@@ -173,17 +178,25 @@ DEFS: Mapping[str, Schema] = {
             GoalState,
             "written: no project of it is open. planned: one is. overdue: past its date and not reviewed"
             " as of the goals' last read; a review since shows on the next full read. For a standing measure"
-            " met, not_met, no_data, or held when it has no measure to read. unread: no read here covers it",
+            " met, not_met, no_data, or unmeasured when it has no measure to read. unread: no read here covers it",
         ),
         reading=text_or_null("The measure's last value"),
         by=text_or_null("Its horizon, a date or a release; null for a standing measure"),
-        open_work=or_null("open_work", "The open items that serve it; null when no read here says the goals of any"),
+        open_work=or_null(
+            "open_work",
+            "The open items that serve it; null when the open items weren't read, or no read here says the goals of"
+            " any",
+        ),
     ),
     "open_work": fields(
         "The open items that serve a goal: issues by triage's newest verdict, pull requests by their plan. An"
         " issue left out because its open pull request is counted instead (folded) counts as that pull request",
         total=count(TOTAL),
         refs=many("ref", f"{FIRST}, the newest first"),
+        unread=count(
+            "The open items whose goals no read here says, or not all of them, so any of them may serve it too; the"
+            " same number for every goal. total is the whole count only when this is 0"
+        ),
     ),
     "landed": fields(
         "A merged pull request",
@@ -204,8 +217,8 @@ DEFS: Mapping[str, Schema] = {
         items=many("step", FIRST),
     ),
     "waits_on_others": fields(
-        "Open items that wait on something else, those behind a step of the maintainer's included, the one that holds"
-        " most first",
+        "Open items that wait on something else, those behind a step of the maintainer's included. First the ones that"
+        " hold others and that only a person taking them up would move, then the one that holds most",
         total=count(TOTAL),
         by_on=split(On),
         items=many("wait", FIRST),
@@ -244,8 +257,9 @@ DEFS: Mapping[str, Schema] = {
         "type": "array",
         "items": {"type": "string"},
         "description": "What this run left out rather than ask GitHub for it, so the answer says nothing of it: the"
-        " workflow runs, and how many open items have goals no read here kept, which open_work then leaves out. It"
-        " changes neither complete nor the verdict. `status --fresh` reads the runs and each pull request's goals; an"
+        " workflow runs, how many open items have goals no read here kept, which open_work then leaves out, and how"
+        " many questions have no date. It changes neither complete nor the verdict. `status --fresh` reads the runs and"
+        " each pull request's goals; an"
         " issue's come with the gate's next read of it",
     },
     "unread": {
