@@ -186,7 +186,7 @@ def test_s048_13_a_stalled_tick_is_stuck_with_its_fix() -> None:
     assert check.fixes == (STALL_FIX,)
     found = report(facts(gate=stalled))
     assert found.verdict is StatusVerdict.STUCK
-    assert found.machinery.problems == (Problem(ProblemKind.GATE, f"the gate: {shown}", STALL_FIX),)
+    assert found.machinery.problems == (Problem(ProblemKind.GATE, f"the gate: {shown.replace('NEW ', '')}", STALL_FIX),)
 
 
 @pytest.mark.parametrize(

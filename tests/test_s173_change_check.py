@@ -21,10 +21,14 @@ RECORDED: dict[str, Any] = {found["case"]: found for found in json.loads(RECORD.
 def as_asked_now(found: dict[str, Any]) -> dict[str, Any]:
     """The fields asked for since 0.415.1, each in the same query: the last landed pull request's title (#3948), which
     these answers, recorded without it, don't give, and when a listed pull request was opened and whether it conflicts
-    (#3992), which the change doesn't depend on"""
+    (#3992), and who opened each listed item (#4016), which the change doesn't depend on"""
     text = json.dumps(found).replace("nodes { number mergedAt }", "nodes { number title mergedAt }")
     asked = "headRefOid headRefName isCrossRepository"
     text = text.replace(f"{asked} commits(", f"{asked} createdAt mergeable commits(")
+    text = text.replace(
+        "nodes { number title updatedAt labels(",
+        "nodes { number title updatedAt author { __typename login } authorAssociation labels(",
+    )
     wanted: dict[str, Any] = json.loads(text)
     gave = wanted.get("gave")
     flight = gave.get("flight") if isinstance(gave, dict) else None
@@ -34,6 +38,7 @@ def as_asked_now(found: dict[str, Any]) -> dict[str, Any]:
     for item in items.values() if isinstance(items, dict) else ():
         pulled = item["kind"] == "pull"
         item |= {"opened": item["updated"] if pulled else None, "conflicts": False if pulled else None}
+        item["author"] = {"login": "amy", "association": "MEMBER", "bot": False}
     return wanted
 
 

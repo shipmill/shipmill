@@ -310,8 +310,9 @@ class Needs:
 
     @property
     def goals(self) -> bool:
-        """The direction's open goals: one whose date passed since the kept read is work of next too (#4005)"""
-        return self._of(Section.GOALS, Section.NEXT)
+        """The direction's open goals: one whose date passed since the kept read is work of next too (#4005), and a
+        step's `serves` may miss one of them (#4016)"""
+        return self._of(Section.GOALS, Section.NEXT, Section.WAITS_ON_YOU)
 
     @property
     def machinery(self) -> bool:
@@ -961,8 +962,12 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
                 notes.append(f"the gate's journal wasn't read, so no landed pull request is named: {first_line(exc)}")
         # #4015: without the list or a full read, no open pull request is known, so nothing can be counted
         items_read = not answered or kept.open is not None or kept.report is not None
-        unlisted = health is None and (needs.listed or (answered and needs.items))
-        unread = (*found.unread, *([Gap.of(GapPart.OPEN_ITEMS)] if unlisted else []))
+        unlisted = (needs.listed and health is None) or (needs.items and not items_read)
+        missing = Gap.of(GapPart.OPEN_ITEMS)
+        if items_read:  # a goal's open work is then counted from the items that read found
+            left = tuple(section for section in missing.sections if section is not Section.GOALS)
+            missing = dataclasses.replace(missing, sections=left)
+        unread = (*found.unread, *([missing] if unlisted else []))
         goals: tuple[GoalSeen, ...] = ()
         if needs.goals:
             try:

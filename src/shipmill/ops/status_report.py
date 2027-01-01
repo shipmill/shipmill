@@ -51,10 +51,18 @@ from shipmill.domain.gate.status_report import (
 from shipmill.domain.gate.triage_line import TriageIssue, waits_on
 from shipmill.domain.gate.watch_plans import GoalReading, direction_due_goals, goal_readings, plan_tokens
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.domain.grammar import CHECK_WAITS_UNTIL, HELD_HEAD, NAMED_NUMBER, OPEN_LISTED, PROJECT_WORK, WINDOW_UNTIL
+from shipmill.domain.grammar import (
+    CHECK_WAITS_UNTIL,
+    HELD_HEAD,
+    HOME_REF,
+    NAMED_NUMBER,
+    OPEN_LISTED,
+    PROJECT_WORK,
+    REF,
+    WINDOW_UNTIL,
+)
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
-from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.goal_state import passed_since
 from shipmill.domain.items.holder import Holder
@@ -705,13 +713,14 @@ def titles_of(facts: Facts) -> dict[int, str]:
     return found | dict(facts.titles)
 
 
+STATE_NAMES = frozenset({*PLACES, *states()})
 HANDS = frozenset({"GATE_IDLE", "GATE_RETRY", "GATE_NO_GITHUB"})  # rows whose subject is a hand's key
 
 
 def row_refs(repo: str, row: Row) -> tuple[ItemRef, ...]:
     """#4016: the items a row is about: those its subject names, a hand's key included, and those of repo it lists"""
     words = [word.strip(",:;()") for word in row.subject.split()]
-    subject = [ItemRef.parse(word, repo) for word in words if word.partition("#")[2].isdecimal()]
+    subject = [ItemRef.parse(word, repo) for word in words if HOME_REF.fullmatch(word) or REF.fullmatch(word)]
     return tuple(dict.fromkeys((*subject, *(ItemRef(repo, n) for n in row.named))))
 
 
@@ -738,11 +747,13 @@ def row_said(row: Row) -> str:
 
 
 def reason_said(reason: Reason) -> str:
-    """A check's reason without the fix its text ends with, which the answer gives beside it, and without the name
-    of the row's state it starts with"""
-    state, _, rest = reason.text.partition(" ")
-    text = rest if state in PLACES else reason.text
-    return shortened(text.removesuffix(reason.fix).removesuffix("fix: ").rstrip(":; "), 400)
+    """A check's reason without the fix its text ends with, which the answer gives beside it"""
+    return stateless(reason.text.removesuffix(reason.fix).removesuffix("fix: ").rstrip(":; "))
+
+
+def stateless(text: str) -> str:
+    """#4016: text without the names of the watch's and triage's states in it, such as the gate's own log line has"""
+    return shortened(" ".join(word for word in text.split() if word.rstrip(":") not in STATE_NAMES), 400)
 
 
 def by_fix(kind: ProblemKind, reasons: Sequence[Reason]) -> list[Problem]:
@@ -1185,7 +1196,7 @@ def check_notices(facts: Facts) -> list[Problem]:
             found.append(checkout_notice(facts.main.branch, check.value))
         elif not check.ok and not check.stuck and not check.yours:
             fixes = [*check.fixes, *(d.fix for d in check.details if d.fix is not None)]
-            found.append(Problem(kind, f"{check.check}: {shortened(check.value, 400)}", next(iter(fixes), None)))
+            found.append(Problem(kind, f"{check.check}: {stateless(check.value)}", next(iter(fixes), None)))
     return found
 
 
@@ -1211,8 +1222,8 @@ def machinery_of(facts: Facts) -> Machinery:
         notices.append(Problem(ProblemKind.QUESTIONS_LIMIT, room.text()))
     people = facts.agent_as_person
     if people is not None and people.urls:  # S-012-7
-        said = f"{AGENT_AS_PERSON}: {people.summary()}"
-        notices.append(Problem(ProblemKind.AGENT_AS_PERSON, said, people.fix(facts.command)))
+        about = tuple(dict.fromkeys(r.item for r in people.records if r.item is not None))
+        notices.append(Problem(ProblemKind.AGENT_AS_PERSON, people.summary(), people.fix(facts.command), about))
     notices += check_notices(facts)
     edits = saved_edits(facts.gate)  # D-251
     notices += [Problem(ProblemKind.SAVED_EDITS, f"edits the gate set aside: {d.value}") for d in edits]

@@ -21,10 +21,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import PERSON
+from shipmill.domain.grammar import PERSON, STANDS_IN_REF
 from shipmill.domain.marks import agent_marker, verdicts
 from shipmill.domain.marks.codec import claimed, opening_lines
 from shipmill.domain.marks.question_family import is_question
+from shipmill.domain.reference import ItemRef
 
 NAME = "AGENT_AS_PERSON"
 WINDOW = dt.timedelta(days=7)
@@ -38,6 +39,12 @@ class Record:
 
     url: str
     author: str
+
+    @property
+    def item(self) -> ItemRef | None:
+        """The issue or pull request it is, or is a comment of (#4016)"""
+        found = STANDS_IN_REF.search(self.url)
+        return None if found is None else ItemRef(f"{found['owner']}/{found['name']}", int(found["num"]))
 
     def shown(self) -> str:
         """CLI output, never a GitHub comment, so the login's @ mentions no one (D-61)"""

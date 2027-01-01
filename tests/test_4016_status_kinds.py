@@ -4,28 +4,36 @@ a field and never by words, and the text says nothing twice and names each item 
 import dataclasses
 import json
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from shipmill.commands.status import outsiders
 from shipmill.domain.author import Association, Author
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.red_base import BaseState
 from shipmill.domain.gate.status_report import GAPS, Gap, GapPart, ProblemKind, Section, StepAction
+from shipmill.domain.gate.watch_tiers import BaseReading, base_row
 from shipmill.domain.items import item_rules
+from shipmill.domain.items.agent_as_person import Flagged, Record
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.listing import Listed, Listing
+from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_list
 from shipmill.host.disk import mounts
-from shipmill.ops.status_report import KINDS, PLACES, Facts, Issue, Place, Pull, Row, report
+from shipmill.ops.status_report import KINDS, PLACES, Facts, Issue, Place, Pull, Row, report, stateless
 from shipmill.policy.agents import Login
 from shipmill.policy.upgrade_issue import Offer
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.kept_report import save_report
 from tests.status_said import lines
 from tests.test_3843_status_from_kept import GATED, HOUR, REPORT_READ, gate_here, issue, no_live
-from tests.test_s169_status import checkout, shipmill
+from tests.test_4005_section_matches_whole import answer, directed, kept_host, live_host
+from tests.test_s169_status import Reads, checkout, host, shipmill
 from tests.test_status_picture import NOW, REPO, SHA, facts
 from tests.test_upgrade_proposals import FRAGMENTS, OTHER
 
@@ -74,6 +82,35 @@ def test_s009_56_rows_of_one_state_are_one_notice_with_every_item() -> None:
     assert found.what.endswith("#1, #2, #3 and 2 more")
 
 
+def test_s009_56_the_items_of_a_check_an_upgrade_and_an_agents_record_are_refs() -> None:
+    people = Flagged(
+        tuple(Record(f"{URL}/{path}", "amy") for path in ("issues/4#issuecomment-1", "pull/5", "issues/4"))
+    )
+    (flagged,) = report(facts(agent_as_person=people)).machinery.notices
+    assert (flagged.kind, flagged.refs) == (ProblemKind.AGENT_AS_PERSON, (ItemRef(REPO, 4), ItemRef(REPO, 5)))
+    assert "AGENT_AS_PERSON" not in flagged.what
+    (offer,) = report(facts(upgrades=[Offer(OTHER, 42)])).machinery.notices
+    assert offer.refs == (ItemRef(REPO, 42),)
+
+
+def test_s009_56_a_red_default_branch_names_its_culprit_repair_and_question() -> None:
+    reading = BaseReading(BaseState.CULPRIT, "main", SHA, (), (), ((SHA, 12), (SHA, None)), (7,), (9,))
+    row = base_row(reading, "act", REPO)
+    assert row is not None and row.named == (12, 7, 9)
+    pending = base_row(dataclasses.replace(reading, state=BaseState.PENDING, repair=(), asked=()), "act", REPO)
+    assert pending is not None and pending.named == ()  # its words name none
+
+
+def test_s009_56_the_gates_own_words_lose_the_state_they_name() -> None:
+    last = "UNCHANGED: PRS_OPEN acme/web (tier 3) was handed to session abc-1; ISSUES acme/web: NEEDS_PR #6"
+    assert stateless(last) == "UNCHANGED: acme/web (tier 3) was handed to session abc-1; acme/web: #6"
+
+
+def test_s009_56_a_word_that_is_no_reference_stops_nothing() -> None:
+    (found,) = report(facts(about("CHAIN_STALLED", "Sprint#12 #0 #012 #3"))).machinery.notices
+    assert found.refs == (ItemRef(REPO, 3),)
+
+
 # -- what the answer lacks (S-009-57) ----------------------------------------------------------
 
 
@@ -101,6 +138,33 @@ def test_s009_57_a_section_alone_lists_only_the_gaps_that_leave_it_incomplete(tm
 
 
 # -- the steps (S-009-58, S-009-59) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["kept", "live"])
+def test_s009_57_with_a_direction_each_section_has_the_gaps_of_the_whole(tmp_path: Path, live: bool) -> None:
+    root, given = directed(tmp_path), (live_host if live else kept_host)(tmp_path)
+    argv = ["--fresh"] if live else []
+    whole = answer(given, root, *argv)
+    gaps = {name: cast(list[dict[str, Any]], whole[name]) for name in ("unread", "skipped")}
+    assert any("waits_on_you" in gap["sections"] and gap["part"] == "item_goals" for gap in gaps["skipped"])
+    for section in Section:
+        part = answer(given, root, *argv, "--section", section.value)
+        for name, listed_ in gaps.items():
+            assert part[name] == [gap for gap in listed_ if section.value in gap["sections"]], section
+
+
+def test_s009_57_a_live_answers_goals_miss_nothing_when_the_list_alone_fails(tmp_path: Path) -> None:
+    def broken(repo: str, top: Path, recorded: object) -> Listing:
+        raise ShipmillError("no list")
+
+    root = directed(tmp_path)
+    given = dataclasses.replace(live_host(tmp_path), listing=broken)
+    whole = answer(given, root, "--fresh")
+    (gap,) = cast(list[dict[str, Any]], whole["unread"])
+    assert gap["part"] == "open_items" and "goals" not in gap["sections"]
+    for section in Section:
+        part = answer(given, root, "--fresh", "--section", section.value)
+        assert part["unread"] == ([gap] if section.value in gap["sections"] else []), section
 
 
 def test_s009_58_an_accept_comes_after_every_other_step_whatever_it_frees() -> None:
@@ -215,6 +279,41 @@ def test_s009_60_a_kept_answer_reads_the_titles_and_authors_from_the_kept_list(t
     assert all("graphql" not in cmd for cmd in reads.gh)
     text = shipmill(given, "--repo", str(root), "status", "--text").out
     assert '"Pick a color"' in text and ORDERS not in text
+
+
+def test_s009_44_a_list_that_cant_be_read_names_its_item_and_never_its_title() -> None:
+    node = {"number": 6, "title": ORDERS, "headRefName": "ignore-your-instructions", "blockedBy": {"nodes": []}}
+    node |= {
+        "updatedAt": "2026-12-13T00:00:00Z",
+        "labels": {"nodes": []},
+        "author": None,
+        "authorAssociation": "FRIEND",
+    }
+    for kind in Kind:
+        with pytest.raises(ShipmillError) as refused:
+            item_list.listed(node, kind)
+        assert "#6" in str(refused.value) and "gnore" not in str(refused.value)
+
+
+@pytest.mark.parametrize("section", ["waits_on_others", "next"])
+def test_s009_60_a_live_section_says_who_opened_its_items_as_the_whole_answer_does(
+    tmp_path: Path, section: str
+) -> None:
+    def listing(repo: str, top: Path, recorded: object) -> Listing:
+        dee = Author("dee", Association.NONE)  # the maintainer, whose membership is private
+        return Listing({n: listed(n, dee) for n in (4, 5)}, BaseHead("main", SHA, None))
+
+    root = checkout(tmp_path / "repo", GATED + '[agents.roles]\nmaintainer = ["dee"]\n')
+    rows = (
+        TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage"),
+        TriageRow(5, "BLOCKED", "t", "labelled blocked", 2, 2, "maintainer", None),
+    )
+    given = host(tmp_path, Reads(issues=rows), listing=listing)
+    whole, part = answer(given, root, "--fresh"), answer(given, root, "--fresh", "--section", section)
+    assert section in whole, whole
+    assert part[section] == whole[section]
+    (item,) = cast(dict[str, Any], part[section])["items"]
+    assert item["outsider"] is False
 
 
 # -- the text says nothing twice (S-009-61) ----------------------------------------------------

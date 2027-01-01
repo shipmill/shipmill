@@ -389,7 +389,7 @@ def test_s012_7_status_prints_a_notice_with_the_count_three_urls_and_the_fix(tmp
     found = Flagged(FLAGGED_BY)
     fix = f"post the agents' GitHub writes through `{cli_command()} gh ...` so they run as the App"
     # the fix on its own indented line after the notice, as every status fix is (S-011-12)
-    assert f"\n    notice: AGENT_AS_PERSON: {found.summary()}\n      fix: {fix}\n" in ran.out
+    assert f"\n    notice: {found.summary()}\n      fix: {fix}\n" in ran.out
     assert f"{FLAGGED[0]} (by @{HOST})" in ran.out  # #1870: the notice names each record's author
     assert sum(1 for c in reads.gh if c[:3] == ["gh", "api", "graphql"]) == 1
 

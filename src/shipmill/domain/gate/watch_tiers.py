@@ -443,7 +443,14 @@ def base_row(reading: BaseReading, level: str, repo: str) -> WatchRow | None:
             return None
         said = shlex.quote(f"{subject} is green again")
         fix = "; ".join(f"shipmill gh issue close {n} -R {repo} --comment {said}" for n in reading.asked)
-        return made(BASE_RED, subject, f"green again, close {numbered(reading.asked)}", fix, needs_agent=acts)
+        return made(
+            BASE_RED,
+            subject,
+            f"green again, close {numbered(reading.asked)}",
+            fix,
+            needs_agent=acts,
+            named=tuple(reading.asked),
+        )
     names = " ".join(f"#{pull}" if pull is not None else sha[:7] for sha, pull in reading.candidates)
     words = {
         "PENDING": "rerun running",
@@ -466,7 +473,11 @@ def base_row(reading: BaseReading, level: str, repo: str) -> WatchRow | None:
     else:
         fix = skill_fix(LAND_SKILL, repo)
     agent = acts and reading.state != "PENDING" and not reading.repair and not reading.asked
-    return made(BASE_RED, subject, "; ".join(parts), fix, needs_agent=agent)
+    culprits = [
+        pull for _, pull in reading.candidates if pull is not None and reading.state in ("CULPRIT", "CANDIDATES")
+    ]
+    about = tuple(dict.fromkeys((*culprits, *reading.repair, *reading.asked)))
+    return made(BASE_RED, subject, "; ".join(parts), fix, needs_agent=agent, named=about)
 
 
 def ordered(rows: list[WatchRow]) -> list[WatchRow]:

@@ -168,6 +168,8 @@ def open_node(number: int, blocker: int | None = None) -> dict[str, Any]:
         "number": number,
         "title": f"item {number}",
         "updatedAt": BEFORE,
+        "author": AMY,
+        "authorAssociation": "MEMBER",
         "labels": names("bug"),
         "headRefOid": f"{number:040x}",
         "headRefName": f"fix/{number}",

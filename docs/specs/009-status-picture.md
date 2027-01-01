@@ -301,7 +301,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - S-009-59: an `answer` step about an open item has in `question` the command that prints the item with its question, and
   any other step has null; a step's `url` is its item's direct link
 - S-009-60: each step, wait and piece of work about an item has its `title` and `outsider`, both from the open items'
-  list, with no GitHub call more than S-009-51 allows
+  list, with no GitHub call more than S-009-51 allows; each section that has items also reads who the maintainer is, as
+  the whole answer does
 - S-009-61: the text says nothing twice: a group's split is left out where the summary line gives it, the folded count is
   in the JSON alone, and the config upgrades on offer are one line with their number and the command that lists them
 

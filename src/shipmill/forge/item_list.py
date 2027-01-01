@@ -137,6 +137,12 @@ def default_head(repo: Mapping[str, Any]) -> BaseHead | None:
 
 
 def refused(what: str, found: object) -> ShipmillError:
+    """An item is named by its number alone: its title and branch are anybody's text, and status prints this (D-16)"""
+    if isinstance(found, dict) and "title" in found:
+        number = found.get("number")
+        return ShipmillError(
+            f"the open items' list can't be read: {what}, in {f'#{number}' if whole(number) else 'one'}"
+        )
     return ShipmillError(f"the open items' list can't be read: {what}, got {json.dumps(found)[:200]}")
 
 

@@ -223,18 +223,19 @@ DEFS: Mapping[str, Schema] = {
         "Something about the machinery",
         kind=values(
             ProblemKind,
-            "What it is about. release: a release failed, is due or is missing from its registry. environment: a deploy"
-            " or an environment. incident: an open incident. default_branch: its checks are red. milestone: a release"
-            " milestone. stalled_item: nothing moves on an item others wait on. set_aside_item: the gate stopped"
-            " handing an item out until it changes. retried_item: the gate waits before it tries an item again."
-            " session_without_github: a session never reached GitHub. gate: the gate's job on this host. gate_paused:"
-            " the gate starts no session for now. sessions: the sessions of this host. github_app: the gate's App."
-            " shipmill_version: a newer release, or an install that is behind. checkout: this checkout's default branch"
-            " against GitHub's. prune: the worktrees' clean-up. saved_edits: edits the gate set aside. config_upgrade:"
-            " a config change shipmill offers, each its own notice. config_key: a key of the config that was refused."
-            " questions_limit: too many questions wait, so no build starts. agent_as_person: an agent wrote as a"
-            " person. shadowed_skill: a skill of the user's own hides the plugin's. delivery_measure: a measure"
-            " left its usual range. failed_read: something couldn't be read. other: a state this release doesn't know",
+            "What it is about. release: a release failed, is due or is missing from its registry. environment: a"
+            " deploy or an environment. incident: an open incident. default_branch: its checks are red, or were."
+            " milestone: a release milestone. stalled_item: nothing moves on an item others wait on."
+            " set_aside_item: the gate stopped handing an item out until it changes. retried_item: the gate waits"
+            " before it tries an item again. session_without_github: a session never reached GitHub. gate: the"
+            " gate's job on this host. gate_paused: the gate starts no session for now. sessions: the sessions of"
+            " this host. github_app: the gate's App. shipmill_version: a newer release, or an install that is"
+            " behind. checkout: this checkout's default branch against GitHub's. prune: the worktrees' clean-up."
+            " saved_edits: edits the gate set aside. config_upgrade: a config change shipmill offers, each its own"
+            " notice. config_key: a key of the config that was refused. questions_limit: too many questions wait,"
+            " so no build starts. agent_as_person: an agent wrote as a person. shadowed_skill: a skill of the"
+            " user's own hides the plugin's. delivery_measure: a measure left its usual range. failed_read:"
+            " something couldn't be read. other: a state this release doesn't know",
         ),
         what=text("What it is, in words"),
         fix=text_or_null("The command or the words that clear it, null when nothing has to be done"),
@@ -244,12 +245,13 @@ DEFS: Mapping[str, Schema] = {
         "One thing the answer lacks",
         part=values(
             GapPart,
-            "direction: docs/product.md, whose goals are then missing. open_items: the list of the open items, which"
-            " gives the titles, the checks and conflicts of the pull requests, and the checks of the default"
-            " branch. goals_report: how the goals and the plans of work stand. watch_rest: what only a full read finds,"
-            " such as stalled chains, environments, milestones and releases. workflow_runs: the workflow runs in"
-            " progress. item_goals: the goals count open items serve, which open_work then misses and whose"
-            " serves is null or incomplete. question_dates: since when count questions wait",
+            "direction: docs/product.md, whose goals are then missing. open_items: the list of the open items,"
+            " which gives the titles and who opened each, the checks and conflicts of the pull requests, and the"
+            " checks of the default branch. goals_report: how the goals and the plans of work stand. watch_rest:"
+            " what only a full read finds, such as stalled chains, environments, milestones and releases."
+            " workflow_runs: the workflow runs in progress. item_goals: the goals count open items serve, which"
+            " open_work then misses and whose serves is null or incomplete. question_dates: since when count"
+            " questions wait",
         ),
         sections={
             "type": "array",
