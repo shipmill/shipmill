@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.463.0] - 2027-01-01
+
+### Fixed
+
+- A failed job of a dispatched run of the release workflow, its `ci` job included, no longer marks the default branch red in `script base-red`, nor in the merge gate when the config names a lane's or an environment's workflow: a hotfix dispatched from the default branch tests an older line's tree though GitHub records the run on the branch's head, whose own push CI tests its code. A release run started by a push keeps its `ci` job counted against the head (#3957)
+
+### Changed
+
+- `shipmill pr open --repairs <url>` refuses, before pushing or opening anything, a failed run an open pull request of the repo already repairs by its `item repairs=` pair, with ALREADY_REPAIRED naming that pull request, as `revert open` does; the same workflow run counts whether given as its run's, a job's or a check run's URL, and a run a closed pull request repaired opens as before (#3961)
+- `spec same-approval` reads as format the move of a criterion the change adds when a rebase moved it together with one the default branch forced to another id, its text the same and one of a kind, so the maintainer isn't asked again about text they approved (D-265) (#3963)
+
 ## [0.462.1] - 2026-12-31
 
 ### Fixed
@@ -6765,7 +6776,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.462.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.463.0...HEAD
+[0.463.0]: https://github.com/shipmill/shipmill/compare/v0.462.1...v0.463.0
 [0.462.1]: https://github.com/shipmill/shipmill/compare/v0.462.0...v0.462.1
 [0.462.0]: https://github.com/shipmill/shipmill/compare/v0.461.0...v0.462.0
 [0.461.0]: https://github.com/shipmill/shipmill/compare/v0.460.0...v0.461.0
