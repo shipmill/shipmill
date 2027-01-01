@@ -609,7 +609,7 @@ def test_s009_37_no_gate_takes_work_under_a_hold_or_from_an_idle_hand_or_unloade
         ]
 
     assert takers() == [TakenBy.GATE, TakenBy.GATE]
-    assert takers(Row("GATE_IDLE", f"{REPO}#5", "idle since yesterday", False)) == [TakenBy.NOBODY, TakenBy.GATE]
+    assert takers(Row("GATE_IDLE", "ISSUES NEW #5", "idle since yesterday", False)) == [TakenBy.NOBODY, TakenBy.GATE]
     assert takers(Row("HOLD", "#3", "freeze", False, fix="close it")) == [TakenBy.NOBODY, TakenBy.NOBODY]
     assert takers(gate=gate(job=job(loaded=False))) == [TakenBy.NOBODY, TakenBy.NOBODY]
 
@@ -634,3 +634,21 @@ def test_s009_43_each_group_of_items_reads_all_that_places_an_item(section: Sect
     )
     offered = report(facts(upgrades=[Offer(OTHER, 42)], issues=[Issue(42, "BLOCKED", SELF_FOUND_NOTE)]))
     assert offered.waits_on_you.total == 0 and where(offered) == {42: "nothing None"}
+
+
+@pytest.mark.parametrize(
+    ("key", "idle"),
+    [
+        ("PRS_OPEN #5", True),
+        ("AGENT_DRAFT #5", True),
+        ("VETOED #5", True),
+        ("ISSUES NEW #5", True),
+        ("ISSUES VERIFY_DUE #5", True),
+        ("3f0c9a1be2d47788", False),  # a whole item's fingerprint, such as a goal's or a plan's row: it names no item
+    ],
+)
+def test_3997_every_form_of_an_idle_hands_key_is_read(key: str, idle: bool) -> None:
+    """The gate keys a hand in handed.json by item_identity.subject_key or item_key, which is the row's subject"""
+    row = Row("GATE_IDLE", key, "idle since yesterday", False)
+    (work,) = report(facts(row, issues=[Issue(5, "NEW")])).next.items
+    assert work.taken_by is (TakenBy.NOBODY if idle else TakenBy.GATE)
