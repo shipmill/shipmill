@@ -70,7 +70,7 @@ def test_3943_the_text_says_since_when_each_question_waits_what_runs_and_what_la
     gate_records(gated(root))
     given, _ = no_live(tmp_path, now=lambda: LATER)
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
-    assert f"    answer: {URL}/issues/5 (asked {T0:%Y-%m-%d})" in lines
+    assert f"    answer: {URL}/issues/5 (waiting since {T0:%Y-%m-%d})" in lines
     assert f"    answer: {URL}/issues/13" in lines  # the cache keeps no facts of it: no date
     at = lines.index(f"  running: 1 (not read: the workflow runs; {cli_command()} status --fresh reads them)")
     began = LATER - dt.timedelta(minutes=5 + 12)  # 12 minutes at the tick, 5 minutes ago
@@ -90,7 +90,7 @@ def test_3943_a_default_run_asks_github_no_more_than_without_the_records(tmp_pat
             gate_records(state)
         given, reads = no_live(tmp_path, now=lambda: LATER)
         ran = shipmill(given, "--repo", str(root), "status", "--text")
-        assert (f"(asked {T0:%Y-%m-%d})" in ran.out) is records
+        assert (f"(waiting since {T0:%Y-%m-%d})" in ran.out) is records
         asked_gh.append(reads.gh)
     bare, recorded = asked_gh
     # the default branch's name, which this config doesn't give, and the issues of its pending upgrades

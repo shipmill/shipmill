@@ -476,9 +476,9 @@ def test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why() -> No
         (31, On.UPSTREAM, "other/lib#7"),
         (30, On.ITEM, f"{REPO}#5"),
         (29, On.ITEM, f"{REPO}#5"),
-        (28, On.NOTHING, None),
-        (27, On.NOTHING, None),
-        (26, On.NOTHING, None),
+        (28, On.PERSON_TAKES_UP, None),
+        (27, On.TIME, "the next stable release"),
+        (26, On.PERSON_TAKES_UP, None),
     ]
 
 

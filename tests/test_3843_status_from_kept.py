@@ -198,7 +198,7 @@ def test_s009_29_an_accepted_opportunity_asks_for_no_accept_by_either_read(tmp_p
     fresh = shipmill(host(tmp_path, Reads(rows=(), issues=(accepted,)), **OFF_HOST), *asked, "--fresh")
     for ran in (kept, fresh):
         assert "accept" not in ran.answer["waits_on_you"]["by_action"]
-        assert ran.answer["waits_on_others"]["by_on"] == {"nothing": 1}
+        assert ran.answer["waits_on_others"]["by_on"] == {"person_takes_up": 1}
 
 
 def test_s009_30_fresh_reads_everything_live_and_keeps_it(tmp_path: Path) -> None:
