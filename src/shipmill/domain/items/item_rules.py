@@ -28,7 +28,6 @@ from shipmill.domain.items.clause import UNHELD, HoldState
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Closed, ItemFacts, PullLink, PullState, Remark, TextFacts, opening
 from shipmill.domain.items.item_text import (
-    ANY_APP,
     GHOST,
     MAINTAINER,
     ROLE_PREFIX,
@@ -40,8 +39,8 @@ from shipmill.domain.items.item_text import (
     by_agent,
     by_trusted,
     covers_part,
+    depends_facts,
     fold,
-    held_items,
     issue_labels,
     item_depends,
     label_roles,
@@ -1676,25 +1675,6 @@ def recorded_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
     """What records an issue's wait beyond its relations, for HOLD_UNLINKED (S-041-23): all it
     depends on (depends_facts), since a waits-on comment is itself the record"""
     return depends_facts(facts, bot_login)
-
-
-def depends_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
-    """item_depends over an issue's facts (S-160-23, #3388): its body's record, and each item its
-    own waits-on comments by whom issue_waits trusts hold it on (held_items): the comment alone
-    is the wait. The issue itself none"""
-    waits = [
-        command_marks.wait_of(r.opening) if r.agent and remark_recorder(r, bot_login) else None for r in facts.comments
-    ]
-    found = [*item_marks.depends_of(facts, bot_login), *held_items([w for w in waits if w is not None])]
-    return list(dict.fromkeys(r for r in found if r != facts.ref))
-
-
-def remark_recorder(remark: Remark, bot_login: str | None) -> bool:
-    """issue_waits' trust over a remark: a trusted author (D-16), or, where no login is known,
-    a Bot, since no person writes as one"""
-    if trusted(remark.author.login, remark.author.association.value, bot_login):
-        return True
-    return bot_login in (None, ANY_APP) and remark.author.bot
 
 
 def done_report(

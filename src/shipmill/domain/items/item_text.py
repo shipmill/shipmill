@@ -180,13 +180,9 @@ def body_refs(own: bool, body: str, repo: tuple[str, str], reading: Reading) -> 
     writes where the forge can't hold the blocked-by relation; a person's body by the
     `read depends=` reading bound to it (``reading``, read only for a person's body). A plain #N is
     one of repo's own, each once in order. A `Depends on` line counts for nothing, and a pair pasted
-    into a person's body holds nothing"""
-    if own:
-        return list(dict.fromkeys(ref_of(r) for r in item_marks.depends(body, "/".join(repo))))
-    found = reading()
-    named = () if found is None else found.values.get("depends", ())
-    refs = named if isinstance(named, tuple) else ()
-    return list(dict.fromkeys(ref_of(r) for r in refs if isinstance(r, ItemRef)))
+    into a person's body holds nothing: `item_marks.depends_named`, the rule an issue's facts read too"""
+    named = item_marks.depends_named(own, lambda: item_marks.depends(body, "/".join(repo)), reading)
+    return list(dict.fromkeys(ref_of(r) for r in named))
 
 
 def whole_thread(item: Mapping[str, Any], repo: tuple[str, str]) -> None:
@@ -313,16 +309,29 @@ def said_issue_waits(
     the App's where bot_login names it; ANY_APP a Bot's, app_keeps; with no login the agent marker)
     and by a trusted author (said_trusted: the --bot-login, or an OWNER, MEMBER or COLLABORATOR) or,
     read with no login, a Bot, since no person writes as one; so an outsider's pasted pair records
-    nothing, and where a login is given it alone, not any Bot, is the App"""
-    kept = [i for i, c in enumerate(comments) if app_keeps(said_bot(c), bot_login)]
+    nothing, and where a login is given it alone, not any Bot, is the App (records_wait)"""
+    app = app_of(None if bot_login == ANY_APP else bot_login)
+    found: list[tuple[int, command_marks.WaitMark]] = []
+    for i, comment in enumerate(comments):
+        wait = command_marks.waits_on(comment.body, "/".join(repo))
+        if wait is not None and records_wait(comment.author, comment.own(app), bot_login):
+            found.append((i, wait))
+    return found
+
+
+def records_wait(author: Author | None, own: bool, bot_login: str | None) -> bool:
+    """#3430: the one rule for whether a waits-on comment records an issue's wait, which an issue's
+    text (said_issue_waits) and its facts (depends_facts) both read, ``author`` None for one read
+    without its author (ghost's, with no association) and ``own`` whether it is shipmill's own
+    (D-62, read with the App's login; with ANY_APP or no login the agent marker alone): shipmill's
+    own by a trusted author (D-16: the --bot-login, or an OWNER, MEMBER or COLLABORATOR) or, read
+    with no login, a Bot, since no person writes as one; with ANY_APP a Bot's alone (app_keeps)"""
+    bot = author is not None and author.bot
+    if not own or not app_keeps(bot, bot_login):
+        return False
     login = None if bot_login == ANY_APP else bot_login
-    unknown = login is None  # no login given, or ANY_APP, whose texts app_keeps kept are a Bot's
-    texts = [comments[i] for i in kept]
-    return [
-        (kept[j], wait)
-        for j, wait in said_own_waits(texts, repo, login)
-        if said_trusted(texts[j], login) or (unknown and said_bot(texts[j]))
-    ]
+    who = (GHOST, "NONE") if author is None else (author.login, author.association.value)
+    return trusted(*who, login) or (login is None and bot)
 
 
 def item_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
@@ -350,6 +359,18 @@ def said_depends(
     login = None if bot_login == ANY_APP else bot_login
     found = body_refs(body_own(kept, author, login), kept, repo, unbound)
     return depends_of(number, found, [wait for _, wait in said_issue_waits(comments, repo, bot_login)], repo)
+
+
+def depends_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
+    """item_depends over an issue's facts (S-160-23, #3388, #3430), by the rules its text is read
+    by: its body's record (`item_marks.depends_of`, over `item_marks.depends_named`), and each item
+    its waits-on comments that record a wait (records_wait, its remark's `agent` as shipmill's own)
+    hold it on (held_items): the comment alone is the wait. The issue itself none"""
+    waits = [
+        command_marks.wait_of(r.opening) if records_wait(r.author, r.agent, bot_login) else None for r in facts.comments
+    ]
+    found = [*item_marks.depends_of(facts, bot_login), *held_items([w for w in waits if w is not None])]
+    return list(dict.fromkeys(r for r in found if r != facts.ref))
 
 
 def depends_of(

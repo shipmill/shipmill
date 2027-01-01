@@ -56,6 +56,7 @@ from shipmill.domain.items.item_text import by_trusted as by_trusted
 from shipmill.domain.items.item_text import comment_id as comment_id
 from shipmill.domain.items.item_text import counts_verdict as counts_verdict
 from shipmill.domain.items.item_text import covers_part as covers_part
+from shipmill.domain.items.item_text import depends_facts as depends_facts
 from shipmill.domain.items.item_text import depends_of as depends_of
 from shipmill.domain.items.item_text import dig as dig
 from shipmill.domain.items.item_text import edited_at as edited_at
@@ -78,6 +79,7 @@ from shipmill.domain.items.item_text import own_text as own_text
 from shipmill.domain.items.item_text import own_waits as own_waits
 from shipmill.domain.items.item_text import part_covered as part_covered
 from shipmill.domain.items.item_text import person_facts as person_facts
+from shipmill.domain.items.item_text import records_wait as records_wait
 from shipmill.domain.items.item_text import ref_of as ref_of
 from shipmill.domain.items.item_text import refused_id as refused_id
 from shipmill.domain.items.item_text import remark as remark
