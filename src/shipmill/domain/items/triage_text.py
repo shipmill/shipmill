@@ -38,6 +38,7 @@ from shipmill.domain.items.item_rules import (
     upstream_note,
     vetoed,
     waiting_rule,
+    waits,
 )
 from shipmill.domain.items.item_text import (
     Ref,
@@ -145,9 +146,10 @@ def waits_on_decision(
     comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None, *, body: Turn | None = None
 ) -> bool:
     """Whether a needs-decision item still waits; comments are oldest first. It waits until its
-    open question is answered (answered); with no question at all, a person parked it, so it
-    waits too"""
-    return answered(comments, bot_login, maintainers, body=body) is None
+    open question, a withdrawn one left out, is settled (`answers.settled`): an earlier repeat's
+    answer counts only at the same head, or where both name none, as the merge gate reads it
+    (D-182, #3959); with no question at all, a person parked it, so it waits too"""
+    return waits(_with_body(body, turns(comments, bot_login)), bot_login, maintainers)
 
 
 def closed_vetoed(

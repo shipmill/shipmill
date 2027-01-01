@@ -1411,6 +1411,16 @@ def settled(said: Sequence[answers.Turn], bot_login: str | None, maintainers: an
     return None if found is None else found.who
 
 
+def waits(said: Sequence[answers.Turn], bot_login: str | None, maintainers: answers.Maintainers) -> bool:
+    """Whether a needs-decision item still waits, which the text and the facts readers both ask
+    (waits_on_decision, facts_wait): its open question, a withdrawn one left out, is not yet settled
+    (`answers.settled`: an earlier repeat's answer counts only at the same head, or where both name
+    none, as the merge gate reads it, D-182, #3959), and with no question at all it waits too"""
+    kept = [said[i] for i in answers.standing(said)]
+    asked = answers.open_question(kept, bot_login)
+    return asked is None or not answers.settled(kept, asked, maintainers)
+
+
 def relay_left(
     said: Sequence[answers.Turn], bot_login: str | None, maintainers: answers.Maintainers
 ) -> tuple[int, str, str | None] | None:
@@ -2422,9 +2432,9 @@ def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | Non
 
 
 def facts_wait(facts: ItemFacts, bot_login: str | None, maintainers: answers.Maintainers = None) -> bool:
-    """waits_on_decision over an item's facts: it waits until its open question is answered, and
-    with no question at all"""
-    return facts_answered(facts, bot_login, maintainers) is None
+    """waits_on_decision over an item's facts (waits): it waits until its open question is settled,
+    and with no question at all"""
+    return waits(item_turns(facts, bot_login), bot_login, maintainers)
 
 
 def remark_relayed_veto(remark: Remark, bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
