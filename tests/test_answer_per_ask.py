@@ -411,3 +411,46 @@ def test_s122_11_a_renumbering_the_base_didnt_force_asks(tmp_path: Path) -> None
         tmp_path, "", "- S-054-2: archived repos get none\n", "- S-054-3: archived repos get none\n"
     )
     assert same_approval(work, answered, head).returncode == 1
+
+
+PAIR = "- S-054-2: archived repos get none\n- S-054-3: forks get none\n"
+
+
+def test_s122_11_a_pair_moved_with_only_the_first_forced_reads_as_format(tmp_path: Path) -> None:
+    """#3963: main took S-054-2 alone, and sibling pull requests the next ids, so the pair moved to 4 and 5"""
+    work, answered, head = renumbered(
+        tmp_path,
+        "- S-054-2: main's own\n",
+        PAIR,
+        "- S-054-4: archived repos get none\n- S-054-5: forks get none\n",
+    )
+    proc = same_approval(work, answered, head)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_s122_11_a_pair_moved_with_none_forced_asks(tmp_path: Path) -> None:
+    work, answered, head = renumbered(
+        tmp_path, "", PAIR, "- S-054-4: archived repos get none\n- S-054-5: forks get none\n"
+    )
+    assert same_approval(work, answered, head).returncode == 1
+
+
+def test_s122_11_a_sibling_moved_with_other_text_asks(tmp_path: Path) -> None:
+    work, answered, head = renumbered(
+        tmp_path,
+        "- S-054-2: main's own\n",
+        PAIR,
+        "- S-054-3: archived repos get none\n- S-054-4: forks get one\n",
+    )
+    assert same_approval(work, answered, head).returncode == 1
+
+
+def test_s122_11_a_sibling_whose_text_appears_twice_asks(tmp_path: Path) -> None:
+    """the sibling's text is S-054-1's too, so which criterion moved is not one of a kind"""
+    work, answered, head = renumbered(
+        tmp_path,
+        "- S-054-2: main's own\n",
+        "- S-054-2: archived repos get none\n- S-054-3: a digest is posted with each release\n",
+        "- S-054-3: archived repos get none\n- S-054-4: a digest is posted with each release\n",
+    )
+    assert same_approval(work, answered, head).returncode == 1

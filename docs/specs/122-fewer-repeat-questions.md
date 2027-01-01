@@ -204,6 +204,7 @@ anything is left, the answered-at line stays as today.
 
 - S-122-10: `pr_gate.py` lifts a `scope` or `accepted-spec` ask, whatever it says of the spec's work (#3152, D-233), and a `spec: <spec> changes approved Behaviour` ask, at a judged head the answer doesn't cover when that spec file passes `specs.py same-approval` between the answered head and the judged head, and reads READY with `  accepted: answer carried over from <sha7>: the asked files' own change is the same` when nothing else is left; a spec that fails it keeps the ask with `  needs-decision: answered at <sha7>, and the change differs since`
 - S-122-11: `specs.py same-approval` exits 0 when the only difference between the two heads' change to a spec is a criterion id the change adds at the answered head, `S-NNN-k`, renumbered at the judged head because its merge-base holds `S-NNN-k` with other text, with the criterion's text after the id the same; a criterion whose text differs too, or a renumbering the base didn't force, exits 1
+  - Amended by D-265 (#3963): once the base forced one criterion the change adds to move, the move of each other criterion the same change adds reads as format too, when the judged head's merge-base holds neither its old id nor its new one and its text after the id is the same and one of a kind among the spec's criteria at both heads; a move in a change where the base forced no added criterion, or whose text differs or appears twice, still exits 1
 
 ## Out of scope
 
