@@ -70,6 +70,12 @@ def label_roles(labels: Labels) -> list[str]:
     return found
 
 
+def maintainers_item(labels: Labels) -> bool:
+    """D-153, spec 036: whether an item is the maintainer role's by its labels, as label_roles reads
+    them: labelled role:maintainer, or human, which counts as it, case-blind (issue 3946)"""
+    return MAINTAINER in label_roles(labels)
+
+
 def own_body(node: Mapping[str, Any], bot_login: str | None) -> bool:
     """body_own over an item's node: a node read without its body's author by the marker alone"""
     unread = "authorAssociation" not in node and node.get("author") is None

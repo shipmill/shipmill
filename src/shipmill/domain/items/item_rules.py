@@ -47,6 +47,7 @@ from shipmill.domain.items.item_text import (
     label_roles,
     labels_assignee_note,
     login,
+    maintainers_item,
     opening_kind,
     opens_as,
     own_body,
@@ -3661,7 +3662,6 @@ def facts_context(
 
 
 READY_LABEL = label_registry.READY  # watch_state.py's: a pull request a person may merge (S-061-11)
-ROLE_MAINTAINER = f"{ROLE_PREFIX}{MAINTAINER}"  # D-153's label
 LANDS = ("observe", "propose", "act")  # the [autonomy] land levels
 HOLD_CLOSED = frozenset({*CLOSED_STATES, "CLOSED_UNMERGED"})  # a hold on one of these holds nothing
 
@@ -3738,7 +3738,7 @@ def pull_row(
     if label_roles(labels) and facts.assignees:
         mine = {name.casefold() for name in maintainer_fillers(setup.roles)}
         assigned = {a.casefold() for a in facts.assignees}
-        return PullRow("PRS_PARKED WITH_PERSON", maintainers=ROLE_MAINTAINER in labels and bool(assigned & mine))
+        return PullRow("PRS_PARKED WITH_PERSON", maintainers=maintainers_item(labels) and bool(assigned & mine))
     if land == "propose" and READY_LABEL in labels and not (unreviewed is not None and unreviewed(facts.ref)):
         return PullRow("PRS_PARKED TO_MERGE")
     return PullRow(None)
