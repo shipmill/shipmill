@@ -15,28 +15,28 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import status_schema
 from shipmill.domain.gate.gate_records import Running
 from shipmill.domain.gate.status_report import (
-    Action,
     Goal,
     GoalState,
-    Landed,
+    LastLanded,
+    LiveRun,
     Machinery,
     NextWork,
     On,
     OpenWork,
+    OthersWait,
     Problem,
     Releases,
     Report,
-    Run,
     RunKind,
     Section,
-    Step,
+    StatusVerdict,
+    StepAction,
     TakenBy,
-    Verdict,
-    Wait,
     WaitsOnOthers,
     WaitsOnYou,
     Work,
     WorkKind,
+    YourStep,
     freed,
 )
 from shipmill.domain.gate.watch_plans import GoalReading, IntakeShown, goal_readings, goals_row
@@ -136,7 +136,7 @@ def test_s009_37_an_issue_its_open_pull_request_closes_is_folded_into_it() -> No
 
 def test_s009_37_an_item_no_read_placed_is_counted_as_such_and_the_answer_is_not_complete() -> None:
     found = report(facts(unplaced={5: Kind.ISSUE}))
-    assert (found.unplaced, found.complete, found.verdict) == (1, False, Verdict.UNKNOWN)
+    assert (found.unplaced, found.complete, found.verdict) == (1, False, StatusVerdict.UNKNOWN)
     assert found.summary == "nothing to do in what was read; not read: 1 open items not placed"
 
 
@@ -247,9 +247,9 @@ def made(**changes: object) -> Report:
     return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
 
 
-STEP = Step(ref(5), "t", Action.ANSWER, "answer it")
+STEP = YourStep(ref(5), "t", StepAction.ANSWER, "answer it")
 WORK = Work(ref(6), "t", WorkKind.BUILD, TakenBy.GATE)
-RUN = Run(RunKind.SESSION, "gate session 1234", (ref(6),), NOW)
+RUN = LiveRun(RunKind.SESSION, "gate session 1234", (ref(6),), NOW)
 
 
 def test_s009_39_the_verdict_is_the_first_that_holds() -> None:
@@ -259,13 +259,13 @@ def test_s009_39_the_verdict_is_the_first_that_holds() -> None:
         "running": (RUN,),
         "next": NextWork.of([WORK]),
     }
-    for verdict in (Verdict.STUCK, Verdict.WAITS_ON_YOU, Verdict.WORKING, Verdict.READY):
+    for verdict in (StatusVerdict.STUCK, StatusVerdict.WAITS_ON_YOU, StatusVerdict.WORKING, StatusVerdict.READY):
         found = made(**holding)
         assert found.verdict is verdict
-        assert found.action is (verdict is not Verdict.WORKING or "next" in holding)
+        assert found.action is (verdict is not StatusVerdict.WORKING or "next" in holding)
         holding.pop(next(iter(holding)))
-    assert made().verdict is Verdict.IDLE and not made().action
-    assert made(unread=("goals and plans",)).verdict is Verdict.UNKNOWN
+    assert made().verdict is StatusVerdict.IDLE and not made().action
+    assert made(unread=("goals and plans",)).verdict is StatusVerdict.UNKNOWN
     assert not made(running=(RUN,)).action
 
 
@@ -273,7 +273,7 @@ def test_s009_39_a_pull_request_parked_for_the_maintainer_waits_on_them_and_noth
     row = Row("PRS_PARKED", REPO, "WITH_PERSON #8 (@amy)", False, people=((8, ("@amy",)),))
     plan = Row("PLANS", REPO, "PLAN_DUE G-1", True)
     found = report(facts(row, plan, pulls=[pull(8, maintainer=True)], maintainer=(AMY,)))
-    assert found.verdict is Verdict.WAITS_ON_YOU and found.summary == "1 to merge"
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU and found.summary == "1 to merge"
     assert steps(found) == [("merge", f"{REPO}#8", f"merge it once you have read it: {URL}/pull/8")]
     assert found.running == ()
     (work,) = found.next.items
@@ -285,14 +285,14 @@ def test_s009_39_a_pull_request_parked_for_the_maintainer_waits_on_them_and_noth
 def test_s009_39_a_newer_release_is_a_notice_and_gives_no_verdict() -> None:
     old = Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; update it", False, fix="update it")
     found = report(facts(old, cli="0.25.0"))
-    assert found.verdict is Verdict.IDLE and found.machinery.ok
+    assert found.verdict is StatusVerdict.IDLE and found.machinery.ok
     assert any("0.25.0" in notice for notice in notices(found))
 
 
 def test_3965_goals_never_read_are_named_and_no_verdict_says_there_is_nothing_to_do() -> None:
     unread = facts(unread=("goals, plans, stalled chains and the rest",))
     found = report(unread)
-    assert (found.verdict, found.complete) == (Verdict.UNKNOWN, False)
+    assert (found.verdict, found.complete) == (StatusVerdict.UNKNOWN, False)
     text = "\n".join(lines(unread))
     assert "not read: goals, plans, stalled chains and the rest" in text and "status --fresh" in text
     assert "  nothing to do" not in lines(unread)
@@ -325,13 +325,13 @@ def test_s009_41_only_what_runs_is_running_and_its_item_is_taken_by_the_session(
     found = report(facts(issues=[Issue(6, "NEEDS_PR"), Issue(7, "NEEDS_PR")], launched=launched))
     (run,) = found.running
     assert (run.what, run.refs, run.since) == (RunKind.SESSION, (ref(6),), NOW - dt.timedelta(minutes=5))
-    assert found.verdict is Verdict.WORKING
+    assert found.verdict is StatusVerdict.WORKING
     assert [(str(w.ref), w.taken_by) for w in found.next.items] == [
         (f"{REPO}#6", TakenBy.SESSION),
         (f"{REPO}#7", TakenBy.GATE),
     ]
     waiting = report(facts(issues=[Issue(6, "NEEDS_PR")]))
-    assert waiting.running == () and waiting.verdict is Verdict.READY
+    assert waiting.running == () and waiting.verdict is StatusVerdict.READY
     ungated = report(facts(issues=[Issue(6, "NEEDS_PR")], gate=gate(agents=None)))
     assert [w.taken_by for w in ungated.next.items] == [TakenBy.NOBODY]
 
@@ -339,7 +339,7 @@ def test_s009_41_only_what_runs_is_running_and_its_item_is_taken_by_the_session(
 def test_s009_41_a_stale_gates_last_sessions_are_not_said_to_run() -> None:
     stale: Gate = gate(job=job(last_run=NOW - dt.timedelta(hours=5)))
     found = report(facts(gate=stale, launched=(Running("0123456789ab", None, 5, None),)))
-    assert found.running == () and found.verdict is Verdict.STUCK
+    assert found.running == () and found.verdict is StatusVerdict.STUCK
 
 
 def test_s009_42_the_goals_row_reads_back_as_it_was_written() -> None:
@@ -423,9 +423,9 @@ def described(node: object, at: str = "") -> list[str]:
 
 def test_s009_40_the_schema_has_each_field_of_each_object_and_describes_it() -> None:
     models = {
-        "run": Run, "step": Step, "wait": Wait, "work": Work, "goal": Goal, "open_work": OpenWork, "landed": Landed,
-        "problem": Problem, "waits_on_you": WaitsOnYou, "waits_on_others": WaitsOnOthers, "next": NextWork,
-        "machinery": Machinery,
+        "run": LiveRun, "step": YourStep, "wait": OthersWait, "work": Work, "goal": Goal, "open_work": OpenWork,
+        "landed": LastLanded, "problem": Problem, "waits_on_you": WaitsOnYou, "waits_on_others": WaitsOnOthers,
+        "next": NextWork, "machinery": Machinery,
     }  # fmt: skip
     for name, model in models.items():
         properties = status_schema.DEFS[name]["properties"]
@@ -552,3 +552,69 @@ def test_s009_37_a_wait_names_what_it_waits_on() -> None:
         (8, On.ITEM, f"{REPO}#5"),
         (9, On.UPSTREAM, "o/x#3"),
     }
+
+
+# -- found in review --------------------------------------------------------------------------
+
+
+def test_s009_37_a_closed_issue_whose_question_still_waits_is_the_maintainers_to_answer() -> None:
+    found = report(facts(issues=[Issue(5, "NEEDS_DECISION", closed=True), Issue(6, "VETOED", closed=True)]))
+    assert where(found) == {5: "you answer", 6: "next triage"}  # #2455
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
+
+
+def test_s009_42_a_goal_an_older_read_called_dropped_is_unread() -> None:
+    reports = (GoalReportShown("G-2", "goal", "no measure", None, 0, False, 0, None),)
+    states = (GoalStateShown("G-2", None, "GOAL_DROPPED", "t", "", None, None),)
+    (row,) = goals_row(IntakeShown(goals=states, reports=reports), REPO)
+    assert "dropped" in row.detail
+    (goal,) = report(facts(row, goals=(GoalSeen("G-2", "open again"),))).goals
+    assert goal.state is GoalState.UNREAD
+
+
+@pytest.mark.parametrize("state", ["INCIDENT_OPEN", "POSTMORTEM_DUE"])
+def test_s009_44_an_incidents_title_is_in_no_line(state: str) -> None:
+    text = "\n".join(lines(facts(Row(state, "#5", "EVIL TITLE; open 2 h, no PR links it", True, fix="fix it"))))
+    assert "EVIL" not in text and ": #5" in text and "fix it" in text
+
+
+def test_s009_37_a_missing_direction_is_a_step_only_once_the_maintainer_can_take_it() -> None:
+    missing = Row("DIRECTION_MISSING", "docs/product.md", "no docs/product.md on origin/main; asked", False, fix="ask")
+    due = Row("DIRECTION_PENDING", "docs/product.md", "open the direction question", True, fix="ask")
+    assert [s.action for s in report(facts(missing)).waits_on_you.items] == [StepAction.DO]
+    unasked = report(facts(missing, due))
+    assert unasked.waits_on_you.total == 0
+    assert [(w.title, w.kind) for w in unasked.next.items] == [("ask for the product's direction", WorkKind.PLAN)]
+    answered = report(facts(missing, dataclasses.replace(due, subject="#5"), issues=[Issue(5, "DECIDED")]))
+    assert answered.waits_on_you.total == 0 and where(answered) == {5: "next triage"}
+
+
+def test_s009_37_a_red_default_branch_is_work_only_when_an_agent_can_take_it() -> None:
+    red = Row("BASE_RED", "main@abc1234", "rerun running", False, fix="wait for the rerun")
+    found = report(facts(red))
+    assert (found.next.total, found.verdict) == (0, StatusVerdict.IDLE)
+    (notice,) = found.machinery.notices
+    assert notice == Problem("the default branch is red: main@abc1234 rerun running", "wait for the rerun")
+    (work,) = report(facts(dataclasses.replace(red, agent=True))).next.items
+    assert (work.kind, work.taken_by) == (WorkKind.BUILD, TakenBy.GATE)
+
+
+def test_s009_37_no_gate_takes_work_under_a_hold_or_from_an_idle_hand_or_unloaded() -> None:
+    def takers(*rows: Row, **changes: object) -> list[TakenBy]:
+        return [
+            w.taken_by for w in report(facts(*rows, issues=[Issue(5, "NEW"), Issue(6, "NEW")], **changes)).next.items
+        ]
+
+    assert takers() == [TakenBy.GATE, TakenBy.GATE]
+    assert takers(Row("GATE_IDLE", f"{REPO}#5", "idle since yesterday", False)) == [TakenBy.NOBODY, TakenBy.GATE]
+    assert takers(Row("HOLD", "#3", "freeze", False, fix="close it")) == [TakenBy.NOBODY, TakenBy.NOBODY]
+    assert takers(gate=gate(job=job(loaded=False))) == [TakenBy.NOBODY, TakenBy.NOBODY]
+
+
+def test_s009_45_a_hidden_skill_is_said_beside_a_newer_release() -> None:
+    hidden = Row("SKILL_SHADOWED", "github-pr-triage", "/p is a copy: it loads; rm /p", False, fix="rm /p")
+    found = report(facts(hidden, cli="0.25.0"))
+    assert ("a skill of your own hides the plugin's: github-pr-triage /p is a copy: it loads", "rm /p") in [
+        (n.what, n.fix) for n in found.machinery.notices
+    ]
+    assert any("older than" in n for n in notices(found)) and found.verdict is StatusVerdict.IDLE

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.domain.gate.status_report import Run, RunKind
+from shipmill.domain.gate.status_report import LiveRun, RunKind
 from shipmill.domain.gate.watch_host import session_rows
 from shipmill.domain.gate.watch_operate import ActiveRun, active_rows
 from shipmill.domain.gate.watch_plugin import plugin_rows
@@ -66,7 +66,7 @@ def test_3818_an_active_run_carries_its_link_and_status_lists_it_whatever_its_br
     run = ActiveRun("CI", "in_progress", "push", "fix; a, b", NOW - dt.timedelta(minutes=1), url, 9)
     (row,) = active_rows([run], NOW, lambda _: [])
     assert (row.detail, row.run) == (f"in_progress 1 min: push on fix; a, b, {url}; no job started", url)
-    assert report(facts(row)).running == (Run(RunKind.WORKFLOW, "CI", url=url),)
+    assert report(facts(row)).running == (LiveRun(RunKind.WORKFLOW, "CI", url=url),)
 
 
 def install(scope: str, version: str, where: Path | None = None) -> dict[str, object]:

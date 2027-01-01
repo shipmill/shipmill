@@ -19,7 +19,7 @@ from shipmill.domain.gate.app_identity import Identity, default_key
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.gate.launchd_job import label
-from shipmill.domain.gate.status_report import On, Releases, Verdict, WorkKind
+from shipmill.domain.gate.status_report import On, Releases, StatusVerdict, WorkKind
 from shipmill.domain.items import triage_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
@@ -104,7 +104,7 @@ def shipmill_line(found: Facts) -> str:
     ["BOT_FAILED", "BOT_STALLED", "WORK_BRANCH_STALE", "NOT_PUBLISHED", "OPERATE_FAILED", "UNHEALTHY", "INCIDENT_OPEN"],
 )
 def test_s009_2_a_broken_pipeline_row_is_stuck(state: str) -> None:
-    assert report(facts(Row(state, "x", "y", False))).verdict is Verdict.STUCK
+    assert report(facts(Row(state, "x", "y", False))).verdict is StatusVerdict.STUCK
 
 
 @pytest.mark.parametrize(
@@ -118,14 +118,14 @@ def test_s009_2_a_broken_pipeline_row_is_stuck(state: str) -> None:
 )
 def test_s009_3_a_gate_that_isnt_ticking_is_stuck(changed: Gate, reason: str) -> None:
     found = report(facts(gate=changed))
-    assert found.verdict is Verdict.STUCK
+    assert found.verdict is StatusVerdict.STUCK
     assert any(reason in what for what in problems(found))
 
 
 def test_an_unloaded_gate_is_off_not_stuck_and_still_says_not_loaded() -> None:
     # #2592, the maintainer's answer (option 1): unloading the gate is the maintainer's choice
     found = facts(gate=gate(job=job(loaded=False)))
-    assert report(found).verdict is Verdict.IDLE
+    assert report(found).verdict is StatusVerdict.IDLE
     assert notices(report(found)) == ["the gate's job on this host is not loaded, so it takes no work"]
     assert "  gate           not loaded, launchd every 15 min" in checked(found)  # factory's gate line says it
     assert not any("launchctl bootstrap" in line for line in [*lines(found), *checked(found)])
@@ -133,17 +133,20 @@ def test_an_unloaded_gate_is_off_not_stuck_and_still_says_not_loaded() -> None:
 
 def test_s009_3_a_gate_after_sleep_or_before_its_first_run_isnt_stuck() -> None:
     slept = gate(job=job(last_run=NOW - dt.timedelta(hours=8)), woke=NOW - dt.timedelta(minutes=2))
-    assert report(facts(gate=slept)).verdict is Verdict.IDLE
-    assert report(facts(gate=gate(job=job(last_exit="(never exited)")))).verdict is Verdict.IDLE
-    assert report(facts(gate=gate(job=job(last_run=NOW - dt.timedelta(hours=8), running=True)))).verdict is Verdict.IDLE
+    assert report(facts(gate=slept)).verdict is StatusVerdict.IDLE
+    assert report(facts(gate=gate(job=job(last_exit="(never exited)")))).verdict is StatusVerdict.IDLE
+    assert (
+        report(facts(gate=gate(job=job(last_run=NOW - dt.timedelta(hours=8), running=True)))).verdict
+        is StatusVerdict.IDLE
+    )
     off_mac = gate(launchd=False, job=None)
-    assert report(facts(gate=off_mac)).verdict is Verdict.IDLE
+    assert report(facts(gate=off_mac)).verdict is StatusVerdict.IDLE
     assert "  gate           can't check here: no launchd" in checked(facts(gate=off_mac))
 
 
 def test_s009_3_no_job_on_this_host_waits_on_you_rather_than_stuck() -> None:
     found = report(facts(gate=gate(job=None)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("do", "no launchd job runs the gate on this host", f"shipmill launchd {REPO}")]
 
 
@@ -179,7 +182,7 @@ def test_s009_3_a_traceback_shows_its_error_and_a_named_exit_code_is_still_a_num
 
 def test_s009_4_a_failed_app_check_is_stuck_and_shown() -> None:
     found = facts(gate=gate(app=None, app_error="the App isn't installed on acme/web"))
-    assert report(found).verdict is Verdict.STUCK
+    assert report(found).verdict is StatusVerdict.STUCK
     assert "  github app     not connected: the App isn't installed on acme/web" in checked(found)
     assert "  github app     active" in checked(facts())
 
@@ -217,7 +220,7 @@ def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path)
     assert (found.app, found.app_error, found.mode_set) == (None, None, False)
     assert found.app_key is not None
     assert f"  github app     can't check here: no key at {found.app_key}" in checked(facts(gate=found))
-    assert report(facts(gate=found)).verdict is Verdict.IDLE
+    assert report(facts(gate=found)).verdict is StatusVerdict.IDLE
 
 
 @pytest.mark.parametrize(
@@ -247,37 +250,40 @@ def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path)
 )
 def test_s009_5_what_a_person_owes_waits_on_you(found: Facts, action: str) -> None:
     said = report(found)
-    assert said.verdict is Verdict.WAITS_ON_YOU
+    assert said.verdict is StatusVerdict.WAITS_ON_YOU
     assert [kind for kind, _, _ in steps(said)] == [action]
 
 
 def test_s009_6_only_a_gate_session_or_a_run_is_working() -> None:
     assert (
-        report(facts(Row("RUNS_ACTIVE", "CI", "in_progress 1 min: push on main, u", False))).verdict is Verdict.WORKING
+        report(facts(Row("RUNS_ACTIVE", "CI", "in_progress 1 min: push on main, u", False))).verdict
+        is StatusVerdict.WORKING
     )
     session = Row(
         "AGENT_SESSION", "s1", "gate busy, started 1 min ago: shipmill acme/web", False, who="gate", doing="busy"
     )
-    assert report(facts(session)).verdict is Verdict.WORKING
+    assert report(facts(session)).verdict is StatusVerdict.WORKING
     headless = gate(job=job(last="RUNNING: session s is still working: tail -f x"))
-    assert report(facts(gate=headless)).verdict is Verdict.WORKING
+    assert report(facts(gate=headless)).verdict is StatusVerdict.WORKING
     # S-009-39: an agent's work with nothing running is READY, never WORKING
-    assert report(facts(issues=[Issue(4, "NEW")])).verdict is Verdict.READY
-    assert report(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), pulls=[OPEN_PULL])).verdict is Verdict.READY
+    assert report(facts(issues=[Issue(4, "NEW")])).verdict is StatusVerdict.READY
+    assert (
+        report(facts(Row("PRS_OPEN", REPO, "#8", False, named=(8,)), pulls=[OPEN_PULL])).verdict is StatusVerdict.READY
+    )
     mine = Row("AGENT_SESSION", "s2", "interactive busy, started 1 min ago: me", False, who="interactive", doing="busy")
-    assert report(facts(mine)).verdict is Verdict.IDLE
+    assert report(facts(mine)).verdict is StatusVerdict.IDLE
 
 
 def test_s009_13_a_row_the_report_doesnt_place_is_printed_under_other() -> None:
     found = report(facts(Row("WORKTREE_STALE", "/w", "kept 9 days", False)))
     assert notices(found) == ["the watch reports WORKTREE_STALE: /w kept 9 days"]
-    assert found.verdict is Verdict.IDLE
+    assert found.verdict is StatusVerdict.IDLE
 
 
 def test_a_tag_cut_before_the_first_pypi_upload_is_no_problem_and_not_under_other() -> None:
     # #228: a release older than the repo's publish workflow has nothing to repair
     found = report(facts(Row("PREDATES_PUBLISH", "v0.25.0", "x 0.25.0 tagged before the first PyPI upload", False)))
-    assert (found.releases, notices(found), found.verdict) == (Releases.OK, [], Verdict.IDLE)
+    assert (found.releases, notices(found), found.verdict) == (Releases.OK, [], StatusVerdict.IDLE)
 
 
 def test_s009_13_a_row_the_sessions_line_shows_is_not_under_other_too() -> None:
@@ -557,45 +563,49 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
 @pytest.mark.parametrize(
     ("row", "verdict", "shown"),
     [
-        (Row("HOLD", "#3", "freeze; opened by @a", False), Verdict.WAITS_ON_YOU, f"    lift hold: {URL}/issues/3"),
+        (
+            Row("HOLD", "#3", "freeze; opened by @a", False),
+            StatusVerdict.WAITS_ON_YOU,
+            f"    lift hold: {URL}/issues/3",
+        ),
         (
             Row("INCIDENT_OPEN", "#4", "down; open 1 h", True),
-            Verdict.STUCK,
+            StatusVerdict.STUCK,
             "    problem: an incident is open: #4",
         ),
         (
             Row("POSTMORTEM_DUE", "#5", "down; closed 1 h ago", False),
-            Verdict.WAITS_ON_YOU,
-            "    do: a postmortem is due: #5 down; closed 1 h ago",
+            StatusVerdict.WAITS_ON_YOU,
+            "    do: a postmortem is due: #5",
         ),
         (
             Row("PROMOTION_DUE", "prod", "#8 v1.2.0: gh workflow run x", False, named=(8,)),
-            Verdict.WAITS_ON_YOU,
+            StatusVerdict.WAITS_ON_YOU,
             f"    approve promotion: {URL}/issues/8",
         ),
         (
             Row("OPERATE_FAILED", "operate.yml", f"failure: {URL}/actions/runs/2", True),
-            Verdict.STUCK,
+            StatusVerdict.STUCK,
             "    problem: a deploy run failed: operate.yml failure: ",
         ),
         (
             Row("UNHEALTHY", "prod", "v1.2.0: failing, since 1 h ago", False),
-            Verdict.STUCK,
+            StatusVerdict.STUCK,
             "    problem: an environment fails its health check: prod v1.2.0: failing",
         ),
         (
             Row("BRANCH_DELETE_OFF", REPO, "turn it on: gh api x", False),
-            Verdict.WAITS_ON_YOU,
+            StatusVerdict.WAITS_ON_YOU,
             "    do: merged branches stay on GitHub",
         ),
         (
             Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; update x", False, fix="update x"),
-            Verdict.IDLE,  # S-009-39: a newer release is a notice
+            StatusVerdict.IDLE,  # S-009-39: a newer release is a notice
             "    notice: ",
         ),
     ],
 )
-def test_s009_16_each_reason_is_a_line_of_the_summary(row: Row, verdict: Verdict, shown: str) -> None:
+def test_s009_16_each_reason_is_a_line_of_the_summary(row: Row, verdict: StatusVerdict, shown: str) -> None:
     found = facts(row)
     assert report(found).verdict is verdict
     assert any(line.startswith(shown) for line in lines(found))
@@ -607,7 +617,7 @@ def test_s009_16_the_gate_reasons_are_lines_too() -> None:
     no_app = facts(gate=gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None))
     assert "    do: the gate has no App: sessions write as your gh login" in lines(no_app)
     old_cli = facts(cli="0.25.0")
-    assert report(old_cli).verdict is Verdict.IDLE
+    assert report(old_cli).verdict is StatusVerdict.IDLE
     assert "    notice: the shipmill CLI 0.25.0 is older than v0.26.0" in lines(old_cli)
     assert shipmill_line(old_cli) == (
         "  shipmill       0.25.0, plugin user 0.26.0, local 0.26.0, update available: uv tool upgrade shipmill"
@@ -636,7 +646,7 @@ def test_s009_16_the_gate_reasons_are_lines_too() -> None:
 def test_s009_17_the_repo_line_compares_local_with_github(main_: Main, shown: str | None, fix: str | None) -> None:
     found = report(facts(main=main_))
     assert [(n.what, n.fix) for n in found.machinery.notices] == ([] if shown is None else [(shown, fix)])
-    assert found.verdict is Verdict.IDLE
+    assert found.verdict is StatusVerdict.IDLE
 
 
 def test_a_failing_plan_is_stuck_and_named_on_the_repo_line() -> None:
@@ -645,14 +655,14 @@ def test_a_failing_plan_is_stuck_and_named_on_the_repo_line() -> None:
     found = report(
         facts(Row("BOT_PLAN_FAILED", "release.yml", "shipmill plan failed: shipmill: bad line", False, fix=fix))
     )
-    assert (found.verdict, found.releases) == (Verdict.STUCK, Releases.PROBLEM)
+    assert (found.verdict, found.releases) == (StatusVerdict.STUCK, Releases.PROBLEM)
     (problem,) = found.machinery.problems
     assert "shipmill plan failed: shipmill: bad line" in problem.what and problem.fix == fix
 
 
 def test_s009_17_a_repo_without_a_release_workflow_says_so_and_is_no_reason() -> None:
     found = report(facts(Row("BOT_NONE", REPO, 'no release policy: releases by "tag X"', False)))
-    assert (found.releases, found.verdict) == (Releases.NONE, Verdict.IDLE)
+    assert (found.releases, found.verdict) == (Releases.NONE, StatusVerdict.IDLE)
 
 
 def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
@@ -784,7 +794,7 @@ def test_s009_26_pull_requests_no_gate_lands_wait_on_you() -> None:
     assert off[:2] == ("merge", f"{REPO}#408") and off[2].startswith('set land = "propose" or "act" in [autonomy]')
     (bare,) = steps(report(facts(row, pulls=pulls, gate=gate(agents=None))))
     assert bare[:2] == ("merge", f"{REPO}#408") and bare[2].startswith("add [agents] to .github/shipmill.toml")
-    assert report(facts(autonomy=OBSERVE)).verdict is Verdict.IDLE
+    assert report(facts(autonomy=OBSERVE)).verdict is StatusVerdict.IDLE
 
 
 @pytest.mark.parametrize(
@@ -795,7 +805,7 @@ def test_a_person_items_session_work_is_listed_to_triage(state: str, kind: WorkK
     # spec 017: a hand-off to post, a done report to check, an assignee to ask for: a session's to do
     found = report(facts(issues=[Issue(7, state, "labelled human")]))
     assert [(str(w.ref), w.kind) for w in found.next.items] == [(f"{REPO}#7", kind)]
-    assert found.verdict is Verdict.READY
+    assert found.verdict is StatusVerdict.READY
 
 
 @pytest.mark.parametrize(("state", "kind"), [("VERIFY_DUE", WorkKind.VERIFY), ("CHECK_FAILED", WorkKind.TRIAGE)])
@@ -803,14 +813,14 @@ def test_s042_8_a_parent_whose_check_is_due_or_failed_is_listed_to_triage(state:
     # spec 042: running a parent's ## Check, or filing the fix once it failed, is a session's to do
     found = report(facts(issues=[Issue(12, state, "check failed 2026-10-21T10:00:00Z children 2/2 closed")]))
     assert [(str(w.ref), w.kind) for w in found.next.items] == [(f"{REPO}#12", kind)]
-    assert found.verdict is Verdict.READY
+    assert found.verdict is StatusVerdict.READY
 
 
 def test_a_person_item_with_its_person_is_parked_with_the_logins_it_waits_on() -> None:
     issue = Issue(7, "WITH_PERSON", "with @ann since 2026-10-09T10:00:00Z", ("ann", "bo-b"))
     found = report(facts(issues=[issue]))
     assert [(w.ref.number, w.on, w.waits_for) for w in found.waits_on_others.items] == [(7, On.PERSON, "@ann @bo-b")]
-    assert found.verdict is Verdict.IDLE  # never an action, never waits on you
+    assert found.verdict is StatusVerdict.IDLE  # never an action, never waits on you
 
 
 def test_853_a_persons_pull_request_is_parked_with_whom_it_waits_on_not_to_land() -> None:
@@ -843,14 +853,14 @@ def test_a_chain_item_without_a_gate_waits_on_you_with_its_fix() -> None:
     detail = "ready in o/x, whose .github/shipmill.toml has no [agents] table: no gate takes it up, so its chain stalls"
     fix = "set up a gate on o/x (/shipmill:shipmill-setup o/x), or do o/x#3 by hand"
     found = report(facts(Row("CHAIN_NO_GATE", "o/x#3", detail, False, fix=fix)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("do", f"a blocker is in a repository without a gate: o/x#3 {detail}", fix)]
 
 
 def test_a_chain_walk_that_fails_waits_on_you_with_its_fix() -> None:
     fix = f"see why: uv run --no-project python chains.py show --trusted-only {REPO}#4"
     found = report(facts(Row("CHAIN_UNREADABLE", REPO, "error: gh api graphql failed", False, fix=fix)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [
         ("do", f"what an item waits on can't be read: {REPO} error: gh api graphql failed", fix),
     ]

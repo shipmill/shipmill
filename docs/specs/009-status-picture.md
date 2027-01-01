@@ -43,7 +43,7 @@ shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
     2 more: uvx shipmill==0.463.0 status --section next --limit all
   goals: 1
     G-2 not met: p90 9.6 d
-  last landed: https://github.com/shipmill/shipmill/pull/30, 2 h ago
+  last landed: https://github.com/shipmill/shipmill/pull/30 2026-10-07 09:12Z
   releases: ok
   machinery: ok
     notice: the shipmill plugin is older than the latest release
@@ -55,16 +55,19 @@ shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
 Each open issue and pull request is counted exactly once, whatever `--limit` says:
 
 - `waits_on_you`: the maintainer can take a step on it now, and `step` says which: `answer`, `accept`, `merge`,
-  `approve_promotion`, or `do`. An item whose chain ends at a step of the maintainer's isn't here: it waits on the
-  item that has the step, whose `frees` counts it. Steps about no open item, such as a postmortem that is due, are
-  here too, with no `ref`
+  `approve_promotion`, `lift_hold`, or `do`. An item whose chain ends at a step of the maintainer's isn't here:
+  it waits on the item that has the step, whose `frees` counts it. Steps about no open item, such as a postmortem
+  that is due, are here too, with no `ref`
 - `waits_on_others`: nobody can take a step on it now. `on` says what it waits on: an open `item`, an item of
   another repository (`upstream`), a held `project`, a `person`, a `time`, a `change` of files, or `nothing` that
   is named
 - `next`: an agent's work that waits for nothing: `land`, `build`, `verify` or `triage`, in the gate's order, and
-  who takes it (`gate`, a running `session`, or `nobody` where no gate would)
+  who takes it (`gate`, a running `session`, or `nobody` where no gate would as things are, such as under a hold)
 - `folded`: an issue its open pull request closes, counted as that pull request
 - `unplaced`: an open item no read here has placed yet
+
+A closed issue counts beside the open ones only while something is owed on it: a question that still waits on the
+maintainer, or a closing that triage has to check.
 
 ### The verdict
 
@@ -75,7 +78,7 @@ The first that holds:
   (`NOT_PUBLISHED`), operate failed, an environment is unhealthy, an incident is open, or a check of this host
   finds the gate not ticking (S-009-3) or the App not connected (S-009-4)
 - **WAITS_ON_YOU**: `waits_on_you` isn't empty
-- **WORKING**: something runs now: a gate session, a session started by hand on an item, or a workflow run
+- **WORKING**: something runs now: a session of the gate, or a workflow run a live read saw
 - **READY**: `next` isn't empty, and nothing runs
 - **UNKNOWN**: none of these, but a part was never read here, so nobody can say that there is nothing to do
 - **IDLE**: none of these
@@ -202,8 +205,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   machinery has a problem or `waits_on_you` or `next` isn't empty. `waits_on_you` starts with the step that `frees` most
 - S-009-40: `status --schema` prints a valid JSON Schema and reads nothing; every `status --json` answer, whole or one
   section, validates against it, and each field has its description there
-- S-009-41: `running` lists only what runs now: the gate's sessions, a session started by hand on an item, and workflow
-  runs, each with the items it works on; an item in `next` that a session works on is taken by `session`. The sessions a gate
+- S-009-41: `running` lists only what runs now: the gate's sessions and the workflow runs a live read
+  saw, each with the items it works on; an item in `next` that a session works on is taken by `session`. The sessions a gate
   that stopped ticking last recorded aren't said to run
 - S-009-42: `goals` has each open goal of the direction at the default branch with its state, reading and date, and the open
   items that serve it when a read here says which; `releases` says `off` when the config's `mode` is `off`, by every read;

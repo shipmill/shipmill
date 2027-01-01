@@ -11,7 +11,7 @@ import pytest
 from shipmill.domain.gate.gate_records import InFlight, Landed
 from shipmill.domain.gate.kept_report import Open
 from shipmill.domain.gate.precheck import Prechecks
-from shipmill.domain.gate.status_report import Landed as LastLanded
+from shipmill.domain.gate.status_report import LastLanded
 from shipmill.domain.gate.watch_chains import chain_cycle_rows
 from shipmill.domain.gate.watch_facts import Issue as Incident
 from shipmill.domain.gate.watch_row import WatchRow, made

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.gate_records import Action
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
 from shipmill.ops.status_report import Row, report
@@ -156,9 +156,9 @@ def accept(number: int) -> tuple[str, str, str]:
 
 
 def test_status_waits_on_you_for_an_open_plan() -> None:
-    assert report(facts()).verdict is Verdict.IDLE  # nothing else open
+    assert report(facts()).verdict is StatusVerdict.IDLE  # nothing else open
     found = report(facts(plan_row(23, 25)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [accept(23), accept(25)]
     assert f"    accept: {URL}/issues/23" in lines(facts(plan_row(23, 25)))
     assert notices(found) == []  # S-009-13: placed

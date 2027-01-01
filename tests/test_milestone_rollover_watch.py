@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.domain.gate.status_report import Problem, Verdict
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.hub_items import OpenMilestone
 from shipmill.ops.status_report import Row, report
@@ -88,11 +88,11 @@ def test_s068_9_status_says_the_close_waits_and_lists_the_create_as_a_notice() -
         Row("MILESTONE_MISSING", "1.1.1", "d", False, fix=CREATE),
     ]
     found = report(facts(*parsed))
-    assert found.verdict is Verdict.WAITS_ON_YOU  # the verdict waits on the close
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU  # the verdict waits on the close
     assert steps(found) == [("do", "a milestone is released and still open: 1.1.0 d", CLOSE)]
     said = Problem("no open milestone is above the newest release: 1.1.1 d", CREATE)
     assert found.machinery.notices == (said,)
-    assert report(facts(parsed[1])).verdict is Verdict.IDLE  # the create is no reason for it
+    assert report(facts(parsed[1])).verdict is StatusVerdict.IDLE  # the create is no reason for it
 
 
 def test_s068_9_the_readable_rows_differ_from_the_malformed_ones() -> None:

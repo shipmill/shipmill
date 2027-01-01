@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.item_status import parse_issues
-from shipmill.domain.gate.status_report import TakenBy, Verdict, Work, WorkKind
+from shipmill.domain.gate.status_report import StatusVerdict, TakenBy, Work, WorkKind
 from shipmill.domain.items import triage_rows
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.status_report import Row, report
@@ -262,7 +262,7 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
 def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: ModuleType) -> None:
     fix = "answer which link is wrong and remove it: uv run --no-project python chains.py show o/r#3"
     found = report(facts(Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3", False, fix=fix)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     ((action, about, step),) = steps(found)
     assert (action, step) == ("do", fix)
     assert about.startswith("items of several repositories wait on each other: ")

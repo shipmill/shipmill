@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.item_status import TRIAGE_VERDICTS, parse_issues
-from shipmill.domain.gate.status_report import On, Wait
+from shipmill.domain.gate.status_report import On, OthersWait
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.status_report import Issue, report
@@ -158,7 +158,7 @@ def test_s088_8_a_triaged_issues_verdict_says_whose_step_it_is() -> None:
     found = report(facts(issues=issues))
     accept = "shipmill opportunity accept 4 G-<n> --by <login>"
     assert steps(found) == [("accept", f"{REPO}#4", accept)]
-    assert found.waits_on_others.items == tuple(Wait(ItemRef(REPO, n), None, On.NOTHING) for n in (5, 3))
+    assert found.waits_on_others.items == tuple(OthersWait(ItemRef(REPO, n), None, On.NOTHING) for n in (5, 3))
     # accepted, it is an agent's or nobody's, never the maintainer's again
     assert steps(report(facts(issues=issues, planned=frozenset({4})))) == []
 

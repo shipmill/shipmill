@@ -22,6 +22,11 @@ NETWORK = frozenset({"nfs", "nfs4", "smbfs", "cifs", "smb3", "afpfs", "webdav", 
 SYNCED = re.compile(r"/(?:Library/Mobile Documents|Library/CloudStorage|Dropbox|OneDrive)(?:/|$)")
 
 
+def kept_in(folder: Path) -> bool:
+    """Whether the folder holds this release's item cache"""
+    return (folder / NAME).is_file()
+
+
 def mount_type(path: Path, mounts: str) -> str | None:
     """The file system type of the mount path sits on, from `mount`'s lines (`dev on /x (apfs,
     local)`) or /proc/mounts' (`dev /x ext4 rw`): the longest mount point that holds it"""

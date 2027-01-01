@@ -12,7 +12,7 @@ import pytest
 from shipmill.commands import status
 from shipmill.domain.gate.gate_records import InFlight, Landed, Running, TickRecord
 from shipmill.domain.gate.launch import Launch, Launches, Process
-from shipmill.domain.gate.status_report import Run, RunKind
+from shipmill.domain.gate.status_report import LiveRun, RunKind
 from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, WatchRow, made
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
@@ -75,7 +75,7 @@ def test_3943_the_text_says_since_when_each_question_waits_what_runs_and_what_la
     began = LATER - dt.timedelta(minutes=5 + 12)  # 12 minutes at the tick, 5 minutes ago
     assert lines[at + 1] == f"    gate session {SESSION[:8]}, since {began:%Y-%m-%d %H:%M}Z: {URL}/issues/42"
     landed = LATER - dt.timedelta(hours=20)
-    assert f"  last landed: {URL}/issues/770 {landed:%Y-%m-%d %H:%M}Z" in lines
+    assert f"  last landed: {URL}/pull/770 {landed:%Y-%m-%d %H:%M}Z" in lines
     assert lines[-1] == f"  oldest fact: {LATER - dt.timedelta(hours=3):%Y-%m-%d %H:%M}Z"
 
 
@@ -155,7 +155,7 @@ def test_3943_a_session_runs_since_its_ticks_record_says_and_a_stale_gate_runs_n
     ticked = TickRecord(PICTURE_NOW - dt.timedelta(minutes=5), "RUNNING", "working", None, None, running)
     recent = gate(tick=ticked, job=job(last_run=PICTURE_NOW - dt.timedelta(minutes=5)))
     began = PICTURE_NOW - dt.timedelta(minutes=17)
-    session = Run(RunKind.SESSION, f"gate session {SESSION[:8]}", (ItemRef(REPO, 42),), began)
+    session = LiveRun(RunKind.SESSION, f"gate session {SESSION[:8]}", (ItemRef(REPO, 42),), began)
     assert report(facts(gate=recent, here=True)).running == (session,)
     old = PICTURE_NOW - dt.timedelta(hours=3)
     stale = gate(tick=replace(ticked, at=old), job=job(last_run=old))  # every 15 min, so stale after 30

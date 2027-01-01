@@ -19,7 +19,7 @@ type Limit = int | None
 """How many items each group prints: 0 for its counts alone, None for all of them"""
 
 
-class Verdict(StrEnum):
+class StatusVerdict(StrEnum):
     """The first that holds, in this order"""
 
     STUCK = "STUCK"
@@ -35,7 +35,7 @@ class RunKind(StrEnum):
     WORKFLOW = "workflow"
 
 
-class Action(StrEnum):
+class StepAction(StrEnum):
     """A step only the maintainer can take, in the order steps that free as much are listed"""
 
     ANSWER = "answer"
@@ -105,7 +105,7 @@ class Section(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class Run:
+class LiveRun:
     what: RunKind
     title: str
     refs: tuple[ItemRef, ...] = ()
@@ -114,10 +114,10 @@ class Run:
 
 
 @dataclass(frozen=True, slots=True)
-class Step:
+class YourStep:
     ref: ItemRef | None
     title: str | None
-    action: Action
+    action: StepAction
     step: str
     frees: int = 0
     since: dt.datetime | None = None
@@ -130,7 +130,7 @@ class Step:
 
 
 @dataclass(frozen=True, slots=True)
-class Wait:
+class OthersWait:
     ref: ItemRef
     title: str | None
     on: On
@@ -159,21 +159,21 @@ def split[T, K: StrEnum](found: Sequence[T], kinds: type[K], of: Callable[[T], K
 class WaitsOnYou:
     total: int
     by_action: Mapping[str, int]
-    items: tuple[Step, ...]
+    items: tuple[YourStep, ...]
 
     @classmethod
-    def of(cls, found: Sequence[Step]) -> WaitsOnYou:
-        return cls(len(found), split(found, Action, lambda s: s.action), tuple(found))
+    def of(cls, found: Sequence[YourStep]) -> WaitsOnYou:
+        return cls(len(found), split(found, StepAction, lambda s: s.action), tuple(found))
 
 
 @dataclass(frozen=True, slots=True)
 class WaitsOnOthers:
     total: int
     by_on: Mapping[str, int]
-    items: tuple[Wait, ...]
+    items: tuple[OthersWait, ...]
 
     @classmethod
-    def of(cls, found: Sequence[Wait]) -> WaitsOnOthers:
+    def of(cls, found: Sequence[OthersWait]) -> WaitsOnOthers:
         return cls(len(found), split(found, On, lambda w: w.on), tuple(found))
 
 
@@ -207,7 +207,7 @@ class Goal:
 
 
 @dataclass(frozen=True, slots=True)
-class Landed:
+class LastLanded:
     ref: ItemRef
     title: str | None
     at: dt.datetime
@@ -238,13 +238,13 @@ def shortened(text: str, limit: int = TITLE_LIMIT) -> str:
     return line if len(line) <= limit else f"{line[: limit - 1].rsplit(' ', 1)[0]}…"
 
 
-SAID_ACTION: Mapping[Action, str] = {
-    Action.ANSWER: "to answer",
-    Action.MERGE: "to merge",
-    Action.APPROVE_PROMOTION: "to promote",
-    Action.LIFT_HOLD: "to lift",
-    Action.DO: "to do",
-    Action.ACCEPT: "to accept",
+SAID_ACTION: Mapping[StepAction, str] = {
+    StepAction.ANSWER: "to answer",
+    StepAction.MERGE: "to merge",
+    StepAction.APPROVE_PROMOTION: "to promote",
+    StepAction.LIFT_HOLD: "to lift",
+    StepAction.DO: "to do",
+    StepAction.ACCEPT: "to accept",
 }
 SAID_WORK: Mapping[WorkKind, str] = {
     WorkKind.LAND: "to land",
@@ -264,12 +264,12 @@ class Report:
     """The whole answer, its groups with every item. `cut` gives the one that is printed"""
 
     repo: str
-    running: tuple[Run, ...]
+    running: tuple[LiveRun, ...]
     waits_on_you: WaitsOnYou
     waits_on_others: WaitsOnOthers
     next: NextWork
     goals: tuple[Goal, ...]
-    last_landed: Landed | None
+    last_landed: LastLanded | None
     releases: Releases
     machinery: Machinery
     unread: tuple[str, ...]
@@ -282,36 +282,36 @@ class Report:
         return not self.unread and not self.unplaced
 
     @property
-    def verdict(self) -> Verdict:
+    def verdict(self) -> StatusVerdict:
         if self.machinery.problems:
-            return Verdict.STUCK
+            return StatusVerdict.STUCK
         if self.waits_on_you.total:
-            return Verdict.WAITS_ON_YOU
+            return StatusVerdict.WAITS_ON_YOU
         if self.running:
-            return Verdict.WORKING
+            return StatusVerdict.WORKING
         if self.next.total:
-            return Verdict.READY
-        return Verdict.IDLE if self.complete else Verdict.UNKNOWN
+            return StatusVerdict.READY
+        return StatusVerdict.IDLE if self.complete else StatusVerdict.UNKNOWN
 
     @property
     def summary(self) -> str:
         """The verdict's reason in one line"""
         yours = counted(self.waits_on_you.by_action, SAID_ACTION)
         match self.verdict:
-            case Verdict.STUCK:
+            case StatusVerdict.STUCK:
                 first, more = shortened(self.machinery.problems[0].what), len(self.machinery.problems) - 1
                 return f"{first}; and {more} more" if more else first
-            case Verdict.WAITS_ON_YOU:
+            case StatusVerdict.WAITS_ON_YOU:
                 return yours
-            case Verdict.WORKING:
+            case StatusVerdict.WORKING:
                 run, more = self.running[0], len(self.running) - 1
                 on = f" on {', '.join(map(str, run.refs))}" if run.refs else ""
                 return f"{run.title}{on}; and {more} more" if more else f"{run.title}{on}"
-            case Verdict.READY:
+            case StatusVerdict.READY:
                 return counted(self.next.by_kind, SAID_WORK)
-            case Verdict.IDLE:
+            case StatusVerdict.IDLE:
                 return "nothing to do"
-            case Verdict.UNKNOWN:
+            case StatusVerdict.UNKNOWN:
                 parts = list(self.unread)
                 parts += [f"{self.unplaced} open items not placed"] if self.unplaced else []
                 return f"nothing to do in what was read; not read: {', '.join(parts)}"

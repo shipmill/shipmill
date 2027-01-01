@@ -15,7 +15,7 @@ from shipmill.domain.gate.bucket import HOST
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import HostPause, Rate
-from shipmill.domain.gate.status_report import Problem, Verdict
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.domain.items.item import MergeState
 from shipmill.forge.budget import Budget
 from shipmill.forge.host_rate import rate_of
@@ -130,13 +130,13 @@ def test_s095_6_shipmill_status_names_the_disk_pause_with_its_fix() -> None:
         f"has 2.0 GiB free, it has 0.1 GiB; fix: {fix}"
     )
     found = report(facts(gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("do", f"the gate: {last.removesuffix(f'; fix: {fix}')}", fix)]
     limit = (
         "PAUSED: github_limit: GitHub's rate limit stopped session s0; "
         "no session starts until gh api rate_limit shows room"
     )
-    assert report(facts(gate=gate(job=job(last=limit)))).verdict is not Verdict.WAITS_ON_YOU  # it lifts by itself
+    assert report(facts(gate=gate(job=job(last=limit)))).verdict is not StatusVerdict.WAITS_ON_YOU  # it lifts by itself
 
 
 # -- S-095-8: status and the watch print GATE_PAUSED for the host's pause
@@ -180,7 +180,7 @@ def test_s095_9_status_and_the_watch_name_the_dead_end_with_its_fix(ws: ModuleTy
         f" was refused or failed; its log's last line: 'Done'; fix: {NO_GITHUB_FIX}"
     )
     found = report(facts(gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.STUCK
+    assert found.verdict is StatusVerdict.STUCK
     what = f"the gate: {last.removesuffix(f'; fix: {NO_GITHUB_FIX}')}"
     assert found.machinery.problems == (Problem(what, NO_GITHUB_FIX),)
     (row,) = ws.dead_rows("l", f"{last}\n", "/logs/gate.log")

@@ -19,7 +19,7 @@ from shipmill.domain.gate.credential import Token, TokenSource
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
-from shipmill.domain.gate.status_report import Problem, Verdict
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.host.claude import credential_id, inspect
 from shipmill.ops.status_report import Row, report
 from shipmill.store.credential_pauses import pause_path, save_pause
@@ -145,10 +145,10 @@ def test_s089_13_an_auth_pause_waits_on_you_in_shipmill_status(fix: str) -> None
     )
     paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix=fix)
     found = report(facts(paused, gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("do", f"the gate: {last.removesuffix(f'; fix: {fix}')}", fix)]
     limit = "PAUSED: limit: a usage limit stopped session s0; no session starts until 2026-11-25T08:00+00:00"
-    assert report(facts(gate=gate(job=job(last=limit)))).verdict is not Verdict.WAITS_ON_YOU  # it lifts by itself
+    assert report(facts(gate=gate(job=job(last=limit)))).verdict is not StatusVerdict.WAITS_ON_YOU  # it lifts by itself
 
 
 def test_s089_13_an_unreadable_token_file_gives_no_row_not_a_crash(ws: ModuleType, tmp_path: Path) -> None:

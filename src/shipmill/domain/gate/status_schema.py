@@ -2,22 +2,23 @@
 the reference of each field. The closed values come from the types of `domain.gate.status_report`, so a value added
 there is in the schema; a test holds each object's fields against its dataclass"""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 
 from shipmill.domain.gate.status_report import (
-    Action,
     GoalState,
     On,
     Releases,
     RunKind,
     Section,
+    StatusVerdict,
+    StepAction,
     TakenBy,
-    Verdict,
     WorkKind,
 )
 
-type Schema = dict[str, object]
+type Word = str | int | bool | None | Sequence[Word] | Mapping[str, Word]  # what a schema is written in
+type Schema = dict[str, Word]
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 TOTAL = "All of them, whatever the limit"
@@ -94,7 +95,7 @@ DEFS: Mapping[str, Schema] = {
         ref=or_null("ref", "The item it is about, null for a step about none, which title names"),
         title=text_or_null("The item's title, or what the step is about"),
         action=values(
-            Action,
+            StepAction,
             "answer: a question. merge: a pull request to read and merge. approve_promotion: a release waiting to go"
             " to an environment. lift_hold: a hold that stops the factory. accept: a goal's plan, an opportunity, or"
             " an issue an agent found and holds until it is accepted. do: any other step",
@@ -128,8 +129,8 @@ DEFS: Mapping[str, Schema] = {
         ),
         taken_by=values(
             TakenBy,
-            "gate: a tick of the gate starts it. session: a session is on it now. nobody: no gate takes it, so"
-            " someone starts it by hand",
+            "gate: a tick of the gate starts it. session: a session is on it now. nobody: no gate takes it as"
+            " things are, so someone starts it by hand",
         ),
     ),
     "goal": fields(
@@ -164,7 +165,7 @@ DEFS: Mapping[str, Schema] = {
         "Steps only the maintainer can take, each one now, the one that frees most first. An item that waits behind"
         " one is in waits_on_others",
         total=count(TOTAL),
-        by_action=split(Action),
+        by_action=split(StepAction),
         items=many("step", FIRST),
     ),
     "waits_on_others": fields(
@@ -198,7 +199,7 @@ DEFS: Mapping[str, Schema] = {
     "unread": {
         "type": "array",
         "items": {"type": "string"},
-        "description": "The parts no read on this host covers; `shipmill status --fresh` reads every one",
+        "description": "The parts no read on this host covers; `status --fresh` reads every one",
     },
 }
 HEAD: Mapping[str, Schema] = {
@@ -211,11 +212,11 @@ HEAD: Mapping[str, Schema] = {
 def whole() -> Schema:
     """The whole answer. Each open item is counted once, in waits_on_you, waits_on_others, next, folded or unplaced"""
     return fields(
-        "`shipmill status`. Each open item is counted exactly once, whatever the limit: in waits_on_you,"
+        "The whole answer. Each open item is counted exactly once, whatever the limit: in waits_on_you,"
         " waits_on_others, next, folded or unplaced",
         **HEAD,
         verdict=values(
-            Verdict,
+            StatusVerdict,
             "The first that holds. STUCK: machinery.problems is not empty. WAITS_ON_YOU: waits_on_you is not empty."
             " WORKING: running is not empty. READY: next is not empty. IDLE: nothing to do, and complete. UNKNOWN:"
             " nothing found, but not complete",
@@ -237,7 +238,7 @@ def whole() -> Schema:
 def section(named: Section) -> Schema:
     """What `--section` prints for one part"""
     return fields(
-        f"`shipmill status --section {named.value}`: that part alone, with the totals of the whole answer",
+        f"The answer of `status --section {named.value}`: that part alone, with the totals of the whole answer",
         **HEAD,
         **{named.value: ref(named.value)},
         complete=ref("complete"),

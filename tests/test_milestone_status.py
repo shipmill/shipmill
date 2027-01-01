@@ -16,7 +16,7 @@ from shipmill import cli_command
 from shipmill.commands import milestones as command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_release
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.hub_items import Milestone, OpenMilestone
 from shipmill.domain.release.milestone_rows import MilestoneRow
@@ -92,7 +92,7 @@ def test_s022_8_a_milestone_whose_goal_isnt_built_reads_waiting_with_its_reasons
     found = report(facts(*(watched(r) for r in rows)))
     (said,) = notices(found)
     assert said.startswith("a milestone waits on its specs: ") and said.endswith(reasons)
-    assert found.verdict is Verdict.IDLE  # the build work is the factory's, not a step of the maintainer's
+    assert found.verdict is StatusVerdict.IDLE  # the build work is the factory's, not a step of the maintainer's
 
 
 def test_s022_8_a_fix_after_the_rc_names_the_rc(repos: Repos, tmp_path: Path) -> None:
@@ -173,7 +173,7 @@ def test_s022_10_an_open_milestone_a_stable_tag_took_reads_overtaken_with_the_ne
     detail = "v1.1.0 exists; the stable lane cuts 1.1.1 next"
     assert (rows, error) == ([MilestoneRow("MILESTONE_OVERTAKEN", "1.1.0", detail, 3, "1.1.1", rename)], None)
     found = report(facts(*(watched(r) for r in rows)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("do", f"a release overtook a milestone: 1.1.0 {detail}", rename)]
 
 

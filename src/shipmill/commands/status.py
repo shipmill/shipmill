@@ -48,15 +48,15 @@ from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.status_report import (
     DEFAULT_LIMIT,
     Goal,
-    Landed,
+    LastLanded,
     Limit,
+    LiveRun,
     Machinery,
     NextWork,
     Releases,
     Report,
-    Run,
     Section,
-    Verdict,
+    StatusVerdict,
     WaitsOnOthers,
     WaitsOnYou,
 )
@@ -112,7 +112,7 @@ from shipmill.policy.workflows_major import Workflows, WorkflowsMajor
 from shipmill.store import watch_host as watch_files
 from shipmill.store.app_files import BotIds
 from shipmill.store.cache import kept_facts, read_listing, recorded_waits
-from shipmill.store.files import NAME as CACHE
+from shipmill.store.files import kept_in
 from shipmill.store.gate_job import (
     gate_cli_of,
     gate_of,
@@ -441,15 +441,15 @@ class Status(ops.Result):
     whether something waits to be done, sets exit 1"""
 
     repo: str
-    verdict: Verdict
+    verdict: StatusVerdict
     summary: str
     action: bool
-    running: tuple[Run, ...]
+    running: tuple[LiveRun, ...]
     waits_on_you: WaitsOnYou
     waits_on_others: WaitsOnOthers
     next: NextWork
     goals: tuple[Goal, ...]
-    last_landed: Landed | None
+    last_landed: LastLanded | None
     releases: Releases
     machinery: Machinery
     complete: bool
@@ -693,7 +693,7 @@ class Cached:
 
 def cached(state: Path | None, repo: str, numbers: Sequence[int], bot: str | None, host: Host) -> Cached:
     """The cache's facts of the items of numbers; one it keeps no facts of is left out"""
-    if state is None or not (state / CACHE).is_file():
+    if state is None or not kept_in(state):
         return Cached()
     kept = kept_facts(state, [ItemRef(repo, n) for n in numbers], host.mounts())
     if kept.error is not None:

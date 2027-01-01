@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.domain.gate.gate_records import ERROR, Failing, InFlight, Landed, LastResult, Running, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
-from shipmill.domain.gate.status_report import Problem, Verdict
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.host.git import Git, state_dir
 from shipmill.ops.host_checks import Check
 from shipmill.ops.status_report import host_checks, report
@@ -150,7 +150,7 @@ def test_s026_16_a_hooks_failed_tick_of_an_older_release_still_reads(tmp_path: P
 @pytest.mark.parametrize(("record", "last", "failed"), WAITS)
 def test_s048_13_status_shows_the_cause_first_and_waits_on_you(record: TickRecord, last: str, failed: bool) -> None:
     found = report(facts(gate=ticked(record, last, failed=failed)))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     ((action, title, step),) = steps(found)
     assert record.failing is not None
     since = record.failing.since.isoformat(timespec="minutes")
@@ -161,7 +161,7 @@ def test_s048_13_status_shows_the_cause_first_and_waits_on_you(record: TickRecor
 
 def test_s048_13_an_errored_tick_is_stuck() -> None:
     found = report(facts(gate=ticked(ERRORED, f"shipmill: {ERROR_REASON}", failed=True)))
-    assert found.verdict is Verdict.STUCK
+    assert found.verdict is StatusVerdict.STUCK
     (what,) = problems(found)
     assert what.startswith("the gate: failing since 2026-10-07T11:15+00:00 (2 ticks): ERROR: ")
 
@@ -178,7 +178,7 @@ def test_s048_13_a_stalled_tick_is_stuck_with_its_fix() -> None:
     assert check.value == f"{shown}, launchd every 15 min"
     assert check.fixes == (STALL_FIX,)
     found = report(facts(gate=stalled))
-    assert found.verdict is Verdict.STUCK
+    assert found.verdict is StatusVerdict.STUCK
     assert found.machinery.problems == (Problem(f"the gate: {shown}", STALL_FIX),)
 
 
@@ -228,7 +228,7 @@ def test_s048_26_a_quiet_tick_reads_its_in_flight_summary_and_is_no_problem() ->
     assert FLIGHT.line(NOW) == summary  # the very function the gate's QUIET line uses
     assert check.value == f"quiet: {summary}, launchd every 15 min"
     assert check.ok and check.fixes == ()
-    assert report(facts(gate=found)).verdict is not Verdict.STUCK
+    assert report(facts(gate=found)).verdict is not StatusVerdict.STUCK
     stale = ticked(record, "QUIET: nothing needs an agent", exit_code="0")  # a later tick's line: S-048-12
     assert gate_line(stale) == gate_line(ticked(None, "QUIET: nothing needs an agent", exit_code="0"))
 
@@ -249,7 +249,7 @@ def test_a_malformed_tick_json_is_the_gate_checks_error_and_the_rest_still_run(t
     (check,) = [c for c in found if c.check == "gate"]
     assert check.value == f"ERROR: {broken.tick_error}"
     assert [c.ok for c in found if c.check != "gate"] == [True] * 6  # the others still run
-    assert report(facts(gate=broken)).verdict is Verdict.STUCK
+    assert report(facts(gate=broken)).verdict is StatusVerdict.STUCK
     assert host_checks(facts(gate=broken))[0].value == check.value
 
 

@@ -621,7 +621,7 @@ modes](design/agent-modes.md) has the details.
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the
    worktrees, each read on its own (a JSON object off a terminal or with `--json`, whose
    `passed` says every check did; `--text` for the lines). `$CR status` is the pipeline,
-   with one `factory` line summing those checks up.
+   with the problems and notices those checks find.
 
 5. **Watch a session** with `claude agents` and `claude attach <id>`. A session waiting on
    your answer holds the repo until you give it; on a machine nobody watches,

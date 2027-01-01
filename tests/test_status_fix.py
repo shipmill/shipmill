@@ -18,7 +18,7 @@ from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
-from shipmill.domain.gate.status_report import Action, On, Report, Step, Verdict, WorkKind
+from shipmill.domain.gate.status_report import On, Report, StatusVerdict, StepAction, WorkKind, YourStep
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.reference import ItemRef
@@ -100,7 +100,7 @@ EVERY_REASON = [
 @pytest.mark.parametrize("found", EVERY_REASON)
 def test_s011_12_every_stuck_or_waiting_reason_has_a_fix_the_summary_shows(found: Facts) -> None:
     done = report(found)
-    assert done.verdict in (Verdict.STUCK, Verdict.WAITS_ON_YOU)
+    assert done.verdict in (StatusVerdict.STUCK, StatusVerdict.WAITS_ON_YOU)
     text = lines(found)
     for problem in done.machinery.problems:
         assert problem.fix is not None and problem.fix.strip(), problem
@@ -114,7 +114,7 @@ def test_s011_12_a_reason_without_a_fix_cant_be_built() -> None:
     with pytest.raises(ValueError, match="without a fix"):
         Reason("the gate is down", " ")
     with pytest.raises(ValueError, match="a step the maintainer takes says how"):
-        Step(ItemRef(REPO, 3), None, Action.DO, " ")
+        YourStep(ItemRef(REPO, 3), None, StepAction.DO, " ")
 
 
 def test_s011_12_each_item_with_its_own_fix_shows_it_after_that_item() -> None:
@@ -197,7 +197,7 @@ def test_s031_15_a_lagging_install_is_a_row_with_its_fix_and_no_gate_pause() -> 
     outdated = Row("SHIPMILL_OUTDATED", "plugin user", f"0.25.0, latest v0.26.0; {USER_FIX}", False, fix=USER_FIX)
     found = facts(outdated)
     said = report(found)
-    assert (said.verdict, fixes(said)) == (Verdict.IDLE, [])  # S-009-39: a notice
+    assert (said.verdict, fixes(said)) == (StatusVerdict.IDLE, [])  # S-009-39: a notice
     ((what, fix),) = [(n.what, n.fix) for n in said.machinery.notices]
     assert "plugin user: 0.25.0, latest v0.26.0" in what and fix == USER_FIX
     text = lines(found)
@@ -228,7 +228,7 @@ def test_s031_17_status_reports_the_gates_lagging_cli_with_its_fix(fix: str) -> 
     assert [(n.what, n.fix) for n in found.machinery.notices] == [
         ("the gate's CLI, shipmill 0.25.0, lags the latest release 0.26.0", fix)
     ]
-    assert found.verdict is Verdict.IDLE
+    assert found.verdict is StatusVerdict.IDLE
     assert shipmill_line(lagging) == f"  shipmill       0.26.0, gate 0.25.0, update available: {fix}"
     current = facts(gate=gate(cli=GateCli(Version.parse("0.26.0"), fix)))
     assert notices(report(current)) == [] and shipmill_line(current).endswith("up to date")
@@ -249,7 +249,7 @@ def test_597_status_reports_a_current_gate_on_v0_with_its_rewrite() -> None:
 def test_s026_16_a_log_an_older_release_ended_on_the_hooks_self_test_still_reads(last: str) -> None:
     """The next tick writes its own line, so status says nothing of its own about this one"""
     found = report(facts(gate=gate(job=job(last=last))))
-    assert (found.verdict, problems(found), steps(found), notices(found)) == (Verdict.IDLE, [], [], [])
+    assert (found.verdict, problems(found), steps(found), notices(found)) == (StatusVerdict.IDLE, [], [], [])
 
 
 def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() -> None:
@@ -259,7 +259,7 @@ def test_a_gate_paused_on_a_failed_claude_login_waits_on_you_with_the_login() ->
         " no session starts; fix: claude auth login"
     )
     found = report(facts(gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     ((kind, about, step),) = steps(found)
     assert (kind, step) == ("do", "claude auth login")
     assert about.startswith(f"the gate: {last.partition('; fix: ')[0]}")
@@ -270,7 +270,7 @@ def test_s031_32_a_gate_without_the_plugin_waits_on_you_with_the_install() -> No
     fix = "claude plugin install shipmill@shipmill --scope user"
     last = f"PLUGIN_MISSING: no shipmill@shipmill install applies to /w: no headless session starts; fix: {fix}"
     found = report(facts(gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     ((kind, about, step),) = steps(found)
     assert (kind, step) == ("do", fix)
     assert about.startswith(f"the gate: {last.partition('; fix: ')[0]}")
@@ -305,7 +305,7 @@ def test_a_gate_whose_sessions_end_dead_is_stuck_with_the_fix(tail: str, fix: st
     # #500: sessions that die in a second read as one failure, not LAUNCH after LAUNCH
     last = f"SESSION_DEAD: session 0b8f ended 1 s after its launch, 3 in a row since 2026-10-20T10:05+00:00{tail}"
     found = report(facts(gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.STUCK
+    assert found.verdict is StatusVerdict.STUCK
     ((what, shown),) = [(p.what, p.fix) for p in found.machinery.problems]
     assert shown == fix and what.startswith(f"the gate: {last.partition('; ')[0]}")
 

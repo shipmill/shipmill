@@ -11,7 +11,7 @@ import pytest
 from shipmill.domain.gate.credential import key_rejected_fix
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.host.claude import credential_id
 from shipmill.ops.status_report import Row, report
 from shipmill.store.credential_pauses import save_pause
@@ -52,7 +52,7 @@ def test_s100_12_shipmill_status_passes_the_keys_fix_on(last: str) -> None:
     fix = key_rejected_fix(Path("/u/keys/console-key"))
     line = last.format(fix=fix)
     found = report(facts(gate=gate(job=job(last=line))))
-    assert found.verdict in (Verdict.WAITS_ON_YOU, Verdict.STUCK)
+    assert found.verdict in (StatusVerdict.WAITS_ON_YOU, StatusVerdict.STUCK)
     said = [(p.what, p.fix) for p in found.machinery.problems] + [(what, step) for _, what, step in steps(found)]
     assert said == [(f"the gate: {last.removesuffix('; fix: {fix}')}", fix)]
 

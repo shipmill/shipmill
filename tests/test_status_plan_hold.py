@@ -7,7 +7,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.items import plan_rows
 from shipmill.ops.status_report import Row, report
 
@@ -51,7 +51,7 @@ def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType)
     rows = rows_for(ws)
     assert [(r.state, r.detail) for r in rows] == [("PLANS", "PLAN_HOLD_MET #28"), ("PLAN_OPEN", "#29")]
     found = report(facts(*(r for r in rows if r.state == "PLAN_OPEN")))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("accept", f"{REPO}#29", "shipmill goal-plan answer 29 accept --by <login>")]
     held_only = intake_lines(held_line(27, "PLAN_HELD", "until release", "release", None))
     met_only = intake_lines(held_line(28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "x"))

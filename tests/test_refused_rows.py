@@ -14,7 +14,7 @@ from shipmill.commands.doctor import REFUSED
 from shipmill.commands.factory import config_of, refused_keys
 from shipmill.commands.gate import refusals as gate_refusals
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.ops.status_report import report
 from shipmill.policy.refused_key import RefusedKey
 
@@ -104,7 +104,7 @@ def test_s052_9_status_prints_a_notice_for_each_refused_key_with_its_fix(refusal
     rows = notice_lines(refusals)
     assert [line for line in shown if line not in plain] == rows
     assert [line for line in shown if line not in rows] == plain  # the rest of the picture as without it
-    assert report(facts(refused=refusals)).verdict is report(facts()).verdict is Verdict.IDLE
+    assert report(facts(refused=refusals)).verdict is report(facts()).verdict is StatusVerdict.IDLE
 
 
 def test_s052_9_the_rows_read_as_the_tick_recorded_them() -> None:

@@ -18,7 +18,7 @@ from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.gate.worktrees import Judged, Worktree
 from shipmill.domain.gate.worktrees import TreeVerdict as Kept
 from shipmill.domain.items.triage_shown import TriageRow
@@ -129,18 +129,21 @@ def test_s044_2_the_machinery_reads_ok_or_each_problem_with_its_fix() -> None:
 @pytest.mark.parametrize(
     ("changed", "verdict"),
     [
-        (gate(job=job(loaded=False)), Verdict.IDLE),  # #2592: an unloaded gate is off, the maintainer's choice
-        (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), Verdict.STUCK),
-        (gate(job=None), Verdict.WAITS_ON_YOU),  # no job on this Mac waits on you
-        (gate(app=None, app_error="the App isn't installed"), Verdict.STUCK),  # S-009-4
-        (gate(app=None, app_key=Path("/k.pem")), Verdict.IDLE),  # a key missing here is no reason
-        (gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None), Verdict.WAITS_ON_YOU),  # S-009-5
-        (gate(job=job(last="WAITING: session s waits on you: claude attach s")), Verdict.WAITS_ON_YOU),
-        (gate(launchd=False, job=None), Verdict.IDLE),
-        (gate(cli=GateCli(Version.parse("0.25.0"), "uv tool upgrade shipmill")), Verdict.IDLE),  # S-009-39: a notice
+        (gate(job=job(loaded=False)), StatusVerdict.IDLE),  # #2592: an unloaded gate is off, the maintainer's choice
+        (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), StatusVerdict.STUCK),
+        (gate(job=None), StatusVerdict.WAITS_ON_YOU),  # no job on this Mac waits on you
+        (gate(app=None, app_error="the App isn't installed"), StatusVerdict.STUCK),  # S-009-4
+        (gate(app=None, app_key=Path("/k.pem")), StatusVerdict.IDLE),  # a key missing here is no reason
+        (gate(agents=dataclasses.replace(AGENTS, app_id=None), app=None), StatusVerdict.WAITS_ON_YOU),  # S-009-5
+        (gate(job=job(last="WAITING: session s waits on you: claude attach s")), StatusVerdict.WAITS_ON_YOU),
+        (gate(launchd=False, job=None), StatusVerdict.IDLE),
+        (
+            gate(cli=GateCli(Version.parse("0.25.0"), "uv tool upgrade shipmill")),
+            StatusVerdict.IDLE,
+        ),  # S-009-39: a notice
     ],
 )
-def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed: Gate, verdict: Verdict) -> None:
+def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed: Gate, verdict: StatusVerdict) -> None:
     found = facts(gate=changed)
     done = report(found)
     assert done.verdict is verdict
@@ -152,7 +155,10 @@ def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed
     newer = [r.fix for c in checks if c.check == "shipmill" for r in c.yours]
     assert [n.fix for n in done.machinery.notices if n.fix is not None] == newer
     outdated = report(facts(cli="0.25.0"))
-    assert (outdated.verdict, notices(outdated)) == (Verdict.IDLE, ["the shipmill CLI 0.25.0 is older than v0.26.0"])
+    assert (outdated.verdict, notices(outdated)) == (
+        StatusVerdict.IDLE,
+        ["the shipmill CLI 0.25.0 is older than v0.26.0"],
+    )
 
 
 PICTURE = ("running", "waits on you", "waits on others", "next", "goals", "last landed", "releases", "machinery")
@@ -227,7 +233,7 @@ def test_s044_4_the_host_sections_rows_join_the_pictures(tmp_path: Path) -> None
 
 def test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error() -> None:
     found = facts(gate=gate(cli_error="state/cli.json is not JSON"))
-    assert report(found).verdict is Verdict.STUCK
+    assert report(found).verdict is StatusVerdict.STUCK
     assert problems(report(found)) == ["the factory check shipmill failed to run: state/cli.json is not JSON"]
     assert "      fix: shipmill factory" in lines(found)
 
@@ -365,7 +371,7 @@ def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
     assert exit_code(found) == 1
     # status's verdict waits on you for it, once: the row is no notice too
     picture = report(facts(missing))
-    assert picture.verdict is Verdict.WAITS_ON_YOU
+    assert picture.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(picture) == [("do", f"gate job dev.shipmill.gate.acme.old: {detail}", fix)]
     assert notices(picture) == []
 
@@ -438,7 +444,7 @@ def test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem
     assert found[0].ok
     in_status = facts(gate=dataclasses.replace(GATE, launchd=False, job=None))
     assert "  gate           can't check here: no launchd" in checked(in_status)
-    assert (report(in_status).verdict, report(in_status).machinery.ok) == (Verdict.IDLE, True)
+    assert (report(in_status).verdict, report(in_status).machinery.ok) == (StatusVerdict.IDLE, True)
 
 
 def test_agent_config_without_app_reads_as_a_problem_in_both_commands() -> None:

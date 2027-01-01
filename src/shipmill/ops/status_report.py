@@ -18,26 +18,26 @@ from shipmill.domain.gate.gate_records import Action as TickAction
 from shipmill.domain.gate.gate_records import InFlight, Running
 from shipmill.domain.gate.kept_report import KeptPull
 from shipmill.domain.gate.status_report import (
-    Action,
     Goal,
     GoalState,
-    Landed,
+    LastLanded,
+    LiveRun,
     Machinery,
     NextWork,
     On,
     OpenWork,
+    OthersWait,
     Problem,
     Releases,
     Report,
-    Run,
     RunKind,
-    Step,
+    StepAction,
     TakenBy,
-    Wait,
     WaitsOnOthers,
     WaitsOnYou,
     Work,
     WorkKind,
+    YourStep,
     freed,
     shortened,
 )
@@ -167,6 +167,7 @@ PLACES: Mapping[str, tuple[Place, str | None]] = {
     "PYPI_WAIT": (Place.NOTICE, "PyPI was not read yet for a new release"),
     "DEPLOYMENTS_FORBIDDEN": (Place.NOTICE, "the environments can't be read"),
     "UPSTREAM_UNREADABLE": (Place.NOTICE, "the upstream reports can't be read"),
+    "SKILL_SHADOWED": (Place.NOTICE, "a skill of your own hides the plugin's"),  # #236
     "HOST_UNKNOWN": (Place.NOTICE, "this host's sessions can't be read"),
     # read by the runs, the releases, the goals or a check, or silent on purpose
     "RUNS_ACTIVE": (Place.ELSEWHERE, None),
@@ -184,7 +185,6 @@ PLACES: Mapping[str, tuple[Place, str | None]] = {
     "TRIAGE_MODE": (Place.ELSEWHERE, None),
     "SHIPMILL_VERSION": (Place.ELSEWHERE, None),
     "SHIPMILL_OUTDATED": (Place.ELSEWHERE, None),  # the shipmill check's, a notice
-    "SKILL_SHADOWED": (Place.ELSEWHERE, None),
     "GATE_NO_APP": (Place.ELSEWHERE, None),  # the github app check's
     "GATE_SESSIONS_DEAD": (Place.ELSEWHERE, None),  # #500: the gate check's
     "GATE_CHECKOUT_MISSING": (Place.ELSEWHERE, None),  # #1155: the sessions check's
@@ -192,6 +192,7 @@ PLACES: Mapping[str, tuple[Place, str | None]] = {
     "PLAN_STATE": (Place.ELSEWHERE, None),  # #1824: the sweep's (S-149-8)
 }
 RELEASE_PROBLEMS = ("BOT_FAILED", "BOT_STALLED", "BOT_PLAN_FAILED", "WORK_BRANCH_STALE", "NOT_PUBLISHED")
+TITLED = frozenset({"INCIDENT_OPEN", "POSTMORTEM_DUE"})  # their detail starts with an issue's title (D-16)
 CLASS_ROWS = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
 # the triage states of an issue whose check a session runs
 VERIFIED = frozenset({"VERIFY_DUE", "VERIFY_CLOSED"})
@@ -308,7 +309,7 @@ def landing_fix(facts: Facts) -> str | None:
 class Yours:
     """The maintainer's step now, and how to take it"""
 
-    action: Action
+    action: StepAction
     step: str
 
 
@@ -370,25 +371,25 @@ class Placing:
         return f"{github(self.repo)}/{'pull' if number in self.pulls else 'issues'}/{number}"
 
     def answer(self, number: int) -> Yours:
-        return Yours(Action.ANSWER, f"answer the question on {self.url(number)}")
+        return Yours(StepAction.ANSWER, f"answer the question on {self.url(number)}")
 
     def accept(self, number: int) -> Yours:
         """An opportunity's accept names the goal it serves (spec 106)"""
-        return Yours(Action.ACCEPT, f"{self.facts.command} opportunity accept {number} G-<n> --by <login>")
+        return Yours(StepAction.ACCEPT, f"{self.facts.command} opportunity accept {number} G-<n> --by <login>")
 
     def rowed(self, number: int) -> Where | None:
         """Where a row of the watch puts an issue, None when none names it"""
         found = self.fixes.get(number)
         if found is not None and found[0] == "HOLD":
-            return Yours(Action.LIFT_HOLD, found[1])
+            return Yours(StepAction.LIFT_HOLD, found[1])
         if found is not None and found[0] == "PLAN_OPEN":
-            return Yours(Action.ACCEPT, f"{self.facts.command} goal-plan answer {number} accept --by <login>")
+            return Yours(StepAction.ACCEPT, f"{self.facts.command} goal-plan answer {number} accept --by <login>")
         if number in self.promoted:
-            return Yours(Action.APPROVE_PROMOTION, self.promoted[number])
+            return Yours(StepAction.APPROVE_PROMOTION, self.promoted[number])
         if found is not None and found[0] in CLASS_ROWS:
-            return Yours(Action.DO, found[1])
+            return Yours(StepAction.DO, found[1])
         if number in self.untrusted:
-            return Yours(Action.DO, f"review what an outsider opened: {self.url(number)}")
+            return Yours(StepAction.DO, f"review what an outsider opened: {self.url(number)}")
         if found is not None:  # an incident, an upgrade or the direction's question, each a session's
             return Agents(WorkKind.TRIAGE, {"INCIDENT_OPEN": 1, "UPGRADE_PENDING": 5}.get(found[0], LAST_TIER))
         if number in self.plans or number in self.specs:
@@ -417,12 +418,12 @@ class Placing:
         number, note = issue.number, issue.note
         match issue.state:
             case "UNTRUSTED":
-                return Yours(Action.DO, f"review what an outsider opened: {self.url(number)}")
+                return Yours(StepAction.DO, f"review what an outsider opened: {self.url(number)}")
             case "UPSTREAM_UNOWNED":
-                return Yours(Action.DO, f"report it where it belongs, then link it: {self.url(number)}")
+                return Yours(StepAction.DO, f"report it where it belongs, then link it: {self.url(number)}")
             case "WITH_PERSON":
                 if issue.holder is Holder.MAINTAINER:
-                    return Yours(Action.DO, f"do what it asks, then say so on {self.url(number)}")
+                    return Yours(StepAction.DO, f"do what it asks, then say so on {self.url(number)}")
                 return Theirs(On.PERSON, " ".join((*(f"@{p}" for p in issue.assignees), *issue.teams)) or None)
             case "UPSTREAM":
                 return self.waiting(issue, On.UPSTREAM)
@@ -447,9 +448,9 @@ class Placing:
     def triaged(self, issue: Issue) -> Where:
         number, note = issue.number, issue.note
         if note.startswith(GOAL_PROPOSAL_NOTE):
-            return Yours(Action.ACCEPT, f"accept or decline the goal it proposes on {self.url(number)}")
+            return Yours(StepAction.ACCEPT, f"accept or decline the goal it proposes on {self.url(number)}")
         if POOL_REVIEW_NOTE in note:
-            return Yours(Action.DO, f"take or decline each proposal it lists: {self.url(number)}")
+            return Yours(StepAction.DO, f"take or decline each proposal it lists: {self.url(number)}")
         if issue.kept is not None:  # #2266: the maintainer keeps it open until a condition they named
             return Theirs(On.CHANGE, shortened(issue.kept))
         # a goal's plan that waits on the accept is its PLAN_OPEN row's, and an opportunity labelled planned has it
@@ -466,7 +467,7 @@ class Placing:
         first item it waits on"""
         note = issue.note
         if note == SELF_FOUND_NOTE:
-            return Yours(Action.ACCEPT, f"{self.facts.command} decision note {issue.number} --by <login> --accept")
+            return Yours(StepAction.ACCEPT, f"{self.facts.command} decision note {issue.number} --by <login> --accept")
         held = HELD_HEAD.match(note.partition("; ")[0])
         if held is not None:
             return Theirs(On.PROJECT, str(ItemRef(self.repo, int(held[1]))))
@@ -496,12 +497,12 @@ class Placing:
         if number in self.asked:
             return self.answer(number)
         if number in self.parked.merge:
-            return Yours(Action.MERGE, f"merge it once you have read it: {self.url(number)}")
+            return Yours(StepAction.MERGE, f"merge it once you have read it: {self.url(number)}")
         if number in people:
             who = people[number]
             mine = {str(f).removeprefix("@").casefold() for f in self.facts.maintainer}
             if p.maintainer and any(w.removeprefix("@").casefold() in mine for w in who.split()):  # D-153
-                return Yours(Action.MERGE, f"merge it once you have read it: {self.url(number)}")
+                return Yours(StepAction.MERGE, f"merge it once you have read it: {self.url(number)}")
             return Theirs(On.PERSON, who or None)
         if number in waits:
             refs = [ItemRef.parse(ref) for ref in waits[number]]
@@ -509,7 +510,7 @@ class Placing:
             return Theirs(On.ITEM, str(own[0])) if own else Theirs(On.UPSTREAM, str(refs[0]))
         rows = self.facts.rows
         if number in self.untrusted:
-            return Yours(Action.DO, f"review what an outsider opened: {self.url(number)}")
+            return Yours(StepAction.DO, f"review what an outsider opened: {self.url(number)}")
         if number in self.vetoed:
             return Agents(WorkKind.TRIAGE, 4)
         if number in named(rows, "LAND_DUE"):
@@ -520,7 +521,7 @@ class Placing:
             return Agents(WorkKind.LAND, 3)
         if number in self.to_land:
             fix = landing_fix(self.facts)
-            return Agents(WorkKind.LAND, 3) if fix is None else Yours(Action.MERGE, fix)
+            return Agents(WorkKind.LAND, 3) if fix is None else Yours(StepAction.MERGE, fix)
         # last: the walk never reads this row again, so a kept one may be older than a row above
         if number in named(rows, "AGENT_DRAFT_HELD"):
             return Theirs(On.ITEM)
@@ -530,8 +531,8 @@ class Placing:
         """Every open item once, by number"""
         found: dict[int, Where] = {}
         for issue in self.facts.issues:
-            if not issue.closed and issue.state not in CLOSED_STATES:
-                found[issue.number] = self.issue(issue)
+            if issue.state == "NEEDS_DECISION" or not (issue.closed or issue.state in CLOSED_STATES):
+                found[issue.number] = self.issue(issue)  # a closed issue's question still waits (#2455)
         for p in self.facts.pulls:
             found[p.number] = self.pull(p)
         # an issue only a row names, such as a hold's, which triage reads none of
@@ -569,6 +570,8 @@ def row_said(row: Row) -> str:
     words = PLACES.get(row.state, (Place.NOTICE, None))[1] or f"the watch reports {row.state}"
     if row.finding:
         return f"{words}: {row.finding}"
+    if row.state in TITLED:
+        return f"{words}: {row.subject}"
     fix = row.fix
     detail = row.detail if fix is None else row.detail.removesuffix(fix).rstrip("; ")
     subject = "" if row.subject == detail.split(" ")[0] else row.subject  # a cycle's detail starts with it
@@ -592,46 +595,48 @@ def by_fix(reasons: Sequence[Reason]) -> list[Problem]:
     return [Problem("; ".join(dict.fromkeys(texts)), fix) for fix, texts in said.items()]
 
 
-def row_steps(facts: Facts, places: Mapping[int, Where]) -> list[Step]:
+def row_steps(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
     """The maintainer's steps that are about no open item: a row's, and a check's of this host's machinery"""
-    answered = {n for n, where in places.items() if isinstance(where, Yours) and where.action is Action.ANSWER}
+    answered = {n for n, where in places.items() if isinstance(where, Yours) and where.action is StepAction.ANSWER}
     found = []
     for r in facts.rows:
         if PLACES.get(r.state, (Place.NOTICE, None))[0] is not Place.YOURS:
             continue
+        if r.state == "DIRECTION_MISSING" and any(other.state == "DIRECTION_PENDING" for other in facts.rows):
+            continue  # a session's turn: it asks the question, or takes up the answer (spec 034)
         fix = row_fix(facts.repo, r)
         if r.state == "PROMOTION_DUE":
             if not r.named:  # operate opened no proposal issue
-                found.append(Step(None, row_said(r), Action.APPROVE_PROMOTION, fix))
+                found.append(YourStep(None, row_said(r), StepAction.APPROVE_PROMOTION, fix))
             continue
         if any(fix.endswith(f"/{kind}/{n}") for n in answered for kind in ("issues", "pull")):
             continue  # the direction's question, counted as the item that asks it
         if r.state == "UPSTREAM_ASKED":
             refs = [ItemRef.parse(ref, facts.repo) for ref in r.detail.split()]
             left = [ref for ref in refs if ref.repo.casefold() != facts.repo.casefold() or ref.number not in answered]
-            found += [Step(None, row_said(r), Action.ANSWER, fix)] if left else []
+            found += [YourStep(None, row_said(r), StepAction.ANSWER, fix)] if left else []
             continue
-        found.append(Step(None, row_said(r), Action.DO, fix))
+        found.append(YourStep(None, row_said(r), StepAction.DO, fix))
     for check in host_checks(facts):
         if check.check != "shipmill":  # a newer release is a notice
-            found += [Step(None, reason_said(reason), Action.DO, reason.fix) for reason in check.yours]
+            found += [YourStep(None, reason_said(reason), StepAction.DO, reason.fix) for reason in check.yours]
     return found
 
 
-ACTIONS = tuple(Action)
+ACTIONS = tuple(StepAction)
 
 
-def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[Step]:
+def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
     """The maintainer's steps, the one that frees most first, then by the kind of step, then the oldest item"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
     found = [
-        Step(
+        YourStep(
             ref := ItemRef(facts.repo, n),
             titles.get(n),
             where.action,
             where.step,
             behind.get(ref, 0),
-            facts.asked.get(n) if where.action is Action.ANSWER else None,
+            facts.asked.get(n) if where.action is StepAction.ANSWER else None,
         )
         for n, where in places.items()
         if isinstance(where, Yours)
@@ -642,25 +647,36 @@ def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[Step]:
     )
 
 
-def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[Wait]:
+def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
     """What waits on something else, the item that holds most first, then the newest"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
     found = [
-        Wait(ItemRef(facts.repo, n), titles.get(n), where.on, where.waits_for)
+        OthersWait(ItemRef(facts.repo, n), titles.get(n), where.on, where.waits_for)
         for n, where in places.items()
         if isinstance(where, Theirs)
     ]
     return sorted(found, key=lambda w: (-behind.get(w.ref, 0), -w.ref.number))
 
 
-def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[Run]) -> list[Work]:
+def gate_takes(facts: Facts) -> bool:
+    """Whether the gate's ticks hand out work: not without [agents], under a hold (D-15), or with its job on this
+    host unloaded (#2592)"""
+    if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
+        return False
+    return not any(check.state is GateState.OFF for check in host_checks(facts))
+
+
+def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) -> list[Work]:
     """What an agent can take, in the order the gate's tiers take it, what frees most first in each, then the oldest"""
     behind, titles, repo = freed(waits_of(facts, places)), titles_of(facts), facts.repo
     taken = {ref for run in runs for ref in run.refs}
-    gate = TakenBy.NOBODY if facts.gate.agents is None else TakenBy.GATE
+    gate = TakenBy.GATE if gate_takes(facts) else TakenBy.NOBODY
+    idle = {ItemRef.parse(r.subject, repo) for r in facts.rows if r.state == "GATE_IDLE" and "#" in r.subject}
 
     def by(ref: ItemRef) -> TakenBy:
-        return TakenBy.SESSION if ref in taken else gate
+        if ref in taken:
+            return TakenBy.SESSION
+        return TakenBy.NOBODY if ref in idle else gate  # spec 061: not handed again until it changes
 
     found: list[tuple[int, int, int, Work]] = []
 
@@ -673,14 +689,16 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[Run]) -> l
             add(number, where.kind, where.tier)
     closed = {i.number for i in facts.issues if i.closed or i.state in CLOSED_STATES}
     for issue in facts.issues:  # a closed issue triage must still look at
-        if issue.number in closed:
+        if issue.number in closed - places.keys():
             kind = WorkKind.VERIFY if issue.state in VERIFIED else WorkKind.TRIAGE
             add(issue.number, kind, 4 if issue.state == "VETOED" else 6)
     for number in sorted(named(facts.rows, "VETOED") - places.keys() - closed):
         add(number, WorkKind.TRIAGE, 4)
     for r in facts.rows:
-        if r.state == "BASE_RED":
-            found.append((2, 0, 0, Work(None, row_said(r), WorkKind.BUILD, gate if r.agent else TakenBy.NOBODY)))
+        if r.state == "BASE_RED" and r.agent:  # else a notice: its rerun, repair or question is on its way
+            found.append((2, 0, 0, Work(None, row_said(r), WorkKind.BUILD, gate)))
+        elif r.state == "DIRECTION_PENDING" and not named([r], r.state):  # no question is open yet
+            found.append((LAST_TIER, 0, 0, Work(None, "ask for the product's direction", WorkKind.PLAN, gate)))
         elif r.state == "UPSTREAM_DUE":
             found.append((5, 0, 0, Work(None, row_said(r), WorkKind.TRIAGE, gate)))
         elif r.state == "ISSUES" and r.spec:
@@ -724,14 +742,14 @@ def gate_stale(facts: Facts) -> bool:
     return any(p.stalled and p.shown.startswith(STALE_SHOWN) for p in problems)
 
 
-def session_run(facts: Facts, running: Running, at: dt.datetime) -> Run:
+def session_run(facts: Facts, running: Running, at: dt.datetime) -> LiveRun:
     """A session of the gate's: what it does, the items it was handed, and since when, its minutes counted at at"""
     item = running.item or ""
     words = [w for w in item.replace(":", " ").split() if w in SESSION_WORK]
     doing = f", {SESSION_WORK[words[-1]]}" if words else ""
     refs = tuple(dict.fromkeys(ItemRef(facts.repo, int(n)) for n in NAMED_NUMBER.findall(item)))
     since = None if running.minutes is None else at - dt.timedelta(minutes=running.minutes)
-    return Run(RunKind.SESSION, f"gate session {running.session[:8]}{doing}", refs, since)
+    return LiveRun(RunKind.SESSION, f"gate session {running.session[:8]}{doing}", refs, since)
 
 
 SESSION_WORKS = frozenset({"busy", "working", "blocked"})  # a listed session's status or state until it is over
@@ -742,10 +760,10 @@ def works(session: Row) -> bool:
     return bool(SESSION_WORKS & set(session.doing.split("/")))
 
 
-def running_of(facts: Facts) -> tuple[Run, ...]:
+def running_of(facts: Facts) -> tuple[LiveRun, ...]:
     """#3943: the gate's sessions its last tick says run, else those found running now, and the workflow runs a live
     read saw. A gate that stopped ticking says nothing of now, so none of its sessions is said to run"""
-    found: list[Run] = []
+    found: list[LiveRun] = []
     if not gate_stale(facts):
         tick, at = facts.gate.tick, facts.now
         named_: Sequence[Running] = ()
@@ -759,11 +777,11 @@ def running_of(facts: Facts) -> tuple[Run, ...]:
         found = [session_run(facts, running, at) for running in named_]
         if not found:  # a host whose records name none: the sessions it lists, else the one the gate's log says runs
             found = [
-                Run(RunKind.SESSION, f"gate session {r.subject[:8]}") for r in gate_sessions(facts.rows) if works(r)
+                LiveRun(RunKind.SESSION, f"gate session {r.subject[:8]}") for r in gate_sessions(facts.rows) if works(r)
             ]
         if not found and headless_running(facts.gate) is not None:
-            found = [Run(RunKind.SESSION, "gate session")]
-    found += [Run(RunKind.WORKFLOW, r.subject, url=r.run or None) for r in facts.rows if r.state == "RUNS_ACTIVE"]
+            found = [LiveRun(RunKind.SESSION, "gate session")]
+    found += [LiveRun(RunKind.WORKFLOW, r.subject, url=r.run or None) for r in facts.rows if r.state == "RUNS_ACTIVE"]
     return tuple(found)
 
 
@@ -777,6 +795,8 @@ def goal_state(goal: GoalSeen, reading: GoalReading | None) -> GoalState:
         return {"met": GoalState.MET, "not met": GoalState.NOT_MET, "no data": GoalState.NO_DATA}.get(
             reading.status, GoalState.HELD
         )
+    if reading.state == "dropped":  # open in the direction again: the read is older than that
+        return GoalState.UNREAD
     return GoalState.WRITTEN if reading.state is None else GoalState(reading.state)
 
 
@@ -808,12 +828,12 @@ def releases_of(facts: Facts) -> Releases:
     return Releases.OK if facts.released else Releases.UNREAD
 
 
-def landed_of(facts: Facts) -> Landed | None:
+def landed_of(facts: Facts) -> LastLanded | None:
     """#3948: the last landed pull request the gate recorded, None without a gate here, or a landing it recorded"""
     landed = None if facts.flight is None else facts.flight.landed
     if landed is None:
         return None
-    return Landed(ItemRef(facts.repo, landed.number), facts.landed_titles.get(landed.number), landed.at)
+    return LastLanded(ItemRef(facts.repo, landed.number), facts.landed_titles.get(landed.number), landed.at)
 
 
 # -- the machinery ---------------------------------------------------------------------------
@@ -886,7 +906,7 @@ def row_notices(rows: Sequence[Row]) -> list[Problem]:
     doesn't know is one too"""
     listed: dict[str, list[Row]] = {}
     for r in rows:
-        if PLACES.get(r.state, (Place.NOTICE, None))[0] is Place.NOTICE:
+        if PLACES.get(r.state, (Place.NOTICE, None))[0] is Place.NOTICE or (r.state == "BASE_RED" and not r.agent):
             listed.setdefault(r.state, []).append(r)
     found = []
     for state, of in listed.items():
@@ -916,7 +936,8 @@ def check_notices(facts: Facts) -> list[Problem]:
     found: list[Problem] = []
     for check in host_checks(facts):
         if check.check == "shipmill":
-            found += by_fix(check.yours)
+            found += by_fix(check.yours)  # a hidden skill is its row's notice
+            continue
         if check.state is GateState.OFF:
             found.append(Problem("the gate's job on this host is not loaded, so it takes no work"))
         elif check.check == "checkout" and check.value != "in sync" and not check.stuck:

@@ -16,7 +16,7 @@ import pytest
 
 from shipmill.commands import state_watch
 from shipmill.domain.gate.merge_verdict import GateError
-from shipmill.domain.gate.status_report import TakenBy, Verdict, Work, WorkKind
+from shipmill.domain.gate.status_report import StatusVerdict, TakenBy, Work, WorkKind
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.reference import ItemRef
@@ -215,7 +215,7 @@ def test_2857_the_watch_asks_the_gates_check_for_its_repo_and_bot_and_refuses_wh
 def test_2857_status_reads_a_ready_pr_the_watch_lists_open_as_the_gates_work_not_yours_to_merge() -> None:
     pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
     done = report(facts(Row("PRS_OPEN", STATUS_REPO, "#408 #409", False, named=(408, 409)), pulls=pulls))
-    assert (done.verdict, steps(done)) == (Verdict.READY, [])
+    assert (done.verdict, steps(done)) == (StatusVerdict.READY, [])
     to_land = [Work(ItemRef(STATUS_REPO, n), None, WorkKind.LAND, TakenBy.GATE) for n in (408, 409)]
     assert list(done.next.items) == to_land
     # the one the watch lists TO_MERGE is still yours

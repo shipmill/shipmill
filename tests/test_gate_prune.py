@@ -13,7 +13,7 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
 from shipmill.domain.gate.status_report import Problem
-from shipmill.domain.gate.status_report import Verdict as StatusVerdict
+from shipmill.domain.gate.status_report import StatusVerdict as StatusVerdict
 from shipmill.domain.gate.worktrees import Judged, TreeVerdict
 from shipmill.ops.status_report import host_checks, report
 from shipmill.policy.agents import AgentsConfig, read_agents

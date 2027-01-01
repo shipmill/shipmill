@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.ops.status_report import Row, report
 
 from . import watch_out
@@ -247,7 +247,7 @@ def class_rows(ws: ModuleType) -> list[Any]:
 def test_s070_13_the_class_rows_wait_on_the_maintainer_in_shipmill_status(ws: ModuleType) -> None:
     rows = [Row(r.state, r.subject, r.detail, r.json()["agent"] is True, fix=r.fix) for r in class_rows(ws)]
     found = report(facts(*rows))
-    assert found.verdict is Verdict.WAITS_ON_YOU
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(found) == [("do", f"{STATUS_REPO}{r.subject}", f"{r.detail}: {r.fix}") for r in rows]
     assert "labelled both" in steps(found)[0][2]
     assert notices(found) == []

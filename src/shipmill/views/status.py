@@ -9,11 +9,11 @@ from shipmill import cli_command
 from shipmill.commands.status import Status, StatusRows, StatusSchema, StatusSection
 from shipmill.domain.gate.status_report import (
     Goal,
-    Landed,
+    LastLanded,
+    LiveRun,
     Machinery,
     NextWork,
     Problem,
-    Run,
     Section,
     TakenBy,
     WaitsOnOthers,
@@ -85,7 +85,7 @@ def next_(found: NextWork) -> list[str]:
     return [*lines, *more(Section.NEXT, found.total, len(found.items))]
 
 
-def running(found: Sequence[Run]) -> list[str]:
+def running(found: Sequence[LiveRun]) -> list[str]:
     lines = [f"  {TITLES[Section.RUNNING]}: {len(found) or 'nothing'}"]
     for run in found:
         since = "" if run.since is None else f", since {run.since:%Y-%m-%d %H:%M}Z"
@@ -105,10 +105,10 @@ def goals(found: Sequence[Goal]) -> list[str]:
     return lines
 
 
-def landed(found: Landed | None) -> list[str]:
-    return [
-        f"  last landed: {'not recorded here' if found is None else f'{link(found.ref)} {found.at:%Y-%m-%d %H:%M}Z'}"
-    ]
+def landed(found: LastLanded | None) -> list[str]:
+    if found is None:
+        return ["  last landed: not recorded here"]
+    return [f"  last landed: https://github.com/{found.ref.repo}/pull/{found.ref.number} {found.at:%Y-%m-%d %H:%M}Z"]
 
 
 def problem(kind: str, found: Problem) -> list[str]:
@@ -169,7 +169,7 @@ def part(found: StatusSection, _: tuple[str, ...]) -> list[str]:
             lines = next_(value)
         case Machinery():
             lines = machinery(value)
-        case Landed() | None:
+        case LastLanded() | None:
             lines = landed(value)
         case str():
             lines = releases(value)

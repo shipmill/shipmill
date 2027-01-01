@@ -8,7 +8,7 @@ import pytest
 
 from shipmill.commands.status import Config, config_at, read_pulls
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.status_report import On, Report, TakenBy, Verdict, WorkKind
+from shipmill.domain.gate.status_report import On, Report, StatusVerdict, TakenBy, WorkKind
 from shipmill.domain.items.item import MergeState
 from shipmill.ops.status_report import Pull, Row, report
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
@@ -77,7 +77,7 @@ def to_merge(number: int) -> tuple[str, str, str]:
 
 def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix() -> None:
     done = report(facts(OPEN, pulls=[pull(409), pull(408)], autonomy=OBSERVE))
-    assert done.verdict is Verdict.WAITS_ON_YOU
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
     fix = f'set land = "propose" or "act" in [autonomy], or land it by hand: /shipmill:github-pr-triage {REPO}'
     assert steps(done) == [("merge", f"{REPO}#408", fix), ("merge", f"{REPO}#409", fix)]
     assert to_land(done) == []
@@ -87,11 +87,11 @@ def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_
     pulls = [pull(409, ready=True), pull(408)]
     # the watch's rows (#2857)
     done = report(facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), PARKED, pulls=pulls))
-    assert done.verdict is Verdict.WAITS_ON_YOU
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(done) == [to_merge(409)] and to_land(done) == [f"{REPO}#408"]
     # none labelled: all the gate's work, and a repo without the label reads the same
     plain = report(facts(OPEN, pulls=[pull(409), pull(408)]))
-    assert (plain.verdict, steps(plain)) == (Verdict.READY, [])
+    assert (plain.verdict, steps(plain)) == (StatusVerdict.READY, [])
     assert to_land(plain) == [f"{REPO}#408", f"{REPO}#409"]
     assert {work.taken_by for work in plain.next.items} == {TakenBy.GATE}
     # [agents] prs no longer decides it
@@ -104,7 +104,7 @@ def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
     parked = Row("PRS_PARKED", REPO, said, False, people=((160, ("@romamo",)),), to_merge=(409,))
     pulls = [pull(409, ready=True), pull(408), pull(160)]
     done = report(facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), parked, pulls=pulls))
-    assert done.verdict is Verdict.WAITS_ON_YOU
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
     assert steps(done) == [to_merge(409)] and to_land(done) == [f"{REPO}#408"]
     assert [(w.ref.number, w.on, w.waits_for) for w in done.waits_on_others.items] == [(160, On.PERSON, "@romamo")]
     # the ready one alone: still yours to merge, with nothing to land
@@ -119,7 +119,7 @@ def test_s040_11_under_act_every_open_pull_request_is_the_gates_work() -> None:
     pulls = [pull(409, ready=True), pull(408)]
     act = AutonomyPolicy(land=Autonomy.ACT)
     done = report(facts(OPEN, pulls=pulls, autonomy=act, gate=gate(agents=NO_PRS)))
-    assert (done.verdict, steps(done)) == (Verdict.READY, [])
+    assert (done.verdict, steps(done)) == (StatusVerdict.READY, [])
     assert to_land(done) == [f"{REPO}#408", f"{REPO}#409"]
     # under a hold, act lowers to propose: the ready one is yours to merge
     # the watch's rows under the hold (#2857)

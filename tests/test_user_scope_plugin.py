@@ -14,7 +14,7 @@ import pytest
 
 from shipmill.commands._state_setup import host_rows
 from shipmill.commands.state_watch import Asked
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.gate.watch_plugin import USER_INSTALL, USER_UPDATE
 from shipmill.domain.gate.watch_row import ACTION
 from shipmill.ops import host_checks
@@ -250,7 +250,7 @@ def test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix(ws: ModuleType) -
     (row,) = [r for r in ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE]) if r.state == "PLUGIN_SHADOWING"]
     found = facts(Row(row.state, row.subject, row.detail, False, fix=row.fix))
     done = report(found)
-    assert done.verdict is Verdict.WAITS_ON_YOU
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
     ((action, about, step),) = steps(done)
     assert (action, step) == ("do", clean(ws))
     assert about.startswith("project installs of the plugin hide the user's own: ")

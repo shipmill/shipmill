@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.ops.status_report import Row, report
 from tests.status_said import lines, notices
 from tests.test_status_picture import facts, shipmill_line
@@ -309,7 +309,7 @@ def test_s031_29_status_gives_a_notice_and_names_uvs_upgrade_once(ws: ModuleType
     found = report(current)
     assert [one.fix for one in found.machinery.notices] == [UPGRADE]
     assert "is 0.20.0, the plugin is 0.26.0" in notices(found)[0]
-    assert (found.verdict, found.waits_on_you.total) == (Verdict.IDLE, 0)  # an outdated install stops nothing
+    assert (found.verdict, found.waits_on_you.total) == (StatusVerdict.IDLE, 0)  # an outdated install stops nothing
     assert "\n".join(lines(current)).count(UPGRADE) == 1
     # the shipmill running status lags the latest release too: S-011-15's line says the same once
     lagging = facts(row, cli="0.20.0")

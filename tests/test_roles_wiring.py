@@ -13,7 +13,7 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_status import parse_issues
-from shipmill.domain.gate.status_report import On, TakenBy, Wait, Work, WorkKind
+from shipmill.domain.gate.status_report import On, OthersWait, TakenBy, Work, WorkKind
 from shipmill.domain.reference import ItemRef
 from shipmill.host.skills import skills_dir
 from shipmill.ops.status_report import Issue, report
@@ -203,7 +203,9 @@ def test_s036_13_status_reads_a_team_only_with_person_line(tmp_path: Path, ws: M
     (issue,) = parse_issues(printed + "\n")
     assert (issue.state, issue.assignees, issue.teams) == ("WITH_PERSON", (), ("@example-org/legal",))
     found = report(facts(issues=[issue]))
-    assert found.waits_on_others.items == (Wait(ItemRef(STATUS_REPO, 7), issue.title, On.PERSON, "@example-org/legal"),)
+    assert found.waits_on_others.items == (
+        OthersWait(ItemRef(STATUS_REPO, 7), issue.title, On.PERSON, "@example-org/legal"),
+    )
     assert (found.waits_on_you.total, found.next.total, found.unplaced) == (0, 0, 0)
     (row,) = ws.intake("o/r", 0, printed, [], no_comments)
     assert row.detail == "WITH_PERSON #7 (@example-org/legal)"

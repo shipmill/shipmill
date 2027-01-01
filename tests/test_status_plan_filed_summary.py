@@ -7,7 +7,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.domain.gate.status_report import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.ops.status_report import Issue, report
 
 from . import watch_out
@@ -31,4 +31,4 @@ def test_1787_a_plan_filed_row_adds_no_step_and_no_notice(ws: ModuleType) -> Non
     assert notices(found) == problems(found) == []  # S-009-13: placed, and silent: the plan waits on its work
     assert where(found) == {40: "nothing None", 212: "next build"}
     # not the maintainer's: nothing WAITS ON YOU, as PLAN_OPEN brings
-    assert steps(found) == [] and report(facts(*rows)).verdict is Verdict.IDLE
+    assert steps(found) == [] and report(facts(*rows)).verdict is StatusVerdict.IDLE
