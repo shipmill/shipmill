@@ -102,6 +102,7 @@ class Shown:
     people: Flagged | None
     parts: tuple[Part, ...]
     unplaced: tuple[int, ...] = ()
+    goals_at: dt.datetime | None = None  # #3993: when the goals' report its rows give was read
 
     @property
     def partial(self) -> bool:
@@ -448,4 +449,5 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
         *([Part(GOALS_READ, goals.at), Part(REST_READ, full)] if goals is not None else [Part(FULL_READ, full)]),
     ]
     people = None if report is None else report.people
-    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced)
+    goals_at = full if goals is None else goals.at
+    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at)
