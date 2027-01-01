@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .gate_world import HOME, Worlds
+from .gate_world import HOME, Worlds, noted
 
 FAILING = """from tests.gate_world import World
 
@@ -51,3 +51,15 @@ def test_4018_a_stand_in_session_ends_by_itself_past_its_deadline(worlds: Worlds
     world.until(lambda: len(world.calls("started")) == 1)
     [[pid]] = world.calls("started")
     world.until(lambda: not alive(int(pid)))  # no end(): the fixture's teardown comes after this
+
+
+def test_4018_teardown_leaves_alone_a_process_that_took_an_ended_stand_ins_pid(tmp_path: Path) -> None:
+    """A stand-in that exited mid-test leaves its pid free for any process, another run's or the host's"""
+    with subprocess.Popen(["sleep", "60"]) as other:
+        try:
+            with Worlds(tmp_path) as made:
+                world = made.made()
+                noted(world.root, "started", [str(other.pid)])  # as though a stand-in's pid were taken
+            assert other.poll() is None
+        finally:
+            other.kill()

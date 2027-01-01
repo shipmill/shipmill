@@ -146,7 +146,7 @@ class World:
         """Waits until no headless session this World started runs, and stops and names those still running then"""
         pids = [int(pid) for [pid] in self.calls("started")]
         end = time.monotonic() + seconds
-        while (left := [pid for pid in pids if running(pid)]) and time.monotonic() < end:
+        while (left := [pid for pid in pids if stand_in(pid, self.root)]) and time.monotonic() < end:
             time.sleep(0.05)
         for pid in left:
             os.kill(pid, signal.SIGTERM)
@@ -177,10 +177,13 @@ class World:
         }
 
 
-def running(pid: int) -> bool:
-    """Whether a process runs, a zombie not counted"""
-    ran = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False)
-    return ran.returncode == 0 and not ran.stdout.startswith("Z")
+def stand_in(pid: int, root: Path) -> bool:
+    """Whether a pid is still a running stand-in session of root's, a zombie not counted: once the stand-in exits,
+    its pid may be any other process's"""
+    cmd = ["ps", "-ww", "-o", "stat=,args=", "-p", str(pid)]
+    ran = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    stat, _, args = ran.stdout.strip().partition(" ")
+    return ran.returncode == 0 and not stat.startswith("Z") and f"{Path(__file__).name} claude {root} " in args
 
 
 @dataclass
