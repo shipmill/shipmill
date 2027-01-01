@@ -49,6 +49,15 @@ def fetch(number: int, repo: str | None) -> dict[str, Any]:
     return data
 
 
+def listed_messages(data: dict[str, Any]) -> tuple[str, ...]:
+    """Each commit's message as fetch's `gh pr view --json commits` prints it, its headline and its body, so
+    the gate, `state watch` and `items show` screen a pull request for a session's commit alike (#3956)"""
+    return tuple(
+        f"{commit.get('messageHeadline') or ''}\n\n{commit.get('messageBody') or ''}"
+        for commit in data.get("commits") or ()
+    )
+
+
 def _names(data: object, field: str, key: str, number: int, fields: str) -> tuple[str, ...]:
     found = data.get(field) if isinstance(data, dict) else None
     if not isinstance(found, list) or not all(isinstance(e, dict) and isinstance(e.get(key), str) for e in found):

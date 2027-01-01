@@ -9,7 +9,7 @@ from datetime import datetime
 from shipmill.domain import author
 from shipmill.domain.gate.merge_verdict import moment
 from shipmill.domain.gate.review_facts import GivenReview, PullCommit
-from shipmill.domain.grammar import SHA
+from shipmill.domain.grammar import SESSION_TRAILER, SHA
 from shipmill.domain.marks import agent_marker, review_marks
 from shipmill.ops.gate_reason import Reason
 from shipmill.ops.refusal import Code
@@ -101,15 +101,38 @@ def by_agent(author_login: str, bot_login: str | None, marked: bool) -> bool:
 
 
 def owed(
-    agent: bool, docs: Callable[[], bool], at_head: HeadReview, reviews: Callable[[], Sequence[GivenReview]]
+    agent: bool,
+    docs: Callable[[], bool],
+    at_head: HeadReview,
+    reviews: Callable[[], Sequence[GivenReview]],
+    pushed: Callable[[], bool] = lambda: False,
 ) -> str:
     """The gate's review step (spec 055): why an agent's code pull request has no review on record covering its
-    head (at_head.missing), or "" when none is owed: a person's (agent false) needs no read, and one touching
-    documentation alone (docs) owes none; its reviews are read only past its files. The merge gate's review and
-    `shipmill state watch`'s read of a shipmill-ready pull request under propose (#2857) both ask this"""
-    if not agent or docs():
+    head (at_head.missing), or "" when none is owed: a person's (agent false) owes one only when a session pushed
+    a commit to it (pushed, D-132, #3956), and one touching documentation alone (docs) owes none; its reviews are
+    read only past its files. The merge gate's review and `shipmill state watch`'s read of a shipmill-ready pull
+    request under propose (#2857) both ask this"""
+    if not (agent or pushed()) or docs():
         return ""
     return at_head.missing(reviews())
+
+
+LISTED_CAP = 100  # `gh pr view --json commits` lists at most 100 commits, so a list that long may be cut
+
+
+def pushed_by_session(listed: Sequence[str], commits: Commits) -> bool:
+    """D-132, #3956: whether a commit of fewer than two parents names a session on a `Shipmill-Session:` line of
+    its own, so the pull request owes the review whoever opened it. listed are the messages `gh pr view` printed
+    with the pull request; the commits list, which alone gives each commit's parents, is read only when one of
+    them names a session or the list may be cut, the read D-132's writer check takes from the same run"""
+    if len(listed) < LISTED_CAP and not any(map(names_session, listed)):
+        return False
+    return any(commit.parents < 2 and commit.sessions for commit in commits())
+
+
+def names_session(message: str) -> bool:
+    """Whether a commit message names a session on a `Shipmill-Session:` line of its own"""
+    return any(SESSION_TRAILER.fullmatch(line.strip()) for line in message.splitlines())
 
 
 def record_of(review: GivenReview, bot_login: str | None) -> str | None:
