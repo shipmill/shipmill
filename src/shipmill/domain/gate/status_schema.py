@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 
 from shipmill.domain.gate.status_report import (
-    Checks,
+    CommitChecks,
     GoalState,
     On,
     Releases,
@@ -129,7 +129,7 @@ DEFS: Mapping[str, Schema] = {
     ),
     "pull_request": fields(
         "Whether an open pull request is fit to merge; it doesn't say that somebody reviewed it",
-        checks=values(Checks, f"The checks of its newest commit. {CHECKS}"),
+        checks=values(CommitChecks, f"The checks of its newest commit. {CHECKS}"),
         conflicts=flag_or_null(
             "Whether it conflicts with its base branch; null when no read here says, or GitHub hasn't worked it out yet"
         ),
@@ -226,7 +226,7 @@ DEFS: Mapping[str, Schema] = {
     "default_branch": fields(
         "The branch pull requests land on: GitHub's default branch, or the config's when ci is unread",
         name=text("Its name"),
-        ci=values(Checks, f"The checks of its newest commit. {CHECKS}"),
+        ci=values(CommitChecks, f"The checks of its newest commit. {CHECKS}"),
     ),
     "releases": values(
         Releases,

@@ -8,7 +8,6 @@ says what becomes of its row; a state no release knew yet is a notice, so no row
 """
 
 import datetime as dt
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -20,7 +19,7 @@ from shipmill.domain.gate.gate_records import InFlight, Running
 from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.kept_report import KeptPull
 from shipmill.domain.gate.status_report import (
-    Checks,
+    CommitChecks,
     DefaultBranch,
     Goal,
     GoalState,
@@ -47,7 +46,7 @@ from shipmill.domain.gate.status_report import (
     shortened,
 )
 from shipmill.domain.gate.triage_line import TriageIssue, waits_on
-from shipmill.domain.gate.watch_plans import GoalReading, goal_readings, plan_tokens
+from shipmill.domain.gate.watch_plans import GoalReading, direction_due_goals, goal_readings, plan_tokens
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import CHECK_WAITS_UNTIL, HELD_HEAD, NAMED_NUMBER, OPEN_LISTED, PROJECT_WORK, WINDOW_UNTIL
 from shipmill.domain.items import label as label_names
@@ -574,13 +573,13 @@ def waits_of(facts: Facts, places: Mapping[int, Where]) -> dict[ItemRef, tuple[I
     return found
 
 
-CHECKED: Mapping[Rollup | None, Checks] = {
-    Rollup.SUCCESS: Checks.GREEN,
-    Rollup.FAILURE: Checks.RED,
-    Rollup.ERROR: Checks.RED,
-    Rollup.PENDING: Checks.RUNNING,
-    Rollup.EXPECTED: Checks.RUNNING,
-    None: Checks.NONE,
+CHECKED: Mapping[Rollup | None, CommitChecks] = {
+    Rollup.SUCCESS: CommitChecks.GREEN,
+    Rollup.FAILURE: CommitChecks.RED,
+    Rollup.ERROR: CommitChecks.RED,
+    Rollup.PENDING: CommitChecks.RUNNING,
+    Rollup.EXPECTED: CommitChecks.RUNNING,
+    None: CommitChecks.NONE,
 }
 
 
@@ -589,7 +588,7 @@ def health_of(facts: Facts, number: int) -> PullHealth | None:
     listed = facts.requests.get(number)
     if listed is not None:
         return PullHealth(CHECKED[listed.rollup], listed.conflicts)
-    return PullHealth(Checks.UNREAD, None) if any(p.number == number for p in facts.pulls) else None
+    return PullHealth(CommitChecks.UNREAD, None) if any(p.number == number for p in facts.pulls) else None
 
 
 def serves_of(facts: Facts, places: Mapping[int, Where]) -> dict[int, tuple[str, ...]]:
@@ -782,7 +781,7 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
             title = f"split spec {r.spec} into build issues"
             found.append((6, 0, 0, Work(None, title, WorkKind.PLAN, gate, rests)))
         elif r.state == "DIRECTION_DUE":  # D-165: the weekly retro's, which no gate tick runs
-            due = tuple(dict.fromkeys(re.findall(r"\bG-[1-9][0-9]*\b", r.detail)))
+            due = direction_due_goals(r.detail)
             found.append((LAST_TIER, 0, 0, Work(None, row_said(r), WorkKind.PLAN, TakenBy.NOBODY, RETRO_WORK, due)))
     for goal, said in goal_plans(facts, places).items():  # D-165: a goal's plan or review, no gate tick's
         work = Work(None, said, WorkKind.PLAN, TakenBy.NOBODY, GOAL_BY_HAND, (goal,))
@@ -922,7 +921,7 @@ def default_of(facts: Facts) -> DefaultBranch:
     """#3992: GitHub's default branch and the checks of its head; the branch the checkout follows, unread, where no
     list of the open items says"""
     if facts.base is None:
-        return DefaultBranch(facts.main.branch, Checks.UNREAD)
+        return DefaultBranch(facts.main.branch, CommitChecks.UNREAD)
     return DefaultBranch(facts.base.branch, CHECKED[facts.base.rollup])
 
 

@@ -47,6 +47,9 @@ from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWal
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.status_report import (
     DEFAULT_LIMIT,
+    DIRECTION_READ,
+    LIST_READ,
+    RUNS_READ,
     DefaultBranch,
     Goal,
     LastLanded,
@@ -787,11 +790,6 @@ def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) 
     return Found(
         (*shown.rows, *loop), shown.issues, shown.pulls, shown.people, unread, oldest, shown.unplaced, shown.goals_at
     )
-
-
-DIRECTION_READ = "the direction, docs/product.md"
-LIST_READ = "the open items' list"
-RUNS_READ = "the workflow runs"  # #3992: read live alone, and over in minutes, so a kept answer skips them
 
 
 def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusSection | StatusRows:

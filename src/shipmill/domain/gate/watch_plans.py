@@ -338,6 +338,11 @@ def direction_due_rows(shown: IntakeShown, repo: str, proposed: Callable[[], fro
     return [made(DIRECTION_DUE, repo, "; ".join(listed), skill_fix("github-ship-watch", repo))] if listed else []
 
 
+def direction_due_goals(detail: str) -> tuple[str, ...]:
+    """The goals of a DIRECTION_DUE row's detail, as direction_due_rows writes it"""
+    return tuple(part.split(" ", 1)[0] for part in detail.split("; "))
+
+
 def measure_rows(shown: IntakeShown, repo: str, host: bool, proposed: Callable[[], frozenset[str]]) -> list[WatchRow]:
     """Spec 110's rows: GOALS in the full report alone (host), never in a --tier or --sweep read
     (S-110-4), then DIRECTION_DUE. A --tier or --sweep read runs intake without the goal triggers, so it has

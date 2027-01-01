@@ -142,6 +142,7 @@ class Forge:
             {k: n[k] for k in ("number", "title", "updatedAt", "labels")}
             | {"headRefOid": n.get("headRefOid", "a" * 40), "commits": {"nodes": []}}  # S-158-27
             | {"headRefName": f"branch-{n['number']}", "isCrossRepository": False}  # S-161-4
+            | {"createdAt": "2026-12-01T00:00:00Z", "mergeable": "MERGEABLE"}  # #3992
             for n in self.pulls.values()
         ]
         if self.record is not None:

@@ -172,6 +172,8 @@ def open_node(number: int, blocker: int | None = None) -> dict[str, Any]:
         "headRefOid": f"{number:040x}",
         "headRefName": f"fix/{number}",
         "isCrossRepository": False,
+        "createdAt": BEFORE,
+        "mergeable": "MERGEABLE",
         "commits": {"nodes": []},
         "blockedBy": page([] if blocker is None else [by]),
     }

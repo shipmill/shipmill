@@ -16,7 +16,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import status_schema
 from shipmill.domain.gate.gate_records import Running
 from shipmill.domain.gate.status_report import (
-    Checks,
+    CommitChecks,
     DefaultBranch,
     Goal,
     GoalState,
@@ -249,7 +249,7 @@ def made(**changes: object) -> Report:
         (),
         0,
         0,
-        DefaultBranch("main", Checks.GREEN),
+        DefaultBranch("main", CommitChecks.GREEN),
         oldest_fact_at=NOW,
     )
     return dataclasses.replace(base, **changes)  # type: ignore[arg-type]

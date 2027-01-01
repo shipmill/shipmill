@@ -7,16 +7,16 @@ from collections.abc import Mapping, Sequence
 
 from shipmill import cli_command
 from shipmill.commands.status import (
-    DIRECTION_READ,
-    LIST_READ,
-    RUNS_READ,
     Status,
     StatusRows,
     StatusSchema,
     StatusSection,
 )
 from shipmill.domain.gate.status_report import (
-    Checks,
+    DIRECTION_READ,
+    LIST_READ,
+    RUNS_READ,
+    CommitChecks,
     DefaultBranch,
     Goal,
     LastLanded,
@@ -46,12 +46,12 @@ TITLES: Mapping[Section, str] = {
     Section.RELEASES: "releases",
     Section.MACHINERY: "machinery",
 }
-CHECKED: Mapping[Checks, str] = {
-    Checks.GREEN: "checks green",
-    Checks.RED: "checks red",
-    Checks.RUNNING: "checks running",
-    Checks.NONE: "no checks",
-    Checks.UNREAD: "checks not read",
+CHECKED: Mapping[CommitChecks, str] = {
+    CommitChecks.GREEN: "checks green",
+    CommitChecks.RED: "checks red",
+    CommitChecks.RUNNING: "checks running",
+    CommitChecks.NONE: "no checks",
+    CommitChecks.UNREAD: "checks not read",
 }
 SPLIT_WORDS = str.maketrans("_", " ")
 
@@ -95,7 +95,7 @@ def yours(found: WaitsOnYou) -> list[str]:
         began = "opened" if step.action is StepAction.MERGE else "asked"
         said += [f"{began} {step.since:%Y-%m-%d}"] if step.since is not None else []
         found_ = step.pull_request
-        if found_ is not None and (step.action is StepAction.MERGE or found_.checks is not Checks.UNREAD):
+        if found_ is not None and (step.action is StepAction.MERGE or found_.checks is not CommitChecks.UNREAD):
             said += health(found_)
         said += served(step.serves)
         kind = step.action.translate(SPLIT_WORDS)

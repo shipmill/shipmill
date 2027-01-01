@@ -83,6 +83,12 @@ class GoalState(StrEnum):
     UNREAD = "unread"
 
 
+# parts of the answer as `unread` and `skipped` name them; the first two are read on every run that needs them
+DIRECTION_READ = "the direction, docs/product.md"
+LIST_READ = "the open items' list"
+RUNS_READ = "the workflow runs"  # #3992: read live alone, and over in minutes, so a kept answer skips them
+
+
 class Releases(StrEnum):
     OFF = "off"
     NONE = "none"
@@ -91,7 +97,7 @@ class Releases(StrEnum):
     UNREAD = "unread"
 
 
-class Checks(StrEnum):
+class CommitChecks(StrEnum):
     """What the checks of a commit say"""
 
     GREEN = "green"
@@ -128,14 +134,14 @@ class LiveRun:
 class PullHealth:
     """Whether a pull request can be merged, as far as its commits say"""
 
-    checks: Checks
+    checks: CommitChecks
     conflicts: bool | None
 
 
 @dataclass(frozen=True, slots=True)
 class DefaultBranch:
     name: str
-    ci: Checks
+    ci: CommitChecks
 
 
 @dataclass(frozen=True, slots=True)

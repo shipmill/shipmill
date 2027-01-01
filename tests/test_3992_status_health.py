@@ -14,7 +14,7 @@ from shipmill.commands import status
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import status_schema
 from shipmill.domain.gate.status_report import (
-    Checks,
+    CommitChecks,
     DefaultBranch,
     OpenWork,
     PullHealth,
@@ -70,16 +70,16 @@ def merging(**changes: object) -> Report:
 @pytest.mark.parametrize(
     ("rollup", "conflicts", "checks"),
     [
-        (Rollup.SUCCESS, False, Checks.GREEN),
-        (Rollup.FAILURE, True, Checks.RED),
-        (Rollup.ERROR, None, Checks.RED),
-        (Rollup.PENDING, False, Checks.RUNNING),
-        (Rollup.EXPECTED, False, Checks.RUNNING),
-        (None, False, Checks.NONE),
+        (Rollup.SUCCESS, False, CommitChecks.GREEN),
+        (Rollup.FAILURE, True, CommitChecks.RED),
+        (Rollup.ERROR, None, CommitChecks.RED),
+        (Rollup.PENDING, False, CommitChecks.RUNNING),
+        (Rollup.EXPECTED, False, CommitChecks.RUNNING),
+        (None, False, CommitChecks.NONE),
     ],
 )
 def test_s009_46_a_merge_step_says_its_checks_its_conflicts_and_since_when_it_waits(
-    rollup: Rollup | None, conflicts: bool | None, checks: Checks
+    rollup: Rollup | None, conflicts: bool | None, checks: CommitChecks
 ) -> None:
     (step,) = merging(requests={8: request(8, rollup=rollup, conflicts=conflicts)}).waits_on_you.items
     assert (step.pull_request, step.since) == (PullHealth(checks, conflicts), OPENED)
@@ -87,14 +87,14 @@ def test_s009_46_a_merge_step_says_its_checks_its_conflicts_and_since_when_it_wa
 
 def test_s009_46_a_pull_request_the_list_doesnt_have_is_unread_never_green() -> None:
     (step,) = merging().waits_on_you.items
-    assert (step.pull_request, step.since) == (PullHealth(Checks.UNREAD, None), None)
+    assert (step.pull_request, step.since) == (PullHealth(CommitChecks.UNREAD, None), None)
 
 
 def test_s009_46_a_question_on_a_pull_request_keeps_its_own_time_and_an_issue_has_no_health() -> None:
     row = Row("NEEDS_DECISION", REPO, "#8 #5", False, named=(8, 5))
     found = facts(row, issues=[Issue(5, "NEEDS_DECISION")], pulls=[pull(8)], requests={8: request(8)}, asked={8: NOW})
     steps = {s.ref: s for s in report(found).waits_on_you.items}
-    assert (steps[ref(8)].since, steps[ref(8)].pull_request) == (NOW, PullHealth(Checks.GREEN, False))
+    assert (steps[ref(8)].since, steps[ref(8)].pull_request) == (NOW, PullHealth(CommitChecks.GREEN, False))
     assert steps[ref(5)].pull_request is None
 
 
@@ -241,10 +241,10 @@ def test_s009_47_goals_a_full_read_found_are_kept_until_the_pull_request_changes
 @pytest.mark.parametrize(
     ("base", "said"),
     [
-        (BaseHead("trunk", SHA, Rollup.SUCCESS), DefaultBranch("trunk", Checks.GREEN)),
-        (BaseHead("main", SHA, Rollup.FAILURE), DefaultBranch("main", Checks.RED)),
-        (BaseHead("main", SHA, None), DefaultBranch("main", Checks.NONE)),
-        (None, DefaultBranch("main", Checks.UNREAD)),
+        (BaseHead("trunk", SHA, Rollup.SUCCESS), DefaultBranch("trunk", CommitChecks.GREEN)),
+        (BaseHead("main", SHA, Rollup.FAILURE), DefaultBranch("main", CommitChecks.RED)),
+        (BaseHead("main", SHA, None), DefaultBranch("main", CommitChecks.NONE)),
+        (None, DefaultBranch("main", CommitChecks.UNREAD)),
     ],
 )
 def test_s009_48_the_default_branch_says_its_checks_or_that_nobody_read_them(
