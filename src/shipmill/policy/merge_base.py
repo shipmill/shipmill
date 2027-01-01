@@ -54,6 +54,15 @@ class BaseSettings:
         (#2198). Read when a failed check asks, so a malformed lane stops no other verdict"""
         return release_workflows(self.text, self.where)
 
+    def app_id(self) -> int | None:
+        """[agents] app_id, the App whose bot login `script pr-gate` takes when it runs without --bot-login
+        (#3960); None without it. Read when that run asks, so a malformed one stops no other verdict"""
+        agents = _section(self.text, "agents", self.where) or {}
+        value = agents.get("app_id")
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ShipmillError(f"{self.where} sets [agents] app_id to {value!r}, not a number")
+        return value
+
 
 def read(text: str, where: str) -> BaseSettings:
     """The settings of the config's text, where naming the file and its ref. A `ShipmillError` names the

@@ -65,7 +65,7 @@ from shipmill.forge.gate_shipmill import GateShipmill
 from shipmill.forge.gate_threads import ISSUE_BODY, threads_of
 from shipmill.forge.maintainers import Maintainers, gate_permission
 from shipmill.host.disk import mounts
-from shipmill.host.merge_base import CONFIG, Base, Bases, git, quiet
+from shipmill.host.merge_base import Base, Bases, git, quiet
 from shipmill.host.origin_head import kept_folder
 from shipmill.host.plugin_pin import running_cli, shipmill_cli, verdict_rules
 from shipmill.host.pull_ci import runs_pr_ci
@@ -846,17 +846,16 @@ def configured_login(bases: Bases, repo: str | None, read_login: AppLogin) -> st
     so no reading leaves the App's relayed answers out unseen"""
     if not bases.inside or bases.default is None:
         return None
-    base = bases.base(bases.default.removeprefix("origin/"))
-    agents = base.settings.text.get("agents")
-    app_id = agents.get("app_id") if isinstance(agents, dict) else None
+    settings = bases.base(bases.default.removeprefix("origin/")).settings
+    try:
+        app_id = settings.app_id()  # S-171-12: policy reads the config, the gate none of it
+    except ShipmillError as exc:
+        raise GateError(f"{exc}: {PASS_LOGIN}") from None
     if app_id is None:
         return None
-    where = f"{CONFIG} at {base.ref}"
-    if isinstance(app_id, bool) or not isinstance(app_id, int):
-        raise GateError(f"{where} sets [agents] app_id to {app_id!r}, not a number: {PASS_LOGIN}")
     login = read_login(Path(bases.checkout), app_id, repo)
     if not login:
-        raise GateError(NO_APP_LOGIN.format(where=where, app_id=app_id))
+        raise GateError(NO_APP_LOGIN.format(where=settings.where, app_id=app_id))
     return login
 
 

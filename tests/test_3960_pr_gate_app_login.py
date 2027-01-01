@@ -16,6 +16,8 @@ from shipmill.commands.item_read import Host, checkout_app_login
 from shipmill.commands.script_pr__gate import Place
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import default_key
+from shipmill.policy.merge_base import BaseSettings
+from shipmill.policy.merge_base import read as read_base_settings
 
 from .test_pr_gate import (
     AGENTS,
@@ -130,6 +132,28 @@ def test_3960_without_app_id_it_reads_as_before(tmp_path: Path) -> None:
     code, text, refusals = gate(tmp_path, work, reader)
     assert code == 5 and text.startswith("#7 NEEDS_DECISION "), text + refusals
     assert reader.calls == []
+
+
+def test_3960_an_app_id_that_is_no_number_exits_2_naming_the_flag(tmp_path: Path) -> None:
+    """policy reads app_id (S-171-12), only when the run asks, and the gate refuses before any GitHub read"""
+    config = AGENTS + 'app_id = "5209412"\n' + MAINTAINER
+    work = checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW, ".github/shipmill.toml": config})
+    classify_as(tmp_path, {7: [PROTECTED_ZONE]})
+    reader = Reader(BOT)
+    code, text, refusals = gate(tmp_path, work, reader)
+    assert (code, text) == (2, ""), refusals
+    assert FLAG in refusals and "app_id to '5209412', not a number" in refusals
+    assert reader.calls == [] and not (tmp_path / "gh-calls").exists()
+    assert gate(tmp_path, work, reader, "--bot-login", BOT) == (0, MAIN_READY, "")
+
+
+def test_3960_policy_reads_app_id_of_the_base_config() -> None:
+    where = ".github/shipmill.toml at origin/main"
+    assert read_base_settings(f"[agents]\napp_id = {APP_ID}\n", where).app_id() == APP_ID
+    assert read_base_settings("[agents]\n", where).app_id() is None
+    assert BaseSettings().app_id() is None
+    with pytest.raises(ShipmillError, match="app_id to True, not a number"):
+        read_base_settings("[agents]\napp_id = true\n", where).app_id()
 
 
 def test_3960_the_real_reader_asks_the_apps_key_and_gives_none_without_it(tmp_path: Path) -> None:
