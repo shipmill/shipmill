@@ -421,7 +421,7 @@ def described(node: object, at: str = "") -> list[str]:
     left = []
     for name, value in node.get("properties", {}).items():
         said = status_schema.DEFS[value["$ref"].rsplit("/", 1)[1]] | value if "$ref" in value else value
-        left += [] if "description" in said or "const" in said else [f"{at}.{name}"]
+        left += [] if "description" in said else [f"{at}.{name}"]
     return left + [name for key, value in node.items() for name in described(value, f"{at}.{key}")]
 
 
@@ -435,8 +435,7 @@ def test_s009_40_the_schema_has_each_field_of_each_object_and_describes_it() -> 
         properties = status_schema.DEFS[name]["properties"]
         assert isinstance(properties, dict)
         assert list(properties) == [f.name for f in dataclasses.fields(model)], name
-    unsaid = [at for at in described(SCHEMA) if not at.endswith((".id",))]
-    assert unsaid == []
+    assert described(SCHEMA) == []
     with pytest.raises(jsonschema.ValidationError):
         valid({"ok": True, "command": "status", "repo": REPO, "verdict": "IDLE"})
 
