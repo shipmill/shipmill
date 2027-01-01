@@ -91,6 +91,16 @@ class Releases(StrEnum):
     UNREAD = "unread"
 
 
+class Checks(StrEnum):
+    """What the checks of a commit say"""
+
+    GREEN = "green"
+    RED = "red"
+    RUNNING = "running"
+    NONE = "none"
+    UNREAD = "unread"
+
+
 class Section(StrEnum):
     """A part `status --section` prints alone"""
 
@@ -100,6 +110,7 @@ class Section(StrEnum):
     NEXT = "next"
     GOALS = "goals"
     LAST_LANDED = "last_landed"
+    DEFAULT_BRANCH = "default_branch"
     RELEASES = "releases"
     MACHINERY = "machinery"
 
@@ -114,6 +125,20 @@ class LiveRun:
 
 
 @dataclass(frozen=True, slots=True)
+class PullHealth:
+    """Whether a pull request can be merged, as far as its commits say"""
+
+    checks: Checks
+    conflicts: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class DefaultBranch:
+    name: str
+    ci: Checks
+
+
+@dataclass(frozen=True, slots=True)
 class YourStep:
     ref: ItemRef | None
     title: str | None
@@ -121,6 +146,8 @@ class YourStep:
     step: str
     frees: int = 0
     since: dt.datetime | None = None
+    pull_request: PullHealth | None = None
+    serves: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.step.strip():
@@ -143,8 +170,12 @@ class Work:
     title: str | None
     kind: WorkKind
     taken_by: TakenBy
+    why: str | None = None
+    serves: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
+        if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
+            raise ValueError(f"work says why exactly when nobody takes it: {self.ref or self.title}, {self.why!r}")
         if self.ref is None and not self.title:
             raise ValueError("work about no item says in its title what it is about")
 
@@ -190,7 +221,7 @@ class NextWork:
 
 @dataclass(frozen=True, slots=True)
 class OpenWork:
-    """The open items triage says serve a goal"""
+    """The open items that serve a goal: an issue by triage's verdict, a pull request by its plan"""
 
     total: int
     refs: tuple[ItemRef, ...]
@@ -275,6 +306,8 @@ class Report:
     unread: tuple[str, ...]
     folded: int
     unplaced: int
+    default_branch: DefaultBranch
+    skipped: tuple[str, ...] = ()  # left out on purpose, so no part of unread
     oldest_fact_at: dt.datetime | None = field(default=None, compare=False)
 
     @property

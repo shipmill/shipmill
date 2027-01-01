@@ -6,15 +6,19 @@ import json
 from collections.abc import Mapping, Sequence
 
 from shipmill import cli_command
-from shipmill.commands.status import Status, StatusRows, StatusSchema, StatusSection
+from shipmill.commands.status import RUNS_READ, Status, StatusRows, StatusSchema, StatusSection
 from shipmill.domain.gate.status_report import (
+    Checks,
+    DefaultBranch,
     Goal,
     LastLanded,
     LiveRun,
     Machinery,
     NextWork,
     Problem,
+    PullHealth,
     Section,
+    StepAction,
     TakenBy,
     WaitsOnOthers,
     WaitsOnYou,
@@ -30,8 +34,16 @@ TITLES: Mapping[Section, str] = {
     Section.NEXT: "next",
     Section.GOALS: "goals",
     Section.LAST_LANDED: "last landed",
+    Section.DEFAULT_BRANCH: "default branch",
     Section.RELEASES: "releases",
     Section.MACHINERY: "machinery",
+}
+CHECKED: Mapping[Checks, str] = {
+    Checks.GREEN: "checks green",
+    Checks.RED: "checks red",
+    Checks.RUNNING: "checks running",
+    Checks.NONE: "no checks",
+    Checks.UNREAD: "checks not read",
 }
 SPLIT_WORDS = str.maketrans("_", " ")
 
@@ -59,11 +71,25 @@ def more(section: Section, total: int, shown: int) -> list[str]:
     return [f"    {total - shown} more: {cli_command()} status --section {section.value} --limit all"]
 
 
+def health(found: PullHealth) -> list[str]:
+    conflicts = {True: ["conflicts"], False: ["no conflicts"], None: []}[found.conflicts]
+    return [CHECKED[found.checks], *conflicts]
+
+
+def served(goals: Sequence[str] | None) -> list[str]:
+    return [f"serves {', '.join(goals)}"] if goals else []
+
+
 def yours(found: WaitsOnYou) -> list[str]:
     lines = [whole(Section.WAITS_ON_YOU, found.total, found.by_action)]
     for step in found.items:
         said = [f"frees {step.frees}"] if step.frees else []
-        said += [f"asked {step.since:%Y-%m-%d}"] if step.since is not None else []
+        began = "opened" if step.action is StepAction.MERGE else "asked"
+        said += [f"{began} {step.since:%Y-%m-%d}"] if step.since is not None else []
+        found_ = step.pull_request
+        if found_ is not None and (step.action is StepAction.MERGE or found_.checks is not Checks.UNREAD):
+            said += health(found_)
+        said += served(step.serves)
         kind = step.action.translate(SPLIT_WORDS)
         lines.append(f"    {kind}: {about(step.ref, step.title)}{f' ({", ".join(said)})' if said else ''}")
         lines.append(f"      {step.step}")
@@ -80,13 +106,17 @@ def others(found: WaitsOnOthers) -> list[str]:
 
 def next_(found: NextWork) -> list[str]:
     lines = [whole(Section.NEXT, found.total, found.by_kind)]
-    taken = {TakenBy.GATE: "", TakenBy.SESSION: " (a session is on it)", TakenBy.NOBODY: " (no gate takes it)"}
-    lines += [f"    {work.kind.value}: {about(work.ref, work.title)}{taken[work.taken_by]}" for work in found.items]
+    for work in found.items:
+        said = ["a session is on it"] if work.taken_by is TakenBy.SESSION else []
+        said += [] if work.why is None else [work.why]
+        said += [] if work.ref is None else served(work.serves)  # a goal's own work names it
+        lines.append(f"    {work.kind.value}: {about(work.ref, work.title)}{f' ({"; ".join(said)})' if said else ''}")
     return [*lines, *more(Section.NEXT, found.total, len(found.items))]
 
 
-def running(found: Sequence[LiveRun]) -> list[str]:
-    lines = [f"  {TITLES[Section.RUNNING]}: {len(found) or 'nothing'}"]
+def running(found: Sequence[LiveRun], skipped: Sequence[str]) -> list[str]:
+    left_out = f" (not read: {RUNS_READ}; status --fresh reads them)" if RUNS_READ in skipped else ""
+    lines = [f"  {TITLES[Section.RUNNING]}: {len(found) or 'nothing'}{left_out}"]
     for run in found:
         since = "" if run.since is None else f", since {run.since:%Y-%m-%d %H:%M}Z"
         parts = [*map(link, run.refs), *([] if run.url is None else [run.url])]
@@ -121,6 +151,10 @@ def machinery(found: Machinery) -> list[str]:
     return [*lines, *(line for one in found.notices for line in problem("notice", one))]
 
 
+def default_branch(found: DefaultBranch) -> list[str]:
+    return [f"  {TITLES[Section.DEFAULT_BRANCH]}: {found.name}, {CHECKED[found.ci]}"]
+
+
 def releases(found: str) -> list[str]:
     said = {"none": "no release policy", "problem": "a problem, below"}
     return [f"  {TITLES[Section.RELEASES]}: {said.get(found, found)}"]
@@ -128,6 +162,12 @@ def releases(found: str) -> list[str]:
 
 def left(unread: Sequence[str]) -> list[str]:
     return [f"  never read here: {'; '.join(unread)}; read now: {cli_command()} status --fresh"] if unread else []
+
+
+def beside(skipped: Sequence[str]) -> list[str]:
+    """What the run left out but the workflow runs, which the line of what runs says"""
+    other = [part for part in skipped if part != RUNS_READ]
+    return [f"  not read: {'; '.join(other)}"] if other else []
 
 
 def heading(repo: str) -> str:
@@ -138,12 +178,13 @@ def answer(found: Status, _: tuple[str, ...]) -> list[str]:
     lines = [
         f"{heading(found.repo)}: {found.verdict.translate(SPLIT_WORDS)}",
         f"  {found.summary}",
-        *running(found.running),
+        *running(found.running, found.skipped),
         *yours(found.waits_on_you),
         *others(found.waits_on_others),
         *next_(found.next),
         *goals(found.goals),
         *landed(found.last_landed),
+        *default_branch(found.default_branch),
         *releases(found.releases),
         *machinery(found.machinery),
     ]
@@ -151,7 +192,7 @@ def answer(found: Status, _: tuple[str, ...]) -> list[str]:
         lines.append(f"  counted by their pull request: {found.folded}")
     if found.unplaced:
         lines.append(f"  not placed yet: {found.unplaced}")
-    lines += left(found.unread)
+    lines += [*beside(found.skipped), *left(found.unread)]
     if found.oldest_fact_at is not None:
         lines.append(f"  oldest fact: {found.oldest_fact_at:%Y-%m-%d %H:%M}Z")
     return lines
@@ -169,17 +210,19 @@ def part(found: StatusSection, _: tuple[str, ...]) -> list[str]:
             lines = next_(value)
         case Machinery():
             lines = machinery(value)
+        case DefaultBranch():
+            lines = default_branch(value)
         case LastLanded() | None:
             lines = landed(value)
         case str():
             lines = releases(value)
         case tuple() if found.section is Section.RUNNING:
-            lines = running(value)
+            lines = running(value, found.skipped)
         case tuple():
             lines = goals(value)
         case _:
             raise TypeError(f"--section {found.section.value} holds a {type(value).__name__}")
-    return [heading(found.repo), *lines, *left(found.unread)]
+    return [heading(found.repo), *lines, *beside(found.skipped), *left(found.unread)]
 
 
 def described(found: StatusSchema, _: tuple[str, ...]) -> list[str]:
@@ -205,17 +248,19 @@ VIEWS = (
             "next",
             "goals",
             "last_landed",
+            "default_branch",
             "releases",
             "machinery",
             "folded",
             "unplaced",
             "unread",
+            "skipped",
             "oldest_fact_at",
         ),
         exception=answer,
         exits=ACTION,
     ),
-    View(StatusSection, text=("repo", "section", "value", "unread"), exception=part),
+    View(StatusSection, text=("repo", "section", "value", "unread", "skipped"), exception=part),
     View(StatusSchema, text=("schema",), exception=described, record="schema"),
     View(StatusRows, text=("notes", "rows"), exception=rows, exits=ACTION),
 )

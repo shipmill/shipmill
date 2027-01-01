@@ -32,8 +32,9 @@ WALKED = "walked.json"
 GOALS_KEPT = "goals.json"
 SAID = ("named", "people", "to_merge", "waits", "run", "spec", "finding")  # a row's fields of its detail (#3818)
 ROW_KEYS = frozenset({"state", "subject", "detail", "agent", "fix", "heads"})
-# #3235: less the title, shown text the open items' list gives, so another release still reads the file
-PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(KeptPull)) - {"title"}
+# #3235: less the title, shown text the open items' list gives, and #3992 the goals, kept beside (`served_by`), so
+# another release still reads the file
+PULL_FIELDS = frozenset(f.name for f in dataclasses.fields(KeptPull)) - {"title", "serves"}
 
 
 def row_record(row: WatchRow) -> dict[str, object]:
@@ -94,6 +95,19 @@ def pull_of(data: Mapping[str, Any]) -> KeptPull:
     return KeptPull(**{**data, "merge": MergeState(data["merge"])})
 
 
+def served_by(pull: KeptPull, serves: object) -> KeptPull:
+    """#3992: pull with the goals the full read found its plan to name, kept beside the pull requests, so another
+    release, which has no such key, still reads the file; as it was where the file has none of it"""
+    if not isinstance(serves, dict):
+        raise ValueError(f"expected the goals of each pull request, got {str(serves)[:100]}")
+    goals = serves.get(str(pull.number))
+    if goals is None:
+        return pull
+    if not isinstance(goals, list):
+        raise ValueError(f"expected goals, got {str(goals)[:100]}")
+    return dataclasses.replace(pull, serves=tuple(words(goal) for goal in goals))
+
+
 def triage_row_of(data: Mapping[str, Any]) -> TriageRow:
     if type(data["number"]) is not int or not isinstance(data["state"], str):
         raise ValueError(f"an issue needs a number and a state, got {str(data)[:100]}")
@@ -115,7 +129,7 @@ def report_of(data: Mapping[str, Any]) -> KeptReport:
         moment(data["at"], "at"),
         tuple(row_of(r) for r in data["rows"]),
         tuple(triage_row_of(i) for i in data["issues"]),
-        tuple(pull_of(p) for p in data["pulls"]),
+        tuple(served_by(pull_of(p), data.get("serves", {})) for p in data["pulls"]),
         people_of(data["people"]),
     )
 
@@ -167,6 +181,7 @@ def save_report(state: Path, report: KeptReport) -> None:
         "issues": [dataclasses.asdict(i) for i in report.issues],
         "pulls": [{k: v for k, v in dataclasses.asdict(p).items() if k in PULL_FIELDS} for p in report.pulls],
         "people": people,
+        "serves": {str(p.number): list(p.serves) for p in report.pulls if p.serves is not None},
     }
     write(state / REPORT, found)
 

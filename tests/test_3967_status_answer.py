@@ -16,6 +16,8 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import status_schema
 from shipmill.domain.gate.gate_records import Running
 from shipmill.domain.gate.status_report import (
+    Checks,
+    DefaultBranch,
     Goal,
     GoalState,
     LastLanded,
@@ -26,6 +28,7 @@ from shipmill.domain.gate.status_report import (
     OpenWork,
     OthersWait,
     Problem,
+    PullHealth,
     Releases,
     Report,
     RunKind,
@@ -246,7 +249,8 @@ def made(**changes: object) -> Report:
         (),
         0,
         0,
-        NOW,
+        DefaultBranch("main", Checks.GREEN),
+        oldest_fact_at=NOW,
     )
     return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
 
@@ -428,7 +432,9 @@ def described(node: object, at: str = "") -> list[str]:
 def test_s009_40_the_schema_has_each_field_of_each_object_and_describes_it() -> None:
     models = {
         "run": LiveRun, "step": YourStep, "wait": OthersWait, "work": Work, "goal": Goal, "open_work": OpenWork,
-        "landed": LastLanded, "problem": Problem, "waits_on_you": WaitsOnYou, "waits_on_others": WaitsOnOthers,
+        "landed": LastLanded, "problem": Problem,
+        "pull_request": PullHealth, "default_branch": DefaultBranch,
+        "waits_on_you": WaitsOnYou, "waits_on_others": WaitsOnOthers,
         "next": NextWork, "machinery": Machinery,
     }  # fmt: skip
     for name, model in models.items():
@@ -452,7 +458,7 @@ def test_s009_43_a_section_prints_its_part_of_the_whole_answer_and_no_verdict(tm
         return done.answer
 
     part, whole = ran("--section", section.value), ran()
-    assert set(part) == {"ok", "command", "repo", section.value, "complete", "unread"}
+    assert set(part) == {"ok", "command", "repo", section.value, "complete", "unread", "skipped"}
     assert part[section.value] == whole[section.value]
 
 
@@ -468,6 +474,7 @@ def test_s009_43_a_section_prints_its_part_of_the_whole_answer_and_no_verdict(tm
         (Section.RELEASES, [], 0, 0),
         (Section.MACHINERY, ["sessions", "shipmill"], 0, 1),
         (Section.LAST_LANDED, [], 0, 0),
+        (Section.DEFAULT_BRANCH, [], 0, 0),
     ],
 )
 def test_s009_43_a_section_makes_only_the_reads_it_needs(
@@ -488,7 +495,9 @@ def test_s009_43_a_section_makes_only_the_reads_it_needs(
     shipmill(given, "--repo", str(root), "status", "--json", *argv)
     assert [a.host for a in reads.asked if a.host is not None] == sections
     assert (len(reads.triaged), len(checked)) == (triaged, app)
-    assert sum(1 for a in reads.asked if a.host is None) == (0 if section is Section.LAST_LANDED else 1)
+    assert sum(1 for a in reads.asked if a.host is None) == (
+        0 if section in (Section.LAST_LANDED, Section.DEFAULT_BRANCH) else 1
+    )
 
 
 @pytest.mark.parametrize(

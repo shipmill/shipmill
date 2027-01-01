@@ -63,6 +63,8 @@ class Listed:
     rollup: Rollup | None = None  # S-158-27: its head's check rollup state; None without checks
     branch: str | None = None  # S-161-4: a pull request's headRefName; None for an issue
     fork: bool = False  # S-161-4: its head branch is in another repo (isCrossRepository)
+    opened: dt.datetime | None = None  # #3992: a pull request's createdAt; None for an issue
+    conflicts: bool | None = None  # #3992: with its base; None while GitHub works it out, and for an issue
 
     @property
     def asked(self) -> bool:

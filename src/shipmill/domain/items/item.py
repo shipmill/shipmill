@@ -9,7 +9,7 @@ from enum import StrEnum
 
 from shipmill.domain.author import Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import ASK_HASH, COMMIT_OID, LOGIN, SHA, STAMP, moment
+from shipmill.domain.grammar import ASK_HASH, COMMIT_OID, GOAL_ID, LOGIN, SHA, STAMP, moment
 from shipmill.domain.items.holder import Condition, Holder
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
@@ -146,8 +146,9 @@ class Rollup(StrEnum):
 @dataclass(frozen=True, slots=True)
 class PullFacts:
     """A pull request's own facts: its head commit (`headRefOid`), its base branch, whether it is
-    a draft, its merge state, its head's check rollup (None when its head has no checks), and
-    whether its head is in another repo, a fork (`isCrossRepository`, #2939)"""
+    a draft, its merge state, its head's check rollup (None when its head has no checks),
+    whether its head is in another repo, a fork (`isCrossRepository`, #2939), and the goals its
+    plan's `Serves:` line names, none for a fork's, whose body anybody can write (#3992, D-16)"""
 
     head: str
     base: str
@@ -155,8 +156,11 @@ class PullFacts:
     merge: MergeState
     rollup: Rollup | None = None
     fork: bool = False
+    serves: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if not all(isinstance(goal, str) and GOAL_ID.fullmatch(goal) for goal in self.serves):
+            raise ShipmillError(f"a pull request serves goals, each G-n, got {self.serves!r}")
         if not isinstance(self.head, str) or SHA.fullmatch(self.head) is None:
             raise ShipmillError(f"a pull request's head is a 40-digit commit sha, got {self.head!r}")
         if not isinstance(self.base, str) or not self.base:

@@ -77,7 +77,7 @@ def test_3920_with_no_full_read_the_retro_record_still_gives_the_goals(tmp_path:
     given, _ = no_live(tmp_path)
     found = shipmill(given, "--repo", str(root), "status", "--json").answer
     assert [(g["id"], g["state"]) for g in found["goals"]] == [("G-1", "met")]
-    assert found["unread"] == [REST_READ]  # the goals are read, the rest never was
+    assert found["unread"] == [REST_READ, "the open items' list"]  # the goals are read, the rest never was
     assert found["oldest_fact_at"] == RETRO.at.isoformat()
 
 

@@ -26,7 +26,10 @@ from shipmill.commands.state_watch import Watched
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.items.item import Rollup
+from shipmill.domain.items.listing import Listing, RecordedWaits
 from shipmill.domain.items.triage_shown import TriageRow
+from shipmill.domain.items.verdict import BaseHead
 from shipmill.forge.person_reads import PersonReads
 from tests.status_said import valid
 
@@ -121,6 +124,10 @@ class Reads:
         return subprocess.CompletedProcess(cmd, 0, answers[cmd[1]], "")
 
 
+def nothing_open(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+    return Listing({}, BaseHead("main", "a" * 40, Rollup.SUCCESS))
+
+
 def no_app(repo: str, state: Path | None, home: Path) -> tuple[Callable[[int, Path], Identity], status.LoginOf]:
     def check(app_id: int, key: Path) -> Identity:
         raise AssertionError("no App check without an app_id")
@@ -145,6 +152,7 @@ def host(tmp_path: Path, reads: Reads, **changed: object) -> status.Host:
         apps=no_app,
         watch=reads.watch,
         triage=reads.triage,
+        listing=nothing_open,
         gate_cli=lambda repo, state, home: None,
         cli=lambda: "0.26.0",
         now=lambda: NOW,
@@ -243,10 +251,12 @@ def test_s169_31_json_is_one_object_with_the_verdict_and_each_part(tmp_path: Pat
         "next",
         "goals",
         "last_landed",
+        "default_branch",
         "releases",
         "machinery",
         "complete",
         "unread",
+        "skipped",
         "folded",
         "unplaced",
         "oldest_fact_at",
@@ -262,7 +272,7 @@ def test_s169_31_text_is_the_heading_and_the_summary(tmp_path: Path) -> None:
     lines = ran.out.splitlines()
     assert lines[0] == f"{REPO} ({URL}): STUCK"
     assert lines[1] == f"  the release run failed: {REPO} failed"
-    assert f"    triage: {URL}/issues/4 (no gate takes it)" in lines
+    assert f"    triage: {URL}/issues/4 (no gate takes work here: .github/shipmill.toml has no [agents])" in lines
     assert f"    problem: the release run failed: {REPO} failed" in lines
     assert "      fix: rerun it" in lines
     assert lines[-1] == "  oldest fact: 2026-10-07 12:00Z"
