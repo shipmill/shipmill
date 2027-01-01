@@ -154,6 +154,7 @@ POOL_REVIEW_NOTE = "pool review record: its proposals wait on the maintainer"
 APP_GOAL_PROPOSAL_NOTE = f"{GOAL_PROPOSAL_NOTE}; opened by the App"
 # #1766: the note of a NEW issue labelled postponed that no trusted triage comment gave a reason
 POSTPONED_UNTRIAGED = "postponed label without a triage comment"
+LABELLED_BLOCKED = "labelled blocked"  # a blocked label that names no item
 
 
 # The thread kinds a session writes (a hand-off, still-waits, verified, close-confirmed, a
@@ -993,6 +994,8 @@ def postponed_rule(
     if recorded is not None:
         waits = f"waits on {', '.join(recorded)}"
         return "POSTPONED", f"{waits} {note}" if note else waits
+    if when is None:  # #4015: a person's item, which no tag sends back to triage
+        return "POSTPONED", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
     return "POSTPONED", note
 
 
@@ -1312,7 +1315,7 @@ def classify_open(
         still = [r for r in waits if states.get(r) not in CLOSED_STATES]
         if still or not waits:
             coordinator = home_hold_note(still, states, repo, home)
-            return "BLOCKED", " | ".join([shown, coordinator]) if coordinator else (shown or "labelled blocked")
+            return "BLOCKED", " | ".join([shown, coordinator]) if coordinator else (shown or LABELLED_BLOCKED)
         if not human and decisions.plan:
             # S-097-5: a plan's work closed is product intake's to close with its outcome, never
             # triage's with the parent's close comment, nor run as a ## Check

@@ -23,6 +23,8 @@ from shipmill.domain.gate.status_report import (
     LiveRun,
     Machinery,
     NextWork,
+    On,
+    OpenWork,
     Problem,
     PullHealth,
     Section,
@@ -54,6 +56,7 @@ CHECKED: Mapping[CommitChecks, str] = {
     CommitChecks.UNREAD: "checks not read",
 }
 SPLIT_WORDS = str.maketrans("_", " ")
+TAKEN_UP = "for a person to take up"  # #4015: what a split and a line say of On.PERSON_TAKES_UP
 
 
 def link(ref: ItemRef) -> str:
@@ -68,7 +71,8 @@ def about(ref: ItemRef | None, title: str | None) -> str:
 
 
 def whole(section: Section, total: int, by: Mapping[str, int]) -> str:
-    split = ", ".join(f"{n} {kind.translate(SPLIT_WORDS)}" for kind, n in by.items())
+    words = {On.PERSON_TAKES_UP.value: TAKEN_UP}
+    split = ", ".join(f"{n} {words.get(kind, kind.translate(SPLIT_WORDS))}" for kind, n in by.items())
     return f"  {TITLES[section]}: {total}{f' ({split})' if split else ''}"
 
 
@@ -92,7 +96,7 @@ def yours(found: WaitsOnYou) -> list[str]:
     lines = [whole(Section.WAITS_ON_YOU, found.total, found.by_action)]
     for step in found.items:
         said = [f"frees {step.frees}"] if step.frees else []
-        began = "opened" if step.action is StepAction.MERGE else "asked"
+        began = "opened" if step.action is StepAction.MERGE else "waiting since"
         said += [f"{began} {step.since:%Y-%m-%d}"] if step.since is not None else []
         found_ = step.pull_request
         if found_ is not None and (step.action is StepAction.MERGE or found_.checks is not CommitChecks.UNREAD):
@@ -108,7 +112,8 @@ def others(found: WaitsOnOthers) -> list[str]:
     lines = [whole(Section.WAITS_ON_OTHERS, found.total, found.by_on)]
     for wait in found.items:
         what = "" if wait.waits_for is None else f" {wait.waits_for}"
-        lines.append(f"    {link(wait.ref)} waits on {wait.on.value}{what}")
+        on = "waits for a person to take it up" if wait.on is On.PERSON_TAKES_UP else f"waits on {wait.on.value}{what}"
+        lines.append(f"    {link(wait.ref)} {on}{f' (holds {wait.frees})' if wait.frees else ''}")
     return [*lines, *more(Section.WAITS_ON_OTHERS, found.total, len(found.items))]
 
 
@@ -132,13 +137,20 @@ def running(found: Sequence[LiveRun], skipped: Sequence[str]) -> list[str]:
     return lines
 
 
+def opened(work: OpenWork | None) -> str:
+    """How many open items serve a goal, never a count without what it misses (#4015)"""
+    if work is None:
+        return "its open items not read"
+    return f"{work.total} open{f' and {work.unread} not read' if work.unread else ''}"
+
+
 def goals(found: Sequence[Goal]) -> list[str]:
     lines = [f"  {TITLES[Section.GOALS]}: {len(found) or 'none'}"]
     for goal in found:
         said = goal.state.translate(SPLIT_WORDS)
         said += "" if goal.reading is None else f" ({goal.reading})"
         said += "" if goal.by is None else f", by {goal.by}"
-        said += "" if goal.open_work is None else f", {goal.open_work.total} open"
+        said += f", {opened(goal.open_work)}"
         lines.append(f"    {goal.id} {said}: {goal.title}")
     return lines
 

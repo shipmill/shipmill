@@ -181,7 +181,7 @@ def test_s009_47_with_no_cache_a_pull_request_counts_and_the_issues_goals_are_na
     issue = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
     given = host(tmp_path, Reads((OPEN, VERSION), issues=(issue,), pulls=json.dumps([item])))
     found = shipmill(given, "--repo", str(root), "status", "--json", "--fresh").answer
-    assert found["goals"][0]["open_work"] == {"total": 1, "refs": [f"{REPO}#8"]}
+    assert found["goals"][0]["open_work"] == {"total": 1, "refs": [f"{REPO}#8"], "unread": 1}
     assert found["skipped"] == ["the goals of 1 open item"]
 
 

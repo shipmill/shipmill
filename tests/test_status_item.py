@@ -158,7 +158,7 @@ def test_s088_8_a_triaged_issues_verdict_says_whose_step_it_is() -> None:
     found = report(facts(issues=issues))
     accept = "shipmill opportunity accept 4 G-<n> --by <login>"
     assert steps(found) == [("accept", f"{REPO}#4", accept)]
-    assert found.waits_on_others.items == tuple(OthersWait(ItemRef(REPO, n), None, On.NOTHING) for n in (5, 3))
+    assert found.waits_on_others.items == tuple(OthersWait(ItemRef(REPO, n), None, On.PERSON_TAKES_UP) for n in (5, 3))
     # accepted, it is an agent's or nobody's, never the maintainer's again
     assert steps(report(facts(issues=issues, planned=frozenset({4})))) == []
 

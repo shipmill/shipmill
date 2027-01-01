@@ -13,7 +13,7 @@ from shipmill.ops.status_report import Issue, report
 from . import watch_out
 from .status_said import notices, problems, steps
 from .test_3967_status_answer import where
-from .test_status_picture import facts
+from .test_status_picture import REPO, facts
 from .test_status_plan_filed import filed_line, rows_for
 from .test_status_plan_waits import intake_lines
 
@@ -29,6 +29,6 @@ def test_1787_a_plan_filed_row_adds_no_step_and_no_notice(ws: ModuleType) -> Non
     issues = [Issue(40, "TRIAGED", verdict="plan", proposal=True), Issue(212, "NEEDS_PR")]
     found = report(facts(*rows, issues=issues))
     assert notices(found) == problems(found) == []  # S-009-13: placed, and silent: the plan waits on its work
-    assert where(found) == {40: "nothing None", 212: "next build"}
+    assert where(found) == {40: f"item {REPO}#212", 212: "next build"}
     # not the maintainer's: nothing WAITS ON YOU, as PLAN_OPEN brings
     assert steps(found) == [] and report(facts(*rows)).verdict is StatusVerdict.IDLE

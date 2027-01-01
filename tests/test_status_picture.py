@@ -552,11 +552,12 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
         "  next: 1 (1 triage)",
         f"    triage: {URL}/issues/27",
         "  goals: 1",
-        "    G-1 unread, by 2027-02-28, 1 open: a repository runs the loop",
+        "    G-1 unread, by 2027-02-28, 1 open and 2 not read: a repository runs the loop",
         "  last landed: not recorded here",
         "  default branch: main, checks not read",
         "  releases: ok",
         "  machinery: ok",
+        "  not read: the goals of 2 open items; since when 1 question waits",
         "  oldest fact: 2026-10-07 12:00Z",
     ]
 

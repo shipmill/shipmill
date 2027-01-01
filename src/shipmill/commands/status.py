@@ -77,6 +77,7 @@ from shipmill.domain.items.listing import Listing, RecordedWaits
 from shipmill.domain.items.pull_plan import goals_served
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.reference import ItemRef
+from shipmill.domain.release.lane import Lane
 from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.agent_as_person import read as read_agent_as_person
@@ -130,6 +131,7 @@ from shipmill.store.kept_report import load_goals, save_report
 from shipmill.store.launches import RECORD, load_launches
 from shipmill.store.live_sessions import running_of
 from shipmill.store.precheck import load_titles
+from shipmill.store.session_waits import DECISIONS, load_decisions
 from shipmill.store.token_files import TokenFiles
 
 NAME = "status"
@@ -325,6 +327,11 @@ class Needs:
     def cached(self) -> bool:
         """The item cache's facts of each open item: the goals it serves, and when its question was asked"""
         return self._of(Section.GOALS, Section.WAITS_ON_YOU, Section.NEXT)
+
+    @property
+    def questions(self) -> bool:
+        """#4015: since when each question waits"""
+        return self._of(Section.WAITS_ON_YOU)
 
     @property
     def sessions(self) -> bool:
@@ -765,6 +772,16 @@ def cached(state: Path | None, repo: str, numbers: Sequence[int], bot: str | Non
     return Cached(asked, serves)
 
 
+def first_seen(state: Path, notes: list[str]) -> dict[int, dt.datetime]:
+    """#4015: when a tick of the gate here first saw each question wait (S-005-12), a little after it was asked, for a
+    question the item cache has no time of. A record that can't be read is a note (D-55)"""
+    try:
+        return {number: wait.since for number, wait in load_decisions(state / DECISIONS).items()}
+    except (ShipmillError, OSError) as exc:
+        notes.append(f"the gate's record of the questions wasn't read, so one may have no date: {first_line(exc)}")
+        return {}
+
+
 def direction_goals(git: Git, repo: str) -> tuple[GoalSeen, ...]:
     """The open goals of docs/product.md at origin/HEAD, with no read of GitHub; none without the file, as in a
     component, whose product's home keeps them. One that breaks its grammar is refused"""
@@ -916,7 +933,10 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             except CHECK_FAILURES as exc:  # D-55: a record that can't be read is said, never the report's end
                 notes.append(f"the gate's journal wasn't read, so no landed pull request is named: {first_line(exc)}")
         health = kept.open if answered else fresh_list  # a live read never says how things stood before it
-        unread = found.unread if health is not None or not needs.listed else (*found.unread, LIST_READ)
+        # #4015: without the list or a full read, no open pull request is known, so nothing can be counted
+        items_read = not answered or kept.open is not None or kept.report is not None
+        unlisted = (needs.listed and health is None) or (needs.items and not items_read)
+        unread = (*found.unread, LIST_READ) if unlisted else found.unread
         goals: tuple[GoalSeen, ...] = ()
         if needs.goals:
             try:
@@ -929,16 +949,11 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             numbers = {*(i.number for i in found.issues), *(p.number for p in found.pulls), *listed}
             known = cached(state, repo, sorted(numbers), bot, host)
         if known.error is not None:
-            notes.append(f"the item cache can't be read, so no question says how long it has waited: {known.error}")
+            notes.append(f"the item cache can't be read, so an item's goals or a question's date miss: {known.error}")
+        asked_: Mapping[int, dt.datetime] | None = None
+        if needs.questions:
+            asked_ = {**(first_seen(state, notes) if here and state is not None else {}), **known.asked}
         skipped = (RUNS_READ,) if answered and needs.runs else ()
-        if goals:  # said, so a goal's open work isn't taken for all of it
-            served = {*(known.serves or ()), *(p.number for p in found.pulls if p.serves is not None)}
-            open_ = {p.number for p in found.pulls} | {i.number for i in found.issues if not status_facts.of_closed(i)}
-            unknown = len(open_ - served)
-            skipped = (
-                *skipped,
-                *([f"the goals of {unknown} open item{'' if unknown == 1 else 's'}"] if unknown else []),
-            )
         facts = Facts(
             repo=repo,
             rows=(*found.rows, *rows),
@@ -959,6 +974,10 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             maintainer=maintainer_of(roles()) if needs.maintainer else (),
             released=not found.unread or kept.report is not None,
             releases_off=settings is not None and settings.mode is ReleaseMode.OFF,
+            stable_releases=settings is not None
+            and settings.mode is ReleaseMode.RELEASE
+            and Lane.STABLE in settings.lanes,
+            items_read=items_read,
             titles={n: i.title for n, i in listed.items()},
             planned=frozenset(n for n, i in listed.items() if PLANNED in i.labels),
             unplaced={n: listed[n].kind for n in found.unplaced},
@@ -969,7 +988,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             goals=goals,
             goals_read=found.goals_read,
             serves=known.serves,
-            asked=known.asked,
+            asked=asked_,
             requests={} if health is None else {n: health.listing.items[n] for n in health.requests},
             base=None if health is None else health.listing.default,
             skipped=skipped,

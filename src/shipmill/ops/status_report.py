@@ -56,7 +56,13 @@ from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.goal_state import passed_since
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Rollup
-from shipmill.domain.items.item_rules import GOAL_PROPOSAL_NOTE, POOL_REVIEW_NOTE, SELF_FOUND_NOTE
+from shipmill.domain.items.item_rules import (
+    GOAL_PROPOSAL_NOTE,
+    LABELLED_BLOCKED,
+    POOL_REVIEW_NOTE,
+    POSTPONED_UNTRIAGED,
+    SELF_FOUND_NOTE,
+)
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.listing import Listed
 from shipmill.domain.items.step import Step as StepKind
@@ -243,6 +249,8 @@ class Facts:
     maintainer: tuple[Filler, ...] = ()  # S-094-4: whose assigned items are the maintainer's (#1641)
     released: bool = True  # #3843: whether some read here covers the releases, so their silence means they are ok
     releases_off: bool = False  # #3954: the config's mode = "off", by choice
+    stable_releases: bool = True  # #4015: the config cuts releases on the stable lane
+    items_read: bool = True  # #4015: some read here covers the open items, the pull requests included
     titles: Mapping[int, str] = field(default_factory=dict)  # the open items' list's
     planned: frozenset[int] = frozenset()  # the open items labelled planned: opportunities already accepted
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
@@ -253,7 +261,8 @@ class Facts:
     goals: tuple[GoalSeen, ...] = ()
     goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
     serves: Mapping[int, tuple[str, ...]] | None = None  # the goals each open item serves, as cached; None: unread
-    asked: Mapping[int, dt.datetime] = field(default_factory=dict)  # #3943: when each question was asked, as cached
+    # #3943: since when each question waits, as kept; None: this run reads no dates, as its part prints no question
+    asked: Mapping[int, dt.datetime] | None = field(default_factory=dict)
     requests: Mapping[int, Listed] = field(default_factory=dict)  # #3992: the open pull requests as the list has them
     base: BaseHead | None = None  # #3992: the default branch's head, as the same list read it; None: unread
     skipped: tuple[str, ...] = ()  # #3992: what this run left out on purpose
@@ -352,6 +361,9 @@ class Unplaced:
     """No read has placed it yet"""
 
 
+NEXT_STABLE = "the next stable release"
+
+
 type Where = Yours | Theirs | Agents | Folded | Unplaced
 
 
@@ -381,6 +393,8 @@ class Placing:
         self.specs, self.feedback = named(rows, "SPEC_DUE"), named(rows, "FEEDBACK_DUE")
         self.vetoed = named(rows, "VETOED")
         self.offered = {offer.issue for offer in self.facts.upgrades}
+        entries = [NAMED_NUMBER.findall(e) for r in rows if r.state == "PLAN_FILED" for e in r.detail.split("; ")]
+        self.filed = {int(plan): [int(n) for n in items] for plan, *items in entries}  # #1724: a plan's kept items
 
     def url(self, number: int) -> str:
         return f"{github(self.repo)}/{'pull' if number in self.pulls else 'issues'}/{number}"
@@ -422,8 +436,8 @@ class Placing:
         linked = [ref for ref in waits_on(self.repo, issue) if ref.number in self.pulls and self.own(ref)]
         if linked and issue.state in ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"):
             return Folded(tuple(ref.number for ref in linked))
-        if number in self.offered:  # no UPGRADE_PENDING row: put off, or its pull request is open (S-014-10)
-            return Theirs(On.NOTHING)
+        if number in self.offered and not linked:  # no UPGRADE_PENDING row: it was put off (S-014-10)
+            return Theirs(On.PERSON_TAKES_UP)
         return self.by_state(issue)
 
     def own(self, ref: ItemRef) -> bool:
@@ -446,7 +460,7 @@ class Placing:
                 return self.waiting(issue, On.ITEM)
             case "POSTPONED":
                 paths = note.removeprefix("waits on ")
-                return Theirs(On.NOTHING) if paths == note else Theirs(On.CHANGE, shortened(paths))
+                return self.postponed(note) if paths == note else Theirs(On.CHANGE, shortened(paths))
             case "TRIAGED":
                 return self.triaged(issue)
             case "BLOCKED":
@@ -475,11 +489,24 @@ class Placing:
             return Theirs(On.ITEM, str(ItemRef(self.repo, issue.grouped[0])))
         if waits_on(self.repo, issue):
             return self.waiting(issue, On.ITEM)
-        return Theirs(On.NOTHING) if issue.parked is None else Theirs(On.TIME, issue.parked.isoformat())
+        open_ = {*self.facts.titles, *(i.number for i in self.facts.issues)} - closed_of(self.facts)
+        filed = [n for n in self.filed.get(number, ()) if n in open_]
+        if filed:
+            return Theirs(On.ITEM, str(ItemRef(self.repo, filed[0])))
+        return Theirs(On.PERSON_TAKES_UP) if issue.parked is None else Theirs(On.TIME, issue.parked.isoformat())
+
+    def postponed(self, note: str) -> Theirs:
+        """#4015: what moves an issue postponed with no condition: the next stable release, which sends it back to
+        triage (spec 061), or a person where the repository cuts none, or triage never judged it, since a release
+        moves only what a verdict postponed"""
+        none = any(r.state == "BOT_NONE" for r in self.facts.rows)
+        if not self.facts.stable_releases or none or note.startswith(POSTPONED_UNTRIAGED):
+            return Theirs(On.PERSON_TAKES_UP)
+        return Theirs(On.TIME, NEXT_STABLE)
 
     def blocked(self, issue: Issue) -> Where:
         """What holds it: the maintainer's accept alone, its held project, a window's or a check's date, else the
-        first item it waits on"""
+        first item it waits on, else what its note says, such as a veto (#4015)"""
         note = issue.note
         if note == SELF_FOUND_NOTE:
             return Yours(StepAction.ACCEPT, f"{self.facts.command} decision note {issue.number} --by <login> --accept")
@@ -492,7 +519,10 @@ class Placing:
         head = PROJECT_WORK.match(note)
         if head is not None:
             return Theirs(On.ITEM, str(ItemRef(self.repo, int(head["head"]))))
-        return self.waiting(issue, On.ITEM) if waits_on(self.repo, issue) else Theirs(On.NOTHING)
+        if waits_on(self.repo, issue):
+            return self.waiting(issue, On.ITEM)
+        named_ = note and note != LABELLED_BLOCKED
+        return Theirs(On.CHANGE, shortened(note)) if named_ else Theirs(On.PERSON_TAKES_UP)
 
     def waiting(self, issue: Issue, on: On) -> Theirs:
         """The first open item it waits on, an own one before another repository's; on where it names none"""
@@ -591,10 +621,10 @@ def health_of(facts: Facts, number: int) -> PullHealth | None:
     return PullHealth(CommitChecks.UNREAD, None) if any(p.number == number for p in facts.pulls) else None
 
 
-def serves_of(facts: Facts, places: Mapping[int, Where]) -> dict[int, tuple[str, ...]]:
-    """#3992: the goals each item serves, where a read says: an issue's by triage's newest verdict, a pull request's
-    by its plan, and by the verdicts of the issues folded into it, which it is counted for. One that names none so far
-    while a part of it is unread is left out, as unread"""
+def served(facts: Facts, places: Mapping[int, Where]) -> tuple[dict[int, tuple[str, ...]], frozenset[int]]:
+    """#3992: the goals each item serves, as far as a read says: an issue's by triage's newest verdict, a pull
+    request's by its plan, and by the verdicts of the issues folded into it, which it is counted for; and the pull
+    requests with a part of that unread, which may serve more"""
     found = dict(facts.serves or {})
     found |= {p.number: p.serves for p in facts.pulls if p.serves is not None}
     partly = set()
@@ -604,7 +634,31 @@ def serves_of(facts: Facts, places: Mapping[int, Where]) -> dict[int, tuple[str,
                 if number not in found or pull not in found:
                     partly.add(pull)
                 found[pull] = tuple(dict.fromkeys((*found.get(pull, ()), *found.get(number, ()))))
+    return found, frozenset(partly)
+
+
+def serves_of(facts: Facts, places: Mapping[int, Where]) -> dict[int, tuple[str, ...]]:
+    """The goals each item serves. One that names none so far while a part of it is unread is left out, as unread"""
+    found, partly = served(facts, places)
     return {n: goals for n, goals in found.items() if goals or n not in partly}
+
+
+def closed_of(facts: Facts) -> frozenset[int]:
+    """The closed issues triage still gives a row, such as one closed by a commit that only quoted it"""
+    return frozenset(i.number for i in facts.issues if i.closed or i.state in CLOSED_STATES)
+
+
+def counted_open(facts: Facts, places: Mapping[int, Where]) -> frozenset[int]:
+    """The open items a goal's work is counted from, those no read has placed included: an issue folded into its pull
+    request is counted as that one, and a closed issue whose question still waits is no open work"""
+    closed = closed_of(facts)
+    return frozenset(n for n, where in places.items() if n not in closed and not isinstance(where, Folded))
+
+
+def goals_unread(facts: Facts, places: Mapping[int, Where]) -> frozenset[int]:
+    """#4015: the open items whose goals no read says, or not all of them, which a goal's count may miss"""
+    found, partly = served(facts, places)
+    return frozenset(n for n in counted_open(facts, places) if n not in found or n in partly)
 
 
 def titles_of(facts: Facts) -> dict[int, str]:
@@ -684,7 +738,7 @@ def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
         if action is StepAction.MERGE:
             listed = facts.requests.get(number)
             return None if listed is None else listed.opened
-        return facts.asked.get(number) if action is StepAction.ANSWER else None
+        return (facts.asked or {}).get(number) if action is StepAction.ANSWER else None
 
     found = [
         YourStep(
@@ -707,14 +761,15 @@ def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
 
 
 def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
-    """What waits on something else, the item that holds most first, then the newest"""
+    """What waits on something else: what holds others until a person takes it up (#4015), then the item that holds
+    most, then the newest"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
     found = [
-        OthersWait(ItemRef(facts.repo, n), titles.get(n), where.on, where.waits_for)
+        OthersWait(ref := ItemRef(facts.repo, n), titles.get(n), where.on, where.waits_for, behind.get(ref, 0))
         for n, where in places.items()
         if isinstance(where, Theirs)
     ]
-    return sorted(found, key=lambda w: (-behind.get(w.ref, 0), -w.ref.number))
+    return sorted(found, key=lambda w: (not (w.frees and w.on is On.PERSON_TAKES_UP), -w.frees, -w.ref.number))
 
 
 GATE_STATE_RESTS: Mapping[GateState, str | None] = {  # #4013: every state placed, None where the gate ticks
@@ -771,7 +826,7 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
     for number, where in places.items():
         if isinstance(where, Agents):
             add(number, where.kind, where.tier)
-    closed = {i.number for i in facts.issues if i.closed or i.state in CLOSED_STATES}
+    closed = closed_of(facts)
     for issue in facts.issues:  # a closed issue triage must still look at
         if issue.number in closed - places.keys():
             kind = WorkKind.VERIFY if issue.state in VERIFIED else WorkKind.TRIAGE
@@ -880,7 +935,7 @@ def goal_state(goal: GoalSeen, reading: GoalReading | None, read: dt.datetime | 
         return GoalState.UNREAD
     if goal.measure:
         return {"met": GoalState.MET, "not met": GoalState.NOT_MET, "no data": GoalState.NO_DATA}.get(
-            reading.status, GoalState.HELD
+            reading.status, GoalState.UNMEASURED
         )
     if reading.state == "dropped":  # open in the direction again: the read is older than that
         return GoalState.UNREAD
@@ -893,19 +948,18 @@ def goal_state(goal: GoalSeen, reading: GoalReading | None, read: dt.datetime | 
 def goals_of(facts: Facts, places: Mapping[int, Where]) -> tuple[Goal, ...]:
     """The direction's open goals, each with how the last full read of the goals found it, a date passed since
     included (#3993), and the open items that serve it, an issue folded into its pull request as that one
-    (#3992)"""
+    (#3992), with how many that count may miss. None known, or the open items themselves unread: no count at all,
+    never 0 (#4015)"""
     readings = goal_readings(facts.rows)
-    open_ = {i.number for i in facts.issues if not i.closed and i.state not in CLOSED_STATES}
-    open_ -= {n for n, where in places.items() if isinstance(where, Folded)}
-    open_ |= {p.number for p in facts.pulls}
-    serves = serves_of(facts, places)
+    serves, open_ = serves_of(facts, places), counted_open(facts, places)
+    unread = len(goals_unread(facts, places))
     found = []
     for goal in facts.goals:
         reading = readings.get(goal.id)
         work = None
-        if facts.serves is not None or serves:
+        if facts.items_read and (not open_ or open_ & serves.keys()):
             serving = sorted((n for n, goals in serves.items() if goal.id in goals and n in open_), reverse=True)
-            work = OpenWork(len(serving), tuple(ItemRef(facts.repo, n) for n in serving))
+            work = OpenWork(len(serving), tuple(ItemRef(facts.repo, n) for n in serving), unread)
         value = None if reading is None else reading.value
         state = goal_state(goal, reading, facts.goals_read, facts.now)
         found.append(Goal(goal.id, shortened(goal.title), state, value, goal.by, work))
@@ -1090,14 +1144,28 @@ def machinery_of(facts: Facts) -> Machinery:
     return Machinery.of(problems, notices)
 
 
+def left_out(facts: Facts, places: Mapping[int, Where], yours: Sequence[YourStep]) -> tuple[str, ...]:
+    """What the answer says that it doesn't know: what the run skipped, how many open items a goal's count may miss,
+    and how many questions have no date (#4015)"""
+    goals = len(goals_unread(facts, places)) if facts.goals else 0
+    undated = 0
+    if facts.asked is not None:
+        undated = sum(1 for step in yours if step.action is StepAction.ANSWER and step.since is None)
+    return (
+        *facts.skipped,
+        *([f"the goals of {goals} open item{'' if goals == 1 else 's'}"] if goals else []),
+        *([f"since when {undated} question{' waits' if undated == 1 else 's wait'}"] if undated else []),
+    )
+
+
 def report(facts: Facts) -> Report:
     """The whole answer over the facts, every group with every item"""
     places = Placing(facts).places()
-    runs = running_of(facts)
+    runs, yours = running_of(facts), yours_of(facts, places)
     return Report(
         facts.repo,
         runs,
-        WaitsOnYou.of(yours_of(facts, places)),
+        WaitsOnYou.of(yours),
         WaitsOnOthers.of(theirs_of(facts, places)),
         NextWork.of(next_of(facts, places, runs)),
         goals_of(facts, places),
@@ -1108,6 +1176,6 @@ def report(facts: Facts) -> Report:
         sum(1 for where in places.values() if isinstance(where, Folded)),
         sum(1 for where in places.values() if isinstance(where, Unplaced)),
         default_of(facts),
-        facts.skipped,
+        left_out(facts, places, yours),
         facts.oldest,
     )

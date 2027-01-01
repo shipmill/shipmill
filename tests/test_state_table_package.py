@@ -55,13 +55,14 @@ PINNED = {
     **dict.fromkeys(("BLOCKED", "POSTPONED", "TRIAGED", "WITH_PERSON"), "parked"),
 }
 # #3967: where `shipmill status` puts an issue of each state: its group, and the kind there
-BUCKET_PLACES = {"to triage": "next triage", "to build": "next build", "parked": "waits_on_others nothing"}
+BUCKET_PLACES = {"to triage": "next triage", "to build": "next build", "parked": "waits_on_others person_takes_up"}
 STATE_PLACES = {
     "VERIFY_DUE": "next verify",  # a session runs its check
     "AGENT_DRAFT": "next land",
     "IN_PROGRESS": "waits_on_others item",
     "AGENT_DRAFT_HELD": "waits_on_others item",
     "WITH_PERSON": "waits_on_others person",
+    "POSTPONED": "waits_on_others time",  # with no condition: the next stable release (spec 061)
     "UPSTREAM": "waits_on_others upstream",
     "NEEDS_DECISION": "waits_on_you answer",
     "UNTRUSTED": "waits_on_you do",
