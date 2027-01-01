@@ -16,7 +16,7 @@ from pathlib import Path
 from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.gate_records import Action as TickAction
 from shipmill.domain.gate.gate_records import InFlight, Running
-from shipmill.domain.gate.item_identity import hand_subject
+from shipmill.domain.gate.item_identity import hand_subject, item_key, subject_key, subjects, whole_number
 from shipmill.domain.gate.kept_report import KeptPull
 from shipmill.domain.gate.status_report import (
     CommitChecks,
@@ -49,8 +49,9 @@ from shipmill.domain.gate.status_report import (
     shortened,
 )
 from shipmill.domain.gate.triage_line import TriageIssue, waits_on
+from shipmill.domain.gate.walk_order import LANDING
 from shipmill.domain.gate.watch_plans import GoalReading, direction_due_goals, goal_readings, plan_tokens
-from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.gate.watch_row import ISSUES, WatchRow
 from shipmill.domain.grammar import (
     CHECK_WAITS_UNTIL,
     HELD_HEAD,
@@ -296,6 +297,7 @@ class Facts:
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
+    flight_at: dt.datetime | None = None  # #4028: when the gate wrote that record
     launched: tuple[Running, ...] = ()  # #3943: the gate's sessions found running now
     landed_titles: Mapping[int, str] = field(default_factory=dict)  # #3948: as landed.json keeps them
     goals: tuple[GoalSeen, ...] = ()
@@ -875,6 +877,25 @@ def gate_rests(facts: Facts) -> str | None:
 
 
 IDLE_HAND = "the gate stopped handing it out until it changes"  # spec 061
+
+
+def retry_times(facts: Facts) -> dict[int, dt.datetime]:
+    """#4028: the open items the gate handed out and won't take yet, each with when it can, by the keys its walk takes
+    them under. One it can take under another key, as after a change of state, isn't here"""
+    times = {key: at for key, at in (facts.gate.retries or {}).items() if at > facts.now}
+    if not times:
+        return {}
+    found: dict[int, list[dt.datetime | None]] = {}
+    for issue in facts.issues:
+        found.setdefault(issue.number, []).append(times.get(f"{ISSUES} {issue.state} #{issue.number}"))
+    for row in facts.rows:
+        if row.agent or row.state in LANDING:
+            whole = times.get(item_key(row))
+            for n in subjects(row) or whole_number(row):
+                found.setdefault(n, []).append(times.get(subject_key(row, n), whole))
+    return {n: min(held) for n, every in found.items() if len(held := [at for at in every if at]) == len(every)}
+
+
 GOAL_BY_HAND = "no gate takes a goal's plan or review, so a person starts it"  # D-165
 RETRO_WORK = "the weekly retro does it, which no gate runs"  # D-165
 
@@ -887,6 +908,7 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
     gate = TakenBy.GATE if rests is None else TakenBy.NOBODY
     hands = [hand_subject(r.subject) for r in facts.rows if r.state == "GATE_IDLE"]  # #3997: its handed.json key
     idle = {ItemRef(repo, hand[1]) for hand in hands if hand is not None}
+    retries = retry_times(facts)
 
     def by(ref: ItemRef) -> tuple[TakenBy, str | None]:
         """Who takes it, and why nobody does"""
@@ -900,7 +922,9 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
 
     def add(number: int, kind: WorkKind, tier: int) -> None:
         ref = ItemRef(repo, number)
-        work = Work(ref, titles.get(number), kind, *by(ref), serves.get(number), facts.outsiders.get(number))
+        who, why = by(ref)
+        again = retries.get(number) if who is TakenBy.GATE else None
+        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), facts.outsiders.get(number), again)
         found.append((tier, -behind.get(ref, 0), number, work))
 
     for number, where in places.items():
@@ -1083,7 +1107,8 @@ def landed_of(facts: Facts) -> LastLanded | None:
     landed = None if facts.flight is None else facts.flight.landed
     if landed is None:
         return None
-    return LastLanded(ItemRef(facts.repo, landed.number), facts.landed_titles.get(landed.number), landed.at)
+    title = facts.landed_titles.get(landed.number)
+    return LastLanded(ItemRef(facts.repo, landed.number), title, landed.at, facts.flight_at)
 
 
 # -- the machinery ---------------------------------------------------------------------------
@@ -1151,9 +1176,10 @@ def questions_room(facts: Facts) -> QuestionsRoom | None:
     return QuestionsRoom(agents.questions, len(named(facts.rows, "NEEDS_DECISION")))
 
 
-def row_notices(repo: str, rows: Sequence[Row]) -> list[Problem]:
+def row_notices(repo: str, rows: Sequence[Row], retries: Mapping[str, dt.datetime]) -> list[Problem]:
     """A notice per state, however many rows it has, so a week's stalled chains are one; a state this release
-    doesn't know is one too"""
+    doesn't know is one too. retries: when each hand in backoff is tried again, by its key, a GATE_RETRY row's subject
+    (#4028)"""
     listed: dict[str, list[Row]] = {}
     for r in rows:
         if PLACES.get(r.state, (Place.NOTICE, None))[0] is Place.NOTICE or (r.state == "BASE_RED" and not r.agent):
@@ -1164,13 +1190,15 @@ def row_notices(repo: str, rows: Sequence[Row]) -> list[Problem]:
         fix = of[0].fix if len(fixes) == 1 else None
         kind = KINDS.get(state, ProblemKind.OTHER)
         refs = tuple(dict.fromkeys(ref for r in of for ref in row_refs(repo, r)))
+        again = [retries[r.subject] for r in of if r.subject in retries] if state == "GATE_RETRY" else []
+        retry_at = min(again, default=None)
         if len(of) == 1:
-            found.append(Problem(kind, row_said(of[0]), fix, refs))
+            found.append(Problem(kind, row_said(of[0]), fix, refs, retry_at))
             continue
         words = PLACES.get(state, (Place.NOTICE, None))[1] or f"the watch reports {state}"
-        subjects = ", ".join(subject_of(r) for r in of[:3])
+        shown = ", ".join(subject_of(r) for r in of[:3])
         more = f" and {len(of) - 3} more" if len(of) > 3 else ""
-        found.append(Problem(kind, f"{words}: {subjects}{more}", fix, refs))
+        found.append(Problem(kind, f"{words}: {shown}{more}", fix, refs, retry_at))
     return found
 
 
@@ -1201,8 +1229,31 @@ def check_notices(facts: Facts) -> list[Problem]:
     return found
 
 
-def machinery_of(facts: Facts) -> Machinery:
-    """What stops the factory, and what is worth knowing beside it"""
+def waits_notices(facts: Facts, work: Sequence[Work]) -> list[Problem]:
+    """#4028: the items of work the gate handed out and waits to take again, in one notice, whatever its last tick's
+    line says; those in backoff have their own row's. Without one, a tick that waits says so"""
+    told = {ref for r in facts.rows if r.state == "GATE_RETRY" for ref in row_refs(facts.repo, r)}
+    found = [(w.retry_at, w.ref) for w in work if w.retry_at is not None and w.ref is not None and w.ref not in told]
+    if found:
+        first = sorted(found, key=lambda one: (one[0], one[1].number))
+        said = ", ".join(f"#{ref.number} after {utc(at)}" for at, ref in first[:3])
+        more = f" and {len(first) - 3} more" if len(first) > 3 else ""
+        what = f"the gate handed out work that is still open and waits before it tries again: {said}{more}"
+        return [Problem(ProblemKind.RETRIED_ITEM, what, refs=tuple(ref for _, ref in first), retry_at=first[0][0])]
+    gate, held = facts.gate, {"GATE_RETRY", "GATE_IDLE", "GATE_PAUSED"}
+    if not gate.launchd or gate.job is None or gate.agents is None or any(r.state in held for r in facts.rows):
+        return []
+    if any(p.waits for p in job_problems(gate, gate.job, facts.repo, facts.now)):
+        return [Problem(ProblemKind.GATE, "the gate takes no new work for now and goes on by itself")]
+    return []
+
+
+def utc(at: dt.datetime) -> str:
+    return f"{at.astimezone(dt.UTC):%Y-%m-%d %H:%M} UTC"
+
+
+def machinery_of(facts: Facts, work: Sequence[Work] = ()) -> Machinery:
+    """What stops the factory, and what is worth knowing beside it. work: what `next` has"""
     repo = facts.repo
     problems = [
         Problem(KINDS[r.state], row_said(r), row_fix(repo, r), row_refs(repo, r))
@@ -1227,6 +1278,7 @@ def machinery_of(facts: Facts) -> Machinery:
         about = tuple(dict.fromkeys(r.item for r in people.records if r.item is not None))
         notices.append(Problem(ProblemKind.AGENT_AS_PERSON, said, people.fix(facts.command), about))
     notices += check_notices(facts)
+    notices += waits_notices(facts, work)
     edits = saved_edits(facts.gate)  # D-251
     notices += [Problem(ProblemKind.SAVED_EDITS, f"edits the gate set aside: {d.value}") for d in edits]
     for offer in facts.upgrades:  # S-014-15: an offer to the maintainer, no verdict
@@ -1235,7 +1287,7 @@ def machinery_of(facts: Facts) -> Machinery:
         said = f"a config upgrade is offered: {offer.upgrade.id}, {offer.upgrade.changes}"
         refs = () if offer.issue is None else (ItemRef(repo, offer.issue),)
         notices.append(Problem(ProblemKind.CONFIG_UPGRADE, said, fix, refs))
-    notices += row_notices(repo, facts.rows)
+    notices += row_notices(repo, facts.rows, facts.gate.retries or {})
     return Machinery.of(problems, notices)
 
 
@@ -1258,16 +1310,17 @@ def report(facts: Facts) -> Report:
     placing = Placing(facts)
     places = placing.places()
     runs, yours = running_of(facts), yours_of(facts, placing, places)
+    work = next_of(facts, places, runs)
     return Report(
         facts.repo,
         runs,
         WaitsOnYou.of(yours),
         WaitsOnOthers.of(theirs_of(facts, places)),
-        NextWork.of(next_of(facts, places, runs)),
+        NextWork.of(work),
         goals_of(facts, places),
         landed_of(facts),
         releases_of(facts),
-        machinery_of(facts),
+        machinery_of(facts, work),
         facts.unread,
         sum(1 for where in places.values() if isinstance(where, Folded)),
         sum(1 for where in places.values() if isinstance(where, Unplaced)),

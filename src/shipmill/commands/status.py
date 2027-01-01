@@ -68,6 +68,7 @@ from shipmill.domain.gate.status_report import (
 from shipmill.domain.gate.status_schema import schema
 from shipmill.domain.gate.triage_line import issue_of as issue_of
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.grammar import zoned as moment
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.item import MergeState
@@ -690,13 +691,14 @@ def oldest_of(oldest: dt.datetime | None, health: Open | None) -> dt.datetime | 
 JOURNAL_TAIL = 256 * 1024  # #3943: the bytes at the end of ticks.jsonl read for the newest in-flight record
 
 
-def kept_flight(gate: Gate, state: Path | None) -> InFlight | None:
+def kept_flight(gate: Gate, state: Path | None) -> tuple[InFlight, dt.datetime | None] | None:
     """#3943: the newest in-flight record the gate kept (spec 048), with the last landed pull request: tick.json's,
     else that of the newest ticks.jsonl line within its last JOURNAL_TAIL bytes that holds one, as `shipmill
-    history` reads each tick; None without one. A line this release can't read is passed over: the journal is the
+    history` reads each tick, and when that tick started (#4028), None for a line without it; None without one. A
+    line this release can't read is passed over: the journal is the
     gate's, and a cut first line is the tail's edge"""
     if gate.tick is not None and gate.tick.in_flight is not None:
-        return gate.tick.in_flight
+        return gate.tick.in_flight, gate.tick.at
     path = None if state is None else state / TICKS
     if path is None or not path.is_file():
         return None
@@ -707,11 +709,11 @@ def kept_flight(gate: Gate, state: Path | None) -> InFlight | None:
     for line in reversed(lines[1:] if size > JOURNAL_TAIL else lines):
         try:
             data = json.loads(line)
-            found = in_flight_of(data.get("in_flight")) if isinstance(data, dict) else None
+            if not isinstance(data, dict) or (found := in_flight_of(data.get("in_flight"))) is None:
+                continue
+            return found, moment(data["at"], "at") if "at" in data else None
         except ValueError:  # json.JSONDecodeError is one, and so is a record of another form
             continue
-        if found is not None:
-            return found
     return None
 
 
@@ -882,6 +884,10 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         notes.extend(found.notes)
         return found
 
+    def reads_items(gate: Gate) -> bool:
+        """#4028: the machinery names the open items the gate waits to take again, so it reads them if any was handed"""
+        return needs.items or (needs.machinery and bool(gate.retries))
+
     def live(gate: Gate) -> Found:
         """Every GitHub read the parts asked for need"""
         bot = bot_of(gate)
@@ -890,7 +896,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         people = None
         if app_id is not None and needs.machinery:
             people = read_agent_as_person(repo, gh_call.run, now, app_id)
-        if not needs.items:
+        if not reads_items(gate):
             return Found(rows, people=people, oldest=now)
         roles_table = role_table.parsed(list(flags())) if flags() else None
         setup = TriageSettings.of(settings).setup(repo, bot, roles_table)
@@ -911,7 +917,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         answered = kept.answers and not asked.fresh
         if state is not None and answered:  # #3920: the goals' report the last full watch kept
             kept = dataclasses.replace(kept, goals=load_goals(state))
-        if answered and state is not None and (needs.items or needs.listed):
+        if answered and state is not None and (reads_items(gate) or needs.listed):
             kept = with_open(kept, repo, top, state, bot, host, notes)
         fresh_list = (
             None if answered or not needs.listed else listed_now(repo, top, state if here else None, bot, host, notes)
@@ -954,10 +960,10 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
                 launched = launched_now(state, rows, now)
             except ShipmillError as exc:
                 notes.append(f"the gate's launches weren't read, so a new session isn't named: {first_line(exc)}")
-        flight = None
+        landed = None
         if here and needs.landed:
             try:
-                flight = kept_flight(gate, state)
+                landed = kept_flight(gate, state)
             except CHECK_FAILURES as exc:  # D-55: a record that can't be read is said, never the report's end
                 notes.append(f"the gate's journal wasn't read, so no landed pull request is named: {first_line(exc)}")
         # #4015: without the list or a full read, no open pull request is known, so nothing can be counted
@@ -1015,7 +1021,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             planned=frozenset(n for n, i in listed.items() if PLANNED in i.labels),
             unplaced={n: listed[n].kind for n in found.unplaced},
             here=here,
-            flight=flight,
+            flight=None if landed is None else landed[0],
+            flight_at=None if landed is None else landed[1],
             launched=launched,
             landed_titles=titled,
             goals=goals,

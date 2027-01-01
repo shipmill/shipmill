@@ -234,10 +234,13 @@ class Work:
     why: str | None = None
     serves: tuple[str, ...] | None = None
     outsider: bool | None = None
+    retry_at: dt.datetime | None = None  # #4028: when the gate can take it again, None when it can now
 
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
             raise ValueError(f"work says why exactly when nobody takes it: {self.ref or self.title}, {self.why!r}")
+        if self.retry_at is not None and self.taken_by is not TakenBy.GATE:
+            raise ValueError(f"only the gate takes work again at a time: {self.ref or self.title}")
         if self.ref is None and not self.title:
             raise ValueError("work about no item says in its title what it is about")
 
@@ -306,6 +309,7 @@ class LastLanded:
     ref: ItemRef
     title: str | None
     at: dt.datetime
+    recorded_at: dt.datetime | None = None  # #4028: when the gate wrote the record it comes from
 
 
 class ProblemKind(StrEnum):
@@ -344,6 +348,7 @@ class Problem:
     what: str
     fix: str | None = None
     refs: tuple[ItemRef, ...] = ()
+    retry_at: dt.datetime | None = None  # #4028: when the first of refs is tried again
 
 
 @dataclass(frozen=True, slots=True)

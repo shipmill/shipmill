@@ -184,6 +184,12 @@ DEFS: Mapping[str, Schema] = {
         why=text_or_null("Why nobody takes it; null when the gate or a session does"),
         serves=serves(SERVES),
         outsider=flag_or_null(OUTSIDER),
+        retry_at=or_null(
+            "time",
+            "When the gate can take it again: it handed the item to a session that left it as it is, and waits this"
+            " long before the next try. A change on the item can bring it sooner. Null when nothing recorded here"
+            " makes the gate wait",
+        ),
     ),
     "goal": fields(
         "An open goal of the direction, docs/product.md",
@@ -218,6 +224,11 @@ DEFS: Mapping[str, Schema] = {
         ref=ref("ref"),
         title=text_or_null("Its title, null when the gate kept none"),
         at={**ref("time"), "description": "When it merged"},
+        recorded_at=or_null(
+            "time",
+            "When the gate wrote the record this comes from, so a pull request merged later may be missing; null when"
+            " the record has no time",
+        ),
     ),
     "problem": fields(
         "Something about the machinery",
@@ -240,6 +251,11 @@ DEFS: Mapping[str, Schema] = {
         what=text("What it is, in words"),
         fix=text_or_null("The command or the words that clear it, null when nothing has to be done"),
         refs=many("ref", "The items it is about, none when it is about none"),
+        retry_at=or_null(
+            "time",
+            "For a retried_item, when the gate tries the first of refs again, whose own times next gives; null for"
+            " any other, or when the time isn't known",
+        ),
     ),
     "gap": fields(
         "One thing the answer lacks",

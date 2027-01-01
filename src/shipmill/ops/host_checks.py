@@ -5,7 +5,7 @@ import datetime as dt
 import enum
 import re
 import shlex
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +15,9 @@ from shipmill.domain.gate.credential import AUTH_FIX, MISSING_FIX, KeySource, sh
 from shipmill.domain.gate.gate_records import (
     ERROR,
     NO_GITHUB_SHAPE,
+    TICK_ACTIONS,
     Action,
+    End,
     LiveRunning,
     PruneRecord,
     TickRecord,
@@ -24,9 +26,9 @@ from shipmill.domain.gate.gate_records import (
     refused_suffix,
     upgrade_fix,
 )
-from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
+from shipmill.domain.gate.tick_place import TickPlace, pause_cause, place_of
 from shipmill.domain.gate.watch_host import NO_WRITE_FIX
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
 from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, SHIPMILL_VERSION, WatchRow
@@ -122,6 +124,7 @@ class JobProblem:
     shown: str
     fix: str | None
     stalled: bool = False  # #2592: the gate isn't moving (a STALLED tick, a stale job), its state's `stalled`
+    waits: bool = False  # #4028: the gate goes on by itself, so it is no problem and has no fix
 
 
 class GateState(enum.StrEnum):
@@ -153,10 +156,6 @@ def _log_fix(job: Job, repo: str) -> str:
 
 
 FAILING_EXIT = 2  # a failing tick's exit code (spec 048, cli._gate_exit)
-# spec 048: a failing tick's decisions that wait on the maintainer; ERROR, a ReleaseError, is STUCK
-TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Action.PLUGIN_MISSING.value})
-# #2602: an UNCHANGED walk's part naming what each hand waits on when every one holds on the maintainer
-HOLDS_ON_MAINTAINER = re.compile(rf"; ({re.escape(MAINTAINER_PART)}: [^;]+)")
 
 
 def current_tick(record: TickRecord | None, job: Job) -> TickRecord | None:
@@ -201,10 +200,9 @@ def running_shown(record: TickRecord, now: dt.datetime) -> str | None:
 
 
 def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> JobProblem | None:
-    """Spec 048: the current tick.json's own line on the gate line. A failing tick's cause, `failing
+    """Spec 048: what only the current tick.json can say on the gate line. A failing tick's cause, `failing
     since <since> (<count> ticks): <action>: <reason>` with the record's fix (S-048-11),
-    waiting on the maintainer for CLAUDE_AUTH, GITHUB_AUTH and PLUGIN_MISSING, and STUCK for
-    ERROR (S-048-13); STALLED's line, STUCK, its fix the one its reason ends with; RUNNING's
+    waiting on the maintainer when that is its action's place, else STUCK (S-048-13); RUNNING's
     session, no problem; QUIET's in-flight part, the gate's own line for it aged to now, no
     problem (S-048-26). None for any other tick"""
     if record.failing is not None:
@@ -212,13 +210,8 @@ def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> J
         reason = _without_fix(record.reason, record.fix).partition("\n")[0]  # the line the log holds
         cause = f"{record.action}: {reason}"
         shown = f"failing since {since} ({record.failing.count} ticks): {cause}"
-        verdict = Verdict.WAITS if record.action in TICK_WAITS else Verdict.STUCK
+        verdict = Verdict.WAITS if place_of(record.action, record.reason) is TickPlace.YOURS else Verdict.STUCK
         return JobProblem(verdict, f"the gate: {shown}", shown, record.fix or _log_fix(job, repo))
-    if record.action == Action.STALLED.value:
-        line, _, fix = record.reason.rpartition("; fix: ")
-        shown = f"stalled: {line or record.reason}"
-        fix = fix if line else _log_fix(job, repo)
-        return JobProblem(Verdict.STUCK, f"the gate: {shown}", shown, fix, stalled=True)
     if record.action == Action.RUNNING.value and (running := running_shown(record, now)) is not None:
         return JobProblem(None, "", running, None)
     if record.action == Action.QUIET.value and record.in_flight is not None:
@@ -235,11 +228,127 @@ def offline_shown(job: Job, now: dt.datetime) -> str:
     return f"offline at last tick, next in {ago(due - now)}" if due > now else "offline at last tick, next run due now"
 
 
+@dataclass(frozen=True, slots=True)
+class LastTick:
+    """#4028: the gate's last tick by its typed action and reason: tick.json's when it is the log's last tick, else the
+    action its last line starts with, for a tick that left no record (S-048-10). record is None then"""
+
+    action: str
+    reason: str
+    record: TickRecord | None = None
+
+    @property
+    def line(self) -> str:
+        """The tick's first line, as the log holds it"""
+        return f"{self.action}: {self.reason}".partition("\n")[0]
+
+    @property
+    def place(self) -> TickPlace:
+        return place_of(self.action, self.reason)
+
+
+def last_tick(gate: Gate, job: Job) -> LastTick | None:
+    """None before the first tick, after a failure no tick recorded, and for an action this release doesn't know"""
+    record = current_tick(gate.tick, job)
+    if record is not None:
+        return LastTick(record.action, record.reason, record)
+    action, found, reason = (job.last or "").partition(": ")
+    return LastTick(action, reason) if found and not job.failed and action in TICK_ACTIONS else None
+
+
+def own_fix(reason: str, job: Job, repo: str) -> str:
+    """The fix the gate writes last in a reason, else where to read more"""
+    _, found, named = reason.rpartition("; fix: ")
+    return named if found and named else _log_fix(job, repo)
+
+
+def dead_fix(tick: LastTick, job: Job, repo: str) -> str:
+    """#500: a dead session's fix, when it is one the gate writes: a log's last line beside it can hold any words"""
+    named = tick.reason.rpartition("; fix: ")[2]
+    gates = (
+        named == AUTH_FIX
+        or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
+        or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
+        or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
+        or NO_GITHUB_FIX.fullmatch(named)  # S-095-9: the gate's allowlist, sandbox, or token
+    )
+    return named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log
+
+
+def auth_fix(tick: LastTick) -> str:
+    """The login, or the fix that names the token or key file (spec 035, spec 100)"""
+    named = tick.reason.rpartition("; fix: ")[2]
+    if tick.action == Action.CLAUDE_AUTH.value:
+        passed = named == MISSING_FIX or TOKEN_FIX.fullmatch(named) or KEY_FIX.fullmatch(named)
+    else:
+        passed = TOKEN_REJECTED.fullmatch(named) or KEY_REJECTED.fullmatch(named)
+    return named if passed else AUTH_FIX
+
+
+def stands(tick: LastTick, job: Job, repo: str) -> tuple[str, str]:
+    """How the gate line shows a tick that stands until somebody acts, and the fix (S-011-14)"""
+    action, reason = tick.action, tick.reason
+    if action == Action.STALLED.value:
+        return f"stalled: {reason.rpartition('; fix: ')[0] or reason}", own_fix(reason, job, repo)
+    if action == Action.SESSION_DEAD.value:  # #500: the gate's sessions end right after they start
+        fix = dead_fix(tick, job, repo)
+        return "sessions never reach GitHub" if NO_GITHUB_FIX.fullmatch(fix) else "sessions end dead", fix
+    if action == Action.WAITING.value:
+        attach = re.search(r"claude attach [\w-]+", reason)
+        return (
+            (f"waiting on you: {attach.group()}", attach.group())
+            if attach
+            else (f"waiting on you: {tick.line}", _log_fix(job, repo))
+        )
+    if action == Action.PLUGIN_MISSING.value:  # #3739: no headless session starts until an install applies
+        return "paused: the shipmill plugin isn't installed here", USER_INSTALL
+    if action == Action.CLAUDE_AUTH.value:  # #500: no session starts until Claude Code can authenticate
+        return "paused: Claude Code can't authenticate", auth_fix(tick)
+    cause = pause_cause(reason) if action == Action.PAUSED.value else None
+    if cause == End.AUTH.value:  # spec 089: a refused credential
+        return "paused: Claude Code's credential was refused", auth_fix(tick)
+    if cause == End.DISK.value:  # spec 095: a full disk
+        return "paused: the disk is full", own_fix(reason, job, repo)
+    if cause is not None and (pause := HOST_PREFLIGHT.match(tick.line)) is not None:  # #2492: a pause of the host
+        lifts = pause.group(2).rpartition("; fix: ")[0] or pause.group(2)
+        return f"paused on this host by {cause} until {lifts}", own_fix(reason, job, repo)
+    return tick.line, own_fix(reason, job, repo)
+
+
+def waits_shown(tick: LastTick, gate: Gate, now: dt.datetime) -> str:
+    """#4028: how the gate line shows a tick after which the gate goes on by itself"""
+    if tick.action == Action.PAUSED.value:
+        return f"paused: {PAUSE_SAID[pause_cause(tick.reason) or '']}, it goes on by itself"
+    ahead = [at for at in (gate.retries or {}).values() if at > now]
+    after = f" after {min(ahead):%Y-%m-%d %H:%M} UTC" if ahead else ""
+    return f"waiting: all it found was handed out, it tries again by itself{after}"
+
+
+PAUSE_SAID: Mapping[str, str] = {
+    End.LIMIT.value: "a usage limit",
+    End.GITHUB_LIMIT.value: "GitHub's rate limit",
+}
+
+
+def tick_state(tick: LastTick, gate: Gate, job: Job, repo: str, now: dt.datetime) -> JobProblem | None:
+    """#4028: the one rule over a tick: its place decides the verdict. None when its place is neither"""
+    if tick.place is TickPlace.NEITHER:
+        return None
+    if tick.place is TickPlace.WAITS:
+        return JobProblem(None, "", waits_shown(tick, gate, now), None, waits=True)
+    shown, fix = stands(tick, job, repo)
+    stalled = tick.action == Action.STALLED.value
+    said = shown if stalled else tick.line
+    verdict = Verdict.WAITS if tick.place is TickPlace.YOURS else Verdict.STUCK
+    return JobProblem(verdict, f"the gate: {said}", shown, fix, stalled=stalled)
+
+
 def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
     if not job.loaded:  # #2592: unloading the gate is the maintainer's choice, so it reads off: no verdict, no fix
         return [JobProblem(None, "", "not loaded", None)]
     found = []
-    record = current_tick(gate.tick, job)
+    tick = last_tick(gate, job)
+    record = None if tick is None else tick.record
     ticked = None if record is None else tick_problem(record, job, repo, now)
     if ticked is not None:  # S-048-13: the tick's own cause comes first
         found.append(ticked)
@@ -260,73 +369,19 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
             found.append(JobProblem(Verdict.STUCK, reason, f"stale: last run {age} ago", kick, stalled=True))
     if ticked is not None:  # the record shows the log's last line, its own, with its cause and fix
         return found
-    last = job.last or ""
     if offline:  # transient: the next run retries by itself, and stale fires if it never comes
         kick = f"launchctl kickstart gui/{job.files.uid}/{label(repo)}"
         found.append(JobProblem(None, "", offline_shown(job, now), kick))
-    elif job.failed:
+    elif job.failed:  # no tick recorded it: uvx's own error, a crash, or a refusal before the tick began
+        last = job.last or ""
         found.append(
             JobProblem(Verdict.STUCK, f"the gate's last tick failed: {last}", f"failed: {last}", _log_fix(job, repo))
         )
-    elif last.startswith("UNCHANGED") and (holds := HOLDS_ON_MAINTAINER.search(last)) is not None:
-        found.append(JobProblem(None, "", holds.group(1), None))  # #2602: read as a QUIET tick, no session to read
-    elif last.startswith("UNCHANGED"):
-        when = re.search(r"retried after (\S+)", last)
-        retry = when.group(1) if when else last
-        shown = f"cooldown: same findings, retry {retry}"
-        session = re.search(r"session ([\w-]+)", last)
-        read = f"claude --resume {session.group(1)}" if session else _log_fix(job, repo)
-        after = f"after session {session.group(1)}" if session else "after the last session"
-        fix = f"the same findings came back {after}: read it ({read}), or wait for the retry"
-        reason = f"the gate found the same work and won't retry yet: {last}"
-        found.append(JobProblem(Verdict.STUCK, reason, shown, fix))
-    elif last.startswith("WAITING"):
-        attach = re.search(r"claude attach [\w-]+", last)
-        shown = f"waiting on you: {attach.group() if attach else last}"
-        found.append(
-            JobProblem(Verdict.WAITS, f"the gate: {last}", shown, attach.group() if attach else _log_fix(job, repo))
-        )
-    elif last.startswith("PLUGIN_MISSING"):  # #3739: no headless session starts until an install applies
-        shown = "paused: the shipmill plugin isn't installed here"
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, USER_INSTALL))
-    elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
-        shown = "paused: Claude Code can't authenticate"
-        named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file
-        passed = named == MISSING_FIX or TOKEN_FIX.fullmatch(named) or KEY_FIX.fullmatch(named)
-        fix = named if passed else AUTH_FIX
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, fix))
-    elif last.startswith("PAUSED: auth"):  # spec 089: a refused credential starts no session until a person acts
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        passed = named == AUTH_FIX or TOKEN_REJECTED.fullmatch(named) or KEY_REJECTED.fullmatch(named)
-        fix = named if passed else AUTH_FIX
-        found.append(
-            JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: Claude Code's credential was refused", fix)
-        )
-    elif last.startswith("PAUSED: disk"):  # spec 095: a full disk starts no session until space is back
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        found.append(
-            JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the disk is full", named or _log_fix(job, repo))
-        )
-    elif shown_preflight := HOST_PREFLIGHT.match(last):  # #2492: a preflight's pause of the host
-        lifts = shown_preflight.group(2).rpartition("; fix: ")[0] or shown_preflight.group(2)
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        shown = f"paused on this host by {shown_preflight.group(1)} until {lifts}"
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, named or _log_fix(job, repo)))
-    elif last.startswith("SESSION_DEAD"):  # #500: the gate's sessions end right after they start
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last, after the log's line
-        gates = (
-            named == AUTH_FIX
-            or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
-            or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
-            or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
-            or NO_GITHUB_FIX.fullmatch(named)  # S-095-9: the gate's allowlist, sandbox, or token
-        )
-        fix = named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log
-        shown = "sessions never reach GitHub" if NO_GITHUB_FIX.fullmatch(named) else "sessions end dead"
-        found.append(JobProblem(Verdict.STUCK, f"the gate: {last}", shown, fix))
-    elif last.startswith("HELD"):  # the HOLD row brings the verdict, its own line, and the fix
-        held = [item(repo, int(n), False) for n in re.findall(r"#(\d+)", last.partition(": no session")[0])]
-        found.append(JobProblem(None, "", f"held by {', '.join(held) or last}", None))
+    elif tick is not None and tick.action == Action.HELD.value:  # the HOLD row brings the verdict and the fix
+        held = [item(repo, int(n), False) for n in re.findall(r"#(\d+)", tick.line.partition(": no session")[0])]
+        found.append(JobProblem(None, "", f"held by {', '.join(held) or tick.line}", None))
+    elif tick is not None and (stood := tick_state(tick, gate, job, repo, now)) is not None:
+        found.append(stood)
     return found
 
 
@@ -551,6 +606,8 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
     if gate.sweep_error is not None:
         return failed_check("gate", gate.sweep_error, command)
     stuck, yours = launchd_reasons(gate, repo, now, command)
+    if gate.hands_error is not None and gate.job is not None:  # a handed.json no tick can read either
+        return failed_check("gate", gate.hands_error, command)
     fixes: list[str] = []
     state = None
     if not gate.launchd:

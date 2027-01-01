@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import plistlib
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,7 +72,9 @@ class Gate:
     tick_error: str | None = None  # spec 048: tick.json's read failed, the gate check's error
     upgrades: Proposals | None = None  # the last sweep's config-upgrade proposal, from sweep.json (spec 047)
     sweep_error: str | None = None  # spec 047: sweep.json's read failed, the gate check's error
-
+    # #4028: when the gate takes each thing it handed out again, by its key in handed.json; None: not read
+    retries: Mapping[str, dt.datetime] | None = None
+    hands_error: str | None = None  # #4028: handed.json's read failed, the gate check's error
     saved_edits: tuple[Path, ...] = ()  # the folders of tracked changes the gate set aside, until deleted (D-251)
 
     @property

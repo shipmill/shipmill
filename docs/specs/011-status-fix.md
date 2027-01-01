@@ -161,10 +161,11 @@ Lines whose fix `status.py` builds itself:
   the maintainer's choice, and no problem (#2592, the maintainer's answer of 2026-12-10,
   option 1 `off`; `launchctl bootstrap gui/<uid> <plist>` before it); stale,
   `launchctl kickstart gui/<uid>/<label>`; a failed run or tick, `tail -n 50 <log>` to read
-  the error; an `UNCHANGED` cooldown, the decision that the same findings came back after
-  the session the line names, so read it (`claude --resume <id>`) or wait for the retry
-  time; `WAITING`, `claude attach <id>`; no job on this Mac, `<cli> launchd <repo>` (as
-  today)
+  the error; `WAITING`, `claude attach <id>`; no job on this Mac, `<cli> launchd <repo>` (as
+  today). A wait for a retry, such as an `UNCHANGED` tick's, is a wait and no problem, so it
+  has no fix (#4028, the maintainer's answer of 2027-01-01): the notice names the items and
+  the time the gate tries again (S-009-63). It was a problem here, whose fix was to read the
+  last session
 - **github app**: a failed App check, `<cli> app-install <repo>` to check the App's
   install; no App, shipmill-setup's App step (`<cli> app-create`, then `app_id` in
   `[agents]`), as D-19 says; under `identity = "none"` the identity choice the watch names
@@ -252,6 +253,7 @@ waiting it is unchanged.
   is `<cli> app-install <repo>` and a missing App's names `app-create`
   - Amended by #2592 (the maintainer's answer of 2026-12-10, option 1 `off`): a job that isn't loaded is no gate problem and has no fix, in place of `launchctl bootstrap`
   - Amended by #3979 (D-98): a missing App has no fix under `identity = "host"`, and under `identity = "none"` its fix is the identity choice the watch and setup name, in place of `app-create`
+  - Amended by #4028 (the maintainer's answer of 2027-01-01: a wait for a retry is a wait, not a problem): an `UNCHANGED` tick is no gate problem and has no fix, in place of `claude --resume <id>`
 - S-011-15: an outdated CLI's fix is `uv tool upgrade shipmill` when `cli_command()` returns
   `shipmill`, and `uv tool install shipmill` when it returns the uvx form
 - S-011-16: the repo line reads `N behind: git -C <checkout> pull --ff-only` with the

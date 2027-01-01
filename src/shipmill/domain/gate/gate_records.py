@@ -872,7 +872,7 @@ def upgrade_fix(repo: str) -> str:
     return f"grant the gate's GitHub App `issues: write` on {repo} in its settings, then accept it on its installation"
 
 
-HOLDS_ON_MAINTAINER = "every handed item waits on the maintainer"  # #2602: status reads this part
+HOLDS_ON_MAINTAINER = "every handed item waits on the maintainer"  # #2602: for a person who reads the log
 # S-095-9: the fix of a dead session that never reached GitHub, as the gate writes it and status reads
 # it back, a pattern's text, which each of them compiles
 NO_GITHUB_SHAPE = (

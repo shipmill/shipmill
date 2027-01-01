@@ -2,6 +2,7 @@
 object `--json` prints, and from nothing else (S-009-39), so the two can't disagree. `--rows` prints the watch's rows as
 `state watch` does, `--schema` the JSON Schema"""
 
+import datetime as dt
 import json
 from collections.abc import Mapping, Sequence
 
@@ -101,6 +102,10 @@ def more(section: Section, total: int, shown: int) -> list[str]:
     return [f"    {total - shown} more: {cli_command()} status --section {section.value} --limit all"]
 
 
+def minute(at: dt.datetime) -> str:
+    return f"{at.astimezone(dt.UTC):%Y-%m-%d %H:%M}Z"
+
+
 def health(found: PullHealth) -> list[str]:
     conflicts = {True: ["conflicts"], False: ["no conflicts"], None: []}[found.conflicts]
     return [CHECKED[found.checks], *conflicts]
@@ -142,6 +147,7 @@ def next_(found: NextWork, split: bool = True) -> list[str]:
     for work in found.items:
         said = ["a session is on it"] if work.taken_by is TakenBy.SESSION else []
         said += [] if work.why is None else [work.why]
+        said += [] if work.retry_at is None else [f"the gate can take it again after {minute(work.retry_at)}"]
         said += [] if work.ref is None else served(work.serves)  # a goal's own work names it
         item = about(work.ref, work.title, work.outsider)
         lines.append(f"    {work.kind.value}: {item}{f' ({"; ".join(said)})' if said else ''}")
@@ -180,7 +186,8 @@ def goals(found: Sequence[Goal]) -> list[str]:
 def landed(found: LastLanded | None) -> list[str]:
     if found is None:
         return ["  last landed: not recorded here"]
-    return [f"  last landed: https://github.com/{found.ref.repo}/pull/{found.ref.number} {found.at:%Y-%m-%d %H:%M}Z"]
+    said = f"  last landed: https://github.com/{found.ref.repo}/pull/{found.ref.number} {minute(found.at)}"
+    return [said if found.recorded_at is None else f"{said}, as recorded {minute(found.recorded_at)}"]
 
 
 def is_runs(gap: Gap) -> bool:
