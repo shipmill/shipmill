@@ -48,6 +48,7 @@ from shipmill.domain.gate.status_report import (
     freed,
     shortened,
 )
+from shipmill.domain.gate.taken_again import Again, AgainOn
 from shipmill.domain.gate.triage_line import TriageIssue, waits_on
 from shipmill.domain.gate.walk_order import LANDING
 from shipmill.domain.gate.watch_plans import GoalReading, direction_due_goals, goal_readings, plan_tokens
@@ -877,23 +878,34 @@ def gate_rests(facts: Facts) -> str | None:
 
 
 IDLE_HAND = "the gate stopped handing it out until it changes"  # spec 061
+ON_MAINTAINER = "it waits for the maintainer to answer or act"
 
 
-def retry_times(facts: Facts) -> dict[int, dt.datetime]:
-    """#4028: the open items the gate handed out and won't take yet, each with when it can, by the keys its walk takes
-    them under. One it can take under another key, as after a change of state, isn't here"""
-    times = {key: at for key, at in (facts.gate.retries or {}).items() if at > facts.now}
-    if not times:
+LEAST_FIRST = (AgainOn.TIME, AgainOn.UNKNOWN, AgainOn.CHANGE, AgainOn.MAINTAINER)
+
+
+def agains_of(facts: Facts) -> dict[int, Again]:
+    """#4028: when the gate takes again each open item it handed out (`taken_again`), by the keys its walk takes them
+    under. One it can take under another key, as after a change of state, isn't here; of several, the soonest holds"""
+    again = facts.gate.again
+    if not again:
         return {}
-    found: dict[int, list[dt.datetime | None]] = {}
+    found: dict[int, list[Again | None]] = {}
     for issue in facts.issues:
-        found.setdefault(issue.number, []).append(times.get(f"{ISSUES} {issue.state} #{issue.number}"))
+        found.setdefault(issue.number, []).append(again.get(f"{ISSUES} {issue.state} #{issue.number}"))
     for row in facts.rows:
         if row.agent or row.state in LANDING:
-            whole = times.get(item_key(row))
+            whole = again.get(item_key(row))
             for n in subjects(row) or whole_number(row):
-                found.setdefault(n, []).append(times.get(subject_key(row, n), whole))
-    return {n: min(held) for n, every in found.items() if len(held := [at for at in every if at]) == len(every)}
+                found.setdefault(n, []).append(again.get(subject_key(row, n), whole))
+    soonest = {}
+    for n, every in found.items():
+        held = [a for a in every if a is not None and a.on is not AgainOn.NOW]
+        if len(held) == len(every):
+            soonest[n] = min(held, key=lambda a: (LEAST_FIRST.index(a.on), a.at or facts.now))
+        elif all(a is not None for a in every):
+            soonest[n] = Again(AgainOn.NOW)
+    return soonest
 
 
 GOAL_BY_HAND = "no gate takes a goal's plan or review, so a person starts it"  # D-165
@@ -908,12 +920,18 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
     gate = TakenBy.GATE if rests is None else TakenBy.NOBODY
     hands = [hand_subject(r.subject) for r in facts.rows if r.state == "GATE_IDLE"]  # #3997: its handed.json key
     idle = {ItemRef(repo, hand[1]) for hand in hands if hand is not None}
-    retries = retry_times(facts)
+    agains = agains_of(facts)
 
     def by(ref: ItemRef) -> tuple[TakenBy, str | None]:
         """Who takes it, and why nobody does"""
         if ref in taken:
             return TakenBy.SESSION, None
+        again = agains.get(ref.number)
+        if rests is None and again is not None:  # #4028: what the walk will do with its hand
+            if again.on is AgainOn.CHANGE:
+                named = f"the gate stopped handing it out until {again.waits} changes"
+                return TakenBy.NOBODY, IDLE_HAND if again.waits is None else named
+            return (TakenBy.NOBODY, ON_MAINTAINER) if again.on is AgainOn.MAINTAINER else (gate, None)
         if rests is None and ref in idle:
             return TakenBy.NOBODY, IDLE_HAND
         return gate, rests
@@ -923,8 +941,10 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
     def add(number: int, kind: WorkKind, tier: int) -> None:
         ref = ItemRef(repo, number)
         who, why = by(ref)
-        again = retries.get(number) if who is TakenBy.GATE else None
-        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), facts.outsiders.get(number), again)
+        again = agains.get(number) if rests is None and who is not TakenBy.SESSION else None
+        on, at = (None, None) if again is None else (again.on, again.at)
+        opener = facts.outsiders.get(number)
+        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), opener, on, at)
         found.append((tier, -behind.get(ref, 0), number, work))
 
     for number, where in places.items():
@@ -1176,10 +1196,10 @@ def questions_room(facts: Facts) -> QuestionsRoom | None:
     return QuestionsRoom(agents.questions, len(named(facts.rows, "NEEDS_DECISION")))
 
 
-def row_notices(repo: str, rows: Sequence[Row], retries: Mapping[str, dt.datetime]) -> list[Problem]:
+def row_notices(repo: str, rows: Sequence[Row], hands: Mapping[str, Again]) -> list[Problem]:
     """A notice per state, however many rows it has, so a week's stalled chains are one; a state this release
-    doesn't know is one too. retries: when each hand in backoff is tried again, by its key, a GATE_RETRY row's subject
-    (#4028)"""
+    doesn't know is one too. hands: when each hand is taken again, by its key, the subject of a row of
+    HAND_ROWS (#4028)"""
     listed: dict[str, list[Row]] = {}
     for r in rows:
         if PLACES.get(r.state, (Place.NOTICE, None))[0] is Place.NOTICE or (r.state == "BASE_RED" and not r.agent):
@@ -1190,8 +1210,8 @@ def row_notices(repo: str, rows: Sequence[Row], retries: Mapping[str, dt.datetim
         fix = of[0].fix if len(fixes) == 1 else None
         kind = KINDS.get(state, ProblemKind.OTHER)
         refs = tuple(dict.fromkeys(ref for r in of for ref in row_refs(repo, r)))
-        again = [retries[r.subject] for r in of if r.subject in retries] if state == "GATE_RETRY" else []
-        retry_at = min(again, default=None)
+        mine = [hands[r.subject].at for r in of if r.subject in hands] if state in HAND_ROWS else []
+        retry_at = min((at for at in mine if at is not None), default=None)
         if len(of) == 1:
             found.append(Problem(kind, row_said(of[0]), fix, refs, retry_at))
             continue
@@ -1229,23 +1249,37 @@ def check_notices(facts: Facts) -> list[Problem]:
     return found
 
 
+HAND_ROWS = frozenset({"GATE_RETRY", "GATE_IDLE"})  # the rows that say when a hand of theirs is taken again
+
+
 def waits_notices(facts: Facts, work: Sequence[Work]) -> list[Problem]:
-    """#4028: the items of work the gate handed out and waits to take again, in one notice, whatever its last tick's
-    line says; those in backoff have their own row's. Without one, a tick that waits says so"""
-    told = {ref for r in facts.rows if r.state == "GATE_RETRY" for ref in row_refs(facts.repo, r)}
-    found = [(w.retry_at, w.ref) for w in work if w.retry_at is not None and w.ref is not None and w.ref not in told]
-    if found:
-        first = sorted(found, key=lambda one: (one[0], one[1].number))
-        said = ", ".join(f"#{ref.number} after {utc(at)}" for at, ref in first[:3])
-        more = f" and {len(first) - 3} more" if len(first) > 3 else ""
-        what = f"the gate handed out work that is still open and waits before it tries again: {said}{more}"
-        return [Problem(ProblemKind.RETRIED_ITEM, what, refs=tuple(ref for _, ref in first), retry_at=first[0][0])]
-    gate, held = facts.gate, {"GATE_RETRY", "GATE_IDLE", "GATE_PAUSED"}
-    if not gate.launchd or gate.job is None or gate.agents is None or any(r.state in held for r in facts.rows):
-        return []
-    if any(p.waits for p in job_problems(gate, gate.job, facts.repo, facts.now)):
-        return [Problem(ProblemKind.GATE, "the gate takes no new work for now and goes on by itself")]
-    return []
+    """#4028: the items of work the gate handed out and waits to take again, a notice per what they wait for, whatever
+    its last tick's line says; a hand with a row of its own has its notice there. Without any, a tick that waits says
+    what the gate's own check does"""
+    told = {ref for r in facts.rows if r.state in HAND_ROWS for ref in row_refs(facts.repo, r)}
+    mine = [(w.ref, w) for w in work if w.ref is not None and w.ref not in told]
+    found = []
+    timed = sorted(((w.retry_at, ref) for ref, w in mine if w.retry_at is not None), key=lambda p: (p[0], p[1].number))
+    if timed:
+        said = some([f"#{ref.number} after {utc(at)}" for at, ref in timed])
+        what = f"the gate handed out work that is still open and waits before it takes it again: {said}"
+        found.append(Problem(ProblemKind.RETRIED_ITEM, what, refs=tuple(r for _, r in timed), retry_at=timed[0][0]))
+    for on, kind, words in (
+        (AgainOn.CHANGE, ProblemKind.SET_ASIDE_ITEM, "the gate stopped handing out an item until it changes"),
+        (AgainOn.UNKNOWN, ProblemKind.RETRIED_ITEM, "the gate handed out work, and no read here says when it retries"),
+    ):
+        refs = tuple(ref for ref, w in mine if w.retry_on is on)
+        if refs:
+            found.append(Problem(kind, f"{words}: {some([f'#{ref.number}' for ref in refs])}", refs=refs))
+    gate, held = facts.gate, {*HAND_ROWS, "GATE_PAUSED"}
+    if found or not gate.launchd or gate.job is None or gate.agents is None or any(r.state in held for r in facts.rows):
+        return found
+    waits = (p for p in job_problems(gate, gate.job, facts.repo, facts.now) if p.waits)
+    return [Problem(ProblemKind.GATE, f"the gate is {p.shown}") for p in waits]
+
+
+def some(said: Sequence[str]) -> str:
+    return ", ".join(said[:3]) + (f" and {len(said) - 3} more" if len(said) > 3 else "")
 
 
 def utc(at: dt.datetime) -> str:
@@ -1287,7 +1321,7 @@ def machinery_of(facts: Facts, work: Sequence[Work] = ()) -> Machinery:
         said = f"a config upgrade is offered: {offer.upgrade.id}, {offer.upgrade.changes}"
         refs = () if offer.issue is None else (ItemRef(repo, offer.issue),)
         notices.append(Problem(ProblemKind.CONFIG_UPGRADE, said, fix, refs))
-    notices += row_notices(repo, facts.rows, facts.gate.retries or {})
+    notices += row_notices(repo, facts.rows, facts.gate.again)
     return Machinery.of(problems, notices)
 
 

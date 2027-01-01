@@ -36,6 +36,7 @@ from shipmill.domain.gate.status_report import (
     WaitsOnYou,
     shortened,
 )
+from shipmill.domain.gate.taken_again import AgainOn
 from shipmill.domain.reference import ItemRef
 from shipmill.views.base import Exits, View
 from shipmill.views.state_watch import text_of
@@ -147,7 +148,8 @@ def next_(found: NextWork, split: bool = True) -> list[str]:
     for work in found.items:
         said = ["a session is on it"] if work.taken_by is TakenBy.SESSION else []
         said += [] if work.why is None else [work.why]
-        said += [] if work.retry_at is None else [f"the gate can take it again after {minute(work.retry_at)}"]
+        said += [] if work.retry_at is None else [f"the gate takes it again after {minute(work.retry_at)}"]
+        said += ["not known here when the gate takes it again"] if work.retry_on is AgainOn.UNKNOWN else []
         said += [] if work.ref is None else served(work.serves)  # a goal's own work names it
         item = about(work.ref, work.title, work.outsider)
         lines.append(f"    {work.kind.value}: {item}{f' ({"; ".join(said)})' if said else ''}")

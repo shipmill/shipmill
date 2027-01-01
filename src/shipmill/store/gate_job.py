@@ -180,9 +180,9 @@ def gate_of(
 def with_tick(gate: Gate, state: Path | None) -> Gate:
     """Spec 048: the gate's last real tick, tick.json in its state folder, and spec 047: its last
     sweep's config-upgrade proposal, from sweep.json, for the gate check; one that can't be read is
-    that check's error, never the report's end (D-55). #4028: when it takes each item it handed out again, from
-    handed.json, save an idle one, which waits for a change. And the tracked changes its ticks set aside (D-251), in the
-    private git dirs of the repo's worktrees, beside the state folder. A folder outside git keeps none"""
+    that check's error, never the report's end (D-55). #4028: what it handed out, handed.json's. And the
+    tracked changes its ticks set aside (D-251), in the private git dirs of the repo's worktrees, beside the state
+    folder. A folder outside git keeps none"""
     if state is None:
         return gate
     saved = sorted(state.parent.glob(f"worktrees/*/{DISPLACED}/*{EDITS}"))
@@ -192,10 +192,8 @@ def with_tick(gate: Gate, state: Path | None) -> Gate:
     except CHECK_FAILURES as exc:
         gate = dataclasses.replace(gate, tick_error=first_line(exc))
     if gate.agents is not None:
-        retry = dt.timedelta(hours=gate.agents.retry_hours)
         try:
-            hands = load_handed(state / HANDED).hands
-            gate = dataclasses.replace(gate, retries={k: h.retried(retry) for k, h in hands.items() if not h.idle})
+            gate = dataclasses.replace(gate, hands=load_handed(state / HANDED).hands)
         except CHECK_FAILURES as exc:
             gate = dataclasses.replace(gate, hands_error=first_line(exc))
     try:

@@ -19,6 +19,7 @@ from shipmill.domain.gate.status_report import (
     TakenBy,
     WorkKind,
 )
+from shipmill.domain.gate.taken_again import AgainOn
 
 type Word = str | int | bool | None | Sequence[Word] | Mapping[str, Word]  # what a schema is written in
 type Schema = dict[str, Word]
@@ -32,6 +33,10 @@ FIRST = "The first of them, at most --limit"
 def values(kind: Iterable[StrEnum], said: str | None = None) -> Schema:
     found: Schema = {"enum": [one.value for one in kind]}
     return found if said is None else {**found, "description": said}
+
+
+def value_or_null(kind: Iterable[StrEnum], said: str) -> Schema:
+    return {"enum": [*(one.value for one in kind), None], "description": said}
 
 
 def text(said: str) -> Schema:
@@ -184,11 +189,17 @@ DEFS: Mapping[str, Schema] = {
         why=text_or_null("Why nobody takes it; null when the gate or a session does"),
         serves=serves(SERVES),
         outsider=flag_or_null(OUTSIDER),
+        retry_on=value_or_null(
+            AgainOn,
+            "What the gate, which handed the item out before, waits for to take it again. now: nothing, its next walk"
+            " takes it. time: the time in retry_at. change: a change on the item, or on the item it waits on, and no"
+            " time does it. maintainer: the maintainer's answer or step. unknown: no read here says. Null when the gate"
+            " never handed it out as it is now, or doesn't take it as things are",
+        ),
         retry_at=or_null(
             "time",
-            "When the gate can take it again: it handed the item to a session that left it as it is, and waits this"
-            " long before the next try. A change on the item can bring it sooner. Null when nothing recorded here"
-            " makes the gate wait",
+            "When the gate takes it again, with retry_on time; null with any other. A change on the item can bring it"
+            " sooner",
         ),
     ),
     "goal": fields(
@@ -253,8 +264,8 @@ DEFS: Mapping[str, Schema] = {
         refs=many("ref", "The items it is about, none when it is about none"),
         retry_at=or_null(
             "time",
-            "For a retried_item, when the gate tries the first of refs again, whose own times next gives; null for"
-            " any other, or when the time isn't known",
+            "When the gate takes the first of refs again that it takes at a time, for an item it handed out; next gives"
+            " each one's. Null for any other, or when no time does it or none is known",
         ),
     ),
     "gap": fields(

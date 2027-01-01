@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
+from shipmill.domain.gate.taken_again import AgainOn
 from shipmill.domain.reference import ItemRef
 
 DEFAULT_LIMIT = 5
@@ -234,11 +235,14 @@ class Work:
     why: str | None = None
     serves: tuple[str, ...] | None = None
     outsider: bool | None = None
-    retry_at: dt.datetime | None = None  # #4028: when the gate can take it again, None when it can now
+    retry_on: AgainOn | None = None  # #4028: what the gate waits for before it takes it again; None: never handed out
+    retry_at: dt.datetime | None = None  # and when, with AgainOn.TIME alone
 
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
             raise ValueError(f"work says why exactly when nobody takes it: {self.ref or self.title}, {self.why!r}")
+        if (self.retry_at is not None) != (self.retry_on is AgainOn.TIME):
+            raise ValueError(f"work is taken again at a time exactly when that is what it waits for: {self.ref}")
         if self.retry_at is not None and self.taken_by is not TakenBy.GATE:
             raise ValueError(f"only the gate takes work again at a time: {self.ref or self.title}")
         if self.ref is None and not self.title:

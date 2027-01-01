@@ -1,6 +1,6 @@
 """#4028: what a gate's last tick says of the gate itself: whether it stands until somebody acts, goes on by itself, or
-neither. Each action a tick records has its place in PLACES and each cause of a PAUSED one in PAUSED, so `status`,
-`factory` and `doctor` decide by the recorded action and never by the words of a log line. A test fails on an action or
+neither. Each action a tick records has its place in PLACES and each cause of a PAUSED one in PAUSED, so `status` and
+`factory` decide by the recorded action and never by the words of a log line. A test fails on an action or
 a cause with no place"""
 
 from collections.abc import Mapping
@@ -13,7 +13,7 @@ from shipmill.domain.gate.preflight_pause import Preflight
 class TickPlace(StrEnum):
     STUCK = "stuck"  # a tick or a session failed: the gate does no work until somebody acts
     YOURS = "yours"  # the same, when one known step of the maintainer's clears it
-    WAITS = "waits"  # it goes on by itself, at a time or on an event, so it is no problem
+    WAITS = "waits"  # the gate is fine and its work waits, for a time or an event, so it is no problem
     NEITHER = "neither"  # the tick did its work, or another part of the answer says it
 
 
@@ -25,7 +25,7 @@ PLACES: Mapping[str, TickPlace] = {
     Action.GITHUB_AUTH.value: TickPlace.YOURS,
     Action.PLUGIN_MISSING.value: TickPlace.YOURS,
     Action.WAITING.value: TickPlace.YOURS,
-    Action.UNCHANGED.value: TickPlace.WAITS,  # all it found was handed out: it takes an item again at its time
+    Action.UNCHANGED.value: TickPlace.WAITS,  # all it found was handed out: `taken_again` says when it takes each again
     Action.QUIET.value: TickPlace.NEITHER,
     Action.RUNNING.value: TickPlace.NEITHER,
     Action.LAUNCH.value: TickPlace.NEITHER,

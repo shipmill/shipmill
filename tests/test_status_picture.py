@@ -715,7 +715,7 @@ def test_s009_18_an_untrusted_pull_request_links_to_the_pull() -> None:
         ),
         (
             gate(job=job(last="UNCHANGED: same findings as session s; retried after 2026-10-08T09:00+00:00")),
-            "waiting: all it found was handed out, it tries again by itself, launchd every 15 min",
+            "waiting: all it found was handed out, launchd every 15 min",
         ),
         (
             gate(job=job(last="WAITING: session s1 waits on you: claude attach s1")),

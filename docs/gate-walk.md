@@ -380,7 +380,7 @@ check's entry has it. Its values:
 - `off`: the job is installed but not loaded; `ok` is `true`, with no fix, since unloading the gate is the maintainer's choice (#2592), and the value still says `not loaded`
 - `stalled`: a loaded job whose first problem is a STALLED tick, or a job launchd hasn't run for over two intervals
 - `failing`: a loaded job whose first problem is any other (a failing tick, a non-zero exit, a failed tick line, dead sessions, a pause that waits on you)
-- `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD), and one that waits and goes on by itself (UNCHANGED, a usage limit or GitHub's, #4028)
+- `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD), and one whose work waits (UNCHANGED, a usage limit or GitHub's, #4028)
 
 A dry-run walk answers "what does the gate take now", and with `--walk` "why does it take or
 skip each open item": it walks once more, reading every tier to its end (tiers 4 and 6 too,

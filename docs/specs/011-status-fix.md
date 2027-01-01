@@ -164,7 +164,7 @@ Lines whose fix `status.py` builds itself:
   the error; `WAITING`, `claude attach <id>`; no job on this Mac, `<cli> launchd <repo>` (as
   today). A wait for a retry, such as an `UNCHANGED` tick's, is a wait and no problem, so it
   has no fix (#4028, the maintainer's answer of 2027-01-01): the notice names the items and
-  the time the gate tries again (S-009-63). It was a problem here, whose fix was to read the
+  what the gate waits for, such as a time (S-009-63). It was a problem here, whose fix was to read the
   last session
 - **github app**: a failed App check, `<cli> app-install <repo>` to check the App's
   install; no App, shipmill-setup's App step (`<cli> app-create`, then `app_id` in

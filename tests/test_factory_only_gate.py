@@ -75,7 +75,7 @@ def test_2602_an_unchanged_walk_reads_as_a_quiet_tick_whoever_its_items_wait_on(
     )
     assert held.ok is quiet.ok is True and held.state is quiet.state
     assert held == spent and spent.fixes == ()
-    assert spent.value.startswith("waiting: all it found was handed out, it tries again by itself")
+    assert spent.value.startswith("waiting: all it found was handed out")
 
 
 def test_an_unloaded_job_reads_off_and_ok_with_no_fix() -> None:

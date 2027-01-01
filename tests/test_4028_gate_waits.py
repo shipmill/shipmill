@@ -16,6 +16,7 @@ from shipmill.domain.gate.gate_records import (
     Failing,
     Hand,
     Handed,
+    Head,
     InFlight,
     Landed,
     TickRecord,
@@ -25,27 +26,55 @@ from shipmill.domain.gate.host_pause import HOST_CAUSES, refused_until
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.preflight_pause import ENDED, Preflight, PreflightPause
 from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict, TakenBy, Work, WorkKind
+from shipmill.domain.gate.taken_again import Again, AgainOn, KeptItems, hands_again
 from shipmill.domain.gate.tick_place import PAUSED, PLACES, TickPlace, pause_cause, place_of
+from shipmill.domain.gate.walk_records import Swept
+from shipmill.domain.gate.walked import Walked
 from shipmill.domain.gate.watch_row import made
+from shipmill.domain.items.item import Rollup
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Blocker, Listed, Listing
+from shipmill.domain.items.listing import Source as ListSource
 from shipmill.domain.reference import ItemRef
-from shipmill.ops.host_checks import GateState, gate_check
+from shipmill.ops.host_checks import GateState, gate_check, with_again
 from shipmill.ops.status_report import Facts, Issue, Row, report
 from shipmill.policy.gate_job import Gate
+from shipmill.reconcile.walk import WalkInput, walk
 from shipmill.store.gate_job import with_tick
 from shipmill.store.gate_records import HANDED, TICK, save_handed, save_tick
 from shipmill.store.kept_report import save_report
 from tests.status_said import lines, notices, problems, valid
 from tests.test_3843_status_from_kept import GATED, REPORT_READ, gate_here, issue, no_live
+from tests.test_gate_walk import Source
 from tests.test_s169_status import NOW as HOST_NOW
 from tests.test_s169_status import REPO as HOST_REPO
 from tests.test_s169_status import checkout, shipmill
 from tests.test_status_picture import NOW, OPEN_PULL, REPO, facts, gate, job
 
+
+def timed(at: dt.datetime) -> Again:
+    return Again(AgainOn.TIME, at)
+
+
 HOUR = dt.timedelta(hours=1)
+DAY = 24 * HOUR
 FIRST, SECOND = NOW + 14 * HOUR, NOW + 20 * HOUR
-RETRIES = {"ISSUES UNBLOCKED #3430": FIRST, "ISSUES NEEDS_PR #4014": SECOND}
+RETRIES = {"ISSUES UNBLOCKED #3430": timed(FIRST), "ISSUES NEEDS_PR #4014": timed(SECOND)}
 OPEN = (Issue(3430, "UNBLOCKED"), Issue(4014, "NEEDS_PR"))
 SPENT = "ISSUES acme/web (tier 6) was handed to session fef1; retried after 2026-10-08T02:00"
+
+
+def hand(at: dt.datetime, **changed: object) -> Hand:
+    return replace(Hand(GateSession("s0"), at, ended=End.OK), **changed)  # type: ignore[arg-type]
+
+
+def hand_of(**changed: object) -> Hand:
+    return hand(NOW, **changed)
+
+
+LINE = Blocker(REPO, 9, False, None, ListSource.LINE)
+CLOSED = Blocker(REPO, 9, True, NOW + HOUR)
 
 
 def ref(number: int) -> ItemRef:
@@ -61,7 +90,7 @@ def after(action: str, reason: str = "why", *, failing: bool = False, **changed:
 
 
 def waiting(action: str, reason: str, **changed: object) -> Facts:
-    return facts(gate=after(action, reason, retries=RETRIES), issues=OPEN, **changed)
+    return facts(gate=after(action, reason, again=RETRIES), issues=OPEN, **changed)
 
 
 # -- the table (S-009-62) ----------------------------------------------------------------------
@@ -153,15 +182,15 @@ def test_s009_63_the_waiting_items_and_their_time_are_fields_and_one_sentence() 
     assert found.machinery.notices == (
         Problem(
             ProblemKind.RETRIED_ITEM,
-            "the gate handed out work that is still open and waits before it tries again:"
+            "the gate handed out work that is still open and waits before it takes it again:"
             " #3430 after 2026-10-08 02:00 UTC, #4014 after 2026-10-08 08:00 UTC",
             refs=(ref(3430), ref(4014)),
             retry_at=FIRST,
         ),
     )
-    check = gate_check(after("UNCHANGED", SPENT, retries=RETRIES), REPO, NOW, "shipmill")
+    check = gate_check(after("UNCHANGED", SPENT, again=RETRIES), REPO, NOW, "shipmill")
     assert check.value.startswith(
-        "waiting: all it found was handed out, it tries again by itself after 2026-10-08 02:00 UTC"
+        "waiting: all it found was handed out; taken again: #3430 after 2026-10-08 02:00 UTC, #4014 after 2026-10-08 08"
     )
 
 
@@ -173,7 +202,7 @@ def test_s009_63_the_same_items_give_the_same_answer_whatever_line_the_tick_wrot
 
 def test_s009_63_a_spent_walk_with_no_item_to_name_still_says_it_waits() -> None:
     assert notices(report(facts(gate=after("UNCHANGED", SPENT)))) == [
-        "the gate takes no new work for now and goes on by itself"
+        "the gate is waiting: all it found was handed out"
     ]
     idle = Row("GATE_IDLE", "ISSUES NEW #7", "idle since", False)
     assert len(notices(report(facts(idle, gate=after("UNCHANGED", SPENT))))) == 1  # its own row says it
@@ -181,7 +210,7 @@ def test_s009_63_a_spent_walk_with_no_item_to_name_still_says_it_waits() -> None
 
 def test_s009_63_an_item_in_backoff_is_named_once_with_its_time() -> None:
     row = Row("GATE_RETRY", "ISSUES UNBLOCKED #3430", "after 2026-10-08 02:00 UTC: 1 error ends in a row", False)
-    found = report(facts(row, gate=after("UNCHANGED", SPENT, retries=RETRIES), issues=OPEN)).machinery.notices
+    found = report(facts(row, gate=after("UNCHANGED", SPENT, again=RETRIES), issues=OPEN)).machinery.notices
     assert [(n.kind, n.refs, n.retry_at) for n in found] == [
         (ProblemKind.RETRIED_ITEM, (ref(4014),), SECOND),
         (ProblemKind.RETRIED_ITEM, (ref(3430),), FIRST),
@@ -189,7 +218,7 @@ def test_s009_63_an_item_in_backoff_is_named_once_with_its_time() -> None:
 
 
 def test_s009_63_a_problem_beside_the_wait_still_decides() -> None:
-    stale = after("UNCHANGED", SPENT, retries=RETRIES)
+    stale = after("UNCHANGED", SPENT, again=RETRIES)
     found = report(facts(gate=replace(stale, job=replace(job(last=f"UNCHANGED: {SPENT}"), last_run=NOW - 5 * HOUR))))
     assert found.verdict is StatusVerdict.STUCK and "the gate last ran 5 h ago" in problems(found)[0]
 
@@ -204,22 +233,20 @@ def test_s009_64_each_item_the_gate_wont_take_yet_says_when_it_can() -> None:
         ref(4014): (TakenBy.GATE, SECOND),
     }
     text = "\n".join(lines(found))
-    assert "issues/3430 (the gate can take it again after 2026-10-08 02:00Z)" in text
-    assert "issues/4014 (the gate can take it again after 2026-10-08 08:00Z)" in text
+    assert "issues/3430 (the gate takes it again after 2026-10-08 02:00Z)" in text
+    assert "issues/4014 (the gate takes it again after 2026-10-08 08:00Z)" in text
 
 
 @pytest.mark.parametrize(
-    ("changed", "retries"),
+    ("changed", "again"),
     [
         ({"issues": [Issue(3430, "NEEDS_PR")]}, RETRIES),  # its state changed since, so the walk takes it anew
-        ({}, {"ISSUES UNBLOCKED #3430": NOW - HOUR}),  # its time passed
-        ({}, None),  # never read
+        ({}, {"ISSUES UNBLOCKED #3430": Again(AgainOn.NOW)}),
+        ({}, {}),  # never handed out, or never read
     ],
 )
-def test_s009_64_an_item_the_gate_can_take_now_has_no_time(
-    changed: dict[str, object], retries: dict[str, dt.datetime] | None
-) -> None:
-    found = facts(gate=gate(retries=retries), **({"issues": OPEN[:1]} | changed))
+def test_s009_64_an_item_the_gate_can_take_now_has_no_time(changed: dict[str, object], again: dict[str, Again]) -> None:
+    found = facts(gate=gate(again=again), **({"issues": OPEN[:1]} | changed))
     (work,) = report(found).next.items
     assert (work.taken_by, work.retry_at) == (TakenBy.GATE, None)
 
@@ -227,52 +254,215 @@ def test_s009_64_an_item_the_gate_can_take_now_has_no_time(
 def test_s009_64_a_pull_request_handed_whole_or_by_its_number_has_its_time() -> None:
     due = made("LAND_DUE", "#8", "queued", "land it", named=(8,))
     for row, key in ((due, item_key(due)), (made("PRS_OPEN", REPO, "#8", "land it", named=(8,)), "PRS_OPEN #8")):
-        (work,) = report(facts(row, pulls=[OPEN_PULL], gate=gate(retries={key: FIRST}))).next.items
+        (work,) = report(facts(row, pulls=[OPEN_PULL], gate=gate(again={key: timed(FIRST)}))).next.items
         assert (work.ref, work.retry_at) == (ref(8), FIRST)
     both = facts(
         due,
         made("PRS_OPEN", REPO, "#8", "land it", named=(8,)),
         pulls=[OPEN_PULL],
-        gate=gate(retries={"PRS_OPEN #8": FIRST}),
+        gate=gate(again={"PRS_OPEN #8": timed(FIRST)}),
     )
     assert [w.retry_at for w in report(both).next.items] == [None]  # the queue's row hands it now
 
 
 def test_s009_64_only_what_the_gate_takes_has_a_time() -> None:
-    off = facts(gate=gate(job=job(loaded=False), retries=RETRIES), issues=OPEN)
+    off = facts(gate=gate(job=job(loaded=False), again=RETRIES), issues=OPEN)
     assert [(w.taken_by, w.retry_at) for w in report(off).next.items] == [(TakenBy.NOBODY, None)] * 2
     with pytest.raises(ValueError, match="only the gate takes work again"):
-        Work(ref(1), "t", WorkKind.BUILD, TakenBy.SESSION, retry_at=NOW)
+        Work(ref(1), "t", WorkKind.BUILD, TakenBy.SESSION, retry_on=AgainOn.TIME, retry_at=NOW)
+    with pytest.raises(ValueError, match="exactly when"):
+        Work(ref(1), "t", WorkKind.BUILD, TakenBy.GATE, retry_on=AgainOn.CHANGE, retry_at=NOW)
 
 
 # -- what this host keeps, and the command (S-009-65) --------------------------------------------
 
 
-def hand(at: dt.datetime, **changed: object) -> Hand:
-    return replace(Hand(GateSession("s0"), at, ended=End.OK), **changed)  # type: ignore[arg-type]
-
-
-def test_s009_64_the_times_come_from_the_gates_hands(tmp_path: Path) -> None:
-    assert with_tick(gate(), tmp_path).retries == {}
-    until = NOW + HOUR
-    hands = {
-        "ISSUES NEW #1": hand(NOW),
-        "ISSUES NEW #2": hand(NOW, idle=True),  # it waits for a change, at no time
-        "ISSUES NEW #3": hand(NOW, ended=End.ERROR, errors=1, until=until),
-    }
+def test_s009_64_the_gates_hands_are_read_from_its_own_record(tmp_path: Path) -> None:
+    assert with_tick(gate(), tmp_path).hands == {}
+    hands = {"ISSUES NEW #1": hand(NOW)}
     save_handed(tmp_path / HANDED, Handed(hands))
-    assert with_tick(gate(), tmp_path).retries == {"ISSUES NEW #1": NOW + 24 * HOUR, "ISSUES NEW #3": until}
+    assert with_tick(gate(), tmp_path).hands == hands
+
+
+def broken(tmp_path: Path, **changed: object) -> Gate:
     (tmp_path / HANDED).write_text("[]", encoding="utf-8")
-    broken = with_tick(gate(), tmp_path)
-    assert broken.retries is None
-    assert not gate_check(broken, REPO, NOW, "shipmill").ok  # no tick can read it either
+    found = with_tick(gate(), tmp_path)
+    assert found.hands is None and found.hands_error is not None
+    return replace(found, **changed)  # type: ignore[arg-type]
+
+
+def test_s009_62_a_broken_record_of_the_hands_fails_a_loaded_job_and_keeps_the_ticks_own_cause(tmp_path: Path) -> None:
+    fine = gate_check(broken(tmp_path), REPO, NOW, "shipmill")
+    assert (fine.ok, fine.state) == (False, GateState.FAILING) and "handed.json" in fine.value
+    off = gate_check(broken(tmp_path, job=job(loaded=False)), REPO, NOW, "shipmill")
+    assert (off.ok, off.state, off.stuck) == (True, GateState.OFF, ())  # #2592: the maintainer's choice
+    dead = after("SESSION_DEAD", "the last 3 ended dead; fix: claude logs s1")
+    both = gate_check(broken(tmp_path, job=dead.job, tick=dead.tick), REPO, NOW, "shipmill")
+    assert both.value.startswith("sessions end dead; ERROR: ") and both.fixes[0] == "claude logs s1"
+
+
+def test_s009_62_the_ticks_own_cause_comes_before_its_exit() -> None:
+    """S-048-13: a stalled session's tick that exited other than 0 is stalled, as gate-walk.md says"""
+    stalled = after("STALLED", "session s1 wrote nothing for 40 min; fix: claude stop s1")
+    check = gate_check(replace(stalled, job=replace(job(last=f"STALLED: {SPENT}"), last_exit="1")), REPO, NOW, "x")
+    own = gate_check(replace(stalled, job=replace(stalled.job or job(), last_exit="1")), REPO, NOW, "x")
+    assert own.state is GateState.STALLED and own.fixes[0] == "claude stop s1" and "failed: exit 1" in own.value
+    assert check.state is GateState.FAILING  # the log went on: the record is no longer its last tick
+
+
+# -- the one rule of when an item is taken again, which the walk hands by (S-009-63) ---------------
+
+KEY = "ISSUES NEW #5"
+RETRY = DAY
+
+
+def listed(number: int = 5, updated: dt.datetime = NOW - 2 * DAY, **changed: object) -> Listed:
+    return replace(Listed(number, Kind.ISSUE, "t", updated, Labels()), **changed)  # type: ignore[arg-type]
+
+
+def said(
+    given: Hand, item: Listed | None, now: dt.datetime = NOW + HOUR, days: int = 3, key: str = KEY
+) -> Again | None:
+    """What a reader says of a hand at now, by the list read then"""
+    kept = KeptItems(Listing({} if item is None else {item.number: item}), now)
+    return hands_again({key: given}, kept, now, RETRY, days).get(key)
+
+
+def walked(given: Hand, updated: dt.datetime, now: dt.datetime, days: int) -> Walked:
+    source = Source({6: [made("ISSUES", REPO, "NEW #5", "triage it")]}, issued={5: updated})
+    swept = Swept(now, (), None)
+    return walk(WalkInput(source, source.changes(None), swept, Handed({KEY: given}), now, RETRY, True, idle_days=days))
+
+
+@pytest.mark.parametrize("days", [0, 3])
+@pytest.mark.parametrize("updated", [NOW - 2 * DAY, NOW + dt.timedelta(minutes=9)], ids=["unchanged", "changed"])
+@pytest.mark.parametrize(
+    "given",
+    [
+        Hand(GateSession("s0"), NOW, ended=End.OK),
+        Hand(GateSession("s0"), NOW, ended=End.OK, idle=True),
+        Hand(GateSession("s0"), NOW, ended=End.OK, wake=True),
+        Hand(GateSession("s0"), NOW, ended=End.ERROR, errors=1, until=NOW + 2 * HOUR),
+    ],
+    ids=["ok", "idle", "wake", "error"],
+)
+def test_s009_63_the_walk_does_what_the_reader_said(given: Hand, updated: dt.datetime, days: int) -> None:
+    """The answer for a time is the walk's: nothing just before it, the item at it; and for no time, never"""
+    again = said(given, listed(updated=updated), days=days)
+    assert again is not None
+    if again.at is None:
+        assert again.on is AgainOn.CHANGE
+        for later in (RETRY, 3 * DAY, 90 * DAY):
+            found = walked(given, updated, NOW + later, days)
+            assert found.item is None and found.hand is not None and found.hand.idle
+    else:
+        assert walked(given, updated, again.at - dt.timedelta(minutes=1), days).item is None
+        assert walked(given, updated, again.at, days).item is not None
+
+
+@pytest.mark.parametrize(
+    ("given", "item", "now", "on", "at"),
+    [
+        (hand_of(), listed(), NOW + HOUR, AgainOn.TIME, NOW + 3 * DAY),  # F-2: not its retry time
+        (hand_of(), listed(updated=NOW + HOUR), NOW + 2 * HOUR, AgainOn.TIME, NOW + DAY),
+        (hand_of(), listed(updated=NOW + HOUR), NOW + 2 * DAY, AgainOn.NOW, None),
+        (hand_of(), listed(labels=Labels.of(["needs-decision"])), NOW + HOUR, AgainOn.MAINTAINER, None),
+        (hand_of(), listed(), NOW, AgainOn.UNKNOWN, None),  # the list is no newer than the hand
+        (hand_of(idle=True), listed(), NOW, AgainOn.TIME, NOW + 3 * DAY),  # a walk found it unchanged
+        (hand_of(idle=True, waits=ItemRef(REPO, 9)), listed(), NOW + HOUR, AgainOn.CHANGE, None),
+        (hand_of(), listed(blockers=(LINE,)), NOW + HOUR, AgainOn.UNKNOWN, None),  # its marker wasn't read
+        (hand_of(), listed(blockers=(CLOSED,)), NOW + 2 * HOUR, AgainOn.NOW, None),  # spec 168
+    ],
+)
+def test_s009_63_when_an_item_is_taken_again(
+    given: Hand, item: Listed, now: dt.datetime, on: AgainOn, at: dt.datetime | None
+) -> None:
+    again = said(given, item, now)
+    assert again is not None and (again.on, again.at) == (on, at)
+
+
+def test_s009_63_a_pull_request_reads_by_its_head_and_its_conflict() -> None:
+    given = hand_of(head=Head("a" * 40, "SUCCESS"))
+    pull = listed(kind=Kind.PULL, head="a" * 40, rollup=Rollup.SUCCESS)
+    key = "PRS_OPEN #5"
+    found = [
+        said(given, one, NOW + 2 * HOUR, key=key)
+        for one in (
+            pull,
+            replace(pull, conflicts=True),  # D-168: never idle
+            replace(pull, head="b" * 40),  # pushed, its checks finished
+            replace(pull, labels=Labels.of(["role:maintainer"])),  # D-153
+        )
+    ]
+    assert found == [timed(NOW + 3 * DAY), timed(NOW + DAY), Again(AgainOn.NOW), Again(AgainOn.MAINTAINER)]
+
+
+def test_s009_63_a_closed_item_has_no_say() -> None:
+    assert said(hand_of(), None) is None
+    assert hands_again({KEY: hand_of()}, KeptItems(), NOW, RETRY, 3) == {KEY: Again(AgainOn.UNKNOWN)}
+    assert hands_again({"0123456789abcdef": hand_of()}, KeptItems(), NOW, RETRY, 3) == {
+        "0123456789abcdef": timed(NOW + DAY)
+    }
+
+
+def test_s009_63_an_update_after_the_hand_is_a_change_though_the_list_is_older() -> None:
+    old, hands = Listing({5: listed()}), {KEY: hand_of()}
+    for updated, again in ((NOW + HOUR, timed(NOW + DAY)), (NOW - DAY, Again(AgainOn.UNKNOWN))):
+        kept = KeptItems(old, NOW - HOUR, {5: updated})
+        assert hands_again(hands, kept, NOW + 2 * HOUR, RETRY, 3) == {KEY: again}
+
+
+@pytest.mark.parametrize(
+    ("again", "line"),
+    [
+        (Again(AgainOn.CHANGE), "#5 once it changes"),
+        (Again(AgainOn.CHANGE, waits=ItemRef("acme/web", 40)), "#5 once acme/web#40 changes"),
+        (Again(AgainOn.MAINTAINER), "#5 once the maintainer answers or acts"),
+        (Again(AgainOn.UNKNOWN), "#5 at a time not known here"),
+        (Again(AgainOn.NOW), "#5 on the next tick"),
+        (Again(AgainOn.TIME, FIRST), "#5 after 2026-10-08 02:00 UTC"),
+    ],
+)
+def test_s009_63_the_gate_line_says_what_each_item_waits_for(again: Again, line: str) -> None:
+    check = gate_check(after("UNCHANGED", SPENT, again={KEY: again}), REPO, NOW, "shipmill")
+    assert check.value.startswith(f"waiting: all it found was handed out; taken again: {line}, launchd")
+
+
+def test_s009_63_the_time_is_never_a_closed_items() -> None:
+    """F-1: the gate line named the first time of every hand, a closed item's too"""
+    hands = {"ISSUES NEW #4": hand_of(ended=End.ERROR, errors=1, until=NOW + 2 * HOUR), KEY: hand_of(wake=True)}
+    found = with_again(
+        after("UNCHANGED", SPENT, hands=hands), KeptItems(Listing({5: listed()}), NOW + HOUR), NOW + HOUR
+    )
+    assert found.again == {KEY: Again(AgainOn.CHANGE)}
+
+
+@pytest.mark.parametrize(
+    ("again", "taken", "why", "kind"),
+    [
+        (Again(AgainOn.CHANGE), TakenBy.NOBODY, "until it changes", ProblemKind.SET_ASIDE_ITEM),
+        (Again(AgainOn.CHANGE, waits=ref(9)), TakenBy.NOBODY, f"until {REPO}#9 changes", ProblemKind.SET_ASIDE_ITEM),
+        (Again(AgainOn.UNKNOWN), TakenBy.GATE, None, ProblemKind.RETRIED_ITEM),
+    ],
+)
+def test_s009_64_an_item_taken_again_at_no_known_time_says_so(
+    again: Again, taken: TakenBy, why: str | None, kind: ProblemKind
+) -> None:
+    found = facts(gate=after("UNCHANGED", SPENT, again={KEY: again}), issues=[Issue(5, "NEW")])
+    done = report(found)
+    (work,), (notice,) = done.next.items, done.machinery.notices
+    assert (work.taken_by, work.retry_on, work.retry_at) == (taken, again.on, None)
+    assert work.why is None if why is None else why in (work.why or "")
+    assert (notice.kind, notice.refs, notice.retry_at) == (kind, (ref(5),), None)
+    assert ("not known here when the gate takes it again" in "\n".join(lines(found))) is (why is None)
 
 
 def waiting_host(tmp_path: Path, record: TickRecord) -> Path:
     root = checkout(tmp_path / "repo", GATED)
     state = gate_here(root)
     save_tick(state / TICK, record)
-    save_handed(state / HANDED, Handed({"ISSUES NEW #4": hand(HOST_NOW - HOUR)}))
+    held = hand(HOST_NOW - HOUR, ended=End.ERROR, errors=1, until=HOST_NOW + 23 * HOUR)
+    save_handed(state / HANDED, Handed({"ISSUES NEW #4": held}))
     save_report(state, replace(REPORT_READ, rows=(), issues=(issue(4, "NEW"),), pulls=()))
     return root
 

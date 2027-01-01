@@ -6,7 +6,7 @@ import enum
 import re
 import shlex
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
@@ -26,8 +26,10 @@ from shipmill.domain.gate.gate_records import (
     refused_suffix,
     upgrade_fix,
 )
+from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
+from shipmill.domain.gate.taken_again import Again, AgainOn, KeptItems, hands_again
 from shipmill.domain.gate.tick_place import TickPlace, pause_cause, place_of
 from shipmill.domain.gate.watch_host import NO_WRITE_FIX
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
@@ -315,13 +317,43 @@ def stands(tick: LastTick, job: Job, repo: str) -> tuple[str, str]:
     return tick.line, own_fix(reason, job, repo)
 
 
-def waits_shown(tick: LastTick, gate: Gate, now: dt.datetime) -> str:
-    """#4028: how the gate line shows a tick after which the gate goes on by itself"""
+def handed_what(key: str) -> str:
+    """A hand's subject as the gate line names it; a fingerprint can hold any words, so it isn't shown"""
+    subject = hand_subject(key)
+    return "work on no item" if subject is None else f"#{subject[1]}"
+
+
+def again_said(found: Mapping[str, Again]) -> str:
+    """#4028: when the gate takes each of what it handed out again, as `taken_again` says, the soonest first"""
+    timed = sorted((a.at, handed_what(k)) for k, a in found.items() if a.at is not None)
+    said = [f"{what} after {at.astimezone(dt.UTC):%Y-%m-%d %H:%M} UTC" for at, what in timed]
+    for key, again in sorted(found.items()):
+        what = handed_what(key)
+        if again.on is AgainOn.NOW:
+            said.append(f"{what} on the next tick")
+        elif again.on is AgainOn.CHANGE:
+            said.append(f"{what} once {'it' if again.waits is None else again.waits} changes")
+        elif again.on is AgainOn.MAINTAINER:
+            said.append(f"{what} once the maintainer answers or acts")
+        elif again.on is AgainOn.UNKNOWN:
+            said.append(f"{what} at a time not known here")
+    return ", ".join(said[:3]) + (f" and {len(said) - 3} more" if len(said) > 3 else "")
+
+
+def with_again(gate: Gate, kept: KeptItems, now: dt.datetime) -> Gate:
+    """#4028: the gate with when it takes each of its hands again, by what this host keeps of the items"""
+    if gate.agents is None or not gate.hands:
+        return gate
+    retry = dt.timedelta(hours=gate.agents.retry_hours)
+    return replace(gate, again=hands_again(gate.hands, kept, now, retry, gate.agents.idle_days))
+
+
+def waits_shown(tick: LastTick, gate: Gate) -> str:
+    """#4028: how the gate line shows a tick whose place is a wait"""
     if tick.action == Action.PAUSED.value:
         return f"paused: {PAUSE_SAID[pause_cause(tick.reason) or '']}, it goes on by itself"
-    ahead = [at for at in (gate.retries or {}).values() if at > now]
-    after = f" after {min(ahead):%Y-%m-%d %H:%M} UTC" if ahead else ""
-    return f"waiting: all it found was handed out, it tries again by itself{after}"
+    again = f"; taken again: {again_said(gate.again)}" if gate.again else ""
+    return f"waiting: all it found was handed out{again}"
 
 
 PAUSE_SAID: Mapping[str, str] = {
@@ -330,12 +362,12 @@ PAUSE_SAID: Mapping[str, str] = {
 }
 
 
-def tick_state(tick: LastTick, gate: Gate, job: Job, repo: str, now: dt.datetime) -> JobProblem | None:
+def tick_state(tick: LastTick, gate: Gate, job: Job, repo: str) -> JobProblem | None:
     """#4028: the one rule over a tick: its place decides the verdict. None when its place is neither"""
     if tick.place is TickPlace.NEITHER:
         return None
     if tick.place is TickPlace.WAITS:
-        return JobProblem(None, "", waits_shown(tick, gate, now), None, waits=True)
+        return JobProblem(None, "", waits_shown(tick, gate), None, waits=True)
     shown, fix = stands(tick, job, repo)
     stalled = tick.action == Action.STALLED.value
     said = shown if stalled else tick.line
@@ -344,12 +376,25 @@ def tick_state(tick: LastTick, gate: Gate, job: Job, repo: str, now: dt.datetime
 
 
 def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
+    """What the job's state and last tick say, in the gate line's order, then a handed.json no tick can read (#4028),
+    after the causes the tick names itself and once"""
     if not job.loaded:  # #2592: unloading the gate is the maintainer's choice, so it reads off: no verdict, no fix
         return [JobProblem(None, "", "not loaded", None)]
+    found = run_problems(gate, job, repo, now)
+    broken = gate.hands_error
+    if broken is not None and not any(broken in p.reason for p in found):
+        reason = f"the gate's record of what it handed out can't be read: {broken}"
+        found.append(JobProblem(Verdict.STUCK, reason, f"ERROR: {broken}", _log_fix(job, repo)))
+    return found
+
+
+def run_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
     found = []
     tick = last_tick(gate, job)
     record = None if tick is None else tick.record
     ticked = None if record is None else tick_problem(record, job, repo, now)
+    if ticked is None and record is not None and tick is not None and tick.place is TickPlace.STUCK:
+        ticked = tick_state(tick, gate, job, repo)
     if ticked is not None:  # S-048-13: the tick's own cause comes first
         found.append(ticked)
     failing = record is not None and record.failing is not None
@@ -380,7 +425,7 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
     elif tick is not None and tick.action == Action.HELD.value:  # the HOLD row brings the verdict and the fix
         held = [item(repo, int(n), False) for n in re.findall(r"#(\d+)", tick.line.partition(": no session")[0])]
         found.append(JobProblem(None, "", f"held by {', '.join(held) or tick.line}", None))
-    elif tick is not None and (stood := tick_state(tick, gate, job, repo, now)) is not None:
+    elif tick is not None and (stood := tick_state(tick, gate, job, repo)) is not None:
         found.append(stood)
     return found
 
@@ -606,8 +651,6 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
     if gate.sweep_error is not None:
         return failed_check("gate", gate.sweep_error, command)
     stuck, yours = launchd_reasons(gate, repo, now, command)
-    if gate.hands_error is not None and gate.job is not None:  # a handed.json no tick can read either
-        return failed_check("gate", gate.hands_error, command)
     fixes: list[str] = []
     state = None
     if not gate.launchd:

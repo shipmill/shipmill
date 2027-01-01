@@ -99,18 +99,32 @@ words of the log's line. Every action has one place, in one table (`domain/gate/
 | --- | --- | --- |
 | stuck: it can't go on until somebody does something | `ERROR`, `STALLED`, `SESSION_DEAD` | a problem, STUCK |
 | the same, when one known step of the maintainer's clears it | `CLAUDE_AUTH`, `GITHUB_AUTH`, `PLUGIN_MISSING`, `WAITING`; `PAUSED` by a refused credential, a full disk or a preflight of the host | a step of `waits_on_you` |
-| waits: it goes on by itself, at a time or on an event | `UNCHANGED`; `PAUSED` by a usage limit or GitHub's | a notice, never a verdict |
+| waits: the gate is fine, and its work waits for a time or an event | `UNCHANGED`; `PAUSED` by a usage limit or GitHub's | a notice, never a verdict |
 | neither: the tick did its work, or another part says it | `QUIET`, `RUNNING`, `LAUNCH`, `HELD`, and the retired `PYPI_WAIT` and `HOOKS_FAILED` | nothing |
 
 A failing tick (spec 048) and a job that should run and doesn't (S-009-3) are stuck whatever the action. A `PAUSED` of
 a cause this release doesn't know is neither. A tick that left no record reads by the action its line in the log starts
-with, in the same table.
+with, in the same table. The tick's own cause comes before its exit code (S-048-13), and a `handed.json` that can't be
+read, which stops every tick, fails a loaded job beside it.
 
-What the gate waits to take again comes from its hands (`handed.json`), not from the tick's line: an item it handed to
-a session that left the item as it is can be taken again after `retry_hours`, or after its backoff (spec 089). So two
-ticks with the same items give the same answer, whatever each wrote. `next` has the time of each such item in
-`retry_at`, and one notice names them all in `refs`, with the time of the first in `retry_at`. An item whose state
-changed since, so that the gate would take it now, has none.
+When the gate takes an item again that it handed out is one rule, `taken_again` (`domain/gate/taken_again.py`). The walk
+hands by its answer for now, and `status` and `factory` print its answer, so they never say what the walk won't do:
+
+| The item | Taken again |
+| --- | --- |
+| its session ended with an error | at the end of its backoff (spec 089) |
+| its session ended, and the item changed since it was handed | at `retry_hours` |
+| its session ended, and nothing changed on it: idle past `retry_hours` (spec 061) | once it changes, or after `idle_days` (spec 092), whichever comes first; with `idle_days = 0`, or after a wake, only once it changes |
+| idle, and it names an item it waits on | once that item changes |
+| what it waits on closed, or a push finished its checks (specs 137 and 168) | on the next walk |
+| it has a question to the maintainer, or its merge is theirs (D-153) | once the maintainer answers or acts |
+| no read here says what happened on it since | unknown |
+
+The facts are the gate's hands (`handed.json`) and the open items' list kept here, not the tick's line, so two ticks
+with the same items give the same answer, whatever each wrote. The hand of a closed item counts for nothing. `next` has
+what each item waits for in `retry_on` and, for a time, `retry_at`. Nobody takes an item that waits for a change, so its
+`why` says it. A notice per kind of wait names its items in `refs`, with the time of the first in `retry_at`. An item whose
+state changed since, so that the gate would take it now, waits for nothing.
 
 `last_landed` comes from a record the gate writes on some of its ticks, and `recorded_at` is when it wrote that one:
 a pull request merged later may be missing.
@@ -195,7 +209,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   interval ago while it isn't running, its last exit code is a number other than 0, or the
   log's last line is a failed tick's or an `UNCHANGED` decision; not before the first run,
   after a wake, or off a Mac; and no job on this Mac waits on you instead
-  - Amended by #4028 (the maintainer's answer of 2027-01-01): an `UNCHANGED` decision is no reason, since the gate goes on by itself; what its last tick says of the gate is S-009-62's
+  - Amended by #4028 (the maintainer's answer of 2027-01-01): an `UNCHANGED` decision is no reason, since the gate is fine and its work waits; what its last tick says of the gate is S-009-62's
   - Amended by #2592 (the maintainer's answer of 2026-12-10, option 1 `off`): a job that isn't loaded is no reason; unloading the gate is the maintainer's choice, so the factory's gate check reads `off`, `ok` true, with no fix, and its line still says `not loaded` (S-009-20)
 - S-009-4: the verdict is STUCK when `[agents] app_id` is set and the App check fails, and
   the app line shows the check's error; a key missing on this host is no reason, and the
@@ -335,11 +349,14 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - S-009-62: each action a tick records, and each cause of a `PAUSED` one, has its place in one table: stuck, a step of the
   maintainer's, a wait, or neither. `status` and `factory` read the gate's last tick by it and by nothing in the tick's
   words but a pause's cause, which each pause writes first; an action or a cause without a place fails a test
-- S-009-63: what the gate waits to take again is one notice of kind `retried_item`, with the items in `refs`, the time of
-  the first in `retry_at`, and both in one sentence without the log's line; an item in backoff keeps the notice of its
-  own. The same items give the same answer whether the last tick was `UNCHANGED` or `QUIET`
-- S-009-64: each piece of work of `next` that the gate handed out and won't take yet has in `retry_at` when it can, and the
-  text says it; it is null for any other work, and for an item the gate can take now
+- S-009-63: when the gate takes an item again is one rule, which its walk hands by and `status` and `factory` print: at a
+  time, once the item or the one it waits on changes, once the maintainer answers or acts, or unknown. Items taken again
+  at a time are one notice of kind `retried_item`, with the items in `refs`, the time of the first in `retry_at`, and both
+  in one sentence without the log's line; those that wait for a change are one of kind `set_aside_item` with no time. An
+  item with a row of its own keeps that notice. The same items give the same answer whether the last tick was `UNCHANGED`
+  or `QUIET`
+- S-009-64: each piece of work of `next` that the gate handed out has in `retry_on` what it waits for and, for a time alone,
+  `retry_at`, and the text says it; nobody takes one that waits for a change. Both are null for work never handed out
 - S-009-65: `last_landed` has in `recorded_at` when the gate wrote the record it comes from, and the text says it; a
   record without a time gives null
 
