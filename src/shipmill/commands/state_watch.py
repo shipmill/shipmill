@@ -878,7 +878,8 @@ def triage_asked(
     setup = TriageSettings.of(w.settings).setup(
         w.repo, w.asked.bot_login, w.asked.roles, trusted_only=w.asked.trusted_only, standing=standing
     )
-    setup = replace(setup, incident=w.incident_label)  # the fleet's --incident-label over the config's
+    if w.asked.incident_label is not None:  # the fleet's --incident-label over the config's
+        setup = replace(setup, incident=w.asked.incident_label)
     return TriageAsked(w.repo, setup, roles=w.asked.role, wip=wip, labels=tuple(labels), patch=patch, keep_facts=False)
 
 

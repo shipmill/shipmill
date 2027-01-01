@@ -16,6 +16,7 @@ from typing import Any
 from shipmill.domain.items import issue_origin, item_marks, readings
 from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.closing import line_closes
+from shipmill.domain.items.issue_origin import Wrote
 from shipmill.domain.items.item import Closed, ItemFacts
 from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
@@ -42,7 +43,7 @@ from shipmill.domain.items.item_text import (
     trusted,
     without_refused_ids,
 )
-from shipmill.domain.items.triage_text import closed_vetoed, decision, written_node, wrote_node
+from shipmill.domain.items.triage_text import closed_vetoed, decision, opened
 from shipmill.domain.marks import thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 
@@ -112,7 +113,7 @@ def closed_decision(
     """#2455: a closed issue labelled needs-decision reads as an open one does (decision), so a
     question about its check waits on the maintainer instead of reading VERIFY_CLOSED; None
     without the label, for an upstream report, which gated reads as UPSTREAM before its label
-    (spec 038), or for one written_node keeps from the reader: an outsider's with trusted_only
+    (spec 038), or for one issue_origin.origin keeps from the reader: an outsider's with trusted_only
     (D-16), or of a kind of shipmill's no session takes (#4027), which
     reads as classify_closed says. As prose_held reads an open one (S-160-21), one waiting on a
     reply whose facts hold a trusted person's comment after the question that no reading covers
@@ -121,8 +122,11 @@ def closed_decision(
     labels = issue_labels(issue)
     if DECISION_LABEL not in labels or UPSTREAM_LABEL in labels:
         return None
-    wrote = wrote_node(issue)
-    if written_node(issue, bot_login, incident).verdict(wrote, trusted_only) is not None:
+    author = issue.get("author")
+    bot = (author or {}).get("__typename") == "Bot"
+    wrote = Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
+    written = issue_origin.origin(wrote, lambda: opened(labels, issue.get("body") or ""), bot_login, incident)
+    if written.verdict(wrote, trusted_only) is not None:
         return None
     own = readings.own_body(issue, bot_login)
     # #3612: asked before the comments

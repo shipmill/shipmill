@@ -21,7 +21,8 @@ from typing import Any
 from shipmill.domain import author as authors
 from shipmill.domain.author import app_of
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items import issue_origin
+from shipmill.domain.items import issue_origin, label
+from shipmill.domain.items.issue_origin import Opened, Written, Wrote
 from shipmill.domain.items.item import (
     Closed,
     ItemFacts,
@@ -106,7 +107,7 @@ from shipmill.domain.items.item_text import whole_thread as whole_thread
 from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.pull_plan import goals_served
-from shipmill.domain.items.triage_text import written_node, wrote_node
+from shipmill.domain.items.triage_text import opened as opened_text
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
 
@@ -374,6 +375,23 @@ def remarks(comments: Sequence[Mapping[str, Any]], repo: tuple[str, str], app: s
     """Spec 158: an item's comments, oldest first, as remark gives each, the App's login, ``app``,
     telling shipmill's own from a person's (D-62)"""
     return tuple(remark(comment, repo, app) for comment in comments)
+
+
+def wrote_node(issue: Mapping[str, Any]) -> Wrote:
+    """An issue's author as its node gives it, one the model refuses too"""
+    author = issue.get("author")
+    bot = (author or {}).get("__typename") == "Bot"
+    return Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
+
+
+def written_node(issue: Mapping[str, Any], bot_login: str | None, incident: str = label.INCIDENT) -> Written:
+    """issue_origin.origin over an issue's node: who wrote it, and its kind's row where shipmill did. Its labels
+    and body are read for the App's and the workflows' Bot's issue alone (#3430)"""
+
+    def said() -> Opened:
+        return opened_text(issue_labels(issue), issue.get("body") or "")
+
+    return issue_origin.origin(wrote_node(issue), said, bot_login, incident)
 
 
 def upgrade_node(issue: Mapping[str, Any]) -> bool:

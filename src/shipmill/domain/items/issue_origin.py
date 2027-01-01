@@ -31,7 +31,7 @@ INCIDENT = "INCIDENT"
 REPO = "shipmill/shipmill"  # the kinds' pairs hold no item ref; the codec asks for a repo all the same
 
 
-class Origin(StrEnum):
+class WrittenBy(StrEnum):
     """Who wrote an issue, as far as its author and its marks say"""
 
     PERSON = "person"  # an OWNER, MEMBER or COLLABORATOR, or a person with write access
@@ -143,7 +143,8 @@ STATES = frozenset(kind.state for kind in KINDS if kind.state is not None)
 @dataclass(frozen=True, slots=True)
 class Wrote:
     """An issue's author as GitHub gives it: the login (a Bot's with `[bot]`), the association, and whether it is
-    a Bot, which a User named like one never is"""
+    a Bot, which a User named like one never is. Unlike an `Author` it holds a login or an association the model
+    refuses, so that issue still reads as an outsider's (#3092)"""
 
     login: str
     association: str
@@ -166,22 +167,23 @@ class Opened:
 class Written:
     """Who wrote an issue and, where shipmill did, the row of its kind and that row's step"""
 
-    origin: Origin
+    origin: WrittenBy
     kind: OpenedKind | None = None
     step: str = ""
 
     @property
     def any_session(self) -> bool:
         """Whether an unattended session may act on the issue, as far as who wrote it says (D-16)"""
-        if self.origin is Origin.SHIPMILL:
+        if self.origin is WrittenBy.SHIPMILL:
             return self.kind is None or self.kind.takes is Takes.SESSION
-        return self.origin is Origin.PERSON
+        return self.origin is WrittenBy.PERSON
 
     def verdict(self, wrote: Wrote, trusted_only: bool) -> tuple[str, str] | None:
         """The state and note the issue reads as before any other rule, None where it reads as any trusted
         issue does. trusted_only: the reader is an unattended gate's (D-16)"""
-        if self.origin is Origin.OUTSIDER:
-            return ("UNTRUSTED", f"opened by @{wrote.login} ({wrote.association.lower()})") if trusted_only else None
+        if self.origin is WrittenBy.OUTSIDER:
+            note = f"opened by @{wrote.login} ({wrote.association.lower()})"
+            return ("UNTRUSTED", note) if trusted_only else None
         if self.kind is None or self.kind.state is None:
             return None
         if self.kind.takes is Takes.ATTENDED and not trusted_only:
@@ -197,11 +199,11 @@ def origin(
     app = app_of(bot_login)
     if app is not None and same_login(wrote.login, app):
         kind, step = kind_of(opened(), incident)
-        return Written(Origin.SHIPMILL, kind, step)
+        return Written(WrittenBy.SHIPMILL, kind, step)
     if wrote.workflow:
         kind, step = kind_of(opened(), incident)
-        return Written(Origin.OUTSIDER) if kind is None else Written(Origin.SHIPMILL, kind, step)
-    return Written(Origin.PERSON if trusted(wrote.login, wrote.association, bot_login) else Origin.OUTSIDER)
+        return Written(WrittenBy.OUTSIDER) if kind is None else Written(WrittenBy.SHIPMILL, kind, step)
+    return Written(WrittenBy.PERSON if trusted(wrote.login, wrote.association, bot_login) else WrittenBy.OUTSIDER)
 
 
 def kind_of(opened: Opened, incident: str) -> tuple[OpenedKind | None, str]:
@@ -221,10 +223,10 @@ def kind_of(opened: Opened, incident: str) -> tuple[OpenedKind | None, str]:
     return (None, "") if step is None else (named[0], step)
 
 
-def text_pairs(body: str) -> tuple[Marker, ...]:
-    """The pairs that open a body's text, up to the first malformed one"""
+def whole_pairs(pairs: Iterable[Marker | Malformed]) -> tuple[Marker, ...]:
+    """The pairs that open a text, as codec.opening gives them, up to the first malformed one"""
     found: list[Marker] = []
-    for pair in codec.opening(body, REPO):
+    for pair in pairs:
         if isinstance(pair, Malformed):
             break
         found.append(pair)
@@ -232,7 +234,7 @@ def text_pairs(body: str) -> tuple[Marker, ...]:
 
 
 def fact_pairs(marks: Iterable[Marker]) -> tuple[Marker, ...]:
-    """text_pairs over a text's parsed markers, by where each stood: the first opens the text, and each next one's
+    """whole_pairs over a text's parsed markers, by where each stood: the first opens the text, and each next one's
     line is two below, its visible line between them"""
     found: list[Marker] = []
     line = 0

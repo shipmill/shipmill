@@ -37,10 +37,9 @@ from shipmill.domain.grammar import JOBS_UNREADABLE, NO_INTEGRATION_ACCESS, SUBJ
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.item_rules import DECIDED_LABEL, Comment, comment_tuples
 from shipmill.domain.items.item_text import GHOST, Ref
-from shipmill.domain.items.triage_text import written_node
 from shipmill.forge import whole_reads
 from shipmill.forge.gh_call import GH_FIELDS
-from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends
+from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends, written_node
 from shipmill.forge.triage_queries import states_query
 from shipmill.forge.triage_reads import VETO_WINDOW, gh_thread_read, read_states
 

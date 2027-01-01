@@ -13,7 +13,7 @@ from shipmill.domain.grammar import SPEC_FILE, SPEC_STATUS, SPEC_TITLE
 from shipmill.domain.items import issue_origin, item_marks, readings
 from shipmill.domain.items import label as labels_of
 from shipmill.domain.items.answers import Maintainers, Turn, open_question, standing
-from shipmill.domain.items.issue_origin import Opened, Written, Wrote
+from shipmill.domain.items.issue_origin import Opened, Wrote
 from shipmill.domain.items.item import Remark
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
@@ -53,7 +53,8 @@ from shipmill.domain.items.item_text import (
     triage_comments,
     trusted,
 )
-from shipmill.domain.marks import config_marks, question_family
+from shipmill.domain.items.label import Labels
+from shipmill.domain.marks import codec, config_marks, question_family
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.reference import ItemRef
 
@@ -176,21 +177,9 @@ def unread_upgrade(body: str) -> bool:
     return config_marks.unread(body, config_marks.UPGRADE)
 
 
-def written_node(issue: Mapping[str, Any], bot_login: str | None, incident: str = labels_of.INCIDENT) -> Written:
-    """issue_origin.origin over an issue's node: who wrote it, and its kind's row where shipmill did. Its labels
-    and body are read for the App's and the workflows' Bot's issue alone (#3430)"""
-
-    def opened() -> Opened:
-        return Opened(issue_labels(issue), issue_origin.text_pairs(issue.get("body") or ""))
-
-    return issue_origin.origin(wrote_node(issue), opened, bot_login, incident)
-
-
-def wrote_node(issue: Mapping[str, Any]) -> Wrote:
-    """An issue's author as its node gives it"""
-    author = issue.get("author")
-    bot = (author or {}).get("__typename") == "Bot"
-    return Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
+def opened(labels: Labels, body: str) -> Opened:
+    """What an issue's text says of its kind, for issue_origin.origin: its labels and its body's opening pairs"""
+    return Opened(labels, issue_origin.whole_pairs(codec.opening(body, issue_origin.REPO)))
 
 
 def direction_issue(issue: dict[str, Any], bot_login: str | None) -> bool:
@@ -297,8 +286,8 @@ def remark_notes(remarks: Sequence[Remark], bot_login: str | None) -> list[dict[
     ]
 
 
-def node_labels(node: dict[str, Any]) -> labels_of.Labels:
-    return labels_of.Labels.of(str(n["name"]) for n in ((node.get("labels") or {}).get("nodes") or []))
+def node_labels(node: dict[str, Any]) -> Labels:
+    return Labels.of(str(n["name"]) for n in ((node.get("labels") or {}).get("nodes") or []))
 
 
 def check_waiting(
@@ -349,10 +338,15 @@ def gated(
     gate_rule over the node's facts (#2915), and this stays for a caller holding a node with no
     facts read from it, such as one read without its comments' times. Each state as gate_rule
     says; tests/test_s158_triage_facts.py holds the two equal"""
-    wrote = wrote_node(issue)
-    opened = written_node(issue, bot_login, incident).verdict(wrote, trusted_only)
-    if opened is not None:
-        return opened
+    author = issue.get("author")
+    bot = (author or {}).get("__typename") == "Bot"
+    wrote = Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
+    # the labels and the body are read for the App's and the workflows' Bot's issue alone (#3430)
+    written = issue_origin.origin(
+        wrote, lambda: opened(issue_labels(issue), issue.get("body") or ""), bot_login, incident
+    )
+    if (found := written.verdict(wrote, trusted_only)) is not None:
+        return found
     labels = issue_labels(issue)
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue, bot_login)

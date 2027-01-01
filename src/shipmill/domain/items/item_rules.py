@@ -2271,8 +2271,7 @@ def gate_rule(
     words its note. VETOED is an item labelled decided with an unanswered veto (spec 030), a
     relayed one naming one of ``maintainers`` too (D-103), which with None, no roles given, is nobody's"""
     author = facts.author if facts.author is not None else Author(GHOST, Association.NONE)
-    association = author.association.value
-    wrote = issue_origin.Wrote(author.login, association, author.bot)
+    wrote = issue_origin.Wrote(author.login, author.association.value, author.bot)
     opened = written_rule(facts, bot_login, incident).verdict(wrote, trusted_only)
     if opened is not None:
         return opened

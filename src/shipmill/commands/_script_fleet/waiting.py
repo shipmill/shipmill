@@ -12,7 +12,7 @@ from shipmill.commands._script_fleet.rows import Row
 from shipmill.commands._script_fleet.steps import GRAPHQL, INTAKE, ROLES, TRIAGE, StepFailed, decoded
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import DATE
-from shipmill.domain.items import item_rules, item_text, label_registry, triage_text
+from shipmill.domain.items import issue_origin, item_rules, item_text, label_registry, triage_text
 from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.marks import plan_marks, question_family
 
@@ -237,9 +237,15 @@ def trusted_item(node: Mapping[str, Any], bot_login: str | None) -> bool:
     """The watch's trust (D-16): an item an OWNER, MEMBER, or COLLABORATOR opened, or the --bot-login, or an
     issue the release workflow opened that any session may take up (issue_origin.KINDS); nobody else's is on
     the queue"""
-    if item_text.trusted(item_text.login(node["author"]), str(node["authorAssociation"]), bot_login):
+    author = node["author"]
+    bot = (author or {}).get("__typename") == "Bot"
+    wrote = issue_origin.Wrote(item_text.login(author), str(node["authorAssociation"]), bot)
+    if item_text.trusted(wrote.login, wrote.association, bot_login):
         return True
-    return node["__typename"] == "Issue" and triage_text.written_node(node, bot_login).any_session
+    if node["__typename"] != "Issue":
+        return False
+    labels, body = item_text.issue_labels(node), node["body"] or ""
+    return issue_origin.origin(wrote, lambda: triage_text.opened(labels, body), bot_login).any_session
 
 
 def labelled_since(node: Mapping[str, Any], label: str, where: str) -> dt.datetime | None:

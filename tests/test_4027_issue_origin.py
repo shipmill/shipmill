@@ -16,7 +16,7 @@ from shipmill.commands.item_read import triage_rules
 from shipmill.commands.status import outsiders
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items import issue_origin, item_rules, triage_text
-from shipmill.domain.items.issue_origin import KINDS, OpenedKind, Origin, Takes
+from shipmill.domain.items.issue_origin import KINDS, OpenedKind, Takes, WrittenBy
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.listing import Listed, Listing
@@ -166,10 +166,10 @@ def test_the_issue_an_operation_opens_reads_as_its_row(module: str, request: pyt
     name, write = WORKFLOWS[module]
     made = write(request)
     for bot_login in (None, BOT):  # with no App, and with one (D-62)
-        by_text = triage_text.written_node(node(made), bot_login)
+        by_text = item_facts.written_node(node(made), bot_login)
         by_facts = item_rules.written_rule(item_facts.issue_facts(node(made), nodes.REPO, bot_login), bot_login)
         assert by_text == by_facts
-        assert (by_text.origin, by_text.kind) == (Origin.SHIPMILL, kind(name))
+        assert (by_text.origin, by_text.kind) == (WrittenBy.SHIPMILL, kind(name))
         assert by_text.step
 
 
@@ -262,7 +262,7 @@ def test_each_kind_reads_as_its_row_in_the_three_commands(
     assert (row["state"], row["holder"]) == READS[module]
     found = shown(tmp_path, item, capsys)
     assert (found["state"], found["holder"]) == READS[module]
-    written = triage_text.written_node(item, BOT)
+    written = item_facts.written_node(item, BOT)
     if written.kind is not None and written.kind.state is not None:
         assert written.step in row["note"]
     group, said = placed(tmp_path, item, row)
@@ -301,7 +301,7 @@ def test_the_workflow_bots_issue_less_any_mark_is_an_outsiders_in_the_three_comm
 ) -> None:
     item = node(less(WORKFLOWS[module][1](request)))
     for bot_login in (None, BOT):
-        assert triage_text.written_node(item, bot_login).origin is Origin.OUTSIDER
+        assert item_facts.written_node(item, bot_login).origin is WrittenBy.OUTSIDER
     row = walked(tmp_path, item)
     assert (row["state"], row["holder"]) == ("UNTRUSTED", "maintainer")
     found = shown(tmp_path, item, capsys)
@@ -327,8 +327,8 @@ def test_another_authors_issue_with_every_mark_is_an_outsiders(
     for who in STRANGERS:
         item = node(made, who)
         facts = item_facts.issue_facts(item, nodes.REPO, BOT)
-        assert triage_text.written_node(item, BOT).origin is Origin.OUTSIDER
-        assert item_rules.written_rule(facts, BOT).origin is Origin.OUTSIDER
+        assert item_facts.written_node(item, BOT).origin is WrittenBy.OUTSIDER
+        assert item_rules.written_rule(facts, BOT).origin is WrittenBy.OUTSIDER
         assert (triage_text.gated(item, BOT, True) or ("",))[0] == "UNTRUSTED"
 
 
@@ -415,8 +415,8 @@ def test_an_incident_carries_the_label_the_config_names(failing: tuple[Repo, Fak
     repo, http = failing
     fail_three_times(repo, http)
     made = replace(opened(repo.github), labels=("outage",))
-    assert triage_text.written_node(node(made), BOT, "outage").kind == kind("incident")
-    assert triage_text.written_node(node(made), BOT).origin is Origin.OUTSIDER
+    assert item_facts.written_node(node(made), BOT, "outage").kind == kind("incident")
+    assert item_facts.written_node(node(made), BOT).origin is WrittenBy.OUTSIDER
 
 
 def test_the_facts_of_the_workflow_bots_issue_keep_its_opening_pairs_alone(request: pytest.FixtureRequest) -> None:
