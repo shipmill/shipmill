@@ -66,7 +66,7 @@ from shipmill.policy.roles import GATE_MAINTAINER, resolve
 from shipmill.policy.table import CONFIG_PATH, Table, loads
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads, StoredReads
-from shipmill.store.cache import Cache, Mode, Reads
+from shipmill.store.cache import Cache, Mode, NoReads, Reads
 from shipmill.store.gate_records import gate_record
 from shipmill.store.gates import app_login
 
@@ -225,6 +225,39 @@ def app_login_of(host: Host) -> LoginOf:
         return app_login(repo, settings.app_id, host.home, sys.platform, bot_login)
 
     return login_of
+
+
+def checkout_app_login(top: Path, app_id: int, repo: str | None, host: Host | None = None) -> str | None:
+    """#3960: the App bot's login `script pr-gate` reads the agents' pull requests by when it runs without
+    --bot-login, as app_login_of reads it: from the checkout's item cache's answers at any age, so only a run
+    with none kept reads GitHub, and live where the cache can't open. repo defaults to the checkout's origin.
+    None where it can't be read: no repo, no key on this host, or the App unreachable, with nothing printed,
+    since the command refuses that None itself and `--json` writes nothing to stderr (S-154-7)"""
+    repo = repo or checkout.origin(top)
+    if repo is None:
+        return None
+    host = host or Host.now()
+    folder = kept_folder(top)
+    try:
+        cache = None if folder is None else Cache(folder, NoReads(), listed_mounts=mounts())
+    except ShipmillError, OSError:
+        cache = None
+    try:
+        kept = cache if cache is not None and cache.mode is not Mode.NONE else None
+
+        def read(app: int, key: Path) -> str | None:
+            try:
+                if kept is None:
+                    return host.app_login(app, key)
+                live = GitHubRepoReads(app=lambda: host.app_login(app, key))
+                return KeptRepoReads(kept, live, app).app(max_age=AS_IS)
+            except ShipmillError:
+                return None
+
+        return app_login(repo, app_id, host.home, sys.platform, read)
+    finally:
+        if cache is not None:
+            cache.close()
 
 
 def checkout_direction(top: Path) -> Answer:
