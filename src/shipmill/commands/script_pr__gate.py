@@ -736,10 +736,14 @@ class Pull:
         return replace(gate, base_red=found.red, base_repairs=found.repairs, base_pending=found.pending)
 
     def review(self) -> str:
-        """Why an agent's code has no review record covering its head (spec 055), "" when none is owed: the
-        step `shipmill state watch` asks too (gate_review.owed, #2857)"""
+        """Why an agent's code, or code a session pushed a commit to whoever opened it (D-132, #3956), has no
+        review record covering its head (spec 055), "" when none is owed: the step `shipmill state watch` asks
+        too (gate_review.owed, #2857). Only the review widens: the plan and files checks stay an agent's"""
         docs = functools.partial(docs_only, self.data, self.number, self.repo)
-        return gate_review.owed(self.agent, docs, self.at_head(), functools.partial(reviews_of, self.number, self.repo))
+        reviews = functools.partial(reviews_of, self.number, self.repo)
+        listed = tuple(listed_message(commit) for commit in self.data.get("commits") or ())
+        pushed = functools.partial(gate_review.pushed_by_session, listed, self.commits)
+        return gate_review.owed(self.agent, docs, self.at_head(), reviews, pushed)
 
     def unreviewed(self, approvals: bool = True) -> str:
         """Why no review on record covers the head"""
@@ -755,10 +759,16 @@ class Pull:
                 return False
             return same_change(self.checkout, self.base_ref(), commit, self.head, self.specs_added())
 
-        def commits() -> tuple[PullCommit, ...]:
-            return once(self.run.commits, (self.number, self.head), lambda: pull_commits(self.number, self.repo))
+        return gate_review.HeadReview(self.number, self.head, self.bot, covers, self.commits)
 
-        return gate_review.HeadReview(self.number, self.head, self.bot, covers, commits)
+    def commits(self) -> tuple[PullCommit, ...]:
+        """Its commits list, read once for its head in the run (S-118-15)"""
+        return once(self.run.commits, (self.number, self.head), lambda: pull_commits(self.number, self.repo))
+
+
+def listed_message(commit: dict[str, Any]) -> str:
+    """A commit's message as `gh pr view --json commits` prints it, its headline and its body"""
+    return f"{commit.get('messageHeadline') or ''}\n\n{commit.get('messageBody') or ''}"
 
 
 def asks(gate: Gate) -> bool:
