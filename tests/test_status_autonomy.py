@@ -19,7 +19,6 @@ from tests.test_status_picture import (
     NO_PRS,
     OBSERVE,
     REPO,
-    URL,
     facts,
     gate,
 )
@@ -72,7 +71,7 @@ def to_land(found: Report) -> list[str]:
 
 
 def to_merge(number: int) -> tuple[str, str, str]:
-    return "merge", f"{REPO}#{number}", f"merge it once you have read it: {URL}/pull/{number}"
+    return "merge", f"{REPO}#{number}", "merge it once you have read it"
 
 
 def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix() -> None:

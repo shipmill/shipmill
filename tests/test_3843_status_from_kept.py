@@ -252,7 +252,7 @@ def test_3843_without_a_full_read_the_release_is_not_called_ok(tmp_path: Path) -
     given, _ = no_live(tmp_path)
     answer = shipmill(given, "--repo", str(root), "status", "--json").answer
     assert (answer["releases"], answer["complete"]) == ("unread", False)
-    assert answer["unread"] == ["goals, plans, stalled chains and the rest", "the open items' list"]
+    assert [gap["part"] for gap in answer["unread"]] == ["goals_report", "watch_rest", "open_items"]
 
 
 def test_3843_a_live_read_that_cant_be_kept_still_answers(tmp_path: Path) -> None:

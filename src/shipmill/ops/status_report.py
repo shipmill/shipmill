@@ -21,6 +21,8 @@ from shipmill.domain.gate.kept_report import KeptPull
 from shipmill.domain.gate.status_report import (
     CommitChecks,
     DefaultBranch,
+    Gap,
+    GapPart,
     Goal,
     GoalState,
     LastLanded,
@@ -31,6 +33,7 @@ from shipmill.domain.gate.status_report import (
     OpenWork,
     OthersWait,
     Problem,
+    ProblemKind,
     PullHealth,
     Releases,
     Report,
@@ -205,6 +208,33 @@ PLACES: Mapping[str, tuple[Place, str | None]] = {
     "PLAN_FILED": (Place.ELSEWHERE, None),  # #1787: such a plan waits on its open items, not on the maintainer
     "PLAN_STATE": (Place.ELSEWHERE, None),  # #1824: the sweep's (S-149-8)
 }
+# #4016: what a problem's or a notice's row is about; a state no release knew yet is `other`
+KINDS: Mapping[str, ProblemKind] = {
+    **dict.fromkeys(
+        ("BOT_FAILED", "BOT_STALLED", "BOT_PLAN_FAILED", "WORK_BRANCH_STALE", "NOT_PUBLISHED", "PYPI_WAIT"),
+        ProblemKind.RELEASE,
+    ),
+    **dict.fromkeys(("OPERATE_FAILED", "UNHEALTHY"), ProblemKind.ENVIRONMENT),
+    "INCIDENT_OPEN": ProblemKind.INCIDENT,
+    "BASE_RED": ProblemKind.DEFAULT_BRANCH,
+    **dict.fromkeys(("MILESTONE_WAITING", "MILESTONE_MISSING"), ProblemKind.MILESTONE),
+    "CHAIN_STALLED": ProblemKind.STALLED_ITEM,
+    "DRIFT": ProblemKind.DELIVERY_MEASURE,
+    "GATE_IDLE": ProblemKind.SET_ASIDE_ITEM,
+    "GATE_PAUSED": ProblemKind.GATE_PAUSED,
+    "GATE_RETRY": ProblemKind.RETRIED_ITEM,
+    "GATE_NO_GITHUB": ProblemKind.SESSION_WITHOUT_GITHUB,
+    "SKILL_SHADOWED": ProblemKind.SHADOWED_SKILL,
+    **dict.fromkeys(("DEPLOYMENTS_FORBIDDEN", "UPSTREAM_UNREADABLE", "HOST_UNKNOWN"), ProblemKind.FAILED_READ),
+}
+CHECK_KINDS: Mapping[str, ProblemKind] = {  # by the name of `shipmill factory`'s check
+    "gate": ProblemKind.GATE,
+    "sessions": ProblemKind.SESSIONS,
+    "github app": ProblemKind.GITHUB_APP,
+    "shipmill": ProblemKind.SHIPMILL_VERSION,
+    "checkout": ProblemKind.CHECKOUT,
+    "prune": ProblemKind.PRUNE,
+}
 RELEASE_PROBLEMS = ("BOT_FAILED", "BOT_STALLED", "BOT_PLAN_FAILED", "WORK_BRANCH_STALE", "NOT_PUBLISHED")
 TITLED = frozenset({"INCIDENT_OPEN", "POSTMORTEM_DUE"})  # their detail starts with an issue's title (D-16)
 CLASS_ROWS = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
@@ -252,6 +282,7 @@ class Facts:
     stable_releases: bool = True  # #4015: the config cuts releases on the stable lane
     items_read: bool = True  # #4015: some read here covers the open items, the pull requests included
     titles: Mapping[int, str] = field(default_factory=dict)  # the open items' list's
+    outsiders: Mapping[int, bool] = field(default_factory=dict)  # #4016: whether an outsider opened each, as it says
     planned: frozenset[int] = frozenset()  # the open items labelled planned: opportunities already accepted
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
@@ -265,8 +296,8 @@ class Facts:
     asked: Mapping[int, dt.datetime] | None = field(default_factory=dict)
     requests: Mapping[int, Listed] = field(default_factory=dict)  # #3992: the open pull requests as the list has them
     base: BaseHead | None = None  # #3992: the default branch's head, as the same list read it; None: unread
-    skipped: tuple[str, ...] = ()  # #3992: what this run left out on purpose
-    unread: tuple[str, ...] = ()  # the parts no read here covers
+    skipped: tuple[Gap, ...] = ()  # #3992: what this run left out on purpose
+    unread: tuple[Gap, ...] = ()  # the parts no read here covers
     oldest: dt.datetime | None = None
     notes: tuple[str, ...] = ()  # what the reads had to say beside the facts
 
@@ -362,6 +393,8 @@ class Unplaced:
 
 
 NEXT_STABLE = "the next stable release"
+REVIEW_OUTSIDER = "review what an outsider opened"
+MERGE_READ = "merge it once you have read it"
 
 
 type Where = Yours | Theirs | Agents | Folded | Unplaced
@@ -400,7 +433,12 @@ class Placing:
         return f"{github(self.repo)}/{'pull' if number in self.pulls else 'issues'}/{number}"
 
     def answer(self, number: int) -> Yours:
-        return Yours(StepAction.ANSWER, f"answer the question on {self.url(number)}")
+        return Yours(StepAction.ANSWER, "answer its question")
+
+    def question(self, number: int) -> str:
+        """#4016: the command that prints an item with the question asked on it, whose text no read keeps (S-158-1)"""
+        kind = "pr" if number in self.pulls else "issue"
+        return f"gh {kind} view {number} -R {self.repo} --json title,body,comments"
 
     def accept(self, number: int) -> Yours:
         """An opportunity's accept names the goal it serves (spec 106)"""
@@ -418,7 +456,7 @@ class Placing:
         if found is not None and found[0] in CLASS_ROWS:
             return Yours(StepAction.DO, found[1])
         if number in self.untrusted:
-            return Yours(StepAction.DO, f"review what an outsider opened: {self.url(number)}")
+            return Yours(StepAction.DO, REVIEW_OUTSIDER)
         if found is not None:  # an incident, an upgrade or the direction's question, each a session's
             return Agents(WorkKind.TRIAGE, {"INCIDENT_OPEN": 1, "UPGRADE_PENDING": 5}.get(found[0], LAST_TIER))
         if number in self.plans or number in self.specs:
@@ -444,15 +482,15 @@ class Placing:
         return ref.repo.casefold() == self.repo.casefold()
 
     def by_state(self, issue: Issue) -> Where:
-        number, note = issue.number, issue.note
+        note = issue.note
         match issue.state:
             case "UNTRUSTED":
-                return Yours(StepAction.DO, f"review what an outsider opened: {self.url(number)}")
+                return Yours(StepAction.DO, REVIEW_OUTSIDER)
             case "UPSTREAM_UNOWNED":
-                return Yours(StepAction.DO, f"report it where it belongs, then link it: {self.url(number)}")
+                return Yours(StepAction.DO, "report it where it belongs, then link it")
             case "WITH_PERSON":
                 if issue.holder is Holder.MAINTAINER:
-                    return Yours(StepAction.DO, f"do what it asks, then say so on {self.url(number)}")
+                    return Yours(StepAction.DO, "do what it asks, then say so on it")
                 return Theirs(On.PERSON, " ".join((*(f"@{p}" for p in issue.assignees), *issue.teams)) or None)
             case "UPSTREAM":
                 return self.waiting(issue, On.UPSTREAM)
@@ -477,9 +515,9 @@ class Placing:
     def triaged(self, issue: Issue) -> Where:
         number, note = issue.number, issue.note
         if note.startswith(GOAL_PROPOSAL_NOTE):
-            return Yours(StepAction.ACCEPT, f"accept or decline the goal it proposes on {self.url(number)}")
+            return Yours(StepAction.ACCEPT, "accept or decline the goal it proposes")
         if POOL_REVIEW_NOTE in note:
-            return Yours(StepAction.DO, f"take or decline each proposal it lists: {self.url(number)}")
+            return Yours(StepAction.DO, "take or decline each proposal it lists")
         if issue.kept is not None:  # #2266: the maintainer keeps it open until a condition they named
             return Theirs(On.CHANGE, shortened(issue.kept))
         # a goal's plan that waits on the accept is its PLAN_OPEN row's, and an opportunity labelled planned has it
@@ -542,12 +580,12 @@ class Placing:
         if number in self.asked:
             return self.answer(number)
         if number in self.parked.merge:
-            return Yours(StepAction.MERGE, f"merge it once you have read it: {self.url(number)}")
+            return Yours(StepAction.MERGE, MERGE_READ)
         if number in people:
             who = people[number]
             mine = {str(f).removeprefix("@").casefold() for f in self.facts.maintainer}
             if p.maintainer and any(w.removeprefix("@").casefold() in mine for w in who.split()):  # D-153
-                return Yours(StepAction.MERGE, f"merge it once you have read it: {self.url(number)}")
+                return Yours(StepAction.MERGE, MERGE_READ)
             return Theirs(On.PERSON, who or None)
         if number in waits:
             refs = [ItemRef.parse(ref) for ref in waits[number]]
@@ -555,7 +593,7 @@ class Placing:
             return Theirs(On.ITEM, str(own[0])) if own else Theirs(On.UPSTREAM, str(refs[0]))
         rows = self.facts.rows
         if number in self.untrusted:
-            return Yours(StepAction.DO, f"review what an outsider opened: {self.url(number)}")
+            return Yours(StepAction.DO, REVIEW_OUTSIDER)
         if number in self.vetoed:
             return Agents(WorkKind.TRIAGE, 4)
         if number in named(rows, "LAND_DUE"):
@@ -667,6 +705,23 @@ def titles_of(facts: Facts) -> dict[int, str]:
     return found | dict(facts.titles)
 
 
+HANDS = frozenset({"GATE_IDLE", "GATE_RETRY", "GATE_NO_GITHUB"})  # rows whose subject is a hand's key
+
+
+def row_refs(repo: str, row: Row) -> tuple[ItemRef, ...]:
+    """#4016: the items a row is about: those its subject names, a hand's key included, and those of repo it lists"""
+    words = [word.strip(",:;()") for word in row.subject.split()]
+    subject = [ItemRef.parse(word, repo) for word in words if word.partition("#")[2].isdecimal()]
+    return tuple(dict.fromkeys((*subject, *(ItemRef(repo, n) for n in row.named))))
+
+
+def subject_of(row: Row) -> str:
+    """A row's subject with no state in it: a hand's key, such as `ISSUES NEW #7`, names those it was handed for"""
+    if row.state not in HANDS:
+        return row.subject
+    return " ".join(word for word in row.subject.split() if not (word.isupper() and word.replace("_", "").isalpha()))
+
+
 def row_said(row: Row) -> str:
     """A row in plain words, with what it is about: never its state's name. A PLUGIN_SHADOWING row's finding is its
     detail without the fix (#3818)"""
@@ -674,10 +729,10 @@ def row_said(row: Row) -> str:
     if row.finding:
         return f"{words}: {row.finding}"
     if row.state in TITLED:
-        return f"{words}: {row.subject}"
+        return f"{words}: {subject_of(row)}"
     fix = row.fix
     detail = row.detail if fix is None else row.detail.removesuffix(fix).rstrip("; ")
-    subject = "" if row.subject == detail.split(" ")[0] else row.subject  # a cycle's detail starts with it
+    subject = "" if row.subject == detail.split(" ")[0] else subject_of(row)  # a cycle's detail starts with it
     about = " ".join(part for part in (subject, detail) if part)
     return shortened(f"{words}: {about}", 400) if about else words
 
@@ -690,12 +745,12 @@ def reason_said(reason: Reason) -> str:
     return shortened(text.removesuffix(reason.fix).removesuffix("fix: ").rstrip(":; "), 400)
 
 
-def by_fix(reasons: Sequence[Reason]) -> list[Problem]:
+def by_fix(kind: ProblemKind, reasons: Sequence[Reason]) -> list[Problem]:
     """A notice per fix: one command that clears several findings is said once"""
     said: dict[str, list[str]] = {}
     for reason in reasons:
         said.setdefault(reason.fix, []).append(reason_said(reason))
-    return [Problem("; ".join(dict.fromkeys(texts)), fix) for fix, texts in said.items()]
+    return [Problem(kind, "; ".join(dict.fromkeys(texts)), fix) for fix, texts in said.items()]
 
 
 def row_steps(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
@@ -729,8 +784,9 @@ def row_steps(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
 ACTIONS = tuple(StepAction)
 
 
-def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
-    """The maintainer's steps, the one that frees most first, then by the kind of step, then the oldest item"""
+def yours_of(facts: Facts, placing: Placing, places: Mapping[int, Where]) -> list[YourStep]:
+    """The maintainer's steps: every accept after the others, since work that has started waits on those (#4016); in
+    each the one that frees most first, then by the kind of step, then the oldest item"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
     serves = serves_of(facts, places)
 
@@ -750,14 +806,20 @@ def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
             since(n, where.action),
             health_of(facts, n),
             serves.get(n),
+            placing.url(n),
+            placing.question(n) if where.action is StepAction.ANSWER else None,
+            facts.outsiders.get(n),
         )
         for n, where in places.items()
         if isinstance(where, Yours)
     ]
     found += row_steps(facts, places)
-    return sorted(
-        found, key=lambda s: (-s.frees, ACTIONS.index(s.action), 0 if s.ref is None else s.ref.number, s.title or "")
-    )
+
+    def order(step: YourStep) -> tuple[bool, int, int, int, str]:
+        number = 0 if step.ref is None else step.ref.number
+        return step.action is StepAction.ACCEPT, -step.frees, ACTIONS.index(step.action), number, step.title or ""
+
+    return sorted(found, key=order)
 
 
 def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
@@ -765,7 +827,14 @@ def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
     most, then the newest"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
     found = [
-        OthersWait(ref := ItemRef(facts.repo, n), titles.get(n), where.on, where.waits_for, behind.get(ref, 0))
+        OthersWait(
+            ref := ItemRef(facts.repo, n),
+            titles.get(n),
+            where.on,
+            where.waits_for,
+            behind.get(ref, 0),
+            facts.outsiders.get(n),
+        )
         for n, where in places.items()
         if isinstance(where, Theirs)
     ]
@@ -819,9 +888,8 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
 
     def add(number: int, kind: WorkKind, tier: int) -> None:
         ref = ItemRef(repo, number)
-        found.append(
-            (tier, -behind.get(ref, 0), number, Work(ref, titles.get(number), kind, *by(ref), serves.get(number)))
-        )
+        work = Work(ref, titles.get(number), kind, *by(ref), serves.get(number), facts.outsiders.get(number))
+        found.append((tier, -behind.get(ref, 0), number, work))
 
     for number, where in places.items():
         if isinstance(where, Agents):
@@ -1071,7 +1139,7 @@ def questions_room(facts: Facts) -> QuestionsRoom | None:
     return QuestionsRoom(agents.questions, len(named(facts.rows, "NEEDS_DECISION")))
 
 
-def row_notices(rows: Sequence[Row]) -> list[Problem]:
+def row_notices(repo: str, rows: Sequence[Row]) -> list[Problem]:
     """A notice per state, however many rows it has, so a week's stalled chains are one; a state this release
     doesn't know is one too"""
     listed: dict[str, list[Row]] = {}
@@ -1082,13 +1150,15 @@ def row_notices(rows: Sequence[Row]) -> list[Problem]:
     for state, of in listed.items():
         fixes = {r.fix for r in of}
         fix = of[0].fix if len(fixes) == 1 else None
+        kind = KINDS.get(state, ProblemKind.OTHER)
+        refs = tuple(dict.fromkeys(ref for r in of for ref in row_refs(repo, r)))
         if len(of) == 1:
-            found.append(Problem(row_said(of[0]), fix))
+            found.append(Problem(kind, row_said(of[0]), fix, refs))
             continue
         words = PLACES.get(state, (Place.NOTICE, None))[1] or f"the watch reports {state}"
-        subjects = ", ".join(r.subject for r in of[:3])
+        subjects = ", ".join(subject_of(r) for r in of[:3])
         more = f" and {len(of) - 3} more" if len(of) > 3 else ""
-        found.append(Problem(f"{words}: {subjects}{more}", fix))
+        found.append(Problem(kind, f"{words}: {subjects}{more}", fix, refs))
     return found
 
 
@@ -1096,8 +1166,8 @@ def checkout_notice(branch: str, value: str) -> Problem:
     """The local default branch against GitHub's, the command its check names given as the fix"""
     said, found, command = value.partition(": git ")
     if said.startswith("no local"):
-        return Problem(f"the checkout has no local {branch}")
-    return Problem(f"the checkout's {branch} is {said}", f"git {command}" if found else None)
+        return Problem(ProblemKind.CHECKOUT, f"the checkout has no local {branch}")
+    return Problem(ProblemKind.CHECKOUT, f"the checkout's {branch} is {said}", f"git {command}" if found else None)
 
 
 def check_notices(facts: Facts) -> list[Problem]:
@@ -1105,46 +1175,58 @@ def check_notices(facts: Facts) -> list[Problem]:
     its maintainer unloaded, a checkout behind GitHub's branch, a prune that fails"""
     found: list[Problem] = []
     for check in host_checks(facts):
+        kind = CHECK_KINDS[check.check]
         if check.check == "shipmill":
-            found += by_fix(check.yours)  # a hidden skill is its row's notice
+            found += by_fix(kind, check.yours)  # a hidden skill is its row's notice
             continue
         if check.state is GateState.OFF:
-            found.append(Problem("the gate's job on this host is not loaded, so it takes no work"))
+            found.append(Problem(kind, "the gate's job on this host is not loaded, so it takes no work"))
         elif check.check == "checkout" and check.value != "in sync" and not check.stuck:
             found.append(checkout_notice(facts.main.branch, check.value))
         elif not check.ok and not check.stuck and not check.yours:
             fixes = [*check.fixes, *(d.fix for d in check.details if d.fix is not None)]
-            found.append(Problem(f"{check.check}: {shortened(check.value, 400)}", next(iter(fixes), None)))
+            found.append(Problem(kind, f"{check.check}: {shortened(check.value, 400)}", next(iter(fixes), None)))
     return found
 
 
 def machinery_of(facts: Facts) -> Machinery:
     """What stops the factory, and what is worth knowing beside it"""
+    repo = facts.repo
     problems = [
-        Problem(row_said(r), row_fix(facts.repo, r))
+        Problem(KINDS[r.state], row_said(r), row_fix(repo, r), row_refs(repo, r))
         for r in facts.rows
         if PLACES.get(r.state, (Place.NOTICE, None))[0] is Place.PROBLEM
     ]
-    problems += [Problem(reason_said(r), r.fix) for c in host_checks(facts) for r in c.stuck]
-    notices = [Problem(note) for note in facts.notes]
-    notices += [Problem(f"the config's {key.what}", key.fix) for key in facts.refused]  # S-052-9
+    for check in host_checks(facts):
+        kind = CHECK_KINDS[check.check]
+        problems += [
+            Problem(kind, reason_said(r), r.fix, tuple(ItemRef(repo, n) for n in r.items)) for r in check.stuck
+        ]
+    notices = [Problem(ProblemKind.FAILED_READ, note) for note in facts.notes]
+    notices += [
+        Problem(ProblemKind.CONFIG_KEY, f"the config's {key.what}", key.fix) for key in facts.refused
+    ]  # S-052-9
     room = questions_room(facts)
     if room is not None and room.free:  # S-120-9
-        notices.append(Problem(room.text()))
+        notices.append(Problem(ProblemKind.QUESTIONS_LIMIT, room.text()))
     people = facts.agent_as_person
     if people is not None and people.urls:  # S-012-7
-        notices.append(Problem(f"{AGENT_AS_PERSON}: {people.summary()}", people.fix(facts.command)))
+        said = f"{AGENT_AS_PERSON}: {people.summary()}"
+        notices.append(Problem(ProblemKind.AGENT_AS_PERSON, said, people.fix(facts.command)))
     notices += check_notices(facts)
-    notices += [Problem(f"edits the gate set aside: {d.value}") for d in saved_edits(facts.gate)]  # D-251
+    edits = saved_edits(facts.gate)  # D-251
+    notices += [Problem(ProblemKind.SAVED_EDITS, f"edits the gate set aside: {d.value}") for d in edits]
     for offer in facts.upgrades:  # S-014-15: an offer to the maintainer, no verdict
-        link = f"{github(facts.repo)}/issues/{offer.issue}"
+        link = f"{github(repo)}/issues/{offer.issue}"
         fix = f"{facts.command} upgrade --apply {offer.upgrade.id}" if offer.issue is None else link
-        notices.append(Problem(f"a config upgrade is offered: {offer.upgrade.id}, {offer.upgrade.changes}", fix))
-    notices += row_notices(facts.rows)
+        said = f"a config upgrade is offered: {offer.upgrade.id}, {offer.upgrade.changes}"
+        refs = () if offer.issue is None else (ItemRef(repo, offer.issue),)
+        notices.append(Problem(ProblemKind.CONFIG_UPGRADE, said, fix, refs))
+    notices += row_notices(repo, facts.rows)
     return Machinery.of(problems, notices)
 
 
-def left_out(facts: Facts, places: Mapping[int, Where], yours: Sequence[YourStep]) -> tuple[str, ...]:
+def left_out(facts: Facts, places: Mapping[int, Where], yours: Sequence[YourStep]) -> tuple[Gap, ...]:
     """What the answer says that it doesn't know: what the run skipped, how many open items a goal's count may miss,
     and how many questions have no date (#4015)"""
     goals = len(goals_unread(facts, places)) if facts.goals else 0
@@ -1153,15 +1235,16 @@ def left_out(facts: Facts, places: Mapping[int, Where], yours: Sequence[YourStep
         undated = sum(1 for step in yours if step.action is StepAction.ANSWER and step.since is None)
     return (
         *facts.skipped,
-        *([f"the goals of {goals} open item{'' if goals == 1 else 's'}"] if goals else []),
-        *([f"since when {undated} question{' waits' if undated == 1 else 's wait'}"] if undated else []),
+        *([Gap.of(GapPart.ITEM_GOALS, goals)] if goals else []),
+        *([Gap.of(GapPart.QUESTION_DATES, undated)] if undated else []),
     )
 
 
 def report(facts: Facts) -> Report:
     """The whole answer over the facts, every group with every item"""
-    places = Placing(facts).places()
-    runs, yours = running_of(facts), yours_of(facts, places)
+    placing = Placing(facts)
+    places = placing.places()
+    runs, yours = running_of(facts), yours_of(facts, placing, places)
     return Report(
         facts.repo,
         runs,

@@ -36,6 +36,8 @@ from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
+from shipmill.domain.author import trusted
+from shipmill.domain.author import unread as unread_permission
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_host, watch_waits
 from shipmill.domain.gate.app_identity import Identity
@@ -47,10 +49,9 @@ from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWal
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.status_report import (
     DEFAULT_LIMIT,
-    DIRECTION_READ,
-    LIST_READ,
-    RUNS_READ,
     DefaultBranch,
+    Gap,
+    GapPart,
     Goal,
     LastLanded,
     Limit,
@@ -73,7 +74,7 @@ from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.item_rules import remark_verdicts
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import PLANNED, UPGRADE
-from shipmill.domain.items.listing import Listing, RecordedWaits
+from shipmill.domain.items.listing import Listed, Listing, RecordedWaits
 from shipmill.domain.items.pull_plan import goals_served
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.reference import ItemRef
@@ -292,8 +293,9 @@ class Needs:
 
     @property
     def listed(self) -> bool:
-        """#3992: the open items' list: how each pull request and the default branch stand"""
-        return self._of(Section.WAITS_ON_YOU, Section.DEFAULT_BRANCH)
+        """#3992: the open items' list: how each pull request and the default branch stand, and who opened each item
+        (#4016)"""
+        return self._of(*ITEM_PARTS, Section.DEFAULT_BRANCH)
 
     @property
     def runs(self) -> bool:
@@ -302,8 +304,9 @@ class Needs:
 
     @property
     def maintainer(self) -> bool:
-        """Who the maintainer is, which can take a read of the host's gh login: whose step a parked pull request is"""
-        return self._of(Section.WAITS_ON_YOU, Section.WAITS_ON_OTHERS)
+        """Who the maintainer is, which can take a read of the host's gh login: whose step a parked pull request is, and
+        that an item they opened is no outsider's (#4016)"""
+        return self._of(*ITEM_PARTS)
 
     @property
     def goals(self) -> bool:
@@ -347,13 +350,9 @@ class Needs:
             return (*found, "shipmill")
         return (*found, "plugin") if self._of(Section.WAITS_ON_YOU) else found
 
-    def unread(self, parts: Sequence[str]) -> tuple[str, ...]:
-        """Which of the parts no read covers are missing from what is asked"""
-        if self._of(Section.GOALS) and self.section is not None:
-            return tuple(part for part in parts if part != status_facts.REST_READ)
-        if self.section is Section.DEFAULT_BRANCH:
-            return tuple(part for part in parts if part == LIST_READ)
-        return () if self.section in (Section.RUNNING, Section.LAST_LANDED) else tuple(parts)
+    def gaps(self, found: Sequence[Gap]) -> tuple[Gap, ...]:
+        """#4016: those of found that leave what is asked incomplete"""
+        return tuple(gap for gap in found if self._of(*gap.sections))
 
 
 # -- this host's gate records ---------------------------------------------------------------
@@ -480,11 +479,11 @@ class Status(ops.Result):
     releases: Releases
     machinery: Machinery
     complete: bool
-    unread: tuple[str, ...]
+    unread: tuple[Gap, ...]
     folded: int
     unplaced: int
     default_branch: DefaultBranch
-    skipped: tuple[str, ...]
+    skipped: tuple[Gap, ...]
     oldest_fact_at: dt.datetime | None
 
     @classmethod
@@ -504,8 +503,8 @@ class StatusSection(ops.Result, Keyed):
     section: Section
     value: object
     complete: bool
-    unread: tuple[str, ...]
-    skipped: tuple[str, ...]
+    unread: tuple[Gap, ...]
+    skipped: tuple[Gap, ...]
     oldest_fact_at: dt.datetime | None
 
     def record(self) -> dict[str, object]:
@@ -519,9 +518,11 @@ class StatusSection(ops.Result, Keyed):
 
     @classmethod
     def of(cls, found: Report, section: Section, limit: Limit) -> StatusSection:
-        complete = not found.unread and not (section in ITEM_PARTS and found.unplaced)
+        needs = Needs(section)
+        unread, skipped = needs.gaps(found.unread), needs.gaps(found.skipped)
+        complete = not unread and not (section in ITEM_PARTS and found.unplaced)
         value = getattr(found.cut(limit), section.value)
-        return cls(NAME, found.repo, section, value, complete, found.unread, found.skipped, found.oldest_fact_at)
+        return cls(NAME, found.repo, section, value, complete, unread, skipped, found.oldest_fact_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -580,7 +581,7 @@ class Found:
     issues: Sequence[TriageRow] = ()
     pulls: Sequence[KeptPull] = ()
     people: Flagged | None = None
-    unread: tuple[str, ...] = ()
+    unread: tuple[Gap, ...] = ()
     oldest: dt.datetime | None = None
     unplaced: tuple[int, ...] = ()
     goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
@@ -799,11 +800,35 @@ def direction_goals(git: Git, repo: str) -> tuple[GoalSeen, ...]:
     return tuple(found)
 
 
+def outsiders(listed: Mapping[int, Listed], bot: str | None, maintainer: Sequence[Filler]) -> dict[int, bool]:
+    """#4016: whether an outsider opened each item, as the open items' list has its author (D-16), with no read of the
+    author's permission, which would take a call each (D-223): a member whose membership is private reads as one,
+    unless they are the maintainer. An App's item is left out while the App's own login isn't known here"""
+    mine = {str(filler).removeprefix("@").casefold() for filler in maintainer}
+    mine |= set() if bot is None else {bot.casefold()}
+    found = {}
+    for number, item in listed.items():
+        author = item.author
+        if author is None or (author.bot and bot is None):
+            continue
+        known = author.login.casefold() in mine
+        found[number] = not (known or trusted(author.association, author.login, author.bot, unread_permission))
+    return found
+
+
+# how a part `status_facts` names is said to be missing (#4016)
+UNREAD_PARTS: Mapping[str, tuple[GapPart, ...]] = {
+    status_facts.FULL_READ: (GapPart.GOALS_REPORT, GapPart.WATCH_REST),
+    status_facts.GOALS_READ: (GapPart.GOALS_REPORT,),
+    status_facts.REST_READ: (GapPart.WATCH_REST,),
+}
+
+
 def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) -> Found:
     """#3843: the answer's facts from what this host keeps. loop: the rows of the gate's own files, read now;
     tag: `checked_tag`"""
     shown = status_facts.together(repo, kept, tag)
-    unread = tuple(part.name for part in shown.parts if part.at is None)
+    unread = tuple(Gap.of(one) for part in shown.parts if part.at is None for one in UNREAD_PARTS[part.name])
     oldest = min((part.at for part in shown.parts if part.at is not None), default=None)
     return Found(
         (*shown.rows, *loop), shown.issues, shown.pulls, shown.people, unread, oldest, shown.unplaced, shown.goals_at
@@ -915,7 +940,9 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
                 titled = load_titles(state)
             except (ShipmillError, OSError) as exc:
                 notes.append(f"the landed titles weren't read, so the last landed has none: {first_line(exc)}")
-        listed = {} if kept.open is None else kept.open.listing.items
+        health = kept.open if answered else fresh_list  # a live read never says how things stood before it
+        opened = health or kept.open
+        listed = {} if opened is None else opened.listing.items
         rows, failed = host_rows(repo, top, now, host, needs.host_sections)
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
         if "plugin" in failed:
@@ -932,17 +959,16 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
                 flight = kept_flight(gate, state)
             except CHECK_FAILURES as exc:  # D-55: a record that can't be read is said, never the report's end
                 notes.append(f"the gate's journal wasn't read, so no landed pull request is named: {first_line(exc)}")
-        health = kept.open if answered else fresh_list  # a live read never says how things stood before it
         # #4015: without the list or a full read, no open pull request is known, so nothing can be counted
         items_read = not answered or kept.open is not None or kept.report is not None
-        unlisted = (needs.listed and health is None) or (needs.items and not items_read)
-        unread = (*found.unread, LIST_READ) if unlisted else found.unread
+        unlisted = health is None and (needs.listed or (answered and needs.items))
+        unread = (*found.unread, *([Gap.of(GapPart.OPEN_ITEMS)] if unlisted else []))
         goals: tuple[GoalSeen, ...] = ()
         if needs.goals:
             try:
                 goals = direction_goals(git, repo)
             except ShipmillError as exc:
-                unread = (*unread, DIRECTION_READ)
+                unread = (*unread, Gap.of(GapPart.DIRECTION))
                 notes.append(f"the goals weren't read: {first_line(exc)}")
         known = Cached()
         if needs.cached:
@@ -953,7 +979,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         asked_: Mapping[int, dt.datetime] | None = None
         if needs.questions:
             asked_ = {**(first_seen(state, notes) if here and state is not None else {}), **known.asked}
-        skipped = (RUNS_READ,) if answered and needs.runs else ()
+        skipped = (Gap.of(GapPart.WORKFLOW_RUNS),) if answered and needs.runs else ()
+        maintainer = maintainer_of(roles()) if needs.maintainer else ()
         facts = Facts(
             repo=repo,
             rows=(*found.rows, *rows),
@@ -971,7 +998,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             else (),
             autonomy=AutonomyPolicy() if settings is None else settings.autonomy,
             refused=() if settings is None else settings.refused,  # S-052-9, R-16: as policy.load refused them
-            maintainer=maintainer_of(roles()) if needs.maintainer else (),
+            maintainer=maintainer,
             released=not found.unread or kept.report is not None,
             releases_off=settings is not None and settings.mode is ReleaseMode.OFF,
             stable_releases=settings is not None
@@ -979,6 +1006,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             and Lane.STABLE in settings.lanes,
             items_read=items_read,
             titles={n: i.title for n, i in listed.items()},
+            outsiders=outsiders(listed, bot, maintainer),
             planned=frozenset(n for n, i in listed.items() if PLANNED in i.labels),
             unplaced={n: listed[n].kind for n in found.unplaced},
             here=here,
@@ -992,7 +1020,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             requests={} if health is None else {n: health.listing.items[n] for n in health.requests},
             base=None if health is None else health.listing.default,
             skipped=skipped,
-            unread=needs.unread(unread),
+            unread=needs.gaps(unread),
             oldest=oldest_of(found.oldest, health if needs.listed else None),
             notes=tuple(notes),
         )

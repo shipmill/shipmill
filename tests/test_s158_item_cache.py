@@ -635,12 +635,20 @@ def test_s158_27_the_list_read_reads_a_pulls_head_and_rollup() -> None:
         "isCrossRepository": False,
         "createdAt": iso(T0),
         "mergeable": "CONFLICTING",
+        "author": {"__typename": "Bot", "login": "gate"},
+        "authorAssociation": "NONE",
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
     }
     found = item_list.listed(node, Kind.PULL)
     assert (found.head, found.rollup) == (HEAD_A, items_item.Rollup.FAILURE)
     assert (found.branch, found.fork) == ("fix/x", False)  # S-161-4: the stack clause's head branch
     assert (found.opened, found.conflicts) == (T0, True)  # #3992
+    assert found.author == domain_author.Author("gate[bot]", domain_author.Association.NONE, bot=True)  # #4016
+    ghost = item_list.listed({**node, "author": None}, Kind.PULL).author
+    assert ghost == domain_author.Author("ghost", domain_author.Association.NONE)
+    for wrong in ({"author": "amy"}, {"author": {"login": None}}, {"authorAssociation": "FRIEND"}):
+        with pytest.raises(ShipmillError, match="author"):
+            item_list.listed({**node, **wrong}, Kind.PULL)
     assert item_list.listed({**node, "mergeable": "UNKNOWN"}, Kind.PULL).conflicts is None
     with pytest.raises(ShipmillError, match="mergeable"):
         item_list.listed({**node, "mergeable": "MAYBE"}, Kind.PULL)

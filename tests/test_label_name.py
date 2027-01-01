@@ -217,6 +217,7 @@ def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
     node |= {"headRefOid": "a" * 40, "commits": {"nodes": []}}  # S-158-27: a pull request's head
     node |= {"headRefName": "fix/x", "isCrossRepository": False}  # S-161-4: its head branch
     node |= {"createdAt": "2026-12-13T00:00:00Z", "mergeable": "UNKNOWN"}  # #3992
+    node |= {"author": None, "authorAssociation": "NONE"}  # #4016: a deleted account's
     found = item_list.listed(node, items_kind.Kind.PULL)
     assert found.labels == Labels.of(["bug"]) and found.labels.names == ("Bug",)
 

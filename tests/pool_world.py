@@ -85,6 +85,9 @@ def gnode(
     }
 
 
+LISTED_AUTHOR = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation": "MEMBER"}  # #4016
+
+
 def pnode(
     number: int, body: str = "", *, closes: tuple[int, ...] = (), updated: str = "2026-12-01T00:00:00Z"
 ) -> dict[str, Any]:
@@ -143,6 +146,7 @@ class Forge:
             | {"headRefOid": n.get("headRefOid", "a" * 40), "commits": {"nodes": []}}  # S-158-27
             | {"headRefName": f"branch-{n['number']}", "isCrossRepository": False}  # S-161-4
             | {"createdAt": "2026-12-01T00:00:00Z", "mergeable": "MERGEABLE"}  # #3992
+            | LISTED_AUTHOR
             for n in self.pulls.values()
         ]
         if self.record is not None:
@@ -178,6 +182,7 @@ class Forge:
             "updatedAt": n["updatedAt"],
             "labels": n["labels"],
             "blockedBy": {**n["blockedBy"], "pageInfo": {"hasNextPage": False, "endCursor": None}},
+            **LISTED_AUTHOR,
         }
 
     def record_as_issue(self) -> dict[str, Any]:

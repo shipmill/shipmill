@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate.session_waits import Wait
-from shipmill.domain.gate.status_report import LIST_READ, GoalState, On, OpenWork, OthersWait, Report, Section
+from shipmill.domain.gate.status_report import Gap, GapPart, GoalState, On, OpenWork, OthersWait, Report, Section
 from shipmill.ops.status_report import GoalSeen, Issue, Row, report
 from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 from shipmill.store.kept_report import REPORT, save_report, save_walk
@@ -38,7 +38,7 @@ def test_s009_52_with_no_items_goals_known_a_goals_count_is_null_and_the_text_sa
         given = facts(issues=issues, goals=GOALS, serves=serves)
         found = report(given)
         assert [g.open_work for g in found.goals] == [None, None]
-        assert found.skipped == ("the goals of 2 open items",)
+        assert found.skipped == (Gap.of(GapPart.ITEM_GOALS, 2),)
         text = lines(given)
         assert "    G-1 unread, its open items not read: one" in text and not any("0 open" in line for line in text)
 
@@ -47,7 +47,7 @@ def test_s009_52_a_count_that_misses_items_says_how_many_beside_it() -> None:
     given = facts(issues=[Issue(5, "NEW"), Issue(6, "NEW")], unplaced={9: None}, goals=GOALS, serves={5: ("G-1",)})
     found = report(given)
     assert [g.open_work for g in found.goals] == [OpenWork(1, (ref(5),), 2), OpenWork(0, (), 2)]
-    assert found.skipped == ("the goals of 2 open items",)  # the one no read has placed is open too
+    assert found.skipped == (Gap.of(GapPart.ITEM_GOALS, 2),)  # the one no read has placed is open too
     assert "    G-2 unread, 0 open and 2 not read: two" in lines(given)
 
 
@@ -85,7 +85,7 @@ def test_s009_52_the_gates_readings_alone_give_a_goal_no_count(tmp_path: Path) -
     given, _ = no_live(tmp_path)
     for argv in ((), ("--section", "goals")):
         answer = shipmill(given, "--repo", str(root), "status", "--json", *argv).answer
-        assert LIST_READ in answer["unread"] and not answer["complete"]
+        assert "open_items" in [gap["part"] for gap in answer["unread"]] and not answer["complete"]
         assert {goal["id"]: goal["open_work"] for goal in answer["goals"]} == {"G-1": None, "G-2": None}
 
 
@@ -178,9 +178,9 @@ def test_s009_54_a_standing_measure_with_no_measure_to_read_is_unmeasured_never_
 def test_s009_55_a_question_with_no_date_is_counted_as_one() -> None:
     dated = {5: NOW, 6: NOW}
     assert report(facts(issues=ASKED, asked=dated)).skipped == ()
-    assert report(facts(issues=ASKED, asked={5: NOW})).skipped == ("since when 1 question waits",)
+    assert report(facts(issues=ASKED, asked={5: NOW})).skipped == (Gap.of(GapPart.QUESTION_DATES, 1),)
     none = report(facts(issues=ASKED))
-    assert none.skipped == ("since when 2 questions wait",) and none.complete
+    assert none.skipped == (Gap.of(GapPart.QUESTION_DATES, 2),) and none.complete
     assert "  not read: since when 2 questions wait" in text_of(none)
     assert report(facts(issues=ASKED, asked=None)).skipped == ()  # a part that prints no question
 
@@ -197,16 +197,19 @@ def test_s009_55_the_gates_record_dates_a_question_the_cache_has_no_time_of(tmp_
         found: dict[str, object] = shipmill(given, "--repo", str(root), "status", "--json", *argv).answer
         return found
 
+    def counted(answer: dict[str, object]) -> list[tuple[str, int | None]]:
+        return [(gap["part"], gap["count"]) for gap in answer["skipped"]]  # type: ignore[attr-defined]
+
     for argv in ((), ("--section", Section.WAITS_ON_YOU.value)):
         answer = asked(*argv)
         steps = answer["waits_on_you"]["items"]  # type: ignore[index]
         assert {s["ref"]: s["since"] for s in steps if s["ref"]} == {f"{REPO}#5": seen.isoformat(), f"{REPO}#6": None}
-        assert "since when 1 question waits" in answer["skipped"]  # type: ignore[operator]
+        assert ("question_dates", 1) in counted(answer)
     assert asked("--section", Section.NEXT.value)["skipped"] == []
 
     (state / DECISIONS).write_text(json.dumps({"x": 1}), encoding="utf-8")
     broken = asked()
-    assert "since when 2 questions wait" in broken["skipped"]  # type: ignore[operator]
+    assert ("question_dates", 2) in counted(broken)
     notices = [notice["what"] for notice in broken["machinery"]["notices"]]  # type: ignore[index]
     assert any("the gate's record of the questions wasn't read" in what for what in notices)
 

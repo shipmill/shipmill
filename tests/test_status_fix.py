@@ -107,7 +107,7 @@ def test_s011_12_every_stuck_or_waiting_reason_has_a_fix_the_summary_shows(found
         assert f"{FIX}{problem.fix}" in text
     for step in done.waits_on_you.items:
         assert step.step.strip(), step
-        assert f"      {step.step}" in text
+        assert any(line.startswith(f"      {step.step}") for line in text)
 
 
 def test_s011_12_a_reason_without_a_fix_cant_be_built() -> None:

@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.commands import status
 from shipmill.domain.gate.gate_records import InFlight, Landed, TickRecord
-from shipmill.domain.gate.status_report import DIRECTION_READ, Section
+from shipmill.domain.gate.status_report import Section
 from shipmill.domain.gate.watch_row import made
 from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.listing import Listing, RecordedWaits
@@ -102,7 +102,7 @@ def test_s009_43_next_alone_says_that_the_direction_cant_be_read(tmp_path: Path)
     root, given = directed(tmp_path, DIRECTION.replace("- G-2: ", "- G-1: ")), kept_host(tmp_path)
     for argv in ((), ("--section", "next"), ("--section", "goals")):
         found = answer(given, root, *argv)
-        assert (found["unread"], found["complete"]) == ([DIRECTION_READ], False), argv
+        assert ([gap["part"] for gap in found["unread"]], found["complete"]) == (["direction"], False), argv  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("live", [False, True])

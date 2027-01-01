@@ -21,7 +21,7 @@ from shipmill.commands.state_watch import Watch
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.launchd_job import DEFAULT_TOOL, OLD_TOOL
 from shipmill.domain.gate.plugin_install import GateCli, publish_fix
-from shipmill.domain.gate.status_report import Problem, StatusVerdict
+from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call
@@ -190,7 +190,7 @@ def test_status_reads_the_row_as_a_notice_with_its_fix_and_no_verdict(ws: Module
     found = facts(parsed[0])
     done = report(found)
     said = f"PyPI was not read yet for a new release: shipmill=={version} waits for PyPI; not read: worktrees"
-    assert done.machinery.notices == (Problem(said, row.fix),)
+    assert done.machinery.notices == (Problem(ProblemKind.RELEASE, said, row.fix),)
     assert (done.verdict, done.machinery.problems, done.waits_on_you.total) == (StatusVerdict.IDLE, (), 0)
     text = lines(found)
     assert text[text.index(f"    notice: {said}") + 1] == f"      fix: {row.fix}"

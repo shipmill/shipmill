@@ -229,8 +229,10 @@ def test_s169_31_a_check_that_fails_to_run_makes_the_verdict_stuck_and_the_repor
     answer = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
     assert answer["verdict"] == "STUCK" and answer["machinery"]["ok"] is False
     failed = {
+        "kind": "sessions",
         "what": "the factory check sessions failed to run: claude agents failed",
         "fix": f"{cli_command()} factory",
+        "refs": [],
     }
     assert failed in answer["machinery"]["problems"]
 
@@ -262,7 +264,9 @@ def test_s169_31_json_is_one_object_with_the_verdict_and_each_part(tmp_path: Pat
         "oldest_fact_at",
     }
     assert answer["verdict"] == "STUCK"
-    assert answer["machinery"]["problems"] == [{"what": f"the release run failed: {REPO} failed", "fix": "rerun it"}]
+    assert answer["machinery"]["problems"] == [
+        {"kind": "release", "what": f"the release run failed: {REPO} failed", "fix": "rerun it", "refs": []}
+    ]
 
 
 def test_s169_31_text_is_the_heading_and_the_summary(tmp_path: Path) -> None:
@@ -392,7 +396,12 @@ def test_3237_a_checkout_behind_origin_is_read_by_origins_config(tmp_path: Path)
     assert not (root / ".github" / "shipmill.toml").exists()
     reads = Reads((OPEN, VERSION), pulls=PULLS)
     answer = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
-    behind = {"what": "the checkout's main is 1 behind", "fix": f"git -C {root} pull --ff-only"}
+    behind = {
+        "kind": "checkout",
+        "what": "the checkout's main is 1 behind",
+        "fix": f"git -C {root} pull --ff-only",
+        "refs": [],
+    }
     assert behind in answer["machinery"]["notices"]
     assert [(w["ref"], w["kind"]) for w in answer["next"]["items"]] == [(f"{REPO}#8", "land")]
     (config,) = reads.configs

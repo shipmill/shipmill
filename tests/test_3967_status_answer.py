@@ -18,6 +18,8 @@ from shipmill.domain.gate.gate_records import Running
 from shipmill.domain.gate.status_report import (
     CommitChecks,
     DefaultBranch,
+    Gap,
+    GapPart,
     Goal,
     GoalState,
     LastLanded,
@@ -28,6 +30,7 @@ from shipmill.domain.gate.status_report import (
     OpenWork,
     OthersWait,
     Problem,
+    ProblemKind,
     PullHealth,
     Releases,
     Report,
@@ -262,7 +265,7 @@ RUN = LiveRun(RunKind.SESSION, "gate session 1234", (ref(6),), NOW)
 
 def test_s009_39_the_verdict_is_the_first_that_holds() -> None:
     holding: dict[str, object] = {
-        "machinery": Machinery.of([Problem("the release run failed")], []),
+        "machinery": Machinery.of([Problem(ProblemKind.RELEASE, "the release run failed")], []),
         "waits_on_you": WaitsOnYou.of([STEP]),
         "running": (RUN,),
         "next": NextWork.of([WORK]),
@@ -273,7 +276,7 @@ def test_s009_39_the_verdict_is_the_first_that_holds() -> None:
         assert found.action is (verdict is not StatusVerdict.WORKING or "next" in holding)
         holding.pop(next(iter(holding)))
     assert made().verdict is StatusVerdict.IDLE and not made().action
-    assert made(unread=("goals and plans",)).verdict is StatusVerdict.UNKNOWN
+    assert made(unread=(Gap.of(GapPart.GOALS_REPORT),)).verdict is StatusVerdict.UNKNOWN
     assert not made(running=(RUN,)).action
 
 
@@ -282,7 +285,7 @@ def test_s009_39_a_pull_request_parked_for_the_maintainer_waits_on_them_and_noth
     plan = Row("PLANS", REPO, "PLAN_DUE G-1", True)
     found = report(facts(row, plan, pulls=[pull(8, maintainer=True)], maintainer=(AMY,)))
     assert found.verdict is StatusVerdict.WAITS_ON_YOU and found.summary == "1 to merge"
-    assert steps(found) == [("merge", f"{REPO}#8", f"merge it once you have read it: {URL}/pull/8")]
+    assert steps(found) == [("merge", f"{REPO}#8", "merge it once you have read it")]
     assert found.running == ()
     (work,) = found.next.items
     assert (work.ref, work.title, work.taken_by) == (None, "G-1 has no plan of work", TakenBy.NOBODY)
@@ -298,16 +301,17 @@ def test_s009_39_a_newer_release_is_a_notice_and_gives_no_verdict() -> None:
 
 
 def test_3965_goals_never_read_are_named_and_no_verdict_says_there_is_nothing_to_do() -> None:
-    unread = facts(unread=("goals, plans, stalled chains and the rest",))
+    unread = facts(unread=(Gap.of(GapPart.GOALS_REPORT), Gap.of(GapPart.WATCH_REST)))
     found = report(unread)
     assert (found.verdict, found.complete) == (StatusVerdict.UNKNOWN, False)
     text = "\n".join(lines(unread))
-    assert "not read: goals, plans, stalled chains and the rest" in text and "status --fresh" in text
+    unread_parts = "goals and plans; stalled chains, environments, milestones and the rest"
+    assert f"never read here: {unread_parts}" in text and "status --fresh" in text
     assert "  nothing to do" not in lines(unread)
     assert "  nothing to do" in lines(facts())
 
 
-def test_s009_39_a_step_frees_every_item_behind_it_and_the_one_that_frees_most_is_first() -> None:
+def test_s009_39_a_step_frees_every_item_behind_it_and_an_accept_comes_after_every_other() -> None:
     issues = [
         Issue(1, "BLOCKED", SELF_FOUND),
         Issue(2, "BLOCKED", SELF_FOUND),
@@ -317,8 +321,8 @@ def test_s009_39_a_step_frees_every_item_behind_it_and_the_one_that_frees_most_i
     ]
     found = report(facts(issues=issues))
     assert [(str(s.ref), s.frees) for s in found.waits_on_you.items] == [
-        (f"{REPO}#2", 2),
         (f"{REPO}#5", 0),
+        (f"{REPO}#2", 2),
         (f"{REPO}#1", 0),
     ]
     loop = {ref(1): (ref(2),), ref(2): (ref(1), ref(2))}
@@ -545,7 +549,7 @@ def test_s009_42_the_goals_come_from_the_direction_at_origin_and_a_broken_one_is
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     answer = shipmill(host(tmp_path, Reads((OPEN, VERSION))), "--repo", str(root), "status", "--json").answer
     assert answer["goals"] == [] and answer["complete"] is False
-    assert answer["unread"] == ["the direction, docs/product.md"]
+    assert [gap["part"] for gap in answer["unread"]] == ["direction"]
     assert any("product check" in notice["what"] for notice in answer["machinery"]["notices"])
     assert answer["releases"] == "off"  # #3954: NEEDED's mode = "off"
 
@@ -606,7 +610,9 @@ def test_s009_37_a_red_default_branch_is_work_only_when_an_agent_can_take_it() -
     found = report(facts(red))
     assert (found.next.total, found.verdict) == (0, StatusVerdict.IDLE)
     (notice,) = found.machinery.notices
-    assert notice == Problem("the default branch is red: main@abc1234 rerun running", "wait for the rerun")
+    assert notice == Problem(
+        ProblemKind.DEFAULT_BRANCH, "the default branch is red: main@abc1234 rerun running", "wait for the rerun"
+    )
     (work,) = report(facts(dataclasses.replace(red, agent=True))).next.items
     assert (work.kind, work.taken_by) == (WorkKind.BUILD, TakenBy.GATE)
 

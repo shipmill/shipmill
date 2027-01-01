@@ -15,8 +15,9 @@ from shipmill.domain.gate.bucket import HOST
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.host_pause import HostPause, Rate
-from shipmill.domain.gate.status_report import Problem, StatusVerdict
+from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict
 from shipmill.domain.items.item import MergeState
+from shipmill.domain.reference import ItemRef
 from shipmill.forge.budget import Budget
 from shipmill.forge.host_rate import rate_of
 from shipmill.ops.status_report import Pull, Row, report
@@ -163,7 +164,7 @@ def test_s095_8_the_watch_prints_gate_paused_for_a_host_pause(ws: ModuleType, fo
 def test_s095_8_status_names_the_hosts_pause() -> None:
     disk = Row("GATE_PAUSED", "disk", "until 2.0 GiB free: no space left on device", False, fix="free space")
     paused = "the gate starts no session for now: disk until 2.0 GiB free: no space left on device"
-    assert report(facts(disk)).machinery.notices == (Problem(paused, "free space"),)
+    assert report(facts(disk)).machinery.notices == (Problem(ProblemKind.GATE_PAUSED, paused, "free space"),)
 
 
 # -- S-095-9: a session whose every GitHub call failed ends no_github, save GitHub's rate limit (D-147)
@@ -182,7 +183,7 @@ def test_s095_9_status_and_the_watch_name_the_dead_end_with_its_fix(ws: ModuleTy
     found = report(facts(gate=gate(job=job(last=last))))
     assert found.verdict is StatusVerdict.STUCK
     what = f"the gate: {last.removesuffix(f'; fix: {NO_GITHUB_FIX}')}"
-    assert found.machinery.problems == (Problem(what, NO_GITHUB_FIX),)
+    assert found.machinery.problems == (Problem(ProblemKind.GATE, what, NO_GITHUB_FIX),)
     (row,) = ws.dead_rows("l", f"{last}\n", "/logs/gate.log")
     assert row.fix == NO_GITHUB_FIX
 
@@ -212,5 +213,6 @@ def test_s095_9_the_watch_and_status_name_an_item_whose_session_never_reached_gi
     pulls = facts(
         Row("PRS_OPEN", REPO, "#9", False, named=(9,)), named, pulls=[Pull(9, False, MergeState.CLEAN, "main")]
     )
-    dead = Problem(f"a session never reached GitHub: PRS_OPEN #9 {row.detail}", row.fix)
+    said = f"a session never reached GitHub: #9 {row.detail}"  # #4016: never the watch's word for it
+    dead = Problem(ProblemKind.SESSION_WITHOUT_GITHUB, said, row.fix, (ItemRef(REPO, 9),))
     assert report(pulls).machinery.notices == (dead,)

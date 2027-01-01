@@ -26,7 +26,7 @@ from shipmill.ops.status_report import Pull, Row, report
 from . import reviews, watch_out
 from .status_said import steps
 from .test_status_picture import REPO as STATUS_REPO
-from .test_status_picture import URL, facts
+from .test_status_picture import facts
 
 REPO = "o/r"
 BOT = "shipmill-demo[bot]"
@@ -230,5 +230,5 @@ def test_2857_status_reads_a_ready_pr_the_watch_lists_open_as_the_gates_work_not
     # the one the watch lists TO_MERGE is still yours
     parked = Row("PRS_PARKED", STATUS_REPO, "TO_MERGE #409", False, to_merge=(409,))
     done = report(facts(Row("PRS_OPEN", STATUS_REPO, "#408", False, named=(408,)), parked, pulls=pulls))
-    assert steps(done) == [("merge", f"{STATUS_REPO}#409", f"merge it once you have read it: {URL}/pull/409")]
+    assert steps(done) == [("merge", f"{STATUS_REPO}#409", "merge it once you have read it")]
     assert list(done.next.items) == to_land[:1]

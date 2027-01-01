@@ -14,12 +14,13 @@ from shipmill import UVX
 from shipmill.commands._doctor.row import Row
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.status_report import Problem, StatusVerdict
+from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import UPGRADE, UPGRADE_LATER
 from shipmill.domain.items.labelled_issue import LabelledIssue
 from shipmill.domain.marks import config_marks
 from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.version import Version
 from shipmill.domain.release.workflow_run import Forbidden
@@ -464,10 +465,17 @@ def test_doctor_says_when_it_cant_read_the_upgrade_issues(repo: Repo) -> None:
 
 def test_s014_15_status_lists_each_pending_upgrade_with_its_issue_or_the_apply_command() -> None:
     found = report(facts(upgrades=[Offer(FRAGMENTS, None), Offer(OTHER, 42)]))
-    offered = "a config upgrade is offered: "
+    offered, kind = "a config upgrade is offered: ", ProblemKind.CONFIG_UPGRADE
     assert found.machinery.notices == (
-        Problem(f"{offered}changelog-fragments, {FRAGMENTS.changes}", "shipmill upgrade --apply changelog-fragments"),
-        Problem(f"{offered}other-upgrade, {OTHER.changes}", f"https://github.com/{REPO}/issues/42"),
+        Problem(
+            kind, f"{offered}changelog-fragments, {FRAGMENTS.changes}", "shipmill upgrade --apply changelog-fragments"
+        ),
+        Problem(
+            kind,
+            f"{offered}other-upgrade, {OTHER.changes}",
+            f"https://github.com/{REPO}/issues/42",
+            (ItemRef(REPO, 42),),
+        ),
     )
     assert found.verdict is StatusVerdict.IDLE  # an offer, not a reason for the verdict
 
