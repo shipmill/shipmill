@@ -20,7 +20,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -73,7 +73,7 @@ from shipmill.domain.items import label as label_names
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.item_rules import remark_verdicts
-from shipmill.domain.items.item_text import same_login
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import PLANNED, UPGRADE
 from shipmill.domain.items.listing import Listed, Listing, RecordedWaits
@@ -104,7 +104,6 @@ from shipmill.ops.host_checks import (
 )
 from shipmill.ops.item_answer import direction_of
 from shipmill.ops.status_report import MAINTAINER_LABELS, READY_LABEL, Facts, GoalSeen, report, works
-from shipmill.ops.status_report import named as rows_named
 from shipmill.policy import requires, role_table
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Filler, RolesConfig
 from shipmill.policy.autonomy import AutonomyPolicy
@@ -589,7 +588,6 @@ class Found:
     oldest: dt.datetime | None = None
     unplaced: tuple[int, ...] = ()
     goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
-    untrusted: frozenset[int] = frozenset()  # #4027: the issues the gate's own read leaves to a person (D-16)
 
 
 def gate_here(gate: Gate, state: Path | None) -> bool:
@@ -805,29 +803,33 @@ def direction_goals(git: Git, repo: str) -> tuple[GoalSeen, ...]:
     return tuple(found)
 
 
-def shipmills_own(found: Found) -> frozenset[int]:
-    """#4027: the issues a read placed by their kind in issue_origin.KINDS: by the state its row gives, or by the
-    watch's row of it"""
-    placed = {i.number for i in found.issues if i.state in issue_origin.STATES}
-    return rows_named(found.rows, "UPGRADE_PENDING", "INCIDENT_OPEN", "PROMOTION_DUE") | placed
-
-
 def outsiders(
-    listed: Mapping[int, Listed], bot: str | None, maintainer: Sequence[Filler], own: Container[int] = frozenset()
+    listed: Mapping[int, Listed],
+    bot: str | None,
+    maintainer: Sequence[Filler],
+    read: Mapping[int, str] | None = None,
+    headless: bool = False,
 ) -> dict[int, bool]:
-    """#4016: whether an outsider opened each item, as the open items' list has its author (D-16), with no read of the
-    author's permission, which would take a call each (D-223): a member whose membership is private reads as one,
-    unless they are the maintainer. own: the issues of a kind of shipmill's, where the workflows' Bot opened one. An
-    App's item is left out while the App's own login isn't known here"""
+    """#4016: whether an outsider opened each item. read: the state triage's read gave each issue, which
+    issue_origin.origin decides first: UNTRUSTED is an outsider's, a kind's own state shipmill's, and with headless,
+    where every outsider's reads UNTRUSTED (D-267), any other state is no outsider's. An item no state says it of is
+    read from the open items' list, which has its author (D-16), with no read of the author's permission, which would
+    take a call each (D-223): a member whose membership is private reads as an outsider, unless they are the
+    maintainer. That list has no body, so an issue of the workflows' Bot is left out, as is an App's item while the
+    App's own login isn't known here"""
     mine = {str(filler).removeprefix("@").casefold() for filler in maintainer}
     mine |= set() if bot is None else {bot.casefold()}
+    states = {} if read is None else read
     found = {}
     for number, item in listed.items():
-        author = item.author
-        if author is not None and number in own and author.bot and same_login(author.login, issue_origin.WORKFLOW_BOT):
-            found[number] = False
+        author, state = item.author, states.get(number)
+        if state is not None and (headless or state in issue_origin.STATES | {"UNTRUSTED"}):
+            found[number] = state == "UNTRUSTED"
             continue
         if author is None or (author.bot and bot is None):
+            continue
+        wrote = issue_origin.Wrote(author.login, author.association.value, author.bot)
+        if wrote.workflow and item.kind is Kind.ISSUE:
             continue
         known = author.login.casefold() in mine
         found[number] = not (known or trusted(author.association, author.login, author.bot, unread_permission))
@@ -857,7 +859,6 @@ def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) 
         oldest,
         shown.unplaced,
         shown.goals_at,
-        shown.untrusted,
     )
 
 
@@ -907,6 +908,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         notes.extend(found.notes)
         return found
 
+    rules = TriageSettings.of(settings)
+
     def live(gate: Gate) -> Found:
         """Every GitHub read the parts asked for need"""
         bot = bot_of(gate)
@@ -918,7 +921,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         if not needs.items:
             return Found(rows, people=people, oldest=now)
         roles_table = role_table.parsed(list(flags())) if flags() else None
-        setup = TriageSettings.of(settings).setup(repo, bot, roles_table)
+        setup = rules.setup(repo, bot, roles_table)
         issues = host.triage(TriageAsked(repo, setup, roles=flags()), top, now).rows
         return Found(rows, issues, read_pulls(repo), people, oldest=now)
 
@@ -1036,8 +1039,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             and Lane.STABLE in settings.lanes,
             items_read=items_read,
             titles={n: i.title for n, i in listed.items()},
-            outsiders=outsiders(listed, bot, maintainer, shipmills_own(found)),
-            untrusted=found.untrusted,
+            outsiders=outsiders(listed, bot, maintainer, {i.number: i.state for i in found.issues}, rules.headless),
             planned=frozenset(n for n, i in listed.items() if PLANNED in i.labels),
             unplaced={n: listed[n].kind for n in found.unplaced},
             here=here,

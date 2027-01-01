@@ -292,7 +292,6 @@ class Facts:
     items_read: bool = True  # #4015: some read here covers the open items, the pull requests included
     titles: Mapping[int, str] = field(default_factory=dict)  # the open items' list's
     outsiders: Mapping[int, bool] = field(default_factory=dict)  # #4016: whether an outsider opened each, as it says
-    untrusted: frozenset[int] = frozenset()  # #4027: the issues the gate's own read leaves to a person (D-16)
     planned: frozenset[int] = frozenset()  # the open items labelled planned: opportunities already accepted
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
@@ -465,8 +464,6 @@ class Placing:
             return Yours(StepAction.APPROVE_PROMOTION, self.promoted[number])
         if found is not None and found[0] in CLASS_ROWS:
             return Yours(StepAction.DO, found[1])
-        if number in self.untrusted:
-            return Yours(StepAction.DO, REVIEW_OUTSIDER)
         if found is not None:  # an incident, an upgrade or the direction's question, each a session's
             return Agents(WorkKind.TRIAGE, {"INCIDENT_OPEN": 1, "UPGRADE_PENDING": 5}.get(found[0], LAST_TIER))
         if number in self.plans or number in self.specs:
@@ -474,8 +471,10 @@ class Placing:
         return Agents(WorkKind.TRIAGE, LAST_TIER) if number in self.feedback else None
 
     def issue(self, issue: Issue) -> Where:
-        """An open issue: its own question first, then a row that names it, then its pull request, then its state"""
+        """An open issue, by the first that holds: an outsider's, its question, a row that names it, its pull request"""
         number = issue.number
+        if issue.state == "UNTRUSTED":  # #4027: who wrote it comes first, so no row's command is given for it
+            return Yours(StepAction.DO, REVIEW_OUTSIDER)
         if issue.state == "NEEDS_DECISION":
             return self.answer(number)
         found = self.rowed(number)
@@ -486,10 +485,7 @@ class Placing:
             return Folded(tuple(ref.number for ref in linked))
         if number in self.offered and not linked:  # no UPGRADE_PENDING row: it was put off (S-014-10)
             return Theirs(On.PERSON_TAKES_UP)
-        where = self.by_state(issue)
-        # #4027: no agent takes up an issue the gate reads UNTRUSTED, whatever an attended read made of it
-        outsiders = isinstance(where, Agents) and number in self.facts.untrusted
-        return Yours(StepAction.DO, REVIEW_OUTSIDER) if outsiders else where
+        return self.by_state(issue)
 
     def own(self, ref: ItemRef) -> bool:
         return ref.repo.casefold() == self.repo.casefold()
@@ -497,8 +493,6 @@ class Placing:
     def by_state(self, issue: Issue) -> Where:
         note = issue.note
         match issue.state:
-            case "UNTRUSTED":
-                return Yours(StepAction.DO, REVIEW_OUTSIDER)
             case issue_origin.PROPOSED:
                 return Yours(StepAction.DO, note or "do what it proposes, or close it to decline it")
             case "UPSTREAM_UNOWNED":

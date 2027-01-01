@@ -708,12 +708,9 @@ def operations_rows(w: Watch, settings: Settings, held: bool) -> list[WatchRow]:
     for env in envs:
         row = watch_operate.unhealthy_row(env.name, current[env.name], w.now) if env.name in current else None
         rows += [] if row is None else [row]
-    issues = watch_operate.proposal_issues(
-        fetch_issues(w.repo, "--label", watch_operate.PROPOSAL_LABEL),
-        lambda: fetch_issues(w.repo, "--search", watch_operate.PROPOSAL_SEARCH),
-    )
+    issues = fetch_issues(w.repo, "--label", watch_operate.PROPOSAL_LABEL)
     named = caller[0] if caller else "operate.yml"
-    proposals = watch_operate.proposal_rows(issues, named, held, w.repo, proposal_pair)
+    proposals = watch_operate.proposal_rows(issues, named, held, w.repo, proposal_pair, w.asked.bot_login)
     rows += proposals
     idle = watch_operate.operate_idle(caller, runs, w.now)
     command, fix = watch_operate.operate_start(caller, w.repo, w.root)

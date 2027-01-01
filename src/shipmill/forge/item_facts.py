@@ -367,7 +367,8 @@ def body_facts(node: Mapping[str, Any], repo: tuple[str, str], app: str | None =
         return None
     author = author_of(node)
     at = timestamp(str(created)).astimezone(UTC)
-    own, marks, malformed = issue_origin.body_marks(body, author, at, repo, app)
+    labels = loose_labels((node.get("labels") or {}).get("nodes"))
+    own, marks, malformed = issue_origin.body_marks(body, author, labels, at, repo, app)
     return TextFacts(CommentRef(None), author, at, edited_at(node), own, marks, malformed)
 
 

@@ -38,8 +38,8 @@ def test_3818_a_bot_failed_row_carries_its_run_and_status_shows_it() -> None:
 
 def test_3818_a_promotion_row_names_its_proposal_and_status_links_it() -> None:
     body = releases.deploy_proposal("production", "v1.2.0")
-    issue = Issue(8, "Ready to deploy", body, NOW, "alice", (), ())
-    (row,) = proposal_rows([issue], "operate.yml", False, REPO, release_marks.proposal)
+    issue = Issue(8, "Ready to deploy", body, NOW, "app/github-actions", ("shipmill-proposal",), ())
+    (row,) = proposal_rows([issue], "operate.yml", False, REPO, release_marks.proposal, None)
     assert row.detail.startswith("#8 v1.2.0: ") and row.named == (8,)
     ((action, about, step),) = steps(report(facts(row)))
     assert (action, about, step) == ("approve_promotion", f"{REPO}#8", row.fix)

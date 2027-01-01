@@ -97,7 +97,7 @@ def fetch_tag_runs(read: Read, repo: str, tag: str) -> list[Run]:
 
 
 def fetch_issues(read: Read, repo: str, *filters: str, state: str = "open") -> list[Issue]:
-    """The issues a filter picks: a label, or a title search, so no repo has too many"""
+    """The issues a filter picks, such as a label, so no repo has too many"""
     fields = "number,title,body,createdAt,closedAt,stateReason,author,labels,closedByPullRequestsReferences"
     cmd = ["gh", "issue", "list", "-R", repo, "--state", state, *filters, "-L", str(ISSUE_LIMIT), "--json", fields]
     found = json.loads(read(cmd))

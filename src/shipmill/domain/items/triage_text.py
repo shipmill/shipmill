@@ -345,13 +345,19 @@ def gated(
     written = issue_origin.origin(
         wrote, lambda: opened(issue_labels(issue), issue.get("body") or ""), bot_login, incident
     )
-    if (found := written.verdict(wrote, trusted_only)) is not None:
+    found = written.verdict(wrote, trusted_only)
+    if found is not None and found[0] not in issue_origin.STATES:
         return found
     labels = issue_labels(issue)
+    if found is not None and DECISION_LABEL not in labels:
+        return found
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue, bot_login)
         own = readings.own_body(issue, bot_login)
         body = node_body_turn(issue.get("body"), wrote.login, wrote.association, own, bot_login)
+        if found is not None:
+            said = decision(comments, bot_login, maintainers, body=body)
+            return said if said[0] == "NEEDS_DECISION" else found
         if UPSTREAM_LABEL in labels:
             asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers, body=body)
             return "UPSTREAM", upstream_note(home, asks)

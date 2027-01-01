@@ -116,7 +116,6 @@ from shipmill.domain.gate.watch_operate import deployments_forbidden_row as depl
 from shipmill.domain.gate.watch_operate import operate_idle as operate_idle
 from shipmill.domain.gate.watch_operate import operate_start as operate_start
 from shipmill.domain.gate.watch_operate import postmortem_named as postmortem_named
-from shipmill.domain.gate.watch_operate import proposal_issues as proposal_issues
 from shipmill.domain.gate.watch_operate import settings_rows as settings_rows
 from shipmill.domain.gate.watch_operate import unhealthy_row as unhealthy_row
 from shipmill.domain.gate.watch_operate import unpromoted_row as unpromoted_row
@@ -685,8 +684,10 @@ def is_direction(issue: dict[str, Any], bot_login: str | None = None) -> bool:
 # -- the release and its environments -------------------------------------------------------------------
 
 
-def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[WatchRow]:
-    return watch_operate.proposal_rows(issues, caller, held, repo, release_marks.proposal)
+def proposal_rows(
+    issues: list[Issue], caller: str, held: bool, repo: str, bot_login: str | None = None
+) -> list[WatchRow]:
+    return watch_operate.proposal_rows(issues, caller, held, repo, release_marks.proposal, bot_login)
 
 
 def postmortem_rows(issues: list[Issue], label: str, texts: list[str], repo: str, now: dt.datetime) -> list[WatchRow]:

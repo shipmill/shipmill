@@ -3,6 +3,7 @@ kind of issue shipmill's own workflows open who holds it, its step and who may t
 the one its operation writes; `state triage` (the gate's walk), `items show` and `status` read it alike"""
 
 import ast
+import datetime as dt
 import json
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -12,9 +13,17 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands._script_fleet.waiting import trusted_item
 from shipmill.commands.item_read import triage_rules
+from shipmill.commands.state_triage import Asked as TriageAsked
+from shipmill.commands.state_triage import Triage
 from shipmill.commands.status import outsiders
 from shipmill.domain.author import Association, Author
+from shipmill.domain.gate.kept_report import KeptReport
+from shipmill.domain.gate.watch_facts import Issue as GhIssue
+from shipmill.domain.gate.watch_operate import proposal_rows
+from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.gate.watch_row import made as made_row
 from shipmill.domain.items import issue_origin, item_rules, triage_text
 from shipmill.domain.items.issue_origin import KINDS, OpenedKind, Takes, WrittenBy
 from shipmill.domain.items.kind import Kind
@@ -24,15 +33,20 @@ from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.release.lane import Lane
+from shipmill.domain.release.release_marks import proposal as proposal_pair
 from shipmill.forge import item_facts
 from shipmill.ops import upgrade_issue
 from shipmill.ops.release_proposal import propose
-from shipmill.ops.status_report import Issue, report
+from shipmill.ops.status_report import REVIEW_OUTSIDER
 from shipmill.policy.autonomy import Autonomy
+from shipmill.store.gate_snapshot import SNAPSHOT
+from shipmill.store.kept_report import save_report
 from tests import test_s158_triage_facts as nodes
 
 from . import item_commands, questions
 from .conftest import POLICY, FakeGitHub, Repo, at_day
+from .gate_world import NEW, World, Worlds
+from .test_3843_status_from_kept import HOUR, gate_here, no_live
 from .test_breaking_hold import EVERY_BATCH as STABLE_LANE
 from .test_breaking_hold import HEAD, HEADINGS, use_policy
 from .test_lanes import plan
@@ -41,9 +55,10 @@ from .test_operate import failing as failing  # noqa: F401  (a fixture)
 from .test_operate import setup as setup  # noqa: F401  (a fixture)
 from .test_s158_item_cache import Forge
 from .test_s158_triage_rules import Group, held_facts, rules, run_read
-from .test_s169_status import Reads, host, shipmill
+from .test_s165_self_found_hold import Hub
+from .test_s169_status import NOW, Reads, host, shipmill
 from .test_s169_status import checkout as status_checkout
-from .test_status_picture import facts
+from .test_triage_patch import LONG_AGO
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"
@@ -144,14 +159,36 @@ def kind(name: str) -> OpenedKind:
 
 
 def callers(names: set[str]) -> Iterator[str]:
-    """The modules that call one of names, by any object's method or as a function"""
+    """The modules that use one of names, called or handed on under another name"""
     for path in sorted(SRC.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Call):
-                called = node.func
-                name = called.attr if isinstance(called, ast.Attribute) else getattr(called, "id", None)
-                if name in names:
-                    yield path.relative_to(SRC).as_posix()
+        if names & set(used(path.read_text(encoding="utf-8"))):
+            yield path.relative_to(SRC).as_posix()
+
+
+def used(text: str) -> Iterator[str]:
+    """Every name a module reads: a name, an attribute, an import, or a string getattr could take"""
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Attribute):
+            yield node.attr
+        elif isinstance(node, ast.Name):
+            yield node.id
+        elif isinstance(node, ast.alias):
+            yield node.name
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.value
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "github.create_issue()",
+        "make = github.create_issue",
+        "from x import create_issue as c",
+        "getattr(g, 'create_issue')",
+    ],
+)
+def test_an_opener_is_found_under_any_name(text: str) -> None:
+    assert "create_issue" in set(used(text))
 
 
 def test_every_operation_that_opens_an_issue_is_named_here_with_its_kind() -> None:
@@ -227,23 +264,36 @@ def shown(
     return found
 
 
-def placed(tmp_path: Path, item: dict[str, Any], row: Mapping[str, Any]) -> tuple[str, str]:
-    """Where `status` puts the issue a triage read gave row, and its step or kind"""
+def placed(tmp_path: Path, item: dict[str, Any], *rows: WatchRow, config: str = HEADLESS) -> dict[str, Any]:
+    """Where a live `status` puts the issue, triage read as status asks for it, beside the watch's rows"""
     bot = item["author"]["__typename"] == "Bot"
     author = Author(item["author"]["login"] + ("[bot]" if bot else ""), Association(item["authorAssociation"]), bot)
     at = nodes.stamp(str(item["updatedAt"]))
     listed = Listed(NUMBER, Kind.ISSUE, "t", at, Labels.of(n["name"] for n in item["labels"]["nodes"]), author=author)
-    reads = Reads(rows=(), issues=(TriageRow.of(dict(row)),))
-    root = status_checkout(tmp_path / "status", HEADLESS)
-    given = host(tmp_path, reads, listing=lambda repo, top, recorded: Listing({NUMBER: listed}), mounts=lambda: "")
+
+    def triage(asked: TriageAsked, top: Path, now: dt.datetime) -> Triage:
+        folder = tmp_path / "read"
+        folder.mkdir()
+        found = run_read(folder, Group([item], flags=("--trusted-only",) if asked.setup.trusted_only else ()))
+        return Triage("state triage", "o/r", False, tuple(map(TriageRow.of, found.values())), None, ())
+
+    root = status_checkout(tmp_path / "status", config)
+    listing = lambda repo, top, recorded: Listing({NUMBER: listed})  # noqa: E731
+    given = host(tmp_path, Reads(rows=rows), listing=listing, mounts=lambda: "", triage=triage)
     ran = shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all")
+    return in_answer(ran.answer)
+
+
+def in_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The issue's entry of a `status --json` answer, with its group as `group` and its step or kind as `said`"""
     for group, word in (("waits_on_you", "step"), ("next", "kind"), ("waits_on_others", "on")):
-        for one in ran.answer[group]["items"]:
+        for one in answer[group]["items"]:
             if f"#{NUMBER}" in json.dumps(one):
-                return group, str(one[word])
-    raise AssertionError(ran.out)
+                return {**one, "group": group, "said": str(one[word])}
+    raise AssertionError(json.dumps(answer))
 
 
+APPROVE = "gh workflow run operate.yml -R acme/web -f approve=production -f dry-run=false"
 READS = {
     "ops/upgrade_issue.py": ("NEW", "agent"),
     "ops/release_proposal.py": ("PROPOSED", "maintainer"),
@@ -265,11 +315,19 @@ def test_each_kind_reads_as_its_row_in_the_three_commands(
     written = item_facts.written_node(item, BOT)
     if written.kind is not None and written.kind.state is not None:
         assert written.step in row["note"]
-    group, said = placed(tmp_path, item, row)
+    where = placed(tmp_path, item)
+    assert where["outsider"] is False
     if READS[module][1] == "maintainer":
-        assert group == "waits_on_you" and written.step in said
+        assert where["group"] == "waits_on_you" and written.step in where["said"]
     else:
-        assert (group, said) == ("next", "triage")
+        assert (where["group"], where["said"]) == ("next", "triage")
+
+
+NAMING = tuple(
+    made_row(state, "production", f"#{NUMBER} v1.0.0: {APPROVE}", APPROVE, named=(NUMBER,))
+    for state in ("PROMOTION_DUE", "UPGRADE_PENDING", "INCIDENT_OPEN")
+)
+"""Rows of the watch that name the issue, each picked by a label or a title"""
 
 
 def less_label(made: Written) -> Written:
@@ -306,7 +364,9 @@ def test_the_workflow_bots_issue_less_any_mark_is_an_outsiders_in_the_three_comm
     assert (row["state"], row["holder"]) == ("UNTRUSTED", "maintainer")
     found = shown(tmp_path, item, capsys)
     assert (found["state"], found["holder"]) == ("UNTRUSTED", "maintainer")
-    assert placed(tmp_path, item, row)[0] == "waits_on_you"
+    where = placed(tmp_path, item, *NAMING)  # F-1, F-3, F-4: whatever a row of the watch names it for
+    assert (where["group"], where["said"]) == ("waits_on_you", REVIEW_OUTSIDER)
+    assert (where["action"], where["outsider"]) == ("do", True)
 
 
 STRANGERS: Sequence[Mapping[str, str] | None] = (
@@ -341,23 +401,117 @@ def test_items_show_reads_an_outsiders_issue_as_triage_does_where_a_person_is_at
     assert (found["state"], found["holder"]) == ("NEW", "agent")
 
 
-def test_status_gives_no_agent_an_issue_the_gates_own_read_leaves_to_a_person() -> None:
-    """An attended read placed it with triage; the gate's newer readings say UNTRUSTED (D-16)"""
-    attended = facts(issues=[Issue(NUMBER, "NEW")])
-    assert [w.kind for w in report(attended).next.items] == ["triage"]
-    found = report(replace(attended, untrusted=frozenset({NUMBER})))
-    assert found.next.items == () and [s.action for s in found.waits_on_you.items] == ["do"]
+@pytest.mark.parametrize("config", [HEADLESS, HEADLESS.replace('mode = "headless"\n', "")])
+def test_status_and_items_show_read_an_outsiders_issue_alike(
+    tmp_path: Path, config: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both take [agents] mode from one place, so away from the gate's host they agree too"""
+    item = nodes.issue(by={"__typename": "User", "login": "eve"}, association="NONE", body="Crash on start")
+    found, where = shown(tmp_path, item, capsys, config), placed(tmp_path, item, config=config)
+    headless = config == HEADLESS
+    assert (found["state"] == "UNTRUSTED") is headless and where["outsider"] is True
+    assert (found["holder"], where["group"]) == (("maintainer", "waits_on_you") if headless else ("agent", "next"))
 
 
-def test_status_calls_only_the_workflow_bots_registered_issue_no_outsiders() -> None:
-    def by(login: str, bot: bool) -> Listed:
-        return Listed(NUMBER, Kind.ISSUE, "t", nodes.T0, Labels(), author=Author(login, Association.NONE, bot))
+def test_status_gives_a_real_deploy_proposal_its_approve_command(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    where = placed(tmp_path, node(deploy(request)), NAMING[0])
+    assert (where["action"], where["said"], where["outsider"]) == ("approve_promotion", APPROVE, False)
 
-    own = frozenset({NUMBER})
-    assert outsiders({NUMBER: by("github-actions[bot]", True)}, BOT, (), own) == {NUMBER: False}
-    assert outsiders({NUMBER: by("github-actions[bot]", True)}, BOT, ()) == {NUMBER: True}
-    assert outsiders({NUMBER: by("github-actions[bot]", False)}, BOT, (), own) == {NUMBER: True}
-    assert outsiders({NUMBER: by("eve", False)}, BOT, (), own) == {NUMBER: True}
+
+def test_status_says_who_wrote_an_issue_by_the_read_that_applied_the_rule() -> None:
+    def by(login: str, bot: bool, kind: Kind = Kind.ISSUE) -> dict[int, Listed]:
+        return {NUMBER: Listed(NUMBER, kind, "t", nodes.T0, Labels(), author=Author(login, Association.NONE, bot))}
+
+    workflow, eve = by("github-actions[bot]", True), by("eve", False)
+    for state, outsider in (("UNTRUSTED", True), ("PROPOSED", False), ("INCIDENT", False), ("NEW", False)):
+        assert outsiders(workflow, BOT, (), {NUMBER: state}, True) == {NUMBER: outsider}
+        assert outsiders(eve, BOT, (), {NUMBER: state}, True) == {NUMBER: outsider}
+    # a read of an attended gate says nothing of an outsider's, and the list has no body to read a kind from
+    assert outsiders(workflow, BOT, (), {NUMBER: "NEW"}) == {} == outsiders(workflow, BOT, ())
+    assert outsiders(eve, BOT, (), {NUMBER: "NEW"}) == {NUMBER: True}
+    assert outsiders(by("github-actions[bot]", True, Kind.PULL), BOT, ()) == {NUMBER: True}
+
+
+# -- the watch's row of a proposal, and the fleet's queue ---------------------------------------------------
+
+
+def gh_printed(made: Written, login: str) -> GhIssue:
+    """An issue as `gh issue list` prints it: an App's or the workflows' Bot as `app/<slug>`"""
+    return GhIssue(NUMBER, "Ready to promote v1.0.0", made.body, nodes.T0, login, made.labels, ())
+
+
+def promotions(issue: GhIssue, bot_login: str | None = BOT) -> list[int]:
+    rows = proposal_rows([issue], "operate.yml", False, "o/r", proposal_pair, bot_login)
+    return [number for row in rows for number in row.named]
+
+
+def test_only_shipmills_own_deploy_proposal_gives_the_approve_command(request: pytest.FixtureRequest) -> None:
+    made = deploy(request)
+    assert promotions(gh_printed(made, "app/github-actions")) == [NUMBER]
+    assert promotions(gh_printed(made, "app/shipmill-app")) == [NUMBER]
+    for stranger in ("eve", "github-actions", "github-actions[bot]", "app/another-app", "ghost"):
+        assert promotions(gh_printed(made, stranger)) == []
+    for less in (less_label, less_marker, marker_below, other_kind):
+        assert promotions(gh_printed(less(made), "app/github-actions")) == []
+
+
+@pytest.mark.parametrize("module", WORKFLOWS)
+def test_the_fleets_queue_keeps_an_issue_of_a_kind_whoever_of_shipmill_opened_it(
+    module: str, request: pytest.FixtureRequest
+) -> None:
+    def queued(made: Written, by: Mapping[str, str], kind: str = "Issue") -> bool:
+        return trusted_item({**node(made, by), "__typename": kind}, BOT)
+
+    made = WORKFLOWS[module][1](request)
+    assert queued(made, WORKFLOW) and queued(made, APP)
+    assert not queued(less_label(made), WORKFLOW) and not queued(made, {"__typename": "User", "login": "eve"})
+    assert not queued(made, WORKFLOW, "PullRequest") and queued(made, APP, "PullRequest")
+
+
+# the digest of the inputs release 0.471.0 kept for the hub below: START_READ was 3
+BEFORE_D_267 = "9edfce94a102093b"
+OLDER_ROW: dict[str, object] = {"tier": None, "place": None, "holder": "maintainer", "step": None}
+WORKFLOW_BOT = Author("github-actions[bot]", Association.NONE, True)
+
+
+# -- a reading an older release kept ------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("tmp_checkout")
+def test_a_proposal_an_older_release_kept_as_an_outsiders_is_read_again_and_status_gives_its_step(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    """#4026: release 0.471.0 kept UNTRUSTED under START_READ 3, and no update of the issue follows"""
+    made = release(request)
+    hub = Hub(tmp_path, {**node(made), "number": NUMBER, "updatedAt": LONG_AGO, "createdAt": LONG_AGO})
+    assert hub.run("--trusted-only", patch=True)[NUMBER]["state"] == "PROPOSED"
+    now = json.loads(hub.snapshot.read_text(encoding="utf-8"))
+    older = {**now["triage"][str(NUMBER)], "state": "UNTRUSTED", "note": "opened by @github-actions[bot] (none)"}
+    kept = {**now, "triage": {str(NUMBER): older}, "inputs": BEFORE_D_267}
+    assert now["inputs"] != BEFORE_D_267
+
+    root = status_checkout(tmp_path / "repo", HEADLESS, repo="o/r")
+    state = gate_here(root)
+    row = made_row("UNTRUSTED", "o/r", f"#{NUMBER}", "review them", named=(NUMBER,))
+    read = TriageRow.of({**OLDER_ROW, "number": NUMBER, "state": "UNTRUSTED", "title": "t", "note": older["note"]})
+    save_report(state, KeptReport(NOW - HOUR, (row,), (read,), (), None))
+    listing = Listing({NUMBER: Listed(NUMBER, Kind.ISSUE, "t", nodes.T0, Labels.of(made.labels), author=WORKFLOW_BOT)})
+    given, _ = no_live(tmp_path, listing=lambda repo, top, recorded: listing)
+
+    def status(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+        at = NOW.isoformat()
+        text = json.dumps({**snapshot, "read": at, "reconciled": at})
+        (state / SNAPSHOT).write_text(text, encoding="utf-8")
+        return in_answer(shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all").answer)
+
+    assert status(kept)["said"] == REVIEW_OUTSIDER  # as the older release's gate left it
+    hub.snapshot.write_text(json.dumps(kept), encoding="utf-8")
+    assert hub.run("--trusted-only", patch=True)[NUMBER]["state"] == "PROPOSED"  # the first tick of this release
+    where = status(json.loads(hub.snapshot.read_text(encoding="utf-8")))
+    assert where["group"] == "waits_on_you" and "gh workflow run release.yml -f lane=stable" in where["said"]
+    assert where["outsider"] is False
 
 
 # -- no session gets a right it lacked --------------------------------------------------------------------
@@ -368,24 +522,48 @@ def test_only_the_config_upgrade_is_an_unattended_sessions_as_d30_had_it() -> No
     assert all(k.state is not None for k in KINDS if k.takes is not Takes.SESSION)
 
 
-@pytest.mark.parametrize("module", [m for m, (name, _) in WORKFLOWS.items() if name != "config upgrade"])
+KEPT = [m for m, (name, _) in WORKFLOWS.items() if name != "config upgrade"]
+"""The operations whose issue no unattended session takes from triage"""
+
+
+@pytest.mark.parametrize("module", KEPT)
 def test_nothing_said_on_the_issue_hands_it_to_an_unattended_session(
     tmp_path: Path, module: str, request: pytest.FixtureRequest
 ) -> None:
-    """A question's label, its answer, a veto and a build verdict each leave the kind's state as it is"""
+    """A question's answer, one no reading covers yet, a veto and a build verdict each leave the kind's state"""
     made = WORKFLOWS[module][1](request)
     labelled = replace(made, labels=(*made.labels, "needs-decision", "planned"))
-    said = (
-        nodes.said(nodes.QUESTION, BOT, "NONE", 1),
-        nodes.said("--x, please", minute=2),
-        nodes.said(marked("Triage: **implement**."), BOT, "NONE", 3),
-    )
-    row = walked(tmp_path, node(labelled, WORKFLOW, "NONE", *said))
-    assert (row["state"], row["holder"]) == READS[module]
-    assert item_rules.STATE_ROWS[row["state"]].tier is None  # no tier of the walk hands it
-    if kind(WORKFLOWS[module][0]).takes is Takes.PERSON:
-        attended = walked(tmp_path, node(labelled, WORKFLOW, "NONE", *said), unattended=False)
-        assert attended["state"] == "PROPOSED"
+    asked = nodes.said(nodes.QUESTION, BOT, "NONE", 1)
+    relay = nodes.said(questions.relay(1), BOT, "NONE", 2)
+    for n, said in enumerate(
+        (
+            (asked, relay, nodes.said(marked("Triage: **implement**."), BOT, "NONE", 3)),
+            (asked, nodes.said("--x, please", minute=2)),
+        )
+    ):
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        row = walked(folder, node(labelled, WORKFLOW, "NONE", *said))
+        assert (row["state"], row["holder"]) == READS[module]
+        assert item_rules.STATE_ROWS[row["state"]].tier is None  # no tier of the walk hands it
+        if kind(WORKFLOWS[module][0]).takes is Takes.PERSON:
+            attended = walked(folder, node(labelled, WORKFLOW, "NONE", *said), unattended=False)
+            assert attended["state"] == "PROPOSED"
+
+
+@pytest.mark.parametrize("module", KEPT)
+def test_a_question_waiting_on_the_issue_is_the_maintainers_in_the_three_commands(
+    tmp_path: Path, module: str, request: pytest.FixtureRequest, capsys: pytest.CaptureFixture[str]
+) -> None:
+    made = WORKFLOWS[module][1](request)
+    labelled = replace(made, labels=(*made.labels, "needs-decision"))
+    item = node(labelled, WORKFLOW, "NONE", nodes.said(nodes.QUESTION, BOT, "NONE", 1))
+    row = walked(tmp_path, item)
+    assert (row["state"], row["holder"]) == ("NEEDS_DECISION", "maintainer")
+    assert (triage_text.gated(item, BOT, True) or ("",))[0] == "NEEDS_DECISION"
+    assert shown(tmp_path, item, capsys)["state"] == "NEEDS_DECISION"
+    where = placed(tmp_path, item)
+    assert (where["group"], where["action"]) == ("waits_on_you", "answer")
 
 
 @pytest.mark.parametrize("module", ["ops/release_proposal.py", "ops/deploy_proposal.py"])
@@ -417,6 +595,8 @@ def test_an_incident_carries_the_label_the_config_names(failing: tuple[Repo, Fak
     made = replace(opened(repo.github), labels=("outage",))
     assert item_facts.written_node(node(made), BOT, "outage").kind == kind("incident")
     assert item_facts.written_node(node(made), BOT).origin is WrittenBy.OUTSIDER
+    queued = {**node(made), "__typename": "Issue"}
+    assert trusted_item(queued, BOT, "outage") and not trusted_item(queued, BOT)
 
 
 def test_the_facts_of_the_workflow_bots_issue_keep_its_opening_pairs_alone(request: pytest.FixtureRequest) -> None:
@@ -426,6 +606,54 @@ def test_the_facts_of_the_workflow_bots_issue_keep_its_opening_pairs_alone(reque
     body = item_facts.issue_facts(node(made), nodes.REPO, BOT).body
     assert body is not None
     assert [m.kind for m in body.marks] == ["propose", "tag", "agent"]
+
+
+@pytest.mark.parametrize("module", WORKFLOWS)
+def test_the_facts_of_an_unlabelled_issue_of_the_workflow_bot_are_nobodys(
+    module: str, request: pytest.FixtureRequest
+) -> None:
+    made = WORKFLOWS[module][1](request)
+    for labels, own in ((made.labels, True), ((), False)):
+        body = item_facts.issue_facts(node(replace(made, labels=labels)), nodes.REPO, BOT).body
+        assert body is not None
+        assert (body.own, bool(body.marks)) == (own, own)
+
+
+# -- the gate's walk itself ---------------------------------------------------------------------------------
+
+
+def in_world(world: World, made: Written) -> None:
+    """The repo's open issue, as every read of the walk gives it, is the operation's"""
+
+    def put(found: Any) -> Any:
+        if isinstance(found, list):
+            return [put(one) for one in found]
+        if not isinstance(found, dict):
+            return found
+        found = {key: put(value) for key, value in found.items()}
+        if found.get("number") == NEW and "authorAssociation" in found:
+            labels = {**found["labels"], "nodes": [{"name": name} for name in made.labels]}
+            found |= {"author": WORKFLOW, "authorAssociation": "NONE", "body": made.body, "labels": labels}
+        return found
+
+    path = world.root / "answers.json"
+    world.answer(put(json.loads(path.read_text(encoding="utf-8"))))
+
+
+@pytest.mark.parametrize("module", ["ops/upgrade_issue.py", "ops/release_proposal.py", "ops/incident_late.py"])
+@pytest.mark.parametrize("labelled", [True, False])
+def test_the_gates_walk_lists_the_issue_as_its_row(
+    worlds: Worlds, module: str, labelled: bool, request: pytest.FixtureRequest
+) -> None:
+    made = WORKFLOWS[module][1](request)
+    world = worlds.made(under="world")
+    in_world(world, made if labelled else less_label(made))
+    ran = world.gate("--dry-run", "--walk", "--json")
+    assert ran.returncode == 0, ran.stderr
+    [found] = [one for one in json.loads(ran.stdout)["items"] if one["number"] == NEW]
+    want = READS[module] if labelled else ("UNTRUSTED", "maintainer")
+    assert (found["state"], found["holder"]) == want
+    assert (found["walk"] == "hand") is (labelled and module == "ops/upgrade_issue.py"), found
 
 
 def test_the_state_table_names_each_state_a_kind_gives() -> None:

@@ -56,7 +56,7 @@ class Thread:
     def facts(self, app: str | None = None) -> ItemFacts:
         """The item as a rule over facts reads it: its body and its comments, as `remarks` gives them"""
         opened, (owner, name) = self.opened, self.ref.repo.split("/")
-        own, marks, malformed = body_marks(opened.body, opened.author, opened.at, (owner, name), app)
+        own, marks, malformed = body_marks(opened.body, opened.author, self.labels, opened.at, (owner, name), app)
         body = TextFacts(CommentRef(None), opened.author, opened.at, opened.edited, own, marks, malformed)
         said = self.remarks(app)
         return ItemFacts(

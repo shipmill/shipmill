@@ -707,8 +707,8 @@ def test_s069_5_a_promotion_the_app_opened_is_a_row(
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """#1371: operate.yml opens its "Ready to promote" issue as the App when the caller passes
-    its key, so the proposal is the --bot-login's and a PROMOTION row; one the workflow token
-    opened stays out, as S-069-9 and D-30 keep github-actions[bot] untrusted"""
+    its key, so the proposal is the --bot-login's and a PROMOTION row; an issue github-actions[bot]
+    opened without a kind's label and pair stays out (D-267), and tests/test_4027_issue_origin.py has one with"""
     fake = FakeGh(
         watch={
             "o/r": [

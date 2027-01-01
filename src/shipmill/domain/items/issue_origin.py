@@ -21,6 +21,7 @@ from shipmill.domain.grammar import ENVIRONMENT_NAME, RELEASE_TAG, UPGRADE_ID
 from shipmill.domain.items import label, label_registry
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item_text import own_text, same_login, text_marks, trusted
+from shipmill.domain.items.label import Labels
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import Malformed, Marker, Token
 
@@ -135,7 +136,6 @@ KINDS = (
         step=_incident,
     ),
 )
-MARKS = frozenset(kind.mark for kind in KINDS)
 STATES = frozenset(kind.state for kind in KINDS if kind.state is not None)
 """The states a row of KINDS gives: no text on the issue, and no answer to it, moves it to another"""
 
@@ -223,6 +223,13 @@ def kind_of(opened: Opened, incident: str) -> tuple[OpenedKind | None, str]:
     return (None, "") if step is None else (named[0], step)
 
 
+def _carried(first: Marker, labels: Labels) -> bool:
+    """Whether an issue opening with first carries the label of the kind it names; where that is the config's own,
+    which a cached read doesn't know, whether it carries any, and `origin`, which knows it, decides"""
+    named = [k for k in KINDS if k.mark == first.kind and k.key in first.values]
+    return bool(labels) and any(k.label is None or k.label in labels for k in named)
+
+
 def whole_pairs(pairs: Iterable[Marker | Malformed]) -> tuple[Marker, ...]:
     """The pairs that open a text, as codec.opening gives them, up to the first malformed one"""
     found: list[Marker] = []
@@ -248,18 +255,19 @@ def fact_pairs(marks: Iterable[Marker]) -> tuple[Marker, ...]:
 
 
 def body_marks(
-    body: str, author: Author, at: dt.datetime, repo: tuple[str, str], app: str | None
+    body: str, author: Author, labels: Labels, at: dt.datetime, repo: tuple[str, str], app: str | None
 ) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...]]:
     """What an item's facts keep of its body: whether it is shipmill's own (D-62), its markers and its malformed
     lines. Where the App is set, D-62 calls a body the workflows' Bot wrote nobody's own; of that one the facts keep
-    a registered kind's pair that opens it, the tag under it and its agent marker, and nothing else its text holds"""
+    a registered kind's pair that opens it, where the issue carries the kind's label, the tag under it and its agent
+    marker, and nothing else its text holds"""
     own = own_text(body, author, app)
     marks, malformed = text_marks(body, author, at, repo, app)
     if own or not Wrote(author.login, author.association.value, author.bot).workflow:
         return own, marks, malformed
     said = text_marks(body, author, at, repo)[0]
     found = fact_pairs(said)
-    if not found or found[0].kind not in MARKS:
+    if not found or not _carried(found[0], labels):
         return own, marks, malformed
     kept = [pair for n, pair in enumerate(found) if n == 0 or pair.kind == "tag"]
     return True, (*kept, *(mark for mark in said if mark.kind == codec.AGENT_KIND)), ()

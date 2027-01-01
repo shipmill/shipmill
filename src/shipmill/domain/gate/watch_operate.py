@@ -16,13 +16,14 @@ from shipmill.domain.gate.watch_facts import Issue, Job, Run, WatchRefused
 from shipmill.domain.gate.watch_release import version_key
 from shipmill.domain.gate.watch_row import RUNS_ACTIVE, WatchRow, made
 from shipmill.domain.gate.watch_tiers import ACTIVE, skill_fix
-from shipmill.domain.grammar import ENVIRONMENT_NAME, POSTMORTEM_NAMES
-from shipmill.domain.items.label import HOLD
+from shipmill.domain.grammar import POSTMORTEM_NAMES
+from shipmill.domain.items import issue_origin
+from shipmill.domain.items.label import HOLD, Labels
+from shipmill.domain.items.triage_text import opened
 
 HEALTH_PREFIX = "shipmill health"  # starts the description of every status shipmill operate writes
 OPERATE_SILENT = dt.timedelta(hours=1)  # a scheduled operate runs every 10 minutes
 PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
-PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
 POSTMORTEMS = "docs/postmortems"  # one file per incident, named in an "Incident: owner/repo#N" line
 POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on issues closed before GitHub kept a reason
 
@@ -122,35 +123,35 @@ def unhealthy_row(env: str, current: Current | None, now: dt.datetime) -> WatchR
     return made("UNHEALTHY", env, f"{current.tag}: {why}, since {age(now - ours[-1].created)} ago", fix)
 
 
-def proposal_issues(labelled: list[Issue], search: Callable[[], list[Issue]]) -> list[Issue]:
-    """The open proposals: by their label, and always by the title search too, for one opened
-    before the label (shipmill labels each on its next update), one issue once by number"""
-    seen = {i.number for i in labelled}
-    return labelled + [i for i in search() if i.number not in seen]
-
-
-def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str, proposal: Pairs) -> list[WatchRow]:
+def proposal_rows(
+    issues: list[Issue], caller: str, held: bool, repo: str, proposal: Pairs, bot_login: str | None
+) -> list[WatchRow]:
     """The open proposal issues shipmill operate opens for a deploy that waits on approval,
     read from the `propose deploy=` and `tag` pairs their bodies open with (spec 160); the fix is
-    the detail's approve command, naming the repo. The environment comes from the issue's body,
-    which anyone can write on an issue the title search finds, so a name no environment can have
-    never reaches the fix (D-16). proposal reads the pairs from a body"""
+    the detail's approve command, naming the repo. Only an issue issue_origin.origin gives the deploy
+    proposal's kind is one (D-267): anyone can write its title and its pairs, and the approve command
+    deploys. proposal reads the pairs from a body"""
     rows = []
     for issue in issues:
         found = proposal(issue.body)
-        if found is None or found.deploy is None:
+        if found is None or found.deploy is None or found.tag is None or opened_by(issue, bot_login).kind is None:
             continue
         env = found.deploy
         approve = f"gh workflow run {caller} -f approve={env} -f dry-run=false"
         first = f"close the {HOLD} issues, then " if held else ""
-        detail = f"#{issue.number} {found.tag.text if found.tag else issue.title}: {first}{approve}"
-        if ENVIRONMENT_NAME.fullmatch(env):
-            fix = f"{first}gh workflow run {caller} -R {repo} -f approve={env} -f dry-run=false"
-        else:
-            n = issue.number
-            fix = f"check proposal #{n} by hand, it names no environment: gh issue view {n} -R {repo}"
+        detail = f"#{issue.number} {found.tag.text}: {first}{approve}"
+        fix = f"{first}gh workflow run {caller} -R {repo} -f approve={env} -f dry-run=false"
         rows.append(made("PROMOTION_DUE", env, detail, fix, named=(issue.number,)))  # #3818: its proposal
     return rows
+
+
+def opened_by(issue: Issue, bot_login: str | None) -> issue_origin.Written:
+    """issue_origin.origin over an issue as `gh issue list` prints it: a Bot's login as `app/<slug>`, which no User's
+    can be, and no association, so a person's issue reads as an outsider's here and only a kind is asked of it"""
+    slug = issue.author.removeprefix("app/")
+    bot = slug != issue.author
+    wrote = issue_origin.Wrote(f"{slug}[bot]" if bot else slug, "NONE", bot)
+    return issue_origin.origin(wrote, lambda: opened(Labels.of(issue.labels), issue.body), bot_login)
 
 
 def bake_start(current: Current) -> dt.datetime | None:

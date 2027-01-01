@@ -320,10 +320,12 @@ For each open issue:
                    or of no kind, is UNTRUSTED
   PROPOSED         a release or a deploy shipmill proposes (D-267): the maintainer
                    starts the release or approves the deploy, as the note says, or
-                   closes the issue to decline it. No session takes it up, and nothing
-                   said on it changes that
+                   closes the issue to decline it. No session takes it up. A question
+                   asked on it reads NEEDS_DECISION until it is answered; nothing else
+                   said on it changes its state
   INCIDENT         with --trusted-only, an incident shipmill opened (D-267): the
-                   watch's INCIDENT_OPEN row hands it, not triage. Without the flag it
+                   watch's INCIDENT_OPEN row hands it, not triage. A question asked on
+                   it reads NEEDS_DECISION until it is answered. Without the flag it
                    reads as usual
   UPSTREAM         labelled upstream: a report of a fault another repo owns, or a stand-in
                    for another repo's work, which waits outside (spec 038). Read right

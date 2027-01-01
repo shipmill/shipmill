@@ -2264,7 +2264,8 @@ def gate_rule(
 ) -> tuple[str, str] | None:
     """#2915, S-158-6: the triage read's gate over an issue's facts, reading no GitHub and no
     text. UNTRUSTED (with trusted_only) or the state of a kind shipmill opened (#4027,
-    issue_origin.KINDS), then UPSTREAM, then NEEDS_DECISION or DECIDED, then
+    issue_origin.KINDS), save that a question waiting on it is the maintainer's
+    first; then UPSTREAM, then NEEDS_DECISION or DECIDED, then
     VETOED, each read before any other state; None when none holds, and the issue reads as
     classify_open says. DECIDED comes first so the reply is acted on, whatever its text links
     (#309). An upstream report waits outside whatever its labels and holds (spec 038); ``home``
@@ -2273,24 +2274,32 @@ def gate_rule(
     author = facts.author if facts.author is not None else Author(GHOST, Association.NONE)
     wrote = issue_origin.Wrote(author.login, author.association.value, author.bot)
     opened = written_rule(facts, bot_login, incident).verdict(wrote, trusted_only)
-    if opened is not None:
-        return opened
     labels = facts.labels
+    if opened is not None:
+        if opened[0] not in issue_origin.STATES or DECISION_LABEL not in labels:
+            return opened
+        asked = facts_decision(facts, bot_login, maintainers)
+        return asked if asked[0] == "NEEDS_DECISION" else opened
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         remarks = facts.comments
         if UPSTREAM_LABEL in labels:
             asks = DECISION_LABEL in labels and facts_wait(facts, bot_login, maintainers)
             return "UPSTREAM", upstream_note(home, asks)
         if DECISION_LABEL in labels:
-            answered = facts_answered(facts, bot_login, maintainers)
-            if answered is not None:
-                return "DECIDED", f"answered by @{answered}"
-            asked = facts_asked_at(facts, bot_login)
-            return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
+            return facts_decision(facts, bot_login, maintainers)
         who = remarks_vetoed(remarks, bot_login, maintainers)
         if who is not None:
             return "VETOED", f"vetoed by @{who}"
     return None
+
+
+def facts_decision(facts: ItemFacts, bot_login: str | None, maintainers: answers.Maintainers) -> tuple[str, str]:
+    """triage_text.decision over an item's facts: DECIDED by who answered its question, else NEEDS_DECISION"""
+    answered = facts_answered(facts, bot_login, maintainers)
+    if answered is not None:
+        return "DECIDED", f"answered by @{answered}"
+    asked = facts_asked_at(facts, bot_login)
+    return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
 
 
 def written_rule(facts: ItemFacts, bot_login: str | None, incident: str = labels_of.INCIDENT) -> issue_origin.Written:
@@ -2300,6 +2309,14 @@ def written_rule(facts: ItemFacts, bot_login: str | None, incident: str = labels
     marks = () if facts.body is None else facts.body.marks
     opened = issue_origin.Opened(facts.labels, issue_origin.fact_pairs(marks))
     return issue_origin.origin(wrote, lambda: opened, bot_login, incident)
+
+
+def kind_state(facts: ItemFacts, setup: Setup) -> tuple[str, str] | None:
+    """The state and step the row of an issue's kind gives it, None where its row gives none"""
+    author = facts.author if facts.author is not None else Author(GHOST, Association.NONE)
+    wrote = issue_origin.Wrote(author.login, author.association.value, author.bot)
+    found = written_rule(facts, setup.bot_login, setup.incident).verdict(wrote, setup.trusted_only)
+    return found if found is not None and found[0] in issue_origin.STATES else None
 
 
 def remark_person(remark: Remark, bot_login: str | None) -> bool:
@@ -3222,8 +3239,12 @@ def read_state(
     prose_held then holds it UNREAD (#3045)"""
     gate = context.gates[number]
     if gate is not None:
-        # #4027: no text on an issue of shipmill's own kind hands it to a session its row keeps from it
-        return gate if gate[0] in issue_origin.STATES else prose_held(gate, facts, setup.bot_login, None)
+        if gate[0] in issue_origin.STATES:
+            return gate
+        held = prose_held(gate, facts, setup.bot_login, None)
+        # #4027: no text on an issue hands it to a session its kind's row keeps from it
+        own = None if facts is None else kind_state(facts, setup)
+        return held if own is None or held == gate else own
     bot = setup.bot_login
     if facts is None and issue is None:
         raise ValueError(f"#{number}: the state rule reads an issue's facts or its node")
