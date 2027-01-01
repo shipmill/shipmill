@@ -365,7 +365,8 @@ def test_1725_a_new_token_names_another_fingerprint_and_the_old_ones_pause_reads
     assert f"fingerprint {new}," in replaced and "; no pause record;" in replaced
     assert f"the pause record of {old}, the fingerprint the gate's last launch ran with, is stale" in replaced
     assert leaks(held + replaced) == set() and leaks(replaced, OTHER) == set()
-    assert (pauses / f"{old}.json").read_bytes() == record and sorted(pauses.iterdir()) == [pauses / f"{old}.json"]
+    kept = sorted(p for p in pauses.iterdir() if p.suffix != ".lock")  # but #3871's flock
+    assert (pauses / f"{old}.json").read_bytes() == record and kept == [pauses / f"{old}.json"]
 
 
 # S-035-17

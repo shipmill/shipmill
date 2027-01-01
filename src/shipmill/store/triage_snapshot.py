@@ -4,12 +4,12 @@ place, as the gate writes it.
 Lifted from `state/triage.py` (spec 169, slice 8); what the file holds is `domain.items.triage_patch`'s"""
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.triage_patch import Stored, stored_of
+from shipmill.store.gate_records import put
 
 
 def load(path: Path) -> tuple[dict[str, Any], Stored | None]:
@@ -29,12 +29,12 @@ def load(path: Path) -> tuple[dict[str, Any], Stored | None]:
 
 
 def replace(path: Path, data: dict[str, Any]) -> None:
-    """data written to a temporary file beside path and moved into place"""
-    temp = path.with_name(f".{path.name}.patch.tmp")
+    """data written through the one state-file writer, a temporary file of its own beside path moved into place
+    (D-259), so two reads writing it at once never move each other's away (#3871). One the disk refuses is a
+    shipmill error naming path, which stays as it was"""
     try:
-        temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.replace(temp, path)
-    except OSError as exc:
-        raise ShipmillError(
-            f"--patch can't write {path}: {exc.strerror or exc}", "make it a writable file or remove it"
-        ) from None
+        put(path, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
+    except ShipmillError as exc:
+        cause = exc.__cause__
+        why = cause.strerror or cause if isinstance(cause, OSError) else exc
+        raise ShipmillError(f"--patch can't write {path}: {why}", "make it a writable file or remove it") from None

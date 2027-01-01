@@ -21,9 +21,11 @@ from shipmill.domain.gate.host_pause import (
 from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import malformed, write
+from shipmill.store.host_lock import locked
 from shipmill.store.host_pauses import journal_line
 
 KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket", "gate"})
+HOST_PAUSE_LOCK = "host_pause.lock"  # the flock every write of the host's pause takes (#3871)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,17 +72,24 @@ def load_host_pause(folder: Path, cause: End, bucket: Bucket | None = None) -> H
 
 
 def save_host_pause(folder: Path, pause: HostPause) -> None:
-    write(pause_path(folder, pause.cause, pause.bucket), pause.record())
+    """The host's pause written under the folder's flock, which every gate on the host takes"""
+    with locked(folder, HOST_PAUSE_LOCK):
+        write(pause_path(folder, pause.cause, pause.bucket), pause.record())
 
 
 def lift_host_pause(folder: Path, pause: HostPause, now: dt.datetime, why: str) -> None:
     """The pause kept, marked lifted at now, and its lift journalled with why (S-115-9). One a tick's refusal wrote
-    is dropped: no later tick writes it again for a session's end"""
-    if pause.gate is None:
-        save_host_pause(folder, pause.lifting(now))
-    else:
-        pause_path(folder, pause.cause, pause.bucket).unlink(missing_ok=True)
-    journal_pause(folder, pause, "lift", now, why)
+    is dropped: no later tick writes it again for a session's end. Under the folder's flock, and only while the
+    record is still the pause read: one another gate lifted or replaced since is left as it is (#3871)"""
+    path = pause_path(folder, pause.cause, pause.bucket)
+    with locked(folder, HOST_PAUSE_LOCK):
+        if load_host_pause(folder, pause.cause, pause.bucket) != pause:
+            return
+        if pause.gate is None:
+            write(path, pause.lifting(now).record())
+        else:
+            path.unlink(missing_ok=True)
+        journal_pause(folder, pause, "lift", now, why)
 
 
 def journal_pause(folder: Path, pause: HostPause, event: str, at: dt.datetime, why: str) -> None:
@@ -97,7 +106,8 @@ def noted_host(
     Written once per session, as spec 089's credential pause is: while gate.json keeps naming it,
     a later tick finds the record, lifted or not, and writes nothing; a pause of the cause (and
     bucket) that holds is kept. A dry run writes nothing and returns the pause it would write.
-    None when nothing is written"""
+    None when nothing is written. The record is read again and written, and its start journalled, under the
+    folder's flock, so a pause another gate wrote since the first read is neither lost nor started twice (#3871)"""
     if cause is None or cause not in HOST_CAUSES or session is None:
         return None
     named = bucket if cause is End.GITHUB_LIMIT else None
@@ -105,21 +115,29 @@ def noted_host(
         return None
     rate = None if named is None else seams.rate(named)
     pause = HostPause(cause, session, ended, None if rate is None else rate.resets, bucket=named)
-    if not dry_run:
-        save_host_pause(seams.folder, pause)
+    if dry_run:
+        return pause
+    with locked(seams.folder, HOST_PAUSE_LOCK):
+        if not pauses_host(load_host_pause(seams.folder, cause, named), session):  # another gate wrote one meanwhile
+            return None
+        write(pause_path(seams.folder, cause, named), pause.record())
         journal_pause(seams.folder, pause, "start", ended, pause.started())
     return pause
 
 
 def noted_refusal(seams: HostSeams, repo: str, bucket: Bucket, now: dt.datetime, dry_run: bool) -> HostPause:
     """S-155-12: GitHub's limit refused a call of repo's tick and named no reset, so the bucket pauses for
-    SECONDARY_HOLD from now, the refusal's own time; one that holds already is kept. A dry run writes nothing"""
-    found = load_host_pause(seams.folder, End.GITHUB_LIMIT, bucket)
-    if found is not None and found.holds:
-        return found
-    pause = HostPause.by_tick(repo, bucket, now)
-    if not dry_run:
-        save_host_pause(seams.folder, pause)
+    SECONDARY_HOLD from now, the refusal's own time; one that holds already is kept. A dry run writes nothing.
+    Read, written and journalled under the folder's flock, so two gates refused at once start it once (#3871)"""
+    if dry_run:
+        found = load_host_pause(seams.folder, End.GITHUB_LIMIT, bucket)
+        return found if found is not None and found.holds else HostPause.by_tick(repo, bucket, now)
+    with locked(seams.folder, HOST_PAUSE_LOCK):
+        found = load_host_pause(seams.folder, End.GITHUB_LIMIT, bucket)
+        if found is not None and found.holds:
+            return found
+        pause = HostPause.by_tick(repo, bucket, now)
+        write(pause_path(seams.folder, End.GITHUB_LIMIT, bucket), pause.record())
         journal_pause(seams.folder, pause, "start", now, pause.started())
     return pause
 

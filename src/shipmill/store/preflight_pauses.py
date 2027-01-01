@@ -6,10 +6,9 @@ older release too, so each write is made under one flock, and an ask that gates 
 is made"""
 
 import datetime as dt
-import fcntl
 import json
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -29,6 +28,7 @@ from shipmill.domain.gate.preflight_pause import (
     refused_pause,
 )
 from shipmill.domain.grammar import zoned as moment
+from shipmill.store import host_lock
 from shipmill.store.gate_records import malformed, write
 from shipmill.store.host_pauses import journal_line
 from shipmill.store.session_log import SessionLog
@@ -70,13 +70,9 @@ def load_preflight(folder: Path, cause: Preflight, key: str) -> PreflightPause |
         raise malformed(path, exc) from None
 
 
-@contextmanager
-def locked(folder: Path) -> Iterator[None]:
+def locked(folder: Path) -> AbstractContextManager[None]:
     """The exclusive flock on `host/preflight.lock`, so two gates never write one record at once"""
-    folder.mkdir(parents=True, exist_ok=True)
-    with (folder / PREFLIGHT_LOCK).open("a", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
+    return host_lock.locked(folder, PREFLIGHT_LOCK)
 
 
 def start_preflight(folder: Path, pause: PreflightPause) -> bool:
