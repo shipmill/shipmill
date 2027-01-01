@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.470.0] - 2027-01-01
+
+### Changed
+
+- What an issue depends on beyond its relations is one rule whether it is read from the issue's text or its facts: the body's record (`item_marks.depends_named`) and whose waits-on comment records a wait (`item_text.records_wait`) are each decided in one place, and `depends_facts` moves beside `said_depends` in `item_text`, replacing `item_rules`' own copy and its `remark_recorder`. `state triage`, `items show`, the gate's listing and the tick read the same for every issue (#3430)
+
+### Fixed
+
+- A pull request labelled `human` and assigned to the maintainer waits on the maintainer in `items show` and the gate's walk, as `status` already said, since `human` counts as `role:maintainer`; both read the label in any case, so `Role:Maintainer` counts there too (#3946)
+- `shipmill status` and `shipmill factory` no longer say the gate has no App where `[agents] identity = "host"` chose to go without one, and under `identity = "none"` they say the gate's sessions stop at their first write and give the same fix as the watch and `state setup` (#3979)
+
 ## [0.469.0] - 2027-01-01
 
 ### Added
@@ -6850,7 +6861,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.469.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.470.0...HEAD
+[0.470.0]: https://github.com/shipmill/shipmill/compare/v0.469.0...v0.470.0
 [0.469.0]: https://github.com/shipmill/shipmill/compare/v0.468.0...v0.469.0
 [0.468.0]: https://github.com/shipmill/shipmill/compare/v0.467.0...v0.468.0
 [0.467.0]: https://github.com/shipmill/shipmill/compare/v0.466.0...v0.467.0
