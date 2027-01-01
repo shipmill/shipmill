@@ -25,15 +25,14 @@ from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Item, ItemFacts
 from shipmill.domain.items.item_links import local_holds, waiters
 from shipmill.domain.items.item_rules import Roles, held_by
+from shipmill.domain.items.item_text import loose_labels, maintainers_item
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import ROLE
 from shipmill.domain.items.state import PLAN_ROW, WAITING, PullRow, cleared_by, plan_waits, waiting_holder
 from shipmill.domain.items.walk import DIRECT_CLAUSES, ClauseHold, Next, Placement, Reading, Walk, chain, next_of
 from shipmill.domain.reference import ItemRef
 
 LISTING_SCHEMA = 2  # S-141-1: `gate --dry-run --walk --json`'s listing keys, raised from queue's 1
 LISTING_ROOM = 1_000_000  # S-141-3: a listing's walk holds every untaken item, so it reads every tier to its end
-MAINTAINERS = f"{ROLE}maintainer"  # D-153's label
 REPORT_ROWS = frozenset({"NEEDS_DECISION", "UNTRUSTED", "AGENT_DRAFT_HELD", "VETOED", PLAN_ROW})  # S-149-8: a plan
 
 
@@ -342,13 +341,13 @@ def listing(
         found = named.get(n)
         name = None if found is None or found[1] not in WAITING else found[1]
         node = prs.get(n, {})
-        labels = {str(label.get("name")) for label in node.get("labels", []) if isinstance(label, dict)}
+        labels = loose_labels(node.get("labels", []))
         assigned = {str(a.get("login")).casefold() for a in node.get("assignees", []) if isinstance(a, dict)}
         refs = [] if found is None else [ref[1] for ref in WAITED.finditer(found[2])]
         return PullRow(
             name,
             draft=node.get("isDraft") is True and name is None,
-            maintainers=MAINTAINERS in labels and bool(assigned & mine),
+            maintainers=maintainers_item(labels) and bool(assigned & mine),
             elsewhere=any(r.casefold() != repo.casefold() for r in refs),
         )
 

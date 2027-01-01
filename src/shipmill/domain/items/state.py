@@ -62,7 +62,7 @@ def cleared_by(state: str | None, note: str | None) -> str:
 WAITING: Mapping[str, Holder] = {
     "NEEDS_DECISION": Holder.MAINTAINER,
     "UNTRUSTED": Holder.MAINTAINER,
-    "PRS_PARKED WITH_PERSON": Holder.PEOPLE,  # the maintainer's when labelled role:maintainer and assigned them
+    "PRS_PARKED WITH_PERSON": Holder.PEOPLE,  # the maintainer's when labelled theirs (D-153) and assigned them
     "PRS_PARKED TO_MERGE": Holder.MAINTAINER,
     "PRS_PARKED WAITS_ON": Holder.NOBODY,  # elsewhere when one target is another repo's
     "LAND_QUEUED": Holder.NOBODY,
@@ -75,8 +75,9 @@ WAITING: Mapping[str, Holder] = {
 class PullRow:
     """S-141-4: what decides a waiting pull request's holder: the watch row that names it as the
     WAITING table keys it, None for one in no row; whether it is a person's draft; whether it is
-    labelled role:maintainer and assigned the maintainer (D-153); and whether a WAITS_ON target is
-    another repo's"""
+    the maintainer's by its labels (item_text.maintainers_item: role:maintainer, or human, which
+    counts as it) and assigned the maintainer (D-153); and whether a WAITS_ON target is another
+    repo's"""
 
     row: str | None
     draft: bool = False
