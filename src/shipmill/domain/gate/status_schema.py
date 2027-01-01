@@ -203,8 +203,8 @@ DEFS: Mapping[str, Schema] = {
     },
 }
 HEAD: Mapping[str, Schema] = {
-    "ok": {"const": True},
-    "command": {"const": "status"},
+    "ok": {"const": True, "description": "Always true; a refusal prints ok false and its refusals instead"},
+    "command": {"const": "status", "description": "The command that answered"},
     "repo": text("owner/name"),
 }
 

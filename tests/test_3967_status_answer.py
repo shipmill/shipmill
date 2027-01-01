@@ -421,7 +421,7 @@ def described(node: object, at: str = "") -> list[str]:
     left = []
     for name, value in node.get("properties", {}).items():
         said = status_schema.DEFS[value["$ref"].rsplit("/", 1)[1]] | value if "$ref" in value else value
-        left += [] if "description" in said or "const" in said else [f"{at}.{name}"]
+        left += [] if "description" in said else [f"{at}.{name}"]
     return left + [name for key, value in node.items() for name in described(value, f"{at}.{key}")]
 
 
