@@ -69,8 +69,12 @@ The gate-checkout rule (D-155, #2345) applies in the same gate sessions: a git w
 checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, restore) from a
 subagent, a hook input with an agent_id, is refused when its working tree (--work-tree, else -C,
 else the cwd) is the session's own checkout, CLAUDE_PROJECT_DIR in the hook's environment,
-compared as resolved real paths. The subagent's own worktree, with its own .git file, passes,
-as does every call of the gate session itself; with no CLAUDE_PROJECT_DIR the rule passes.
+compared as resolved real paths. The subagent's own worktree, with its own .git file, passes;
+with no CLAUDE_PROJECT_DIR the rule passes. The gate session's own call (D-264, #3955) is
+refused there too when it commits, or puts the checkout on a branch: a git switch without
+--detach, or a git checkout with -b, -B, --orphan, or --track, or of one revision, with no paths,
+that doesn't read as a commit (a hex id, HEAD, or a name under origin/, refs/remotes/, or
+refs/tags/); its Instead line names a worktree of its own.
 """
 
 from __future__ import annotations
@@ -1958,6 +1962,87 @@ def _gate_checkout_check(cmd: Simple, config: Config, ctx: Context) -> str | Non
     )
 
 
+# --- D-264: the gate session itself never branches or commits in its own checkout -------------
+
+SWITCH_FLAGS = "fqmd"  # git switch's short flags that take no value; -c, -C, -t take the branch
+# A revision that reads as a commit, not a local branch: a hex id, HEAD and its kin, or a name
+# under origin/, refs/remotes/ or refs/tags/, each with an optional ~ or ^ suffix (#3955)
+COMMIT_LIKE = re.compile(
+    r"(?:[0-9a-fA-F]{7,64}|HEAD|@|FETCH_HEAD|ORIG_HEAD|(?:origin|refs/remotes|refs/tags)/[^~^\s]+)(?:[~^]\S*)?"
+)
+CHECKOUT_BRANCHING = frozenset({"-b", "-B", "--orphan", "-t", "--track"})
+CHECKOUT_SHORT_BRANCHING = "bBt"  # in a bundle such as -qb
+
+
+def _asks_git_help(args: Sequence[str]) -> bool:
+    return "-h" in args or "--help" in args
+
+
+def _switch_detaches(args: Sequence[str]) -> bool:
+    """git switch's arguments ask for --detach: the long form, or -d alone or bundled with
+    other flags (as in -qd); a value letter before it (as in -cd) takes the rest as its value"""
+    for word in args:
+        if word == "--":
+            break
+        if word == "--detach" or (
+            re.fullmatch(r"-[a-zA-Z]+", word) and set(word[1:]) <= set(SWITCH_FLAGS) and "d" in word
+        ):
+            return True
+    return False
+
+
+def _checkout_branches(args: Sequence[str]) -> bool:
+    """git checkout's arguments put HEAD on a branch: a -b, -B, --orphan, -t, or --track
+    (bundled too, as in -qb), or, with no --detach, no --, and one word that isn't an option,
+    that word when it doesn't read as a commit (COMMIT_LIKE). A lone path reads as a branch
+    too, since the hook can't tell them apart without git; `git checkout -- <paths>` restores it.
+    A -- with no path after it names no paths, so `git checkout main --` still switches"""
+    dashes = False
+    if "--" in args:
+        dashes = args.index("--") + 1 < len(args)  # paths follow the --
+        args = args[: args.index("--")]
+    for word in args:
+        if word in CHECKOUT_BRANCHING or word.startswith(("--orphan=", "--track=")):
+            return True
+        if re.fullmatch(r"-[a-zA-Z]+", word) and set(word[1:]) & set(CHECKOUT_SHORT_BRANCHING):
+            return True
+    if dashes or "--detach" in args:
+        return False
+    words = [w for w in args if w == "-" or not w.startswith("-")]  # a lone - is the previous branch
+    return len(words) == 1 and COMMIT_LIKE.fullmatch(words[0]) is None
+
+
+def is_own_checkout_branching(cmd: Simple) -> bool:
+    """A git commit, a git switch without --detach, or a git checkout that puts HEAD on a
+    branch (D-264); a call asking for its help reads alone"""
+    call = git_call(cmd)
+    if call is None:
+        return False
+    sub, args = cmd.words[call.sub], cmd.words[call.sub + 1 :]
+    if sub not in {"commit", "switch", "checkout"} or _asks_git_help(args):
+        return False
+    if sub == "switch":
+        return not _switch_detaches(args)
+    return sub == "commit" or _checkout_branches(args)
+
+
+def _gate_own_checkout_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
+    """D-264: in a gate session, the session's own (no agent_id) commit or switch to a branch
+    whose working tree is its own checkout, CLAUDE_PROJECT_DIR, compared as D-155 compares it;
+    instead, the same work in a worktree of its own"""
+    project = ctx.env.get(PROJECT_DIR, "")
+    call = git_call(cmd)
+    if ctx.agent is not None or call is None or not os.path.isabs(project):
+        return None
+    gate = _checkout_of(Path(project))
+    if _checkout_of(_work_tree(cmd, call)) != gate:
+        return None
+    return (
+        f"leave the gate checkout {gate} detached, as the next tick needs it: from it, run git worktree add"
+        " tmp/<name> origin/main, then branch and commit in tmp/<name>, a worktree of your own"
+    )
+
+
 # A session shipmill gate starts headless carries this in its --settings env (D-82); read from
 # the hook's own environment only, never from a command's NAME=value words
 GATE_SESSION = "SHIPMILL_GATE"
@@ -2190,6 +2275,15 @@ RULES = (
         "D-155",
         is_checkout_write,
         _gate_checkout_check,
+        gate=True,
+    ),
+    # second, for the session's own call: its fix is a worktree of its own, not another command
+    Rule(
+        "gate-checkout",
+        "a gate session never puts its own checkout on a branch or commits in it; it works in a worktree of its own",
+        "D-264",
+        is_own_checkout_branching,
+        _gate_own_checkout_check,
         gate=True,
     ),
     Rule(

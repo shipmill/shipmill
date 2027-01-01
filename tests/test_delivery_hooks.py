@@ -2931,9 +2931,21 @@ def test_2345_a_subagents_git_write_in_the_gate_checkout_is_refused(checkout: Ga
         assert "fresh agent" in instead and "worktree" in instead
 
 
-@pytest.mark.parametrize("command", GATE_WRITES)
+# The gate session's own writes in its checkout that #3955's rule leaves alone: none switches to
+# a branch or commits
+GATE_SESSION_PASSES = [
+    "git -C {gate} -c user.name=x switch --detach HEAD",
+    "git -C {gate} cherry-pick abc123",
+    "git -C {gate} push -u origin fix/2345",
+    "git -C {gate} reset --hard origin/main",
+    "git -C {gate} rebase origin/main",
+]
+
+
+@pytest.mark.parametrize("command", GATE_SESSION_PASSES)
 def test_2345_the_gate_session_itself_passes(checkout: GateCheckout, command: str) -> None:
-    """No agent_id: the gate session's own call, which the rule leaves alone"""
+    """No agent_id: the gate session's own call, which D-155 leaves alone (#3955 narrows it to
+    these)"""
     data = fixture("bash-read.json", checkout.gate, command.format(gate=checkout.gate))
     assert "agent_id" not in data
     allowed(hook(data, env=project_env(checkout.gate)))
@@ -3011,3 +3023,107 @@ def test_2345_the_refusal_reads_as_the_rule(checkout: GateCheckout) -> None:
 def test_2345_an_agent_id_that_isnt_a_non_empty_string_exits_1(checkout: GateCheckout, agent: object) -> None:
     result = hook(subagent("git status", checkout.gate, agent), env=project_env(checkout.gate))
     assert result.returncode == 1 and "agent_id" in result.stderr
+
+
+# --- #3955, D-264: the gate session itself never branches or commits in its own checkout ------
+
+OWN_RULE = ("gate-checkout", "D-264")
+
+
+def session(command: str, cwd: Path) -> dict[str, Any]:
+    """A Bash input as Claude Code sends it for the session's own call: no agent_id"""
+    data = fixture("bash-read.json", cwd, command)
+    assert "agent_id" not in data
+    return data
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git switch -c docs/3666-paused-tick-renews origin/main",  # the issue's case
+        "git -C {gate} switch -c fix/3955",
+        "git switch -C fix/3955 origin/main",
+        "git switch main",
+        "git switch -",
+        "git switch -cd fix/3955",  # -c takes d as its branch name
+        "git checkout -b fix/3955",
+        "git checkout -B fix/3955 origin/main",
+        "git checkout -qb fix/3955",
+        "git checkout --orphan fix/3955",
+        "git checkout --track origin/fix/3955",
+        "git checkout main",
+        "git checkout -",
+        "git checkout main --",  # a -- with no paths after it still switches to main
+        "git commit -m x",
+        "git -C {gate} commit -m x",
+        "git -C {gate}/src commit -m x",
+        "git --work-tree={gate} commit -m x",
+        "cd {gate} && git commit -m x",
+        "git status && git switch -c fix/3955",
+    ],
+)
+def test_3955_the_sessions_own_branch_or_commit_in_the_gate_checkout_is_refused(
+    checkout: GateCheckout, command: str
+) -> None:
+    text = command.format(gate=checkout.gate)
+    instead = " ".join(refused(hook(session(text, checkout.gate), env=project_env(checkout.gate)), *OWN_RULE))
+    assert "git worktree add tmp/" in instead and "origin/main" in instead
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git switch --detach origin/main",
+        "git -C {gate} switch -d origin/main",
+        "git switch -qd HEAD",
+        "git checkout --detach origin/main",
+        "git checkout --detach",
+        "git checkout origin/main",
+        "git checkout origin/main~2",
+        "git checkout abc1234",
+        "git checkout HEAD~1",
+        "git checkout refs/tags/v1.0",
+        "git checkout",
+        "git checkout -- README.md",
+        "git checkout main -- README.md",
+        "git checkout main README.md",
+        "git switch --help",
+        "git status",
+        "git log --oneline -3",
+        "git worktree add tmp/wt-3955 origin/main",
+        "git -C {worktree} commit -m x",
+        "git -C {worktree} switch -c fix/y",
+    ],
+)
+def test_3955_the_sessions_detach_read_or_other_worktree_passes(checkout: GateCheckout, command: str) -> None:
+    text = command.format(gate=checkout.gate, worktree=checkout.worktree)
+    allowed(hook(session(text, checkout.gate), env=project_env(checkout.gate)))
+
+
+def test_3955_the_sessions_commit_in_its_own_worktree_passes(checkout: GateCheckout) -> None:
+    allowed(hook(session("git commit -m x", checkout.worktree), env=project_env(checkout.gate)))
+
+
+def test_3955_only_a_session_shipmill_gate_started_is_judged(checkout: GateCheckout) -> None:
+    """A session a person started (no SHIPMILL_GATE), or one whose environment names no project
+    dir, is unchanged"""
+    data = session("git switch -c fix/3955", checkout.gate)
+    allowed(hook(data, env=project_env(checkout.gate, gate=False)))
+    allowed(hook(data, env=gate_env()))
+
+
+def test_3955_the_subagents_refusal_stays_d155s(checkout: GateCheckout) -> None:
+    """A subagent's write in the gate checkout still names the fresh agent, under D-155's words"""
+    command = "git switch -c fix/3955"
+    lines = hook(subagent(command, checkout.gate), env=project_env(checkout.gate)).stderr.splitlines()
+    assert lines[1].startswith("Rule: a subagent writes with git only in its own worktree")
+    assert "fresh agent" in lines[2]
+
+
+def test_3955_the_refusal_reads_as_the_rule(checkout: GateCheckout) -> None:
+    command = f"git -C {checkout.gate} switch -c fix/3955"
+    lines = hook(session(command, checkout.worktree), env=project_env(checkout.gate)).stderr.splitlines()
+    assert lines[0] == f"shipmill hook gate-checkout: {command}"
+    assert lines[1].startswith("Rule: a gate session never puts its own checkout on a branch")
+    assert lines[1].endswith("(D-264)")
+    assert str(checkout.gate) in lines[2]
