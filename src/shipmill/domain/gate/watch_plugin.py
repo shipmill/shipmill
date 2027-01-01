@@ -215,6 +215,7 @@ def plugin_rows(
     said, shown = [found or none], [bare or none]
     named = [version for _, version, _ in installs]
     loads: tuple[str, str] | None = None
+    older = False  # #3818: the install a session loads is older than the latest release
     if session is not None:
         loads = session_install(keyed, unkeyed, versions, session)
         if loads is None:
@@ -224,7 +225,8 @@ def plugin_rows(
             key = version_key(f"v{loads[1]}")
             if key is None:
                 raise WatchRefused(f"{PLUGIN} {loads[0]} install has version {loads[1]!r}")
-            behind = f", older than {latest}" if key < newest else ""
+            older = key < newest
+            behind = f", older than {latest}" if older else ""
             said.append(f"a session loads {loads[0]} {loads[1]} ({session}){behind}")
             shown.append(f"a session loads {loads[0]} {loads[1]}{behind}")
             named += [loads[1], *([latest.removeprefix("v")] if behind else [])]
@@ -252,6 +254,8 @@ def plugin_rows(
         plugin=plugin,
         versions=tuple(named),
         loads=loads,
+        session=session,
+        behind=older,
     )
     return [version, *rows]
 
