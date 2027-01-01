@@ -23,9 +23,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.items.item import Rollup
+from shipmill.domain.items.item_text import login
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.listing import DECISION_LABEL as DECISION_LABEL
@@ -39,8 +41,9 @@ from shipmill.forge.whole_reads import NO_ACCESS, settled, to_end
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 LABELS = 50  # an item's labels read, as the change check reads them
 BLOCKERS = 20  # an issue's blocked-by relations a page reads; the rest are read for that issue (#3496)
+AUTHOR = "author { __typename login } authorAssociation"  # #4016: whose title it is (D-16)
 ISSUE_NODES = (
-    f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
+    f"number title updatedAt {AUTHOR} labels(first: {LABELS}) {{ nodes {{ name }} }}"
     f" blockedBy(first: {BLOCKERS}) {{ pageInfo {{ hasNextPage endCursor }}"
     " nodes { number state closedAt repository { nameWithOwner } } }"
 )
@@ -49,7 +52,7 @@ ISSUE_NODES = (
 # head branch and whether that is in another repo, which the start predicate's stack clause reads;
 # #3992: when it was opened and whether it conflicts with its base, which moves with no updatedAt; no body (D-242)
 PULL_NODES = (
-    f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
+    f"number title updatedAt {AUTHOR} labels(first: {LABELS}) {{ nodes {{ name }} }}"
     " headRefOid headRefName isCrossRepository createdAt mergeable"
     " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
 )
@@ -134,6 +137,12 @@ def default_head(repo: Mapping[str, Any]) -> BaseHead | None:
 
 
 def refused(what: str, found: object) -> ShipmillError:
+    """An item is named by its number alone: its title and branch are anybody's text, and status prints this (D-16)"""
+    if isinstance(found, dict) and "title" in found:
+        number = found.get("number")
+        return ShipmillError(
+            f"the open items' list can't be read: {what}, in {f'#{number}' if whole(number) else 'one'}"
+        )
     return ShipmillError(f"the open items' list can't be read: {what}, got {json.dumps(found)[:200]}")
 
 
@@ -203,7 +212,19 @@ def listed(node: object, kind: Kind) -> Listed:
         fork,
         opened,
         conflicts,
+        author_of(node),
     )
+
+
+def author_of(node: Mapping[str, Any]) -> Author:
+    """#4016: who opened an item, `ghost` for a deleted account, which GitHub gives as null; any other shape is
+    refused"""
+    author, association = node.get("author"), node.get("authorAssociation")
+    known = author is None or (isinstance(author, dict) and isinstance(author.get("login"), str))
+    if "author" not in node or not known or association not in {a.value for a in Association}:
+        raise refused("an item needs its author and a known authorAssociation", node)
+    bot = author is not None and author.get("__typename") == "Bot"
+    return Author(login(author), Association(association), bot)
 
 
 CONFLICTS: Mapping[str, bool | None] = {"MERGEABLE": False, "CONFLICTING": True, "UNKNOWN": None}

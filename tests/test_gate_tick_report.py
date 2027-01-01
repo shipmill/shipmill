@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.domain.gate.gate_records import ERROR, Failing, InFlight, Landed, LastResult, Running, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
-from shipmill.domain.gate.status_report import Problem, StatusVerdict
+from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict
 from shipmill.host.git import Git, state_dir
 from shipmill.ops.host_checks import Check
 from shipmill.ops.status_report import host_checks, report
@@ -186,7 +186,7 @@ def test_s048_13_a_stalled_tick_is_stuck_with_its_fix() -> None:
     assert check.fixes == (STALL_FIX,)
     found = report(facts(gate=stalled))
     assert found.verdict is StatusVerdict.STUCK
-    assert found.machinery.problems == (Problem(f"the gate: {shown}", STALL_FIX),)
+    assert found.machinery.problems == (Problem(ProblemKind.GATE, f"the gate: {shown.replace('NEW ', '')}", STALL_FIX),)
 
 
 @pytest.mark.parametrize(

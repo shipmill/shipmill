@@ -36,7 +36,8 @@ class RunKind(StrEnum):
 
 
 class StepAction(StrEnum):
-    """A step only the maintainer can take, in the order steps that free as much are listed"""
+    """A step only the maintainer can take, in the order steps that free as much are listed; an accept comes after
+    every other step, whatever it frees (#4016)"""
 
     ANSWER = "answer"
     MERGE = "merge"
@@ -83,12 +84,6 @@ class GoalState(StrEnum):
     UNREAD = "unread"
 
 
-# parts of the answer as `unread` and `skipped` name them; the first two are read on every run that needs them
-DIRECTION_READ = "the direction, docs/product.md"
-LIST_READ = "the open items' list"
-RUNS_READ = "the workflow runs"  # #3992: read live alone, and over in minutes, so a kept answer skips them
-
-
 class Releases(StrEnum):
     OFF = "off"
     NONE = "none"
@@ -119,6 +114,61 @@ class Section(StrEnum):
     DEFAULT_BRANCH = "default_branch"
     RELEASES = "releases"
     MACHINERY = "machinery"
+
+
+class GapPart(StrEnum):
+    """What an answer can lack (#4016), as `unread` and `skipped` name it. The first two are read on every run that
+    needs them, so one that is unread failed"""
+
+    DIRECTION = "direction"
+    OPEN_ITEMS = "open_items"
+    GOALS_REPORT = "goals_report"
+    WATCH_REST = "watch_rest"
+    WORKFLOW_RUNS = "workflow_runs"  # #3992: read live alone, and over in minutes, so a kept answer skips them
+    ITEM_GOALS = "item_goals"
+    QUESTION_DATES = "question_dates"
+
+
+STEPS_AND_WAITS = (Section.WAITS_ON_YOU, Section.WAITS_ON_OTHERS, Section.NEXT)
+# each part's words, a counted one's for one and for several, and the sections it leaves incomplete
+GAPS: Mapping[GapPart, tuple[str, str, tuple[Section, ...]]] = {
+    GapPart.DIRECTION: ("the direction, docs/product.md", "", (Section.NEXT, Section.GOALS)),
+    GapPart.OPEN_ITEMS: ("the open items' list", "", (*STEPS_AND_WAITS, Section.GOALS, Section.DEFAULT_BRANCH)),
+    GapPart.GOALS_REPORT: ("goals and plans", "", (*STEPS_AND_WAITS, Section.GOALS)),
+    GapPart.WATCH_REST: (
+        "stalled chains, environments, milestones and the rest",
+        "",
+        (*STEPS_AND_WAITS, Section.RELEASES, Section.MACHINERY),
+    ),
+    GapPart.WORKFLOW_RUNS: ("the workflow runs", "", (Section.RUNNING,)),
+    GapPart.ITEM_GOALS: (
+        "the goals of {} open item",
+        "the goals of {} open items",
+        (Section.WAITS_ON_YOU, Section.NEXT, Section.GOALS),
+    ),
+    GapPart.QUESTION_DATES: (
+        "since when {} question waits",
+        "since when {} questions wait",
+        (Section.WAITS_ON_YOU,),
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    """One thing the answer lacks: which, the sections it leaves incomplete, how many of a counted one, and the words"""
+
+    part: GapPart
+    sections: tuple[Section, ...]
+    count: int | None
+    what: str
+
+    @classmethod
+    def of(cls, part: GapPart, count: int | None = None) -> Gap:
+        one, several, sections = GAPS[part]
+        if (count is None) is bool(several) or count == 0:
+            raise ValueError(f"{part.value} is counted exactly when its words say a number: {count!r}")
+        return cls(part, sections, count, one if count is None else (one if count == 1 else several).format(count))
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +204,9 @@ class YourStep:
     since: dt.datetime | None = None
     pull_request: PullHealth | None = None
     serves: tuple[str, ...] | None = None
+    url: str | None = None
+    question: str | None = None
+    outsider: bool | None = None
 
     def __post_init__(self) -> None:
         if not self.step.strip():
@@ -169,6 +222,7 @@ class OthersWait:
     on: On
     waits_for: str | None = None
     frees: int = 0
+    outsider: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +233,7 @@ class Work:
     taken_by: TakenBy
     why: str | None = None
     serves: tuple[str, ...] | None = None
+    outsider: bool | None = None
 
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
@@ -253,10 +308,42 @@ class LastLanded:
     at: dt.datetime
 
 
+class ProblemKind(StrEnum):
+    """What a problem or a notice is about (#4016)"""
+
+    RELEASE = "release"
+    ENVIRONMENT = "environment"
+    INCIDENT = "incident"
+    DEFAULT_BRANCH = "default_branch"
+    MILESTONE = "milestone"
+    STALLED_ITEM = "stalled_item"
+    SET_ASIDE_ITEM = "set_aside_item"
+    RETRIED_ITEM = "retried_item"
+    SESSION_WITHOUT_GITHUB = "session_without_github"
+    GATE = "gate"
+    GATE_PAUSED = "gate_paused"
+    SESSIONS = "sessions"
+    GITHUB_APP = "github_app"
+    SHIPMILL_VERSION = "shipmill_version"
+    CHECKOUT = "checkout"
+    PRUNE = "prune"
+    SAVED_EDITS = "saved_edits"
+    CONFIG_UPGRADE = "config_upgrade"
+    CONFIG_KEY = "config_key"
+    QUESTIONS_LIMIT = "questions_limit"
+    AGENT_AS_PERSON = "agent_as_person"
+    SHADOWED_SKILL = "shadowed_skill"
+    DELIVERY_MEASURE = "delivery_measure"
+    FAILED_READ = "failed_read"
+    OTHER = "other"
+
+
 @dataclass(frozen=True, slots=True)
 class Problem:
+    kind: ProblemKind
     what: str
     fix: str | None = None
+    refs: tuple[ItemRef, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,11 +399,11 @@ class Report:
     last_landed: LastLanded | None
     releases: Releases
     machinery: Machinery
-    unread: tuple[str, ...]
+    unread: tuple[Gap, ...]
     folded: int
     unplaced: int
     default_branch: DefaultBranch
-    skipped: tuple[str, ...] = ()  # left out on purpose, so no part of unread
+    skipped: tuple[Gap, ...] = ()  # left out on purpose, so no part of unread
     oldest_fact_at: dt.datetime | None = field(default=None, compare=False)
 
     @property
@@ -354,7 +441,7 @@ class Report:
             case StatusVerdict.IDLE:
                 return "nothing to do"
             case StatusVerdict.UNKNOWN:
-                parts = list(self.unread)
+                parts = [gap.what for gap in self.unread]
                 parts += [f"{self.unplaced} open items not placed"] if self.unplaced else []
                 return f"nothing to do in what was read; not read: {', '.join(parts)}"
 

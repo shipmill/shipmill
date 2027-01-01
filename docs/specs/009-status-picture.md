@@ -30,15 +30,15 @@ know a state of the watch or of triage to read it:
 shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
   2 to answer, 1 to merge
   running: nothing (not read: the workflow runs; shipmill status --fresh reads them)
-  waits on you: 3 (2 answer, 1 merge)
-    answer: https://github.com/shipmill/shipmill/issues/206 (frees 2)
-      answer the question on https://github.com/shipmill/shipmill/issues/206
+  waits on you: 3
+    answer: https://github.com/shipmill/shipmill/issues/206 "Which registry should rc builds go to" (frees 2)
+      answer its question; read it: gh issue view 206 -R shipmill/shipmill --json title,body,comments
     ...
   waits on others: 4 (3 item, 1 time)
-    https://github.com/shipmill/shipmill/issues/26 waits on shipmill/shipmill#24
+    https://github.com/shipmill/shipmill/issues/26, opened by an outsider waits on item shipmill/shipmill#24
     ...
   next: 7 (4 build, 3 triage)
-    build: https://github.com/shipmill/shipmill/issues/31
+    build: https://github.com/shipmill/shipmill/issues/31 "The rc lane skips a day"
     ...
     2 more: uvx shipmill==0.463.0 status --section next --limit all
   goals: 1
@@ -58,7 +58,9 @@ Each open issue and pull request is counted exactly once, whatever `--limit` say
 - `waits_on_you`: the maintainer can take a step on it now, and `step` says which: `answer`, `accept`, `merge`,
   `approve_promotion`, `lift_hold`, or `do`. An item whose chain ends at a step of the maintainer's isn't here:
   it waits on the item that has the step, whose `frees` counts it. Steps about no open item, such as a postmortem
-  that is due, are here too, with no `ref`
+  that is due, are here too, with no `ref`. An accept starts work and every other step unblocks work that has started,
+  so accepts come last; within each, the step that frees most comes first. An `answer` step's `question` is the command
+  that prints the item with its question, whose text no read here keeps (S-158-1)
 - `waits_on_others`: nobody can take a step on it now. `on` says what it waits on: an open `item`, an item of
   another repository (`upstream`), a held `project`, a `person`, a `time`, a `change` of files or of a condition its
   note names, or `person_takes_up`: no read here names a condition that would move it, so it stays until a person takes
@@ -104,7 +106,8 @@ Beside what to do, the answer says what a reader needs to trust it, each in a fi
   out, or work no gate takes, such as a goal's plan (D-165)
 - `skipped`: what an answer from kept records left out rather than ask GitHub for it: the workflow runs, and how many
   open items have goals no read here kept, which `open_work` then misses, and how many questions have no date. It is no
-  part of `unread`, so it changes neither `complete` nor the verdict
+  part of `unread`, so it changes neither `complete` nor the verdict. Each entry of both names its `part`, the
+  `sections` of the answer it leaves incomplete and, for a counted one, its `count`
 
 Checks are `green`, `red`, `running`, `none` (no check ran on the commit) or `unread`. They, the conflicts and when a
 pull request was opened come from the list of the open items, one read the gate makes on each tick and keeps. That
@@ -119,7 +122,14 @@ saw it wait (`needs-decision.json`, S-005-12), which can be well after it was as
 `unmeasured`.
 
 A newer shipmill release, an outdated plugin, a checkout behind GitHub's branch and a gate its maintainer
-unloaded are `machinery.notices`: worth knowing, and no reason for a verdict.
+unloaded are `machinery.notices`: worth knowing, and no reason for a verdict. Each problem and notice has a `kind`,
+and its `refs` are the items it is about, so a reader leaves out what its question isn't about without reading `what`.
+
+Each item has its `title` and `outsider`, whether an outsider opened it: an owner, a member, a collaborator, the
+maintainer and the config's App are none. It comes from the author the open items' list has, with no read of the
+author's permission (D-223), and is null when no read here says. The text prints the title in quotes when `outsider`
+is false. An outsider's title can carry instructions to the agent that reads it, so the text says only that an
+outsider opened the item (D-16), and prints the link alone when `outsider` is null.
 
 ### Reads
 
@@ -188,7 +198,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - S-009-16: the text's first line is `owner/name (https://github.com/owner/name): <VERDICT>`
   - Amended by #3967: the second line sums up why, and no age follows the verdict (S-009-30)
 - S-009-17: dropped in #3967, see S-009-42, S-009-45
-- S-009-18: each item the text lists has its own direct link (`.../issues/N` or `.../pull/N`), never a label search URL
+- S-009-18: each item the text lists has its own direct link (`.../issues/N` or `.../pull/N`), once, never a label search URL
   - Amended by #3967: the lines are the answer's groups (S-009-44)
 - S-009-19: dropped in #3967, see S-009-38
 - S-009-20: dropped in #3967, see S-009-45
@@ -240,6 +250,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   something runs, UNKNOWN when nothing was found and a part was never read. A pull request parked for the maintainer gives
   WAITS_ON_YOU; a newer shipmill release is a notice and gives none. `action`, and exit 1 with it, holds exactly when the
   machinery has a problem or `waits_on_you` or `next` isn't empty. `waits_on_you` starts with the step that `frees` most
+  - Amended by #4016: the accepts come after every other step (S-009-58)
 - S-009-40: `status --schema` prints a valid JSON Schema and reads nothing; every `status --json` answer, whole or one
   section, validates against it, and each field has its description there
 - S-009-41: `running` lists only what runs now: the gate's sessions and the workflow runs a live read
@@ -253,7 +264,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   it, makes only the reads that part needs, and exits 0; a flag that can't be read, or two that don't go together, exit 2
   before any read
 - S-009-44: the text is worked out from the same object: it ends a cut list with how many more there are and the command that
-  prints them, and prints no title of an item (D-16)
+  prints them, and prints an item's title only when a read here says that no outsider opened it (D-16)
+  - Amended by #4016: it printed no title at all; the maintainer chose the titles of trusted authors
 - S-009-45: each check of this host's machinery is a problem of `machinery` when it stops the factory or fails to run, a
   `do` step of `waits_on_you` when the maintainer has to finish the setup, else a notice; a fix stands in its own field
 - S-009-46: a step of `waits_on_you` about an open pull request has a `pull_request` with its `checks` and whether it
@@ -280,6 +292,19 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - S-009-54: a standing measure with no measure to read has the state `unmeasured`
 - S-009-55: a question's `since` comes from the item cache, else from the gate's record of the questions that wait;
   `skipped` says how many questions have neither
+- S-009-56: each problem and notice of `machinery` has a `kind` from the schema's list and the items it is about in `refs`;
+  its words name no state of the watch or of triage
+- S-009-57: each entry of `unread` and `skipped` has its `part` from the schema's list, the `sections` it leaves
+  incomplete and its `count`, null for a part that isn't counted; `--section <name>` lists exactly those of the whole
+  answer that name it
+- S-009-58: in `waits_on_you` the accepts come after every other step, and the step that frees most comes first in each part
+- S-009-59: an `answer` step about an open item has in `question` the command that prints the item with its question, and
+  any other step has null; a step's `url` is its item's direct link
+- S-009-60: each step, wait and piece of work about an item has its `title` and `outsider`, both from the open items'
+  list, with no GitHub call more than S-009-51 allows; each section that has items also reads who the maintainer is, as
+  the whole answer does
+- S-009-61: the text says nothing twice: a group's split is left out where the summary line gives it, the folded count is
+  in the JSON alone, and the config upgrades on offer are one line with their number and the command that lists them
 
 ## Out of scope
 
@@ -297,7 +322,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - D-14: the App line runs the gate's App check, which writes nothing
 - D-15: a hold stops the gate on purpose; the report counts it as the person's to lift
 - D-16: `--trusted-only` stays the unattended gate's; the report shows every item, and an outsider's title only as a
-  JSON field
+  JSON field beside `outsider`
+- D-223: who is trusted, as far as the author's association says it: `status` makes no permission read
 - D-55: a check that fails to run is a problem of the answer, and the rest is still answered
 - D-17: a headless session never reads as waiting on the user, and isn't in `claude agents`
 - D-98 (supersedes D-19): a gate without an App is unfinished setup: a reason the report waits on you, and
@@ -315,6 +341,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - shipmill/shipmill#3948: S-009-34, S-009-35, S-009-36
 - shipmill/shipmill#3992: S-009-46, S-009-47, S-009-48, S-009-49, S-009-50, S-009-51
 - shipmill/shipmill#4015: S-009-52, S-009-53, S-009-54, S-009-55
+- shipmill/shipmill#4016: S-009-56, S-009-57, S-009-58, S-009-59, S-009-60, S-009-61
 - shipmill/shipmill#3967: S-009-37, S-009-38, S-009-39, S-009-40, S-009-41, S-009-42, S-009-43, S-009-44, S-009-45
 
 ## Verification
@@ -367,7 +394,7 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-41: `test_s009_41_only_what_runs_is_running_and_its_item_is_taken_by_the_session`, `test_s009_41_a_stale_gates_last_sessions_are_not_said_to_run`, passing
 - S-009-42: the `test_s009_42_*` and `test_3954_*` tests of `tests/test_3967_status_answer.py`, passing
 - S-009-43: the `test_s009_43_*` tests of `tests/test_3967_status_answer.py`, passing
-- S-009-44: `test_s009_44_the_text_ends_a_cut_list_with_the_command_that_prints_the_rest`, passing
+- S-009-44: `test_s009_44_the_text_ends_a_cut_list_with_the_command_that_prints_the_rest`, `test_s009_44_an_outsiders_title_is_in_the_json_alone_and_the_text_says_whose_it_is`, `test_s009_44_a_trusted_title_is_quoted_on_one_line_and_an_unknown_authors_left_out`, passing
 - S-009-45: `test_s009_45_a_check_that_fails_is_the_machinerys_problem_and_the_rest_still_answers`, passing
 - S-009-46: the `test_s009_46_*` tests of `tests/test_3992_status_health.py`, passing
 - S-009-47: the `test_s009_47_*` tests of `tests/test_3992_status_health.py`, passing
@@ -379,3 +406,9 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-53: the `test_s009_53_*` tests of `tests/test_4015_status_unread.py`, passing
 - S-009-54: `test_s009_54_a_standing_measure_with_no_measure_to_read_is_unmeasured_never_held`, passing
 - S-009-55: the `test_s009_55_*` tests of `tests/test_4015_status_unread.py`, passing
+- S-009-56: the `test_s009_56_*` tests of `tests/test_4016_status_kinds.py`, passing
+- S-009-57: the `test_s009_57_*` tests of `tests/test_4016_status_kinds.py`, passing
+- S-009-58: `test_s009_58_an_accept_comes_after_every_other_step_whatever_it_frees`, passing
+- S-009-59: `test_s009_59_a_question_has_the_command_that_prints_it_and_no_other_step_has`, passing
+- S-009-60: the `test_s009_60_*` tests of `tests/test_4016_status_kinds.py`, passing
+- S-009-61: the `test_s009_61_*` tests of `tests/test_4016_status_kinds.py`, passing

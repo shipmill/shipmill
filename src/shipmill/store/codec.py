@@ -73,8 +73,8 @@ EXTRACTION = 4
 
 
 # D-211: the shape of a kept listing's record, part of its key; 2 has when a pull request was opened and
-# whether it conflicts (#3992)
-LISTING_VERSION = 2
+# whether it conflicts (#3992); 3 has who opened an item (#4016)
+LISTING_VERSION = 3
 
 
 # The codec: one items row and its links rows per model.ItemFacts, and back. Every column is
@@ -563,6 +563,9 @@ def listing_record(listing: Listing) -> str:
                     "fork": i.fork,
                     "opened": None if i.opened is None else i.opened.isoformat(),
                     "conflicts": i.conflicts,
+                    "author": None
+                    if i.author is None
+                    else {"login": i.author.login, "association": i.author.association.value, "bot": i.author.bot},
                 }
                 for _, i in sorted(listing.items.items())
             ],
@@ -596,8 +599,9 @@ LISTING_KEYS = frozenset({"default", "items"})
 HEAD_KEYS = frozenset({"branch", "commit", "rollup"})
 LISTED_KEYS = frozenset(
     {"number", "kind", "title", "updated", "labels", "blockers", "head", "rollup", "branch", "fork"}
-    | {"opened", "conflicts"}
+    | {"opened", "conflicts", "author"}
 )
+AUTHOR_KEYS = frozenset({"login", "association", "bot"})
 BLOCKER_KEYS = frozenset({"repo", "number", "closed", "closed_at", "source"})
 
 
@@ -642,6 +646,14 @@ def listing_of(text: str) -> Listing:
                     )
                 )
             rollup = optional(i["rollup"], "a kept listed item's rollup")
+            author = None
+            if i["author"] is not None:
+                a = fields_of(i["author"], AUTHOR_KEYS, "a kept listed item's author")
+                author = Author(
+                    text_of(a["login"], "a kept author's login"),
+                    Association(text_of(a["association"], "a kept author's association")),
+                    bool_of(a["bot"], "whether a kept author is a bot"),
+                )
             listed = Listed(
                 whole_of(i["number"], "a kept listed item's number"),
                 Kind(text_of(i["kind"], "a kept listed item's kind")),
@@ -655,6 +667,7 @@ def listing_of(text: str) -> Listing:
                 bool_of(i["fork"], "a kept listing's fork"),
                 None if i["opened"] is None else moment(i["opened"], "a kept listed item's opened"),
                 None if i["conflicts"] is None else bool_of(i["conflicts"], "a kept listed item's conflicts"),
+                author,
             )
             items[listed.number] = listed
     except (ValueError, ShipmillError) as error:

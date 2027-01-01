@@ -16,6 +16,8 @@ from shipmill.domain.gate import status_schema
 from shipmill.domain.gate.status_report import (
     CommitChecks,
     DefaultBranch,
+    Gap,
+    GapPart,
     OpenWork,
     PullHealth,
     Report,
@@ -48,7 +50,6 @@ from tests.test_status_picture import NOW, REPO, facts, gate, job
 SHA = "a" * 40
 OPENED = NOW - dt.timedelta(days=3)
 PARKED = Row("PRS_PARKED", REPO, "WITH_PERSON #8 (@amy)", False, people=((8, ("@amy",)),))
-LIST = "the open items' list"
 BODY = "Why.\n\n## Plan\n\n- Serves: {}\n- Files: a\n- Order: b\n- Proof: c\n"
 
 
@@ -182,7 +183,14 @@ def test_s009_47_with_no_cache_a_pull_request_counts_and_the_issues_goals_are_na
     given = host(tmp_path, Reads((OPEN, VERSION), issues=(issue,), pulls=json.dumps([item])))
     found = shipmill(given, "--repo", str(root), "status", "--json", "--fresh").answer
     assert found["goals"][0]["open_work"] == {"total": 1, "refs": [f"{REPO}#8"], "unread": 1}
-    assert found["skipped"] == ["the goals of 1 open item"]
+    assert found["skipped"] == [
+        {
+            "part": "item_goals",
+            "sections": ["waits_on_you", "next", "goals"],
+            "count": 1,
+            "what": "the goals of 1 open item",
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -227,12 +235,11 @@ def test_s009_47_goals_a_full_read_found_are_kept_until_the_pull_request_changes
         given, _ = no_live(tmp_path, now=lambda: NOW + HOUR, listing=listed)
         for path in state.glob("items-v*"):
             path.unlink()
-        found: list[str] = shipmill(given, "--repo", str(root), "status", "--json").answer["skipped"]
-        return found
+        skipped = shipmill(given, "--repo", str(root), "status", "--json").answer["skipped"]
+        return [gap["part"] for gap in skipped]
 
-    runs = "the workflow runs"
-    assert kept(NOW - HOUR) == [runs]
-    assert kept(NOW + HOUR) == [runs, "the goals of 1 open item"]
+    assert kept(NOW - HOUR) == ["workflow_runs"]
+    assert kept(NOW + HOUR) == ["workflow_runs", "item_goals"]
 
 
 # -- the default branch (S-009-48) -------------------------------------------------------------
@@ -271,7 +278,11 @@ def test_s009_49_a_kept_answer_names_the_runs_it_skipped_and_stays_complete(tmp_
     given, reads = no_live(tmp_path, now=lambda: NOW + HOUR)  # its list read fails, so none is made
     for argv in ((), ("--section", "running")):
         kept = shipmill(given, "--repo", str(root), "status", "--json", *argv).answer
-        assert (kept["running"], kept["skipped"], kept["unread"]) == ([], ["the workflow runs"], [])
+        assert (kept["running"], [gap["part"] for gap in kept["skipped"]], kept["unread"]) == (
+            [],
+            ["workflow_runs"],
+            [],
+        )
         assert kept["complete"] is True
     assert all("graphql" not in cmd for cmd in reads.gh)  # S-009-51
     branch = shipmill(given, "--repo", str(root), "status", "--json", "--section", "default_branch").answer
@@ -279,7 +290,7 @@ def test_s009_49_a_kept_answer_names_the_runs_it_skipped_and_stays_complete(tmp_
 
 
 def test_s009_49_what_is_skipped_changes_no_verdict_and_a_fresh_read_skips_nothing(tmp_path: Path) -> None:
-    found = report(facts(skipped=("the workflow runs",)))
+    found = report(facts(skipped=(Gap.of(GapPart.WORKFLOW_RUNS),)))
     assert (found.verdict, found.complete) == (StatusVerdict.IDLE, True)
     root = checkout(tmp_path / "repo", GATED)
     gate_here(root)
@@ -331,7 +342,7 @@ def test_s009_51_the_open_items_are_listed_once_for_all_of_it_and_a_failed_list_
     assert ran(once)["default_branch"] == {"name": "main", "ci": "red"} and listed == [REPO]
     failed = ran(broken)
     assert failed["default_branch"] == {"name": "main", "ci": "unread"}
-    assert (failed["complete"], failed["unread"]) == (False, [LIST])
+    assert (failed["complete"], [gap["part"] for gap in failed["unread"]]) == (False, ["open_items"])  # type: ignore[attr-defined]
 
 
 def test_s009_51_the_schema_says_the_security_alerts_are_not_read() -> None:
@@ -379,7 +390,8 @@ def test_s009_50_a_reason_goes_with_nobody_alone(by: TakenBy, why: str | None) -
 
 
 def test_s009_49_the_parts_a_section_needs() -> None:
-    assert status.Needs(Section.DEFAULT_BRANCH).unread(("goals and plans", LIST)) == (LIST,)
+    goals, listed = Gap.of(GapPart.GOALS_REPORT), Gap.of(GapPart.OPEN_ITEMS)
+    assert status.Needs(Section.DEFAULT_BRANCH).gaps((goals, listed)) == (listed,)
 
 
 def test_s009_50_a_kept_goal_found_overdue_since_says_why_nobody_takes_its_review_and_the_goal_it_serves() -> None:

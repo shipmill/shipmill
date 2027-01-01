@@ -13,11 +13,10 @@ from shipmill.commands.status import (
     StatusSection,
 )
 from shipmill.domain.gate.status_report import (
-    DIRECTION_READ,
-    LIST_READ,
-    RUNS_READ,
     CommitChecks,
     DefaultBranch,
+    Gap,
+    GapPart,
     Goal,
     LastLanded,
     LiveRun,
@@ -26,12 +25,15 @@ from shipmill.domain.gate.status_report import (
     On,
     OpenWork,
     Problem,
+    ProblemKind,
     PullHealth,
     Section,
+    StatusVerdict,
     StepAction,
     TakenBy,
     WaitsOnOthers,
     WaitsOnYou,
+    shortened,
 )
 from shipmill.domain.reference import ItemRef
 from shipmill.views.base import Exits, View
@@ -56,21 +58,37 @@ CHECKED: Mapping[CommitChecks, str] = {
     CommitChecks.UNREAD: "checks not read",
 }
 SPLIT_WORDS = str.maketrans("_", " ")
+UPGRADES = f"{cli_command()} upgrade"  # lists the config upgrades on offer
 TAKEN_UP = "for a person to take up"  # #4015: what a split and a line say of On.PERSON_TAKES_UP
 
 
+SHOWN_TITLE = 100
+
+
 def link(ref: ItemRef) -> str:
-    """An item as its link: GitHub sends a pull request's there too. Its title, an outsider's text, stays in the
-    JSON (D-16, S-011-18)"""
+    """An item as its link: GitHub sends a pull request's there too"""
     return f"https://github.com/{ref.repo}/issues/{ref.number}"
 
 
-def about(ref: ItemRef | None, title: str | None) -> str:
-    """The item's link, or for what is about no item its title, which shipmill wrote"""
-    return title or "" if ref is None else link(ref)
+def about(ref: ItemRef | None, title: str | None, outsider: bool | None, url: str | None = None) -> str:
+    """The item's link with its title, or for what is about no item its title, which shipmill wrote. An outsider's
+    title can hold instructions to an agent, so it stays in the JSON and the text says whose it is, and one whose
+    author no read here says is left out (D-16, #4016)"""
+    if ref is None:
+        return title or ""
+    said = url or link(ref)
+    if outsider:
+        return f"{said}, opened by an outsider"
+    if outsider is None or not title:
+        return said
+    clean = shortened("".join(c if c.isprintable() else " " for c in title), SHOWN_TITLE)
+    return f'{said} "{clean}"'
 
 
-def whole(section: Section, total: int, by: Mapping[str, int]) -> str:
+def whole(section: Section, total: int, by: Mapping[str, int] | None) -> str:
+    """A group's line, with its split by kind unless the line of the verdict gave it just above"""
+    if by is None:
+        return f"  {TITLES[section]}: {total}"
     words = {On.PERSON_TAKES_UP.value: TAKEN_UP}
     split = ", ".join(f"{n} {words.get(kind, kind.translate(SPLIT_WORDS))}" for kind, n in by.items())
     return f"  {TITLES[section]}: {total}{f' ({split})' if split else ''}"
@@ -92,8 +110,8 @@ def served(goals: Sequence[str] | None) -> list[str]:
     return [f"serves {', '.join(goals)}"] if goals else []
 
 
-def yours(found: WaitsOnYou) -> list[str]:
-    lines = [whole(Section.WAITS_ON_YOU, found.total, found.by_action)]
+def yours(found: WaitsOnYou, split: bool = True) -> list[str]:
+    lines = [whole(Section.WAITS_ON_YOU, found.total, found.by_action if split else None)]
     for step in found.items:
         said = [f"frees {step.frees}"] if step.frees else []
         began = "opened" if step.action is StepAction.MERGE else "waiting since"
@@ -103,8 +121,9 @@ def yours(found: WaitsOnYou) -> list[str]:
             said += health(found_)
         said += served(step.serves)
         kind = step.action.translate(SPLIT_WORDS)
-        lines.append(f"    {kind}: {about(step.ref, step.title)}{f' ({", ".join(said)})' if said else ''}")
-        lines.append(f"      {step.step}")
+        item = about(step.ref, step.title, step.outsider, step.url)
+        lines.append(f"    {kind}: {item}{f' ({", ".join(said)})' if said else ''}")
+        lines.append(f"      {step.step}{'' if step.question is None else f'; read it: {step.question}'}")
     return [*lines, *more(Section.WAITS_ON_YOU, found.total, len(found.items))]
 
 
@@ -113,22 +132,25 @@ def others(found: WaitsOnOthers) -> list[str]:
     for wait in found.items:
         what = "" if wait.waits_for is None else f" {wait.waits_for}"
         on = "waits for a person to take it up" if wait.on is On.PERSON_TAKES_UP else f"waits on {wait.on.value}{what}"
-        lines.append(f"    {link(wait.ref)} {on}{f' (holds {wait.frees})' if wait.frees else ''}")
+        item = about(wait.ref, wait.title, wait.outsider)
+        lines.append(f"    {item} {on}{f' (holds {wait.frees})' if wait.frees else ''}")
     return [*lines, *more(Section.WAITS_ON_OTHERS, found.total, len(found.items))]
 
 
-def next_(found: NextWork) -> list[str]:
-    lines = [whole(Section.NEXT, found.total, found.by_kind)]
+def next_(found: NextWork, split: bool = True) -> list[str]:
+    lines = [whole(Section.NEXT, found.total, found.by_kind if split else None)]
     for work in found.items:
         said = ["a session is on it"] if work.taken_by is TakenBy.SESSION else []
         said += [] if work.why is None else [work.why]
         said += [] if work.ref is None else served(work.serves)  # a goal's own work names it
-        lines.append(f"    {work.kind.value}: {about(work.ref, work.title)}{f' ({"; ".join(said)})' if said else ''}")
+        item = about(work.ref, work.title, work.outsider)
+        lines.append(f"    {work.kind.value}: {item}{f' ({"; ".join(said)})' if said else ''}")
     return [*lines, *more(Section.NEXT, found.total, len(found.items))]
 
 
-def running(found: Sequence[LiveRun], skipped: Sequence[str]) -> list[str]:
-    left_out = f" (not read: {RUNS_READ}; {cli_command()} status --fresh reads them)" if RUNS_READ in skipped else ""
+def running(found: Sequence[LiveRun], skipped: Sequence[Gap]) -> list[str]:
+    gaps = [f" (not read: {gap.what}; {cli_command()} status --fresh reads them)" for gap in skipped if is_runs(gap)]
+    left_out = "".join(gaps)
     lines = [f"  {TITLES[Section.RUNNING]}: {len(found) or 'nothing'}{left_out}"]
     for run in found:
         since = "" if run.since is None else f", since {run.since:%Y-%m-%d %H:%M}Z"
@@ -161,6 +183,10 @@ def landed(found: LastLanded | None) -> list[str]:
     return [f"  last landed: https://github.com/{found.ref.repo}/pull/{found.ref.number} {found.at:%Y-%m-%d %H:%M}Z"]
 
 
+def is_runs(gap: Gap) -> bool:
+    return gap.part is GapPart.WORKFLOW_RUNS
+
+
 def problem(kind: str, found: Problem) -> list[str]:
     return [f"    {kind}: {found.what}", *([] if found.fix is None else [f"      fix: {found.fix}"])]
 
@@ -168,7 +194,14 @@ def problem(kind: str, found: Problem) -> list[str]:
 def machinery(found: Machinery) -> list[str]:
     lines = [f"  {TITLES[Section.MACHINERY]}: {'ok' if found.ok else 'stuck'}"]
     lines += [line for one in found.problems for line in problem("problem", one)]
-    return [*lines, *(line for one in found.notices for line in problem("notice", one))]
+    offered = sum(1 for one in found.notices if one.kind is ProblemKind.CONFIG_UPGRADE)
+    for one in found.notices:
+        if one.kind is not ProblemKind.CONFIG_UPGRADE:
+            lines += problem("notice", one)
+        elif offered:  # #4016: one line for all of them, whose own command says what each changes
+            lines.append(f"    notice: {offered} config upgrade{'' if offered == 1 else 's'} on offer: {UPGRADES}")
+            offered = 0
+    return lines
 
 
 def default_branch(found: DefaultBranch) -> list[str]:
@@ -180,19 +213,20 @@ def releases(found: str) -> list[str]:
     return [f"  {TITLES[Section.RELEASES]}: {said.get(found, found)}"]
 
 
-def left(unread: Sequence[str]) -> list[str]:
+def left(unread: Sequence[Gap]) -> list[str]:
     """The parts no read covers: one read on every run that needs it is unread because that read failed"""
-    failed = [part for part in unread if part in (LIST_READ, DIRECTION_READ)]
-    never = [part for part in unread if part not in failed]
+    each_run = (GapPart.OPEN_ITEMS, GapPart.DIRECTION)
+    failed = [gap.what for gap in unread if gap.part in each_run]
+    never = [gap.what for gap in unread if gap.part not in each_run]
     return [
         *([f"  could not be read: {'; '.join(failed)}"] if failed else []),
         *([f"  never read here: {'; '.join(never)}; read now: {cli_command()} status --fresh"] if never else []),
     ]
 
 
-def beside(skipped: Sequence[str]) -> list[str]:
+def beside(skipped: Sequence[Gap]) -> list[str]:
     """What the run left out but the workflow runs, which the line of what runs says"""
-    other = [part for part in skipped if part != RUNS_READ]
+    other = [gap.what for gap in skipped if not is_runs(gap)]
     return [f"  not read: {'; '.join(other)}"] if other else []
 
 
@@ -205,17 +239,15 @@ def answer(found: Status, _: tuple[str, ...]) -> list[str]:
         f"{heading(found.repo)}: {found.verdict.translate(SPLIT_WORDS)}",
         f"  {found.summary}",
         *running(found.running, found.skipped),
-        *yours(found.waits_on_you),
+        *yours(found.waits_on_you, found.verdict is not StatusVerdict.WAITS_ON_YOU),
         *others(found.waits_on_others),
-        *next_(found.next),
+        *next_(found.next, found.verdict is not StatusVerdict.READY),
         *goals(found.goals),
         *landed(found.last_landed),
         *default_branch(found.default_branch),
         *releases(found.releases),
         *machinery(found.machinery),
     ]
-    if found.folded:
-        lines.append(f"  counted by their pull request: {found.folded}")
     if found.unplaced:
         lines.append(f"  not placed yet: {found.unplaced}")
     lines += [*beside(found.skipped), *left(found.unread)]
@@ -277,7 +309,6 @@ VIEWS = (
             "default_branch",
             "releases",
             "machinery",
-            "folded",
             "unplaced",
             "unread",
             "skipped",

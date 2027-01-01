@@ -544,9 +544,9 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
         f"{REPO} ({URL}): WAITS ON YOU",
         "  1 to answer",
         "  running: nothing",
-        "  waits on you: 1 (1 answer)",
+        "  waits on you: 1",
         f"    answer: {URL}/issues/206",
-        f"      answer the question on {URL}/issues/206",
+        f"      answer its question; read it: gh issue view 206 -R {REPO} --json title,body,comments",
         "  waits on others: 1 (1 change)",
         f"    {URL}/issues/26 waits on change src/a.py",
         "  next: 1 (1 triage)",
@@ -678,11 +678,11 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
     text = lines(facts(*rows, issues=issues, pulls=pulls))
     assert text[2:19] == [
         "  running: nothing",
-        "  waits on you: 2 (2 answer)",
+        "  waits on you: 2",
         f"    answer: {URL}/issues/6",
-        f"      answer the question on {URL}/issues/6",
-        f"    answer: {URL}/issues/9",
-        f"      answer the question on {URL}/pull/9",
+        f"      answer its question; read it: gh issue view 6 -R {REPO} --json title,body,comments",
+        f"    answer: {URL}/pull/9",
+        f"      answer its question; read it: gh pr view 9 -R {REPO} --json title,body,comments",
         "  waits on others: 1 (1 person)",
         f"    {URL}/issues/7 waits on person",
         "  next: 4 (1 land, 2 triage, 1 build)",
@@ -700,7 +700,7 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
 
 def test_s009_18_an_untrusted_pull_request_links_to_the_pull() -> None:
     found = facts(Row("UNTRUSTED", REPO, "#9", False, named=(9,)), pulls=[Pull(9, False, MergeState.CLEAN, "main")])
-    assert steps(report(found)) == [("do", f"{REPO}#9", f"review what an outsider opened: {URL}/pull/9")]
+    assert steps(report(found)) == [("do", f"{REPO}#9", "review what an outsider opened")]
 
 
 @pytest.mark.parametrize(

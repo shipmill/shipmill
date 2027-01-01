@@ -12,7 +12,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
-from shipmill.domain.gate.status_report import Problem
+from shipmill.domain.gate.status_report import Problem, ProblemKind
 from shipmill.domain.gate.status_report import StatusVerdict as StatusVerdict
 from shipmill.domain.gate.worktrees import Judged, TreeVerdict
 from shipmill.ops.status_report import host_checks, report
@@ -175,7 +175,7 @@ def test_s045_11_a_failing_prune_is_a_notice_and_keeps_the_verdict() -> None:
     clean, failing = report(facts()), report(given)
     assert clean.machinery.notices == ()
     what = "prune: failing since 2026-10-26T21:00+00:00: gh pr list failed: HTTP 502"
-    assert failing.machinery.notices == (Problem(what, "shipmill worktrees --prune"),)
+    assert failing.machinery.notices == (Problem(ProblemKind.PRUNE, what, "shipmill worktrees --prune"),)
     assert failing.verdict is clean.verdict is StatusVerdict.IDLE  # no reason of the verdict's
     assert failing.machinery.ok and steps(failing) == steps(clean) == []
     assert [c.check for c in host_checks(given)][-1] == "prune"

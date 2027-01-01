@@ -35,6 +35,8 @@ def node(number: int, *labels: str, relations: tuple[dict[str, Any], ...] = ()) 
         "isCrossRepository": False,
         "createdAt": "2026-10-27T09:00:00Z",  # #3992: likewise
         "mergeable": "MERGEABLE",
+        "author": {"__typename": "User", "login": "amy"},  # #4016
+        "authorAssociation": "MEMBER",
         "commits": {"nodes": []},
     }
 

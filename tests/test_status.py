@@ -173,7 +173,7 @@ def test_s008_4_the_rows_print_as_the_watch_prints_them(tmp_path: Path) -> None:
     picture = status(root, Reads(rows), "--json").answer
     assert picture["verdict"] == "STUCK" and "rows" not in picture
     assert picture["machinery"]["problems"] == [
-        {"what": f"the release run failed: {REPO} release.yml failed", "fix": "rerun"}
+        {"kind": "release", "what": f"the release run failed: {REPO} release.yml failed", "fix": "rerun", "refs": []}
     ]
 
 
@@ -254,7 +254,7 @@ def test_s008_10_the_watchs_notes_print_with_the_report_and_a_crash_its_tracebac
         shown = status(root, Noted(rows), "--text")
         assert shown.code == code and "    notice: warning: slow PyPI" in shown.out.splitlines()
         machinery = status(root, Noted(rows), "--json").answer["machinery"]
-        assert {"what": "warning: slow PyPI", "fix": None} in machinery["notices"]
+        assert {"kind": "failed_read", "what": "warning: slow PyPI", "fix": None, "refs": []} in machinery["notices"]
     crashed = status(root, Failing(error=OSError("urlopen error timed out")), "--json")
     assert crashed.code == 1 and "urlopen error timed out" in crashed.err
 

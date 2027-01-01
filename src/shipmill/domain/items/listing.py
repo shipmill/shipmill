@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
+from shipmill.domain.author import Author
 from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import NEEDS_DECISION, Labels
@@ -65,6 +66,7 @@ class Listed:
     fork: bool = False  # S-161-4: its head branch is in another repo (isCrossRepository)
     opened: dt.datetime | None = None  # #3992: a pull request's createdAt; None for an issue
     conflicts: bool | None = None  # #3992: with its base; None while GitHub works it out, and for an issue
+    author: Author | None = None  # #4016: who opened it; None for one shipmill filed since the list was read
 
     @property
     def asked(self) -> bool:

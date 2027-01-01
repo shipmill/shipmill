@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.gate.status_report import Problem
+from shipmill.domain.gate.status_report import Problem, ProblemKind
+from shipmill.domain.reference import ItemRef
 from shipmill.ops.status_report import Row as StatusRow
 from shipmill.ops.status_report import report
 
@@ -95,7 +96,9 @@ def test_s086_8_status_lists_it_as_a_notice_with_the_same_verdict() -> None:
     for others in [(), (StatusRow("HOLD", "#3", "freeze", False, fix="close #3"),)]:
         assert report(facts(stalled, *others)).verdict is report(facts(*others)).verdict
     said = "nothing has moved for a week on an item others wait on: o/x#3 " + stalled.detail
-    assert report(facts(stalled)).machinery.notices == (Problem(said, fix),)
+    assert report(facts(stalled)).machinery.notices == (
+        Problem(ProblemKind.STALLED_ITEM, said, fix, (ItemRef("o/x", 3),)),
+    )
 
 
 @pytest.fixture(scope="module")

@@ -273,7 +273,7 @@ def test_3790_status_names_each_copy_in_its_text_and_json_and_never_what_it_hold
     text, _ = status("--text")
     assert f"    notice: {what}" in text.splitlines()
     out, answer = status("--json")
-    assert {"what": what, "fix": None} in answer["machinery"]["notices"]
+    assert {"kind": "saved_edits", "what": what, "fix": None, "refs": []} in answer["machinery"]["notices"]
     for shown in (text, out):
         assert "what the session wrote" not in shown and "rm " not in shown and "secret.txt" not in shown
 
