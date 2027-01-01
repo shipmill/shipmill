@@ -209,7 +209,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   saw, each with the items it works on; an item in `next` that a session works on is taken by `session`. The sessions a gate
   that stopped ticking last recorded aren't said to run
 - S-009-42: `goals` has each open goal of the direction at the default branch with its state, reading and date, and the open
-  items that serve it when a read here says which; `releases` says `off` when the config's `mode` is `off`, by every read;
+  items that serve it when a read here says which; `releases` says `off` when the config's `mode` is `off`, by every read, and `problem` whatever the
+  mode when a release failed;
   `last_landed` is the last landed pull request the gate recorded
 - S-009-43: `--section <name>` prints `{repo, <section>, complete, unread}` and no verdict, the part as the whole answer has
   it, makes only the reads that part needs, and exits 0; a flag that can't be read, or two that don't go together, exit 2

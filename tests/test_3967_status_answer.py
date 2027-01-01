@@ -11,6 +11,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+from shipmill.commands import status
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import status_schema
 from shipmill.domain.gate.gate_records import Running
@@ -43,6 +44,7 @@ from shipmill.domain.gate.watch_plans import GoalReading, IntakeShown, goal_read
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.intake_shown import GoalReportShown, GoalStateShown
 from shipmill.domain.items.item import MergeState
+from shipmill.domain.items.item_rules import SELF_FOUND_NOTE
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.triage_rows import row_fields
 from shipmill.domain.items.triage_shown import TriageRow
@@ -50,9 +52,11 @@ from shipmill.domain.reference import ItemRef
 from shipmill.ops.status_report import GoalSeen, Issue, Pull, Row, report
 from shipmill.policy.agents import Login
 from shipmill.policy.gate_job import Gate
+from shipmill.policy.upgrade_issue import Offer
 from tests.status_said import SCHEMA, lines, notices, steps, valid
 from tests.test_s169_status import FAILED, NEEDED, OPEN, VERSION, Reads, checkout, git, host, shipmill
 from tests.test_status_picture import NOW, REPO, facts, gate, job
+from tests.test_upgrade_proposals import OTHER
 
 URL = f"https://github.com/{REPO}"
 SELF_FOUND = "self-found, held until the maintainer accepts it"
@@ -618,3 +622,16 @@ def test_s009_45_a_hidden_skill_is_said_beside_a_newer_release() -> None:
         (n.what, n.fix) for n in found.machinery.notices
     ]
     assert any("older than" in n for n in notices(found)) and found.verdict is StatusVerdict.IDLE
+
+
+@pytest.mark.parametrize("section", [Section.WAITS_ON_YOU, Section.WAITS_ON_OTHERS, Section.NEXT])
+def test_s009_43_each_group_of_items_reads_all_that_places_an_item(section: Section) -> None:
+    # an issue of an offered upgrade is nobody's step, which only the offers say
+    needs, whole = status.Needs(section), status.Needs()
+    assert (needs.items, needs.maintainer or section is Section.NEXT, needs.upgrades) == (
+        whole.items,
+        whole.maintainer,
+        whole.upgrades,
+    )
+    offered = report(facts(upgrades=[Offer(OTHER, 42)], issues=[Issue(42, "BLOCKED", SELF_FOUND_NOTE)]))
+    assert offered.waits_on_you.total == 0 and where(offered) == {42: "nothing None"}

@@ -296,8 +296,8 @@ class Needs:
 
     @property
     def upgrades(self) -> bool:
-        """The config's upgrades on offer: a notice each, and an issue of one that no session takes"""
-        return self._of(Section.MACHINERY, Section.WAITS_ON_OTHERS, Section.NEXT)
+        """The config's upgrades on offer: a notice each, and an issue of one that is nobody's step"""
+        return self._of(Section.MACHINERY, *ITEM_PARTS)
 
     @property
     def landed(self) -> bool:

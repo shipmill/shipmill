@@ -258,6 +258,9 @@ waiting it is unchanged.
   note as `→ #M <link>`, and each `parked` `BLOCKED` issue names what it waits on, or the
   `gh issue edit N -R <repo> --remove-label blocked` command when it is only labelled
   blocked
+  - Amended by #3967: each is in `waits_on_others` with the item it waits on in `waits_for` (S-009-37), its first open
+    pull request for one in progress, in place of the `→ #M <link>` line. One only labelled blocked waits on `nothing`,
+    with no `--remove-label blocked` command: no fact says that it can go on, so it is no step the maintainer can take now
 - S-011-19: dropped in #3967: a draft in no row waits on the person who opened it (S-009-37)
 - S-011-20: the gate's decision with no work and pull requests in `PRS_OPEN` it doesn't land
   reads `QUIET: nothing needs an agent; N pull request(s) wait to land, landing off
@@ -348,7 +351,7 @@ test for every criterion.
 - S-011-15: `test_s011_15_an_outdated_cli_names_the_form_installed`, passing
 - S-011-16: `test_s011_16_the_repo_line_pulls_in_the_checkout_named` and `test_s011_16_the_repo_lines_fix_catches_up_off_the_default_branch_too`, passing; with another branch checked out the line reads `git -C <checkout> fetch origin <branch>:<branch>`, since a pull there would pull the wrong branch
 - S-011-17: dropped in #3967
-- S-011-18: `test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why` and `test_s011_18_no_title_reaches_the_summary`, passing
+- S-011-18: `test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why` and `test_s011_18_no_title_reaches_the_summary`, passing, as #3967 amended it: the first asserts the `waits_on_others` entry of each, `nothing` for the one only labelled blocked
 - S-011-19: dropped in #3967
 - S-011-20: `test_s011_20_quiet_names_the_pull_requests_no_gate_lands` and `test_s011_20_quiet_with_no_pull_request_waiting_reads_as_before`, passing
 - S-011-21: the `test_s011_21_*` tests in `tests/test_gh_call_limit.py`, passing; checked by hand against gh 2.106.0 too, where `spawn`'s stdout equals plain `gh api`'s for a 200, a 404, and a `-X GET` search
