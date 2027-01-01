@@ -119,7 +119,9 @@ def newest_entries(entries: Iterable[CheckEntry]) -> list[CheckEntry]:
     """One entry per check: a commit checked twice (a pull request closed and reopened) lists both runs,
     and only the newest counts (#962). The later start wins; without both starts the later entry does,
     except that a run not started and not done is never replaced by a started one, so a run in flight is
-    never hidden behind an older pass wherever GitHub lists it"""
+    never hidden behind an older pass wherever GitHub lists it. Across two workflow runs of a job, one that
+    ended with no result (cancelled, skipped) never replaces one that did, so a newer run's real result
+    replaces an older failure but a job it cancelled or skipped leaves the failure standing"""
     newest: dict[tuple[bool, str, str], CheckEntry] = {}
     for entry in entries:
         kept = newest.get(entry.key)
@@ -128,7 +130,15 @@ def newest_entries(entries: Iterable[CheckEntry]) -> list[CheckEntry]:
     return list(newest.values())
 
 
+def _no_result(entry: CheckEntry) -> bool:
+    """It completed neither passed nor failed: cancelled, skipped, neutral or stale"""
+    return entry.done and entry.conclusion != "SUCCESS" and not entry.red
+
+
 def _replaces(entry: CheckEntry, kept: CheckEntry) -> bool:
+    runs = entry.workflow_run, kept.workflow_run
+    if None not in runs and runs[0] != runs[1] and _no_result(entry) != _no_result(kept):
+        return _no_result(kept)
     if entry.started is None:
         return True
     return kept.done if kept.started is None else entry.started >= kept.started
