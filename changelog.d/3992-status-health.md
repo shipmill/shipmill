@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill status` says whether the repository is healthy, beside what to do. A step about a pull request has its `checks` and whether it `conflicts`, and a merge says since when it waits; `default_branch` has the checks of the default branch; each step and each piece of work names the goals it `serves`, and a goal's `open_work` counts the open pull requests whose plan names it; `why` says why nobody takes a piece of work; and `skipped` names what an answer from kept records left out, such as the workflow runs. The default run still reads nothing more from GitHub, and the schema says that security alerts aren't covered (#3992)
