@@ -1,6 +1,10 @@
+### Breaking
+
+- `shipmill status --json` says what it didn't read instead of a value that reads as a fact (#4015): an item in `waits_on_others` no longer waits on `nothing` but on `person_takes_up`, or on the next stable release when it was postponed with no condition and the repository releases; a standing measure with no measure to read is `unmeasured`, no longer `held`; and a goal's `open_work` is null when the open items weren't read or the goals of none are known, never a count of 0
+
 ### Changed
 
-- `shipmill status --json` says what it didn't read instead of a value that reads as a fact (#4015): a goal's `open_work` has `unread`, the open items whose goals no read says, and is null when it knows the goals of none; an item in `waits_on_others` no longer waits on `nothing` but on `person_takes_up`, or on the next stable release when it was postponed with no condition and the repository releases, and each has `frees`, how many items wait behind it; a standing measure with no measure to read is `unmeasured`, no longer `held`
+- `shipmill status --json` gives a goal's `open_work` the field `unread`, how many open items its count may miss since no read says their goals, and each item of `waits_on_others` the field `frees`, how many items wait behind it (#4015)
 
 ### Fixed
 
