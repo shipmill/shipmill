@@ -38,6 +38,11 @@ GATE_CHECKOUT = Path("tmp/shipmill-gate")  # where shipmill-setup put the gate's
 # #1156: where shipmill-setup puts it now, under the home folder, as <GATES>/<owner>/<name>:
 # outside the repo, so a cleanup of the repo's tmp/ no longer deletes it
 GATES = Path(".local/share/shipmill/gates")
+# D-98, #3979: what clears a gate prompt under identity = "none", said alike by the watch, setup,
+# status and factory
+NO_WRITE_FIX = (
+    'remove the [agents] prompt, or choose an App (shipmill-setup\'s step 3, app-create) or identity = "host"'
+)
 
 
 def gate_app_rows(table: dict[str, str] | None) -> list[WatchRow]:
@@ -52,9 +57,8 @@ def gate_app_rows(table: dict[str, str] | None) -> list[WatchRow]:
     if identity == "host":
         return []
     if identity == "none":
-        fix = 'remove the [agents] prompt, or choose an App (shipmill-setup\'s step 3, app-create) or identity = "host"'
-        detail = f'identity = "none": the gate\'s sessions stop at their first write; {fix}'
-        return [made("GATE_NO_APP", "[agents]", detail, fix)]
+        detail = f'identity = "none": the gate\'s sessions stop at their first write; {NO_WRITE_FIX}'
+        return [made("GATE_NO_APP", "[agents]", detail, NO_WRITE_FIX)]
     fix = "run shipmill-setup's step 3 (app-create), then set app_id in [agents]"
     return [made("GATE_NO_APP", "[agents]", f"no app connected: sessions write as the host's gh login; {fix}", fix)]
 
