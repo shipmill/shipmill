@@ -305,7 +305,8 @@ class Needs:
 
     @property
     def goals(self) -> bool:
-        return self._of(Section.GOALS)
+        """The direction's open goals: one whose date passed since the kept read is work of next too (#4005)"""
+        return self._of(Section.GOALS, Section.NEXT)
 
     @property
     def machinery(self) -> bool:
