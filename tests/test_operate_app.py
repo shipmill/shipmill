@@ -1,9 +1,9 @@
 """#1371: operate.yml opens its deploy proposal ("Ready to promote") as the App when the
 caller passes the App's private key as the optional SHIPMILL_OPERATE_KEY secret and the
-config sets [agents] app_id, so the maintainer queue, which trusts the --bot-login and never
-github-actions[bot] (S-069-9, D-30), shows it as a PROMOTION row (S-069-5). The token is
-limited to the repository and issues: write (D-90's --permission); without the secret the
-workflow token opens it, as before. #2276: the same token carries actions: write too, and
+config sets [agents] app_id, so the maintainer queue, which trusts the --bot-login,
+shows it as a PROMOTION row (S-069-5). The token is limited to the repository
+and issues: write (D-90's --permission); without the secret the workflow
+token opens it, as before. #2276: the same token carries actions: write too, and
 operate starts every deploy and rollback with it (SHIPMILL_DISPATCH_TOKEN), so the run's
 triggering actor is the App (D-141).
 

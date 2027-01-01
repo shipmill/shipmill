@@ -13,15 +13,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from shipmill.domain.items import item_marks, label_registry, readings
+from shipmill.domain.items import issue_origin, item_marks, readings
 from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.closing import line_closes
+from shipmill.domain.items.issue_origin import Wrote
 from shipmill.domain.items.item import Closed, ItemFacts
 from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
     DECLINE_RECHECK,
     UPSTREAM_LABEL,
-    WORKFLOW_BOT,
     DirectionIdReads,
     answer_unread,
     comment_tuples,
@@ -43,7 +43,7 @@ from shipmill.domain.items.item_text import (
     trusted,
     without_refused_ids,
 )
-from shipmill.domain.items.triage_text import closed_vetoed, decision, workflow_upgrade
+from shipmill.domain.items.triage_text import closed_vetoed, decision, opened
 from shipmill.domain.marks import thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 
@@ -108,11 +108,13 @@ def closed_decision(
     trusted_only: bool,
     facts: ItemFacts | None = None,
     maintainers: Maintainers = None,
+    incident: str = INCIDENT_LABEL,
 ) -> tuple[str, str] | None:
     """#2455: a closed issue labelled needs-decision reads as an open one does (decision), so a
     question about its check waits on the maintainer instead of reading VERIFY_CLOSED; None
     without the label, for an upstream report, which gated reads as UPSTREAM before its label
-    (spec 038), or with trusted_only for an author gated reads as UNTRUSTED (D-16), whose issue
+    (spec 038), or for one issue_origin.origin keeps from the reader: an outsider's with trusted_only
+    (D-16), or of a kind of shipmill's no session takes (#4027), which
     reads as classify_closed says. As prose_held reads an open one (S-160-21), one waiting on a
     reply whose facts hold a trusted person's comment after the question that no reading covers
     yet reads by its texts (readings.item_rule, UNREAD), an agent's row, so a session reads what
@@ -120,16 +122,15 @@ def closed_decision(
     labels = issue_labels(issue)
     if DECISION_LABEL not in labels or UPSTREAM_LABEL in labels:
         return None
-    author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
-    bot = (issue.get("author") or {}).get("__typename") == "Bot"
-    if (
-        trusted_only
-        and not trusted(author, association, bot_login)
-        and not workflow_upgrade(author, bot, labels, issue.get("body"))
-    ):
+    author = issue.get("author")
+    bot = (author or {}).get("__typename") == "Bot"
+    wrote = Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
+    written = issue_origin.origin(wrote, lambda: opened(labels, issue.get("body") or ""), bot_login, incident)
+    if written.verdict(wrote, trusted_only) is not None:
         return None
     own = readings.own_body(issue, bot_login)
-    body = node_body_turn(issue.get("body"), author, association, own, bot_login)  # #3612: asked before the comments
+    # #3612: asked before the comments
+    body = node_body_turn(issue.get("body"), wrote.login, wrote.association, own, bot_login)
     found = decision(comment_tuples(issue, bot_login), bot_login, maintainers, body=body)
     if found[0] != "NEEDS_DECISION" or facts is None or not answer_unread(found, facts, bot_login):
         return found
@@ -296,7 +297,8 @@ def classify_closed(
         # #3057: the release workflow closes the proposal once the lane released (`close-proposal`);
         # `login` ends a Bot's name alone with [bot], so no person's account reads as the workflow's
         actor = login(events[0].get("actor") if events else None)
-        if label_registry.PROPOSAL in labels and same_login(actor, WORKFLOW_BOT):
+        closes = any(kind.closes and kind.label in labels for kind in issue_origin.KINDS)
+        if closes and same_login(actor, issue_origin.WORKFLOW_BOT):
             return None
         # an incident closes by hand once the environment is healthy again; its follow-up is
         # ship-watch's POSTMORTEM_DUE, not triage
@@ -334,7 +336,7 @@ def closed_rows(
     recent = [without_refused_ids(i) for i in data["closed"]["nodes"][:closed]]
     known = [None] * len(recent) if facts is None else facts
     for issue, its in zip(recent, known, strict=True):
-        verdict = closed_decision(issue, bot_login, trusted_only, its, maintainers)
+        verdict = closed_decision(issue, bot_login, trusted_only, its, maintainers, incident)
         if verdict is not None:
             read.add(issue["number"])
             row = {"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]}

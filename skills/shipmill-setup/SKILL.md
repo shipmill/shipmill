@@ -1174,7 +1174,7 @@ on whom, from GitHub, with the problems and notices those checks find under `mac
    - **The trust filter** (D-16): headless works only on issues opened by an OWNER,
      MEMBER, or COLLABORATOR or by the App's bot, on the release workflow's config upgrade
      issues (`github-actions[bot]` with the `shipmill-upgrade` label and its `upgrade`
-     pair, D-30), and on pull requests whose branch is in the repo. The rest read
+     pair, D-267), and on pull requests whose branch is in the repo. The rest read
      UNTRUSTED (`watch_state.py --trusted-only`), start no session, and wait for an
      interactive one; github-ship-watch reports them
    - **The label:** `setup_state.py --fix` creates `needs-decision` whenever the config

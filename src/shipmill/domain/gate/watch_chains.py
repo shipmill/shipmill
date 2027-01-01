@@ -11,14 +11,16 @@ from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 from shipmill.domain.grammar import LISTED_NUMBER, NAMED_REF
 from shipmill.domain.items.chain import ChainRow, stalled_rows
+from shipmill.domain.items.item_rules import NO_LINKS
 from shipmill.domain.items.triage_shown import TriageRow
 
-NOT_CHAIN_STARTS = frozenset({"SUSPECT_CLOSE", "VERIFY_CLOSED", "DECLINE_RECHECK", "UNTRUSTED"})
+NOT_CHAIN_STARTS = NO_LINKS | {"SUSPECT_CLOSE", "VERIFY_CLOSED", "DECLINE_RECHECK"}
 
 
 def chain_starts(repo: str, issues: Sequence[TriageRow]) -> list[str]:
     """The repo's open issues, as owner/repo#N, from state triage's rows; none it reads as UNTRUSTED,
-    whose holds an outsider wrote, and no closed one (a closed VETOED issue)"""
+    whose holds an outsider wrote, or as a kind of shipmill's no session takes, and no closed one (a closed
+    VETOED issue)"""
     numbers = {issue.number for issue in issues if issue.state not in NOT_CHAIN_STARTS and not issue.closed}
     return [f"{repo}#{n}" for n in sorted(numbers)]
 

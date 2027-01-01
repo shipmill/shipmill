@@ -79,10 +79,12 @@ class KeptGoals:
 
 @dataclass(frozen=True, slots=True)
 class IssueReadings:
-    """The gate's newest triage read: the open issues' rows"""
+    """The gate's newest triage read: the open issues' rows, and whether it read with --trusted-only, where each
+    outsider's is UNTRUSTED (D-16)"""
 
     at: dt.datetime
     issues: tuple[TriageRow, ...]
+    trusted_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)

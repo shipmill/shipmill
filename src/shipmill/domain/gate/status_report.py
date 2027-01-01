@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
+from shipmill.domain.items.issue_origin import LOGIN_UNREAD
 from shipmill.domain.reference import ItemRef
 
 DEFAULT_LIMIT = 5
@@ -127,6 +128,7 @@ class GapPart(StrEnum):
     WORKFLOW_RUNS = "workflow_runs"  # #3992: read live alone, and over in minutes, so a kept answer skips them
     ITEM_GOALS = "item_goals"
     QUESTION_DATES = "question_dates"
+    ISSUE_AUTHORS = "issue_authors"  # #4027: read on every run, and unread where this host lacks the App's login
 
 
 STEPS_AND_WAITS = (Section.WAITS_ON_YOU, Section.WAITS_ON_OTHERS, Section.NEXT)
@@ -150,6 +152,11 @@ GAPS: Mapping[GapPart, tuple[str, str, tuple[Section, ...]]] = {
         "since when {} question waits",
         "since when {} questions wait",
         (Section.WAITS_ON_YOU,),
+    ),
+    GapPart.ISSUE_AUTHORS: (
+        f"who opened {{}} open issue: {LOGIN_UNREAD}",
+        f"who opened {{}} open issues: {LOGIN_UNREAD}",
+        STEPS_AND_WAITS,
     ),
 }
 

@@ -335,7 +335,7 @@ def test_the_gate_reads_what_only_the_text_said_before() -> None:
     upgrade = item_facts.issue_facts(NODES["the workflow's upgrade"], REPO)
     assert upgrade.body is not None
     assert [(m.kind, m.spot is not None and m.spot.head) for m in upgrade.body.marks][0] == ("upgrade", True)
-    assert item_rules.upgrade_issue(upgrade) and upgrade.author == domain_author.Author(
+    assert item_rules.written_rule(upgrade, None).any_session and upgrade.author == domain_author.Author(
         "github-actions[bot]", domain_author.Association.NONE, True
     )
     assert item_facts.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == domain_author.Author(

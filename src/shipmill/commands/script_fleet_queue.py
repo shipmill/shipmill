@@ -34,6 +34,7 @@ from shipmill.policy.direction import DIRECTION
 from shipmill.policy.fleet import FleetRepo
 from shipmill.policy.role_flags import maintainer_logins
 from shipmill.policy.table import CONFIG_PATH
+from shipmill.policy.triage_settings import TriageSettings
 
 NAME = "script fleet queue"
 HELP = "what waits on the maintainer across a fleet file's repos, oldest first (spec 069)"
@@ -150,7 +151,7 @@ class RepoRead:
         cmd = fleet_reads.queue_watch_command(self.entry, self.clone, bot)
         seen = ended(steps.WATCH, self.execute(cmd)).answer("rows", "notes")["rows"]
         config = None if settings is None else (self.clone / CONFIG_PATH).absolute()
-        home = triage_home(settings, self.entry.repo)
+        home, own = triage_home(settings, self.entry.repo), TriageSettings.of(settings).incident
         cmd = fleet_reads.triage_command(self.entry.repo, bot, roles, home, config)
         triaged = ended(steps.TRIAGE, self.execute(cmd, cwd=self.clone)).answer("rows", "room", "notes")["rows"]
         cmd = fleet_reads.intake_command(self.entry.repo, bot, (self.clone / DIRECTION).is_file(), roles)
@@ -171,7 +172,7 @@ class RepoRead:
             found = [
                 # S-106-26: a note is its intake row's only, never a QUESTION's
                 replace(item, note=notes.get(item.number)) if intake.get(item.number) is item.kind else item
-                for item in self.timed(kinds, given, maintainers)
+                for item in self.timed(kinds, given, maintainers, self.entry.incident_label or own)
             ]
             return (*found, *self.spec_items(maintainers, {item.number for item in found}))
 
@@ -180,7 +181,9 @@ class RepoRead:
             ran = fleet_reads.roles(self.execute, self.clone)
         return waiting.role_values(ended(steps.ROLES, ran).printed(), self.repo)
 
-    def timed(self, kinds: dict[int, Kind], given: dict[int, dt.datetime], maintainers: frozenset[str]) -> list[Item]:
+    def timed(
+        self, kinds: dict[int, Kind], given: dict[int, dt.datetime], maintainers: frozenset[str], incident: str
+    ) -> list[Item]:
         """The rows of the items the state reads named, from batched GraphQL reads; given holds the times a
         state read already gave"""
         found: list[Item] = []
@@ -196,7 +199,7 @@ class RepoRead:
                     raise StepFailed(steps.GRAPHQL, f"#{number} is no issue or pull request")
                 bot = self.reader.bot_login
                 item = waiting.queue_item(
-                    self.repo, kinds[number], node, bot, given.get(number), answerers(maintainers)
+                    self.repo, kinds[number], node, bot, given.get(number), answerers(maintainers), incident
                 )
                 found += [] if item is None else [item]
         return found

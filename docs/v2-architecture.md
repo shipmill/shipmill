@@ -634,7 +634,7 @@ amendment on how tests move (answer 9); the sections above now say so:
 | D-27 | Revision before fragments folder has none | kept | Changelog history rule letting older tags and rcs promote; not shipmill's own compatibility |
 | D-28 | Stable skips when CI changed since rc | kept | Incident fix (promotions failing hourly, rc starved); planner behaviour v2 must keep |
 | D-29 | Trusted marker comment confirms a close | kept-reworded | v2 form: a close-confirmed kind in the spec 160 grammar, trusted author only; SUSPECT_CLOSE derived by model.derive |
-| D-30 | Unattended gate trusts shipmill upgrade issues | kept-reworded | v2 form: trust rests on label plus a spec 160 upgrade marker the repo's own workflow writes |
+| D-30 | Unattended gate trusts shipmill upgrade issues | kept-reworded | v2 form: trust rests on label plus a spec 160 upgrade marker the repo's own workflow writes; superseded by D-267, one row per kind of issue the workflows open |
 | D-31 | shipmill decides rollouts; platform executes | kept | Scope boundary between policy and deploy platforms, unchanged |
 | D-32 | No roadmap plan; milestone is maintainer's | kept-reworded | Keep: no roadmap plan, wip under [agents]; drop the [roadmap] deprecation window (no compat) |
 | D-33 | Squash merge; stack base merge commit | retired | Superseded by D-96 ([agents] merge setting) |

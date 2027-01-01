@@ -178,10 +178,12 @@ matches no tool. `SendMessage` and `ListAgents` stay allowed.
 reach, so a headless gate calls `watch_state.py` with `--trusted-only`. It works only on
 issues opened by an OWNER, MEMBER, or COLLABORATOR, or by the App's bot (`--bot-login`),
 on the config upgrade issues the release workflow opens as `github-actions[bot]` (both
-the `shipmill-upgrade` label and its `upgrade` pair, D-30), and on pull requests whose
+the `shipmill-upgrade` label and its `upgrade` pair, D-267), and on pull requests whose
 head branch is in the repo, not a fork. Every other open item goes to an `UNTRUSTED` row,
 `#N` only and `agent: false`: it starts no session and stays for an interactive one, and
-github-ship-watch reports it. An outsider's comment on a trusted issue still reaches the
+github-ship-watch reports it. The other kinds of issue shipmill's workflows open have a row
+each in `domain/items/issue_origin.py`: a release or a deploy proposal is the maintainer's,
+which no session takes up, and triage leaves an incident to the gate's own row. An outsider's comment on a trusted issue still reaches the
 session, as data under the prompt's untrusted-text line. Mode 1 doesn't filter, but with
 `app_id` set it checks the App before it reads the state and passes `--bot-login` too
 (D-21), so the bot's questions read as questions.

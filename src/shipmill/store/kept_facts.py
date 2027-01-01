@@ -38,7 +38,7 @@ def load_readings(state: Path) -> IssueReadings | None:
             issue_of(issue)  # as `status` reads it
     except TypeError, ValueError, ShipmillError:  # a key or a value of another release's row
         return None
-    return IssueReadings(moment(found.at, "read"), issues)
+    return IssueReadings(moment(found.at, "read"), issues, "--trusted-only" in found.flags)
 
 
 def load_open(folder: Path, repo: str, mounts: Callable[[], str]) -> Open | None:
