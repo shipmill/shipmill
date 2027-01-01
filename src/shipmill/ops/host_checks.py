@@ -41,8 +41,8 @@ from shipmill.policy.table import CONFIG_PATH
 
 Row = WatchRow
 NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
-# #2492: a PAUSED line of a preflight's pause of the host, as preflight_pause.PreflightPause.reason writes it
-# #2492's preflight pauses, and #2493's that a session's end writes
+# #2492, #2493: the line of a PAUSED tick for this host, as preflight_pause.PreflightPause.reason writes it. It gives
+# only what lifts the pause: the tick's place comes from its cause (#4028)
 HOST_PREFLIGHT = re.compile(r"^PAUSED: (claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$")
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as gate.credential
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,

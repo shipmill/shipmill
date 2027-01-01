@@ -695,8 +695,7 @@ def kept_flight(gate: Gate, state: Path | None) -> tuple[InFlight, dt.datetime |
     """#3943: the newest in-flight record the gate kept (spec 048), with the last landed pull request: tick.json's,
     else that of the newest ticks.jsonl line within its last JOURNAL_TAIL bytes that holds one, as `shipmill
     history` reads each tick, and when that tick started (#4028), None for a line without it; None without one. A
-    line this release can't read is passed over: the journal is the
-    gate's, and a cut first line is the tail's edge"""
+    line this release can't read is passed over: the journal is the gate's, and a cut first line is the tail's edge"""
     if gate.tick is not None and gate.tick.in_flight is not None:
         return gate.tick.in_flight, gate.tick.at
     path = None if state is None else state / TICKS
