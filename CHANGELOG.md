@@ -7,6 +7,36 @@ bot.
 
 ## [Unreleased]
 
+## [0.472.0] - 2027-01-01
+
+### Breaking
+
+- `shipmill status --json` says what it didn't read instead of a value that reads as a fact (#4015): an item in `waits_on_others` no longer waits on `nothing` but on `person_takes_up`, or on the next stable release when it was postponed with no condition and the repository releases; a standing measure with no measure to read is `unmeasured`, no longer `held`; and a goal's `open_work` is null when the open items weren't read or the goals of none are known, never a count of 0
+- `shipmill status --json` gives each entry of `unread` and `skipped` as an object with its `part`, the `sections` it leaves incomplete, its `count` and the words in `what`, no longer as a string (#4016)
+- `shipmill status` and `shipmill factory` no longer call a gate stuck whose work waits (#4028): after an `UNCHANGED` tick the verdict of `status` comes from the rest of its answer, and the gate check of `factory --json` reads `state` `on` and `ok` true, no longer `failing` and false, with no fix
+
+### Changed
+
+- `shipmill status --json` gives a goal's `open_work` the field `unread`, how many open items its count may miss since no read says their goals, and each item of `waits_on_others` the field `frees`, how many items wait behind it (#4015)
+- `shipmill status --json` can be used without reading its prose (#4016): each of `machinery`'s problems and notices has a `kind` and its items in `refs`; a step has its item's `url`, and an `answer` step has in `question` the command that prints the question; each item says in `outsider` whether an outsider opened it
+- `shipmill status` lists accepts after every other step, so a question is never cut off behind them (#4016)
+- `shipmill status --text` prints each item's title, except that of an item an outsider opened, and says nothing twice: one link per step, no split the summary already gives, no folded count, and one line for all config upgrades on offer (#4016)
+- Who wrote an issue is one rule, read from its author and its marks alone, and one table names each kind of issue shipmill's own workflows open, with who holds it, its step and who may take it up (D-267, superseding D-30). `status`, `items show` and the gate's walk take the holder and the step from that row. Two states are new: `PROPOSED`, a release or a deploy shipmill proposes, which the maintainer starts or declines and no agent session takes up, and `INCIDENT`, an incident shipmill opened, which an unattended triage leaves to the gate's own incident row (#4027)
+- `items show` reads an outsider's issue `UNTRUSTED` where the repository's gate runs unattended, as the gate's walk does, and `status` gives it to the maintainer to read, whichever host asks (#4027)
+- A proposal counts as shipmill's own only where shipmill opened it with its label and pair: the watch no longer finds one by its title, and `script fleet queue` lists the deploy proposal the workflow's own token opened (#4027)
+- `status --json` leaves `outsider` null for an issue of `github-actions[bot]` while no read says who wrote it (#4027)
+- On a host without the key of the GitHub App in `[agents] app_id`, an issue that App may have opened reads `AUTHOR_UNKNOWN` in `items show`, held by nobody, and `status` counts it in `unplaced` and names `issue_authors` in `unread`, since neither can tell it from an outsider's there (#4027)
+- `shipmill status --json` says when the gate takes again each item it handed out: `retry_on` in `next` is a time, a change on the item, or unknown, `retry_at` is that time or the one it isn't taken before, and `retry_when` has both in words. An item that waits for a change is no longer given as the gate's to take: its `taken_by` is `nobody`. `last_landed` has `recorded_at`, when the gate wrote the record it comes from, since a later merge may be missing. The text says all of it (#4028)
+
+### Fixed
+
+- `shipmill status` dates a question by the gate's own record when the item cache has no time of it, and `skipped` says how many questions have no date (#4015)
+- The gate's command tests no longer leave stand-in `claude -p` sessions running after they end: a `worlds` fixture ends every test `World` and waits for its sessions to exit whatever the test's outcome, and a stand-in session ends by itself after a deadline of its own, 10 minutes by default (#4018)
+- A release proposal the release workflow opened no longer reads as an outsider's issue that triage owes a verdict: `status` lists it under what waits on you, with the command that starts the release (#4027)
+- `status` gives no approve command for a deploy proposal that an outsider's issue only imitates (#4027)
+- With a GitHub App configured, the item cache keeps the opening pair of an issue the workflow's own token opened, so a config upgrade's issue reads alike in the cache and in the live read (#4027)
+- Whether the gate is stuck or waits is one rule over the action its last tick recorded, and when it takes an item again is the rule its own walk hands by, so `status`, `factory`, the listing of `gate --dry-run --walk` and the gate agree for the same items whatever the log's line says (#4028)
+
 ## [0.471.0] - 2027-01-01
 
 ### Added
@@ -6873,7 +6903,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.471.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.472.0...HEAD
+[0.472.0]: https://github.com/shipmill/shipmill/compare/v0.471.0...v0.472.0
 [0.471.0]: https://github.com/shipmill/shipmill/compare/v0.470.1...v0.471.0
 [0.470.1]: https://github.com/shipmill/shipmill/compare/v0.470.0...v0.470.1
 [0.470.0]: https://github.com/shipmill/shipmill/compare/v0.469.0...v0.470.0
