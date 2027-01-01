@@ -47,7 +47,7 @@ def test_3964_a_commit_that_names_no_session_is_refused_naming_it(tmp_path: Path
     assert (found["code"], found["rule"]) == ("COMMIT_WITHOUT_SESSION", "S-118-12")
     assert f"{bare[:7]} Add the second part" in found["message"] and named[:7] not in found["message"]
     fix = f"git rebase origin/main feat/x --exec 'git commit --amend --no-edit --trailer \"{TRAILER}\"'"
-    assert found["fix"] == f"{fix} && git push --force-with-lease origin feat/x"
+    assert found["fix"] == f"{fix} && git push origin feat/x"
 
 
 def test_3964_each_bare_commit_is_listed_and_a_dry_run_is_refused_the_same(tmp_path: Path) -> None:
@@ -136,7 +136,7 @@ def test_3964_the_pushed_branch_is_read_beside_the_local_one(tmp_path: Path) -> 
     git.run("commit", "-q", "--amend", "--no-edit", "--trailer", TRAILER)
     found = refusal(held)
     assert f"{bare[:7]} Add it" in found["message"]
-    assert found["fix"].endswith(" && git push --force-with-lease origin feat/x")
+    assert found["fix"].endswith(f" && git push --force-with-lease=feat/x:{bare} origin feat/x")
 
 
 def test_3964_the_fix_mends_the_head_named_not_the_branch_checked_out(tmp_path: Path) -> None:
@@ -146,7 +146,7 @@ def test_3964_the_fix_mends_the_head_named_not_the_branch_checked_out(tmp_path: 
     found = refusal(held, head="feat/x")
     assert f"{bare[:7]} Add it" in found["message"]
     assert found["fix"].startswith("git rebase origin/main feat/x --exec ")
-    assert found["fix"].endswith(" && git push --force-with-lease origin feat/x")
+    assert found["fix"].endswith(" && git push origin feat/x")
 
 
 def test_3964_the_fix_quotes_a_branch_name_for_the_shell(tmp_path: Path) -> None:
@@ -155,7 +155,18 @@ def test_3964_the_fix_quotes_a_branch_name_for_the_shell(tmp_path: Path) -> None
     commit(held, "Add it")
     fix = refusal(held)["fix"]
     assert fix.startswith("git rebase origin/main 'feat/a&b' --exec ")
-    assert fix.endswith(" && git push --force-with-lease origin 'feat/a&b'")
+    assert fix.endswith(" && git push origin 'feat/a&b'")
+
+
+def test_3964_the_fix_pins_its_lease_as_the_delivery_hook_asks(tmp_path: Path) -> None:
+    """D-36: the hook's force-push rule refuses a lease not pinned to a commit, so the fix pins it to the
+    pushed head's commit, quoted for the shell with the ref"""
+    held = as_app(tmp_path)
+    Git(held.root).run("switch", "-q", "-c", "feat/a&b")
+    pushed = commit(held, "Add it")
+    Git(held.root).run("update-ref", "refs/remotes/origin/feat/a&b", "HEAD")
+    fix = refusal(held)["fix"]
+    assert fix.endswith(f" && git push '--force-with-lease=feat/a&b:{pushed}' origin 'feat/a&b'")
 
 
 def test_3964_the_rule_off_reads_no_commit(tmp_path: Path) -> None:

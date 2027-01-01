@@ -18,12 +18,12 @@ from shipmill.forge.writer import AS_HOST, OneCall, Writer
 from shipmill.host.checkout import gh_identity
 from shipmill.host.git import REMOTE, Git
 from shipmill.host.pull_branch import PullBranch
-from shipmill.ops.pr_open import NAME, BranchCommit, PlanKind, PrOpen, PullOpened, pr_open
+from shipmill.ops.pr_open import NAME, BranchCommit, Carried, PlanKind, PrOpen, PullOpened, pr_open
 
 HELP = "open an agent's pull request, its body composed from its text, its plan and its origin"
 
-type ReadCommits = Callable[[Path, str, str], Sequence[BranchCommit]]
-"""The commits of a head over a base in the checkout at a path"""
+type ReadCommits = Callable[[Path, str, str], Carried]
+"""The commits of a head over a base in the checkout at a path, and the pushed head's commit"""
 
 
 class _Reads:
@@ -63,22 +63,23 @@ def session_rule(top: Path, environ: Mapping[str, str], home: Path) -> bool:
     return app_id is not None and (bool(environ.get(APP_KEY)) or default_key(app_id, home).is_file())
 
 
-def branch_commits(top: Path, head: str, base: str) -> list[BranchCommit]:
+def branch_commits(top: Path, head: str, base: str) -> Carried:
     """The commits head carries over origin's base, here and as pushed, since the pull request lists the pushed
-    ones and the next push the local ones. None are named for a head or a base this checkout has neither here
-    nor from its origin, such as a fork's: the merge gate reads those"""
+    ones and the next push the local ones, and the pushed head's commit. None are named for a head or a base
+    this checkout has neither here nor from its origin, such as a fork's: the merge gate reads those"""
     git = Git(top)
 
     def commit(ref: str) -> bool:
         return git.ok("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
 
-    onto = f"{REMOTE}/{base}"
-    tips = [ref for ref in (f"refs/heads/{head}", f"{REMOTE}/{head}") if commit(ref)]
+    onto, pushed = f"{REMOTE}/{base}", f"{REMOTE}/{head}"
+    at = git.sha(pushed) if commit(pushed) else None
+    tips = [ref for ref in (f"refs/heads/{head}", pushed) if commit(ref)]
     if not tips or not commit(onto):
-        return []
+        return Carried((), at)
     listed = git.run("log", "--format=%H%x1f%P%x1f%B%x1e", *tips, f"^{onto}")
     records = [record.strip("\n").split("\x1f", 2) for record in listed.split("\x1e") if record.strip()]
-    return [BranchCommit(sha, len(parents.split()), message) for sha, parents, message in records]
+    return Carried(tuple(BranchCommit(sha, len(parents.split()), message) for sha, parents, message in records), at)
 
 
 def run(

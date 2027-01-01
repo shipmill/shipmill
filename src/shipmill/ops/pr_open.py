@@ -120,7 +120,16 @@ class BranchCommit:
         return bool(PushedCommit(self.sha, self.message).sessions())
 
 
-type Commits = Callable[[str, str], Sequence[BranchCommit]]
+@dataclass(frozen=True, slots=True)
+class Carried:
+    """The commits a head carries over its base, and the commit origin's head was last fetched at, None
+    where it was never pushed, which the fix's push pins its lease to (D-36)"""
+
+    commits: Sequence[BranchCommit]
+    pushed: str | None
+
+
+type Commits = Callable[[str, str], Carried]
 """The commits head carries over base, the default branch's name or --base; each read may raise a
 `ShipmillError`"""
 
@@ -328,10 +337,10 @@ def _unnamed(commits: Commits, head: str, base: str, origin: OriginLines | None)
     """#3964, D-132: a commit of fewer than two parents names its session, or the merge gate holds the pull
     request for a person (S-118-12); read before the push, so the branch is mended first"""
     try:
-        listed = commits(head, base)
+        carried = commits(head, base)
     except ShipmillError as error:
         return Refusal(Code.FAILED, f"the commits of {head} over {base} can't be read: {error}", error.fix)
-    bare = [commit for commit in listed if commit.parents < 2 and not commit.named]
+    bare = [commit for commit in carried.commits if commit.parents < 2 and not commit.named]
     if not bare:
         return None
     named = "\n".join(f"  {commit.sha[:7]} {commit.subject}" for commit in bare)
@@ -344,7 +353,10 @@ def _unnamed(commits: Commits, head: str, base: str, origin: OriginLines | None)
     trailer = f'--trailer "Shipmill-Session: {session}"'
     onto, branch = shlex.quote(f"origin/{base}"), shlex.quote(head)  # head, not the branch checked out
     rebase = f"git rebase {onto} {branch} --exec 'git commit --amend --no-edit {trailer}'"
-    fix = f"{rebase} && git push --force-with-lease origin {branch}"  # the pull request lists the pushed commits
+    # the pull request lists the pushed commits; the delivery hook takes a force push only with a lease
+    # pinned to a commit (D-36)
+    lease = "" if carried.pushed is None else f"{shlex.quote(f'--force-with-lease={head}:{carried.pushed}')} "
+    fix = f"{rebase} && git push {lease}origin {branch}"
     return _refused(Code.COMMIT_WITHOUT_SESSION, said, fix)
 
 
