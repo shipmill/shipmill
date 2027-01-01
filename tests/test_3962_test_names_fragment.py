@@ -45,7 +45,29 @@ def test_a_fragment_on_the_base_named_by_an_untracked_test_is_reported(tmp_path:
 @pytest.mark.parametrize(
     "text",
     [
+        # the incident's form (cloudfall-dev/cloudfall#900): the path built from parts
+        'TEXT = (ROOT / "changelog.d" / "12-a-fix.md").read_text(encoding="utf-8")\n',
+        "TEXT = (ROOT / 'changelog.d' / '12-a-fix.md').read_text()\n",
+        # a real fragment's name under a fixture's folder still names it: the check can't tell the roots apart
         'FRAGMENT = tmp_path / "changelog.d" / "12-a-fix.md"\n',
+        'FOLDER = ROOT / "changelog.d"\nNAME = "12-a-fix.md"\nTEXT = (FOLDER / NAME).read_text()\n',
+    ],
+)
+def test_a_test_building_a_fragments_path_from_parts_is_reported(tmp_path: Path, text: str) -> None:
+    root = with_fragments(tmp_path)
+    add(root, "12-a-fix.md", GOOD)
+    write(root, "tests/test_reads.py", text)
+    done = guard(root, "check", "--base", "main")
+    assert done.code == 1, done.out + done.err
+    assert f"tests/test_reads.py: names changelog.d/12-a-fix.md, a changelog fragment; {WHY}" in done.out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'FRAGMENT = tmp_path / "changelog.d" / "77-a-fixture.md"\n',
+        'FOLDER = tmp_path / "changelog.d"\n',
+        'NAME = "12-a-fix.md"\n',
         'FRAGMENT = f"{tmp_path}/changelog.d/12-a-fix.md"\n',
         'FRAGMENT = "repo/changelog.d/12-a-fix.md"\n',
         'README = "changelog.d/README.md"\n',
