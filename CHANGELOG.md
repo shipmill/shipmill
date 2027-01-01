@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.470.1] - 2027-01-01
+
+### Fixed
+
+- `shipmill status` no longer says the gate takes the work in `next` on a host with no launchd job for the repo's gate: that work reads `taken_by` `nobody` with the reason that no launchd job runs the gate on this host, while work a running session holds stays the session's and a host with no launchd keeps today's answer (#4013)
+
 ## [0.470.0] - 2027-01-01
 
 ### Changed
@@ -6861,7 +6867,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.470.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.470.1...HEAD
+[0.470.1]: https://github.com/shipmill/shipmill/compare/v0.470.0...v0.470.1
 [0.470.0]: https://github.com/shipmill/shipmill/compare/v0.469.0...v0.470.0
 [0.469.0]: https://github.com/shipmill/shipmill/compare/v0.468.0...v0.469.0
 [0.468.0]: https://github.com/shipmill/shipmill/compare/v0.467.0...v0.468.0
