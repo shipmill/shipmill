@@ -435,8 +435,7 @@ def test_s009_40_the_schema_has_each_field_of_each_object_and_describes_it() -> 
         properties = status_schema.DEFS[name]["properties"]
         assert isinstance(properties, dict)
         assert list(properties) == [f.name for f in dataclasses.fields(model)], name
-    unsaid = [at for at in described(SCHEMA) if not at.endswith((".id",))]
-    assert unsaid == []
+    assert described(SCHEMA) == []
     with pytest.raises(jsonschema.ValidationError):
         valid({"ok": True, "command": "status", "repo": REPO, "verdict": "IDLE"})
 

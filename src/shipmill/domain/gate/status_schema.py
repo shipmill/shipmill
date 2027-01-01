@@ -135,7 +135,7 @@ DEFS: Mapping[str, Schema] = {
     ),
     "goal": fields(
         "An open goal of the direction, docs/product.md",
-        id={"type": "string", "pattern": "^G-[1-9][0-9]*$"},
+        id={"type": "string", "pattern": "^G-[1-9][0-9]*$", "description": "Its id in the direction, G-n"},
         title=text("Its outcome, or what a standing measure holds, cut when long"),
         state=values(
             GoalState,
