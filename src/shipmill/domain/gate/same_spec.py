@@ -191,7 +191,10 @@ def forced_renumbering(spec_id: str, answered_base: str, answered: str, head_bas
     """S-122-11, D-140: each criterion id the pull request's change adds at the answered head,
     k, that the judged head's merge-base holds with other text, to the id the judged head adds
     the same text under instead, a k' its merge-base hasn't: a renumbering the base forced. A
-    text one of a kind on both sides only"""
+    text one of a kind on both sides only.
+    D-265 (#3963): once the base forced one, each other criterion the same change adds that moved
+    with it counts too, to the k' its merge-base hasn't, when its text is one of a kind among the
+    spec's criteria at both heads"""
     before, then = criteria_in(answered_base, spec_id), criteria_in(answered, spec_id)
     base_now, now = criteria_in(head_base, spec_id), criteria_in(head, spec_id)
     added_then = {k: t for k, t in then.items() if k not in before}
@@ -203,6 +206,15 @@ def forced_renumbering(spec_id: str, answered_base: str, answered: str, head_bas
         same_then = [n for n, t in added_then.items() if t == text]
         later = [n for n, t in added_now.items() if t == text]
         if len(same_then) == len(later) == 1 and later[0] != k:
+            moved[k] = later[0]
+    if not moved:
+        return moved
+    for k, text in added_then.items():
+        if k in moved or k in base_now:
+            continue  # forced already, or the base holds k: not a sibling carried along
+        same_then = [n for n, t in then.items() if t == text]
+        later = [n for n, t in now.items() if t == text]
+        if len(same_then) == len(later) == 1 and later[0] != k and later[0] in added_now:
             moved[k] = later[0]
     return moved
 
