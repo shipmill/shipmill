@@ -42,6 +42,7 @@ from shipmill.host.worktrees import ClaudeSessions, GitTreeReads
 from shipmill.ops.host_checks import (
     Check,
     Detail,
+    GateState,
     checkout_check,
     failed_check,
     gate_check,
@@ -56,6 +57,7 @@ from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick
 from shipmill.store.gate_records import PRUNE, load_prune
+from shipmill.store.launchd_jobs import read_job
 from shipmill.store.launches import RECORD, load_launches, running_launches
 
 NAME = "factory"
@@ -66,6 +68,8 @@ STALE = dt.timedelta(days=7)  # a kept shipmill worktree older than this is a pr
 NOT_SHIPMILL = frozenset({"main checkout", "current checkout", "not a shipmill worktree"})
 UNLANDED = "commit(s) not landed"  # the end of its reason for commits not landed, after their count
 UNCOMMITTED = "uncommitted changes"
+# #3966: the gate check's states that read a launchd job, whose checkout --json names
+JOB_STATES = frozenset({GateState.ON, GateState.OFF, GateState.FAILING, GateState.STALLED})
 
 
 class CheckName(enum.StrEnum):
@@ -110,6 +114,7 @@ class Reads:
     main: Callable[[], Main]
     worktrees: Callable[[], Worktrees]
     prune: Callable[[], PruneRecord | None]
+    job: Callable[[], Mapping[str, object] | None] = lambda: None  # #3966: the gate's launchd job, its plist
 
 
 type Judge = Callable[[Git, dt.datetime], Sequence[Judged]]
@@ -122,10 +127,11 @@ def judged(git: Git, now: dt.datetime) -> Sequence[Judged]:
 
 @dataclass(frozen=True)
 class Host(StatusHost):
-    """What factory reads besides the checkout: status's reads of this host, and the worktrees'
-    judging, each a parameter a test passes (D-208)"""
+    """What factory reads besides the checkout: status's reads of this host, the worktrees' judging, and
+    the gate's launchd job by repo and home folder (#3966), each a parameter a test passes (D-208)"""
 
     judge: Judge = judged
+    job: Callable[[str, Path], Mapping[str, object] | None] = read_job
 
 
 def config_of(top: Path) -> Config:
@@ -187,6 +193,7 @@ def reads_of(
         main=main,
         worktrees=worktrees,
         prune=lambda: None if state is None else load_prune(state / PRUNE),
+        job=lambda: host.job(repo, host.home),
     )
 
 
@@ -342,13 +349,52 @@ def refused_keys(config: Callable[[], Config]) -> tuple[Mapping[str, str], ...]:
     return () if settings is None else tuple(key.record() for key in settings.refused)
 
 
-def answered(repo: str, found: Sequence[Check], refused: tuple[Mapping[str, str], ...]) -> Factory:
-    """The checks as the command's answer"""
+def job_checkout(job: Mapping[str, object] | None) -> str | None:
+    """#3966: the folder the gate's launchd job runs in, as `shipmill launchd` writes it: the `--repo` its
+    ProgramArguments pass the gate, which is the checkout the gate reads, else its WorkingDirectory, a
+    relative --repo taken from that folder; None without a job or a folder it names"""
+    if job is None:
+        return None
+    folder = job.get("WorkingDirectory")
+    cwd = folder if isinstance(folder, str) and folder else None
+    args = job.get("ProgramArguments")
+    words = [a for a in args if isinstance(a, str)] if isinstance(args, list) else []
+    if "--repo" in words[:-1]:
+        named = Path(words[words.index("--repo") + 1])
+        return str(named if named.is_absolute() or cwd is None else Path(cwd) / named)
+    return cwd
+
+
+def gate_checkout(found: Sequence[Check], reads: Reads) -> str | None:
+    """#3966: the gate check's checkout, read from its job for the states that have a job (on, off,
+    failing and stalled); None for missing, off a Mac, a check with no state, and a job that can't be read
+    again, whose first read already gave the check its state"""
+    states = {check.state for check in found if check.check == CheckName.GATE.value}
+    if not states & JOB_STATES:
+        return None
+    try:
+        return job_checkout(reads.job())
+    except CHECK_FAILURES:
+        return None
+
+
+def answered(
+    repo: str, found: Sequence[Check], refused: tuple[Mapping[str, str], ...], checkout: str | None = None
+) -> Factory:
+    """The checks as the command's answer; the gate check's entry carries checkout (#3966), every other
+    entry is the check's record as it is"""
+
+    def record(check: Check) -> dict[str, object]:
+        entry = check.record()
+        if check.check == CheckName.GATE.value:
+            entry["checkout"] = checkout
+        return entry
+
     return Factory(
         NAME,
         repo,
         all(check.ok for check in found),
-        tuple(check.record() for check in found),
+        tuple(record(check) for check in found),
         tuple(line for check in found for line in check.lines()),
         refused,
     )
@@ -365,7 +411,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Factory:
     with gh_call.executing(host.gh):
         reads = reads_of(repo, top, git, config, now, host, asked.only)
         found = checks(repo, reads, host.cli(), top, now, cli_command(), asked.only)
-    return answered(repo, found, refused_keys(config))
+    return answered(repo, found, refused_keys(config), gate_checkout(found, reads))
 
 
 def run(argv: Sequence[str], host: Host | None = None) -> Factory:
