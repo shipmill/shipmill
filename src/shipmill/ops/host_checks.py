@@ -26,6 +26,7 @@ from shipmill.domain.gate.gate_records import (
     refused_suffix,
     upgrade_fix,
 )
+from shipmill.domain.gate.hand_items import ItemsNow
 from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
@@ -324,28 +325,21 @@ def handed_what(key: str) -> str:
 
 
 def again_said(found: Mapping[str, Again]) -> str:
-    """#4028: when the gate takes each of what it handed out again, as `taken_again` says, the soonest first"""
-    timed = sorted((a.at, handed_what(k)) for k, a in found.items() if a.at is not None)
-    said = [f"{what} after {at.astimezone(dt.UTC):%Y-%m-%d %H:%M} UTC" for at, what in timed]
-    for key, again in sorted(found.items()):
-        what = handed_what(key)
-        if again.on is AgainOn.NOW:
-            said.append(f"{what} on the next tick")
-        elif again.on is AgainOn.CHANGE:
-            said.append(f"{what} once {'it' if again.waits is None else again.waits} changes")
-        elif again.on is AgainOn.MAINTAINER:
-            said.append(f"{what} once the maintainer answers or acts")
-        elif again.on is AgainOn.UNKNOWN:
-            said.append(f"{what} at a time not known here")
-    return ", ".join(said[:3]) + (f" and {len(said) - 3} more" if len(said) > 3 else "")
+    """#4028: when the gate takes each of what it handed out again, in `taken_again`'s words, the soonest first"""
+    far = dt.datetime.max.replace(tzinfo=dt.UTC)
+    order = sorted(found.items(), key=lambda p: (p[1].on is not AgainOn.TIME, p[1].earliest or far, p[0]))
+    said = [f"{handed_what(key)} {again.said}" for key, again in order]
+    return "; ".join(said[:3]) + (f" and {len(said) - 3} more" if len(said) > 3 else "")
 
 
-def with_again(gate: Gate, kept: KeptItems, now: dt.datetime) -> Gate:
-    """#4028: the gate with when it takes each of its hands again, by what this host keeps of the items"""
+def with_again(gate: Gate, kept: KeptItems, now: dt.datetime, items: ItemsNow | None = None) -> Gate:
+    """#4028: the gate with when it takes each of its hands again, by what this host keeps of the items. items: where
+    the watch's and triage's rows put them now; None without such a read"""
     if gate.agents is None or not gate.hands:
         return gate
     retry = dt.timedelta(hours=gate.agents.retry_hours)
-    return replace(gate, again=hands_again(gate.hands, kept, now, retry, gate.agents.idle_days))
+    again = hands_again(gate.hands, kept, now, retry, gate.agents.idle_days)
+    return replace(gate, again=again if items is None else items.again(again))
 
 
 def waits_shown(tick: LastTick, gate: Gate) -> str:

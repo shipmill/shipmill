@@ -188,7 +188,7 @@ PLACES: Mapping[str, tuple[Place, str | None]] = {
     "MILESTONE_MISSING": (Place.NOTICE, "no open milestone is above the newest release"),  # spec 068, D-32
     "CHAIN_STALLED": (Place.NOTICE, "nothing has moved for a week on an item others wait on"),  # spec 086
     "DRIFT": (Place.NOTICE, "a delivery measure left its usual range"),  # spec 078
-    "GATE_IDLE": (Place.NOTICE, "the gate stopped handing out an item until it changes"),  # spec 061
+    "GATE_IDLE": (Place.NOTICE, "the gate stopped handing out an item"),  # spec 061
     "GATE_PAUSED": (Place.NOTICE, "the gate starts no session for now"),  # S-089-13
     "GATE_RETRY": (Place.NOTICE, "the gate waits before it tries an item again"),
     "GATE_NO_GITHUB": (Place.NOTICE, "a session never reached GitHub"),  # S-095-9
@@ -735,10 +735,14 @@ def subject_of(row: Row) -> str:
     return " ".join(word for word in row.subject.split() if not (word.isupper() and word.replace("_", "").isalpha()))
 
 
+def row_words(state: str) -> str:
+    return PLACES.get(state, (Place.NOTICE, None))[1] or f"the watch reports {state}"
+
+
 def row_said(row: Row) -> str:
     """A row in plain words, with what it is about: never its state's name. A PLUGIN_SHADOWING row's finding is its
     detail without the fix (#3818)"""
-    words = PLACES.get(row.state, (Place.NOTICE, None))[1] or f"the watch reports {row.state}"
+    words = row_words(row.state)
     if row.finding:
         return f"{words}: {row.finding}"
     if row.state in TITLED:
@@ -877,8 +881,7 @@ def gate_rests(facts: Facts) -> str | None:
     return next((why for why in rests if why is not None), None)
 
 
-IDLE_HAND = "the gate stopped handing it out until it changes"  # spec 061
-ON_MAINTAINER = "it waits for the maintainer to answer or act"
+IDLE_HAND = "the gate stopped handing it out"  # spec 061
 
 
 LEAST_FIRST = (AgainOn.TIME, AgainOn.UNKNOWN, AgainOn.CHANGE, AgainOn.MAINTAINER)
@@ -928,10 +931,8 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
             return TakenBy.SESSION, None
         again = agains.get(ref.number)
         if rests is None and again is not None:  # #4028: what the walk will do with its hand
-            if again.on is AgainOn.CHANGE:
-                named = f"the gate stopped handing it out until {again.waits} changes"
-                return TakenBy.NOBODY, IDLE_HAND if again.waits is None else named
-            return (TakenBy.NOBODY, ON_MAINTAINER) if again.on is AgainOn.MAINTAINER else (gate, None)
+            waits = again.on is AgainOn.CHANGE
+            return (TakenBy.NOBODY, f"{IDLE_HAND}, and takes it again {again.said}") if waits else (gate, None)
         if rests is None and ref in idle:
             return TakenBy.NOBODY, IDLE_HAND
         return gate, rests
@@ -942,9 +943,9 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
         ref = ItemRef(repo, number)
         who, why = by(ref)
         again = agains.get(number) if rests is None and who is not TakenBy.SESSION else None
-        on, at = (None, None) if again is None else (again.on, again.at)
+        on, at, when = (None, None, None) if again is None else (again.on, again.earliest, again.said)
         opener = facts.outsiders.get(number)
-        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), opener, on, at)
+        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), opener, on, at, when)
         found.append((tier, -behind.get(ref, 0), number, work))
 
     for number, where in places.items():
@@ -1210,12 +1211,17 @@ def row_notices(repo: str, rows: Sequence[Row], hands: Mapping[str, Again]) -> l
         fix = of[0].fix if len(fixes) == 1 else None
         kind = KINDS.get(state, ProblemKind.OTHER)
         refs = tuple(dict.fromkeys(ref for r in of for ref in row_refs(repo, r)))
-        mine = [hands[r.subject].at for r in of if r.subject in hands] if state in HAND_ROWS else []
+        answers = {r.subject: hands[r.subject] for r in of if r.subject in hands} if state in HAND_ROWS else {}
+        mine = [again.at for again in answers.values()]
         retry_at = min((at for at in mine if at is not None), default=None)
         if len(of) == 1:
-            found.append(Problem(kind, row_said(of[0]), fix, refs, retry_at))
+            again = answers.get(of[0].subject) if state == "GATE_IDLE" else None  # a GATE_RETRY row has its errors too
+            said = row_said(of[0])
+            if again is not None:
+                said = f"{row_words(state)}: {subject_of(of[0])}, and takes it again {again.said}"
+            found.append(Problem(kind, said, fix, refs, retry_at))
             continue
-        words = PLACES.get(state, (Place.NOTICE, None))[1] or f"the watch reports {state}"
+        words = row_words(state)
         shown = ", ".join(subject_of(r) for r in of[:3])
         more = f" and {len(of) - 3} more" if len(of) > 3 else ""
         found.append(Problem(kind, f"{words}: {shown}{more}", fix, refs, retry_at))
@@ -1252,6 +1258,19 @@ def check_notices(facts: Facts) -> list[Problem]:
 HAND_ROWS = frozenset({"GATE_RETRY", "GATE_IDLE"})  # the rows that say when a hand of theirs is taken again
 
 
+# what `next`'s items wait for, by the kind of their notice: the words before each one's own, the soonest known first
+WAIT_NOTICES: Mapping[ProblemKind, tuple[str, tuple[AgainOn, ...]]] = {
+    ProblemKind.RETRIED_ITEM: (
+        "the gate handed out work that is still open and waits before it takes it again",
+        (AgainOn.TIME, AgainOn.UNKNOWN),
+    ),
+    ProblemKind.SET_ASIDE_ITEM: (
+        "the gate stopped handing out work that is still open, and takes it again",
+        (AgainOn.CHANGE,),
+    ),
+}
+
+
 def waits_notices(facts: Facts, work: Sequence[Work]) -> list[Problem]:
     """#4028: the items of work the gate handed out and waits to take again, a notice per what they wait for, whatever
     its last tick's line says; a hand with a row of its own has its notice there. Without any, a tick that waits says
@@ -1259,18 +1278,14 @@ def waits_notices(facts: Facts, work: Sequence[Work]) -> list[Problem]:
     told = {ref for r in facts.rows if r.state in HAND_ROWS for ref in row_refs(facts.repo, r)}
     mine = [(w.ref, w) for w in work if w.ref is not None and w.ref not in told]
     found = []
-    timed = sorted(((w.retry_at, ref) for ref, w in mine if w.retry_at is not None), key=lambda p: (p[0], p[1].number))
-    if timed:
-        said = some([f"#{ref.number} after {utc(at)}" for at, ref in timed])
-        what = f"the gate handed out work that is still open and waits before it takes it again: {said}"
-        found.append(Problem(ProblemKind.RETRIED_ITEM, what, refs=tuple(r for _, r in timed), retry_at=timed[0][0]))
-    for on, kind, words in (
-        (AgainOn.CHANGE, ProblemKind.SET_ASIDE_ITEM, "the gate stopped handing out an item until it changes"),
-        (AgainOn.UNKNOWN, ProblemKind.RETRIED_ITEM, "the gate handed out work, and no read here says when it retries"),
-    ):
-        refs = tuple(ref for ref, w in mine if w.retry_on is on)
-        if refs:
-            found.append(Problem(kind, f"{words}: {some([f'#{ref.number}' for ref in refs])}", refs=refs))
+    for kind, (words, kinds) in WAIT_NOTICES.items():
+        of = [(ref, w) for ref, w in mine if w.retry_on in kinds]
+        of.sort(key=lambda p: (kinds.index(p[1].retry_on), p[1].retry_at or facts.now, p[0].number))
+        if of:
+            first = of[0][1]
+            at = first.retry_at if first.retry_on is AgainOn.TIME else None
+            said = some([f"#{ref.number} {w.retry_when}" for ref, w in of])
+            found.append(Problem(kind, f"{words}: {said}", refs=tuple(ref for ref, _ in of), retry_at=at))
     gate, held = facts.gate, {*HAND_ROWS, "GATE_PAUSED"}
     if found or not gate.launchd or gate.job is None or gate.agents is None or any(r.state in held for r in facts.rows):
         return found
@@ -1279,11 +1294,7 @@ def waits_notices(facts: Facts, work: Sequence[Work]) -> list[Problem]:
 
 
 def some(said: Sequence[str]) -> str:
-    return ", ".join(said[:3]) + (f" and {len(said) - 3} more" if len(said) > 3 else "")
-
-
-def utc(at: dt.datetime) -> str:
-    return f"{at.astimezone(dt.UTC):%Y-%m-%d %H:%M} UTC"
+    return "; ".join(said[:3]) + (f" and {len(said) - 3} more" if len(said) > 3 else "")
 
 
 def machinery_of(facts: Facts, work: Sequence[Work] = ()) -> Machinery:

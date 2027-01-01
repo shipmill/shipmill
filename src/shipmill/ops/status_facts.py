@@ -12,10 +12,11 @@ older than it leaves them so.
 
 import dataclasses
 import datetime as dt
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.gate.gate_records import ago
+from shipmill.domain.gate.hand_items import ItemsNow, items_now
 from shipmill.domain.gate.kept_report import GOALS_PART, IssueReadings, Kept, KeptGoals, KeptPull, KeptWalk, Open
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_feedback import ACCEPTED, NEW_FEEDBACK, SPEC_DUE
@@ -373,6 +374,12 @@ def shared_over(
     numbers = [*issues, *(n for n in named(rows, state) if n not in placed)]
     vetoed, waiting = (numbers, ()) if state == VETOED else ((), numbers)
     return put(rows, {state}, shared_rows(repo, vetoed, waiting, ()))
+
+
+def items_of(rows: Iterable[WatchRow], issues: Iterable[TriageRow], pulls: Iterable[KeptPull]) -> ItemsNow:
+    """#4028: where the rows put the open items, for when the gate takes each it handed out again"""
+    listed = list(pulls)
+    return items_now(rows, issues, [p.number for p in listed], [p.number for p in listed if p.maintainer])
 
 
 def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:

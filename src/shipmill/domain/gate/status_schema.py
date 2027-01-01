@@ -190,17 +190,19 @@ DEFS: Mapping[str, Schema] = {
         serves=serves(SERVES),
         outsider=flag_or_null(OUTSIDER),
         retry_on=value_or_null(
-            AgainOn,
+            [on for on in AgainOn if on is not AgainOn.MAINTAINER],  # its item is in waits_on_you, never here
             "What the gate, which handed the item out before, waits for to take it again. now: nothing, its next walk"
-            " takes it. time: the time in retry_at. change: a change on the item, or on the item it waits on, and no"
-            " time does it. maintainer: the maintainer's answer or step. unknown: no read here says. Null when the gate"
-            " never handed it out as it is now, or doesn't take it as things are",
+            " takes it. time: the time in retry_at. change: a change on the item, or on the item it waits on,"
+            " and no time does it, so taken_by is nobody. unknown: no read here says. taken_by is gate with every other"
+            " value. Null when the gate never handed it out as it is now, or doesn't take it as things are",
         ),
         retry_at=or_null(
             "time",
-            "When the gate takes it again, with retry_on time; null with any other. A change on the item can bring it"
-            " sooner",
+            "With retry_on time, when the gate takes it again. With change or unknown, the time before which a change"
+            " alone doesn't do it, null once that is past. A push whose checks finish, or the close of all it waits on,"
+            " can bring it sooner. Null with now",
         ),
+        retry_when=text_or_null("retry_on and retry_at in words, read after: the gate takes it again; null without"),
     ),
     "goal": fields(
         "An open goal of the direction, docs/product.md",
@@ -248,7 +250,7 @@ DEFS: Mapping[str, Schema] = {
             "What it is about. release: a release failed, is due or is missing from its registry. environment: a"
             " deploy or an environment. incident: an open incident. default_branch: its checks are red, or were."
             " milestone: a release milestone. stalled_item: nothing moves on an item others wait on."
-            " set_aside_item: the gate stopped handing an item out until it changes. retried_item: the gate waits"
+            " set_aside_item: the gate stopped handing an item out. retried_item: the gate waits"
             " before it tries an item again. session_without_github: a session never reached GitHub. gate: the"
             " gate's job on this host. gate_paused: the gate starts no session for now. sessions: the sessions of"
             " this host. github_app: the gate's App. shipmill_version: a newer release, or an install that is"

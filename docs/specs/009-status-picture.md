@@ -114,17 +114,22 @@ hands by its answer for now, and `status` and `factory` print its answer, so the
 | --- | --- |
 | its session ended with an error | at the end of its backoff (spec 089) |
 | its session ended, and the item changed since it was handed | at `retry_hours` |
-| its session ended, and nothing changed on it: idle past `retry_hours` (spec 061) | once it changes, or after `idle_days` (spec 092), whichever comes first; with `idle_days = 0`, or after a wake, only once it changes |
-| idle, and it names an item it waits on | once that item changes |
+| its session ended, and nothing changed on it: idle past `retry_hours` (spec 061) | once it changes, or after `idle_days` (spec 092), whichever comes first; with `idle_days = 0`, or after a wake, only once it changes. Before `retry_hours` a change frees nothing |
+| idle, and it names an item it waits on | once it or that item changes |
 | what it waits on closed, or a push finished its checks (specs 137 and 168) | on the next walk |
-| it has a question to the maintainer, or its merge is theirs (D-153) | once the maintainer answers or acts |
-| no read here says what happened on it since | unknown |
+| no read here says what happened on it since | unknown, and not before the end of `retry_hours` |
+
+Whose step the item is comes from its row in the watch or triage's reading of it, never from its labels alone: a question
+whose reply is in keeps its label and is the gate's again. An item that waits on the maintainer is taken again once they
+answer or act, and the gate line leaves out a hand that no agent's row names its item by any more.
 
 The facts are the gate's hands (`handed.json`) and the open items' list kept here, not the tick's line, so two ticks
 with the same items give the same answer, whatever each wrote. The hand of a closed item counts for nothing. `next` has
-what each item waits for in `retry_on` and, for a time, `retry_at`. Nobody takes an item that waits for a change, so its
-`why` says it. A notice per kind of wait names its items in `refs`, with the time of the first in `retry_at`. An item whose
-state changed since, so that the gate would take it now, waits for nothing.
+what each item waits for in `retry_on`, the time of it or the one it isn't taken before in `retry_at`, and both in words
+in `retry_when`, the words every other place prints, the notices and the gate's listing (spec 141) among them. Nobody
+takes an item that waits for a change, so its `why` says it. A notice per kind of wait names its items in `refs`, with
+the time of the first in `retry_at`. An item whose state changed since, so that the gate would take it now, waits for
+nothing.
 
 `last_landed` comes from a record the gate writes on some of its ticks, and `recorded_at` is when it wrote that one:
 a pull request merged later may be missing.
@@ -350,13 +355,15 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   maintainer's, a wait, or neither. `status` and `factory` read the gate's last tick by it and by nothing in the tick's
   words but a pause's cause, which each pause writes first; an action or a cause without a place fails a test
 - S-009-63: when the gate takes an item again is one rule, which its walk hands by and `status` and `factory` print: at a
-  time, once the item or the one it waits on changes, once the maintainer answers or acts, or unknown. Items taken again
+  time, once the item or the one it waits on changes, and not before its hold ends, once the maintainer answers or acts
+  when its row says it waits on them, or unknown. No reader says an item waits that the walk hands out then. Items taken again
   at a time are one notice of kind `retried_item`, with the items in `refs`, the time of the first in `retry_at`, and both
   in one sentence without the log's line; those that wait for a change are one of kind `set_aside_item` with no time. An
   item with a row of its own keeps that notice. The same items give the same answer whether the last tick was `UNCHANGED`
   or `QUIET`
-- S-009-64: each piece of work of `next` that the gate handed out has in `retry_on` what it waits for and, for a time alone,
-  `retry_at`, and the text says it; nobody takes one that waits for a change. Both are null for work never handed out
+- S-009-64: each piece of work of `next` that the gate handed out has in `retry_on` what it waits for, in `retry_at` that time or
+  the one it isn't taken before, and in `retry_when` both in words, which the text prints; `taken_by` is `nobody` for one
+  that waits for a change, and only then. All are null for work never handed out
 - S-009-65: `last_landed` has in `recorded_at` when the gate wrote the record it comes from, and the text says it; a
   record without a time gives null
 

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands import factory
+from shipmill.domain.gate.change_check import Pull as ChangedPull
 from shipmill.domain.gate.credential_pause import CAUSES, CredentialPause, holding
 from shipmill.domain.gate.gate_records import (
     TICK_ACTIONS,
@@ -22,20 +24,23 @@ from shipmill.domain.gate.gate_records import (
     TickRecord,
 )
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.hand_items import items_now
 from shipmill.domain.gate.host_pause import HOST_CAUSES, refused_until
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.preflight_pause import ENDED, Preflight, PreflightPause
 from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict, TakenBy, Work, WorkKind
+from shipmill.domain.gate.status_schema import schema
 from shipmill.domain.gate.taken_again import Again, AgainOn, KeptItems, hands_again
 from shipmill.domain.gate.tick_place import PAUSED, PLACES, TickPlace, pause_cause, place_of
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.walked import Walked
-from shipmill.domain.gate.watch_row import made
+from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.label import Labels
+from shipmill.domain.items.label import NEEDS_DECISION, Labels
 from shipmill.domain.items.listing import Blocker, Listed, Listing
 from shipmill.domain.items.listing import Source as ListSource
+from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.host_checks import GateState, gate_check, with_again
 from shipmill.ops.status_report import Facts, Issue, Row, report
@@ -46,7 +51,7 @@ from shipmill.store.gate_records import HANDED, TICK, save_handed, save_tick
 from shipmill.store.kept_report import save_report
 from tests.status_said import lines, notices, problems, valid
 from tests.test_3843_status_from_kept import GATED, REPORT_READ, gate_here, issue, no_live
-from tests.test_gate_walk import Source
+from tests.test_gate_walk import Source, cfg
 from tests.test_s169_status import NOW as HOST_NOW
 from tests.test_s169_status import REPO as HOST_REPO
 from tests.test_s169_status import checkout, shipmill
@@ -54,7 +59,7 @@ from tests.test_status_picture import NOW, OPEN_PULL, REPO, facts, gate, job
 
 
 def timed(at: dt.datetime) -> Again:
-    return Again(AgainOn.TIME, at)
+    return Again(AgainOn.TIME, at, held=at)
 
 
 HOUR = dt.timedelta(hours=1)
@@ -73,6 +78,7 @@ def hand_of(**changed: object) -> Hand:
     return hand(NOW, **changed)
 
 
+ASKED = Labels.of(["needs-decision"])
 LINE = Blocker(REPO, 9, False, None, ListSource.LINE)
 CLOSED = Blocker(REPO, 9, True, NOW + HOUR)
 
@@ -183,14 +189,14 @@ def test_s009_63_the_waiting_items_and_their_time_are_fields_and_one_sentence() 
         Problem(
             ProblemKind.RETRIED_ITEM,
             "the gate handed out work that is still open and waits before it takes it again:"
-            " #3430 after 2026-10-08 02:00 UTC, #4014 after 2026-10-08 08:00 UTC",
+            " #3430 after 2026-10-08 02:00 UTC; #4014 after 2026-10-08 08:00 UTC",
             refs=(ref(3430), ref(4014)),
             retry_at=FIRST,
         ),
     )
     check = gate_check(after("UNCHANGED", SPENT, again=RETRIES), REPO, NOW, "shipmill")
     assert check.value.startswith(
-        "waiting: all it found was handed out; taken again: #3430 after 2026-10-08 02:00 UTC, #4014 after 2026-10-08 08"
+        "waiting: all it found was handed out; taken again: #3430 after 2026-10-08 02:00 UTC; #4014 after 2026-10-08 08"
     )
 
 
@@ -233,8 +239,8 @@ def test_s009_64_each_item_the_gate_wont_take_yet_says_when_it_can() -> None:
         ref(4014): (TakenBy.GATE, SECOND),
     }
     text = "\n".join(lines(found))
-    assert "issues/3430 (the gate takes it again after 2026-10-08 02:00Z)" in text
-    assert "issues/4014 (the gate takes it again after 2026-10-08 08:00Z)" in text
+    assert "issues/3430 (the gate takes it again after 2026-10-08 02:00 UTC)" in text
+    assert "issues/4014 (the gate takes it again after 2026-10-08 08:00 UTC)" in text
 
 
 @pytest.mark.parametrize(
@@ -268,10 +274,17 @@ def test_s009_64_a_pull_request_handed_whole_or_by_its_number_has_its_time() -> 
 def test_s009_64_only_what_the_gate_takes_has_a_time() -> None:
     off = facts(gate=gate(job=job(loaded=False), again=RETRIES), issues=OPEN)
     assert [(w.taken_by, w.retry_at) for w in report(off).next.items] == [(TakenBy.NOBODY, None)] * 2
-    with pytest.raises(ValueError, match="only the gate takes work again"):
-        Work(ref(1), "t", WorkKind.BUILD, TakenBy.SESSION, retry_on=AgainOn.TIME, retry_at=NOW)
-    with pytest.raises(ValueError, match="exactly when"):
-        Work(ref(1), "t", WorkKind.BUILD, TakenBy.GATE, retry_on=AgainOn.CHANGE, retry_at=NOW)
+    build = Work(ref(1), "t", WorkKind.BUILD, TakenBy.GATE)
+    for taken, on, at, when, match in (
+        (TakenBy.SESSION, AgainOn.TIME, NOW, "w", "time goes with gate"),
+        (TakenBy.GATE, AgainOn.CHANGE, NOW, "w", "change goes with nobody"),
+        (TakenBy.GATE, AgainOn.TIME, None, "w", "at a time has it"),
+        (TakenBy.GATE, AgainOn.NOW, NOW, "w", "waits to take again has a time"),
+        (TakenBy.GATE, AgainOn.UNKNOWN, None, None, "in words"),
+        (TakenBy.GATE, AgainOn.MAINTAINER, None, "w", "never waits for the maintainer"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            replace(build, taken_by=taken, retry_on=on, retry_at=at, retry_when=when)
 
 
 # -- what this host keeps, and the command (S-009-65) --------------------------------------------
@@ -366,7 +379,7 @@ def test_s009_63_the_walk_does_what_the_reader_said(given: Hand, updated: dt.dat
         (hand_of(), listed(), NOW + HOUR, AgainOn.TIME, NOW + 3 * DAY),  # F-2: not its retry time
         (hand_of(), listed(updated=NOW + HOUR), NOW + 2 * HOUR, AgainOn.TIME, NOW + DAY),
         (hand_of(), listed(updated=NOW + HOUR), NOW + 2 * DAY, AgainOn.NOW, None),
-        (hand_of(), listed(labels=Labels.of(["needs-decision"])), NOW + HOUR, AgainOn.MAINTAINER, None),
+        (hand_of(), listed(updated=NOW + HOUR, labels=ASKED), NOW + 2 * HOUR, AgainOn.TIME, NOW + DAY),  # no label says
         (hand_of(), listed(), NOW, AgainOn.UNKNOWN, None),  # the list is no newer than the hand
         (hand_of(idle=True), listed(), NOW, AgainOn.TIME, NOW + 3 * DAY),  # a walk found it unchanged
         (hand_of(idle=True, waits=ItemRef(REPO, 9)), listed(), NOW + HOUR, AgainOn.CHANGE, None),
@@ -391,15 +404,16 @@ def test_s009_63_a_pull_request_reads_by_its_head_and_its_conflict() -> None:
             pull,
             replace(pull, conflicts=True),  # D-168: never idle
             replace(pull, head="b" * 40),  # pushed, its checks finished
-            replace(pull, labels=Labels.of(["role:maintainer"])),  # D-153
+            replace(pull, labels=Labels.of(["role:maintainer"])),  # its row says whose it is, never a label
         )
     ]
-    assert found == [timed(NOW + 3 * DAY), timed(NOW + DAY), Again(AgainOn.NOW), Again(AgainOn.MAINTAINER)]
+    idle = Again(AgainOn.TIME, NOW + 3 * DAY, held=NOW + DAY)
+    assert found == [idle, timed(NOW + DAY), Again(AgainOn.NOW), idle]
 
 
 def test_s009_63_a_closed_item_has_no_say() -> None:
     assert said(hand_of(), None) is None
-    assert hands_again({KEY: hand_of()}, KeptItems(), NOW, RETRY, 3) == {KEY: Again(AgainOn.UNKNOWN)}
+    assert hands_again({KEY: hand_of()}, KeptItems(), NOW, RETRY, 3) == {KEY: Again(AgainOn.UNKNOWN, held=NOW + DAY)}
     assert hands_again({"0123456789abcdef": hand_of()}, KeptItems(), NOW, RETRY, 3) == {
         "0123456789abcdef": timed(NOW + DAY)
     }
@@ -407,7 +421,7 @@ def test_s009_63_a_closed_item_has_no_say() -> None:
 
 def test_s009_63_an_update_after_the_hand_is_a_change_though_the_list_is_older() -> None:
     old, hands = Listing({5: listed()}), {KEY: hand_of()}
-    for updated, again in ((NOW + HOUR, timed(NOW + DAY)), (NOW - DAY, Again(AgainOn.UNKNOWN))):
+    for updated, again in ((NOW + HOUR, timed(NOW + DAY)), (NOW - DAY, Again(AgainOn.UNKNOWN, held=NOW + DAY))):
         kept = KeptItems(old, NOW - HOUR, {5: updated})
         assert hands_again(hands, kept, NOW + 2 * HOUR, RETRY, 3) == {KEY: again}
 
@@ -416,11 +430,21 @@ def test_s009_63_an_update_after_the_hand_is_a_change_though_the_list_is_older()
     ("again", "line"),
     [
         (Again(AgainOn.CHANGE), "#5 once it changes"),
-        (Again(AgainOn.CHANGE, waits=ItemRef("acme/web", 40)), "#5 once acme/web#40 changes"),
+        (Again(AgainOn.CHANGE, waits=ItemRef("acme/web", 40)), "#5 once it or acme/web#40 changes"),
         (Again(AgainOn.MAINTAINER), "#5 once the maintainer answers or acts"),
-        (Again(AgainOn.UNKNOWN), "#5 at a time not known here"),
-        (Again(AgainOn.NOW), "#5 on the next tick"),
-        (Again(AgainOn.TIME, FIRST), "#5 after 2026-10-08 02:00 UTC"),
+        (Again(AgainOn.UNKNOWN), "#5 on the next walk if it changed since, else at a time not known here"),
+        (
+            Again(AgainOn.UNKNOWN, held=FIRST),
+            "#5 after 2026-10-08 02:00 UTC if it changed since, else at a time not known here",
+        ),
+        (Again(AgainOn.NOW), "#5 on the next walk"),
+        (timed(FIRST), "#5 after 2026-10-08 02:00 UTC"),
+        (Again(AgainOn.TIME, FIRST, idle=True), "#5 after 2026-10-08 02:00 UTC, or once it changes"),
+        (
+            Again(AgainOn.TIME, SECOND, held=FIRST),
+            "#5 after 2026-10-08 08:00 UTC, or once it changes and 2026-10-08 02:00 UTC is past",
+        ),
+        (Again(AgainOn.CHANGE, held=FIRST), "#5 once it changes, but not before 2026-10-08 02:00 UTC"),
     ],
 )
 def test_s009_63_the_gate_line_says_what_each_item_waits_for(again: Again, line: str) -> None:
@@ -434,14 +458,15 @@ def test_s009_63_the_time_is_never_a_closed_items() -> None:
     found = with_again(
         after("UNCHANGED", SPENT, hands=hands), KeptItems(Listing({5: listed()}), NOW + HOUR), NOW + HOUR
     )
-    assert found.again == {KEY: Again(AgainOn.CHANGE)}
+    assert found.again == {KEY: Again(AgainOn.CHANGE, held=NOW + DAY)}
 
 
 @pytest.mark.parametrize(
     ("again", "taken", "why", "kind"),
     [
-        (Again(AgainOn.CHANGE), TakenBy.NOBODY, "until it changes", ProblemKind.SET_ASIDE_ITEM),
-        (Again(AgainOn.CHANGE, waits=ref(9)), TakenBy.NOBODY, f"until {REPO}#9 changes", ProblemKind.SET_ASIDE_ITEM),
+        (Again(AgainOn.CHANGE), TakenBy.NOBODY, "again once it changes", ProblemKind.SET_ASIDE_ITEM),
+        (Again(AgainOn.CHANGE, held=FIRST), TakenBy.NOBODY, "not before 2026-10-08 02:00", ProblemKind.SET_ASIDE_ITEM),
+        (Again(AgainOn.CHANGE, waits=ref(9)), TakenBy.NOBODY, f"or {REPO}#9 changes", ProblemKind.SET_ASIDE_ITEM),
         (Again(AgainOn.UNKNOWN), TakenBy.GATE, None, ProblemKind.RETRIED_ITEM),
     ],
 )
@@ -451,10 +476,114 @@ def test_s009_64_an_item_taken_again_at_no_known_time_says_so(
     found = facts(gate=after("UNCHANGED", SPENT, again={KEY: again}), issues=[Issue(5, "NEW")])
     done = report(found)
     (work,), (notice,) = done.next.items, done.machinery.notices
-    assert (work.taken_by, work.retry_on, work.retry_at) == (taken, again.on, None)
+    assert (work.taken_by, work.retry_on, work.retry_at) == (taken, again.on, again.held)
     assert work.why is None if why is None else why in (work.why or "")
     assert (notice.kind, notice.refs, notice.retry_at) == (kind, (ref(5),), None)
-    assert ("not known here when the gate takes it again" in "\n".join(lines(found))) is (why is None)
+    assert again.said in "\n".join(lines(found)) and again.said in notice.what
+
+
+# -- whose step an item is, which its row says and never a label (the grid, S-009-63) -------------
+
+REPLIED = made("PRS_OPEN", REPO, "#8", "land it", named=(8,))  # asked, its reply in, or the maintainer's by label alone
+NEW_ROW = made("ISSUES", REPO, "NEW #8", "triage it")
+DECIDED = made("ISSUES", REPO, "DECIDED #8", "take the answer")
+ROWS = {  # a row, its tier, the item's labels, and its state or None for a pull request
+    "replied": (REPLIED, 3, ASKED, None),
+    "unassigned": (REPLIED, 3, Labels.of(["role:maintainer"]), None),
+    "decided": (DECIDED, 4, ASKED, "DECIDED"),
+    "new": (NEW_ROW, 6, Labels(), "NEW"),
+}
+HANDS = {
+    "ok": hand_of(head=None),
+    "running": hand_of(ended=None),
+    "idle": hand_of(idle=True),
+    "waits": hand_of(idle=True, waits=ref(9)),
+    "wake": hand_of(wake=True),
+    "error": hand_of(ended=End.ERROR, errors=1, until=NOW + 2 * HOUR),
+}
+MOMENTS = [NOW + HOUR, NOW + 3 * HOUR, NOW + DAY, NOW + 3 * DAY, NOW + 9 * DAY]
+
+
+@pytest.mark.parametrize("days", [0, 3, 7])
+@pytest.mark.parametrize("moved", [False, True], ids=["unchanged", "changed"])
+@pytest.mark.parametrize("given", HANDS.values(), ids=HANDS)
+@pytest.mark.parametrize("case", ROWS.values(), ids=ROWS)
+def test_s009_63_no_reader_says_an_item_waits_that_the_walk_hands_out(
+    case: tuple[WatchRow, int, Labels, str | None], given: Hand, moved: bool, days: int
+) -> None:
+    """`next` and the gate line against what the real walk does at that moment, each way"""
+    row, tier, labels, state = case
+    updated = NOW + dt.timedelta(minutes=30) if moved else NOW - 2 * DAY
+    head = Head("a" * 40, "SUCCESS")
+    had = given if state is not None else replace(given, head=head)
+    key = f"{row.kind} #8"
+    for now in MOMENTS:
+        pulls = {} if state is not None else {8: ChangedPull(head, updated, asked=NEEDS_DECISION in labels)}
+        marks = {8: ref(9)} if had.waits is not None else {}
+        source = Source({tier: [row]}, issued={8: updated}, pulls=pulls, named=marks)
+        found = walk(
+            WalkInput(
+                source, source.changes(None), Swept(now, (), None), Handed({key: had}), now, RETRY, True, idle_days=days
+            )
+        )
+        kind = Kind.PULL if state is None else Kind.ISSUE
+        item = listed(8, updated, kind=kind, labels=labels)
+        item = item if state is not None else replace(item, head=head.sha, rollup=Rollup.SUCCESS)
+        triaged = [] if state is None else [triage_row(8, state, "agent")]
+        placed = items_now([row], triaged, [] if state is not None else [8], [8] if state is None else [])
+        agents = replace(gate().agents or cfg(), idle_days=days)
+        read = with_again(gate(agents=agents, hands={key: had}), KeptItems(Listing({8: item}), now), now, placed)
+        open_ = {"pulls": [OPEN_PULL]} if state is None else {"issues": [Issue(8, state)]}
+        (work,) = report(facts(row, gate=read, now=now, **open_)).next.items
+        waits = work.retry_on is not AgainOn.NOW
+        assert waits is (found.item is None), (now, work, read.again)
+        assert (work.taken_by is TakenBy.NOBODY) is (work.retry_on is AgainOn.CHANGE)
+        assert not waits or work.retry_at is None or work.retry_at > now
+
+
+def triage_row(number: int, state: str, holder: str, **changed: object) -> TriageRow:
+    return replace(TriageRow(number, state, "t", "", 6, 1, holder, None), **changed)  # type: ignore[arg-type]
+
+
+def test_s009_63_an_items_row_says_whose_step_it_is() -> None:
+    again = {KEY: timed(FIRST), "PRS_OPEN #8": timed(FIRST), "0123456789abcdef": timed(FIRST)}
+    yours = Again(AgainOn.MAINTAINER)
+    parked = made("PRS_PARKED", REPO, "WITH_PERSON #8 @rita", people=((8, ("@rita",)),))
+    asked = made("NEEDS_DECISION", REPO, "#8", "answer", named=(8,))
+    for rows, issues, maintainers, found in (
+        ([], [], [], {}),  # nobody placed #5; #8 is open and no agent's row names it
+        ([asked], [], [], {"PRS_OPEN #8": yours}),
+        ([parked], [], [8], {"PRS_OPEN #8": yours}),
+        ([parked], [], [], {}),  # another person's
+        ([REPLIED, asked], [], [8], {"PRS_OPEN #8": timed(FIRST)}),  # the walk takes it by its row
+        ([], [triage_row(5, "NEEDS_DECISION", "maintainer")], [], {KEY: yours}),
+        ([], [triage_row(5, "NEEDS_PR", "agent")], [], {KEY: None}),  # its state changed: the walk takes it anew
+    ):
+        kept = items_now(rows, issues, [8], maintainers).again(again)
+        want = {KEY: timed(FIRST), "0123456789abcdef": timed(FIRST), **found}
+        assert kept == {k: a for k, a in want.items() if a is not None}, (rows, issues)
+
+
+def test_s009_63_an_idle_item_has_one_wording_in_next_and_its_notice() -> None:
+    """F-4: with idle_days its notice said "until it changes" while `next` named the time"""
+    row = Row("GATE_IDLE", KEY, "idle since 2026-10-07 12:00 UTC: waits for a change", False)
+    for again in (Again(AgainOn.TIME, FIRST, idle=True), Again(AgainOn.CHANGE, idle=True)):
+        found = report(facts(row, gate=gate(again={KEY: again}), issues=[Issue(5, "NEW")]))
+        (work,), (notice,) = found.next.items, found.machinery.notices
+        assert work.retry_when == again.said and notice.what.endswith(f": #5, and takes it again {again.said}")
+        assert notice.retry_at == again.at
+
+
+def test_s009_64_the_schema_says_who_takes_each_wait() -> None:
+    on = schema()["$defs"]["work"]["properties"]["retry_on"]  # type: ignore[index,call-overload]
+    assert on["enum"] == ["now", "time", "change", "unknown", None]  # type: ignore[index,call-overload]
+    assert "so taken_by is nobody" in on["description"]  # type: ignore[index,call-overload,operator]
+
+
+def test_s009_63_the_help_of_only_names_what_the_gate_check_reads(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        factory.run(["--help"])
+    assert "handed.json" in capsys.readouterr().out
 
 
 def waiting_host(tmp_path: Path, record: TickRecord) -> Path:

@@ -148,8 +148,8 @@ def next_(found: NextWork, split: bool = True) -> list[str]:
     for work in found.items:
         said = ["a session is on it"] if work.taken_by is TakenBy.SESSION else []
         said += [] if work.why is None else [work.why]
-        said += [] if work.retry_at is None else [f"the gate takes it again after {minute(work.retry_at)}"]
-        said += ["not known here when the gate takes it again"] if work.retry_on is AgainOn.UNKNOWN else []
+        waits = work.why is None and work.retry_on not in (None, AgainOn.NOW)  # why says it else
+        said += [f"the gate takes it again {work.retry_when}"] if waits else []
         said += [] if work.ref is None else served(work.serves)  # a goal's own work names it
         item = about(work.ref, work.title, work.outsider)
         lines.append(f"    {work.kind.value}: {item}{f' ({"; ".join(said)})' if said else ''}")

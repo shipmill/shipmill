@@ -236,15 +236,23 @@ class Work:
     serves: tuple[str, ...] | None = None
     outsider: bool | None = None
     retry_on: AgainOn | None = None  # #4028: what the gate waits for before it takes it again; None: never handed out
-    retry_at: dt.datetime | None = None  # and when, with AgainOn.TIME alone
+    retry_at: dt.datetime | None = None  # and the time, or the one before which it doesn't (`Again.earliest`)
+    retry_when: str | None = None  # the same in words (`Again.said`)
 
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
             raise ValueError(f"work says why exactly when nobody takes it: {self.ref or self.title}, {self.why!r}")
-        if (self.retry_at is not None) != (self.retry_on is AgainOn.TIME):
-            raise ValueError(f"work is taken again at a time exactly when that is what it waits for: {self.ref}")
-        if self.retry_at is not None and self.taken_by is not TakenBy.GATE:
-            raise ValueError(f"only the gate takes work again at a time: {self.ref or self.title}")
+        if self.retry_on is AgainOn.MAINTAINER:
+            raise ValueError(f"an agent's work never waits for the maintainer's step: {self.ref}")
+        if (self.retry_on is None) is not (self.retry_when is None):
+            raise ValueError(f"work says in words exactly what it waits for: {self.ref}, {self.retry_when!r}")
+        if self.retry_on is AgainOn.TIME and self.retry_at is None:
+            raise ValueError(f"work taken again at a time has it: {self.ref}")
+        if self.retry_at is not None and self.retry_on in (None, AgainOn.NOW):
+            raise ValueError(f"only work the gate waits to take again has a time: {self.ref}")
+        by = TakenBy.NOBODY if self.retry_on is AgainOn.CHANGE else TakenBy.GATE
+        if self.retry_on is not None and self.taken_by is not by:
+            raise ValueError(f"{self.retry_on} goes with {by}, got {self.taken_by}: {self.ref}")
         if self.ref is None and not self.title:
             raise ValueError("work about no item says in its title what it is about")
 

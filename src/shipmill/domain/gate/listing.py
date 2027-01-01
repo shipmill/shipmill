@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Hand
 from shipmill.domain.gate.item_identity import subjects, whole_number
 from shipmill.domain.gate.item_status import accepts, answer_dates, parse_issues
 from shipmill.domain.gate.start import Held
+from shipmill.domain.gate.taken_again import Again, Seen, taken_again
 from shipmill.domain.gate.triage_line import waits_on as issue_waits_on
 from shipmill.domain.gate.walk_order import LANDING, tier_of
 from shipmill.domain.gate.walk_records import Questions
@@ -130,6 +132,15 @@ class WalkStatus:
     clause: ClauseHold | None = None
 
 
+def met_again(seen: Met, hand: Hand, retry: dt.timedelta, idle_days: int) -> Again:
+    """#4028: when the walk takes the subject again, by its own rule at the moment that decided what it met: a hand
+    that holds its subject read nothing of it yet, and an idle one is past its hold and unchanged"""
+    if seen.walk is Walk.IDLE:
+        return taken_again(hand, hand.retried(retry), retry, idle_days, Seen(unchanged=True, waits=hand.waits))
+    unread = Seen(unchanged=False if subjects(seen.row) is None else None)  # a whole item is never idle
+    return taken_again(hand, hand.at, retry, idle_days, unread)
+
+
 def met_status(
     n: int, seen: Met, handing: Sequence[int], order: Sequence[int], repo: str, retry: dt.timedelta, idle_days: int
 ) -> WalkStatus | None:
@@ -149,18 +160,19 @@ def met_status(
         return WalkStatus(Walk.CLAIMED, reason, Holder.AGENT, until)
     if hand is None:
         return None
+    again = met_again(seen, hand, retry, idle_days)
     given = f"handed to session {hand.session} at {utc(hand.at)} UTC"
     if seen.walk is Walk.RUNNING:
         return WalkStatus(Walk.RUNNING, f"running in session {hand.session}", Holder.AGENT, session=hand.session)
     if seen.walk is Walk.HANDED:
         retried = hand.retried(retry)
         ended = "" if hand.ended is None else f", ended {hand.ended.value}"
-        reason = f"{given}{ended}; handed again after {utc(retried)} UTC, or when it changes"
+        reason = f"{given}{ended}; handed again {again.said}"
         return WalkStatus(Walk.HANDED, reason, Holder.AGENT, retried, hand.session)
     if seen.walk is Walk.BACKOFF:
         retried = hand.retried(retry)
         end = "" if hand.ended is None else hand.ended.value
-        reason = f"{given}, ended {end}; retried after {utc(retried)} UTC"
+        reason = f"{given}, ended {end}; retried {again.said}"
         return WalkStatus(Walk.BACKOFF, reason, Holder.ATTENTION, retried, hand.session)
     if seen.walk is Walk.IDLE:
         since = f"idle since {utc(hand.at)} UTC"
@@ -168,9 +180,7 @@ def met_status(
             other = hand.waits.repo.casefold() != repo.casefold()
             own = Holder.ELSEWHERE if other else Holder.NOBODY
             return WalkStatus(Walk.IDLE, f"{since}: waits on {hand.waits}", own, session=hand.session)
-        due = None if idle_days == 0 or hand.wake else hand.at + dt.timedelta(days=idle_days)
-        reason = f"{since}: handed again once it changes"
-        return WalkStatus(Walk.IDLE, reason, Holder.NOBODY, due, hand.session)
+        return WalkStatus(Walk.IDLE, f"{since}: handed again {again.said}", Holder.NOBODY, again.at, hand.session)
     return None
 
 
