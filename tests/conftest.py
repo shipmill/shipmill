@@ -3,7 +3,7 @@ import datetime as dt
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Concatenate
@@ -37,6 +37,7 @@ from shipmill.policy.private_file import PRIVATE_FILE
 from shipmill.policy.table import CONFIG_PATH
 
 from . import selection, testmap
+from .gate_world import Worlds
 from .settings_files import settings_at
 from .shards import Shard
 
@@ -562,6 +563,13 @@ def tmp_checkout(tmp_path: Path) -> Path:
     runs in (#3489): `pytestmark = pytest.mark.usefixtures("tmp_checkout")` for a whole module"""
     inited_checkout(tmp_path)
     return tmp_path
+
+
+@pytest.fixture
+def worlds(tmp_path: Path) -> Iterator[Worlds]:
+    """Makes a test's `World`s under tmp_path, each ended as the test leaves, whatever its outcome (#4018)"""
+    with Worlds(tmp_path) as made:
+        yield made
 
 
 @pytest.fixture(scope="session", autouse=True)

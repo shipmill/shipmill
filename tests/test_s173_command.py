@@ -37,7 +37,7 @@ from shipmill.store.proposed import PROPOSED, load
 
 from .conftest import OFF
 from .gate_wiring import wiring
-from .gate_world import CONFIG, HERE, NEW, REPO, World, answers, git
+from .gate_world import CONFIG, HERE, NEW, REPO, World, Worlds, answers, git
 from .test_s166_store import LOCAL
 
 PAUSES = Path(__file__).parent / "fixtures" / "host_pauses" / "files"
@@ -99,8 +99,8 @@ def record_of(world: World) -> dict[str, object]:
 
 
 # proves: S-173-17, S-005-22
-def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s173_25_a_session_is_started_then_found_running_then_ended(worlds: Worlds) -> None:
+    world = worlds.made()
     # as a session leaves it: each launch clears it, a tick beside a session doesn't
     draft = world.checkout / "tmp" / "comment.md"
     draft.parent.mkdir(exist_ok=True)
@@ -127,9 +127,11 @@ def test_s173_25_a_session_is_started_then_found_running_then_ended(tmp_path: Pa
     assert world.calls("unknown") == []  # every read had its recorded answer
 
 
-def test_s026_16_a_gate_launches_past_what_an_older_release_left_of_the_hooks_self_test(tmp_path: Path) -> None:
+def test_s026_16_a_gate_launches_past_what_an_older_release_left_of_the_hooks_self_test(
+    worlds: Worlds, tmp_path: Path
+) -> None:
     """A `HOOKS_FAILED` tick and a `hooks_failed` pause that still holds, for the version a session here loads"""
-    world = World.made(tmp_path)
+    world = worlds.made()
     program = tmp_path / "bin" / "claude"
     signed_in = program.read_text(encoding="utf-8")
     world.program("claude", 'case "$1" in auth) echo \'{"loggedIn": false}\';; *) echo "[]";; esac')
@@ -149,8 +151,10 @@ def test_s026_16_a_gate_launches_past_what_an_older_release_left_of_the_hooks_se
     assert (told.returncode, told.stderr) == (0, "") and "HOOKS_FAILED" in told.stdout
 
 
-def test_s031_32_a_gate_without_the_plugin_starts_no_session_until_it_is_installed(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s031_32_a_gate_without_the_plugin_starts_no_session_until_it_is_installed(
+    worlds: Worlds, tmp_path: Path
+) -> None:
+    world = worlds.made()
     gone = tmp_path / "no-plugin"
     gone.touch()
     refused = world.gate()
@@ -178,9 +182,9 @@ def test_s031_32_a_gate_without_the_plugin_starts_no_session_until_it_is_install
     ],
 )
 def test_s173_25_a_dry_run_tells_the_launch_and_writes_and_starts_nothing(
-    tmp_path: Path, flags: tuple[str, ...], first: str
+    worlds: Worlds, flags: tuple[str, ...], first: str
 ) -> None:
-    world = World.made(tmp_path)
+    world = worlds.made()
     before = written(world)
     ran = world.gate("--dry-run", *flags)
     assert (ran.returncode, ran.stderr) == (0, "")
@@ -189,8 +193,8 @@ def test_s173_25_a_dry_run_tells_the_launch_and_writes_and_starts_nothing(
     assert world.calls("unknown") == []
 
 
-def test_s173_25_a_dry_run_a_preflight_stopped_writes_nothing(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s173_25_a_dry_run_a_preflight_stopped_writes_nothing(worlds: Worlds) -> None:
+    world = worlds.made()
     world.program("claude", 'case "$1" in auth) echo \'{"loggedIn": false}\';; *) echo "[]";; esac')
     before = written(world)
     ran = world.gate("--dry-run")
@@ -199,8 +203,8 @@ def test_s173_25_a_dry_run_a_preflight_stopped_writes_nothing(tmp_path: Path) ->
 
 
 # proves: S-048-24
-def test_s173_25_a_dry_run_after_a_session_ended_says_so_and_writes_nothing(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s173_25_a_dry_run_after_a_session_ended_says_so_and_writes_nothing(worlds: Worlds) -> None:
+    world = worlds.made()
     launched(world)
     [log] = (world.state / "sessions").glob("*.log")
     world.end()
@@ -211,9 +215,9 @@ def test_s173_25_a_dry_run_after_a_session_ended_says_so_and_writes_nothing(tmp_
     assert written(world) == before and not (world.state / "last-result.json").exists()
 
 
-def test_s173_25_a_dry_run_leaves_the_gates_worktree_on_its_branch(tmp_path: Path) -> None:
+def test_s173_25_a_dry_run_leaves_the_gates_worktree_on_its_branch(worlds: Worlds, tmp_path: Path) -> None:
     """Which a real tick with --refresh moves to the default branch"""
-    world = World.made(tmp_path)
+    world = worlds.made()
     git(world.checkout, "worktree", "add", "-q", "-b", "fix/1-thing", str(tmp_path / "gate"))
     linked = OfWorktree(tmp_path)
     ran = linked.gate("--dry-run", "--refresh", "--json")
@@ -221,9 +225,11 @@ def test_s173_25_a_dry_run_leaves_the_gates_worktree_on_its_branch(tmp_path: Pat
     assert git(linked.checkout, "branch", "--show-current") == "fix/1-thing"
 
 
-def test_3790_a_tick_saves_what_an_ended_session_left_changed_and_launches_the_next(tmp_path: Path) -> None:
+def test_3790_a_tick_saves_what_an_ended_session_left_changed_and_launches_the_next(
+    worlds: Worlds, tmp_path: Path
+) -> None:
     """D-251: beside the live session the change stays; the tick that finds it ended saves it and goes on"""
-    made = World.made(tmp_path)
+    made = worlds.made()
     git(made.checkout, "worktree", "add", "-q", "--detach", str(tmp_path / "gate"))
     world = OfWorktree(tmp_path)
     state = made.state
@@ -264,9 +270,9 @@ def alive(pid: int) -> bool:
     return ran.returncode == 0 and not ran.stdout.startswith("Z")
 
 
-def test_s173_25_a_dry_run_leaves_a_silent_session_which_a_real_tick_stops(tmp_path: Path) -> None:
+def test_s173_25_a_dry_run_leaves_a_silent_session_which_a_real_tick_stops(worlds: Worlds) -> None:
     """The command gives a real tick its way to stop one, so no tick says it lacks it"""
-    world = World.made(tmp_path)
+    world = worlds.made()
     kept = launched(world)
     pid, log = int(kept["pid"]), world.state / "sessions" / f"{kept['session']}.log"
     long_ago = log.stat().st_mtime - 3 * 3600
@@ -304,9 +310,9 @@ LISTED = {"id": "old", "name": f"shipmill {REPO} x", "kind": "background"}
     ],
 )  # fmt: skip
 def test_s173_25_a_refused_argument_exits_2_and_stops_and_starts_nothing(
-    tmp_path: Path, flags: tuple[str, ...], says: str
+    worlds: Worlds, flags: tuple[str, ...], says: str
 ) -> None:
-    world = World.made(tmp_path)
+    world = worlds.made()
     world.live([LISTED | {"status": "idle", "state": "blocked", "cwd": str(world.checkout)}])
     ran = world.gate(*flags)
     assert (ran.returncode, ran.stdout) == (2, "") and says in ran.stderr
@@ -317,9 +323,9 @@ def test_s173_25_a_refused_argument_exits_2_and_stops_and_starts_nothing(
 
 
 @pytest.mark.parametrize("flags", [(), ("--json",)])
-def test_s173_25_a_tick_prints_the_same_on_a_terminal_and_off_one(tmp_path: Path, flags: tuple[str, ...]) -> None:
+def test_s173_25_a_tick_prints_the_same_on_a_terminal_and_off_one(worlds: Worlds, flags: tuple[str, ...]) -> None:
     """A held repo: a tick that reads little and writes no time but its own"""
-    world = held(World.made(tmp_path))
+    world = held(worlds.made())
     piped = world.gate("--dry-run", *flags)
     code, shown = on_a_terminal(world, "--dry-run", *flags)
     assert (piped.returncode, piped.stderr) == (0, "") and code == 0
@@ -335,9 +341,9 @@ def test_s173_25_a_tick_prints_the_same_on_a_terminal_and_off_one(tmp_path: Path
 
 @pytest.mark.parametrize("flags", [(), ("--json",)])
 def test_s173_25_a_failed_read_exits_2_with_its_line_on_stderr_and_records_the_error(
-    tmp_path: Path, flags: tuple[str, ...]
+    worlds: Worlds, flags: tuple[str, ...]
 ) -> None:
-    world = World.made(tmp_path)
+    world = worlds.made()
     world.answer({})
     ran = world.gate(*flags)
     assert (ran.returncode, ran.stdout) == (2, "") and ran.stderr.startswith("shipmill: ")
@@ -364,11 +370,11 @@ def test_s173_25_rules_that_cant_be_read_print_as_before(capsys: pytest.CaptureF
 
 
 # proves: S-035-1, S-035-2, S-035-3, S-035-11, S-035-18, S-093-3, S-100-1, S-100-10
-def test_s173_25_only_the_session_is_given_the_credential(tmp_path: Path) -> None:
+def test_s173_25_only_the_session_is_given_the_credential(worlds: Worlds, tmp_path: Path) -> None:
     """`claude agents` and `plugin` and every `gh` run in the gate's own environment, which never holds it; `claude auth
     status`, which asks whether a session could sign in with it, is given it as the session is (spec 048).
     A key takes the same way as the token (`test_s173_gate_given.py`)"""
-    world = World.made(tmp_path)
+    world = worlds.made()
     token = tmp_path / "home" / TOKEN_DEFAULT
     token.parent.mkdir(parents=True)
     token.write_text(f"{TOKEN_PREFIX}01-made-up", encoding="utf-8")
@@ -386,10 +392,10 @@ def test_s173_25_only_the_session_is_given_the_credential(tmp_path: Path) -> Non
     ("prefix", "flags"), [(TOKEN_PREFIX, ("--claude-token",)), (KEY_PREFIX, ("--sandbox", "--anthropic-api-key"))]
 )
 def test_s173_25_no_part_of_the_credential_is_written_or_printed(
-    tmp_path: Path, prefix: str, flags: tuple[str, ...]
+    worlds: Worlds, tmp_path: Path, prefix: str, flags: tuple[str, ...]
 ) -> None:
     """Nor of one a tick refuses"""
-    world, secret = World.made(tmp_path / "world"), "".join(f"{n:02}xQ" for n in range(20))
+    world, secret = worlds.made(under="world"), "".join(f"{n:02}xQ" for n in range(20))
     for name in ("bwrap", "socat"):
         world.program(name, "exit 0")
     kept = tmp_path / "credential"
@@ -417,8 +423,8 @@ print(tick(Wiring(args, Machine(), TickReads(lambda: (AS_APP, "the-reads-token")
 
 
 # proves: S-093-3
-def test_s173_25_the_token_a_tick_reads_with_is_given_to_its_reads_alone(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s173_25_the_token_a_tick_reads_with_is_given_to_its_reads_alone(worlds: Worlds) -> None:
+    world = worlds.made()
     ran = world.gate(by=(sys.executable, "-c", AS_THE_APP))
     assert (ran.returncode, ran.stdout) == (0, "LAUNCH\n"), ran.stderr
     world.until(lambda: any(words[0].startswith("-p") for words in world.calls("given")))
@@ -435,16 +441,16 @@ def test_s173_25_the_token_a_tick_reads_with_is_given_to_its_reads_alone(tmp_pat
 VERIFY = CONFIG + 'verify = ["uv --version"]\n'
 
 
-def test_s173_25_a_malformed_verify_json_ends_the_tick_before_any_session(tmp_path: Path) -> None:
-    world = World.made(tmp_path, VERIFY)
+def test_s173_25_a_malformed_verify_json_ends_the_tick_before_any_session(worlds: Worlds) -> None:
+    world = worlds.made(VERIFY)
     world.state.mkdir(parents=True)
     (world.state / "verify.json").write_text('{"fingerprint": "x"}\n', encoding="utf-8")
     ran = world.gate()
     assert ran.returncode == 2 and "verify.json is malformed" in ran.stderr and acted(world) == []
 
 
-def test_s173_25_a_dry_run_checks_no_verify_command(tmp_path: Path) -> None:
-    world = World.made(tmp_path, VERIFY)
+def test_s173_25_a_dry_run_checks_no_verify_command(worlds: Worlds) -> None:
+    world = worlds.made(VERIFY)
     before = written(world)
     ran = world.gate("--dry-run")
     assert (ran.returncode, ran.stderr) == (0, "") and "LAUNCH: " in ran.stdout
@@ -456,8 +462,8 @@ def prompt(world: World) -> str:
     return started[-1]
 
 
-def test_s173_25_the_line_of_the_prompt_run_as_written_reads_the_snapshot(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s173_25_the_line_of_the_prompt_run_as_written_reads_the_snapshot(worlds: Worlds) -> None:
+    world = worlds.made()
     launched(world)
     line = next(line for line in prompt(world).splitlines() if line.startswith("Run uvx "))
     words = shlex.split(line.removeprefix("Run ").partition(" for the details")[0])
@@ -468,8 +474,8 @@ def test_s173_25_the_line_of_the_prompt_run_as_written_reads_the_snapshot(tmp_pa
     assert "snapshot not used" not in ran.stderr
 
 
-def test_s173_25_an_interactive_session_gets_no_headless_advice(tmp_path: Path) -> None:
-    world = World.made(tmp_path, INTERACTIVE + '\n[product]\nhome = "acme/home"\n')
+def test_s173_25_an_interactive_session_gets_no_headless_advice(worlds: Worlds) -> None:
+    world = worlds.made(INTERACTIVE + '\n[product]\nhome = "acme/home"\n')
     ran = world.gate()
     assert (ran.returncode, ran.stderr) == (0, "") and acted(world) == ["--bg"]
     assert not any(word in prompt(world) for word in ("mkdir", "Monitor", "--product"))
@@ -488,8 +494,8 @@ PRODUCT = '\n[product]\nhome = "acme/home"\n'
         (APP, False),
     ],
 )
-def test_s173_25_only_a_products_repo_with_an_app_names_gh_product(tmp_path: Path, config: str, named: bool) -> None:
-    world = World.made(tmp_path, OFF + config)
+def test_s173_25_only_a_products_repo_with_an_app_names_gh_product(worlds: Worlds, config: str, named: bool) -> None:
+    world = worlds.made(OFF + config)
     found = Facts(wiring(world.checkout, REPO).tick(None)).product_gh(None)
     assert version_of(None) is None  # no install read: the gate's own version
     assert found == (f"uvx shipmill=={running()} gh --product" if named else None)
@@ -510,9 +516,9 @@ def started(world: World) -> tuple[list[str], dict[str, Any]]:
     return cmd, json.loads(cmd[cmd.index("--settings") + 1])
 
 
-def test_s173_25_a_sandboxed_session_gets_the_hosts_paths_and_origins_domains(tmp_path: Path) -> None:
+def test_s173_25_a_sandboxed_session_gets_the_hosts_paths_and_origins_domains(worlds: Worlds, tmp_path: Path) -> None:
     """What each key holds is `test_s173_sandbox.py`'s; here, that a launch is given it, for this host and checkout"""
-    world = World.made(tmp_path, CONFIG + DOMAINS)
+    world = worlds.made(CONFIG + DOMAINS)
     for name in ("bwrap", "socat"):  # what a Linux host needs to confine; no probe of the real one
         world.program(name, "exit 0")
     widened = DOMAINS.replace('"]', '", "evil.example.com"]')
@@ -543,8 +549,8 @@ def test_s173_25_a_sandboxed_session_gets_the_hosts_paths_and_origins_domains(tm
     assert not named & {"settings.json", "settings.local.json", ".mcp.json"}
 
 
-def test_s173_25_without_the_flag_a_session_gets_no_sandbox(tmp_path: Path) -> None:
-    world = World.made(tmp_path, CONFIG + DOMAINS)
+def test_s173_25_without_the_flag_a_session_gets_no_sandbox(worlds: Worlds) -> None:
+    world = worlds.made(CONFIG + DOMAINS)
     assert "sandboxed" not in launched(world)
     cmd, settings = started(world)
     assert not {"sandbox", "permissions"} & set(settings)
@@ -552,8 +558,8 @@ def test_s173_25_without_the_flag_a_session_gets_no_sandbox(tmp_path: Path) -> N
     assert cmd[cmd.index("--allowedTools") + 1] == HEADLESS_TOOLS
 
 
-def test_s173_25_an_interactive_session_gets_no_sandbox_whatever_the_flag(tmp_path: Path) -> None:
-    world = World.made(tmp_path, INTERACTIVE + DOMAINS)
+def test_s173_25_an_interactive_session_gets_no_sandbox_whatever_the_flag(worlds: Worlds) -> None:
+    world = worlds.made(INTERACTIVE + DOMAINS)
     ran = world.gate("--sandbox")
     [cmd] = [words for words in world.calls("claude") if words[0] == "--bg"]
     assert ran.returncode == 0 and "--allowedTools" not in cmd
@@ -563,9 +569,9 @@ def test_s173_25_an_interactive_session_gets_no_sandbox_whatever_the_flag(tmp_pa
 # -- a port that is missing, and one a dry run leaves alone
 
 
-def test_s173_25_with_an_app_and_no_way_to_its_env_no_session_is_prepared(tmp_path: Path) -> None:
+def test_s173_25_with_an_app_and_no_way_to_its_env_no_session_is_prepared(worlds: Worlds, tmp_path: Path) -> None:
     """Which the command always gives, so no tick of it ends so"""
-    world = World.made(tmp_path, OFF + APP)
+    world = worlds.made(OFF + APP)
     given = wiring(world.checkout, REPO).tick(None)
     assert given.app_env is not None
     without = replace(given, app_env=None)
@@ -584,9 +590,9 @@ def test_s173_25_a_dry_run_keeps_no_record_of_what_was_proposed(tmp_path: Path, 
 
 
 # proves: S-158-23
-def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(tmp_path: Path) -> None:
+def test_s158_23_what_a_sweep_files_follows_in_the_item_cache(worlds: Worlds) -> None:
     """The issue an upgrade or a permission notice writes on loses the row that shows what it was before"""
-    world = World.made(tmp_path, OFF + APP)
+    world = worlds.made(OFF + APP)
     through = wiring(world.checkout, REPO).followed(1)
     folder = state_folder(world.checkout)
     assert through is not None and through.repo == REPO and folder is not None
@@ -638,8 +644,8 @@ def on(world: World, commit: str) -> None:
     ],
     ids=["a removed key", "an unknown key elsewhere", "a bad value of [agents]", "not TOML"],
 )
-def test_s175_27_a_refreshing_gate_heals_on_the_first_tick_after_the_fix_is_merged(tmp_path: Path, broken: str) -> None:
-    world = World.made(tmp_path)
+def test_s175_27_a_refreshing_gate_heals_on_the_first_tick_after_the_fix_is_merged(worlds: Worlds, broken: str) -> None:
+    world = worlds.made()
     on(world, merged(world, broken))
     bad = merged(world, f"{broken}\n# still broken\n")
     for _ in range(2):
@@ -657,8 +663,8 @@ def test_s175_27_a_refreshing_gate_heals_on_the_first_tick_after_the_fix_is_merg
     assert git(world.checkout, "rev-parse", "HEAD") == fixed
 
 
-def test_s175_27_a_tick_on_a_broken_config_moves_no_checkout_a_session_works_in(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s175_27_a_tick_on_a_broken_config_moves_no_checkout_a_session_works_in(worlds: Worlds) -> None:
+    world = worlds.made()
     pid = int(launched(world)["pid"])
     bad = merged(world, REFUSED)
     on(world, bad)
@@ -680,8 +686,8 @@ def test_s175_27_a_tick_on_a_broken_config_moves_no_checkout_a_session_works_in(
     assert git(world.checkout, "rev-parse", "HEAD") == fixed
 
 
-def test_s175_27_a_checkout_that_cant_be_refreshed_says_so_beside_the_configs_fault(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s175_27_a_checkout_that_cant_be_refreshed_says_so_beside_the_configs_fault(worlds: Worlds) -> None:
+    world = worlds.made()
     on(world, merged(world, REFUSED))
     merged(world, CONFIG)
     (world.checkout / "CHANGELOG.md").write_text("someone's edit\n", encoding="utf-8")
@@ -692,8 +698,8 @@ def test_s175_27_a_checkout_that_cant_be_refreshed_says_so_beside_the_configs_fa
     )
 
 
-def test_s175_27_the_early_refresh_passes_the_checks_the_ticks_own_passes_first(tmp_path: Path) -> None:
-    world = World.made(tmp_path)
+def test_s175_27_the_early_refresh_passes_the_checks_the_ticks_own_passes_first(worlds: Worlds) -> None:
+    world = worlds.made()
     bad = merged(world, REFUSED)
     on(world, bad)
     merged(world, CONFIG)
@@ -713,9 +719,9 @@ def test_s175_27_the_early_refresh_passes_the_checks_the_ticks_own_passes_first(
 MALFORMED = f'{CONFIG}\n[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\n'
 
 
-def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(tmp_path: Path) -> None:
+def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(worlds: Worlds) -> None:
     """A malformed `[agents.sandbox]` key, which the settings refuse by themselves (S-087-9)"""
-    plain, refused = World.made(tmp_path / "a"), World.made(tmp_path / "b")
+    plain, refused = worlds.made(under="a"), worlds.made(under="b")
     (refused.checkout / ".github" / "shipmill.toml").write_text(MALFORMED, encoding="utf-8")
     for world in (plain, refused):
         ran = world.gate()
@@ -727,9 +733,9 @@ def test_s173_25_a_refused_key_changes_the_ticks_words_and_not_what_it_does(tmp_
     assert told[0].split("(from code)")[1] == told[1].split("(from code)")[1]
 
 
-def test_s173_25_a_tick_that_ends_on_a_busy_session_names_the_refused_key_too(tmp_path: Path) -> None:
+def test_s173_25_a_tick_that_ends_on_a_busy_session_names_the_refused_key_too(worlds: Worlds) -> None:
     """The command reads the config before its first step, so every tick's line says it, and stderr once"""
-    world = World.made(tmp_path, MALFORMED)
+    world = worlds.made(MALFORMED)
     world.live([LISTED | {"status": "busy", "state": "working", "cwd": str(world.checkout)}])
     ran = world.gate()
     assert ran.returncode == 0 and ran.stderr.count("[agents.sandbox] domains") == 1
@@ -737,9 +743,9 @@ def test_s173_25_a_tick_that_ends_on_a_busy_session_names_the_refused_key_too(tm
     assert line.endswith("; refused: [agents.sandbox] domains (spec 087)")
 
 
-def test_s175_27_a_removed_key_stops_the_gate_naming_it_and_the_upgrade(tmp_path: Path) -> None:
+def test_s175_27_a_removed_key_stops_the_gate_naming_it_and_the_upgrade(worlds: Worlds) -> None:
     """Spec 175 section 3: no session starts until the key is out of the config"""
-    world = World.made(tmp_path, REFUSED)
+    world = worlds.made(REFUSED)
     ran = world.gate()
     assert ran.returncode == 2 and acted(world) == []
     assert "plugin_update" in ran.stderr and " upgrade` lists the edit" in ran.stderr
@@ -762,10 +768,10 @@ def nearly_lapsed(world: World) -> str:
     ids=["a removed key", "not TOML"],
 )
 def test_s052_10_a_config_that_cant_be_read_stops_the_tick_and_leaves_the_running_session(
-    tmp_path: Path, config: str, says: str
+    worlds: Worlds, config: str, says: str
 ) -> None:
     """S-052-10, S-175-27: the session goes on, its claim not renewed until the config is mended"""
-    world = World.made(tmp_path)
+    world = worlds.made()
     pid = int(launched(world)["pid"])
     claim, kept, before = nearly_lapsed(world), record(world), acted(world)
     path = world.checkout / ".github" / "shipmill.toml"

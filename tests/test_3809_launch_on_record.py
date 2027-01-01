@@ -24,7 +24,7 @@ from shipmill.store.launches import load_launch, load_launches, running_launches
 from shipmill.store.live_sessions import still_running
 from shipmill.store.session_log import SessionLog
 
-from .gate_world import CONFIG, NEW, World
+from .gate_world import CONFIG, NEW, Worlds
 from .launch_world import FIRST, SECOND, TICK, LaunchWorld, Starts, handing, launch, two
 from .tick_world import NOW, claims, issue, launched, own, standing
 
@@ -221,9 +221,9 @@ def test_a_save_the_disk_refuses_is_a_shipmill_error_and_leaves_the_record(tmp_p
 
 @pytest.mark.parametrize(("cap", "how"), [(1, "refused"), (2, "killed")])  # each runs three whole ticks
 def test_the_next_tick_finds_a_session_whose_tick_couldnt_complete_its_record(
-    tmp_path: Path, cap: int, how: str
+    worlds: Worlds, tmp_path: Path, cap: int, how: str
 ) -> None:
-    world = World.made(tmp_path, CONFIG + f"max_sessions = {cap}\n")
+    world = worlds.made(CONFIG + f"max_sessions = {cap}\n")
     # refused: the state folder takes no temporary file of the write's own (#3871)
     cut = "kill -9 $PPID" if how == "killed" else f"chmod a-w {shlex.quote(str(world.state))}"
     kept = shlex.quote(str(world.state / "gate.json"))

@@ -3,17 +3,19 @@ folder, a checkout whose origin is a folder here though its URL is GitHub's, and
 
 `gh` answers from `answers.json` by its arguments, a call the file lacks fails and is noted in `unknown`, and
 nothing reaches GitHub. `claude agents` lists the sessions of `sessions.json`; a headless session is a process
-that sleeps until the test ends it. Standard library alone: both stand-ins run this file by itself"""
+that sleeps until the test ends it or its deadline passes. Standard library alone: both stand-ins run this file by
+itself"""
 
 import fcntl
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,7 @@ REPO = "acme/web"
 LOGIN = "amy"
 NEW = 9
 AT = "2026-12-20T00:00:00Z"
+DEADLINE = 600.0  # seconds a headless session runs at most, well past any test, so a killed run leaves none for long
 HOME = Path(__file__).resolve().parent.parent  # this checkout, whose plugin and hooks a tick reads
 HERE = (sys.executable, "-c", "from shipmill.commands.entry import run; run()")
 CONFIG = """name = "web"
@@ -59,10 +62,12 @@ class World:
     root: Path
 
     @classmethod
-    def made(cls, root: Path, config: str = CONFIG) -> World:
+    def made(cls, root: Path, config: str = CONFIG, deadline: float = DEADLINE) -> World:
+        """A World whose headless sessions each end on `end()` or `deadline` seconds after they start"""
         found = cls(root)
         for folder in ("home", "bin", "state"):
             (root / folder).mkdir(parents=True)
+        (root / "deadline").write_text(str(deadline), encoding="utf-8")
         origin, seed = root / "origin.git", root / "seed"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
         subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
@@ -134,8 +139,18 @@ class World:
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
 
     def end(self) -> None:
-        """Lets every headless session finish, those of now and later"""
+        """Lets every headless session finish, those of now and later; a second call changes nothing"""
         (self.root / "end").touch()
+
+    def ended(self, seconds: float = 20) -> None:
+        """Waits until no headless session this World started runs, and stops and names those still running then"""
+        pids = [int(pid) for [pid] in self.calls("started")]
+        end = time.monotonic() + seconds
+        while (left := [pid for pid in pids if stand_in(pid, self.root)]) and time.monotonic() < end:
+            time.sleep(0.05)
+        for pid in left:
+            os.kill(pid, signal.SIGTERM)
+        assert not left, f"the stand-in sessions {left} of {self.root} were still running {seconds} s after end()"
 
     def until(self, holds: Callable[[], bool], seconds: float = 20) -> None:
         end = time.monotonic() + seconds
@@ -160,6 +175,38 @@ class World:
             for path in sorted(folder.rglob("*"))
             if path.is_file()
         }
+
+
+def stand_in(pid: int, root: Path) -> bool:
+    """Whether a pid is still a running stand-in session of root's, a zombie not counted: once the stand-in exits,
+    its pid may be any other process's"""
+    cmd = ["ps", "-ww", "-o", "stat=,args=", "-p", str(pid)]
+    ran = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    stat, _, args = ran.stdout.strip().partition(" ")
+    return ran.returncode == 0 and not stat.startswith("Z") and f"{Path(__file__).name} claude {root} " in args
+
+
+@dataclass
+class Worlds:
+    """Makes a test's Worlds under its folder and, as it leaves, ends each and waits for their sessions to exit,
+    whatever the test's outcome: a session starts detached and would otherwise outlive its test (#4018)"""
+
+    root: Path
+    kept: list[World] = field(default_factory=list)
+
+    def made(self, config: str = CONFIG, *, under: str = "", deadline: float = DEADLINE) -> World:
+        world = World.made(self.root / under, config, deadline)
+        self.kept.append(world)
+        return world
+
+    def __enter__(self) -> Worlds:
+        return self
+
+    def __exit__(self, *raised: object) -> None:
+        for world in self.kept:
+            world.end()
+        for world in self.kept:
+            world.ended()
 
 
 def page(*nodes: Any) -> dict[str, Any]:
@@ -318,7 +365,11 @@ def claude(root: Path, words: list[str]) -> int:
         print("stopped")
     elif "-p" in words:
         noted(root, "started", [str(os.getpid())])
+        until = time.monotonic() + float((root / "deadline").read_text(encoding="utf-8"))
         while root.exists() and not (root / "end").exists():
+            if time.monotonic() >= until:
+                print("claude: the stand-in session's deadline passed before the test ended it", file=sys.stderr)
+                return 1
             time.sleep(0.1)
         print(
             json.dumps(
