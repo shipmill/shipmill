@@ -6,15 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands import status
-from shipmill.commands.status import Row
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.hub_items import OpenMilestone
+from shipmill.ops.status_report import Row, report
 
 from .conftest import Repos, at_day
+from .status_said import steps
 from .test_milestone_rollover_status import CLOSE, CREATE, MISSING, RELEASED
 from .test_milestone_status import OVERTAKEN, WAITING, milestones, on_github, printed, stable_released, watch_state
-from .test_status_picture import facts, lines
+from .test_status_picture import facts
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "SKILL.md"
 RELEASED_ITEM = {
@@ -78,7 +79,7 @@ def test_s068_9_the_skill_runs_the_close_under_watch_and_never_the_create() -> N
     assert "-X POST" in missing
 
 
-def test_s068_9_status_says_the_close_waits_and_lists_the_create_on_its_milestone_line() -> None:
+def test_s068_9_status_says_the_close_waits_and_lists_the_create_as_a_notice() -> None:
     ws = watch_state()
     rows = ws.milestone_rows(printed(RELEASED_ITEM | {"fix": CLOSE}, MISSING_ITEM | {"fix": CREATE}))
     parsed = [WatchRow.of(r.json()) for r in rows]
@@ -86,14 +87,12 @@ def test_s068_9_status_says_the_close_waits_and_lists_the_create_on_its_mileston
         Row("MILESTONE_RELEASED", "1.1.0", "d", False, fix=CLOSE),
         Row("MILESTONE_MISSING", "1.1.1", "d", False, fix=CREATE),
     ]
-    assert "MILESTONE_RELEASED" in status.YOURS_ROWS  # the verdict waits on the close
-    assert "MILESTONE_MISSING" not in status.YOURS_ROWS  # the create is no reason for it
-    shown = lines(facts(*parsed))
-    assert "  milestone      MILESTONE_RELEASED 1.1.0: d" in shown
-    assert "  milestone      MILESTONE_MISSING 1.1.1: d" not in shown  # the label is on the first only
-    under = " " * len("  milestone      ")  # the value column, under the label
-    assert f"{under}MILESTONE_MISSING 1.1.1: d" in shown
-    assert f"{under}fix: {CLOSE}" in shown and f"{under}fix: {CREATE}" in shown
+    found = report(facts(*parsed))
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU  # the verdict waits on the close
+    assert steps(found) == [("do", "a milestone is released and still open: 1.1.0 d", CLOSE)]
+    said = Problem("no open milestone is above the newest release: 1.1.1 d", CREATE)
+    assert found.machinery.notices == (said,)
+    assert report(facts(parsed[1])).verdict is StatusVerdict.IDLE  # the create is no reason for it
 
 
 def test_s068_9_the_readable_rows_differ_from_the_malformed_ones() -> None:

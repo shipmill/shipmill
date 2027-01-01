@@ -157,6 +157,7 @@ prompt carries the `Questions limit:` line to dispatch no implementer, and
 - S-120-7: a walk at the limit writes `questions.json`; a tick with no change, and one whose pre-check is unchanged, repeat its line; a walk below the limit removes it; a limit the config no longer sets is removed and not repeated; a dry run writes nothing; a malformed file fails the tick naming it
 - S-120-8: the prompt of a session started at the limit, interactive or headless, carries the `Questions limit:` line after the `Autonomy:` line, and a prompt below the limit or without the key doesn't
 - S-120-9: with the key, `shipmill status` prints a `questions` line with the count against the limit, saying at the limit that the gate starts no build work until F are answered
+  - Amended by #3967: `status` has a notice of `machinery` once the limit is reached, and says nothing below it
 - S-120-10: dropped in #2851, see D-190: with the key, `shipmill queue` prints the same text on a `questions:` line and `--json` carries `questions` with `limit`, `waiting`, and `free`
 - S-120-11: `docs/release-lanes.md`, `docs/flow.md`, and the setup, triage, and ship-watch skills name `[agents] questions`, and the triage skill tells a session whose prompt carries the `Questions limit:` line to dispatch no implementer
 

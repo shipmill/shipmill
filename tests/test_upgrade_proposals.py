@@ -13,8 +13,8 @@ import pytest
 from shipmill import UVX
 from shipmill.commands._doctor.row import Row
 from shipmill.commands.status import Config, read_upgrades
-from shipmill.commands.status import Issue as StatusIssue
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import UPGRADE, UPGRADE_LATER
 from shipmill.domain.items.labelled_issue import LabelledIssue
@@ -24,6 +24,8 @@ from shipmill.domain.release.caller import CALLER
 from shipmill.domain.release.version import Version
 from shipmill.domain.release.workflow_run import Forbidden
 from shipmill.forge.labelled_issues import parse_labelled
+from shipmill.ops.status_report import Issue as StatusIssue
+from shipmill.ops.status_report import report
 from shipmill.policy import Style, VersionFiles
 from shipmill.policy.callers import Detected, caller_text
 from shipmill.policy.table import CONFIG_PATH
@@ -34,7 +36,7 @@ from shipmill.policy.upgrade_issue import Offer, asked, body, marker, renewed
 from . import configs
 from .conftest import POLICY, FakeGitHub, Repo
 from .doctoring import a_row, doctor, main
-from .test_status_picture import REPO, facts, lines
+from .test_status_picture import REPO, facts
 from .upgrading import refusal, upgraded
 
 ROOT = Path(__file__).parent.parent
@@ -461,24 +463,23 @@ def test_doctor_says_when_it_cant_read_the_upgrade_issues(repo: Repo) -> None:
 
 
 def test_s014_15_status_lists_each_pending_upgrade_with_its_issue_or_the_apply_command() -> None:
-    found = lines(facts(upgrades=[Offer(FRAGMENTS, None), Offer(OTHER, 42)]))
-    at = found.index(f"  upgrade        changelog-fragments (shipmill 0.37.0): {FRAGMENTS.changes}")
-    assert found[at + 1] == "                 fix: shipmill upgrade --apply changelog-fragments"
-    assert found[at + 2] == f"                 other-upgrade (shipmill 0.37.0): {OTHER.changes}"
-    assert found[at + 3] == f"                 fix: https://github.com/{REPO}/issues/42"
-    assert found[0].endswith(": IDLE")  # an offer, not a reason for the verdict
+    found = report(facts(upgrades=[Offer(FRAGMENTS, None), Offer(OTHER, 42)]))
+    offered = "a config upgrade is offered: "
+    assert found.machinery.notices == (
+        Problem(f"{offered}changelog-fragments, {FRAGMENTS.changes}", "shipmill upgrade --apply changelog-fragments"),
+        Problem(f"{offered}other-upgrade, {OTHER.changes}", f"https://github.com/{REPO}/issues/42"),
+    )
+    assert found.verdict is StatusVerdict.IDLE  # an offer, not a reason for the verdict
 
 
 @pytest.mark.parametrize("state", ["NEW", "DECIDED"])
-def test_s014_15_status_lists_an_upgrade_issue_on_its_upgrade_line_only(state: str) -> None:
+def test_s014_15_status_lists_an_upgrade_issue_on_its_upgrade_notice_only(state: str) -> None:
     # triage_state.py reads an upgrade issue as any issue (NEW, or DECIDED once its question is
-    # answered), but github-ship-watch owns it: it is no issue to triage
-    found = lines(facts(upgrades=[Offer(OTHER, 42)], issues=[StatusIssue(42, state), StatusIssue(7, "NEW")]))
-    triage = [line for line in found if "/issues/7" in line or "/issues/42" in line]
-    assert [line for line in triage if "/issues/42" in line] == [
-        f"                 fix: https://github.com/{REPO}/issues/42"
-    ]
-    assert any(line.startswith("  to triage") and "/issues/7" in line for line in found)
+    # answered), but github-ship-watch owns it: with no UPGRADE_PENDING row, so put off or with its
+    # pull request open (S-014-10), it is no work an agent can take
+    found = report(facts(upgrades=[Offer(OTHER, 42)], issues=[StatusIssue(42, state), StatusIssue(7, "NEW")]))
+    assert [notice.fix for notice in found.machinery.notices] == [f"https://github.com/{REPO}/issues/42"]
+    assert [str(work.ref) for work in found.next.items] == [f"{REPO}#7"]
 
 
 class Gh:

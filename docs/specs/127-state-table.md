@@ -189,6 +189,7 @@ readings change, each where today's copy disagreed with the walk:
 - S-127-7: `ISSUE_LINES` is gone; for every open state the bucket comes from the holder and
   step function and equals the bucket that state reads on `main` at 6c0df490, and the `status`
   picture's issue groups are unchanged
+  - Amended by #3967: the groups are the answer's (S-009-37), each triage state in one of them
 - S-127-8: `explain()` takes its stage from the state's step; an AGENT_DRAFT issue's gate
   condition names step `land` and is checked against the land level
 - S-127-9: dropped in #3048, see D-205: for each state, the conditions of its plain reading name the row's holder; a note or

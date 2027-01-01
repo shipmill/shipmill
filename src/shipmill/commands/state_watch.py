@@ -83,6 +83,7 @@ from shipmill.domain.gate.watch_row import (
     EXPEDITABLE,
     IN_PROGRESS_ISSUES,
     ISSUES,
+    PLUGIN_SHADOWING,
     GateRead,
     GateReadFailed,
     WatchRow,
@@ -143,7 +144,7 @@ PATCHED_TIER = 6  # the tier whose read --patch makes
 PATCH_DRIFT = "tier 6 patch drift: "  # the triage read's note of a patched reading a full read differs from
 # spec 044: the host's rows `shipmill factory` reads, a section at a time, so one check's
 # failure leaves the others: the live sessions, and the shipmill installs and skill copies
-HOST_SECTIONS = ("sessions", "shipmill")
+HOST_SECTIONS = ("sessions", "shipmill", "plugin")
 GOALS_READ = "goals"  # #3920: Watch.whole's part of the goals' report
 
 type Spawn = Callable[[list[str], Path | None, dict[str, str] | None], subprocess.CompletedProcess[str]]
@@ -1388,20 +1389,38 @@ def shipmill_rows(repo: str, root: Path, *, host_wide: bool, home: Path | None =
     reports it; a repo's report (doctor, `state setup`, status, the watch) counts only those
     keyed on the repo's folders (repo_folders, #764). home: the home folder (default: this
     process's)"""
+    return installed_rows(repo, root, watch_reads.latest_release(output), host_wide=host_wide, home=home)
+
+
+def keyed_rows(repo: str, root: Path, *, home: Path | None = None) -> list[WatchRow]:
+    """#3967: the PLUGIN_SHADOWING row alone, which `shipmill_rows` finds beside what it compares with the latest
+    release: no version is compared here, so GitHub is not read"""
+    rows = installed_rows(repo, root, None, host_wide=False, home=home)
+    return [row for row in rows if row.state == PLUGIN_SHADOWING]
+
+
+UNCOMPARED = "v0.0.0"  # a release every install is newer than, for a read that compares none
+
+
+def installed_rows(
+    repo: str, root: Path, latest: str | None, *, host_wide: bool, home: Path | None = None
+) -> list[WatchRow]:
+    """The rows of the plugin's installs on this host against latest; with None, against no release"""
     environ = gh_call.environ()
-    latest = watch_reads.latest_release(output)
     plist = gate_plist(repo, home)
     working = plist.get("WorkingDirectory") if plist else None
     workdir = working if isinstance(working, str) else None
     outside = watch_checkout.gate_home(repo, home_folder(home))
     folders, gates = watch_checkout.plugin_folders(root, None if workdir is None else Path(workdir), outside, environ)
-    session = watch_checkout.project_folder(watch_checkout.gate_folder(root, workdir, outside, environ), environ)
     claude = on_path("claude")
     if claude is None:
-        return plugin_rows(None, None, latest, folders, gates)
+        return plugin_rows(None, None, latest or UNCOMPARED, folders, gates)
     plugins = claude_json(claude, "plugin", "list")
-    market = claude_json(claude, "plugin", "marketplace", "list")
     counted = None if host_wide else watch_checkout.repo_folders(folders, gates, environ)
+    if latest is None:
+        return plugin_rows(plugins, None, UNCOMPARED, folders, gates, counted=counted)
+    session = watch_checkout.project_folder(watch_checkout.gate_folder(root, workdir, outside, environ), environ)
+    market = claude_json(claude, "plugin", "marketplace", "list")
     return plugin_rows(plugins, market, latest, folders, gates, session, path_cli, counted)
 
 
@@ -1424,6 +1443,8 @@ def host_rows(
     folder (default: this process's)"""
     if section == "sessions":  # #1155: with the host's gate jobs whose checkout is gone, as factory reads them
         return [*live_rows(repo, root, now), *gate_checkout_rows(home)]
+    if section == "plugin":
+        return keyed_rows(repo, root, home=home)
     return [*shipmill_rows(repo, root, host_wide=host_wide, home=home), *shadow_rows(home)]
 
 

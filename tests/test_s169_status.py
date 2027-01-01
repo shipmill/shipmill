@@ -28,6 +28,7 @@ from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.forge.person_reads import PersonReads
+from tests.status_said import valid
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "acme/web"
@@ -44,7 +45,7 @@ VERSION = WatchRow(  # #3818: the watch's row, with what its detail says
 )
 FAILED = {"state": "BOT_FAILED", "subject": REPO, "detail": "failed", "agent": True, "fix": "rerun it"}
 NEEDED = 'name = "web"\nmode = "off"\n\n'
-OPEN = {"state": "PRS_OPEN", "subject": REPO, "detail": "#8", "agent": False, "fix": None}
+OPEN = WatchRow("PRS_OPEN", REPO, "#8", False, named=(8,))
 
 
 def git(root: Path, *args: str) -> str:
@@ -88,6 +89,7 @@ class Reads:
     rows: Sequence[Mapping[str, object]] = (FAILED, VERSION)
     sections: Mapping[str, Sequence[Mapping[str, object]] | Exception] = field(default_factory=dict)
     issues: Sequence[TriageRow] = ()
+    pulls: str = "[]"
     asked: list[WatchAsked] = field(default_factory=list)
     configs: list[WatchConfig | None] = field(default_factory=list)
     triaged: list[TriageAsked] = field(default_factory=list)
@@ -115,7 +117,7 @@ class Reads:
 
     def answer(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.gh.append(cmd)
-        answers = {"pr": "[]", "repo": "main\n", "issue": "[]", "api": '{"data": {"search": {"nodes": []}}}'}
+        answers = {"pr": self.pulls, "repo": "main\n", "issue": "[]", "api": '{"data": {"search": {"nodes": []}}}'}
         return subprocess.CompletedProcess(cmd, 0, answers[cmd[1]], "")
 
 
@@ -175,7 +177,10 @@ def shipmill(given: status.Host, *argv: str) -> Ran:
 
     out, err = io.StringIO(), io.StringIO()
     code = entry.execute(found, out, err, load=load)
-    return Ran(code, out.getvalue(), err.getvalue())
+    ran = Ran(code, out.getvalue(), err.getvalue())
+    if ran.out.startswith("{") and ran.answer.get("ok") is True and "--rows" not in argv and "--schema" not in argv:
+        valid(ran.answer)  # S-009-40: every answer the suite builds through the command
+    return ran
 
 
 # -- S-169-31 -----------------------------------------------------------------------------------------
@@ -192,13 +197,13 @@ def test_s169_31_status_is_a_moved_command_that_loads_neither_the_gate_nor_the_c
 @pytest.mark.parametrize(
     ("rows", "sections", "code"),
     [
-        ((FAILED, VERSION), {}, 1),  # the watch's row needs action
-        ((OPEN, VERSION), {}, 0),  # none does
-        ((OPEN, VERSION), {"shipmill": [{**VERSION, "state": "SHIPMILL_OUTDATED", "fix": "upgrade"}]}, 1),  # a host's
-        ((OPEN, VERSION), {"sessions": ShipmillError("claude agents failed")}, 0),  # a check's error: STUCK, exit 0
+        ((FAILED, VERSION), {}, 1),  # a problem
+        ((OPEN, VERSION), {}, 0),  # nothing: the pull request it names is not open any more
+        ((OPEN, VERSION), {"shipmill": [{**VERSION, "state": "SHIPMILL_OUTDATED", "fix": "upgrade"}]}, 0),  # a notice
+        ((OPEN, VERSION), {"sessions": ShipmillError("claude agents failed")}, 1),  # a check's error: STUCK
     ],
 )
-def test_s169_31_status_exits_1_exactly_when_a_row_needs_action(
+def test_s169_31_status_exits_1_exactly_when_something_waits_to_be_done(
     tmp_path: Path, rows: tuple[dict[str, object], ...], sections: dict[str, object], code: int
 ) -> None:
     root = checkout(tmp_path / "repo")
@@ -214,58 +219,40 @@ def test_s169_31_a_check_that_fails_to_run_makes_the_verdict_stuck_and_the_repor
     root = checkout(tmp_path / "repo")
     reads = Reads((OPEN, VERSION), {"sessions": ShipmillError("claude agents failed")})
     answer = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
-    assert answer["verdict"] == "STUCK"
-    reasons = answer["reasons"]
-    assert isinstance(reasons, list)
+    assert answer["verdict"] == "STUCK" and answer["machinery"]["ok"] is False
     failed = {
-        "text": "the factory check sessions failed to run: claude agents failed",
+        "what": "the factory check sessions failed to run: claude agents failed",
         "fix": f"{cli_command()} factory",
-        "holder": "maintainer",  # #3235
-        "items": [],  # #3948
     }
-    assert failed in reasons
+    assert failed in answer["machinery"]["problems"]
 
 
-def test_s169_31_json_is_one_object_with_the_verdict_its_reasons_and_the_stages(tmp_path: Path) -> None:
+def test_s169_31_json_is_one_object_with_the_verdict_and_each_part(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo")
-    reads = Reads()
-    answer = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
+    answer = shipmill(host(tmp_path, Reads()), "--repo", str(root), "status", "--json").answer
     assert set(answer) == {
         "ok",
         "command",
         "repo",
         "verdict",
+        "summary",
         "action",
-        "reasons",
-        "working",
-        "lines",
-        "rows",
-        "autonomy",
-        "checks",
-        "notes",
-        "facts",
-        "age",
-        "refused",
-        "saved_edits",
-        "items",  # #3235
-        "release",
-        "landed",  # #3948
+        "running",
+        "waits_on_you",
+        "waits_on_others",
+        "next",
+        "goals",
+        "last_landed",
+        "releases",
+        "machinery",
+        "complete",
+        "unread",
+        "folded",
+        "unplaced",
+        "oldest_fact_at",
     }
-    assert answer["refused"] == []  # S-052-11: the config's refused keys, none here
-    assert answer["saved_edits"] == []  # D-251: no copy of tracked changes the gate set aside
     assert answer["verdict"] == "STUCK"
-    failed = {"text": f"BOT_FAILED {REPO}: failed", "fix": "rerun it", "holder": "agent", "items": []}
-    assert answer["reasons"] == [failed]
-    assert [r["state"] for r in answer["rows"]] == ["BOT_FAILED", "SHIPMILL_VERSION"]
-    assert {s["stage"] for s in answer["autonomy"]} >= {"triage", "land"}
-    assert [c["check"] for c in answer["checks"]] == [
-        "gate",
-        "sessions",
-        "github app",
-        "shipmill",
-        "checkout",
-        "prune",
-    ]
+    assert answer["machinery"]["problems"] == [{"what": f"the release run failed: {REPO} failed", "fix": "rerun it"}]
 
 
 def test_s169_31_text_is_the_heading_and_the_summary(tmp_path: Path) -> None:
@@ -274,12 +261,11 @@ def test_s169_31_text_is_the_heading_and_the_summary(tmp_path: Path) -> None:
     ran = shipmill(host(tmp_path, Reads(issues=(issue,))), "--repo", str(root), "status", "--text")
     lines = ran.out.splitlines()
     assert lines[0] == f"{REPO} ({URL}): STUCK"
-    # S-009-30, #3943: the facts line last
-    assert lines[-1] == "  facts          read live: no gate of this repo keeps a record on this host"
-    assert lines[1] == f"  repo           in sync at v1.0.0, BOT_FAILED {REPO}"
-    assert lines[2] == "                 fix: rerun it"
-    assert f"  to triage      #4 {URL}/issues/4" in lines
-    assert "  factory        OK" in lines
+    assert lines[1] == f"  the release run failed: {REPO} failed"
+    assert f"    triage: {URL}/issues/4 (no gate takes it)" in lines
+    assert f"    problem: the release run failed: {REPO} failed" in lines
+    assert "      fix: rerun it" in lines
+    assert lines[-1] == "  oldest fact: 2026-10-07 12:00Z"
 
 
 def test_s169_31_the_reads_pass_the_roles_and_no_bot_login_without_an_app(tmp_path: Path) -> None:
@@ -336,9 +322,9 @@ def test_s052_11_status_json_lists_the_refused_keys_of_origins_config(tmp_path: 
     malformed [agents] sandbox is refused and the rest loads (O-10)"""
     refusing = NEEDED + '[agents]\nprompt = "/t"\nsandbox = "open"\n'
     root = checkout(tmp_path / "repo", config=None, origin=refusing)
-    ran = shipmill(host(tmp_path, Reads((OPEN, VERSION))), "--repo", str(root), "status", "--json")
-    assert ran.code == 0
-    assert [(r["key"], r["spec"]) for r in ran.answer["refused"]] == [("[agents] sandbox", "087")]
+    ran = shipmill(host(tmp_path, Reads((OPEN, VERSION))), "--repo", str(root), "status", "--limit", "all", "--json")
+    (refused,) = [n for n in ran.answer["machinery"]["notices"] if "sandbox" in n["what"]]
+    assert refused["what"].startswith("the config's ") and refused["fix"]
 
 
 @pytest.mark.parametrize(
@@ -373,21 +359,32 @@ def test_s169_31_a_checkout_without_origin_head_is_refused_naming_the_fix(tmp_pa
 
 BEHIND = NEEDED + '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "observe"\n'
 AHEAD = NEEDED + '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n'
+PULLS = json.dumps(  # `gh pr list`'s answer with the one pull request OPEN names
+    [
+        {
+            "number": 8,
+            "title": "t",
+            "isDraft": False,
+            "mergeStateStatus": "CLEAN",
+            "baseRefName": "main",
+            "labels": [],
+            "headRefName": "fix/8",
+            "isCrossRepository": False,
+        }
+    ]
+)
 
 
-def test_3237_a_checkout_behind_origin_reports_the_autonomy_and_fixes_of_origins_config(tmp_path: Path) -> None:
-    """The working tree's config says land observe and wants [agents] for a gate to land; origin/HEAD's, a
-    commit ahead, says land act: the picture reads origin's, and the watch is given it too"""
+def test_3237_a_checkout_behind_origin_is_read_by_origins_config(tmp_path: Path) -> None:
+    """The working tree has no config, so no gate would land; origin/HEAD's, a commit ahead, says land act: the
+    open pull request is the gate's work by origin's, and the watch is given it too"""
     root = checkout(tmp_path / "repo", config=None, origin=AHEAD)
     assert not (root / ".github" / "shipmill.toml").exists()
-    reads = Reads((OPEN, VERSION))
-    ran = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--text")
-    lines = ran.out.splitlines()
-    assert lines[1].startswith(f"  repo           1 behind: git -C {root} pull --ff-only")  # #3943: facts last
-    (autonomy,) = [line for line in lines if line.startswith("  autonomy")]
-    assert " land act " in f"{autonomy} "
-    assert "  landing        act: the gate merges pull requests on green CI" in lines
-    assert not any("add [agents]" in line for line in lines)
+    reads = Reads((OPEN, VERSION), pulls=PULLS)
+    answer = shipmill(host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
+    behind = {"what": "the checkout's main is 1 behind", "fix": f"git -C {root} pull --ff-only"}
+    assert behind in answer["machinery"]["notices"]
+    assert [(w["ref"], w["kind"]) for w in answer["next"]["items"]] == [(f"{REPO}#8", "land")]
     (config,) = reads.configs
     assert config is not None and config.settings.agents is not None
 
@@ -395,7 +392,5 @@ def test_3237_a_checkout_behind_origin_reports_the_autonomy_and_fixes_of_origins
 def test_3237_the_working_trees_config_is_never_read(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", config=BEHIND, origin=AHEAD)
     (root / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\nretired_key = 1\n', encoding="utf-8")
-    ran = shipmill(host(tmp_path, Reads((OPEN, VERSION))), "--repo", str(root), "status", "--text")
-    assert ran.code == 0
-    (autonomy,) = [line for line in ran.out.splitlines() if line.startswith("  autonomy")]
-    assert " land act " in f"{autonomy} "
+    ran = shipmill(host(tmp_path, Reads((OPEN, VERSION), pulls=PULLS)), "--repo", str(root), "status", "--json")
+    assert [(w["ref"], w["kind"]) for w in ran.answer["next"]["items"]] == [(f"{REPO}#8", "land")]

@@ -254,6 +254,47 @@ def goals_row(shown: IntakeShown, repo: str) -> list[WatchRow]:
     return [made(GOALS, repo, "; ".join(entries))] if entries else []
 
 
+@dataclass(frozen=True, slots=True)
+class GoalReading:
+    """What a GOALS row says of one goal: its measure's status, the value in words, None without one, and spec 106's
+    state of a goal of kind goal (`written`, `planned`, `overdue`), None for a measure"""
+
+    status: str
+    value: str | None = None
+    state: str | None = None
+
+
+GOAL_STATUSES = ("not met", "no data", "no measure", "met")
+GOAL_WORDS = frozenset({"written", "planned", "overdue", "met", "dropped"})
+
+
+def goal_readings(rows: Sequence[WatchRow]) -> dict[str, GoalReading]:
+    """What `goals_row` wrote, read back by goal: a kept row has its detail alone (#3843). An entry in no form it
+    writes is refused"""
+    found = {}
+    for row in rows:
+        if row.state != GOALS:
+            continue
+        for entry in f"; {row.detail}".split("; G-")[1:]:
+            number, _, rest = entry.partition(" ")
+            status = next((s for s in GOAL_STATUSES if rest.startswith(s)), None)
+            if not number.isdecimal() or status is None:
+                raise WatchRefused(f"the {GOALS} row's entry is in no form it has: G-{entry}")
+            rest = rest.removeprefix(status)
+            value = None
+            if rest.startswith(" ("):
+                value, _, rest = rest.removeprefix(" (").rpartition(")")
+            state = next((part for part in rest.split(", ") if part in GOAL_WORDS), None)
+            found[f"G-{number}"] = GoalReading(status, value, state)
+    return found
+
+
+def plan_tokens(rows: Sequence[WatchRow]) -> list[tuple[str, str]]:
+    """Each goal (`G-n`) and item (`#N`) the PLANS rows list, with the state that lists it"""
+    parts = [part.split(" ") for row in rows if row.state == "PLANS" for part in row.detail.split("; ")]
+    return [(state, token) for state, *tokens in parts for token in tokens]
+
+
 def due_goals(reports: Sequence[GoalReportShown]) -> list[tuple[str, str]]:
     """S-110-6: each goal due for a direction proposal, in the direction's order, as (goal, reason): `met
     for 4 weeks` when it has a measure line whose met_weeks reached MET_WEEKS, else `stalled for 3 weeks`

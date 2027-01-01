@@ -8,15 +8,16 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands.status import Row, report
 from shipmill.domain.gate.credential import key_rejected_fix
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.host.claude import credential_id
-from shipmill.ops.host_checks import Verdict
+from shipmill.ops.status_report import Row, report
 from shipmill.store.credential_pauses import save_pause
 from shipmill.store.session_log import SessionLog
 
+from .status_said import steps
 from .test_gate_api_key import KEY, key_file, key_of
 from .test_gate_ends import INIT, SAID, logged
 from .test_gate_ends import SESSION as ENDS_SESSION
@@ -51,8 +52,9 @@ def test_s100_12_shipmill_status_passes_the_keys_fix_on(last: str) -> None:
     fix = key_rejected_fix(Path("/u/keys/console-key"))
     line = last.format(fix=fix)
     found = report(facts(gate=gate(job=job(last=line))))
-    assert found.verdict in (Verdict.WAITS, Verdict.STUCK)
-    assert [r.fix for r in found.reasons if r.text == f"the gate: {line}"] == [fix]
+    assert found.verdict in (StatusVerdict.WAITS_ON_YOU, StatusVerdict.STUCK)
+    said = [(p.what, p.fix) for p in found.machinery.problems] + [(what, step) for _, what, step in steps(found)]
+    assert said == [(f"the gate: {last.removesuffix('; fix: {fix}')}", fix)]
 
 
 def test_s100_12_watch_state_passes_the_keys_fix_on(ws: ModuleType, tmp_path: Path) -> None:
@@ -111,8 +113,9 @@ def test_s100_14_gate_paused_reads_until_the_key_changes(ws: ModuleType, tmp_pat
     assert ws.paused_rows(tmp_path, path, 24, NOW, key=True) == []
 
 
-def test_s100_14_status_names_the_keys_pause_as_waiting_on_you() -> None:
+def test_s100_14_status_names_the_keys_pause_with_its_fix() -> None:
     fix = key_rejected_fix(Path("/u/keys/console-key"))
     paused = Row("GATE_PAUSED", "auth", "until the key changes: its key was refused for session s0", False, fix=fix)
-    text = "\n".join(report(facts(paused)).lines)
-    assert "GATE_PAUSED auth until the key changes" in text and fix in text
+    (notice,) = report(facts(paused)).machinery.notices
+    assert "auth until the key changes: its key was refused for session s0" in notice.what
+    assert notice.fix == fix

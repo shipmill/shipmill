@@ -4,7 +4,7 @@ the local checkout, the worktrees, and the gate's last prune (spec 045). Each ch
 that fails to run prints `ERROR: <its first line>` and the checks after it still run (D-55). Read-only.
 `--only <check>` runs that check alone, reading only what it needs (#2592).
 
-The checks are the ones `status` sums up on its `factory` line, plus the worktrees'. The settings are the
+The checks are the ones `status` reads for its `machinery`, plus the worktrees'. The settings are the
 working tree's, read once through `policy.load`; a config that can't be read is the error of the checks
 that need it, and the others run. It imports nothing of the gate"""
 

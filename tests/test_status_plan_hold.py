@@ -1,4 +1,4 @@
-"""`shipmill status` follows a held goal plan (spec 098, #1734): no WAITS ON YOU reason while it
+"""`shipmill status` follows a held goal plan (spec 098, #1734): nothing WAITS ON YOU while it
 is held or its re-check is due. The PLAN_HELD row, which only `status --item`'s read built, went
 with the command (#3048, #3086, D-205); without gh or the network"""
 
@@ -7,15 +7,15 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands.status import Row, report
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.items import plan_rows
-from shipmill.ops.host_checks import Verdict
+from shipmill.ops.status_report import Row, report
 
 from . import watch_out
+from .status_said import steps
 from .test_status_picture import REPO, facts
 from .test_status_plan_waits import BOT, intake_lines
 
-URL = f"https://github.com/{REPO}"
 HELD = "held until release"
 MET = "triaged as plan and held, and its hold was met: waits on product intake to re-check it"
 UNANSWERED = "triaged as plan: waits on the maintainer's answer to the plan"
@@ -51,8 +51,8 @@ def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType)
     rows = rows_for(ws)
     assert [(r.state, r.detail) for r in rows] == [("PLANS", "PLAN_HOLD_MET #28"), ("PLAN_OPEN", "#29")]
     found = report(facts(*(r for r in rows if r.state == "PLAN_OPEN")))
-    assert found.verdict is Verdict.WAITS
-    assert [r.text for r in found.reasons] == [f"goal plan #29 {URL}/issues/29 waits on your answer"]
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
+    assert steps(found) == [("accept", f"{REPO}#29", "shipmill goal-plan answer 29 accept --by <login>")]
     held_only = intake_lines(held_line(27, "PLAN_HELD", "until release", "release", None))
     met_only = intake_lines(held_line(28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "x"))
     assert ws.plans_waiting(held_only, REPO, BOT) == ws.plans_waiting(met_only, REPO, BOT) == []

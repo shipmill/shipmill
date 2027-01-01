@@ -1,5 +1,4 @@
-"""Spec 040: `shipmill status` shows every stage's level, and reads the open pull requests by
-[autonomy] land"""
+"""Spec 040: `shipmill status` reads the open pull requests by [autonomy] land, as committed at origin/HEAD"""
 
 import json
 import subprocess
@@ -7,66 +6,28 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands.status import Config, Pull, Row, config_at, read_pulls, report
+from shipmill.commands.status import Config, config_at, read_pulls
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.status_report import On, Report, StatusVerdict, TakenBy, WorkKind
 from shipmill.domain.items.item import MergeState
-from shipmill.ops.host_checks import Verdict
-from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, EnvironmentName
-from tests.test_s169_status import NEEDED, VERSION, Reads, checkout, shipmill
+from shipmill.ops.status_report import Pull, Row, report
+from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
+from tests.status_said import steps
+from tests.test_s169_status import NEEDED, Reads, checkout, shipmill
 from tests.test_s169_status import host as new_host
 from tests.test_status_picture import (
-    AGENTS,
-    AUTONOMY,
     NO_PRS,
     OBSERVE,
     REPO,
     URL,
     facts,
     gate,
-    lines,
 )
 
-FIX = "                 fix: "
 HOLD = Row("HOLD", "#3", "freeze; opened by @a", False, fix=f"gh issue close 3 -R {REPO}")
 OPEN = Row("PRS_OPEN", REPO, "#408 #409", False, named=(408, 409))
 # #409, labelled shipmill-ready and reviewed (#2857)
 PARKED = Row("PRS_PARKED", REPO, "TO_MERGE #409", False, to_merge=(409,))
-MERGE = (
-    'merge each pull request named once you have read it, or set land = "act" in [autonomy] in .github/shipmill.toml'
-)
-
-
-def autonomy_line(found: list[str]) -> int:
-    (at,) = [i for i, line in enumerate(found) if line.startswith("  autonomy ")]
-    return at
-
-
-def test_s040_10_the_autonomy_line_follows_the_work_lines_with_every_stage() -> None:
-    """#3943: after the work lines and the now and last lines"""
-    text = lines(facts())
-    at = autonomy_line(text)
-    assert text[1].startswith("  repo ") and text[at - 1].startswith("  last ")
-    assert text[at] == AUTONOMY
-    deploy = AutonomyPolicy(
-        triage=Autonomy.PROPOSE, deploy={EnvironmentName("production"): Autonomy.PROPOSE}, explicit=frozenset()
-    )
-    shown = lines(facts(autonomy=deploy, environments=(EnvironmentName("staging"),)))
-    at = autonomy_line(shown)
-    assert shown[at] == (
-        "  autonomy       triage propose · fix act · land propose · release act · deploy.production propose"
-        " · deploy.staging act · rollback act · intake propose · upgrade propose · revert observe"
-    )
-    assert not shown[at + 1].startswith(FIX)
-
-
-def test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix() -> None:
-    text = lines(facts(HOLD))
-    assert text[autonomy_line(text)] == (
-        "  autonomy       triage propose (held) · fix propose (held) · land propose · release propose (held)"
-        " · rollback propose (held) · intake propose · upgrade propose · revert observe"
-    )
-    at = text.index(f"  hold           #3 {URL}/issues/3")
-    assert text[at + 1] == f"{FIX}gh issue close 3 -R {REPO}"
 
 
 def test_s040_10_status_reads_the_autonomy_committed_at_origin_head(tmp_path: Path) -> None:
@@ -101,89 +62,71 @@ def test_s040_10_status_refuses_environments_shipmill_autonomy_refuses(tmp_path:
     assert reads.asked == [] and reads.gh == []
 
 
-def test_s040_10_json_carries_every_stage_under_the_hold_its_rows_show(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo", config=f'{NEEDED}[agents]\nprompt = "/t"\n[autonomy]\nland = "act"\n')
-    held = {"state": "HOLD", "subject": "#3", "detail": "freeze", "agent": False, "fix": "gh issue close 3"}
-    reads = Reads((held, VERSION))
-    answer = shipmill(new_host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
-    assert answer["rows"][0]["state"] == "HOLD"
-    stages = {s["stage"]: s for s in answer["autonomy"]}
-    assert list(stages) == ["triage", "fix", "land", "release", "rollback", "intake", "upgrade", "revert"]
-    assert stages["land"] == {"stage": "land", "configured": "act", "effective": "propose", "source": "hold"}
-    assert stages["fix"] == {"stage": "fix", "configured": "act", "effective": "propose", "source": "hold"}
-    assert stages["intake"]["source"] == "default"
-    assert len(reads.asked) == 3  # the hold comes from the watch's rows: no read of its own
+def pull(number: int, ready: bool = False) -> Pull:
+    return Pull(number, False, MergeState.CLEAN, "main", ready=ready)
+
+
+def to_land(found: Report) -> list[str]:
+    assert all(work.kind is WorkKind.LAND for work in found.next.items)
+    return [str(work.ref) for work in found.next.items]
+
+
+def to_merge(number: int) -> tuple[str, str, str]:
+    return "merge", f"{REPO}#{number}", f"merge it once you have read it: {URL}/pull/{number}"
 
 
 def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix() -> None:
-    found = facts(OPEN, autonomy=OBSERVE)
-    done = report(found)
-    assert done.verdict is Verdict.WAITS
-    fix = f'set land = "propose" or "act" in [autonomy], or land them by hand: /shipmill:github-pr-triage {REPO}'
-    assert [(r.text, r.fix) for r in done.reasons] == [
-        ("pull request #409 #408 wait to land: [autonomy] land is observe, so no session lands them", fix)
-    ]
-    text = lines(found)
-    assert f"{FIX}{fix}" in text
+    done = report(facts(OPEN, pulls=[pull(409), pull(408)], autonomy=OBSERVE))
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
+    fix = f'set land = "propose" or "act" in [autonomy], or land it by hand: /shipmill:github-pr-triage {REPO}'
+    assert steps(done) == [("merge", f"{REPO}#408", fix), ("merge", f"{REPO}#409", fix)]
+    assert to_land(done) == []
 
 
 def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_are_the_gates() -> None:
-    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), PARKED, pulls=pulls)  # the watch's rows (#2857)
-    done = report(found)
-    assert done.verdict is Verdict.WAITS
-    assert [(r.text, r.fix) for r in done.reasons] == [
-        ("pull request #409 labelled shipmill-ready wait on you to merge", MERGE)
-    ]
-    text = lines(found)
-    at = text.index(f"  to land        #408 {URL}/pull/408")
-    assert text[at + 1 : at + 3] == [f"  to merge       #409 {URL}/pull/409", f"{FIX}{MERGE}"]
+    pulls = [pull(409, ready=True), pull(408)]
+    # the watch's rows (#2857)
+    done = report(facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), PARKED, pulls=pulls))
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
+    assert steps(done) == [to_merge(409)] and to_land(done) == [f"{REPO}#408"]
     # none labelled: all the gate's work, and a repo without the label reads the same
-    plain = report(facts(OPEN, pulls=[Pull(409, False, MergeState.CLEAN, "main")]))
-    assert (plain.verdict, plain.working) == (Verdict.WORKING, ["pull request #409 #408 to land"])
+    plain = report(facts(OPEN, pulls=[pull(409), pull(408)]))
+    assert (plain.verdict, steps(plain)) == (StatusVerdict.READY, [])
+    assert to_land(plain) == [f"{REPO}#408", f"{REPO}#409"]
+    assert {work.taken_by for work in plain.next.items} == {TakenBy.GATE}
     # [agents] prs no longer decides it
-    assert report(facts(OPEN, gate=gate(agents=NO_PRS))).verdict is Verdict.WORKING
+    assert report(facts(OPEN, pulls=[pull(409), pull(408)], gate=gate(agents=NO_PRS))) == plain
 
 
 def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
     # watch_state.py now lists the ready one in PRS_PARKED as TO_MERGE, not in PRS_OPEN
     said = "WITH_PERSON #160 (@romamo); TO_MERGE #409"
     parked = Row("PRS_PARKED", REPO, said, False, people=((160, ("@romamo",)),), to_merge=(409,))
-    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
-    found = facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), parked, pulls=pulls)
-    done = report(found)
-    assert done.verdict is Verdict.WAITS
-    assert [(r.text, r.fix) for r in done.reasons] == [
-        ("pull request #409 labelled shipmill-ready wait on you to merge", MERGE)
-    ]
-    text = lines(found)
-    at = text.index(f"  to land        #408 {URL}/pull/408")
-    assert text[at + 1 : at + 3] == [f"  to merge       #409 {URL}/pull/409", f"{FIX}{MERGE}"]
-    assert f"  parked         #160 {URL}/pull/160 (@romamo)" in text
-    assert not any("409" in line for line in text if "(@" in line)  # not on the parked line
+    pulls = [pull(409, ready=True), pull(408), pull(160)]
+    done = report(facts(Row("PRS_OPEN", REPO, "#408", False, named=(408,)), parked, pulls=pulls))
+    assert done.verdict is StatusVerdict.WAITS_ON_YOU
+    assert steps(done) == [to_merge(409)] and to_land(done) == [f"{REPO}#408"]
+    assert [(w.ref.number, w.on, w.waits_for) for w in done.waits_on_others.items] == [(160, On.PERSON, "@romamo")]
     # the ready one alone: still yours to merge, with nothing to land
     alone = report(facts(PARKED, pulls=pulls[:1]))
-    assert [r.text for r in alone.reasons] == ["pull request #409 labelled shipmill-ready wait on you to merge"]
-    assert alone.working == []
+    assert steps(alone) == [to_merge(409)] and to_land(alone) == []
     # #3818: the row's to_merge, never its detail: one in another form no longer stops the report
     other = report(facts(Row("PRS_PARKED", REPO, "TO_MERGE", False, to_merge=(409,)), pulls=pulls[:1]))
-    assert other.reasons == alone.reasons
+    assert other == alone
 
 
 def test_s040_11_under_act_every_open_pull_request_is_the_gates_work() -> None:
-    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True)]
-    found = facts(OPEN, pulls=pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT), gate=gate(agents=NO_PRS))
-    done = report(found)
-    assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])
-    assert not any(line.startswith("  to merge") for line in lines(found))
+    pulls = [pull(409, ready=True), pull(408)]
+    act = AutonomyPolicy(land=Autonomy.ACT)
+    done = report(facts(OPEN, pulls=pulls, autonomy=act, gate=gate(agents=NO_PRS)))
+    assert (done.verdict, steps(done)) == (StatusVerdict.READY, [])
+    assert to_land(done) == [f"{REPO}#408", f"{REPO}#409"]
     # under a hold, act lowers to propose: the ready one is yours to merge
     # the watch's rows under the hold (#2857)
     held_rows = (HOLD, Row("PRS_OPEN", REPO, "#408", False, named=(408,)), PARKED)
-    held = report(facts(*held_rows, pulls=pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT)))
-    assert "pull request #409 labelled shipmill-ready wait on you to merge" in [r.text for r in held.reasons]
-    assert "  landing        propose (held): the gate reviews and labels shipmill-ready, a person merges" in lines(
-        facts(HOLD, autonomy=AutonomyPolicy(land=Autonomy.ACT), gate=gate(agents=AGENTS))
-    )
+    held = report(facts(*held_rows, pulls=pulls, autonomy=act))
+    assert steps(held) == [to_merge(409), ("lift_hold", f"{REPO}#3", f"gh issue close 3 -R {REPO}")]
+    assert to_land(held) == [f"{REPO}#408"]
 
 
 def test_s040_11_the_ready_label_comes_from_the_one_pull_request_read() -> None:

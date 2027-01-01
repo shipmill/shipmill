@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Row, parked
 from shipmill.domain.gate import walk_order
 from shipmill.domain.items import triage_rows
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.change_check import CONNECTIONS
+from shipmill.ops.status_report import Row, parked
 
 from . import chains_out, questions, threads, triage_rules, verdicts
 from .test_chain_integrity import triaged

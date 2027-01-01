@@ -13,18 +13,19 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands.status import Row, report
 from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
 from shipmill.domain.gate.credential import TOKEN_PREFIX as PREFIX
 from shipmill.domain.gate.credential import Token, TokenSource
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.host.claude import credential_id, inspect
-from shipmill.ops.host_checks import Verdict
+from shipmill.ops.status_report import Row, report
 from shipmill.store.credential_pauses import pause_path, save_pause
 from shipmill.store.gate_records import HANDED, save_handed
 
+from .status_said import steps
 from .test_status_picture import REPO, facts, gate, job
 from .test_watch_gate_idle import Host, host, rows, ws
 
@@ -126,9 +127,11 @@ def test_s089_13_each_hand_in_backoff_is_a_gate_retry_row_soonest_first(ws: Modu
 def test_s089_13_shipmill_status_prints_both_rows_with_the_pauses_fix() -> None:
     paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix="x")
     retry = Row("GATE_RETRY", "PRS_OPEN #3", "after 2026-11-25 07:00 UTC: 2 error ends in a row", False)
-    text = "\n".join(report(facts(paused, retry)).lines)
-    assert "GATE_PAUSED auth until the token changes" in text and "x" in text
-    assert "GATE_RETRY PRS_OPEN #3 after 2026-11-25 07:00 UTC: 2 error ends in a row" in text
+    waits = "the gate waits before it tries an item again: PRS_OPEN #3"
+    assert report(facts(paused, retry)).machinery.notices == (
+        Problem(f"the gate starts no session for now: auth {paused.detail}", "x"),
+        Problem(f"{waits} after 2026-11-25 07:00 UTC: 2 error ends in a row"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -142,10 +145,10 @@ def test_s089_13_an_auth_pause_waits_on_you_in_shipmill_status(fix: str) -> None
     )
     paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix=fix)
     found = report(facts(paused, gate=gate(job=job(last=last))))
-    assert found.verdict is Verdict.WAITS
-    assert [(r.text, r.fix) for r in found.reasons] == [(f"the gate: {last}", fix)]
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
+    assert steps(found) == [("do", f"the gate: {last.removesuffix(f'; fix: {fix}')}", fix)]
     limit = "PAUSED: limit: a usage limit stopped session s0; no session starts until 2026-11-25T08:00+00:00"
-    assert report(facts(gate=gate(job=job(last=limit)))).verdict is not Verdict.WAITS  # it lifts by itself
+    assert report(facts(gate=gate(job=job(last=limit)))).verdict is not StatusVerdict.WAITS_ON_YOU  # it lifts by itself
 
 
 def test_s089_13_an_unreadable_token_file_gives_no_row_not_a_crash(ws: ModuleType, tmp_path: Path) -> None:

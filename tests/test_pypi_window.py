@@ -16,21 +16,23 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands import state_upstream, status
+from shipmill.commands import state_upstream
 from shipmill.commands.state_watch import Watch
-from shipmill.commands.status import report
 from shipmill.domain import ShipmillError
 from shipmill.domain.gate.launchd_job import DEFAULT_TOOL, OLD_TOOL
 from shipmill.domain.gate.plugin_install import GateCli, publish_fix
+from shipmill.domain.gate.status_report import Problem, StatusVerdict
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call
 from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.host.launchd import build
+from shipmill.ops.status_report import report
 from shipmill.store.gate_job import gate_cli
 from shipmill.store.launchd_jobs import read_job
-from tests.test_status_picture import facts, lines
+from tests.status_said import lines
+from tests.test_status_picture import facts
 
 from . import watch_out
 from .doctoring import PluginRow, a_row, plugin_checks
@@ -180,17 +182,18 @@ def test_the_waits_of_one_pass_merge_into_one_row_per_version(ws: ModuleType, ve
     ]
 
 
-def test_status_reads_the_row_under_other_with_its_fix_and_no_verdict(ws: ModuleType, version: str) -> None:
+def test_status_reads_the_row_as_a_notice_with_its_fix_and_no_verdict(ws: ModuleType, version: str) -> None:
     """Report only: the tick's own PYPI_WAIT already makes status wait on you while PyPI 404s"""
     row = ws.pypi_wait_row(version, "worktrees")
     parsed = [WatchRow.of(row.json())]
     assert (parsed[0].state, parsed[0].agent, parsed[0].fix) == ("PYPI_WAIT", False, row.fix)
-    assert "PYPI_WAIT" not in {*status.STUCK_ROWS, *status.YOURS_ROWS, *status.PLACED}
     found = facts(parsed[0])
-    assert report(found).reasons == []
+    done = report(found)
+    said = f"PyPI was not read yet for a new release: shipmill=={version} waits for PyPI; not read: worktrees"
+    assert done.machinery.notices == (Problem(said, row.fix),)
+    assert (done.verdict, done.machinery.problems, done.waits_on_you.total) == (StatusVerdict.IDLE, (), 0)
     text = lines(found)
-    at = next(i for i, line in enumerate(text) if f"PYPI_WAIT shipmill=={version} waits for PyPI" in line)
-    assert text[at].lstrip().startswith("other") and row.fix in text[at + 1]
+    assert text[text.index(f"    notice: {said}") + 1] == f"      fix: {row.fix}"
 
 
 class Spawned:

@@ -901,7 +901,8 @@ the issue that splits it.
 | `host.sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `policy/schedule` | Policy | release windows: when a lane's schedule is due |
 | `ops/stamp`, `host/release_files`, `domain/release/version_text` | Operations, Adapter, Model | writes a release into a checkout, the checkout it writes to, and the edit of a version line; `notes` and `sync` are `commands/` (spec 174) |
-| `commands/status` | Adapter | `shipmill status`'s report, with its own item and pull request records (`commands/status.Issue`, `domain/gate/kept_report.KeptPull`) |
+| `commands/status` | Adapter | `shipmill status`: gathers the facts, the reads of a `--section` alone when one is asked, and answers with the report below |
+| `domain/gate/status_report`, `domain/gate/status_schema`, `ops/status_report` | Model, Model, Operations | what `status` answers, as one object with its verdict (S-009-37), the JSON Schema that describes it, and the rules that place the facts into it: each open item in one group |
 | `forge/tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `policy/ticks` | Policy | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `domain/items/triage_states` | Model | the state table, typed (spec 127); it reads `STATES` from `domain/items/item_rules.py`, where the triage rules are declared |

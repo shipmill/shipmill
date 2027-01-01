@@ -621,7 +621,7 @@ modes](design/agent-modes.md) has the details.
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the
    worktrees, each read on its own (a JSON object off a terminal or with `--json`, whose
    `passed` says every check did; `--text` for the lines). `$CR status` is the pipeline,
-   with one `factory` line summing those checks up.
+   with the problems and notices those checks find.
 
 5. **Watch a session** with `claude agents` and `claude attach <id>`. A session waiting on
    your answer holds the repo until you give it; on a machine nobody watches,
@@ -848,8 +848,8 @@ The gate never falls back to the subscription: a refused or rejected key starts 
 and a key whose credit ran out pauses the gate, which tries again later. Whether use past
 the month's credit is charged is up to the Console's own billing settings, not shipmill.
 `shipmill factory` prints `claude auth` in the gate's block as `API key file <path>`, or the
-refusal with its fix, and `shipmill status`'s one `factory` line counts a refused key as a
-problem. `shipmill doctor` passes it as `API key file <path> (--anthropic-api-key)`, or
+refusal with its fix, and `shipmill status` names a refused key with its
+fix. `shipmill doctor` passes it as `API key file <path> (--anthropic-api-key)`, or
 fails with the refusal and its fix.
 
 The App's identity covers the sessions you start yourself too, not only the gate's. The

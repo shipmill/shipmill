@@ -14,23 +14,24 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.commands import milestones as command
-from shipmill.commands.status import Row, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_release
+from shipmill.domain.gate.status_report import StatusVerdict
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.release.hub_items import Milestone, OpenMilestone
 from shipmill.domain.release.milestone_rows import MilestoneRow
 from shipmill.forge.release_reads import parse_open_milestones
-from shipmill.ops.host_checks import Verdict
+from shipmill.ops.status_report import Row, report
 from shipmill.policy import Lane
 
 from . import watch_out
 from .conftest import Repo, Repos, at_day, at_origin_head
 from .moved_commands import text
 from .release_commands import release as release_command
+from .status_said import notices, steps
 from .test_lanes import plan, release
 from .test_milestones import closed, in_milestone, land_on_main, milestone_policy, plan_stable, rc_cut, spec
-from .test_status_picture import facts, lines
+from .test_status_picture import facts
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 
@@ -88,9 +89,10 @@ def test_s022_8_a_milestone_whose_goal_isnt_built_reads_waiting_with_its_reasons
         "milestone 1.1.0: S-021 is approved, not built; milestone 1.1.0: S-023's #12 closed with no merged pull request"
     )
     assert (rows, error) == ([MilestoneRow("MILESTONE_WAITING", "1.1.0", reasons)], None)
-    found = facts(*(watched(r) for r in rows))
-    assert f"  milestone      MILESTONE_WAITING {reasons}" in lines(found)
-    assert report(found).verdict is Verdict.IDLE  # the build work is the factory's, not a reason
+    found = report(facts(*(watched(r) for r in rows)))
+    (said,) = notices(found)
+    assert said.startswith("a milestone waits on its specs: ") and said.endswith(reasons)
+    assert found.verdict is StatusVerdict.IDLE  # the build work is the factory's, not a step of the maintainer's
 
 
 def test_s022_8_a_fix_after_the_rc_names_the_rc(repos: Repos, tmp_path: Path) -> None:
@@ -171,10 +173,8 @@ def test_s022_10_an_open_milestone_a_stable_tag_took_reads_overtaken_with_the_ne
     detail = "v1.1.0 exists; the stable lane cuts 1.1.1 next"
     assert (rows, error) == ([MilestoneRow("MILESTONE_OVERTAKEN", "1.1.0", detail, 3, "1.1.1", rename)], None)
     found = report(facts(*(watched(r) for r in rows)))
-    assert found.verdict is Verdict.WAITS
-    text = lines(facts(*(watched(r) for r in rows)))
-    assert "  milestone      MILESTONE_OVERTAKEN 1.1.0: v1.1.0 exists; the stable lane cuts 1.1.1 next" in text
-    assert f"                 fix: {rename}" in text
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
+    assert steps(found) == [("do", f"a release overtook a milestone: 1.1.0 {detail}", rename)]
 
 
 def test_s037_12_the_rename_goes_through_shipmill_gh_only_with_app_id_set(repos: Repos, tmp_path: Path) -> None:

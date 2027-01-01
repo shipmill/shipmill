@@ -171,7 +171,10 @@ def test_s008_4_the_rows_print_as_the_watch_prints_them(tmp_path: Path) -> None:
     answer = status(root, Reads(rows), "--rows").answer
     assert answer["rows"] == list(rows) and answer["action"] is True
     picture = status(root, Reads(rows), "--json").answer
-    assert picture["verdict"] == "STUCK" and picture["rows"][:2] == list(rows)
+    assert picture["verdict"] == "STUCK" and "rows" not in picture
+    assert picture["machinery"]["problems"] == [
+        {"what": f"the release run failed: {REPO} release.yml failed", "fix": "rerun"}
+    ]
 
 
 def test_s008_5_a_row_that_needs_action_is_the_exit_code(tmp_path: Path) -> None:
@@ -221,7 +224,8 @@ def test_s008_8_the_help_names_status_and_its_exit_1(capsys: pytest.CaptureFixtu
     with pytest.raises(SystemExit):
         commands_status.run(["--help"])
     said = " ".join(capsys.readouterr().out.split())
-    assert "say whether the factory works or is stuck" in said.lower() and "Exit 1 when a row needs action" in said
+    assert "Say what runs, what waits on you and what comes next, and whether the factory is stuck" in said
+    assert "Exit 1 when something waits to be done, by you or an agent" in said
 
 
 @pytest.mark.parametrize("extra", [(), (REPO,)])
@@ -245,9 +249,12 @@ class Noted(Reads):
 def test_s008_10_the_watchs_notes_print_with_the_report_and_a_crash_its_traceback(tmp_path: Path) -> None:
     root = released(tmp_path / "repo")
     for rows, code in (((PUBLISHED_ROW,), 0), ((FAILED_ROW,), 1)):
+        listed = status(root, Noted(rows), "--rows", "--text")
+        assert listed.code == code and listed.out.splitlines()[0] == "warning: slow PyPI"
         shown = status(root, Noted(rows), "--text")
-        assert shown.code == code and shown.out.splitlines()[0] == "warning: slow PyPI"
-        assert status(root, Noted(rows), "--json").answer["notes"] == ["warning: slow PyPI"]
+        assert shown.code == code and "    notice: warning: slow PyPI" in shown.out.splitlines()
+        machinery = status(root, Noted(rows), "--json").answer["machinery"]
+        assert {"what": "warning: slow PyPI", "fix": None} in machinery["notices"]
     crashed = status(root, Failing(error=OSError("urlopen error timed out")), "--json")
     assert crashed.code == 1 and "urlopen error timed out" in crashed.err
 

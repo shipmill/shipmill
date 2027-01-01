@@ -10,15 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.commands.status import host_checks, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
+from shipmill.domain.gate.status_report import Problem
+from shipmill.domain.gate.status_report import StatusVerdict as StatusVerdict
 from shipmill.domain.gate.worktrees import Judged, TreeVerdict
-from shipmill.ops.host_checks import Verdict as StatusVerdict
+from shipmill.ops.status_report import host_checks, report
 from shipmill.policy.agents import AgentsConfig, read_agents
 from shipmill.policy.table import Table
 from shipmill.store.gate_records import PRUNE, load_prune, save_prune
 
+from .status_said import steps
 from .test_factory import fake_host, run_checks, tree
 from .test_status_picture import facts
 from .test_status_picture import gate as status_gate
@@ -168,15 +170,12 @@ def test_s045_10_factory_prints_a_prune_line_after_worktrees() -> None:
     ]
 
 
-def test_s045_11_a_failing_prune_counts_on_the_factory_line_and_keeps_the_verdict() -> None:
-    clean, failing = facts(), facts(gate=status_gate(prune=FAILING))
-    assert "  factory        OK" in report(clean).text(REPO).splitlines()
-    text = report(failing).text(REPO).splitlines()
-    assert (
-        "  factory        1 problem(s): prune failing since 2026-10-26T21:00+00:00: gh pr list failed: HTTP 502;"
-        " shipmill factory"
-    ) in text
-    assert "                 fix: shipmill worktrees --prune" not in text  # no reason of the verdict's
-    assert report(failing).verdict is report(clean).verdict is not StatusVerdict.STUCK
-    assert report(failing).reasons == report(clean).reasons
-    assert [c.check for c in host_checks(failing)][-1] == "prune"
+def test_s045_11_a_failing_prune_is_a_notice_and_keeps_the_verdict() -> None:
+    given = facts(gate=status_gate(prune=FAILING))
+    clean, failing = report(facts()), report(given)
+    assert clean.machinery.notices == ()
+    what = "prune: failing since 2026-10-26T21:00+00:00: gh pr list failed: HTTP 502"
+    assert failing.machinery.notices == (Problem(what, "shipmill worktrees --prune"),)
+    assert failing.verdict is clean.verdict is StatusVerdict.IDLE  # no reason of the verdict's
+    assert failing.machinery.ok and steps(failing) == steps(clean) == []
+    assert [c.check for c in host_checks(given)][-1] == "prune"

@@ -1,0 +1,360 @@
+"""#3967 (spec 009, S-009-37): what `shipmill status` answers, as one object: what runs, what waits on the
+maintainer with the step to take, what waits on something else, what an agent can take next, how each open goal
+stands, and the machinery. `ops.status_report` places every open item once, and the verdict, the summary and the
+totals are worked out here from those groups alone, so no two parts of the answer can disagree. The words of each
+field are in `domain.gate.status_schema`, the JSON Schema `status --schema` prints.
+"""
+
+import datetime as dt
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+
+from shipmill.domain.reference import ItemRef
+
+DEFAULT_LIMIT = 5
+TITLE_LIMIT = 160  # a goal's outcome is a paragraph in some directions, and its id leads to the whole of it
+
+type Limit = int | None
+"""How many items each group prints: 0 for its counts alone, None for all of them"""
+
+
+class StatusVerdict(StrEnum):
+    """The first that holds, in this order"""
+
+    STUCK = "STUCK"
+    WAITS_ON_YOU = "WAITS_ON_YOU"
+    WORKING = "WORKING"
+    READY = "READY"
+    IDLE = "IDLE"
+    UNKNOWN = "UNKNOWN"
+
+
+class RunKind(StrEnum):
+    SESSION = "session"
+    WORKFLOW = "workflow"
+
+
+class StepAction(StrEnum):
+    """A step only the maintainer can take, in the order steps that free as much are listed"""
+
+    ANSWER = "answer"
+    MERGE = "merge"
+    APPROVE_PROMOTION = "approve_promotion"
+    LIFT_HOLD = "lift_hold"
+    DO = "do"
+    ACCEPT = "accept"
+
+
+class On(StrEnum):
+    """What an item that is nobody's step now waits on"""
+
+    ITEM = "item"
+    PERSON = "person"
+    PROJECT = "project"
+    CHANGE = "change"
+    TIME = "time"
+    UPSTREAM = "upstream"
+    NOTHING = "nothing"
+
+
+class WorkKind(StrEnum):
+    LAND = "land"
+    TRIAGE = "triage"
+    BUILD = "build"
+    VERIFY = "verify"
+    PLAN = "plan"
+
+
+class TakenBy(StrEnum):
+    GATE = "gate"
+    SESSION = "session"
+    NOBODY = "nobody"
+
+
+class GoalState(StrEnum):
+    WRITTEN = "written"
+    PLANNED = "planned"
+    OVERDUE = "overdue"
+    MET = "met"
+    NOT_MET = "not_met"
+    NO_DATA = "no_data"
+    HELD = "held"
+    UNREAD = "unread"
+
+
+class Releases(StrEnum):
+    OFF = "off"
+    NONE = "none"
+    OK = "ok"
+    PROBLEM = "problem"
+    UNREAD = "unread"
+
+
+class Section(StrEnum):
+    """A part `status --section` prints alone"""
+
+    RUNNING = "running"
+    WAITS_ON_YOU = "waits_on_you"
+    WAITS_ON_OTHERS = "waits_on_others"
+    NEXT = "next"
+    GOALS = "goals"
+    LAST_LANDED = "last_landed"
+    RELEASES = "releases"
+    MACHINERY = "machinery"
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRun:
+    what: RunKind
+    title: str
+    refs: tuple[ItemRef, ...] = ()
+    since: dt.datetime | None = None
+    url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class YourStep:
+    ref: ItemRef | None
+    title: str | None
+    action: StepAction
+    step: str
+    frees: int = 0
+    since: dt.datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not self.step.strip():
+            raise ValueError(f"a step the maintainer takes says how: {self.ref or self.title}")
+        if self.ref is None and not self.title:
+            raise ValueError("a step about no item says in its title what it is about")
+
+
+@dataclass(frozen=True, slots=True)
+class OthersWait:
+    ref: ItemRef
+    title: str | None
+    on: On
+    waits_for: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Work:
+    ref: ItemRef | None
+    title: str | None
+    kind: WorkKind
+    taken_by: TakenBy
+
+    def __post_init__(self) -> None:
+        if self.ref is None and not self.title:
+            raise ValueError("work about no item says in its title what it is about")
+
+
+def split[T, K: StrEnum](found: Sequence[T], kinds: type[K], of: Callable[[T], K]) -> dict[str, int]:
+    """How many of found each kind has, in the kinds' order, none for a kind without one"""
+    counted = {kind.value: sum(1 for one in found if of(one) is kind) for kind in kinds}
+    return {kind: n for kind, n in counted.items() if n}
+
+
+@dataclass(frozen=True, slots=True)
+class WaitsOnYou:
+    total: int
+    by_action: Mapping[str, int]
+    items: tuple[YourStep, ...]
+
+    @classmethod
+    def of(cls, found: Sequence[YourStep]) -> WaitsOnYou:
+        return cls(len(found), split(found, StepAction, lambda s: s.action), tuple(found))
+
+
+@dataclass(frozen=True, slots=True)
+class WaitsOnOthers:
+    total: int
+    by_on: Mapping[str, int]
+    items: tuple[OthersWait, ...]
+
+    @classmethod
+    def of(cls, found: Sequence[OthersWait]) -> WaitsOnOthers:
+        return cls(len(found), split(found, On, lambda w: w.on), tuple(found))
+
+
+@dataclass(frozen=True, slots=True)
+class NextWork:
+    total: int
+    by_kind: Mapping[str, int]
+    items: tuple[Work, ...]
+
+    @classmethod
+    def of(cls, found: Sequence[Work]) -> NextWork:
+        return cls(len(found), split(found, WorkKind, lambda w: w.kind), tuple(found))
+
+
+@dataclass(frozen=True, slots=True)
+class OpenWork:
+    """The open items triage says serve a goal"""
+
+    total: int
+    refs: tuple[ItemRef, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Goal:
+    id: str
+    title: str
+    state: GoalState
+    reading: str | None
+    by: str | None
+    open_work: OpenWork | None
+
+
+@dataclass(frozen=True, slots=True)
+class LastLanded:
+    ref: ItemRef
+    title: str | None
+    at: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    what: str
+    fix: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Machinery:
+    ok: bool
+    problems: tuple[Problem, ...]
+    notices: tuple[Problem, ...]
+
+    @classmethod
+    def of(cls, problems: Iterable[Problem], notices: Iterable[Problem]) -> Machinery:
+        """Each problem and notice once"""
+        found, beside = tuple(dict.fromkeys(problems)), tuple(dict.fromkeys(notices))
+        return cls(not found, found, beside)
+
+
+def shortened(text: str, limit: int = TITLE_LIMIT) -> str:
+    """text on one line, cut at a word when it is longer than limit"""
+    line = " ".join(text.split())
+    return line if len(line) <= limit else f"{line[: limit - 1].rsplit(' ', 1)[0]}…"
+
+
+SAID_ACTION: Mapping[StepAction, str] = {
+    StepAction.ANSWER: "to answer",
+    StepAction.MERGE: "to merge",
+    StepAction.APPROVE_PROMOTION: "to promote",
+    StepAction.LIFT_HOLD: "to lift",
+    StepAction.DO: "to do",
+    StepAction.ACCEPT: "to accept",
+}
+SAID_WORK: Mapping[WorkKind, str] = {
+    WorkKind.LAND: "to land",
+    WorkKind.TRIAGE: "to triage",
+    WorkKind.BUILD: "to build",
+    WorkKind.VERIFY: "to verify",
+    WorkKind.PLAN: "to plan",
+}
+
+
+def counted[K: StrEnum](found: Mapping[str, int], said: Mapping[K, str]) -> str:
+    return ", ".join(f"{found[kind.value]} {words}" for kind, words in said.items() if kind.value in found)
+
+
+@dataclass(frozen=True, slots=True)
+class Report:
+    """The whole answer, its groups with every item. `cut` gives the one that is printed"""
+
+    repo: str
+    running: tuple[LiveRun, ...]
+    waits_on_you: WaitsOnYou
+    waits_on_others: WaitsOnOthers
+    next: NextWork
+    goals: tuple[Goal, ...]
+    last_landed: LastLanded | None
+    releases: Releases
+    machinery: Machinery
+    unread: tuple[str, ...]
+    folded: int
+    unplaced: int
+    oldest_fact_at: dt.datetime | None = field(default=None, compare=False)
+
+    @property
+    def complete(self) -> bool:
+        return not self.unread and not self.unplaced
+
+    @property
+    def verdict(self) -> StatusVerdict:
+        if self.machinery.problems:
+            return StatusVerdict.STUCK
+        if self.waits_on_you.total:
+            return StatusVerdict.WAITS_ON_YOU
+        if self.running:
+            return StatusVerdict.WORKING
+        if self.next.total:
+            return StatusVerdict.READY
+        return StatusVerdict.IDLE if self.complete else StatusVerdict.UNKNOWN
+
+    @property
+    def summary(self) -> str:
+        """The verdict's reason in one line"""
+        yours = counted(self.waits_on_you.by_action, SAID_ACTION)
+        match self.verdict:
+            case StatusVerdict.STUCK:
+                first, more = shortened(self.machinery.problems[0].what), len(self.machinery.problems) - 1
+                return f"{first}; and {more} more" if more else first
+            case StatusVerdict.WAITS_ON_YOU:
+                return yours
+            case StatusVerdict.WORKING:
+                run, more = self.running[0], len(self.running) - 1
+                on = f" on {', '.join(map(str, run.refs))}" if run.refs else ""
+                return f"{run.title}{on}; and {more} more" if more else f"{run.title}{on}"
+            case StatusVerdict.READY:
+                return counted(self.next.by_kind, SAID_WORK)
+            case StatusVerdict.IDLE:
+                return "nothing to do"
+            case StatusVerdict.UNKNOWN:
+                parts = list(self.unread)
+                parts += [f"{self.unplaced} open items not placed"] if self.unplaced else []
+                return f"nothing to do in what was read; not read: {', '.join(parts)}"
+
+    @property
+    def action(self) -> bool:
+        """Whether something waits to be done, by the maintainer or an agent, which sets exit 1"""
+        return bool(self.machinery.problems or self.waits_on_you.total or self.next.total)
+
+    def cut(self, limit: Limit) -> Report:
+        """The answer with at most limit items in each group, every total as it was"""
+        if limit is not None and limit < 0:
+            raise ValueError(f"a limit is 0 or more, got {limit}")
+
+        def works(goal: Goal) -> Goal:
+            work = goal.open_work
+            return goal if work is None else replace(goal, open_work=replace(work, refs=work.refs[:limit]))
+
+        return replace(
+            self,
+            waits_on_you=replace(self.waits_on_you, items=self.waits_on_you.items[:limit]),
+            waits_on_others=replace(self.waits_on_others, items=self.waits_on_others.items[:limit]),
+            next=replace(self.next, items=self.next.items[:limit]),
+            goals=tuple(works(goal) for goal in self.goals),
+        )
+
+
+def freed(waits: Mapping[ItemRef, Iterable[ItemRef]]) -> dict[ItemRef, int]:
+    """How many of the open items wait behind each item, through any number of links: waits gives what each open item
+    waits on. An item in a loop counts the others of the loop, never itself"""
+    behind: dict[ItemRef, set[ItemRef]] = {}
+    for ref, on in waits.items():
+        for target in on:
+            if target != ref:
+                behind.setdefault(target, set()).add(ref)
+    found = {}
+    for start in behind:
+        seen: set[ItemRef] = set()
+        todo = list(behind[start])
+        while todo:
+            ref = todo.pop()
+            if ref != start and ref not in seen:
+                seen.add(ref)
+                todo.extend(behind.get(ref, ()))
+        found[start] = len(seen)
+    return found

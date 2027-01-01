@@ -11,15 +11,18 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Row, report
 from shipmill.domain.gate.item_status import parse_issues
+from shipmill.domain.gate.status_report import StatusVerdict, TakenBy, Work, WorkKind
 from shipmill.domain.items import triage_rows
-from shipmill.ops.host_checks import Verdict
+from shipmill.domain.reference import ItemRef
+from shipmill.ops.status_report import Row, report
 
 from . import chains_out, fleet_out, questions, threads, triage_rules, verdicts, watch_out
+from .status_said import steps
 from .test_chains_show import GATED, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
-from .test_status_picture import URL, facts, lines
+from .test_status_picture import REPO as STATUS_REPO
+from .test_status_picture import facts
 from .test_triage_human import BOT, node, person, run_script, said
 from .test_triage_state import first_page, forward, open_issue
 
@@ -230,12 +233,12 @@ def test_s041_14_cycle_and_malformed_depends_are_triage_actions_in_the_watch_sta
     # The fleet counts the watch's ISSUES row as an action
     [issues] = fl.watch_rows("o/r", json.dumps(rows[0].json()))
     assert issues.action
-    # Status lists both on its "to triage" line, never "parked"
+    # Status lists both as an agent's to triage, never as waiting on something
     listed = "".join(f"{json.dumps({'number': n, 'state': s, 'title': 't', 'note': ''})}\n" for n, s in rows_of)
-    text = lines(facts(issues=parse_issues(listed)))
-    at = text.index(f"  to triage      #4 {URL}/issues/4")
-    assert text[at + 1] == f"                 #3 {URL}/issues/3"
-    assert not any(line.startswith("  parked") for line in text)
+    found = report(facts(issues=parse_issues(listed)))
+    to_triage = [Work(ItemRef(STATUS_REPO, n), "t", WorkKind.TRIAGE, TakenBy.GATE) for n in (3, 4)]
+    assert list(found.next.items) == to_triage
+    assert (found.waits_on_others.total, found.unplaced) == (0, 0)
 
 
 def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_repo(
@@ -258,13 +261,12 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
 
 def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: ModuleType) -> None:
     fix = "answer which link is wrong and remove it: uv run --no-project python chains.py show o/r#3"
-    found = facts(Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3", False, fix=fix))
-    assert report(found).verdict is Verdict.WAITS
-    text = lines(found)
-    assert text[2:4] == [  # #3943: no autonomy line before them
-        "  chain          CHAIN_CYCLE o/x#3 https://github.com/o/x/issues/3: o/x#3 -> a/b#2 -> o/x#3",
-        f"                 fix: {fix}",
-    ]
+    found = report(facts(Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3", False, fix=fix)))
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
+    ((action, about, step),) = steps(found)
+    assert (action, step) == ("do", fix)
+    assert about.startswith("items of several repositories wait on each other: ")
+    assert about.endswith("o/x#3 -> a/b#2 -> o/x#3")
     cycle = {"state": "CHAIN_CYCLE", "subject": "o/x#3", "detail": "o/x#3 -> a/b#2 -> o/x#3", "agent": False}
     [counted] = fl.watch_rows("o/x", json.dumps(cycle))
     assert counted.action

@@ -1,23 +1,221 @@
-"""`status`'s views: exit 1 when a row needs action (S-169-31). The picture's text is the heading with
-the verdict, then the summary's lines, after what the reads had to say; `--rows` prints the watch's rows
-as `state watch` does"""
+"""`status`'s views: exit 1 when something waits to be done (S-169-31). The answer's text is worked out from the same
+object `--json` prints, and from nothing else (S-009-39), so the two can't disagree. `--rows` prints the watch's rows as
+`state watch` does, `--schema` the JSON Schema"""
 
-from shipmill.commands.status import Status, StatusRows
+import json
+from collections.abc import Mapping, Sequence
+
+from shipmill import cli_command
+from shipmill.commands.status import Status, StatusRows, StatusSchema, StatusSection
+from shipmill.domain.gate.status_report import (
+    Goal,
+    LastLanded,
+    LiveRun,
+    Machinery,
+    NextWork,
+    Problem,
+    Section,
+    TakenBy,
+    WaitsOnOthers,
+    WaitsOnYou,
+)
+from shipmill.domain.reference import ItemRef
 from shipmill.views.base import Exits, View
 from shipmill.views.state_watch import text_of
 
+TITLES: Mapping[Section, str] = {
+    Section.RUNNING: "running",
+    Section.WAITS_ON_YOU: "waits on you",
+    Section.WAITS_ON_OTHERS: "waits on others",
+    Section.NEXT: "next",
+    Section.GOALS: "goals",
+    Section.LAST_LANDED: "last landed",
+    Section.RELEASES: "releases",
+    Section.MACHINERY: "machinery",
+}
+SPLIT_WORDS = str.maketrans("_", " ")
 
-def picture(answer: Status, _: tuple[str, ...]) -> list[str]:
-    return [*answer.notes, answer.heading, *answer.lines]
+
+def link(ref: ItemRef) -> str:
+    """An item as its link: GitHub sends a pull request's there too. Its title, an outsider's text, stays in the
+    JSON (D-16, S-011-18)"""
+    return f"https://github.com/{ref.repo}/issues/{ref.number}"
 
 
-def rows(answer: StatusRows, _: tuple[str, ...]) -> list[str]:
-    return [*answer.notes, *(line for row in answer.rows for line in text_of(row))]
+def about(ref: ItemRef | None, title: str | None) -> str:
+    """The item's link, or for what is about no item its title, which shipmill wrote"""
+    return title or "" if ref is None else link(ref)
+
+
+def whole(section: Section, total: int, by: Mapping[str, int]) -> str:
+    split = ", ".join(f"{n} {kind.translate(SPLIT_WORDS)}" for kind, n in by.items())
+    return f"  {TITLES[section]}: {total}{f' ({split})' if split else ''}"
+
+
+def more(section: Section, total: int, shown: int) -> list[str]:
+    """How many a cut list leaves out, and the command that prints them"""
+    if total <= shown:
+        return []
+    return [f"    {total - shown} more: {cli_command()} status --section {section.value} --limit all"]
+
+
+def yours(found: WaitsOnYou) -> list[str]:
+    lines = [whole(Section.WAITS_ON_YOU, found.total, found.by_action)]
+    for step in found.items:
+        said = [f"frees {step.frees}"] if step.frees else []
+        said += [f"asked {step.since:%Y-%m-%d}"] if step.since is not None else []
+        kind = step.action.translate(SPLIT_WORDS)
+        lines.append(f"    {kind}: {about(step.ref, step.title)}{f' ({", ".join(said)})' if said else ''}")
+        lines.append(f"      {step.step}")
+    return [*lines, *more(Section.WAITS_ON_YOU, found.total, len(found.items))]
+
+
+def others(found: WaitsOnOthers) -> list[str]:
+    lines = [whole(Section.WAITS_ON_OTHERS, found.total, found.by_on)]
+    for wait in found.items:
+        what = "" if wait.waits_for is None else f" {wait.waits_for}"
+        lines.append(f"    {link(wait.ref)} waits on {wait.on.value}{what}")
+    return [*lines, *more(Section.WAITS_ON_OTHERS, found.total, len(found.items))]
+
+
+def next_(found: NextWork) -> list[str]:
+    lines = [whole(Section.NEXT, found.total, found.by_kind)]
+    taken = {TakenBy.GATE: "", TakenBy.SESSION: " (a session is on it)", TakenBy.NOBODY: " (no gate takes it)"}
+    lines += [f"    {work.kind.value}: {about(work.ref, work.title)}{taken[work.taken_by]}" for work in found.items]
+    return [*lines, *more(Section.NEXT, found.total, len(found.items))]
+
+
+def running(found: Sequence[LiveRun]) -> list[str]:
+    lines = [f"  {TITLES[Section.RUNNING]}: {len(found) or 'nothing'}"]
+    for run in found:
+        since = "" if run.since is None else f", since {run.since:%Y-%m-%d %H:%M}Z"
+        parts = [*map(link, run.refs), *([] if run.url is None else [run.url])]
+        lines.append(f"    {run.title}{since}{f': {" ".join(parts)}' if parts else ''}")
+    return lines
+
+
+def goals(found: Sequence[Goal]) -> list[str]:
+    lines = [f"  {TITLES[Section.GOALS]}: {len(found) or 'none'}"]
+    for goal in found:
+        said = goal.state.translate(SPLIT_WORDS)
+        said += "" if goal.reading is None else f" ({goal.reading})"
+        said += "" if goal.by is None else f", by {goal.by}"
+        said += "" if goal.open_work is None else f", {goal.open_work.total} open"
+        lines.append(f"    {goal.id} {said}: {goal.title}")
+    return lines
+
+
+def landed(found: LastLanded | None) -> list[str]:
+    if found is None:
+        return ["  last landed: not recorded here"]
+    return [f"  last landed: https://github.com/{found.ref.repo}/pull/{found.ref.number} {found.at:%Y-%m-%d %H:%M}Z"]
+
+
+def problem(kind: str, found: Problem) -> list[str]:
+    return [f"    {kind}: {found.what}", *([] if found.fix is None else [f"      fix: {found.fix}"])]
+
+
+def machinery(found: Machinery) -> list[str]:
+    lines = [f"  {TITLES[Section.MACHINERY]}: {'ok' if found.ok else 'stuck'}"]
+    lines += [line for one in found.problems for line in problem("problem", one)]
+    return [*lines, *(line for one in found.notices for line in problem("notice", one))]
+
+
+def releases(found: str) -> list[str]:
+    said = {"none": "no release policy", "problem": "a problem, below"}
+    return [f"  {TITLES[Section.RELEASES]}: {said.get(found, found)}"]
+
+
+def left(unread: Sequence[str]) -> list[str]:
+    return [f"  never read here: {'; '.join(unread)}; read now: {cli_command()} status --fresh"] if unread else []
+
+
+def heading(repo: str) -> str:
+    return f"{repo} (https://github.com/{repo})"
+
+
+def answer(found: Status, _: tuple[str, ...]) -> list[str]:
+    lines = [
+        f"{heading(found.repo)}: {found.verdict.translate(SPLIT_WORDS)}",
+        f"  {found.summary}",
+        *running(found.running),
+        *yours(found.waits_on_you),
+        *others(found.waits_on_others),
+        *next_(found.next),
+        *goals(found.goals),
+        *landed(found.last_landed),
+        *releases(found.releases),
+        *machinery(found.machinery),
+    ]
+    if found.folded:
+        lines.append(f"  counted by their pull request: {found.folded}")
+    if found.unplaced:
+        lines.append(f"  not placed yet: {found.unplaced}")
+    lines += left(found.unread)
+    if found.oldest_fact_at is not None:
+        lines.append(f"  oldest fact: {found.oldest_fact_at:%Y-%m-%d %H:%M}Z")
+    return lines
+
+
+def part(found: StatusSection, _: tuple[str, ...]) -> list[str]:
+    """The one part, with the same lines the whole answer gives it"""
+    value = found.value
+    match value:
+        case WaitsOnYou():
+            lines = yours(value)
+        case WaitsOnOthers():
+            lines = others(value)
+        case NextWork():
+            lines = next_(value)
+        case Machinery():
+            lines = machinery(value)
+        case LastLanded() | None:
+            lines = landed(value)
+        case str():
+            lines = releases(value)
+        case tuple() if found.section is Section.RUNNING:
+            lines = running(value)
+        case tuple():
+            lines = goals(value)
+        case _:
+            raise TypeError(f"--section {found.section.value} holds a {type(value).__name__}")
+    return [heading(found.repo), *lines, *left(found.unread)]
+
+
+def described(found: StatusSchema, _: tuple[str, ...]) -> list[str]:
+    return json.dumps(found.schema, indent=2, ensure_ascii=False).split("\n")
+
+
+def rows(found: StatusRows, _: tuple[str, ...]) -> list[str]:
+    return [*found.notes, *(line for row in found.rows for line in text_of(row))]
 
 
 ACTION = Exits("action", {True: 1, False: 0})
 
 VIEWS = (
-    View(Status, text=("repo", "verdict", "notes", "lines"), exception=picture, exits=ACTION),
+    View(
+        Status,
+        text=(
+            "repo",
+            "verdict",
+            "summary",
+            "running",
+            "waits_on_you",
+            "waits_on_others",
+            "next",
+            "goals",
+            "last_landed",
+            "releases",
+            "machinery",
+            "folded",
+            "unplaced",
+            "unread",
+            "oldest_fact_at",
+        ),
+        exception=answer,
+        exits=ACTION,
+    ),
+    View(StatusSection, text=("repo", "section", "value", "unread"), exception=part),
+    View(StatusSchema, text=("schema",), exception=described, record="schema"),
     View(StatusRows, text=("notes", "rows"), exception=rows, exits=ACTION),
 )

@@ -239,6 +239,7 @@ waiting it is unchanged.
 - S-011-12: every STUCK and WAITS ON YOU reason `status.py` gives has a non-empty fix, a
   test that builds each kind of reason fails when one has none, and the summary shows each
   fix on an indented `fix:` line after the line it clears, once per group sharing it
+  - Amended by #3967: the fix of a problem and of a notice is a field of its own, and a `waits_on_you` item's is its `step`
 - S-011-13: with pull requests in `PRS_OPEN` and no gate landing them, the landing line is
   followed by a `fix:` line naming `prs = true` under `[agents]` in `.github/shipmill.toml`
   and `/shipmill:github-pr-triage <repo>`; with `prs = true` no fix follows it
@@ -252,14 +253,15 @@ waiting it is unchanged.
   `shipmill`, and `uv tool install shipmill` when it returns the uvx form
 - S-011-16: the repo line reads `N behind: git -C <checkout> pull --ff-only` with the
   checkout `--repo` names
-- S-011-17: a pull request on the `to land` line that GitHub reports `BEHIND` reads `behind
-  <branch>: gh pr update-branch N -R <repo>`, one reported `DIRTY` reads `conflicts with
-  <branch>: needs a rebase`, and any other merge state adds nothing
+- S-011-17: dropped in #3967: a pull request's merge state is the merge gate's to say, and `status` gives its step (S-009-37)
 - S-011-18: each `in progress` issue names its open pull requests from `triage_state.py`'s
   note as `→ #M <link>`, and each `parked` `BLOCKED` issue names what it waits on, or the
   `gh issue edit N -R <repo> --remove-label blocked` command when it is only labelled
   blocked
-- S-011-19: each `drafts` item reads `gh pr ready N -R <repo> once it is ready`
+  - Amended by #3967: each is in `waits_on_others` with the item it waits on in `waits_for` (S-009-37), its first open
+    pull request for one in progress, in place of the `→ #M <link>` line. One only labelled blocked waits on `nothing`,
+    with no `--remove-label blocked` command: no fact says that it can go on, so it is no step the maintainer can take now
+- S-011-19: dropped in #3967: a draft in no row waits on the person who opened it (S-009-37)
 - S-011-20: the gate's decision with no work and pull requests in `PRS_OPEN` it doesn't land
   reads `QUIET: nothing needs an agent; N pull request(s) wait to land, landing off
   ([agents] prs = false)`, and with none waiting reads `QUIET: nothing needs an agent` as
@@ -344,13 +346,13 @@ test for every criterion.
 - S-011-10: `test_s011_10_fleet_reads_the_lines_watch_state_prints_with_their_fix` and `test_s011_10_a_fix_changes_neither_the_fingerprint_nor_the_prompt`, passing; `gate.fingerprint` hashes state, subject, and detail only
 - S-011-11: the `test_s011_11_*` tests in `tests/test_gh_call.py` (moved there from `tests/test_ship_watch.py` by #2117, which runs every script's gh through `gh_call.py`) and `tests/test_ship_watch.py`, and the three in `tests/test_status_fix.py`, passing
 - S-011-12: the six `test_s011_12_*` tests in `tests/test_status_fix.py`, passing; `status.Reason` requires a non-empty `fix`
-- S-011-13: `test_s011_13_the_landing_line_carries_the_fix_only_when_no_gate_lands`, passing
+- S-011-13: `test_s011_13_a_pull_request_carries_the_landing_fix_only_when_no_gate_lands`, passing
 - S-011-14: `test_s011_14_each_gate_problem_has_its_fix` and `test_s011_14_a_job_without_a_log_points_at_launchd`, passing
 - S-011-15: `test_s011_15_an_outdated_cli_names_the_form_installed`, passing
 - S-011-16: `test_s011_16_the_repo_line_pulls_in_the_checkout_named` and `test_s011_16_the_repo_lines_fix_catches_up_off_the_default_branch_too`, passing; with another branch checked out the line reads `git -C <checkout> fetch origin <branch>:<branch>`, since a pull there would pull the wrong branch
-- S-011-17: `test_s011_17_a_pull_request_to_land_says_what_keeps_it` and `test_s011_17_the_pull_request_read_asks_for_the_merge_state`, passing
-- S-011-18: `test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why` and `test_s011_18_no_title_reaches_the_summary`, passing
-- S-011-19: `test_s011_19_each_draft_names_the_command_that_readies_it`, passing
+- S-011-17: dropped in #3967
+- S-011-18: `test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why` and `test_s011_18_no_title_reaches_the_summary`, passing, as #3967 amended it: the first asserts the `waits_on_others` entry of each, `nothing` for the one only labelled blocked
+- S-011-19: dropped in #3967
 - S-011-20: `test_s011_20_quiet_names_the_pull_requests_no_gate_lands` and `test_s011_20_quiet_with_no_pull_request_waiting_reads_as_before`, passing
 - S-011-21: the `test_s011_21_*` tests in `tests/test_gh_call_limit.py`, passing; checked by hand against gh 2.106.0 too, where `spawn`'s stdout equals plain `gh api`'s for a 200, a 404, and a `-X GET` search
 - S-011-22: the `test_s011_22_*` tests in `tests/test_gh_call_limit.py`, passing, with the pause and the clock injected

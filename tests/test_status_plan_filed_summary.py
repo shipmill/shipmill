@@ -1,5 +1,5 @@
 """#1787: the watch's report-only PLAN_FILED row (#1724) is placed in the plain `shipmill
-status` summary, as PLAN_OPEN is (S-009-13): it never shows under "other". Such a plan waits
+status` summary, as PLAN_OPEN is (S-009-13): it is never a notice. Such a plan waits
 on its open items, never on the maintainer, so the summary is silent about it and `status
 --item` reads it; without gh or the network"""
 
@@ -7,12 +7,13 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands import status
-from shipmill.commands.status import Issue, report
-from shipmill.ops.host_checks import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
+from shipmill.ops.status_report import Issue, report
 
 from . import watch_out
-from .test_status_picture import facts, lines
+from .status_said import notices, problems, steps
+from .test_3967_status_answer import where
+from .test_status_picture import facts
 from .test_status_plan_filed import filed_line, rows_for
 from .test_status_plan_waits import intake_lines
 
@@ -22,13 +23,12 @@ def ws() -> ModuleType:
     return watch_out
 
 
-def test_1787_a_plan_filed_row_lists_nothing_under_other(ws: ModuleType) -> None:
+def test_1787_a_plan_filed_row_adds_no_step_and_no_notice(ws: ModuleType) -> None:
     rows = rows_for(ws, intake_lines(filed_line()))
     assert [r.state for r in rows] == ["PLAN_FILED"]
-    found = facts(*rows, issues=[Issue(40, "TRIAGED", verdict="plan"), Issue(212, "NEEDS_PR")])
-    text = lines(found)
-    assert not any(line.startswith("  other") for line in text)  # S-009-13: placed
-    assert not any("PLAN_FILED" in line for line in text)  # silent: the plan waits on its work
-    assert "PLAN_FILED" in status.PLACED
-    # not the maintainer's: no WAITS ON YOU reason, as PLAN_OPEN brings
-    assert report(facts(*rows)).verdict is Verdict.IDLE
+    issues = [Issue(40, "TRIAGED", verdict="plan", proposal=True), Issue(212, "NEEDS_PR")]
+    found = report(facts(*rows, issues=issues))
+    assert notices(found) == problems(found) == []  # S-009-13: placed, and silent: the plan waits on its work
+    assert where(found) == {40: "nothing None", 212: "next build"}
+    # not the maintainer's: nothing WAITS ON YOU, as PLAN_OPEN brings
+    assert steps(found) == [] and report(facts(*rows)).verdict is StatusVerdict.IDLE

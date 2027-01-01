@@ -218,7 +218,9 @@ reads them.
 - S-040-8: A gate launch prompt carries an `Autonomy:` line with each agent stage's effective level, naming the hold issue when one is open
 - S-040-9: (since #3712 a config with `prs` doesn't load, S-175-27, and `doctor` names it in a `FAIL` row, S-175-24; the first part holds) The gate counts open pull requests as work when `land` is `propose` or `act` and not under `observe`, whatever `[agents] prs` says; `prs` in the config makes `doctor` warn naming `[autonomy] land`, and the config still loads (D-63)
 - S-040-10: `shipmill status` prints an `autonomy` line with every stage's effective level, `(held)` beside each stage the hold lowers, and `--json` carries the same stages
+  - Amended by #3967: the levels are in `shipmill autonomy`, and no longer in `status`
 - S-040-11: `shipmill status` reports open pull requests as waiting on you under `land = "observe"` with the `[autonomy] land` fix, lists those labelled `shipmill-ready` as waiting to merge under `propose`, and as the gate's work under `act`
+  - Amended by #3967: the first two are `merge` steps in `waits_on_you`, the third is `land` work in `next` (S-009-37)
 - S-040-12: `shipmill decide levels --json` lists `triage`, `fix`, and `land` with source `autonomy`, mapped as `release` is
 - S-040-13: `setup_state.py` reports `AUTONOMY_IMPLICIT` for a config with `[agents]` that sets none of the three keys, and not once any is set
 - S-040-14: `skills/shipmill-setup/SKILL.md` has an Autonomy step offering the four profiles with the levels of the table, the meaning of each level per stage, and the stop switch; `skills/github-issue-triage/SKILL.md`, `skills/github-issue-resolve/SKILL.md`, and `skills/github-pr-triage/SKILL.md` each read their stage's effective level with `shipmill autonomy --json` before their first write and follow the stage table

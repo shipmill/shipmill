@@ -6,8 +6,8 @@ import datetime as dt
 
 import pytest
 
-from shipmill.commands.status import report
-from shipmill.ops.host_checks import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
+from shipmill.ops.status_report import report
 from shipmill.policy.gate_job import Gate, Job
 from shipmill.store.gate_job import parse_job
 from tests.test_gate_tick_report import LOG, gate_line
@@ -44,7 +44,7 @@ def test_848_uvs_network_error_is_offline_not_stuck(tail: list[str]) -> None:
     assert check.value == "offline at last tick, next in 11 min, launchd every 15 min"
     assert check.fixes == (KICK,)  # S-011: the line keeps a fix
     assert check.ok
-    assert report(facts(gate=found)).verdict is not Verdict.STUCK
+    assert report(facts(gate=found)).verdict is not StatusVerdict.STUCK
 
 
 @pytest.mark.parametrize(
@@ -64,7 +64,7 @@ def test_848_any_other_failed_run_is_still_stuck(tail: list[str]) -> None:
     assert check.value.startswith("failed: exit 2; failed: ")
     assert "offline" not in check.value
     assert check.fixes == (LOG, LOG)
-    assert report(facts(gate=found)).verdict is Verdict.STUCK
+    assert report(facts(gate=found)).verdict is StatusVerdict.STUCK
 
 
 def test_848_a_later_tick_clears_offline() -> None:
@@ -83,4 +83,4 @@ def test_848_a_machine_offline_past_two_intervals_is_still_stale() -> None:
     check = gate_line(found)
     assert check.value == "stale: last run 40 min ago; offline at last tick, next run due now, launchd every 15 min"
     assert check.fixes == (KICK, KICK)
-    assert report(facts(gate=found)).verdict is Verdict.STUCK
+    assert report(facts(gate=found)).verdict is StatusVerdict.STUCK

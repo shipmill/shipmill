@@ -120,6 +120,7 @@ It changes no verdict: the gate still works, and the worktrees wait.
   since ...` as a problem, or `never ran here`
 - S-045-11: a failing prune counts as a problem on `shipmill status`'s `factory` line and
   leaves the verdict as it is
+  - Amended by #3967: it is a notice of `machinery`, with the same verdict as without it
 
 ## Out of scope
 
@@ -165,4 +166,4 @@ worktrees line, since no gate of this version had pruned there yet.
 - S-045-8: `test_s045_8_prune_json_records_each_attempt_and_the_first_failure`, `test_s045_8_a_malformed_prune_json_is_the_prunes_error_and_stays`
 - S-045-9: `test_s045_9_a_dry_run_whose_prune_is_not_due_judges_nothing_and_says_when_it_is_due`, `test_s045_9_a_dry_run_tick_whose_prune_is_not_due_lists_nothing`, `test_s045_9_a_dry_run_whose_prune_is_due_lists_what_it_would_prune_and_writes_nothing`
 - S-045-10: `test_s045_10_factory_prints_a_prune_line_after_worktrees`; on shipmill/shipmill, `never ran here`
-- S-045-11: `test_s045_11_a_failing_prune_counts_on_the_factory_line_and_keeps_the_verdict`
+- S-045-11: `test_s045_11_a_failing_prune_is_a_notice_and_keeps_the_verdict`

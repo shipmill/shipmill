@@ -14,9 +14,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Row, report
-from shipmill.ops.host_checks import Verdict
-from tests.test_status_picture import facts, lines, shipmill_line
+from shipmill.domain.gate.status_report import StatusVerdict
+from shipmill.ops.status_report import Row, report
+from tests.status_said import lines, notices
+from tests.test_status_picture import facts, shipmill_line
 
 from . import watch_out
 from .doctoring import PluginRow, plugin_checks
@@ -301,18 +302,20 @@ def test_s031_29_doctor_warns_naming_the_path_both_versions_and_the_fix_and_exit
     assert not any(c.status == "FAIL" for c in checks)  # doctor exits 1 only on a FAIL
 
 
-def test_s031_29_status_waits_on_you_and_names_uvs_upgrade_once(ws: ModuleType, tmp_path: Path) -> None:
+def test_s031_29_status_gives_a_notice_and_names_uvs_upgrade_once(ws: ModuleType, tmp_path: Path) -> None:
     row = status_row(path_row(ws, tmp_path, "0.20.0"))
     assert row.agent is False  # no gate starts or holds a session on it
     current = facts(row)
     found = report(current)
-    assert found.verdict is Verdict.WAITS and [r.fix for r in found.reasons] == [UPGRADE]
+    assert [one.fix for one in found.machinery.notices] == [UPGRADE]
+    assert "is 0.20.0, the plugin is 0.26.0" in notices(found)[0]
+    assert (found.verdict, found.waits_on_you.total) == (StatusVerdict.IDLE, 0)  # an outdated install stops nothing
     assert "\n".join(lines(current)).count(UPGRADE) == 1
     # the shipmill running status lags the latest release too: S-011-15's line says the same once
     lagging = facts(row, cli="0.20.0")
-    assert UPGRADE in [r.fix for r in report(lagging).reasons]
-    assert "\n".join(lines(lagging)).count(UPGRADE) == 1
+    assert UPGRADE in [one.fix for one in report(lagging).machinery.notices]
     assert shipmill_line(lagging).endswith(f", update available: {UPGRADE}")
+    assert "\n".join(lines(lagging)).count(UPGRADE) == 1
 
 
 def test_s031_29_no_gate_holds_a_session_on_the_row(ws: ModuleType, tmp_path: Path) -> None:

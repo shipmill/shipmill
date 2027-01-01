@@ -1,5 +1,5 @@
 """Spec 052: where a refused key shows. doctor's FAIL row named refused beside a PASS policy row
-(S-052-8), status's FAIL row with the entry's fix (S-052-9), and the "refused" list of every
+(S-052-8), status's notice with the entry's fix (S-052-9), and the "refused" list of every
 command whose --json prints an object (S-052-11). Each refused key alone, and both together"""
 
 import json
@@ -13,9 +13,9 @@ from shipmill import cli_command
 from shipmill.commands.doctor import REFUSED
 from shipmill.commands.factory import config_of, refused_keys
 from shipmill.commands.gate import refusals as gate_refusals
-from shipmill.commands.status import report
 from shipmill.domain.errors import ShipmillError
-from shipmill.ops.host_checks import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
+from shipmill.ops.status_report import report
 from shipmill.policy.refused_key import RefusedKey
 
 from . import test_app_install
@@ -23,11 +23,12 @@ from .conftest import POLICY, Repo
 from .doctoring import a_row, doctor
 from .moved_commands import answer
 from .refused_keys import MIN_SOAK_DAYS, PLUGIN_UPDATE, removed
+from .status_said import lines
 from .test_decide_cli import classified, commit
 from .test_refused import AGENTS, soaked
 from .test_s169_status import Reads, checkout, shipmill
 from .test_s169_status import host as new_host
-from .test_status_picture import facts, lines
+from .test_status_picture import facts
 from .upgrading import upgraded
 
 PLUGIN = "plugin_update = true\n"
@@ -40,16 +41,15 @@ CASES = [
     pytest.param(POLICY + AGENTS + PLUGIN, POLICY + AGENTS, (UPDATE,), id="plugin_update"),
     pytest.param(soaked() + AGENTS + PLUGIN, POLICY + AGENTS, (SOAK, UPDATE), id="both"),
 ]
-SOAK_ROW = "refused: [lanes.stable] min_soak_days was removed (spec 029); the stable lane is off"
+SOAK_ROW = "[lanes.stable] min_soak_days was removed (spec 029); the stable lane is off"
 PLUGIN_ROW = (
-    "refused: [agents] plugin_update was removed (spec 031); it turns off nothing: gate sessions load the"
-    " installed plugin"
+    "[agents] plugin_update was removed (spec 031); it turns off nothing: gate sessions load the installed plugin"
 )
 
 
-def fail_rows(refusals: tuple[RefusedKey, ...]) -> list[str]:
-    """status's FAIL row for each refusal, then its fix, aligned under the row's value"""
-    return [line for r in refusals for line in (f"  {'FAIL':<14} refused: {r.what}", f"  {'':<14} fix: {r.fix}")]
+def notice_lines(refusals: tuple[RefusedKey, ...]) -> list[str]:
+    """status's notice for each refusal, then its fix, indented under it"""
+    return [line for r in refusals for line in (f"    notice: the config's {r.what}", f"      fix: {r.fix}")]
 
 
 def row_of(refusal: RefusedKey) -> str:
@@ -99,24 +99,21 @@ def test_s052_8_a_config_without_a_refused_key_has_no_refused_row(repo: Repo) ->
 @pytest.mark.parametrize(
     "refusals", [(MIN_SOAK_DAYS,), (PLUGIN_UPDATE,), BOTH], ids=["min_soak_days", "plugin", "both"]
 )
-def test_s052_9_status_prints_a_fail_row_for_each_refused_key_with_its_fix(refusals: tuple[RefusedKey, ...]) -> None:
+def test_s052_9_status_prints_a_notice_for_each_refused_key_with_its_fix(refusals: tuple[RefusedKey, ...]) -> None:
     shown, plain = lines(facts(refused=refusals)), lines(facts())
-    rows = fail_rows(refusals)
+    rows = notice_lines(refusals)
     assert [line for line in shown if line not in plain] == rows
     assert [line for line in shown if line not in rows] == plain  # the rest of the picture as without it
-    assert report(facts(refused=refusals)).verdict is report(facts()).verdict is Verdict.IDLE
+    assert report(facts(refused=refusals)).verdict is report(facts()).verdict is StatusVerdict.IDLE
 
 
 def test_s052_9_the_rows_read_as_the_tick_recorded_them() -> None:
-    assert (MIN_SOAK_DAYS.what, PLUGIN_UPDATE.what) == (
-        SOAK_ROW.removeprefix("refused: "),
-        PLUGIN_ROW.removeprefix("refused: "),
-    )
-    assert fail_rows(BOTH) == [
-        f"  FAIL           {SOAK_ROW}",
-        "                 fix: delete it, or run shipmill upgrade --apply stable-every-batch",
-        f"  FAIL           {PLUGIN_ROW}",
-        "                 fix: delete it",
+    assert (MIN_SOAK_DAYS.what, PLUGIN_UPDATE.what) == (SOAK_ROW, PLUGIN_ROW)
+    assert notice_lines(BOTH) == [
+        f"    notice: the config's {SOAK_ROW}",
+        "      fix: delete it, or run shipmill upgrade --apply stable-every-batch",
+        f"    notice: the config's {PLUGIN_ROW}",
+        "      fix: delete it",
     ]
 
 
@@ -126,9 +123,10 @@ def test_s052_9_status_refuses_a_removed_key_of_its_config_with_exit_2(
 ) -> None:
     """Spec 169 slice 20: status reads its settings once through `policy.load`, which refuses a key it
     doesn't know, the removed keys among them, before any read (D-224); a config without one
-    prints no FAIL row"""
+    prints no notice of one"""
     plain = shipmill(new_host(tmp_path, Reads()), "--repo", str(checkout(tmp_path / "plain", without)), "status")
-    assert plain.code in (0, 1) and all(line != "  FAIL" for line in plain.out.splitlines())
+    assert plain.code in (0, 1)
+    assert not any(n["what"].startswith("the config's ") for n in plain.answer["machinery"]["notices"])
     reads = Reads()
     refused = shipmill(new_host(tmp_path, reads), "--repo", str(checkout(tmp_path / "set", config)), "status")
     assert refused.code == 2 and refused.answer["ok"] is False

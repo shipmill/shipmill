@@ -383,14 +383,14 @@ def picture(tmp_path: Path, app_id: int | None, gh: Gh) -> tuple[Ran, Picture]:
     return shipmill(host, "--repo", str(root), "status", "--text"), reads
 
 
-def test_s012_7_status_prints_a_warn_row_with_the_count_three_urls_and_the_fix(tmp_path: Path) -> None:
+def test_s012_7_status_prints_a_notice_with_the_count_three_urls_and_the_fix(tmp_path: Path) -> None:
     ran, reads = picture(tmp_path, test_app.APP_ID, Gh())
-    assert ran.code == 0  # a warning beside the verdict: the exit code is the rows'
+    assert ran.code == 0  # a warning beside the verdict: nothing waits to be done
     found = Flagged(FLAGGED_BY)
     fix = f"post the agents' GitHub writes through `{cli_command()} gh ...` so they run as the App"
-    # the fix on its own indented line after the row, as every status fix is (S-011-12)
-    assert f"\n  WARN           AGENT_AS_PERSON: {found.summary()}\n                 fix: {fix}\n" in ran.out
-    assert f"{FLAGGED[0]} (by @{HOST})" in ran.out  # #1870: the row names each record's author
+    # the fix on its own indented line after the notice, as every status fix is (S-011-12)
+    assert f"\n    notice: AGENT_AS_PERSON: {found.summary()}\n      fix: {fix}\n" in ran.out
+    assert f"{FLAGGED[0]} (by @{HOST})" in ran.out  # #1870: the notice names each record's author
     assert sum(1 for c in reads.gh if c[:3] == ["gh", "api", "graphql"]) == 1
 
 
@@ -409,7 +409,7 @@ def test_s012_7_a_failed_search_fails_status(tmp_path: Path) -> None:
 
 def test_s012_8_without_app_id_status_makes_no_request_and_prints_no_row(tmp_path: Path) -> None:
     ran, reads = picture(tmp_path, None, Gh())
-    assert ran.code == 0
+    assert ran.code == 1  # the gate without an App is the maintainer's step (S-009-5)
     assert "AGENT_AS_PERSON" not in ran.out
     assert not any(c[:2] == ["gh", "api"] for c in reads.gh)
 

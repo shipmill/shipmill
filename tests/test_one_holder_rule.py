@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Facts, Issue
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.items.holder import Holder
+from shipmill.ops.status_report import Facts, Issue
 from tests.test_status_picture import facts
 from tests.test_triage_human import handoff, person, run_script
 from tests.test_triage_state import first_page

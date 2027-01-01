@@ -11,12 +11,14 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Row, report
-from shipmill.ops.host_checks import Verdict
+from shipmill.domain.gate.status_report import StatusVerdict
+from shipmill.ops.status_report import Row, report
 
 from . import watch_out
 from .conftest import at_origin_head
-from .test_status_picture import URL, facts, lines
+from .status_said import notices, steps
+from .test_status_picture import REPO as STATUS_REPO
+from .test_status_picture import facts
 from .test_watch_gate_idle import FAKE_GH, Host
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -245,17 +247,10 @@ def class_rows(ws: ModuleType) -> list[Any]:
 def test_s070_13_the_class_rows_wait_on_the_maintainer_in_shipmill_status(ws: ModuleType) -> None:
     rows = [Row(r.state, r.subject, r.detail, r.json()["agent"] is True, fix=r.fix) for r in class_rows(ws)]
     found = report(facts(*rows))
-    assert found.verdict is Verdict.WAITS
-    assert [(r.text, r.fix) for r in found.reasons] == [(f"{r.state} {r.subject}: {r.detail}", r.fix) for r in rows]
-    text = lines(facts(*rows))
-    assert text[0].endswith(": WAITS ON YOU")
-    assert (
-        f"  class          CLASS_CONFLICT #21 {URL}/issues/21: labelled both expedite and fixed-date: reads as standard"
-        in text
-    )
-    assert "                 fix: remove one of `expedite` and `fixed-date` from #21" in text
-    assert f"                 FIXED_DATE_NO_DATE #23 {URL}/issues/23: it is in no milestone" in text
-    assert not any(line.startswith("  other") for line in text)
+    assert found.verdict is StatusVerdict.WAITS_ON_YOU
+    assert steps(found) == [("do", f"{STATUS_REPO}{r.subject}", f"{r.detail}: {r.fix}") for r in rows]
+    assert "labelled both" in steps(found)[0][2]
+    assert notices(found) == []
 
 
 # -- #1377: only a read that prints the class rows reads the accepted opportunities

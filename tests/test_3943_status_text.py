@@ -1,5 +1,5 @@
-"""#3943: `shipmill status`'s text says how long each question has waited, what runs now and what landed last,
-from the item cache and the gate's records, and puts the `facts` line last; a default run asks GitHub no more"""
+"""#3943: `shipmill status` says since when each question has waited, what runs now and what landed last, from the item
+cache and the gate's records, and how old its oldest fact is; a default run asks GitHub no more"""
 
 import datetime as dt
 import json
@@ -12,17 +12,23 @@ import pytest
 from shipmill.commands import status
 from shipmill.domain.gate.gate_records import InFlight, Landed, Running, TickRecord
 from shipmill.domain.gate.launch import Launch, Launches, Process
+from shipmill.domain.gate.status_report import LiveRun, RunKind
 from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, WatchRow, made
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.host.processes import start_time
+from shipmill.ops.status_report import report
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.gate_records import TICK, save_tick
 from shipmill.store.kept_report import save_report
 from shipmill.store.launches import RECORD, save_launches
 
+from .status_said import problems
 from .test_3843_status_from_kept import GATED, OFF_HOST, REPORT_READ, no_live
 from .test_s158_triage_facts import QUESTION, T0, issue, said
-from .test_s169_status import URL, Reads, checkout, host, shipmill
+from .test_s169_status import NOW, REPO, URL, Reads, checkout, host, shipmill
+from .test_status_picture import NOW as PICTURE_NOW
+from .test_status_picture import facts, gate, job
 
 LATER = T0 + dt.timedelta(hours=21)  # the question was asked at T0
 SESSION = "abcdef1234567890"
@@ -58,20 +64,19 @@ def gated(root: Path) -> Path:
     return state
 
 
-def test_3943_the_text_says_how_long_each_question_waited_what_runs_and_what_landed(tmp_path: Path) -> None:
+def test_3943_the_text_says_since_when_each_question_waits_what_runs_and_what_landed(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     gate_records(gated(root))
     given, _ = no_live(tmp_path, now=lambda: LATER)
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
-    assert f"  needs decision #5 {URL}/issues/5, asked 21 h ago" in lines
-    assert f"                 #13 {URL}/pull/13" in lines  # the cache keeps no facts of it: no age
-    pulls = "open pull requests #13 #12 #11 #10 #9 and 1 more"
-    now = f"  now            session {SESSION[:8]} on #42, 17 min; {pulls}; as of 5 min ago"
-    at = lines.index(now)
-    assert lines[at - 1].startswith("  pull requests  ")  # after the work lines
-    assert lines[at + 1] == f"  last           #770 {URL}/pull/770 landed 20 h ago"
-    assert lines[at + 2].startswith("  autonomy       ")  # then the settings, the factory, and the facts
-    assert lines[-1].startswith("  facts          goals, plans, stalled chains and the rest 3 h ago; read now: ")
+    assert f"    answer: {URL}/issues/5 (asked {T0:%Y-%m-%d})" in lines
+    assert f"    answer: {URL}/issues/13" in lines  # the cache keeps no facts of it: no date
+    at = lines.index("  running: 1")
+    began = LATER - dt.timedelta(minutes=5 + 12)  # 12 minutes at the tick, 5 minutes ago
+    assert lines[at + 1] == f"    gate session {SESSION[:8]}, since {began:%Y-%m-%d %H:%M}Z: {URL}/issues/42"
+    landed = LATER - dt.timedelta(hours=20)
+    assert f"  last landed: {URL}/pull/770 {landed:%Y-%m-%d %H:%M}Z" in lines
+    assert lines[-1] == f"  oldest fact: {LATER - dt.timedelta(hours=3):%Y-%m-%d %H:%M}Z"
 
 
 def test_3943_a_default_run_asks_github_no_more_than_without_the_records(tmp_path: Path) -> None:
@@ -84,7 +89,7 @@ def test_3943_a_default_run_asks_github_no_more_than_without_the_records(tmp_pat
             gate_records(state)
         given, reads = no_live(tmp_path, now=lambda: LATER)
         ran = shipmill(given, "--repo", str(root), "status", "--text")
-        assert ("asked 21 h ago" in ran.out) is records
+        assert (f"(asked {T0:%Y-%m-%d})" in ran.out) is records
         asked_gh.append(reads.gh)
     bare, recorded = asked_gh
     # the default branch's name, which this config doesn't give, and the issues of its pending upgrades
@@ -96,18 +101,19 @@ def test_3943_with_nothing_running_and_no_landing_recorded_the_lines_say_so(tmp_
     gated(root)
     given, _ = no_live(tmp_path, now=lambda: LATER)
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
-    assert (
-        "  now            nothing running; open pull requests #13 #12 #11 #10 #9 and 1 more; as of 0 min ago" in lines
-    )
-    assert "  last           no landed pull request recorded yet" in lines
+    assert "  running: nothing" in lines and "  last landed: not recorded here" in lines
 
 
-def test_3943_with_no_gate_here_now_and_last_are_not_recorded_here(tmp_path: Path) -> None:
+def test_3943_with_no_gate_here_a_record_it_left_says_nothing_of_now_or_last(tmp_path: Path) -> None:
+    """The records of a gate that is gone stay on disk: without its last tick no gate runs here, so none is read"""
     root = checkout(tmp_path / "repo", GATED)
-    lines = shipmill(host(tmp_path, Reads(), **OFF_HOST), "--repo", str(root), "status", "--text").out.splitlines()
-    assert "  now            not recorded here: no gate of this repo runs on this host" in lines
-    assert "  last           not recorded here: no gate of this repo runs on this host" in lines
-    assert lines[-1] == "  facts          read live: no gate of this repo keeps a record on this host"
+    state = gated(root)
+    gate_records(state)
+    (state / TICK).unlink()
+    ran = shipmill(host(tmp_path, Reads(), **OFF_HOST), "--repo", str(root), "status", "--text")
+    lines = ran.out.splitlines()
+    assert "  running: nothing" in lines and "  last landed: not recorded here" in lines
+    assert lines[-1] == f"  oldest fact: {NOW:%Y-%m-%d %H:%M}Z"  # read live
 
 
 def test_3943_the_last_landed_is_the_newest_record_that_holds_one(tmp_path: Path) -> None:
@@ -131,39 +137,33 @@ def test_3943_a_journal_that_cant_be_read_is_a_note_not_the_reports_end(tmp_path
     journal.chmod(0)
     try:
         given, _ = no_live(tmp_path, now=lambda: LATER)
-        ran = shipmill(given, "--repo", str(root), "status", "--text")
+        answer = shipmill(given, "--repo", str(root), "status", "--json").answer
     finally:
         journal.chmod(0o600)
-    assert "  last           no landed pull request recorded yet" in ran.out.splitlines(), ran.out
-    assert "the gate's journal wasn't read, so no landed pull request is named" in ran.out
+    assert answer["last_landed"] is None and answer["waits_on_you"]["total"] > 0
+    said = "the gate's journal wasn't read, so no landed pull request is named"
+    assert any(n["what"].startswith(said) for n in answer["machinery"]["notices"])
 
 
-# -- how old the `now` line's record is, and an App's question with no App check ---------------------------
+# -- how old the last tick is, and an App's question with no App check --------------------------------------
 
 
-def now_of(found: status.Facts) -> str:
-    (line,) = [line for line in status.report(found).lines if line.startswith("  now ")]
-    return line.removeprefix("  now").strip()
-
-
-def test_3943_the_now_line_says_how_old_its_record_is_and_a_stale_gate_runs_nothing() -> None:
-    """The clock is the facts' own: a tick 5 minutes old names its session and its age; past the bound the factory's
-    gate check calls stale, the gate has not ticked since, so no session is said to run"""
-    from .test_status_picture import NOW, facts, gate, job
-
+def test_3943_a_session_runs_since_its_ticks_record_says_and_a_stale_gate_runs_nothing() -> None:
+    """The clock is the facts' own: a tick 5 minutes old names its session and since when; past the bound the
+    factory's gate check calls stale, the gate has not ticked since, so no session is said to run"""
     running = Running(SESSION, "#42", 12, 3)
-    ticked = TickRecord(NOW - dt.timedelta(minutes=5), "RUNNING", "working", None, None, running)
-    recent = gate(tick=ticked, job=job(last_run=NOW - dt.timedelta(minutes=5)))
-    assert now_of(facts(gate=recent, here=True)) == (
-        f"session {SESSION[:8]} on #42, 17 min; no open pull request; as of 5 min ago"
-    )
-    old = NOW - dt.timedelta(hours=3)
+    ticked = TickRecord(PICTURE_NOW - dt.timedelta(minutes=5), "RUNNING", "working", None, None, running)
+    recent = gate(tick=ticked, job=job(last_run=PICTURE_NOW - dt.timedelta(minutes=5)))
+    began = PICTURE_NOW - dt.timedelta(minutes=17)
+    session = LiveRun(RunKind.SESSION, f"gate session {SESSION[:8]}", (ItemRef(REPO, 42),), began)
+    assert report(facts(gate=recent, here=True)).running == (session,)
+    old = PICTURE_NOW - dt.timedelta(hours=3)
     stale = gate(tick=replace(ticked, at=old), job=job(last_run=old))  # every 15 min, so stale after 30
-    shown = now_of(facts(gate=stale, here=True))
-    assert shown == "the gate has not ticked for 3 h, so nothing is known to run; no open pull request"
-    assert SESSION[:8] not in shown
+    found = report(facts(gate=stale, here=True))
+    assert found.running == () and "the gate last ran 3 h ago, every 15 min" in problems(found)
     off_a_mac = gate(tick=replace(ticked, at=old), launchd=False, job=None)  # no launchd job, so no bound
-    assert now_of(facts(gate=off_a_mac, here=True)).endswith("; as of 3 h ago")
+    (still,) = report(facts(gate=off_a_mac, here=True)).running
+    assert still.since == old - dt.timedelta(minutes=12)
 
 
 def test_3943_an_apps_question_has_its_age_from_the_bot_slug_the_gate_keeps(tmp_path: Path) -> None:
@@ -198,8 +198,8 @@ def test_3943_an_apps_question_has_its_age_from_the_bot_slug_the_gate_keeps(tmp_
         return check, login
 
     given, reads = no_live(tmp_path, now=lambda: LATER, apps=apps)
-    ran = shipmill(given, "--repo", str(root), "status", "--text")
-    assert f"  needs decision #5 {URL}/issues/5, asked 21 h ago" in ran.out.splitlines(), ran.out
+    answer = shipmill(given, "--repo", str(root), "status", "--json").answer
+    assert {s["ref"]: s["since"] for s in answer["waits_on_you"]["items"]}[f"{REPO}#5"] == T0.isoformat()
     assert [cmd[1:3] for cmd in reads.gh] == [["repo", "view"], ["issue", "list"]]
 
 
@@ -226,13 +226,22 @@ def own_start() -> str:
     return found
 
 
-def now_line(tmp_path: Path, root: Path, *sessions: WatchRow) -> str:
+def running_now(tmp_path: Path, root: Path, *sessions: WatchRow) -> list[dict[str, object]]:
     given, reads = no_live(tmp_path, now=lambda: LATER)
     reads.sections = {"sessions": sessions}
-    ran = shipmill(given, "--repo", str(root), "status", "--text")
+    answer = shipmill(given, "--repo", str(root), "status", "--json").answer
     assert [cmd[1:3] for cmd in reads.gh] == [["repo", "view"], ["issue", "list"]]  # G-15: no call more
-    (line,) = [line for line in ran.out.splitlines() if line.startswith("  now ")]
-    return line.removeprefix("  now").strip()
+    found: list[dict[str, object]] = answer["running"]
+    return found
+
+
+LAUNCHED = {  # the session of a launch 2 minutes ago, handed NEW #42
+    "what": "session",
+    "title": "gate session abcdef12",
+    "refs": [f"{REPO}#42"],
+    "since": (LATER - dt.timedelta(minutes=2)).isoformat(),
+    "url": None,
+}
 
 
 def gate_session(doing: str, subject: str = "abcdef12") -> WatchRow:
@@ -244,9 +253,7 @@ def test_3943_a_headless_session_the_last_tick_launched_runs_now(tmp_path: Path,
     root = checkout(tmp_path / "repo", GATED)
     save_launches(last_tick(root, action) / RECORD, Launches(headless(own_start())))
     # `claude agents` lists the same session by its pid: named once
-    shown = now_line(tmp_path, root, gate_session("busy", str(os.getpid())))
-    assert shown.startswith("session abcdef12 on NEW #42, 2 min; open pull requests ")
-    assert shown.endswith("; as of 2 min ago")
+    assert running_now(tmp_path, root, gate_session("busy", str(os.getpid()))) == [LAUNCHED]
 
 
 def test_3943_a_launched_session_whose_process_ended_does_not_run(tmp_path: Path) -> None:
@@ -254,7 +261,7 @@ def test_3943_a_launched_session_whose_process_ended_does_not_run(tmp_path: Path
     root = checkout(tmp_path / "repo", GATED)
     ended = headless("Thu Jan  1 00:00:00 2015 UTC")
     save_launches(last_tick(root, "SESSION_DEAD") / RECORD, Launches(ended))
-    assert now_line(tmp_path, root).startswith("nothing running; ")
+    assert running_now(tmp_path, root) == []
 
 
 @pytest.mark.parametrize(("action", "doing"), [("LAUNCH", "busy/working"), ("WAITING", "idle/blocked")])
@@ -264,12 +271,11 @@ def test_3943_an_interactive_session_runs_now_by_the_hosts_session_list(
     root = checkout(tmp_path / "repo", GATED)
     launched = Launch("f" * 16, "abcdef12", LATER - dt.timedelta(minutes=2), item="NEW #42")
     save_launches(last_tick(root, action) / RECORD, Launches(launched))
-    shown = now_line(tmp_path, root, gate_session(doing))
-    assert shown.startswith("session abcdef12 on NEW #42, 2 min; open pull requests ")
+    assert running_now(tmp_path, root, gate_session(doing)) == [LAUNCHED]
 
 
 def test_3943_a_finished_or_idle_session_does_not_run(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     last_tick(root, "QUIET")
     found = (gate_session("idle/done"), gate_session("failed", "12345678"), gate_session("idle", "87654321"))
-    assert now_line(tmp_path, root, *found).startswith("nothing running; ")
+    assert running_now(tmp_path, root, *found) == []

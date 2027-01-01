@@ -11,15 +11,17 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.status_report import LiveRun, RunKind
 from shipmill.domain.gate.watch_host import session_rows
 from shipmill.domain.gate.watch_operate import ActiveRun, active_rows
 from shipmill.domain.gate.watch_plugin import plugin_rows
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.ops.host_checks import gate_sessions, session_values, shipmill_check
+from shipmill.ops.status_report import report
 from shipmill.policy.requires import Requires
 
 from .doctoring import plugin_checks
-from .test_status_picture import facts, lines
+from .test_status_picture import facts
 
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
 REPO = Path("/work/r")
@@ -56,8 +58,7 @@ def test_3818_a_session_row_carries_whose_it_is_and_what_it_does() -> None:
 def test_3818_the_gates_sessions_are_read_by_their_holder_never_the_details_words() -> None:
     worded = WatchRow("AGENT_SESSION", "s1", "a detail in another form", False, who="gate", doing="busy")
     other = WatchRow("AGENT_SESSION", "s2", "gate busy, but not the gate's", False, who="interactive", doing="busy")
-    text = lines(facts(worded, other))
-    assert "  sessions       1: gate busy (s1)" in text
+    assert [run.title for run in report(facts(worded, other)).running] == ["gate session s1"]
 
 
 def test_3818_an_active_run_carries_its_link_and_status_lists_it_whatever_its_branch_says() -> None:
@@ -65,7 +66,7 @@ def test_3818_an_active_run_carries_its_link_and_status_lists_it_whatever_its_br
     run = ActiveRun("CI", "in_progress", "push", "fix; a, b", NOW - dt.timedelta(minutes=1), url, 9)
     (row,) = active_rows([run], NOW, lambda _: [])
     assert (row.detail, row.run) == (f"in_progress 1 min: push on fix; a, b, {url}; no job started", url)
-    assert f"  runs           1: CI {url}" in lines(facts(row))
+    assert report(facts(row)).running == (LiveRun(RunKind.WORKFLOW, "CI", url=url),)
 
 
 def install(scope: str, version: str, where: Path | None = None) -> dict[str, object]:

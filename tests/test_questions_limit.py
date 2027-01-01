@@ -8,13 +8,14 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 from shipmill.domain.gate.walk_records import Questions
 from shipmill.domain.items.item import MergeState
+from shipmill.ops.status_report import Facts, Issue, Pull, QuestionsRoom, Row, questions_room, report
 
 from .prompt_text import prompt
+from .status_said import notices
 from .test_gate_walk import NEW, NOW, REPO
-from .test_status_picture import AGENTS, GATE, facts, lines
+from .test_status_picture import AGENTS, GATE, facts
 
 ROOT = Path(__file__).resolve().parents[1]
 HELD = "the questions limit holds build work"
@@ -47,9 +48,9 @@ def test_s120_4_a_limit_that_is_not_reached_is_no_questions_limit() -> None:
 
 
 def test_s120_5_without_the_key_status_is_as_it_was() -> None:
-    found = facts(Row("NEEDS_DECISION", REPO, "#8 #12", False), issues=[Issue(8, "NEEDS_DECISION")])
+    found = facts(Row("NEEDS_DECISION", REPO, "#8 #12", False, named=(8, 12)), issues=[Issue(8, "NEEDS_DECISION")])
     assert questions_room(found) is None
-    assert not [line for line in lines(found) if line.startswith("  questions")]
+    assert notices(report(found)) == []
 
 
 # -- the session's prompt
@@ -74,14 +75,15 @@ def limited(questions: int, *rows: Row, **changes: Any) -> Facts:
 def test_s120_9_status_shows_the_limit_against_what_waits() -> None:
     row = Row("NEEDS_DECISION", REPO, "#8 #12", False, named=(8, 12))
     waiting = {"issues": [Issue(8, "NEEDS_DECISION")], "pulls": [Pull(12, False, MergeState.CLEAN, "main")]}
-    at_limit = [line for line in lines(limited(2, row, **waiting)) if line.startswith("  questions")]
-    assert at_limit == [
-        "  questions      2 wait on your answer, the limit is 2: the gate starts no build work until 1 is answered"
+    reached = limited(2, row, **waiting)
+    assert notices(report(reached)) == [
+        "2 wait on your answer, the limit is 2: the gate starts no build work until 1 is answered"
     ]
-    below = [line for line in lines(limited(3, row, **waiting)) if line.startswith("  questions")]
-    assert below == ["  questions      2 wait on your answer, the limit is 3"]
-    none = [line for line in lines(limited(1)) if line.startswith("  questions")]
-    assert none == ["  questions      0 wait on your answer, the limit is 1"]
+    below = limited(3, row, **waiting)  # below it nothing is held, so nothing is said beside the questions
+    assert (questions_room(below), notices(report(below))) == (QuestionsRoom(3, 2), [])
+    assert [report(f).waits_on_you.by_action for f in (reached, below)] == [{"answer": 2}, {"answer": 2}]
+    none = limited(1)
+    assert (questions_room(none), notices(report(none))) == (QuestionsRoom(1, 0), [])
 
 
 def test_s120_9_the_room_counts_answers_to_get_under_the_limit() -> None:

@@ -10,13 +10,14 @@ from typing import Any
 import pytest
 
 import shipmill
-from shipmill.commands.status import CLOSED_STATES, Issue, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import item_rules, triage_states
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.stage import StageKind
 from shipmill.domain.items.step import Step
-from shipmill.domain.items.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
+from shipmill.domain.items.triage_states import bucket_of, issue_bucket, stage_of
+from shipmill.ops.status_facts import CLOSED_STATES
+from shipmill.ops.status_report import Issue, report
 from tests.test_status_picture import facts
 
 # the bucket each state read on main at 6c0df490, status.py's ISSUE_LINES then; any other: open
@@ -53,6 +54,23 @@ PINNED = {
     **dict.fromkeys(("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"), "in progress"),
     **dict.fromkeys(("BLOCKED", "POSTPONED", "TRIAGED", "WITH_PERSON"), "parked"),
 }
+# #3967: where `shipmill status` puts an issue of each state: its group, and the kind there
+BUCKET_PLACES = {"to triage": "next triage", "to build": "next build", "parked": "waits_on_others nothing"}
+STATE_PLACES = {
+    "VERIFY_DUE": "next verify",  # a session runs its check
+    "AGENT_DRAFT": "next land",
+    "IN_PROGRESS": "waits_on_others item",
+    "AGENT_DRAFT_HELD": "waits_on_others item",
+    "WITH_PERSON": "waits_on_others person",
+    "UPSTREAM": "waits_on_others upstream",
+    "NEEDS_DECISION": "waits_on_you answer",
+    "UNTRUSTED": "waits_on_you do",
+    "UPSTREAM_UNOWNED": "waits_on_you do",
+    # closed issues triage must still look at
+    "SUSPECT_CLOSE": "next triage",
+    "DECLINE_RECHECK": "next triage",
+    "VERIFY_CLOSED": "next verify",
+}
 OPEN_STATES = [s for s in triage_states.states() if s not in CLOSED_STATES]
 # -- S-127-7: the bucket comes from the holder and step ---------------------------------------
 
@@ -65,11 +83,13 @@ def test_s127_7_every_open_states_bucket_is_the_one_it_read_on_main(state: str) 
 
 @pytest.mark.parametrize("state", list(triage_states.states()))
 def test_s127_7_the_pictures_issue_groups_are_unchanged(state: str) -> None:
-    listed = [line.strip() for line in report(facts(issues=[Issue(4, state)])).lines if "/issues/4" in line]
-    if state in PINNED:
-        assert len(listed) == 1 and listed[0].startswith(PINNED[state])
-    else:  # an open state on no issue line, or a closed one on its own close line
-        assert not any(line.startswith(ISSUE_BUCKETS) for line in listed)
+    found = report(facts(issues=[Issue(4, state)]))
+    places = [f"waits_on_you {step.action}" for step in found.waits_on_you.items]
+    places += [f"waits_on_others {wait.on}" for wait in found.waits_on_others.items]
+    places += [f"next {work.kind}" for work in found.next.items]
+    expected = STATE_PLACES.get(state) or BUCKET_PLACES[PINNED[state]]
+    assert places == [expected]  # one group, once
+    assert (found.folded, found.unplaced) == (0, 0)
 
 
 @pytest.mark.parametrize(

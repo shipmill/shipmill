@@ -10,11 +10,13 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands.status import Issue, report
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_status import parse_issues
+from shipmill.domain.gate.status_report import On, OthersWait, TakenBy, Work, WorkKind
+from shipmill.domain.reference import ItemRef
 from shipmill.host.skills import skills_dir
+from shipmill.ops.status_report import Issue, report
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.requires import running
 from shipmill.policy.roles import resolve
@@ -27,7 +29,8 @@ from .test_s169_status import NEEDED, shipmill
 from .test_s169_status import Reads as StatusReads
 from .test_s169_status import checkout as status_checkout
 from .test_s169_status import host as status_host
-from .test_status_picture import URL, facts, lines
+from .test_status_picture import REPO as STATUS_REPO
+from .test_status_picture import facts
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import first_page
 from .tick_parts import decide
@@ -185,8 +188,8 @@ def test_s036_13_the_watch_lists_a_with_person_items_teams(ws: ModuleType) -> No
 
 
 def test_s036_13_status_lists_assign_due_to_triage() -> None:
-    found = facts(issues=[Issue(7, "ASSIGN_DUE", "assign @ann (role:infra)")])
-    assert f"  to triage      #7 {URL}/issues/7" in lines(found)
+    found = report(facts(issues=[Issue(7, "ASSIGN_DUE", "assign @ann (role:infra)")]))
+    assert found.next.items == (Work(ItemRef(STATUS_REPO, 7), None, WorkKind.TRIAGE, TakenBy.GATE),)
 
 
 def test_s036_13_status_reads_a_team_only_with_person_line(tmp_path: Path, ws: ModuleType) -> None:
@@ -199,8 +202,10 @@ def test_s036_13_status_reads_a_team_only_with_person_line(tmp_path: Path, ws: M
     printed = "\n".join(entry for entry in proc.stdout.splitlines() if '"number"' in entry)
     (issue,) = parse_issues(printed + "\n")
     assert (issue.state, issue.assignees, issue.teams) == ("WITH_PERSON", (), ("@example-org/legal",))
-    text = lines(facts(issues=[issue]))
-    assert f"  parked         #7 {URL}/issues/7 (@example-org/legal)" in text
-    assert report(facts(issues=[issue])).reasons == []
+    found = report(facts(issues=[issue]))
+    assert found.waits_on_others.items == (
+        OthersWait(ItemRef(STATUS_REPO, 7), issue.title, On.PERSON, "@example-org/legal"),
+    )
+    assert (found.waits_on_you.total, found.next.total, found.unplaced) == (0, 0, 0)
     (row,) = ws.intake("o/r", 0, printed, [], no_comments)
     assert row.detail == "WITH_PERSON #7 (@example-org/legal)"

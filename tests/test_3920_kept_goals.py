@@ -20,16 +20,16 @@ from shipmill.store.kept_report import GOALS_KEPT, load_goals, save_goals, save_
 
 from .test_3843_status_from_kept import (
     FAILED,
-    GATED,
     GOALS,
     HOUR,
     PLANS,
     REPORT_READ,
     STALLED,
+    directed,
     gate_here,
     no_live,
 )
-from .test_s169_status import NOW, REPO, checkout, shipmill
+from .test_s169_status import NOW, REPO, shipmill
 
 MET = made("GOALS", REPO, "G-1 met")
 DUE = made("PLANS", REPO, "PLAN_DUE G-2", "/shipmill:product-intake acme/web")
@@ -51,24 +51,24 @@ def parts(shown: Shown) -> list[tuple[str, dt.datetime | None]]:
 # -- the command ------------------------------------------------------------------------------------------
 
 
-def test_3920_a_kept_retro_record_shows_its_goals_with_its_age_and_reads_nothing_live(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo", GATED)
+def test_3920_a_kept_retro_record_shows_its_goals_and_reads_nothing_live(tmp_path: Path) -> None:
+    root = directed(tmp_path)
     state = gate_here(root)
     save_report(state, replace(REPORT_READ, at=NOW - 3 * HOUR))
     save_goals(state, RETRO)
     given, _ = no_live(tmp_path)  # the full watch and triage raise: neither the goals' report nor the walk
-    ran = shipmill(given, "--repo", str(root), "status", "--text")
+    ran = shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all")
     assert ran.code == 1, ran.err
-    lines = ran.out.splitlines()[1:]
-    # #3943: the facts line last
-    assert lines[-1].startswith("  facts          goals and plans 1 h ago; stalled chains and the rest 3 h ago;")
-    assert any("GOALS acme/web G-1 met" in line for line in lines)
-    assert not any("G-1 on track" in line for line in lines)
-    assert any(line.startswith("  stalled chains") for line in lines)  # still from the full read
+    assert [(g["id"], g["state"], g["reading"]) for g in ran.answer["goals"]] == [("G-1", "met", None)]
+    said = [notice["what"] for notice in ran.answer["machinery"]["notices"]]
+    assert any(what.startswith("nothing has moved for a week") for what in said)  # still from the full read
+    assert ran.answer["oldest_fact_at"] == (NOW - 3 * HOUR).isoformat()  # the full read's, the older of the two
+    titles = [work["title"] for work in ran.answer["next"]["items"]]
+    assert "G-2 has no plan of work" in titles and "G-1 has no plan of work" not in titles
 
 
 def test_3920_with_no_full_read_the_retro_record_still_gives_the_goals(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo", GATED)
+    root = directed(tmp_path)
     state = gate_here(root)
     reading = {"number": 4, "state": "NEW", "title": "t", "note": "", "links": [], "due": None, "updated": None}
     snapshot = {"flags": [], "triage": {"4": reading}, "read": NOW.isoformat()}
@@ -76,9 +76,9 @@ def test_3920_with_no_full_read_the_retro_record_still_gives_the_goals(tmp_path:
     save_goals(state, RETRO)
     given, _ = no_live(tmp_path)
     found = shipmill(given, "--repo", str(root), "status", "--json").answer
-    assert [r["detail"] for r in found["rows"] if r["state"] == "GOALS"] == ["G-1 met"]
-    assert {"part": GOALS_READ, "at": RETRO.at.isoformat()} in found["facts"]
-    assert {"part": REST_READ, "at": None} in found["facts"]
+    assert [(g["id"], g["state"]) for g in found["goals"]] == [("G-1", "met")]
+    assert found["unread"] == [REST_READ]  # the goals are read, the rest never was
+    assert found["oldest_fact_at"] == RETRO.at.isoformat()
 
 
 # -- the facts put together -------------------------------------------------------------------------------

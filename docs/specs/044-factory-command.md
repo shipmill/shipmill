@@ -86,13 +86,16 @@ check here: no launchd`, which is no problem.
 
 - S-044-1: `shipmill status` prints a `factory` line after landing and no `gate`, `github
   app`, or `shipmill` line
+  - Amended by #3967: the line is gone; the checks' problems, steps and notices are in the answer (S-009-45)
 - S-044-2: the `factory` line reads `OK` when every factory check but the worktrees passes,
   and `N problem(s): <first problem>; shipmill factory` otherwise
+  - Amended by #3967: the machinery line and its problems take the `factory` line's place (S-009-45)
 - S-044-3: the verdict is the one spec 009 gives for the same host facts (S-009-3, S-009-4,
   S-009-5), read through the factory checks
 - S-044-4: a factory check that fails to run makes the status verdict STUCK with its error
   on the `factory` line, and `shipmill status` still prints every other line and exits as
   spec 008 says
+  - Amended by #3967: the exit code is the answer's (S-009-39)
 - S-044-5: `shipmill status` and `watch_state.py` never run `shipmill worktrees`, and no
   `WORKTREE_STALE` row is printed
 - S-044-6: `shipmill factory` prints the gate, sessions, github app, shipmill, checkout, and
@@ -136,10 +139,10 @@ check here: no launchd`, which is no problem.
 Checked on the default branch plus #731's change, on the gate's Mac, against
 shipmill/shipmill, beyond the tests named.
 
-- S-044-1: `test_s044_1_status_prints_a_factory_line_after_landing_and_no_gate_app_or_shipmill_line`, passing; `shipmill status` on shipmill/shipmill printed `factory` as its last line after `landing`, and no gate, github app, shipmill, or claude auth line
-- S-044-2: `test_s044_2_the_factory_line_reads_ok_or_the_problems_with_the_first`, passing
+- S-044-1: `test_s044_1_status_prints_one_machinery_line_last_and_no_gate_app_or_shipmill_line`, passing; `shipmill status` on shipmill/shipmill printed `factory` as its last line after `landing`, and no gate, github app, shipmill, or claude auth line
+- S-044-2: `test_s044_2_the_machinery_reads_ok_or_each_problem_with_its_fix`, passing
 - S-044-3: `test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks`, passing, with spec 009's own tests (S-009-3, S-009-4, S-009-5) unchanged and passing
-- S-044-4: `test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on` (a launchd plist that isn't one) and `test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error`, passing; #745: `test_s044_4_a_failed_host_section_read_is_its_checks_error_and_the_report_goes_on` (a failing `watch_state.py --host sessions` or `--host shipmill` read, as `claude agents --json` or `claude plugin list` failing), `test_s044_4_the_host_sections_rows_and_exit_code_join_the_pictures`, and `test_s044_4_no_host_leaves_the_host_sections_to_status_and_goes_without_host`, passing
+- S-044-4: `test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on` (a launchd plist that isn't one) and `test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error`, passing; #745: `test_s044_4_a_failed_host_section_read_is_its_checks_error_and_the_report_goes_on` (a failing `watch_state.py --host sessions` or `--host shipmill` read, as `claude agents --json` or `claude plugin list` failing), `test_s044_4_the_host_sections_rows_join_the_pictures`, and `test_s044_4_no_host_leaves_the_host_sections_to_status_and_goes_without_host`, passing
 - S-044-5: `test_s044_5_the_watch_never_runs_shipmill_worktrees_nor_prints_worktree_stale`, `test_s044_5_status_reads_no_worktree_row`, and the command list in `test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on`, passing
 - S-044-6: `test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values`, passing; `shipmill factory` on shipmill/shipmill printed gate, claude auth, sessions, github app, shipmill, checkout, and worktrees in that order
 - S-044-7: dropped in #1674; its tests follow S-044-12
