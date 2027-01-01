@@ -275,6 +275,7 @@ names no slug.
   than the newest stay as the full read left them. An open item no kept read places is named on the `facts`
   line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
   (its job, pauses, backoff) is read on every run
+  - Amended by #3965 (decided in zone contract-addition at notify, 2026-12-31): the JSON gains, beside `verdict`, `complete`, true when every part of the facts has a read, kept or live, and `unread`, the names of the parts with none as the `facts` line names them, empty when complete; every other key keeps its meaning. An IDLE with a part never read says `nothing to do in what was read` in place of `nothing to do`, naming `status --fresh` as the read of the rest; the verdict word stays IDLE and the run starts no read more. A live read, `--fresh` included, is complete
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
@@ -370,7 +371,7 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-25: `test_s009_25_the_landing_line_says_whether_the_gate_lands_pull_requests`, passing
 - S-009-26: `test_s009_26_pull_requests_no_gate_lands_wait_on_you` and `test_s009_26_pull_requests_the_gate_lands_are_work_not_waiting`, passing
 - S-009-27: `test_s009_27_rows_and_json_read_the_apps_question_as_answered`, `test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before`, `test_s009_27_a_refused_login_read_warns_and_reads_as_before`, and `test_s009_27_a_failed_app_check_still_reads_with_the_bot_login`, passing
-- S-009-28: `test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk`, passing
+- S-009-28: `test_s009_28_a_default_run_starts_neither_the_goals_report_nor_the_chain_walk`, `test_s009_28_a_part_never_read_says_so_beside_the_verdict_and_qualifies_nothing_to_do`, `test_s009_28_a_full_kept_read_is_complete_and_reads_as_before`, and `test_s009_28_a_fresh_read_is_complete`, passing
 - S-009-29: `test_s009_29_the_verdict_and_its_reasons_match_the_live_reads_on_the_same_facts`, passing
 - S-009-30: `test_s009_30_fresh_reads_everything_live_and_says_so` and `test_s009_30_with_no_record_to_answer_from_status_reads_live_and_says_why`, passing
 - S-009-31: `test_s009_31_each_reason_names_who_holds_it`, passing

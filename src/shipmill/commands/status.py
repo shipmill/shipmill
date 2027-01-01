@@ -353,6 +353,8 @@ class Facts:
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
     launched: tuple[Running, ...] = ()  # #3943: the gate's sessions found running now (`launched_now`)
     landed_titles: Mapping[int, str] = field(default_factory=dict)  # #3948: as landed.json keeps them
+    # #3965: the parts of the facts no read here ever covered, as the `facts` line names them; empty on a live read
+    unread: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -740,6 +742,8 @@ def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
         return Verdict.WAITS, yours, []
     if working:
         return Verdict.WORKING, [], working
+    if facts.unread:  # #3965: a part no read here covered may hold work, so the idle claims only what was read
+        return Verdict.IDLE, [], [f"nothing to do in what was read; {facts.command} status --fresh reads the rest"]
     return Verdict.IDLE, [], ["nothing to do"]
 
 
@@ -1453,13 +1457,16 @@ class Host:
 
 @dataclass(frozen=True, slots=True)
 class Status(ops.Result):
-    """The picture (spec 009, D-201): the verdict, STUCK, WAITS ON YOU, WORKING or IDLE, with its
+    """The picture (spec 009, D-201): the verdict, STUCK, WAITS ON YOU, WORKING or IDLE, whether every
+    part of the facts it stands on was read and the names of those never read (#3965), with its
     reasons and their fixes or what is going on instead, the summary's lines, whether a row needs
     action, which sets exit 1 (S-169-31, S-009-14), the watch's rows and this host's, every stage's
     level, this host's checks, what the reads had to say beside them, and the config's refused keys"""
 
     repo: str
     verdict: str
+    complete: bool
+    unread: tuple[str, ...]
     action: bool
     reasons: tuple[Reason, ...]
     working: tuple[str, ...]
@@ -1852,6 +1859,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
             flight=flight,
             launched=launched,
             landed_titles=titled,
+            unread=tuple(str(part["part"]) for part in found.parts if part["at"] is None),
         )
     wait = waiting(facts)
     bot = known_bot(gate, agents, state, host.home)
@@ -1865,6 +1873,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         NAME,
         repo,
         said.verdict.text,
+        not facts.unread,
+        facts.unread,
         any(r.action for r in rows),
         tuple(said.reasons),
         tuple(said.working),

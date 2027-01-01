@@ -235,6 +235,8 @@ def test_s169_31_json_is_one_object_with_the_verdict_its_reasons_and_the_stages(
         "command",
         "repo",
         "verdict",
+        "complete",  # #3965
+        "unread",
         "action",
         "reasons",
         "working",
