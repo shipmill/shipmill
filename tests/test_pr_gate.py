@@ -1267,6 +1267,24 @@ def test_3600_a_failed_ci_job_of_the_same_release_run_stays_red(tmp_path: Path) 
     assert proc.stdout.splitlines()[1:] == ["  base: red: ci / test failed on main@ba5e012"]
 
 
+# #3957: a dispatched run of the release workflow may test another line's tree (a hotfix), though
+# GitHub records it on the base's head, whose own push CI tests its code: every job of it is the release's
+
+
+@pytest.mark.parametrize("name", ["ci / test", "ci / checks / lint", "test"])
+def test_3957_a_failed_ci_job_of_a_dispatched_release_run_is_not_red(tmp_path: Path, name: str) -> None:
+    runs = [base_run("failure", name=name)]
+    proc = gate_on_release_base(tmp_path, runs, workflow_run(900, "workflow_dispatch", "release.yml"))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
+
+
+def test_3957_a_failed_ci_job_of_a_push_started_release_run_stays_red(tmp_path: Path) -> None:
+    runs = [base_run("failure", name="ci / test")]
+    proc = gate_on_release_base(tmp_path, runs, workflow_run(900, "push", "release.yml"))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == ["  base: red: ci / test failed on main@ba5e012"]
+
+
 def test_3600_a_job_named_land_in_another_workflow_stays_red(tmp_path: Path) -> None:
     runs = [base_run("failure", name="land / land")]
     proc = gate_on_release_base(tmp_path, runs, workflow_run(900, "schedule", "nightly.yml"))

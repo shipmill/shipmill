@@ -365,6 +365,31 @@ def test_3600_a_failed_ci_job_of_the_same_release_run_stays_red(tmp_path: Path) 
     assert (reading["state"], reading["failed"]) == ("RERUN_DUE", [{"check": "ci / test", "url": run_url(900)}])
 
 
+# -- #3957: a dispatched run of the release workflow may test another line's tree (a hotfix); the
+# head's own push CI tests its code, so every job of that run fails as the release's ---------------
+
+
+@pytest.mark.parametrize("config", [RELEASE_CONFIG, None], ids=["a config", "no config"])
+@pytest.mark.parametrize("name", ["ci / test", "ci / checks / lint", "land / land"])
+def test_3957_a_failed_job_of_a_dispatched_release_run_reads_green(
+    tmp_path: Path, name: str, config: str | None
+) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name=name)])
+    dispatched(github, 900, "workflow_dispatch", "release.yml")
+    github.config(config)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, GREEN_LINE, "")
+
+
+def test_3957_a_failed_ci_job_of_a_push_started_release_run_stays_red(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="ci / test")])
+    dispatched(github, 900, "push", "release.yml")
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
+
+
 def test_3600_a_job_named_land_in_another_workflow_stays_red(tmp_path: Path) -> None:
     github = GitHubAnswers()
     github.head([job("failure", name="land / land")])
