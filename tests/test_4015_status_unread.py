@@ -211,6 +211,23 @@ def test_s009_55_the_gates_record_dates_a_question_the_cache_has_no_time_of(tmp_
     assert any("the gate's record of the questions wasn't read" in what for what in notices)
 
 
+def test_s009_55_a_record_of_the_questions_the_os_refuses_is_a_note(tmp_path: Path) -> None:
+    """D-55: a record that can't be read is said, never the answer's end, whatever stops the read"""
+    root = checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    save_report(state, replace(REPORT_READ, rows=(), issues=(issue(5, "NEEDS_DECISION"),)))
+    save_decisions(state / DECISIONS, {5: Wait(NOW, None)})
+    (state / DECISIONS).chmod(0)  # a read of it fails with an OSError, not as a malformed record
+    try:
+        given, _ = no_live(tmp_path)
+        answer = shipmill(given, "--repo", str(root), "status", "--json").answer
+    finally:
+        (state / DECISIONS).chmod(0o600)
+    assert "since when 1 question waits" in answer["skipped"]
+    notices = [notice["what"] for notice in answer["machinery"]["notices"]]
+    assert any("the gate's record of the questions wasn't read" in what for what in notices)
+
+
 def test_s009_55_the_time_the_cache_has_comes_before_the_gates(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", GATED)
     state = gated(root)

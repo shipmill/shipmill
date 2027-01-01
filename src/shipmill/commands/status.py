@@ -777,7 +777,7 @@ def first_seen(state: Path, notes: list[str]) -> dict[int, dt.datetime]:
     question the item cache has no time of. A record that can't be read is a note (D-55)"""
     try:
         return {number: wait.since for number, wait in load_decisions(state / DECISIONS).items()}
-    except ShipmillError as exc:
+    except (ShipmillError, OSError) as exc:
         notes.append(f"the gate's record of the questions wasn't read, so one may have no date: {first_line(exc)}")
         return {}
 
