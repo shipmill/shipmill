@@ -9,7 +9,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from shipmill.domain.gate.check_entries import CheckEntry, head_entries, release_job, released
+from shipmill.domain.gate.check_entries import (
+    CheckEntry,
+    by_workflow,
+    head_entries,
+    release_job,
+    released,
+    shares_a_name,
+)
 from shipmill.domain.gate.merge_verdict import GateError, moment
 from shipmill.domain.grammar import SHORT_OID
 
@@ -109,7 +116,29 @@ def head_checks(branch: str, read: Api) -> HeadChecks:
     path = f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100&filter=all"
     lines = read(["--paginate", path, "--jq", ".check_runs[]"]).splitlines()
     entries += [run_entry(json.loads(line), branch) for line in lines if line.strip()]
+    if shares_a_name(entries):
+        entries = by_workflow(entries, workflows_of(sha, branch, read))
     return HeadChecks(sha, tuple(head_entries(entries)))
+
+
+def workflows_of(sha: str, branch: str, read: Api) -> dict[str, tuple[str, str]]:
+    """Each check suite of a commit's workflow runs, as an entry's group, and its workflow's path and the
+    event that started it (#3958); read only when a check run's name is in two suites, as only then is a run
+    to be replaced"""
+    path = f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&per_page=100"
+    workflows: dict[str, tuple[str, str]] = {}
+    for line in read(["--paginate", path, "--jq", ".workflow_runs[]"]).splitlines():
+        if not line.strip():
+            continue
+        run = json.loads(line)
+        suite = run.get("check_suite_id") if isinstance(run, dict) else None
+        event = run.get("event", "") if isinstance(run, dict) else None
+        if not isinstance(suite, int) or not isinstance(run.get("path"), str) or not run["path"]:
+            raise GateError(f"a workflow run on {branch}'s head is not {{check_suite_id, path}}: {run!r}")
+        if not isinstance(event, str):
+            raise GateError(f"a workflow run on {branch}'s head names no event: {run!r}")
+        workflows[suite_of(suite)] = (run["path"], event)
+    return workflows
 
 
 def not_released(

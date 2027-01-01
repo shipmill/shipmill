@@ -434,6 +434,85 @@ def test_2198_a_malformed_environments_table_stops_the_reading(tmp_path: Path) -
     assert "environments" in refusal(proc)
 
 
+# -- #3958: an Actions job is one check per workflow, whatever run of it; the newest run counts ----
+
+
+def runs_of(github: GitHubAnswers, *runs: tuple[int, str]) -> None:
+    """The head's workflow runs, (run, its workflow's path), each in a check suite of its own"""
+    listed = [{**workflow_run(run), "path": path} for run, path in runs]
+    github.lines(f"{API}/actions/runs?head_sha={HEAD}&per_page=100", listed)
+
+
+def test_3958_a_newer_passing_run_of_the_workflow_replaces_an_older_failed_one(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure"), job("success", run=910, job_id=911, started="2026-11-19T09:00:00Z")])
+    runs_of(github, (900, ".github/workflows/ci.yml"), (910, ".github/workflows/ci.yml@refs/heads/main"))
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, GREEN_LINE, "")
+
+
+def test_3958_a_failed_newest_run_of_the_workflow_stays_red(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("success"), job("failure", run=910, job_id=911, started="2026-11-19T09:00:00Z")])
+    runs_of(github, (900, ".github/workflows/ci.yml"), (910, ".github/workflows/ci.yml"))
+    github.attempt(910, 1)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(910)}\n"), proc.stderr
+
+
+def test_3958_a_rerun_of_the_newest_run_after_a_failure_reads_pending(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure"), job(None, "in_progress", run=910, job_id=911, started="2026-11-19T09:00:00Z")])
+    runs_of(github, (900, ".github/workflows/ci.yml"), (910, ".github/workflows/ci.yml"))
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"PENDING main@{at(0)}\npending: {run_url(910)}\n"), proc.stderr
+
+
+@pytest.mark.parametrize("newest", ["cancelled", "skipped"])
+@pytest.mark.parametrize("newer_first", [False, True])
+def test_3958_a_newer_run_with_no_result_leaves_an_older_failure_standing(
+    tmp_path: Path, newest: str, newer_first: bool
+) -> None:
+    """Only a newer run's real result replaces an older failure: a job it cancelled or skipped never ran the
+    head's code, so the failure still reads as origin/main reads it"""
+    github = GitHubAnswers()
+    listed = [job("failure"), job(newest, run=910, job_id=911, started="2026-11-19T09:00:00Z")]
+    github.head(listed[::-1] if newer_first else listed)
+    runs_of(github, (900, ".github/workflows/ci.yml"), (910, ".github/workflows/ci.yml"))
+    github.attempt(900, 1)
+    github.attempt(910, 1)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
+
+
+def test_3958_a_job_of_the_same_name_in_another_workflow_is_another_check(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure"), job("success", run=910, job_id=911, started="2026-11-19T09:00:00Z")])
+    runs_of(github, (900, ".github/workflows/ci.yml"), (910, ".github/workflows/nightly.yml"))
+    github.attempt(900, 1)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
+
+
+@pytest.mark.parametrize("dispatched_ends", ["success", "failure"])
+def test_3958_a_dispatched_release_run_never_hides_a_push_started_failure(tmp_path: Path, dispatched_ends: str) -> None:
+    """A dispatched release run may test another line's tree (#3957), so its ci job, pass or fail, never
+    replaces the failed ci job of a push-started run of the same workflow, which tests the head"""
+    github = GitHubAnswers()
+    name = "ci / test"
+    later = "2026-11-19T09:00:00Z"
+    github.head([job("failure", name=name), job(dispatched_ends, name=name, run=910, job_id=911, started=later)])
+    release = ".github/workflows/release.yml"
+    listed = [{**workflow_run(900), "path": release, "event": "push"}]
+    listed.append({**workflow_run(910), "path": release, "event": "workflow_dispatch"})
+    github.lines(f"{API}/actions/runs?head_sha={HEAD}&per_page=100", listed)
+    dispatched(github, 900, "push", "release.yml")
+    dispatched(github, 910, "workflow_dispatch", "release.yml")
+    github.config(None)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stdout
+
+
 # -- S-079-3: CULPRIT, CANDIDATES, and NO_GREEN -----------------------------------------------
 
 

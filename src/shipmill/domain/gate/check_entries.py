@@ -3,7 +3,7 @@ status (`CheckEntry`, which `forge.check_reads` makes), the newest run of each, 
 after a failure, which one a `repairs=` URL names (D-75), and which failure is a release's rather than the
 head's (`released`). Both read a base by these rules, so they never disagree on it"""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
@@ -17,7 +17,7 @@ _NEVER = datetime.min.replace(tzinfo=UTC)
 class CheckEntry:
     """A run of a check, or a commit status, whose name is its context and whose conclusion its state.
     group tells two checks of one name apart: a run's workflow, or its check suite, which a rerun of
-    its jobs stays in"""
+    its jobs stays in, until `by_workflow` names the suite's workflow"""
 
     name: str
     conclusion: str
@@ -92,11 +92,36 @@ class CheckEntry:
         return False
 
 
+def shares_a_name(entries: Iterable[CheckEntry]) -> bool:
+    """Whether a check run of one name is in more than one group, the one case `by_workflow` changes"""
+    groups: dict[str, str] = {}
+    return any(groups.setdefault(e.name, e.group) != e.group for e in entries if not e.commit_status)
+
+
+def by_workflow(entries: Iterable[CheckEntry], workflows: Mapping[str, tuple[str, str]]) -> list[CheckEntry]:
+    """Each Actions job grouped by its workflow's path, its `@ref` dropped, and the event that started its
+    run, not by the check suite workflows maps to that (path, event) (#3958): each workflow_dispatch run has a
+    suite of its own, so a newer run of the job on the commit replaces an older one. The event stays in the
+    group, as a dispatched release run may test another line's tree (#3957) and must never replace a
+    push-started run's failure on the head. A rerun's attempts share the run, so they still group; a commit
+    status, and a check run of a suite no workflow run holds (another app's), keep their group"""
+    return [
+        replace(e, group=_workflow_group(*workflows[e.group])) if not e.commit_status and e.group in workflows else e
+        for e in entries
+    ]
+
+
+def _workflow_group(path: str, event: str) -> str:
+    return f"workflow {path.split('@', 1)[0]} on {event}"
+
+
 def newest_entries(entries: Iterable[CheckEntry]) -> list[CheckEntry]:
     """One entry per check: a commit checked twice (a pull request closed and reopened) lists both runs,
     and only the newest counts (#962). The later start wins; without both starts the later entry does,
     except that a run not started and not done is never replaced by a started one, so a run in flight is
-    never hidden behind an older pass wherever GitHub lists it"""
+    never hidden behind an older pass wherever GitHub lists it. Across two workflow runs of a job, one that
+    ended with no result (cancelled, skipped) never replaces one that did, so a newer run's real result
+    replaces an older failure but a job it cancelled or skipped leaves the failure standing"""
     newest: dict[tuple[bool, str, str], CheckEntry] = {}
     for entry in entries:
         kept = newest.get(entry.key)
@@ -105,7 +130,15 @@ def newest_entries(entries: Iterable[CheckEntry]) -> list[CheckEntry]:
     return list(newest.values())
 
 
+def _no_result(entry: CheckEntry) -> bool:
+    """It completed neither passed nor failed: cancelled, skipped, neutral or stale"""
+    return entry.done and entry.conclusion != "SUCCESS" and not entry.red
+
+
 def _replaces(entry: CheckEntry, kept: CheckEntry) -> bool:
+    runs = entry.workflow_run, kept.workflow_run
+    if None not in runs and runs[0] != runs[1] and _no_result(entry) != _no_result(kept):
+        return _no_result(kept)
     if entry.started is None:
         return True
     return kept.done if kept.started is None else entry.started >= kept.started

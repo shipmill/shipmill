@@ -167,7 +167,7 @@ def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> No
             print(json.dumps(runs))
             return
         for run in runs if isinstance(runs, list) else [runs]:  # every page, one {conclusion} a line (#3258)
-            print(json.dumps({"conclusion": run} if isinstance(runs, list) else run))
+            print(json.dumps(run if isinstance(run, dict) else {"conclusion": run}))  # or a whole run (#3958)
     elif args[:2] == ["issue", "view"]:  # an issue a fork's PR closes, by its URL (D-218)
         print(json.dumps({"labels": fake.get("issue_labels", {}).get(args[2], [])}))
     elif args[:2] == ["pr", "diff"]:
@@ -1147,16 +1147,44 @@ def test_1310_a_base_check_rerunning_a_failure_is_pending(tmp_path: Path, rerun:
             [base_run("failure", run=910), base_run(None, "in_progress", run=900, job=905, started=LATER)],
             1,
             [RED],
-            id="a failure in another check suite is its own check",
+            id="a failure in another workflow is its own check",
         ),
     ],
 )
 def test_1310_a_rerun_of_no_failure_keeps_the_verdict(
     tmp_path: Path, runs: list[dict[str, Any]], code: int, lines: list[str]
 ) -> None:
-    proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base={"check_runs": runs})
+    workflows = base_workflows((900, "ci.yml"), (910, "nightly.yml"))
+    proc = run_gate(
+        tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base={"check_runs": runs}, head_runs=workflows
+    )
     assert proc.returncode == code, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == lines
+
+
+def base_workflows(*runs: tuple[int, str]) -> dict[str, Any]:
+    """The base head's workflow runs, (run, its workflow's file), each in a check suite of its own, as
+    `actions/runs?head_sha=` lists them"""
+    listed = [{"id": run, "check_suite_id": run + 7, "path": f".github/workflows/{name}"} for run, name in runs]
+    return {BASE_SHA: listed}
+
+
+def test_3958_a_newer_run_of_the_same_workflow_after_a_failure_is_pending(tmp_path: Path) -> None:
+    runs = [base_run("failure", run=910), base_run(None, "in_progress", run=900, job=905, started=LATER)]
+    workflows = base_workflows((900, "ci.yml"), (910, "ci.yml"))
+    proc = run_gate(
+        tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base={"check_runs": runs}, head_runs=workflows
+    )
+    assert (proc.returncode, proc.stdout) == (gate.PENDING, MAIN_PENDING + RERUN + "\n"), proc.stderr
+
+
+def test_3958_a_newer_passing_run_of_the_same_workflow_clears_the_base(tmp_path: Path) -> None:
+    runs = [base_run("failure", run=910), base_run("success", run=900, job=905, started=LATER)]
+    workflows = base_workflows((900, "ci.yml"), (910, "ci.yml"))
+    proc = run_gate(
+        tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base={"check_runs": runs}, head_runs=workflows
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
 
 
 def test_1310_a_red_pr_on_a_rerunning_base_stays_failed(tmp_path: Path) -> None:
