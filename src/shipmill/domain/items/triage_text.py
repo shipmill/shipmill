@@ -10,7 +10,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SPEC_FILE, SPEC_STATUS, SPEC_TITLE
-from shipmill.domain.items import answers, item_marks, readings
+from shipmill.domain.items import item_marks, readings
 from shipmill.domain.items.answers import Maintainers, Turn, open_question, standing
 from shipmill.domain.items.item import Remark
 from shipmill.domain.items.item_rules import (
@@ -38,6 +38,7 @@ from shipmill.domain.items.item_rules import (
     upstream_note,
     vetoed,
     waiting_rule,
+    waits,
 )
 from shipmill.domain.items.item_text import (
     Ref,
@@ -148,10 +149,7 @@ def waits_on_decision(
     open question, a withdrawn one left out, is settled (`answers.settled`): an earlier repeat's
     answer counts only at the same head, or where both name none, as the merge gate reads it
     (D-182, #3959); with no question at all, a person parked it, so it waits too"""
-    said = _with_body(body, turns(comments, bot_login))
-    kept = [said[i] for i in standing(said)]
-    asked = open_question(kept, bot_login)
-    return asked is None or not answers.settled(kept, asked, maintainers)
+    return waits(_with_body(body, turns(comments, bot_login)), bot_login, maintainers)
 
 
 def closed_vetoed(
