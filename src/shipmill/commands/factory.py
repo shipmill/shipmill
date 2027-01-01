@@ -19,7 +19,7 @@ from pathlib import Path
 from shipmill import cli_command, ops, policy
 from shipmill.commands import arguments
 from shipmill.commands.state_watch import Asked as WatchAsked
-from shipmill.commands.status import Config, again_here
+from shipmill.commands.status import Config
 from shipmill.commands.status import Host as StatusHost
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.checkout import Main
@@ -52,12 +52,13 @@ from shipmill.ops.host_checks import (
     row_fix,
     sessions_check,
     shipmill_check,
+    with_again,
 )
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick
 from shipmill.store.gate_records import PRUNE, load_prune
-from shipmill.store.kept_facts import load_open
+from shipmill.store.kept_facts import kept_items, load_open
 from shipmill.store.launchd_jobs import read_job
 from shipmill.store.launches import RECORD, load_launches, running_launches
 
@@ -177,13 +178,13 @@ def reads_of(
             functools.partial(inspect, uid=host.uid),
         )
         read = with_tick(read, state)
-        opened = None
-        if state is not None and read.hands:  # #4028: what the gate's items are, as kept here: no call to GitHub
-            try:
-                opened = load_open(state, repo, host.mounts)
-            except ShipmillError:  # a cache: without it the line says that a hand's time isn't known
-                opened = None
-        return again_here(read, repo, state, opened, host, now)
+        if state is None or not read.hands:
+            return read
+        try:  # #4028: what the gate's items are, as kept here, with no call to GitHub
+            opened = load_open(state, repo, host.mounts)
+        except ShipmillError:  # a cache: without it the line says that an item's time isn't known
+            opened = None
+        return with_again(read, kept_items(state, repo, read.hands, opened, host.mounts), now)
 
     def main() -> Main:
         branch = landing_branch(repo, config().settings)

@@ -4,11 +4,13 @@ of the open items (D-211). It reads files alone, never GitHub.
 """
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.kept_report import IssueReadings, Kept, Open
+from shipmill.domain.gate.taken_again import KeptItems
 from shipmill.domain.gate.triage_line import issue_of
 from shipmill.domain.gate.watch_feedback import with_named
 from shipmill.domain.grammar import zoned as moment
@@ -17,7 +19,7 @@ from shipmill.domain.items.triage_patch import KEPT
 from shipmill.domain.items.triage_rows import printed_json
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.reference import ItemRef
-from shipmill.store.cache import Cache, NoReads
+from shipmill.store.cache import Cache, NoReads, kept_facts
 from shipmill.store.files import NAME
 from shipmill.store.gate_snapshot import SNAPSHOT, snapshot_of, snapshot_roles
 from shipmill.store.kept_report import load_report, load_walk
@@ -60,6 +62,18 @@ def load_open(folder: Path, repo: str, mounts: Callable[[], str]) -> Open | None
         return Open(at, listing, pulls)
     finally:
         cache.close()
+
+
+def kept_items(
+    state: Path, repo: str, hands: Iterable[str], opened: Open | None, mounts: Callable[[], str]
+) -> KeptItems:
+    """#4028: what this host keeps of the items the gate handed out, by its hands' keys, for `status` and `factory` to
+    say when it takes each again. opened: the open items' list. An item cache that can't be read leaves it unknown"""
+    refs = [ItemRef(repo, found[1]) for found in map(hand_subject, hands) if found is not None]
+    given = {ref.number: known.updated_at for ref, known in kept_facts(state, refs, mounts()).facts.items()}
+    updated = {number: moment(at, "updated_at") for number, at in given.items() if at is not None}
+    listing, at = (None, None) if opened is None else (opened.listing, opened.at)
+    return KeptItems(listing, at, updated)
 
 
 def load_kept(state: Path, repo: str, mounts: Callable[[], str]) -> Kept:

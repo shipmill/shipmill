@@ -45,7 +45,6 @@ from shipmill.domain.gate.app_tokens import BOT_IDS
 from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
 from shipmill.domain.gate.gate_history import Keyed
 from shipmill.domain.gate.gate_records import InFlight, Running
-from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.kept_report import Kept, KeptPull, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.status_report import (
@@ -67,7 +66,6 @@ from shipmill.domain.gate.status_report import (
     WaitsOnYou,
 )
 from shipmill.domain.gate.status_schema import schema
-from shipmill.domain.gate.taken_again import KeptItems
 from shipmill.domain.gate.triage_line import issue_of as issue_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import zoned as moment
@@ -131,7 +129,7 @@ from shipmill.store.gate_job import (
 )
 from shipmill.store.gate_records import HANDED, PRUNE, TICKS, in_flight_of, load_prune
 from shipmill.store.gates import app_login
-from shipmill.store.kept_facts import load_kept, load_open
+from shipmill.store.kept_facts import kept_items, load_kept, load_open
 from shipmill.store.kept_report import load_goals, save_report
 from shipmill.store.launches import RECORD, load_launches
 from shipmill.store.live_sessions import running_of
@@ -609,20 +607,6 @@ def dead_sessions(repo: str, gate: Gate) -> tuple[WatchRow, ...]:
     return tuple(watch_host.dead_rows(watch_host.gate_label(repo), text, str(log), os.getuid()))
 
 
-def again_here(gate: Gate, repo: str, state: Path | None, opened: Open | None, host: Host, now: dt.datetime) -> Gate:
-    """#4028: the gate with when it takes each item it handed out again, as its walk decides it, from what this host
-    keeps of them (D-211), for `status` and `factory` alike. opened: the open items' list. An item cache that can't be
-    read leaves an item's answer unknown"""
-    if state is None or not gate.hands:
-        return gate
-    refs = [ItemRef(repo, found[1]) for found in map(hand_subject, gate.hands) if found is not None]
-    facts = kept_facts(state, refs, host.mounts()).facts
-    given = {ref.number: known.updated_at for ref, known in facts.items()}
-    updated = {number: moment(at, "updated_at") for number, at in given.items() if at is not None}
-    listing, at = (None, None) if opened is None else (opened.listing, opened.at)
-    return with_again(gate, KeptItems(listing, at, updated), now)
-
-
 RETRY_HOURS = 24  # [agents] retry_hours' default, for a repo without [agents]
 
 
@@ -966,7 +950,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         health = kept.open if answered else fresh_list  # a live read never says how things stood before it
         opened = health or kept.open
         listed = {} if opened is None else opened.listing.items
-        gate = again_here(gate, repo, state, opened, host, now)
+        if state is not None and gate.hands:
+            gate = with_again(gate, kept_items(state, repo, gate.hands, opened, host.mounts), now)
         rows, failed = host_rows(repo, top, now, host, needs.host_sections)
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
         if "plugin" in failed:
