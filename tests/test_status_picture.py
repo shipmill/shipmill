@@ -554,6 +554,7 @@ def test_s009_16_the_whole_summary_reads_as_the_spec_shows_it() -> None:
         "  goals: 1",
         "    G-1 unread, by 2027-02-28, 1 open: a repository runs the loop",
         "  last landed: not recorded here",
+        "  default branch: main, checks not read",
         "  releases: ok",
         "  machinery: ok",
         "  oldest fact: 2026-10-07 12:00Z",
@@ -674,7 +675,7 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
         Pull(7, True, MergeState.DRAFT, "main"),
     ]
     text = lines(facts(*rows, issues=issues, pulls=pulls))
-    assert text[2:18] == [
+    assert text[2:19] == [
         "  running: nothing",
         "  waits on you: 2 (2 answer)",
         f"    answer: {URL}/issues/6",
@@ -690,6 +691,7 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
         f"    triage: {URL}/issues/5",
         "  goals: none",
         "  last landed: not recorded here",
+        "  default branch: main, checks not read",
         "  releases: ok",
     ]
     assert not any("?q=" in line for line in text)

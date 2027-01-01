@@ -61,8 +61,8 @@ from shipmill.store import verdict_row
 # login and extraction version an items row's facts were extracted with (#3098, S-158-31); 26 a goal
 # row's end as its typed fields, its date and reason (spec 166 build 4, M-1); 27 an issue's +1 logins
 # and what it blocks (spec 165, S-165-4, S-165-5); 28 a hash of each ask a question names (S-160-18, S-171-46);
-# 29 drops an issue's +1 logins (D-262)
-SCHEMA = 29
+# 29 drops an issue's +1 logins (D-262); 30 a pull request's goals, as its plan names them (#3992)
+SCHEMA = 30
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
@@ -72,7 +72,9 @@ SCHEMA = 29
 EXTRACTION = 4
 
 
-LISTING_VERSION = 1  # D-211: the shape of a kept listing's record, part of its key
+# D-211: the shape of a kept listing's record, part of its key; 2 has when a pull request was opened and
+# whether it conflicts (#3992)
+LISTING_VERSION = 2
 
 
 # The codec: one items row and its links rows per model.ItemFacts, and back. Every column is
@@ -344,6 +346,7 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
             "merge": pull.merge.value,
             "rollup": None if pull.rollup is None else pull.rollup.value,
             "fork": pull.fork,
+            "serves": list(pull.serves),
         },
     }
     row: dict[str, object] = {
@@ -440,6 +443,7 @@ def parsed(
             MergeState(pull["merge"]),
             None if pull["rollup"] is None else Rollup(pull["rollup"]),
             bool_of(pull["fork"], "fork"),
+            tuple(text_of(goal, "a pull request's goal") for goal in pull["serves"]),
         ),
         blocked_by=tuple(ItemRef.parse(r) for r in rest["blocked_by"]),
         pulls=tuple(pull_of(p) for p in rest["pulls"]),
@@ -557,6 +561,8 @@ def listing_record(listing: Listing) -> str:
                     "rollup": None if i.rollup is None else i.rollup.value,
                     "branch": i.branch,
                     "fork": i.fork,
+                    "opened": None if i.opened is None else i.opened.isoformat(),
+                    "conflicts": i.conflicts,
                 }
                 for _, i in sorted(listing.items.items())
             ],
@@ -590,6 +596,7 @@ LISTING_KEYS = frozenset({"default", "items"})
 HEAD_KEYS = frozenset({"branch", "commit", "rollup"})
 LISTED_KEYS = frozenset(
     {"number", "kind", "title", "updated", "labels", "blockers", "head", "rollup", "branch", "fork"}
+    | {"opened", "conflicts"}
 )
 BLOCKER_KEYS = frozenset({"repo", "number", "closed", "closed_at", "source"})
 
@@ -646,6 +653,8 @@ def listing_of(text: str) -> Listing:
                 None if rollup is None else Rollup(rollup),
                 optional(i["branch"], "a kept listed item's branch"),
                 bool_of(i["fork"], "a kept listing's fork"),
+                None if i["opened"] is None else moment(i["opened"], "a kept listed item's opened"),
+                None if i["conflicts"] is None else bool_of(i["conflicts"], "a kept listed item's conflicts"),
             )
             items[listed.number] = listed
     except (ValueError, ShipmillError) as error:

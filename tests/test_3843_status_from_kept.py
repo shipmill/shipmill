@@ -175,11 +175,12 @@ def test_s009_29_the_answer_matches_the_live_reads_on_the_same_facts(tmp_path: P
     given, _ = no_live(tmp_path, now=lambda: NOW + HOUR)
     kept = shipmill(given, *asked)
     assert fresh.code == kept.code == 1
-    # all but the notices, the kept one's saying the open items weren't listed
-    for key in fresh.answer.keys() - {"machinery"}:
+    # all but the notices, each saying the open items weren't listed, and the runs a kept answer skips (#3992)
+    for key in fresh.answer.keys() - {"machinery", "skipped"}:
         assert kept.answer[key] == fresh.answer[key], key
     assert kept.answer["machinery"]["problems"] == fresh.answer["machinery"]["problems"]
-    assert [n for n in notices(kept) if "weren't listed" not in n] == notices(fresh)
+    listed, unlisted_ = ([n for n in notices(ran) if "weren't listed" not in n] for ran in (kept, fresh))
+    assert listed == unlisted_
 
 
 def test_s009_29_an_accepted_opportunity_asks_for_no_accept_by_either_read(tmp_path: Path) -> None:
@@ -251,7 +252,7 @@ def test_3843_without_a_full_read_the_release_is_not_called_ok(tmp_path: Path) -
     given, _ = no_live(tmp_path)
     answer = shipmill(given, "--repo", str(root), "status", "--json").answer
     assert (answer["releases"], answer["complete"]) == ("unread", False)
-    assert answer["unread"] == ["goals, plans, stalled chains and the rest"]
+    assert answer["unread"] == ["goals, plans, stalled chains and the rest", "the open items' list"]
 
 
 def test_3843_a_live_read_that_cant_be_kept_still_answers(tmp_path: Path) -> None:

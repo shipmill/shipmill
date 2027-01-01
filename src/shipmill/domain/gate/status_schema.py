@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 
 from shipmill.domain.gate.status_report import (
+    CommitChecks,
     GoalState,
     On,
     Releases,
@@ -47,6 +48,14 @@ def flag(said: str) -> Schema:
     return {"type": "boolean", "description": said}
 
 
+def flag_or_null(said: str) -> Schema:
+    return {"type": ["boolean", "null"], "description": said}
+
+
+def serves(said: str) -> Schema:
+    return {"type": ["array", "null"], "items": {"type": "string"}, "description": said}
+
+
 def ref(name: str) -> Schema:
     return {"$ref": f"#/$defs/{name}"}
 
@@ -79,6 +88,14 @@ def split(kinds: Iterable[StrEnum]) -> Schema:
     }
 
 
+CHECKS = (
+    "green: all of them passed. red: one failed. running: one still runs or waits, and none is known to have failed."
+    " none: no check ran on it. unread: no read here covers it"
+)
+SERVES = (
+    "The goals of the direction it serves, as G-n: an issue's by triage's newest verdict, a pull request's by its plan"
+    " and by the issues counted in its place. Empty when they name none, null when no read here says"
+)
 DEFS: Mapping[str, Schema] = {
     "ref": {"type": "string", "pattern": r"^[^/\s]+/[^/#\s]+#[1-9][0-9]*$", "description": "owner/name#N"},
     "time": {"type": "string", "format": "date-time"},
@@ -102,7 +119,20 @@ DEFS: Mapping[str, Schema] = {
         ),
         step=text("How to take it: the command, the link or the words"),
         frees=count("The open items that wait behind it, through any number of links"),
-        since=or_null("time", "When its question was asked, null when not known or not a question"),
+        since=or_null(
+            "time",
+            "Since when it waits: when its question was asked, or for a merge when its pull request was opened; null"
+            " for any other step, or when not known",
+        ),
+        pull_request=or_null("pull_request", "How its open pull request stands; null for a step about none"),
+        serves=serves(SERVES),
+    ),
+    "pull_request": fields(
+        "Whether an open pull request is fit to merge; it doesn't say that somebody reviewed it",
+        checks=values(CommitChecks, f"The checks of its newest commit. {CHECKS}"),
+        conflicts=flag_or_null(
+            "Whether it conflicts with its base branch; null when no read here says, or GitHub hasn't worked it out yet"
+        ),
     ),
     "wait": fields(
         "One open item that waits on something else",
@@ -132,6 +162,8 @@ DEFS: Mapping[str, Schema] = {
             "gate: a tick of the gate starts it. session: a session is on it now. nobody: no gate takes it as"
             " things are, so someone starts it by hand",
         ),
+        why=text_or_null("Why nobody takes it; null when the gate or a session does"),
+        serves=serves(SERVES),
     ),
     "goal": fields(
         "An open goal of the direction, docs/product.md",
@@ -145,10 +177,13 @@ DEFS: Mapping[str, Schema] = {
         ),
         reading=text_or_null("The measure's last value"),
         by=text_or_null("Its horizon, a date or a release; null for a standing measure"),
-        open_work=or_null("open_work", "The open items triage says serve it; null when this host keeps none of them"),
+        open_work=or_null("open_work", "The open items that serve it; null when no read here says the goals of any"),
     ),
     "open_work": fields(
-        "The open items that serve a goal", total=count(TOTAL), refs=many("ref", f"{FIRST}, the newest first")
+        "The open items that serve a goal: issues by triage's newest verdict, pull requests by their plan. An"
+        " issue left out because its open pull request is counted instead (folded) counts as that pull request",
+        total=count(TOTAL),
+        refs=many("ref", f"{FIRST}, the newest first"),
     ),
     "landed": fields(
         "A merged pull request",
@@ -181,9 +216,18 @@ DEFS: Mapping[str, Schema] = {
         by_kind=split(WorkKind),
         items=many("work", FIRST),
     ),
-    "running": many("run", "What runs now: the gate's sessions, and on a live read (--fresh) the workflow runs"),
+    "running": many(
+        "run",
+        "What runs now: the gate's sessions, and on a live read (--fresh) the workflow runs; skipped names those when"
+        " they weren't read",
+    ),
     "goals": many("goal", "The direction's open goals, in its order; none without a direction"),
     "last_landed": or_null("landed", "The newest pull request the gate saw merge; null when it recorded none"),
+    "default_branch": fields(
+        "The branch pull requests land on: GitHub's default branch, or the config's when ci is unread",
+        name=text("Its name"),
+        ci=values(CommitChecks, f"The checks of its newest commit. {CHECKS}"),
+    ),
     "releases": values(
         Releases,
         "off: turned off in the config, by choice. none: the repository has no release policy or workflow. ok: nothing"
@@ -195,7 +239,15 @@ DEFS: Mapping[str, Schema] = {
         problems=many("problem", "What stops the factory or breaks what it delivers, each a reason for STUCK"),
         notices=many("problem", "Worth knowing, never a verdict, such as a newer shipmill release"),
     ),
-    "complete": flag("Whether every part was read and every open item is placed"),
+    "complete": flag("Whether every part was read and every open item is placed; skipped doesn't count"),
+    "skipped": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "What this run left out rather than ask GitHub for it, so the answer says nothing of it: the"
+        " workflow runs, and how many open items have goals no read here kept, which open_work then leaves out. It"
+        " changes neither complete nor the verdict. `status --fresh` reads the runs and each pull request's goals; an"
+        " issue's come with the gate's next read of it",
+    },
     "unread": {
         "type": "array",
         "items": {"type": "string"},
@@ -213,7 +265,8 @@ def whole() -> Schema:
     """The whole answer. Each open item is counted once, in waits_on_you, waits_on_others, next, folded or unplaced"""
     return fields(
         "The whole answer. Each open item is counted exactly once, whatever the limit: in waits_on_you,"
-        " waits_on_others, next, folded or unplaced",
+        " waits_on_others, next, folded or unplaced. Not covered: the repository's security alerts, which status"
+        " never reads",
         **HEAD,
         verdict=values(
             StatusVerdict,
@@ -229,6 +282,7 @@ def whole() -> Schema:
         **{section.value: ref(section.value) for section in Section},
         complete=ref("complete"),
         unread=ref("unread"),
+        skipped=ref("skipped"),
         folded=count("Open issues left out because the open pull request that closes them is counted instead"),
         unplaced=count("Open items no read has placed yet; complete is false while there are any"),
         oldest_fact_at=or_null("time", "When the oldest fact used here was read; null when nothing was"),
@@ -243,6 +297,8 @@ def section(named: Section) -> Schema:
         **{named.value: ref(named.value)},
         complete=ref("complete"),
         unread=ref("unread"),
+        skipped=ref("skipped"),
+        oldest_fact_at=or_null("time", "When the oldest fact used here was read; null when nothing was"),
     )
 
 

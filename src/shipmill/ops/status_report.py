@@ -19,6 +19,8 @@ from shipmill.domain.gate.gate_records import InFlight, Running
 from shipmill.domain.gate.item_identity import hand_subject
 from shipmill.domain.gate.kept_report import KeptPull
 from shipmill.domain.gate.status_report import (
+    CommitChecks,
+    DefaultBranch,
     Goal,
     GoalState,
     LastLanded,
@@ -29,6 +31,7 @@ from shipmill.domain.gate.status_report import (
     OpenWork,
     OthersWait,
     Problem,
+    PullHealth,
     Releases,
     Report,
     RunKind,
@@ -43,7 +46,7 @@ from shipmill.domain.gate.status_report import (
     shortened,
 )
 from shipmill.domain.gate.triage_line import TriageIssue, waits_on
-from shipmill.domain.gate.watch_plans import GoalReading, goal_readings, plan_tokens
+from shipmill.domain.gate.watch_plans import GoalReading, direction_due_goals, goal_readings, plan_tokens
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import CHECK_WAITS_UNTIL, HELD_HEAD, NAMED_NUMBER, OPEN_LISTED, PROJECT_WORK, WINDOW_UNTIL
 from shipmill.domain.items import label as label_names
@@ -52,10 +55,13 @@ from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.goal_state import passed_since
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.item_rules import GOAL_PROPOSAL_NOTE, POOL_REVIEW_NOTE, SELF_FOUND_NOTE
 from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.listing import Listed
 from shipmill.domain.items.step import Step as StepKind
 from shipmill.domain.items.triage_states import states
+from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.host_checks import (
     Check,
@@ -246,8 +252,11 @@ class Facts:
     landed_titles: Mapping[int, str] = field(default_factory=dict)  # #3948: as landed.json keeps them
     goals: tuple[GoalSeen, ...] = ()
     goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
-    serves: Mapping[int, tuple[str, ...]] | None = None  # the goals triage says each open item serves; None: unread
+    serves: Mapping[int, tuple[str, ...]] | None = None  # the goals each open item serves, as cached; None: unread
     asked: Mapping[int, dt.datetime] = field(default_factory=dict)  # #3943: when each question was asked, as cached
+    requests: Mapping[int, Listed] = field(default_factory=dict)  # #3992: the open pull requests as the list has them
+    base: BaseHead | None = None  # #3992: the default branch's head, as the same list read it; None: unread
+    skipped: tuple[str, ...] = ()  # #3992: what this run left out on purpose
     unread: tuple[str, ...] = ()  # the parts no read here covers
     oldest: dt.datetime | None = None
     notes: tuple[str, ...] = ()  # what the reads had to say beside the facts
@@ -332,8 +341,11 @@ class Agents:
     tier: int = 6
 
 
+@dataclass(frozen=True, slots=True)
 class Folded:
-    """Its open pull request is counted in its place"""
+    """Its open pull request, one of into, is counted in its place"""
+
+    into: tuple[int, ...]
 
 
 class Unplaced:
@@ -409,7 +421,7 @@ class Placing:
             return found
         linked = [ref for ref in waits_on(self.repo, issue) if ref.number in self.pulls and self.own(ref)]
         if linked and issue.state in ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"):
-            return Folded()
+            return Folded(tuple(ref.number for ref in linked))
         if number in self.offered:  # no UPGRADE_PENDING row: put off, or its pull request is open (S-014-10)
             return Theirs(On.NOTHING)
         return self.by_state(issue)
@@ -561,6 +573,40 @@ def waits_of(facts: Facts, places: Mapping[int, Where]) -> dict[ItemRef, tuple[I
     return found
 
 
+CHECKED: Mapping[Rollup | None, CommitChecks] = {
+    Rollup.SUCCESS: CommitChecks.GREEN,
+    Rollup.FAILURE: CommitChecks.RED,
+    Rollup.ERROR: CommitChecks.RED,
+    Rollup.PENDING: CommitChecks.RUNNING,
+    Rollup.EXPECTED: CommitChecks.RUNNING,
+    None: CommitChecks.NONE,
+}
+
+
+def health_of(facts: Facts, number: int) -> PullHealth | None:
+    """#3992: how the open pull request of number stands, as the open items' list has it; None for an issue"""
+    listed = facts.requests.get(number)
+    if listed is not None:
+        return PullHealth(CHECKED[listed.rollup], listed.conflicts)
+    return PullHealth(CommitChecks.UNREAD, None) if any(p.number == number for p in facts.pulls) else None
+
+
+def serves_of(facts: Facts, places: Mapping[int, Where]) -> dict[int, tuple[str, ...]]:
+    """#3992: the goals each item serves, where a read says: an issue's by triage's newest verdict, a pull request's
+    by its plan, and by the verdicts of the issues folded into it, which it is counted for. One that names none so far
+    while a part of it is unread is left out, as unread"""
+    found = dict(facts.serves or {})
+    found |= {p.number: p.serves for p in facts.pulls if p.serves is not None}
+    partly = set()
+    for number, where in places.items():
+        if isinstance(where, Folded):
+            for pull in where.into:
+                if number not in found or pull not in found:
+                    partly.add(pull)
+                found[pull] = tuple(dict.fromkeys((*found.get(pull, ()), *found.get(number, ()))))
+    return {n: goals for n, goals in found.items() if goals or n not in partly}
+
+
 def titles_of(facts: Facts) -> dict[int, str]:
     found = {i.number: i.title for i in facts.issues if i.title is not None}
     found |= {p.number: p.title for p in facts.pulls if p.title is not None}
@@ -632,6 +678,14 @@ ACTIONS = tuple(StepAction)
 def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
     """The maintainer's steps, the one that frees most first, then by the kind of step, then the oldest item"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
+    serves = serves_of(facts, places)
+
+    def since(number: int, action: StepAction) -> dt.datetime | None:
+        if action is StepAction.MERGE:
+            listed = facts.requests.get(number)
+            return None if listed is None else listed.opened
+        return facts.asked.get(number) if action is StepAction.ANSWER else None
+
     found = [
         YourStep(
             ref := ItemRef(facts.repo, n),
@@ -639,7 +693,9 @@ def yours_of(facts: Facts, places: Mapping[int, Where]) -> list[YourStep]:
             where.action,
             where.step,
             behind.get(ref, 0),
-            facts.asked.get(n) if where.action is StepAction.ANSWER else None,
+            since(n, where.action),
+            health_of(facts, n),
+            serves.get(n),
         )
         for n, where in places.items()
         if isinstance(where, Yours)
@@ -661,32 +717,48 @@ def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
     return sorted(found, key=lambda w: (-behind.get(w.ref, 0), -w.ref.number))
 
 
-def gate_takes(facts: Facts) -> bool:
-    """Whether the gate's ticks hand out work: not without [agents], under a hold (D-15), or with its job on this
-    host unloaded (#2592)"""
-    if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
-        return False
-    return not any(check.state is GateState.OFF for check in host_checks(facts))
+def gate_rests(facts: Facts) -> str | None:
+    """Why the gate's ticks hand out no work (#3992): no [agents], a hold (D-15), or its job on this host unloaded
+    (#2592); None when they do"""
+    if facts.gate.agents is None:
+        return f"no gate takes work here: {CONFIG_PATH} has no [agents]"
+    holds = [r.subject for r in facts.rows if r.state == "HOLD"]
+    if holds:
+        return f"the gate is on hold: {', '.join(holds)}"
+    if any(check.state is GateState.OFF for check in host_checks(facts)):
+        return "the gate's job on this host is not loaded"
+    return None
+
+
+IDLE_HAND = "the gate stopped handing it out until it changes"  # spec 061
+GOAL_BY_HAND = "no gate takes a goal's plan or review, so a person starts it"  # D-165
+RETRO_WORK = "the weekly retro does it, which no gate runs"  # D-165
 
 
 def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) -> list[Work]:
     """What an agent can take, in the order the gate's tiers take it, what frees most first in each, then the oldest"""
     behind, titles, repo = freed(waits_of(facts, places)), titles_of(facts), facts.repo
     taken = {ref for run in runs for ref in run.refs}
-    gate = TakenBy.GATE if gate_takes(facts) else TakenBy.NOBODY
+    rests, serves = gate_rests(facts), serves_of(facts, places)
+    gate = TakenBy.GATE if rests is None else TakenBy.NOBODY
     hands = [hand_subject(r.subject) for r in facts.rows if r.state == "GATE_IDLE"]  # #3997: its handed.json key
     idle = {ItemRef(repo, hand[1]) for hand in hands if hand is not None}
 
-    def by(ref: ItemRef) -> TakenBy:
+    def by(ref: ItemRef) -> tuple[TakenBy, str | None]:
+        """Who takes it, and why nobody does"""
         if ref in taken:
-            return TakenBy.SESSION
-        return TakenBy.NOBODY if ref in idle else gate  # spec 061: not handed again until it changes
+            return TakenBy.SESSION, None
+        if rests is None and ref in idle:
+            return TakenBy.NOBODY, IDLE_HAND
+        return gate, rests
 
     found: list[tuple[int, int, int, Work]] = []
 
     def add(number: int, kind: WorkKind, tier: int) -> None:
         ref = ItemRef(repo, number)
-        found.append((tier, -behind.get(ref, 0), number, Work(ref, titles.get(number), kind, by(ref))))
+        found.append(
+            (tier, -behind.get(ref, 0), number, Work(ref, titles.get(number), kind, *by(ref), serves.get(number)))
+        )
 
     for number, where in places.items():
         if isinstance(where, Agents):
@@ -700,18 +772,20 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
         add(number, WorkKind.TRIAGE, 4)
     for r in facts.rows:
         if r.state == "BASE_RED" and r.agent:  # else a notice: its rerun, repair or question is on its way
-            found.append((2, 0, 0, Work(None, row_said(r), WorkKind.BUILD, gate)))
+            found.append((2, 0, 0, Work(None, row_said(r), WorkKind.BUILD, gate, rests)))
         elif r.state == "DIRECTION_PENDING" and not named([r], r.state):  # no question is open yet
-            found.append((LAST_TIER, 0, 0, Work(None, "ask for the product's direction", WorkKind.PLAN, gate)))
+            found.append((LAST_TIER, 0, 0, Work(None, "ask for the product's direction", WorkKind.PLAN, gate, rests)))
         elif r.state == "UPSTREAM_DUE":
-            found.append((5, 0, 0, Work(None, row_said(r), WorkKind.TRIAGE, gate)))
+            found.append((5, 0, 0, Work(None, row_said(r), WorkKind.TRIAGE, gate, rests)))
         elif r.state == "ISSUES" and r.spec:
             title = f"split spec {r.spec} into build issues"
-            found.append((6, 0, 0, Work(None, title, WorkKind.PLAN, gate)))
+            found.append((6, 0, 0, Work(None, title, WorkKind.PLAN, gate, rests)))
         elif r.state == "DIRECTION_DUE":  # D-165: the weekly retro's, which no gate tick runs
-            found.append((LAST_TIER, 0, 0, Work(None, row_said(r), WorkKind.PLAN, TakenBy.NOBODY)))
-    for said in goal_plans(facts):  # D-165: a goal's plan or review, which no gate tick takes
-        found.append((LAST_TIER, 0, 0, Work(None, said, WorkKind.PLAN, TakenBy.NOBODY)))
+            due = direction_due_goals(r.detail)
+            found.append((LAST_TIER, 0, 0, Work(None, row_said(r), WorkKind.PLAN, TakenBy.NOBODY, RETRO_WORK, due)))
+    for goal, said in goal_plans(facts, places).items():  # D-165: a goal's plan or review, no gate tick's
+        work = Work(None, said, WorkKind.PLAN, TakenBy.NOBODY, GOAL_BY_HAND, (goal,))
+        found.append((LAST_TIER, 0, 0, work))
     return [work for *_, work in sorted(found, key=lambda entry: entry[:3])]
 
 
@@ -808,17 +882,21 @@ def goal_state(goal: GoalSeen, reading: GoalReading | None, read: dt.datetime | 
     return found
 
 
-def goals_of(facts: Facts) -> tuple[Goal, ...]:
+def goals_of(facts: Facts, places: Mapping[int, Where]) -> tuple[Goal, ...]:
     """The direction's open goals, each with how the last full read of the goals found it, a date passed since
-    included (#3993), and the open items triage says serve it"""
+    included (#3993), and the open items that serve it, an issue folded into its pull request as that one
+    (#3992)"""
     readings = goal_readings(facts.rows)
     open_ = {i.number for i in facts.issues if not i.closed and i.state not in CLOSED_STATES}
+    open_ -= {n for n, where in places.items() if isinstance(where, Folded)}
+    open_ |= {p.number for p in facts.pulls}
+    serves = serves_of(facts, places)
     found = []
     for goal in facts.goals:
         reading = readings.get(goal.id)
         work = None
-        if facts.serves is not None:
-            serving = sorted((n for n, goals in facts.serves.items() if goal.id in goals and n in open_), reverse=True)
+        if facts.serves is not None or serves:
+            serving = sorted((n for n, goals in serves.items() if goal.id in goals and n in open_), reverse=True)
             work = OpenWork(len(serving), tuple(ItemRef(facts.repo, n) for n in serving))
         value = None if reading is None else reading.value
         state = goal_state(goal, reading, facts.goals_read, facts.now)
@@ -826,17 +904,25 @@ def goals_of(facts: Facts) -> tuple[Goal, ...]:
     return tuple(found)
 
 
-def goal_plans(facts: Facts) -> list[str]:
+def goal_plans(facts: Facts, places: Mapping[int, Where]) -> dict[str, str]:
     """What each goal the PLANS rows list asks for, once per goal: an overdue goal, as the kept row lists it or as
     goals_of finds it now (#3993), asks for its review alone, and never also for a plan"""
     tokens = [(state, token) for state, token in plan_tokens(facts.rows) if not token.startswith("#")]
     overdue = {token for state, token in tokens if state == "GOAL_OVERDUE"}
-    overdue |= {goal.id for goal in goals_of(facts) if goal.state is GoalState.OVERDUE}
+    overdue |= {goal.id for goal in goals_of(facts, places) if goal.state is GoalState.OVERDUE}
     said: dict[str, str] = {}
     for state, token in [*tokens, *(("GOAL_OVERDUE", goal) for goal in sorted(overdue))]:
         asked = "GOAL_OVERDUE" if token in overdue else state
         said.setdefault(token, NO_GOAL_PLAN.get(asked, "{goal} needs its plan looked at").format(goal=token))
-    return list(said.values())
+    return said
+
+
+def default_of(facts: Facts) -> DefaultBranch:
+    """#3992: GitHub's default branch and the checks of its head; the branch the checkout follows, unread, where no
+    list of the open items says"""
+    if facts.base is None:
+        return DefaultBranch(facts.main.branch, CommitChecks.UNREAD)
+    return DefaultBranch(facts.base.branch, CHECKED[facts.base.rollup])
 
 
 def releases_of(facts: Facts) -> Releases:
@@ -1006,12 +1092,14 @@ def report(facts: Facts) -> Report:
         WaitsOnYou.of(yours_of(facts, places)),
         WaitsOnOthers.of(theirs_of(facts, places)),
         NextWork.of(next_of(facts, places, runs)),
-        goals_of(facts),
+        goals_of(facts, places),
         landed_of(facts),
         releases_of(facts),
         machinery_of(facts),
         facts.unread,
         sum(1 for where in places.values() if isinstance(where, Folded)),
         sum(1 for where in places.values() if isinstance(where, Unplaced)),
+        default_of(facts),
+        facts.skipped,
         facts.oldest,
     )

@@ -101,6 +101,7 @@ from shipmill.domain.items.item_text import unbound as unbound
 from shipmill.domain.items.item_text import whole_thread as whole_thread
 from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids
 from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.pull_plan import goals_served
 from shipmill.domain.items.triage_text import workflow_opener, workflow_upgrade
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
@@ -509,6 +510,7 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], bot_login: str | Non
             MergeState(pull["mergeStateStatus"]),
             None if rollup is None else Rollup(rollup),
             pull["isCrossRepository"] is True,
+            goals_served(str(pull.get("body") or ""), pull["isCrossRepository"] is True),
         ),
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         closed_as=None if open_ else Closed.MERGED if pull["state"] == "MERGED" else Closed.UNMERGED,

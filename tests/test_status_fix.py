@@ -452,7 +452,7 @@ def test_s011_17_the_pull_request_read_asks_for_the_merge_state() -> None:
 
     assert read_pulls(REPO, run) == [Pull(8, False, MergeState.BEHIND, "main")]
     assert (
-        "number,title,isDraft,mergeStateStatus,baseRefName,labels,headRefName,isCrossRepository" in seen[0]
+        "number,title,body,isDraft,mergeStateStatus,baseRefName,labels,headRefName,isCrossRepository" in seen[0]
     )  # spec 130
 
 

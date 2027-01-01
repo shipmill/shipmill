@@ -41,6 +41,8 @@ class KeptPull:
     fork: bool = False
     # #3235: shown text, never compared and never written to the kept report: the open items' list has it
     title: str | None = field(default=None, compare=False)
+    # #3992: the goals its plan names as the last full read gave them; None: not read, or it changed since
+    serves: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

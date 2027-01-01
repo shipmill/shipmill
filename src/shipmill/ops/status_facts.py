@@ -213,7 +213,14 @@ def pull_of(
     maintainer = label_names.HUMAN in item.labels or f"{label_names.ROLE}maintainer" in item.labels
     asked = label_names.NEEDS_DECISION in item.labels
     ready = READY in item.labels
-    return KeptPull(item.number, draft, merge, base, ready, maintainer, asked, item.branch, item.fork, item.title)
+    # #3992: an edit of its body moves its updatedAt, so goals read before that say nothing of it now
+    serves = None
+    if cached is not None and cached[0] >= item.updated:
+        serves = cached[1].serves
+    elif before is not None and full is not None and full >= item.updated:
+        serves = before.serves
+    branch, fork, title = item.branch, item.fork, item.title
+    return KeptPull(item.number, draft, merge, base, ready, maintainer, asked, branch, fork, title, serves)
 
 
 def hold_rows(listed: Open, before: Sequence[WatchRow], repo: str) -> list[WatchRow]:

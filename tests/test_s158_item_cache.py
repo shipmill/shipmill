@@ -82,6 +82,7 @@ FINGERPRINT = {
     27: "2ea2dace228fa0cb1b222f8e29b9a0a4658bf8de37851747946300ba5ae61ce9",  # #3323: accepted_by, blocking
     28: "31d322a12a95a80d9630e2cf140e93d3a85e9ffc21e34b2f2a87f9c2ad046b1e",  # #3514: a question's asks
     29: "d0a9f91fd27c583fa6630427bab925fb85e44eb0dcbc97d92d764274ae9b9ad4",  # #3922: no accepted_by
+    30: "1406ca8b97718adabc5cb5bbfd4edc6ea95974b443781956d701e4bc4656b351",  # #3992: a pull request's goals
 }
 
 
@@ -632,11 +633,17 @@ def test_s158_27_the_list_read_reads_a_pulls_head_and_rollup() -> None:
         "headRefOid": HEAD_A,
         "headRefName": "fix/x",
         "isCrossRepository": False,
+        "createdAt": iso(T0),
+        "mergeable": "CONFLICTING",
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
     }
     found = item_list.listed(node, Kind.PULL)
     assert (found.head, found.rollup) == (HEAD_A, items_item.Rollup.FAILURE)
     assert (found.branch, found.fork) == ("fix/x", False)  # S-161-4: the stack clause's head branch
+    assert (found.opened, found.conflicts) == (T0, True)  # #3992
+    assert item_list.listed({**node, "mergeable": "UNKNOWN"}, Kind.PULL).conflicts is None
+    with pytest.raises(ShipmillError, match="mergeable"):
+        item_list.listed({**node, "mergeable": "MAYBE"}, Kind.PULL)
     bare = item_list.listed({**node, "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}, Kind.PULL)
     assert bare.rollup is None
     with pytest.raises(ShipmillError, match="headRefOid"):

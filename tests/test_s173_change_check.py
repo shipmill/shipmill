@@ -18,15 +18,22 @@ from .tick_parts import watch_state
 RECORDED: dict[str, Any] = {found["case"]: found for found in json.loads(RECORD.read_text(encoding="utf-8"))}
 
 
-def with_landed_title(found: dict[str, Any]) -> dict[str, Any]:
-    """#3948: the one field asked for since 0.415.1, in the same query: the last landed pull request's title, which
-    these answers, recorded without it, don't give"""
+def as_asked_now(found: dict[str, Any]) -> dict[str, Any]:
+    """The fields asked for since 0.415.1, each in the same query: the last landed pull request's title (#3948), which
+    these answers, recorded without it, don't give, and when a listed pull request was opened and whether it conflicts
+    (#3992), which the change doesn't depend on"""
     text = json.dumps(found).replace("nodes { number mergedAt }", "nodes { number title mergedAt }")
+    asked = "headRefOid headRefName isCrossRepository"
+    text = text.replace(f"{asked} commits(", f"{asked} createdAt mergeable commits(")
     wanted: dict[str, Any] = json.loads(text)
     gave = wanted.get("gave")
     flight = gave.get("flight") if isinstance(gave, dict) else None
     if flight is not None and flight["landed"] is not None:
         flight["landed"]["title"] = None
+    items = gave.get("items") if isinstance(gave, dict) else None
+    for item in items.values() if isinstance(items, dict) else ():
+        pulled = item["kind"] == "pull"
+        item |= {"opened": item["updated"] if pulled else None, "conflicts": False if pulled else None}
     return wanted
 
 
@@ -43,7 +50,7 @@ def test_s173_15_the_change_check_asks_and_answers_as_0_415_1_did(case: Case, tm
     def source(root: Path, gh: Gh) -> WatchState:
         return watch_state(REPO, root, read, root / "state", NOW, gh=gh)
 
-    assert ran(case, tmp_path, source, ItemRef, ShipmillError) == with_landed_title(RECORDED[case.name])
+    assert ran(case, tmp_path, source, ItemRef, ShipmillError) == as_asked_now(RECORDED[case.name])
 
 
 @pytest.mark.parametrize(("minutes", "opened"), [(-3, False), (-10, True)])

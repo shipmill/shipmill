@@ -46,10 +46,11 @@ ISSUE_NODES = (
 )
 # S-158-27: a pull request's head and its head's check rollup, which a push or a finished CI run
 # moves while its updatedAt stays: the item cache's signal that its row is stale; S-161-4: its
-# head branch and whether that is in another repo, which the start predicate's stack clause reads
+# head branch and whether that is in another repo, which the start predicate's stack clause reads;
+# #3992: when it was opened and whether it conflicts with its base, which moves with no updatedAt; no body (D-242)
 PULL_NODES = (
     f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
-    " headRefOid headRefName isCrossRepository"
+    " headRefOid headRefName isCrossRepository createdAt mergeable"
     " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
 )
 CONNECTIONS = {
@@ -188,6 +189,7 @@ def listed(node: object, kind: Kind) -> Listed:
         blockers = tuple(blocker(n) for n in nodes)
     head, rollup = pull_head(node) if kind is Kind.PULL else (None, None)
     branch, fork = pull_branch(node) if kind is Kind.PULL else (None, False)
+    opened, conflicts = pull_health(node) if kind is Kind.PULL else (None, None)
     return Listed(
         node["number"],
         kind,
@@ -199,7 +201,21 @@ def listed(node: object, kind: Kind) -> Listed:
         rollup,
         branch,
         fork,
+        opened,
+        conflicts,
     )
+
+
+CONFLICTS: Mapping[str, bool | None] = {"MERGEABLE": False, "CONFLICTING": True, "UNKNOWN": None}
+
+
+def pull_health(node: Mapping[str, Any]) -> tuple[dt.datetime, bool | None]:
+    """#3992: when a pull request was opened, and whether it conflicts with its base, None while GitHub works it
+    out; any other shape is refused"""
+    mergeable = node.get("mergeable")
+    if not isinstance(mergeable, str) or mergeable not in CONFLICTS:
+        raise refused("a pull request needs a known mergeable", node)
+    return moment(node.get("createdAt"), "createdAt"), CONFLICTS[mergeable]
 
 
 def pull_branch(node: Mapping[str, Any]) -> tuple[str, bool]:

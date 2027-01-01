@@ -74,6 +74,8 @@ def node(
         "headRefOid": "a" * 40,  # S-158-27: read for a pull request, ignored for an issue
         "headRefName": f"branch-{number}",  # S-161-4: likewise
         "isCrossRepository": False,
+        "createdAt": "2026-10-27T09:00:00Z",  # #3992: likewise
+        "mergeable": "MERGEABLE",
         "commits": {"nodes": []},
     }
     return found | extra

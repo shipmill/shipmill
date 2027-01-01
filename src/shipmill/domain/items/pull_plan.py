@@ -35,6 +35,13 @@ def served(line: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in QUALITY_IDS.sub(QUALITY_BAR, line).split(","))
 
 
+def goals_served(body: str, fork: bool) -> tuple[str, ...]:
+    """#3992: the goals a pull request serves by its plan's `Serves:` line, the quality bar left out; none for a
+    fork's, which anybody can open (D-16)"""
+    line = None if fork else plan_serves(body)
+    return () if line is None else tuple(dict.fromkeys(name for name in served(line) if GOAL_ID.fullmatch(name)))
+
+
 def _unserved(line: str, ids: frozenset[str]) -> list[str]:
     if not line:
         return [f"`Serves:` is empty; it names goal ids from {DIRECTION}, `{QUALITY_BAR}`, or quality-bar ids"]

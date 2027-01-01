@@ -29,7 +29,7 @@ know a state of the watch or of triage to read it:
 ```
 shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
   2 to answer, 1 to merge
-  running: nothing
+  running: nothing (not read: the workflow runs; shipmill status --fresh reads them)
   waits on you: 3 (2 answer, 1 merge)
     answer: https://github.com/shipmill/shipmill/issues/206 (frees 2)
       answer the question on https://github.com/shipmill/shipmill/issues/206
@@ -45,6 +45,7 @@ shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
     G-2 not met: p90 9.6 d
   last landed: https://github.com/shipmill/shipmill/pull/30 2026-10-07 09:12Z
   releases: ok
+  default branch: main, checks green
   machinery: ok
     notice: the shipmill plugin is older than the latest release
   oldest fact: 2026-10-07 12:00Z
@@ -83,6 +84,31 @@ The first that holds:
 - **UNKNOWN**: none of these, but a part was never read here, so nobody can say that there is nothing to do
 - **IDLE**: none of these
 
+### Whether the repository is healthy
+
+Beside what to do, the answer says what a reader needs to trust it, each in a field of its own:
+
+- `default_branch`: its name, and `ci`, what the checks of its newest commit say
+- `pull_request` of a step in `waits_on_you` that is about an open pull request: its `checks`, and whether it
+  `conflicts` with its base. A `merge` step's `since` is when its pull request was opened
+- `serves` of a step and of a piece of work: the goals it serves, an issue's by triage's newest verdict, a pull
+  request's by the `Serves:` line of its plan. A goal's `open_work` counts both, an issue folded into its pull request
+  as that pull request, which serves the goals of both. A plan in a fork's pull request names no goal, since anybody
+  can write one (D-16)
+- `why` of a piece of work that nobody takes: no gate here, a hold, a gate that is unloaded or stopped handing the item
+  out, or work no gate takes, such as a goal's plan (D-165)
+- `skipped`: what an answer from kept records left out rather than ask GitHub for it: the workflow runs, and how many
+  open items have goals no read here kept, which `open_work` then misses. It is no part of `unread`, so it
+  changes neither `complete` nor the verdict
+
+Checks are `green`, `red`, `running`, `none` (no check ran on the commit) or `unread`. They, the conflicts and when a
+pull request was opened come from the list of the open items, one read the gate makes on each tick and keeps. That
+list reads no body (D-242), so a pull request's goals come from its row of the item cache, or from the last full read
+while the pull request hasn't changed since either. A live read of the list is kept for the next run where a gate
+keeps records, and `oldest_fact_at` counts the list, so no answer shows older checks as newer ones. A default run reads
+nothing more for any of it where the list is kept. `status` doesn't read the repository's security alerts, and its
+schema says so.
+
 A newer shipmill release, an outdated plugin, a checkout behind GitHub's branch and a gate its maintainer
 unloaded are `machinery.notices`: worth knowing, and no reason for a verdict.
 
@@ -103,7 +129,7 @@ config sets `[agents] app_id` and the key is on this host (#311). A refused read
 
 - `--limit N` lists at most N items of each group (5 by default, 0 for the counts alone, `all` for every item).
   The totals and the splits always count everything
-- `--section <name>` prints that part alone, as `{repo, <section>, complete, unread}`, with no verdict, and makes
+- `--section <name>` prints that part alone, as `{repo, <section>, complete, unread, skipped, oldest_fact_at}`, with no verdict, and makes
   only the reads the part needs
 - `--schema` prints the JSON Schema and reads nothing
 - `--rows` prints the watch's rows unchanged, and exits 1 when one needs action
@@ -212,13 +238,27 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   items that serve it when a read here says which; `releases` says `off` when the config's `mode` is `off`, by every read, and `problem` whatever the
   mode when a release failed;
   `last_landed` is the last landed pull request the gate recorded
-- S-009-43: `--section <name>` prints `{repo, <section>, complete, unread}` and no verdict, the part as the whole answer has
+- S-009-43: `--section <name>` prints `{repo, <section>, complete, unread, skipped, oldest_fact_at}` and no verdict, the part as the whole answer has
   it, makes only the reads that part needs, and exits 0; a flag that can't be read, or two that don't go together, exit 2
   before any read
 - S-009-44: the text is worked out from the same object: it ends a cut list with how many more there are and the command that
   prints them, and prints no title of an item (D-16)
 - S-009-45: each check of this host's machinery is a problem of `machinery` when it stops the factory or fails to run, a
   `do` step of `waits_on_you` when the maintainer has to finish the setup, else a notice; a fix stands in its own field
+- S-009-46: a step of `waits_on_you` about an open pull request has a `pull_request` with its `checks` and whether it
+  `conflicts` with its base, null while GitHub hasn't worked that out; any other step's is null. A `merge` step's `since`
+  is when its pull request was opened
+- S-009-47: a goal's `open_work` counts the open pull requests whose plan names it, each in the place of the issues
+  folded into it; each step and each piece of work has the goals it `serves`, null when no read here says. A fork's plan names none.
+  `skipped` says how many open items have goals no read here kept
+- S-009-48: `default_branch` has the branch's name and its `ci`: what the checks of its newest commit say, `unread` when no
+  read here covers it, never left out and never read as green, and never older than `oldest_fact_at`
+- S-009-49: `skipped` names the workflow runs in an answer from kept records, the whole one and `--section running`, and
+  changes neither `complete` nor the verdict; with `--fresh` it names no workflow runs
+- S-009-50: each piece of work with `taken_by` `nobody` has its reason in `why`, and no other has one
+- S-009-51: a default run makes no GitHub call for what S-009-46 to S-009-48 add where the open items' list is kept, and
+  the one read of that list where it isn't. The schema says that `status` doesn't read
+  the repository's security alerts
 
 ## Out of scope
 
@@ -252,6 +292,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - shipmill/shipmill#3843: S-009-28, S-009-29, S-009-30
 - shipmill/shipmill#3235: S-009-31, S-009-32, S-009-33
 - shipmill/shipmill#3948: S-009-34, S-009-35, S-009-36
+- shipmill/shipmill#3992: S-009-46, S-009-47, S-009-48, S-009-49, S-009-50, S-009-51
 - shipmill/shipmill#3967: S-009-37, S-009-38, S-009-39, S-009-40, S-009-41, S-009-42, S-009-43, S-009-44, S-009-45
 
 ## Verification
@@ -306,3 +347,9 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-43: the `test_s009_43_*` tests of `tests/test_3967_status_answer.py`, passing
 - S-009-44: `test_s009_44_the_text_ends_a_cut_list_with_the_command_that_prints_the_rest`, passing
 - S-009-45: `test_s009_45_a_check_that_fails_is_the_machinerys_problem_and_the_rest_still_answers`, passing
+- S-009-46: the `test_s009_46_*` tests of `tests/test_3992_status_health.py`, passing
+- S-009-47: the `test_s009_47_*` tests of `tests/test_3992_status_health.py`, passing
+- S-009-48: `test_s009_48_the_default_branch_says_its_checks_or_that_nobody_read_them`, passing
+- S-009-49: the `test_s009_49_*` tests of `tests/test_3992_status_health.py`, passing
+- S-009-50: `test_s009_50_work_nobody_takes_says_why_and_other_work_says_nothing`, `test_s009_50_a_reason_goes_with_nobody_alone`, passing
+- S-009-51: the `test_s009_51_*` tests of `tests/test_3992_status_health.py`, passing
