@@ -500,7 +500,7 @@ class Placing:
             case "UNTRUSTED":
                 return Yours(StepAction.DO, REVIEW_OUTSIDER)
             case issue_origin.PROPOSED:
-                return Yours(StepAction.DO, note)
+                return Yours(StepAction.DO, note or "do what it proposes, or close it to decline it")
             case "UPSTREAM_UNOWNED":
                 return Yours(StepAction.DO, "report it where it belongs, then link it")
             case "WITH_PERSON":

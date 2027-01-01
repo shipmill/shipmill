@@ -31,7 +31,7 @@ class Association(StrEnum):
 class Author:
     """Who wrote an item or a marker: a login as GitHub spells it (`ghost` for a deleted
     account, a Bot's with `[bot]`), its association, and whether GitHub gave it as a Bot (its
-    `__typename`: a User named like a Bot is none, D-30). Whether it is trusted is the reader's
+    `__typename`: a User named like a Bot is none, D-267). Whether it is trusted is the reader's
     rule (D-16), never a fact"""
 
     login: str
@@ -138,7 +138,7 @@ def trusted(association: str, login: str | None, bot: bool = False, permission: 
     reads NONE or CONTRIBUTOR, a person the repo gives write, maintain or admin, so one author
     reads alike whichever token asks (#3299). A bot, a deleted account (`ghost`) and a login that
     is none are never asked; permission is the read, the run's (`permissions`) when None. Whether
-    the App or a bot is trusted beside this stays the caller's rule (D-30, D-62)"""
+    the App or a bot is trusted beside this stays the caller's rule (D-267, D-62)"""
     if association in TRUSTED:
         return True
     if association not in ASKED or bot or not isinstance(login, str) or LOGIN.fullmatch(login) is None:

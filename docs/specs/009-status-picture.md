@@ -323,6 +323,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - D-15: a hold stops the gate on purpose; the report counts it as the person's to lift
 - D-16: `--trusted-only` stays the unattended gate's; the report shows every item, and an outsider's title only as a
   JSON field beside `outsider`
+- D-267: an issue shipmill's own workflows opened has the holder and the step its kind's row gives: a release or a
+  deploy proposal is a step in `waits_on_you`, with the command that starts it
 - D-223: who is trusted, as far as the author's association says it: `status` makes no permission read
 - D-55: a check that fails to run is a problem of the answer, and the rest is still answered
 - D-17: a headless session never reads as waiting on the user, and isn't in `claude agents`

@@ -17,6 +17,7 @@ from shipmill.domain.items.step import Step
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.forge import gh_call as forge_gh_call
+from tests import test_4027_issue_origin as origins
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids
 from tests import test_needs_decision as needs_decision
@@ -237,6 +238,19 @@ def test_s127_12_state_legacy() -> None:
     # a text of shipmill's own under the bare agent line, before the cutoff (D-199, S-160-29)
     old = unread.agent("Triage: **implement**.\n\n<!-- shipmill:agent -->", 30, 5)
     assert unread.read(unread.triaged(old)).state == "LEGACY"
+
+
+def test_s127_12_state_proposed() -> None:
+    # the release workflow's own proposal: the Bot, the label and the opening pair (#4027)
+    made = origins.Written(origins.PROPOSAL, ("shipmill-proposal",))
+    assert some(triage_text.gated(origins.node(made), base.BOT, True))[0] == "PROPOSED"
+
+
+def test_s127_12_state_incident() -> None:
+    # an incident operate opened, as an unattended read leaves it to the watch (#4027)
+    made = origins.Written(origins.INCIDENT, ("incident",))
+    assert some(triage_text.gated(origins.node(made), base.BOT, True))[0] == "INCIDENT"
+    assert triage_text.gated(origins.node(made), base.BOT, False) is None
 
 
 def test_s127_12_state_suspect_close() -> None:

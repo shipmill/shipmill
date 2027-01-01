@@ -20,7 +20,7 @@ from shipmill.domain.items.triage_shown import TriageRow
 
 DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
 # a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
-# for the watch and for the trust filter that lets the release workflow's in (D-30)
+# for the watch and for the table of shipmill's own kinds of issue (D-267)
 UPGRADE_LABEL: str = item_rules.UPGRADE_LABEL
 UPGRADE_LATER_LABEL = "shipmill-upgrade-later"  # shipmill's github.UPGRADE_LATER_LABEL: answered "not now"
 UPGRADE_BRANCH = "shipmill/upgrade-"  # an upgrade pull request's head: this and the upgrade's id

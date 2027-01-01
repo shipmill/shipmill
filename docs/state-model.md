@@ -67,7 +67,7 @@ Who reads which forms:
 
 | Vocabulary | Values | Computed in | Stored | Read by |
 |---|---|---|---|---|
-| Triage states | 34 (UNFILLED and MALFORMED_DEPENDS retired in #2960): actions NEW, NEEDS_PR, UNBLOCKED, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `domain/gate/item_status.py`, `commands/status.py`, `domain/gate/listing.py`, sessions |
+| Triage states | 36 (UNFILLED and MALFORMED_DEPENDS retired in #2960): actions NEW, NEEDS_PR, UNBLOCKED, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, PROPOSED, INCIDENT, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `domain/gate/item_status.py`, `commands/status.py`, `domain/gate/listing.py`, sessions |
 | Watch rows | about 90 kinds: `ACTION` (41), `AGENT` (16, start a session), the rest report only (HOLD, PRS_OPEN, PRS_PARKED, LAND_QUEUED, GATE_IDLE, ...) | `watch_state.py` (script) | `sweep.json`, `known.json`, `snapshot.json` | the gate, `status`, sessions |
 | Tier kinds | tiers 1 to 7, each an ordered list of watch kinds or ISSUES states; a kind no tier names falls to tier 6 | `domain/gate/watch_tiers.py` `TIERS`, and the walk's kinds built from it and the state table, `domain/gate/walk_order.py` `KINDS` (code) | none | the walk's `order()`: tier, expedite (spec 070), impact (spec 086), kind's place, number |
 | Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody | `domain/items/holder.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) | none (spec 131) | `gate --dry-run --walk`, `status`, `items show` |
@@ -142,6 +142,8 @@ walk whose `states` key had the state, and the peak the most open issues one wal
 | UPSTREAM_UNOWNED | 0 | 0 | 0 | 4 | 6 | cloudfall-dev/cloudfall, romamo/treaty | 1 repo: 0 hands, 2 reads |
 | UPSTREAM | 0 | 0 | 0 | 12 | 6 | romamo/appstorespy-api-docs | 4 repos: 0 hands, 11 reads |
 | NEEDS_DECISION | 0 | 0 | 0 | 59 | 9 | cli-agent-spec/cli-agent-spec, cloudfall-dev/cloudfall, romamo/appstorespy-api-docs, romamo/treaty, shipmill/shipmill | 18 repos: 0 hands, 51 reads |
+| PROPOSED | 0 | 0 | 0 | 0 | 0 | - | - |
+| INCIDENT | 0 | 0 | 0 | 0 | 0 | - | - |
 | UNTRUSTED | 0 | 0 | 0 | 0 | 0 | - | - |
 | SPEC_UNSPLIT | 4 | 4 | 0 | 0 | 0 | shipmill/shipmill | - |
 | DIRECTION_DUE | 23 | 23 | 0 | 0 | 0 | romamo/appstorespy-api-docs, shipmill/shipmill | 8 repos: 12 hands, 0 reads |
@@ -177,6 +179,8 @@ Report-only states, which no tier hands by design:
 - UPSTREAM_UNOWNED: keep: an upstream report nobody linked or took, which waits on the maintainer
 - UPSTREAM: keep: an upstream report linked to the owning repo, which tier 5 follows
 - NEEDS_DECISION: keep: a question waiting on the maintainer, which DECIDED takes up once answered
+- PROPOSED: keep: a release or a deploy shipmill proposes, which the maintainer starts or declines, added by #4027 after this window
+- INCIDENT: keep: an incident shipmill opened, which the watch's INCIDENT_OPEN hands and an unattended triage leaves, added by #4027 after this window
 - UNTRUSTED: keep: an issue whose author D-16 doesn't trust, which no session may act on
 
 ### 1.3 Labels

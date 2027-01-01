@@ -313,11 +313,18 @@ For each open issue:
   UNTRUSTED       with --trusted-only, an issue whose author is neither an OWNER,
                    MEMBER, or COLLABORATOR nor the --bot-login, whatever it would read
                    otherwise: an unattended session leaves it to an interactive one (D-16).
-                   One exception (D-30): a config upgrade's issue the release workflow
-                   opened, authored by the Bot github-actions[bot], labelled
-                   shipmill-upgrade, and opened by its upgrade pair (spec 160), reads as
-                   usual; any other github-actions[bot] issue, or one with only the label
-                   or only the pair, is UNTRUSTED
+                   An issue shipmill's own workflows opened as the Bot
+                   github-actions[bot] reads as its kind's row says (D-267): it carries
+                   the kind's label, and its body opens with the kind's pair (spec 160).
+                   A config upgrade's reads as usual. That Bot's issue missing either,
+                   or of no kind, is UNTRUSTED
+  PROPOSED         a release or a deploy shipmill proposes (D-267): the maintainer
+                   starts the release or approves the deploy, as the note says, or
+                   closes the issue to decline it. No session takes it up, and nothing
+                   said on it changes that
+  INCIDENT         with --trusted-only, an incident shipmill opened (D-267): the
+                   watch's INCIDENT_OPEN row hands it, not triage. Without the flag it
+                   reads as usual
   UPSTREAM         labelled upstream: a report of a fault another repo owns, or a stand-in
                    for another repo's work, which waits outside (spec 038). Read right
                    after UNTRUSTED, before NEEDS_DECISION, DECIDED, VETOED, and every other state,

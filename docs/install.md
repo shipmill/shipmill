@@ -1008,8 +1008,9 @@ naming it.
 3. **Know what it skips.** Headless works only on trusted items (D-16): issues opened by
    an owner, member, or collaborator, or by the App's bot, the config upgrade issues the
    release workflow opens as `github-actions[bot]` (with the `shipmill-upgrade` label and
-   its first-line marker, D-30), and pull requests whose branch is in the repo rather than
-   a fork. Every other open item reads UNTRUSTED, starts no session, and waits for an
+   its first-line marker, D-267), and pull requests whose branch is in the repo rather than
+   a fork. A release or a deploy shipmill proposes reads PROPOSED and is yours to start or to
+   decline, never a session's. Every other open item reads UNTRUSTED, starts no session, and waits for an
    interactive one; github-ship-watch lists them
 
 4. **Choose how you hear about a question.**

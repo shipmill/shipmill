@@ -250,12 +250,14 @@ def body_marks(
 ) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...]]:
     """What an item's facts keep of its body: whether it is shipmill's own (D-62), its markers and its malformed
     lines. Where the App is set, D-62 calls a body the workflows' Bot wrote nobody's own; of that one the facts keep
-    a registered kind's pair that opens it and the tag under it, and nothing else its text holds"""
+    a registered kind's pair that opens it, the tag under it and its agent marker, and nothing else its text holds"""
     own = own_text(body, author, app)
     marks, malformed = text_marks(body, author, at, repo, app)
     if own or not Wrote(author.login, author.association.value, author.bot).workflow:
         return own, marks, malformed
-    found = fact_pairs(text_marks(body, author, at, repo)[0])
+    said = text_marks(body, author, at, repo)[0]
+    found = fact_pairs(said)
     if not found or found[0].kind not in MARKS:
         return own, marks, malformed
-    return True, tuple(pair for n, pair in enumerate(found) if n == 0 or pair.kind == "tag"), ()
+    kept = [pair for n, pair in enumerate(found) if n == 0 or pair.kind == "tag"]
+    return True, (*kept, *(mark for mark in said if mark.kind == codec.AGENT_KIND)), ()
