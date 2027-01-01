@@ -167,7 +167,9 @@ Lines whose fix `status.py` builds itself:
   today)
 - **github app**: a failed App check, `<cli> app-install <repo>` to check the App's
   install; no App, shipmill-setup's App step (`<cli> app-create`, then `app_id` in
-  `[agents]`), as D-19 says
+  `[agents]`), as D-19 says; under `identity = "none"` the identity choice the watch names
+  (remove the `[agents]` prompt, or choose an App or `identity = "host"`), and under
+  `identity = "host"` no fix, as D-98 says (#3979)
 - **shipmill**: an outdated CLI's fix names the form actually installed (#238): `uv tool
   upgrade shipmill` when the CLI running is a `uv tool install` (`cli_command()` returns
   the bare `shipmill`), else `uv tool install shipmill`
@@ -249,6 +251,7 @@ waiting it is unchanged.
   `WAITING`, and `<cli> launchd <repo>` with no job on this Mac; a failed App check's fix
   is `<cli> app-install <repo>` and a missing App's names `app-create`
   - Amended by #2592 (the maintainer's answer of 2026-12-10, option 1 `off`): a job that isn't loaded is no gate problem and has no fix, in place of `launchctl bootstrap`
+  - Amended by #3979 (D-98): a missing App has no fix under `identity = "host"`, and under `identity = "none"` its fix is the identity choice the watch and setup name, in place of `app-create`
 - S-011-15: an outdated CLI's fix is `uv tool upgrade shipmill` when `cli_command()` returns
   `shipmill`, and `uv tool install shipmill` when it returns the uvx form
 - S-011-16: the repo line reads `N behind: git -C <checkout> pull --ff-only` with the
