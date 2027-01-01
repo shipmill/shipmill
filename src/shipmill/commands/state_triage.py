@@ -322,11 +322,15 @@ For each open issue:
                    starts the release or approves the deploy, as the note says, or
                    closes the issue to decline it. No session takes it up. A question
                    asked on it reads NEEDS_DECISION until it is answered; nothing else
-                   said on it changes its state
+                   said on it changes its state, the needs-decision label alone included
   INCIDENT         with --trusted-only, an incident shipmill opened (D-267): the
                    watch's INCIDENT_OPEN row hands it, not triage. A question asked on
                    it reads NEEDS_DECISION until it is answered. Without the flag it
                    reads as usual
+  AUTHOR_UNKNOWN   in `status` and `items show`, where the config names an App whose login
+                   this host doesn't know: a Bot's issue whose reading turns on whether
+                   that App or an outsider wrote it (D-267). Nobody holds it, and no
+                   session takes it up. A read whose --bot-login is known gives none
   UPSTREAM         labelled upstream: a report of a fault another repo owns, or a stand-in
                    for another repo's work, which waits outside (spec 038). Read right
                    after UNTRUSTED, before NEEDS_DECISION, DECIDED, VETOED, and every other state,

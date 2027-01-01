@@ -398,7 +398,7 @@ class Folded:
 
 
 class Unplaced:
-    """No read has placed it yet"""
+    """No read has placed it yet, or the one that read it doesn't know who opened it (#4027)"""
 
 
 NEXT_STABLE = "the next stable release"
@@ -475,6 +475,8 @@ class Placing:
         number = issue.number
         if issue.state == "UNTRUSTED":  # #4027: who wrote it comes first, so no row's command is given for it
             return Yours(StepAction.DO, REVIEW_OUTSIDER)
+        if issue.state == issue_origin.AUTHOR_UNKNOWN:
+            return Unplaced()
         if issue.state == "NEEDS_DECISION":
             return self.answer(number)
         found = self.rowed(number)

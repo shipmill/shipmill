@@ -175,10 +175,13 @@ class OpenRead:
         setup, facts = self.setup, self.facts[issue["number"]]
         bot, home = setup.bot_login, setup.home
         if facts is None:
-            verdict = gated(issue, bot, setup.trusted_only, home, maintainers, setup.incident)
+            verdict = gated(issue, bot, setup.trusted_only, home, maintainers, setup.incident, setup.app_unread)
             return owned_upstream(verdict, issue, self.repo, home, bot)
         return owned_rule(
-            gate_rule(facts, bot, setup.trusted_only, home, maintainers, setup.incident), facts, home, bot
+            gate_rule(facts, bot, setup.trusted_only, home, maintainers, setup.incident, setup.app_unread),
+            facts,
+            home,
+            bot,
         )
 
 

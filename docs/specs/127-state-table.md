@@ -99,6 +99,7 @@ A state is read from facts, never stored and moved, so no state machine is added
 | NEEDS_DECISION | none | none | none | maintainer | decide | the needs-decision label | session |
 | PROPOSED | none | none | none | maintainer | decide | a release or a deploy shipmill proposes, by its author, label and opening pair | event |
 | INCIDENT | none | none | none | agent | triage | with --trusted-only, an incident shipmill opened, by its author, label and opening pair | event |
+| AUTHOR_UNKNOWN | none | none | none | nobody | none | a Bot's issue read where the App's login isn't known, whose reading turns on who wrote it | session |
 | UNTRUSTED | none | none | none | maintainer | triage | an issue opened by an author D-16 doesn't trust | person |
 
 Tier 6's places keep today's order for the 21 states `walk.py` names: NEW, UNBLOCKED,

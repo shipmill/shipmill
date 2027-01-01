@@ -327,7 +327,9 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - D-267: an issue shipmill's own workflows opened has the holder and the step its kind's row gives: a release or a
   deploy proposal is a step in `waits_on_you`, with the command that starts it. An outsider's issue is the
   maintainer's to review where the gate runs unattended, before any row that names it, so a command is given for
-  none, and the live read and the kept one say so alike
+  none, and the live read and the kept one say so alike. Where the config names an App whose login this host doesn't
+  know, an issue it may have opened counts in `unplaced` with its `outsider` null, and `unread` says why
+  (`issue_authors`)
 - D-223: who is trusted, as far as the author's association says it: `status` makes no permission read
 - D-55: a check that fails to run is a problem of the answer, and the rest is still answered
 - D-17: a headless session never reads as waiting on the user, and isn't in `claude agents`

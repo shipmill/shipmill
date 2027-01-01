@@ -184,6 +184,7 @@ rows the walk can hand:
 | Waits on the maintainer | `NEEDS_DECISION` (no tier) | yes, `agent: false`, kept for notifications |
 | Waits on the maintainer | `PROPOSED`, `UNTRUSTED`, `UPSTREAM_UNOWNED` | no |
 | Handed by a watch row of its own | `INCIDENT` (`INCIDENT_OPEN`, tier 1) | no |
+| Nobody's while the App's login isn't known | `AUTHOR_UNKNOWN` | no |
 | Waits on another person | `WITH_PERSON` | no |
 | Waits on other work | `BLOCKED`, `IN_PROGRESS`, `AGENT_DRAFT_HELD`, `TRIAGED` | no |
 | Waits elsewhere or later | `UPSTREAM`, `POSTPONED` | no |

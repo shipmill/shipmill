@@ -21,7 +21,9 @@ from shipmill.commands.status import outsiders
 from shipmill.domain.author import Association, Author
 from shipmill.domain.gate.kept_report import KeptReport
 from shipmill.domain.gate.watch_facts import Issue as GhIssue
+from shipmill.domain.gate.watch_issues import issue_rows
 from shipmill.domain.gate.watch_operate import proposal_rows
+from shipmill.domain.gate.watch_questions import Upgrades
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.gate.watch_row import made as made_row
 from shipmill.domain.items import issue_origin, item_rules, triage_text
@@ -44,6 +46,7 @@ from shipmill.store.kept_report import save_report
 from tests import test_s158_triage_facts as nodes
 
 from . import item_commands, questions
+from . import triage_rules as repo_reads
 from .conftest import POLICY, FakeGitHub, Repo, at_day
 from .gate_world import NEW, World, Worlds
 from .test_3843_status_from_kept import HOUR, gate_here, no_live
@@ -54,7 +57,7 @@ from .test_operate import FakeHttp, RefusingIssues, configure, fail_three_times,
 from .test_operate import failing as failing  # noqa: F401  (a fixture)
 from .test_operate import setup as setup  # noqa: F401  (a fixture)
 from .test_s158_item_cache import Forge
-from .test_s158_triage_rules import Group, held_facts, rules, run_read
+from .test_s158_triage_rules import RETRY, Group, held_facts, rules, run_read
 from .test_s165_self_found_hold import Hub
 from .test_s169_status import NOW, Reads, host, shipmill
 from .test_s169_status import checkout as status_checkout
@@ -228,6 +231,7 @@ def node(
 
 
 NUMBER = 7
+OLDER_ROW: dict[str, object] = {"tier": None, "place": None, "holder": "maintainer", "step": None}
 
 
 def walked(tmp_path: Path, item: dict[str, Any], unattended: bool = True) -> dict[str, Any]:
@@ -243,19 +247,24 @@ def walked(tmp_path: Path, item: dict[str, Any], unattended: bool = True) -> dic
 
 
 def shown(
-    tmp_path: Path, item: dict[str, Any], capsys: pytest.CaptureFixture[str], config: str = HEADLESS
+    tmp_path: Path,
+    item: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    config: str = HEADLESS,
+    bot: str | None = BOT,
 ) -> dict[str, Any]:
-    """The issue's node in `items show`, in a checkout whose gate runs unattended, or as config says"""
+    """The issue's node in `items show`, in a checkout whose gate runs unattended, or as config says. bot: the App's
+    login, None on a host without its key"""
     top = status_checkout(tmp_path / "shown", config, repo="o/r")
     forge = Forge()
-    forge.put(item_facts.issue_facts(item, nodes.REPO, BOT))
+    forge.put(item_facts.issue_facts(item, nodes.REPO, bot))
     on = item_commands.host(lambda: "amy", "amy", lambda *a: "", lambda *a: None, tmp_path)  # type: ignore[arg-type]
     code = item_commands.main(
         ["items", "show", str(NUMBER), "--repo", str(top)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=triage_rules(on, lambda *a: BOT),
+        item_rules=triage_rules(on, lambda *a: bot),
         now=nodes.T0,
-        login_of=lambda *a: BOT,
+        login_of=lambda *a: bot,
     )
     said = capsys.readouterr()
     assert code == 0, said
@@ -265,23 +274,29 @@ def shown(
 
 
 def placed(tmp_path: Path, item: dict[str, Any], *rows: WatchRow, config: str = HEADLESS) -> dict[str, Any]:
-    """Where a live `status` puts the issue, triage read as status asks for it, beside the watch's rows"""
+    return in_answer(answered(tmp_path, item, *rows, config=config))
+
+
+def answered(tmp_path: Path, item: dict[str, Any], *rows: WatchRow, config: str = HEADLESS) -> dict[str, Any]:
+    """Where a live `status` puts the issue, triage read by the setup status asks with, beside the watch's rows.
+    Its host has no App key, so the App's login isn't known there"""
     bot = item["author"]["__typename"] == "Bot"
     author = Author(item["author"]["login"] + ("[bot]" if bot else ""), Association(item["authorAssociation"]), bot)
     at = nodes.stamp(str(item["updatedAt"]))
     listed = Listed(NUMBER, Kind.ISSUE, "t", at, Labels.of(n["name"] for n in item["labels"]["nodes"]), author=author)
 
     def triage(asked: TriageAsked, top: Path, now: dt.datetime) -> Triage:
-        folder = tmp_path / "read"
-        folder.mkdir()
-        found = run_read(folder, Group([item], flags=("--trusted-only",) if asked.setup.trusted_only else ()))
-        return Triage("state triage", "o/r", False, tuple(map(TriageRow.of, found.values())), None, ())
+        facts = item_facts.issue_facts(item, nodes.REPO, asked.setup.bot_login)
+        read_by = item_rules.TriageRules(asked.setup, repo_reads.Answers(), RETRY)
+        [read] = read_by.triaged({facts.ref: facts}, nodes.T0).values()
+        said = {"state": read.state, "title": "t", "note": read.note or "", "holder": str(read.held_by)}
+        row = TriageRow.of({**OLDER_ROW, **said, "number": NUMBER})
+        return Triage("state triage", "o/r", False, (row,), None, ())
 
     root = status_checkout(tmp_path / "status", config)
     listing = lambda repo, top, recorded: Listing({NUMBER: listed})  # noqa: E731
     given = host(tmp_path, Reads(rows=rows), listing=listing, mounts=lambda: "", triage=triage)
-    ran = shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all")
-    return in_answer(ran.answer)
+    return shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all").answer
 
 
 def in_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
@@ -428,10 +443,28 @@ def test_status_says_who_wrote_an_issue_by_the_read_that_applied_the_rule() -> N
     for state, outsider in (("UNTRUSTED", True), ("PROPOSED", False), ("INCIDENT", False), ("NEW", False)):
         assert outsiders(workflow, BOT, (), {NUMBER: state}, True) == {NUMBER: outsider}
         assert outsiders(eve, BOT, (), {NUMBER: state}, True) == {NUMBER: outsider}
-    # a read of an attended gate says nothing of an outsider's, and the list has no body to read a kind from
+    # a read with no --trusted-only says nothing of an outsider's, and the list has no body to read a kind from
     assert outsiders(workflow, BOT, (), {NUMBER: "NEW"}) == {} == outsiders(workflow, BOT, ())
     assert outsiders(eve, BOT, (), {NUMBER: "NEW"}) == {NUMBER: True}
     assert outsiders(by("github-actions[bot]", True, Kind.PULL), BOT, ()) == {NUMBER: True}
+    for told in (True, False):
+        assert outsiders(by("shipmill-app[bot]", True), None, (), {NUMBER: "AUTHOR_UNKNOWN"}, told) == {}
+
+
+@pytest.mark.parametrize("flags", [["--trusted-only"], []])
+def test_a_kept_reading_of_an_attended_gate_proves_no_trusted_author(tmp_path: Path, flags: list[str]) -> None:
+    """F-10: the gate turned headless since, and the kept NEW says nothing of who wrote it"""
+    root = status_checkout(tmp_path / "repo", HEADLESS, repo="o/r")
+    state, at = gate_here(root), NOW.isoformat()
+    row = {"number": NUMBER, "state": "NEW", "title": "t", "note": "", "tier": 6, "place": 1, "holder": "agent"}
+    kept = {"read": at, "reconciled": at, "flags": flags, "triage": {str(NUMBER): {**row, "step": "triage"}}}
+    (state / SNAPSHOT).write_text(json.dumps(kept), encoding="utf-8")
+    save_report(state, KeptReport(NOW - HOUR, (), (), (), None))
+    eve = Author("eve", Association.NONE)
+    listing = Listing({NUMBER: Listed(NUMBER, Kind.ISSUE, "t", nodes.T0, Labels(), author=eve)})
+    given, _ = no_live(tmp_path, listing=lambda repo, top, recorded: listing)
+    where = in_answer(shipmill(given, "--repo", str(root), "status", "--json", "--limit", "all").answer)
+    assert (where["group"], where["outsider"]) == ("next", not flags)
 
 
 # -- the watch's row of a proposal, and the fleet's queue ---------------------------------------------------
@@ -472,7 +505,6 @@ def test_the_fleets_queue_keeps_an_issue_of_a_kind_whoever_of_shipmill_opened_it
 
 # the digest of the inputs release 0.471.0 kept for the hub below: START_READ was 3
 BEFORE_D_267 = "9edfce94a102093b"
-OLDER_ROW: dict[str, object] = {"tier": None, "place": None, "holder": "maintainer", "step": None}
 WORKFLOW_BOT = Author("github-actions[bot]", Association.NONE, True)
 
 
@@ -564,6 +596,104 @@ def test_a_question_waiting_on_the_issue_is_the_maintainers_in_the_three_command
     assert shown(tmp_path, item, capsys)["state"] == "NEEDS_DECISION"
     where = placed(tmp_path, item)
     assert (where["group"], where["action"]) == ("waits_on_you", "answer")
+
+
+@pytest.mark.parametrize("module", KEPT)
+def test_a_question_label_with_no_question_leaves_the_kinds_step(
+    tmp_path: Path, module: str, request: pytest.FixtureRequest, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """F-11: there is nothing to answer, so the row's state and step stay"""
+    made = WORKFLOWS[module][1](request)
+    item = node(replace(made, labels=(*made.labels, "needs-decision")))
+    row = walked(tmp_path, item)
+    assert (row["state"], row["holder"]) == READS[module]
+    assert (triage_text.gated(item, BOT, True) or ("",))[0] == READS[module][0]
+    assert shown(tmp_path, item, capsys)["state"] == READS[module][0]
+    # where the App's login isn't known its question can't be read, so the label stands for one
+    assert placed(tmp_path, item)["action"] == "answer"
+
+
+# -- a host that doesn't know the App's login ---------------------------------------------------------------
+
+ATTENDED = HEADLESS.replace('mode = "headless"\n', "")
+BUG = Written(marked("Crash on start"), ("bug",))
+
+
+def unknown(tmp_path: Path, item: dict[str, Any], capsys: pytest.CaptureFixture[str], config: str = HEADLESS) -> None:
+    """Both commands say that the author isn't known, name nobody who holds the issue, and say why"""
+    found = shown(tmp_path, item, capsys, config, None)
+    assert (found["state"], found["holder"], found["take"]["answer"]) == ("AUTHOR_UNKNOWN", "nobody", "unknown")
+    [why] = found["take"]["because"]
+    assert why["clause"] == "unread" and "login" in why["reason"] and why["who"] == "nobody"
+    answer = answered(tmp_path, item, *NAMING, config=config)
+    for group in ("waits_on_you", "waits_on_others", "next"):
+        assert answer[group]["items"] == [], group
+    [gap] = [gap for gap in answer["unread"] if gap["part"] == "issue_authors"]
+    assert gap["count"] == 1 and "login" in gap["what"]
+    assert (answer["unplaced"], answer["complete"]) == (1, False)
+
+
+@pytest.mark.parametrize("by", [APP, {"__typename": "Bot", "login": "another-app"}])
+def test_an_apps_issue_has_no_known_author_where_the_apps_login_is_not_known(
+    tmp_path: Path, by: Mapping[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """F-9: app_id is set and this host has no key, as on a person's own checkout"""
+    unknown(tmp_path, node(BUG, by), capsys)
+
+
+@pytest.mark.parametrize("config", [HEADLESS, ATTENDED])
+def test_a_proposal_an_app_opened_has_no_known_author_there_either(
+    tmp_path: Path, config: str, request: pytest.FixtureRequest, capsys: pytest.CaptureFixture[str]
+) -> None:
+    item = node(deploy(request), APP)
+    unknown(tmp_path, item, capsys, config)
+    written = item_rules.written_rule(item_facts.issue_facts(item, nodes.REPO, None), None, app_unread=True)
+    assert (written.origin, written.any_session) == (WrittenBy.UNKNOWN, False)
+    assert triage_text.gated(item, None, True, app_unread=True) == item_rules.gate_rule(
+        item_facts.issue_facts(item, nodes.REPO, None), None, True, app_unread=True
+    )
+    assert item_rules.STATE_ROWS["AUTHOR_UNKNOWN"].tier is None
+
+
+def test_nothing_said_on_an_issue_of_an_unknown_author_gives_it_a_holder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    made = replace(BUG, labels=("bug", "needs-decision", "planned"))
+    asked = nodes.said(nodes.QUESTION, BOT, "NONE", 1)
+    unknown(tmp_path, node(made, APP, "NONE", asked, nodes.said("--x, please", minute=2)), capsys)
+
+
+def test_the_other_authors_are_known_without_the_apps_login(
+    tmp_path: Path, request: pytest.FixtureRequest, capsys: pytest.CaptureFixture[str]
+) -> None:
+    amy, eve = {"__typename": "User", "login": "amy"}, {"__typename": "User", "login": "eve"}
+    for n, (item, state) in enumerate(
+        (
+            (node(BUG, amy, "OWNER"), "NEW"),
+            (node(BUG, eve), "UNTRUSTED"),
+            (node(BUG), "UNTRUSTED"),
+            (node(release(request)), "PROPOSED"),
+        )
+    ):
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        assert shown(folder, item, capsys, bot=None)["state"] == state
+        answer = answered(folder, item)
+        assert in_answer(answer)["outsider"] is (state == "UNTRUSTED")
+        assert "issue_authors" not in [gap["part"] for gap in answer["unread"]]
+
+
+def test_an_app_less_config_has_no_unknown_author(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    config = HEADLESS.replace("app_id = 7\n", "")
+    assert shown(tmp_path, node(BUG, APP), capsys, config, None)["state"] == "UNTRUSTED"
+
+
+def test_an_upgrade_issue_of_an_unknown_author_gives_no_session_a_row(request: pytest.FixtureRequest) -> None:
+    row = made_row("UPGRADE_PENDING", f"#{NUMBER}", "offered", "apply it", named=(NUMBER,))
+    for state in ("UNTRUSTED", "AUTHOR_UNKNOWN"):
+        read = TriageRow.of({**OLDER_ROW, "number": NUMBER, "state": state, "title": "t", "note": ""})
+        found = issue_rows("o/r", [read], False, Upgrades([row], [], frozenset({NUMBER})))
+        assert [r.state for r in found.rows if r.action] == []
 
 
 @pytest.mark.parametrize("module", ["ops/release_proposal.py", "ops/deploy_proposal.py"])

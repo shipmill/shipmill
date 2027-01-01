@@ -53,7 +53,7 @@ PINNED = {
     ),
     **dict.fromkeys(("NEEDS_PR", "UNBLOCKED"), "to build"),
     **dict.fromkeys(("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"), "in progress"),
-    **dict.fromkeys(("BLOCKED", "POSTPONED", "TRIAGED", "WITH_PERSON"), "parked"),
+    **dict.fromkeys(("BLOCKED", "POSTPONED", "TRIAGED", "WITH_PERSON", "AUTHOR_UNKNOWN"), "parked"),
 }
 # #3967: where `shipmill status` puts an issue of each state: its group, and the kind there
 BUCKET_PLACES = {"to triage": "next triage", "to build": "next build", "parked": "waits_on_others person_takes_up"}
@@ -90,6 +90,9 @@ def test_s127_7_the_pictures_issue_groups_are_unchanged(state: str) -> None:
     places = [f"waits_on_you {step.action}" for step in found.waits_on_you.items]
     places += [f"waits_on_others {wait.on}" for wait in found.waits_on_others.items]
     places += [f"next {work.kind}" for work in found.next.items]
+    if state == "AUTHOR_UNKNOWN":  # #4027: no group says who holds it, and `unread` says why
+        assert (places, found.folded, found.unplaced) == ([], 0, 1)
+        return
     expected = STATE_PLACES.get(state) or BUCKET_PLACES[PINNED[state]]
     assert places == [expected]  # one group, once
     assert (found.folded, found.unplaced) == (0, 0)

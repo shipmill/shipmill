@@ -19,6 +19,7 @@ from shipmill.domain.gate.watch_tiers import VETOED, skill_fix
 from shipmill.domain.grammar import noted_state
 from shipmill.domain.items import item_rules
 from shipmill.domain.items.clause import UNHELD
+from shipmill.domain.items.issue_origin import AUTHOR_UNKNOWN
 from shipmill.domain.items.triage_shown import Room, TriageRow
 
 UNTRUSTED = "UNTRUSTED"
@@ -71,7 +72,7 @@ def issue_rows(
     for issue in issues:
         if issue.number in untrusted_plans:
             continue  # untrusted, and nothing else
-        if issue.number in owned and issue.state == UNTRUSTED:
+        if issue.number in owned and issue.state in (UNTRUSTED, AUTHOR_UNKNOWN):
             untrusted_upgrades.add(issue.number)
         elif issue.number in directions and issue.state == NEEDS_DECISION:
             pass  # its question waits on the maintainer (spec 034)

@@ -253,6 +253,12 @@ def test_s127_12_state_incident() -> None:
     assert triage_text.gated(origins.node(made), base.BOT, False) is None
 
 
+def test_s127_12_state_author_unknown() -> None:
+    # an App's issue on a host that doesn't know the config's App by its login (#4027)
+    made = origins.node(origins.BUG, origins.APP)
+    assert some(triage_text.gated(made, None, True, app_unread=True))[0] == "AUTHOR_UNKNOWN"
+
+
 def test_s127_12_state_suspect_close() -> None:
     # closed as completed with no merged closer
     assert some(closed_rules.classify_closed(base.hand_closed("bug"), "release-blocker"))[0] == "SUSPECT_CLOSE"

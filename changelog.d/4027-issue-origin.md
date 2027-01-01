@@ -4,6 +4,7 @@
 - `items show` reads an outsider's issue `UNTRUSTED` where the repository's gate runs unattended, as the gate's walk does, and `status` gives it to the maintainer to read, whichever host asks (#4027)
 - A proposal counts as shipmill's own only where shipmill opened it with its label and pair: the watch no longer finds one by its title, and `script fleet queue` lists the deploy proposal the workflow's own token opened (#4027)
 - `status --json` leaves `outsider` null for an issue of `github-actions[bot]` while no read says who wrote it (#4027)
+- On a host without the key of the GitHub App in `[agents] app_id`, an issue that App may have opened reads `AUTHOR_UNKNOWN` in `items show`, held by nobody, and `status` counts it in `unplaced` and names `issue_authors` in `unread`, since neither can tell it from an outsider's there (#4027)
 
 ### Fixed
 

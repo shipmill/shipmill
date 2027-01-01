@@ -588,6 +588,7 @@ class Found:
     oldest: dt.datetime | None = None
     unplaced: tuple[int, ...] = ()
     goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
+    trusted_only: bool = False  # #4027: triage's read gives each outsider's issue as UNTRUSTED
 
 
 def gate_here(gate: Gate, state: Path | None) -> bool:
@@ -808,22 +809,24 @@ def outsiders(
     bot: str | None,
     maintainer: Sequence[Filler],
     read: Mapping[int, str] | None = None,
-    headless: bool = False,
+    trusted_only: bool = False,
 ) -> dict[int, bool]:
     """#4016: whether an outsider opened each item. read: the state triage's read gave each issue, which
-    issue_origin.origin decides first: UNTRUSTED is an outsider's, a kind's own state shipmill's, and with headless,
-    where every outsider's reads UNTRUSTED (D-267), any other state is no outsider's. An item no state says it of is
-    read from the open items' list, which has its author (D-16), with no read of the author's permission, which would
-    take a call each (D-223): a member whose membership is private reads as an outsider, unless they are the
-    maintainer. That list has no body, so an issue of the workflows' Bot is left out, as is an App's item while the
-    App's own login isn't known here"""
+    issue_origin.origin decides first: UNTRUSTED is an outsider's, a kind's own state shipmill's, AUTHOR_UNKNOWN
+    nobody's known, and where that read was trusted_only, so that every outsider's reads UNTRUSTED (D-267), any other
+    state is no outsider's. An item no state says it of is read from the open items' list, which has its author
+    (D-16), with no read of the author's permission, which would take a call each (D-223): a member whose membership
+    is private reads as an outsider, unless they are the maintainer. That list has no body, so an issue of the
+    workflows' Bot is left out, as is an App's item while the App's own login isn't known here"""
     mine = {str(filler).removeprefix("@").casefold() for filler in maintainer}
     mine |= set() if bot is None else {bot.casefold()}
     states = {} if read is None else read
     found = {}
     for number, item in listed.items():
         author, state = item.author, states.get(number)
-        if state is not None and (headless or state in issue_origin.STATES | {"UNTRUSTED"}):
+        if state == issue_origin.AUTHOR_UNKNOWN:
+            continue
+        if state is not None and (trusted_only or state in issue_origin.STATES | {"UNTRUSTED"}):
             found[number] = state == "UNTRUSTED"
             continue
         if author is None or (author.bot and bot is None):
@@ -859,6 +862,7 @@ def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) 
         oldest,
         shown.unplaced,
         shown.goals_at,
+        shown.trusted_only,
     )
 
 
@@ -923,7 +927,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         roles_table = role_table.parsed(list(flags())) if flags() else None
         setup = rules.setup(repo, bot, roles_table)
         issues = host.triage(TriageAsked(repo, setup, roles=flags()), top, now).rows
-        return Found(rows, issues, read_pulls(repo), people, oldest=now)
+        return Found(rows, issues, read_pulls(repo), people, oldest=now, trusted_only=setup.trusted_only)
 
     with gh_call.environment(reads.env), gh_call.executing(host.gh):
         if asked.rows:
@@ -996,6 +1000,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             left = tuple(section for section in missing.sections if section is not Section.GOALS)
             missing = dataclasses.replace(missing, sections=left)
         unread = (*found.unread, *([missing] if unlisted else []))
+        nobodys = sum(1 for i in found.issues if i.state == issue_origin.AUTHOR_UNKNOWN)
+        unread = (*unread, *([Gap.of(GapPart.ISSUE_AUTHORS, nobodys)] if nobodys else []))
         goals: tuple[GoalSeen, ...] = ()
         if needs.goals:
             try:
@@ -1039,7 +1045,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             and Lane.STABLE in settings.lanes,
             items_read=items_read,
             titles={n: i.title for n, i in listed.items()},
-            outsiders=outsiders(listed, bot, maintainer, {i.number: i.state for i in found.issues}, rules.headless),
+            outsiders=outsiders(listed, bot, maintainer, {i.number: i.state for i in found.issues}, found.trusted_only),
             planned=frozenset(n for n, i in listed.items() if PLANNED in i.labels),
             unplaced={n: listed[n].kind for n in found.unplaced},
             here=here,

@@ -19,6 +19,7 @@ from shipmill.domain.grammar import OPEN_LISTED, PULL_LIST, STACK_BRANCH
 from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.items.graph import Action, Answer, Because, Take
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.issue_origin import AUTHOR_UNKNOWN
 from shipmill.domain.items.listing import Blocker
 from shipmill.domain.reference import ItemRef
 
@@ -530,6 +531,9 @@ def issue_take(subject: IssueTake, now: dt.datetime, holders: Mapping[ItemRef, H
     ref = subject.ref
     if not subject.open:
         return Take(Answer.NO, Action.NONE, None, (Because("state", None, "closed", CLOSED_CLEARS, Holder.NOBODY),))
+    if subject.state == AUTHOR_UNKNOWN:  # #4027: no clause is judged while nobody knows whose issue it is
+        why = Because("unread", None, subject.note or "", "a read that knows the App's login", Holder.NOBODY)
+        return Take(Answer.UNKNOWN, Action.NONE, None, (why,))
     if subject.unread:
         found = tuple(
             Because("unread", on, why, f"a read of {on if on is not None else ref}", Holder.NOBODY)

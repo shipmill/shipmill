@@ -103,6 +103,7 @@ class Shown:
     parts: tuple[Part, ...]
     unplaced: tuple[int, ...] = ()
     goals_at: dt.datetime | None = None  # #3993: when the goals' report its rows give was read
+    trusted_only: bool = False  # #4027: the issues' read gives each outsider's as UNTRUSTED
 
     @property
     def partial(self) -> bool:
@@ -450,4 +451,5 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     ]
     people = None if report is None else report.people
     goals_at = full if goals is None else goals.at
-    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at)
+    told = readings is not None and readings.trusted_only
+    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at, told)

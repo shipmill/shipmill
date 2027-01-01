@@ -20,6 +20,7 @@ from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
     GITHUB_TIME,
     OPPORTUNITY_LABEL,
+    QUESTION_WAITS,
     UNOWNED_NOTE,
     UPSTREAM_LABEL,
     Comment,
@@ -31,6 +32,7 @@ from shipmill.domain.items.item_rules import (
     node_body_turn,
     person_item,
     proposal,
+    question_open,
     settled,
     timestamp,
     turns,
@@ -333,6 +335,7 @@ def gated(
     home: str | None = None,
     maintainers: Maintainers = None,
     incident: str = labels_of.INCIDENT,
+    app_unread: bool = False,
 ) -> tuple[str, str] | None:
     """gate_rule's reading of an issue's node, from its text: the triage read itself reads
     gate_rule over the node's facts (#2915), and this stays for a caller holding a node with no
@@ -343,7 +346,7 @@ def gated(
     wrote = Wrote(login(author), str(issue.get("authorAssociation") or "NONE"), bot)
     # the labels and the body are read for the App's and the workflows' Bot's issue alone (#3430)
     written = issue_origin.origin(
-        wrote, lambda: opened(issue_labels(issue), issue.get("body") or ""), bot_login, incident
+        wrote, lambda: opened(issue_labels(issue), issue.get("body") or ""), bot_login, incident, app_unread
     )
     found = written.verdict(wrote, trusted_only)
     if found is not None and found[0] not in issue_origin.STATES:
@@ -357,7 +360,7 @@ def gated(
         body = node_body_turn(issue.get("body"), wrote.login, wrote.association, own, bot_login)
         if found is not None:
             said = decision(comments, bot_login, maintainers, body=body)
-            return said if said[0] == "NEEDS_DECISION" else found
+            return said if question_open(said, app_unread) else found
         if UPSTREAM_LABEL in labels:
             asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers, body=body)
             return "UPSTREAM", upstream_note(home, asks)
@@ -380,7 +383,7 @@ def decision(
         return "DECIDED", f"answered by @{by}"
     said = _with_body(body, turns(comments, bot_login))
     asked = open_question([said[i] for i in standing(said)], bot_login)
-    return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
+    return QUESTION_WAITS if asked is not None else ("NEEDS_DECISION", "labelled, no question")
 
 
 def spec_status_of(text: str) -> str | None:

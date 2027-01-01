@@ -13,7 +13,7 @@ opens an issue of a new kind adds its row here; tests/test_4027_issue_origin.py 
 
 import datetime as dt
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from shipmill.domain.author import Author, app_of
@@ -29,6 +29,7 @@ WORKFLOW_BOT = "github-actions[bot]"  # the author of an issue a workflow's own 
 LANES = frozenset({"dev", "rc", "stable", "hotfix"})  # domain/release's Lane, which this area can't import
 PROPOSED = "PROPOSED"
 INCIDENT = "INCIDENT"
+AUTHOR_UNKNOWN = "AUTHOR_UNKNOWN"
 REPO = "shipmill/shipmill"  # the kinds' pairs hold no item ref; the codec asks for a repo all the same
 
 
@@ -38,6 +39,7 @@ class WrittenBy(StrEnum):
     PERSON = "person"  # an OWNER, MEMBER or COLLABORATOR, or a person with write access
     SHIPMILL = "shipmill"
     OUTSIDER = "outsider"
+    UNKNOWN = "unknown"  # a Bot, where the config names an App whose login isn't known here
 
 
 class Takes(StrEnum):
@@ -138,6 +140,7 @@ KINDS = (
 )
 STATES = frozenset(kind.state for kind in KINDS if kind.state is not None)
 """The states a row of KINDS gives: no text on the issue, and no answer to it, moves it to another"""
+LOGIN_UNREAD = "the login of the GitHub App in [agents] app_id isn't known here"
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +168,8 @@ class Opened:
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """Who wrote an issue and, where shipmill did, the row of its kind and that row's step"""
+    """Who wrote an issue and, where shipmill did, the row of its kind and that row's step. Of an UNKNOWN one, the row
+    and the step it has if the App wrote it"""
 
     origin: WrittenBy
     kind: OpenedKind | None = None
@@ -181,6 +185,11 @@ class Written:
     def verdict(self, wrote: Wrote, trusted_only: bool) -> tuple[str, str] | None:
         """The state and note the issue reads as before any other rule, None where it reads as any trusted
         issue does. trusted_only: the reader is an unattended gate's (D-16)"""
+        if self.origin is WrittenBy.UNKNOWN:  # not known where it turns on whether the App wrote it or an outsider did
+            own = replace(self, origin=WrittenBy.SHIPMILL).verdict(wrote, trusted_only)
+            if own == replace(self, origin=WrittenBy.OUTSIDER).verdict(wrote, trusted_only):
+                return own
+            return AUTHOR_UNKNOWN, f"opened by @{wrote.login}, which may be shipmill: {LOGIN_UNREAD}"
         if self.origin is WrittenBy.OUTSIDER:
             note = f"opened by @{wrote.login} ({wrote.association.lower()})"
             return ("UNTRUSTED", note) if trusted_only else None
@@ -192,10 +201,15 @@ class Written:
 
 
 def origin(
-    wrote: Wrote, opened: Callable[[], Opened], bot_login: str | None, incident: str = label.INCIDENT
+    wrote: Wrote,
+    opened: Callable[[], Opened],
+    bot_login: str | None,
+    incident: str = label.INCIDENT,
+    app_unread: bool = False,
 ) -> Written:
     """Who wrote an issue. opened is asked of the App's and the workflows' Bot's issue alone, so nothing an
-    outsider or a person wrote is read for it. incident: the repository's [operate] incident_label"""
+    outsider or a person wrote is read for it. incident: the repository's [operate] incident_label. app_unread: the
+    config names an App and bot_login is None for want of its login, so any other Bot may be that App"""
     app = app_of(bot_login)
     if app is not None and same_login(wrote.login, app):
         kind, step = kind_of(opened(), incident)
@@ -203,6 +217,8 @@ def origin(
     if wrote.workflow:
         kind, step = kind_of(opened(), incident)
         return Written(WrittenBy.OUTSIDER) if kind is None else Written(WrittenBy.SHIPMILL, kind, step)
+    if app_unread and wrote.bot:
+        return Written(WrittenBy.UNKNOWN, *kind_of(opened(), incident))
     return Written(WrittenBy.PERSON if trusted(wrote.login, wrote.association, bot_login) else WrittenBy.OUTSIDER)
 
 
