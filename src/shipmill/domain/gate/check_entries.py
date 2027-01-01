@@ -98,17 +98,21 @@ def shares_a_name(entries: Iterable[CheckEntry]) -> bool:
     return any(groups.setdefault(e.name, e.group) != e.group for e in entries if not e.commit_status)
 
 
-def by_workflow(entries: Iterable[CheckEntry], workflows: Mapping[str, str]) -> list[CheckEntry]:
-    """Each Actions job grouped by its workflow's path, its `@ref` dropped, and not by the check suite
-    workflows maps to that path (#3958): each workflow_dispatch run has a suite of its own, so a newer run of
-    the job on the commit replaces an older one. A rerun's attempts share the run, so they still group; a
-    commit status, and a check run of a suite no workflow run holds (another app's), keep their group"""
+def by_workflow(entries: Iterable[CheckEntry], workflows: Mapping[str, tuple[str, str]]) -> list[CheckEntry]:
+    """Each Actions job grouped by its workflow's path, its `@ref` dropped, and the event that started its
+    run, not by the check suite workflows maps to that (path, event) (#3958): each workflow_dispatch run has a
+    suite of its own, so a newer run of the job on the commit replaces an older one. The event stays in the
+    group, as a dispatched release run may test another line's tree (#3957) and must never replace a
+    push-started run's failure on the head. A rerun's attempts share the run, so they still group; a commit
+    status, and a check run of a suite no workflow run holds (another app's), keep their group"""
     return [
-        replace(e, group=f"workflow {workflows[e.group].split('@', 1)[0]}")
-        if not e.commit_status and e.group in workflows
-        else e
+        replace(e, group=_workflow_group(*workflows[e.group])) if not e.commit_status and e.group in workflows else e
         for e in entries
     ]
+
+
+def _workflow_group(path: str, event: str) -> str:
+    return f"workflow {path.split('@', 1)[0]} on {event}"
 
 
 def newest_entries(entries: Iterable[CheckEntry]) -> list[CheckEntry]:

@@ -477,6 +477,25 @@ def test_3958_a_job_of_the_same_name_in_another_workflow_is_another_check(tmp_pa
     assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
 
 
+@pytest.mark.parametrize("dispatched_ends", ["success", "failure"])
+def test_3958_a_dispatched_release_run_never_hides_a_push_started_failure(tmp_path: Path, dispatched_ends: str) -> None:
+    """A dispatched release run may test another line's tree (#3957), so its ci job, pass or fail, never
+    replaces the failed ci job of a push-started run of the same workflow, which tests the head"""
+    github = GitHubAnswers()
+    name = "ci / test"
+    later = "2026-11-19T09:00:00Z"
+    github.head([job("failure", name=name), job(dispatched_ends, name=name, run=910, job_id=911, started=later)])
+    release = ".github/workflows/release.yml"
+    listed = [{**workflow_run(900), "path": release, "event": "push"}]
+    listed.append({**workflow_run(910), "path": release, "event": "workflow_dispatch"})
+    github.lines(f"{API}/actions/runs?head_sha={HEAD}&per_page=100", listed)
+    dispatched(github, 900, "push", "release.yml")
+    dispatched(github, 910, "workflow_dispatch", "release.yml")
+    github.config(None)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stdout
+
+
 # -- S-079-3: CULPRIT, CANDIDATES, and NO_GREEN -----------------------------------------------
 
 
