@@ -3053,6 +3053,7 @@ def session(command: str, cwd: Path) -> dict[str, Any]:
         "git checkout --track origin/fix/3955",
         "git checkout main",
         "git checkout -",
+        "git checkout main --",  # a -- with no paths after it still switches to main
         "git commit -m x",
         "git -C {gate} commit -m x",
         "git -C {gate}/src commit -m x",

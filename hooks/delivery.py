@@ -72,7 +72,7 @@ else the cwd) is the session's own checkout, CLAUDE_PROJECT_DIR in the hook's en
 compared as resolved real paths. The subagent's own worktree, with its own .git file, passes;
 with no CLAUDE_PROJECT_DIR the rule passes. The gate session's own call (D-264, #3955) is
 refused there too when it commits, or puts the checkout on a branch: a git switch without
---detach, or a git checkout with -b, -B, --orphan, or --track, or of one revision, with no --,
+--detach, or a git checkout with -b, -B, --orphan, or --track, or of one revision, with no paths,
 that doesn't read as a commit (a hex id, HEAD, or a name under origin/, refs/remotes/, or
 refs/tags/); its Instead line names a worktree of its own.
 """
@@ -1995,12 +1995,12 @@ def _checkout_branches(args: Sequence[str]) -> bool:
     """git checkout's arguments put HEAD on a branch: a -b, -B, --orphan, -t, or --track
     (bundled too, as in -qb), or, with no --detach, no --, and one word that isn't an option,
     that word when it doesn't read as a commit (COMMIT_LIKE). A lone path reads as a branch
-    too, since the hook can't tell them apart without git; `git checkout -- <paths>` restores it"""
+    too, since the hook can't tell them apart without git; `git checkout -- <paths>` restores it.
+    A -- with no path after it names no paths, so `git checkout main --` still switches"""
+    dashes = False
     if "--" in args:
+        dashes = args.index("--") + 1 < len(args)  # paths follow the --
         args = args[: args.index("--")]
-        dashes = True
-    else:
-        dashes = False
     for word in args:
         if word in CHECKOUT_BRANCHING or word.startswith(("--orphan=", "--track=")):
             return True
