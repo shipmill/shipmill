@@ -160,6 +160,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   outdated plugin or CLI, `BRANCH_DELETE_OFF`, a gate without an App, or no gate job on
   this Mac
   - Amended by #3967: an outdated plugin or CLI is a notice and gives no verdict (S-009-39)
+  - Amended by #3979 (D-98): a gate without an App is no reason under `[agents] identity = "host"`,
+    and under `identity = "none"` its reason says the gate's sessions stop at their first write
 - S-009-6: dropped in #3967, see S-009-39
 - S-009-7: dropped in #212, see S-009-18, S-009-19
 - S-009-8: dropped in #212, see S-009-18, S-009-19

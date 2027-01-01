@@ -27,11 +27,13 @@ from shipmill.domain.gate.gate_records import (
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.domain.gate.launchd_job import label
 from shipmill.domain.gate.plugin_install import GateCli
+from shipmill.domain.gate.watch_host import NO_WRITE_FIX
 from shipmill.domain.gate.watch_plugin import USER_INSTALL
 from shipmill.domain.gate.watch_row import AGENT_SESSION, GATE_HOLDER, SHIPMILL_VERSION, WatchRow
 from shipmill.domain.grammar import TOKEN_FIX, TOKEN_REJECTED
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.release.version import Version
+from shipmill.policy.agents import WriteAs
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, first_line
 from shipmill.policy.table import CONFIG_PATH
 
@@ -329,11 +331,16 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
 
 
 def app_fix(gate: Gate, repo: str, command: str) -> str | None:
-    """S-011-14: a failed App check's fix checks the App's install; with no App, D-19's
-    setup step; None when the App is fine, or can't be checked here"""
+    """S-011-14: a failed App check's fix checks the App's install; with no App, D-98's setup step,
+    or under identity = "none" the identity choice the watch names; None when the App is fine,
+    can't be checked here, or identity = "host" chose to go without one (#3979)"""
     if gate.agents is None:
         return None
     if gate.agents.app_id is None:
+        if gate.agents.identity is WriteAs.HOST:
+            return None
+        if gate.agents.identity is WriteAs.NONE:
+            return NO_WRITE_FIX
         return f"{command} app-create, then set app_id under [agents] in {CONFIG_PATH} (shipmill-setup's App step)"
     if gate.app_error is not None:
         return f"{command} app-install {repo}"
@@ -587,15 +594,20 @@ def sessions_check(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> 
 
 
 def github_app_check(gate: Gate, repo: str, command: str) -> Check:
-    """S-009-21, S-009-4: the App check; a key missing on this host is no problem"""
+    """S-009-21, S-009-4: the App check; a key missing on this host is no problem, nor is a gate
+    with no App where identity = "host" chose that (D-98, #3979)"""
     agents = gate.agents
     if agents is None:
         return Check("github app", True, "none: no [agents] in the config")
     fix = app_fix(gate, repo, command)
     fixes = () if fix is None else (fix,)
+    if agents.app_id is None and agents.identity is WriteAs.HOST:
+        return Check("github app", True, 'none: identity = "host", sessions write as the host\'s gh login')
     if agents.app_id is None and fix is not None:
-        no_app = Reason("the gate has no App: sessions write as your gh login", fix)
-        return Check("github app", False, "not active", fixes, yours=(no_app,))
+        why = "the gate has no App: sessions write as your gh login"
+        if agents.identity is WriteAs.NONE:
+            why = 'identity = "none": the gate\'s sessions stop at their first write'
+        return Check("github app", False, "not active", fixes, yours=(Reason(why, fix),))
     if gate.app_key is not None:
         return Check("github app", True, f"{CANT}: no key at {gate.app_key}")
     if gate.app is not None:

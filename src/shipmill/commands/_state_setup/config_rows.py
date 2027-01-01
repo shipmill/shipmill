@@ -9,6 +9,7 @@ from shipmill import policy
 from shipmill.commands._state_setup.row import Row, State
 from shipmill.commands._state_setup.texts import bare_calls, job_runner, jobs, release_runners, unreleased_lines
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.watch_host import NO_WRITE_FIX
 from shipmill.policy.agents import WriteAs
 from shipmill.policy.release import Mode
 from shipmill.policy.settings import Settings
@@ -27,7 +28,7 @@ NO_APP = (
 )
 NO_WRITE = (
     "identity = \"none\": the gate's sessions stop at their first write, since agents don't write to GitHub"
-    ' here; remove the [agents] prompt, or choose an App (shipmill-setup\'s step 3, app-create) or identity = "host"'
+    f" here; {NO_WRITE_FIX}"
 )
 NO_MODE = (
     'no mode in [agents]: the gate runs interactive by default, which nobody chose; set mode = "interactive"'
