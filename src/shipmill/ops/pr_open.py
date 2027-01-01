@@ -13,7 +13,7 @@ from shipmill.domain.gate.red_base import OpenItem
 from shipmill.domain.grammar import CHECK_RUN_URL, TYPED_PART_OF, TYPED_SPEC_FOR, WORKFLOW_RUN_URL
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.origin import OriginLines, with_origin
+from shipmill.domain.items.origin import Origin, OriginLines, with_origin
 from shipmill.domain.items.plan_path import path_problem
 from shipmill.domain.items.plan_section import PlanField, plans
 from shipmill.domain.items.pull_hub import PullDraft, PullWrites
@@ -180,7 +180,8 @@ def pr_open(
         found.append(Refusal(Code.FAILED, str(error), error.fix))
     if given.repairs is not None and _repaired(given.repairs) is None and head:
         found.append(_already(hub, open_items, given.repairs, head, base))
-    if commits is not None and head:
+    hand = isinstance(origin, OriginLines) and origin.origin is Origin.HAND  # a person's, which names no session
+    if commits is not None and head and not hand:
         found.append(_unnamed(commits, head, base, None if isinstance(origin, Refusal) else origin))
     body = compose(given, None if isinstance(origin, Refusal) else origin)
     if ids is not None and not typed:

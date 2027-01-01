@@ -120,6 +120,14 @@ def test_3964_a_read_that_fails_is_refused_before_any_write(tmp_path: Path) -> N
     assert found["code"] == "FAILED" and "git log failed" in found["message"]
 
 
+def test_3964_a_persons_pull_request_with_no_session_opens(tmp_path: Path) -> None:
+    held = as_app(tmp_path)
+    commit(held, "Add it by hand")
+    done = opened(held, session="none")
+    assert done.code == 0, done.out
+    assert "Shipmill-Origin: hand" in sent(held)["body"]
+
+
 def test_3964_the_rule_off_reads_no_commit(tmp_path: Path) -> None:
     def unread(top: Path, head: str, base: str) -> Sequence[object]:
         raise AssertionError("the commits were read")
