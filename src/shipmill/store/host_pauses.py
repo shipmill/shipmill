@@ -1,6 +1,5 @@
 """Spec 115 (S-115-9): the host's pause journal, `pauses.jsonl`, and the folder that holds it"""
 
-import fcntl
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -8,6 +7,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.store.gate_records import append, journal_moment, lines_of, malformed_line, prune_journal
+from shipmill.store.host_lock import locked
 
 PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each (S-115-9)
 PAUSES_LOCK = "pauses.lock"  # the flock every write of the pause journal takes (S-115-9)
@@ -54,9 +54,7 @@ def journal_line(folder: Path, line: PauseLine) -> None:
     dropped, both under an exclusive flock on `host/pauses.lock`, so the gates of one host never
     lose a line to another's prune. It keeps the cause, the bucket's name, and the reason, never a
     token"""
-    folder.mkdir(parents=True, exist_ok=True)
     path = folder / PAUSES
-    with (folder / PAUSES_LOCK).open("a", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(folder, PAUSES_LOCK):
         append(path, line.record())
         prune_journal(path, "at", line.at)

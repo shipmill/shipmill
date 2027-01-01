@@ -72,7 +72,7 @@ def test_s173_37_a_limit_end_pauses_the_credential_its_launch_ran_with(tmp_path:
     assert pauses.noted_end(folder, state, launch, End.LIMIT, True) == expected
     assert not folder.exists()  # a dry run writes nothing
     assert pauses.noted_end(folder, state, launch, End.LIMIT, False) == expected
-    assert [path.name for path in folder.iterdir()] == [f"{KEY}.json"]
+    assert [path.name for path in folder.iterdir() if path.suffix != ".lock"] == [f"{KEY}.json"]  # #3871's flock
     assert pauses.load_pause(folder, KEY) == expected
     assert pauses.noted_end(folder, state, launch, End.LIMIT, False) is None  # once per session
 
