@@ -341,7 +341,7 @@ class OpenRules:
         setup, number = self.read.setup, issue["number"]
         marker, bot = setup.marker, setup.bot_login
         found: dict[str, Any] = {}
-        verdict = triage_verdict(issue, marker, bot)
+        verdict = triage_verdict(issue, bot)
         if verdict is not None:
             found["verdict"] = verdict
         if verdict in ("opportunity", "plan") and proposal(issue):  # #1643: the maintainer's to accept

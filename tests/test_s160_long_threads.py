@@ -71,7 +71,7 @@ def test_3041_an_older_page_without_its_page_info_fails_naming_the_item() -> Non
 
 
 def test_3041_pool_reads_a_long_thread_back() -> None:
-    said = verdict("G-1").node()
+    said = pool_reads.comment_node(verdict("G-1"))
     newest, older = windowed([{**said, "author": {"__typename": "Bot", "login": "app"}}])
     issue = {**pools.gnode(4), "comments": newest}
     queries: list[str] = []

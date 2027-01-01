@@ -44,13 +44,19 @@ from shipmill.domain.items.item_text import Parent as Parent
 from shipmill.domain.items.item_text import Person as Person
 from shipmill.domain.items.item_text import Ref as Ref
 from shipmill.domain.items.item_text import _by_bot as _by_bot
+from shipmill.domain.items.item_text import app_keeps as app_keeps
 from shipmill.domain.items.item_text import app_texts as app_texts
+from shipmill.domain.items.item_text import author_named as author_named
 from shipmill.domain.items.item_text import author_of as author_of
 from shipmill.domain.items.item_text import body_depends as body_depends
+from shipmill.domain.items.item_text import body_own as body_own
+from shipmill.domain.items.item_text import body_refs as body_refs
 from shipmill.domain.items.item_text import by_agent as by_agent
 from shipmill.domain.items.item_text import by_trusted as by_trusted
 from shipmill.domain.items.item_text import comment_id as comment_id
+from shipmill.domain.items.item_text import counts_verdict as counts_verdict
 from shipmill.domain.items.item_text import covers_part as covers_part
+from shipmill.domain.items.item_text import depends_of as depends_of
 from shipmill.domain.items.item_text import dig as dig
 from shipmill.domain.items.item_text import edited_at as edited_at
 from shipmill.domain.items.item_text import first_line as first_line
@@ -69,11 +75,19 @@ from shipmill.domain.items.item_text import opens_as as opens_as
 from shipmill.domain.items.item_text import own_body as own_body
 from shipmill.domain.items.item_text import own_text as own_text
 from shipmill.domain.items.item_text import own_waits as own_waits
+from shipmill.domain.items.item_text import part_covered as part_covered
 from shipmill.domain.items.item_text import person_facts as person_facts
 from shipmill.domain.items.item_text import ref_of as ref_of
 from shipmill.domain.items.item_text import refused_id as refused_id
 from shipmill.domain.items.item_text import remark as remark
 from shipmill.domain.items.item_text import said as said
+from shipmill.domain.items.item_text import said_bot as said_bot
+from shipmill.domain.items.item_text import said_depends as said_depends
+from shipmill.domain.items.item_text import said_issue_waits as said_issue_waits
+from shipmill.domain.items.item_text import said_own_waits as said_own_waits
+from shipmill.domain.items.item_text import said_trusted as said_trusted
+from shipmill.domain.items.item_text import said_verdict as said_verdict
+from shipmill.domain.items.item_text import said_who as said_who
 from shipmill.domain.items.item_text import same_login as same_login
 from shipmill.domain.items.item_text import spec_for as spec_for
 from shipmill.domain.items.item_text import text_asks as text_asks
@@ -83,6 +97,7 @@ from shipmill.domain.items.item_text import timestamp as timestamp
 from shipmill.domain.items.item_text import triage_comments as triage_comments
 from shipmill.domain.items.item_text import triage_remarks as triage_remarks
 from shipmill.domain.items.item_text import trusted as trusted
+from shipmill.domain.items.item_text import unbound as unbound
 from shipmill.domain.items.item_text import whole_thread as whole_thread
 from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids
 from shipmill.domain.items.kind import Kind

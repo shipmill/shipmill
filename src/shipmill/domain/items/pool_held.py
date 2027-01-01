@@ -8,7 +8,7 @@ from typing import TypedDict
 
 from shipmill.domain.items import item_marks, item_rules
 from shipmill.domain.items.item import ItemFacts
-from shipmill.domain.items.item_text import covers_part, same_login, spec_for, trusted
+from shipmill.domain.items.item_text import author_named, body_own, part_covered, same_login, spec_for, trusted, unbound
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.pool_item import Pool, PoolItem
 from shipmill.domain.items.pool_proposal import (
@@ -60,15 +60,17 @@ class Held:
 def pulled(pool: Pool, bot: str) -> set[ItemRef]:
     """The home's issues an open pull request of it is on, as the triage read reads one off an
     issue's timeline (S-165-3 keeps such an issue's state): it closes the issue, builds part of it
-    (covers_part), or is its spec by an author D-16 trusts (item_rules.spec_prs)"""
+    (part_covered), or is its spec by an author D-16 trusts (item_rules.spec_prs)"""
     found: set[ItemRef] = set()
     for pull in pool.pulls():
         found.update(pull.closes)
         if pull.ref.repo != pool.home:
             continue
-        node = {**pull.node(), "author": {"login": pull.author}, "authorAssociation": pull.association}
         part = item_marks.part_of(pull.body)
-        if part is not None and covers_part(node, part, bot):
+        # read without its createdAt or its comments, so a person's body binds no reading (unbound)
+        if part is not None and part_covered(
+            body_own(pull.body, author_named(pull.author, pull.association), bot), pull.body, part, unbound
+        ):
             found.add(ref_of(pool.home, part))
         spec = spec_for(pull.body)
         if spec is not None and trusted(pull.author, pull.association, bot):

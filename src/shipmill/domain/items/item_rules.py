@@ -15,7 +15,7 @@ there.
 
 import datetime as dt
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NamedTuple, NoReturn, Protocol
 
 from shipmill.domain import author as authors
@@ -53,6 +53,7 @@ from shipmill.domain.items.item_text import (
     person_facts,
     ref_of,
     said,
+    said_trusted,
     same_login,
     spec_for,
     timeline_pulls,
@@ -531,23 +532,38 @@ def hold_refs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | Non
     once a reading says so, and a status comment's or a relay's prose holds nothing (spec 090,
     #1976). The issue itself is never one, in any spelling (#1005). D-62: where the --bot-login
     names the App, a pair or a readings comment by anyone else holds nothing"""
+    said_by = [said(c) for c in issue["comments"]["nodes"]]
+    return said_hold_refs(int(issue["number"]), said_by, repo, bot_login)
+
+
+def said_hold_refs(
+    number: int, comments: Sequence[command_marks.Said], repo: tuple[str, str], bot_login: str | None
+) -> dict[Ref, int]:
+    """hold_refs over an issue's comments as Said, the issue ``number``"""
     refs: dict[tuple[str, str, int], int] = {}
-    nodes = issue["comments"]["nodes"]
-    for i, held in sorted(command_marks.holds([said(c) for c in nodes], "/".join(repo), bot_login).items()):
+    for i, held in sorted(command_marks.holds(comments, "/".join(repo), bot_login).items()):
         refs.update((ref_of(r), i) for r in held)
-    own = fold((*repo, int(issue["number"])))
+    own = fold((*repo, number))
     return {r: i for r, i in refs.items() if fold(r) != own}
 
 
 def trusted_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[Ref, int]:
-    """hold_refs over the comments a trusted author wrote (D-16: an OWNER, MEMBER, COLLABORATOR,
-    or the --bot-login), each index still the comment's own: an outsider's waits-on pair, or a
-    reading of an outsider's text, holds nothing (#2478), and an outsider's readings comment reads
-    nobody's (#3015)"""
-    nodes = [
-        c if by_trusted(c, bot_login) else {**c, "body": "", "databaseId": None} for c in issue["comments"]["nodes"]
-    ]
-    return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo, bot_login)
+    """trusted_said_holds over an issue's node: an outsider's comment is read without its
+    databaseId, which trusted_said_holds drops unread, so a refused one there fails nothing"""
+    nodes = issue["comments"]["nodes"]
+    said_by = [said(c if by_trusted(c, bot_login) else {**c, "databaseId": None}) for c in nodes]
+    return trusted_said_holds(int(issue["number"]), said_by, repo, bot_login)
+
+
+def trusted_said_holds(
+    number: int, comments: Sequence[command_marks.Said], repo: tuple[str, str], bot_login: str | None
+) -> dict[Ref, int]:
+    """said_hold_refs over the comments a trusted author wrote (D-16: an OWNER, MEMBER, COLLABORATOR,
+    or the --bot-login; said_trusted), each index still the comment's own: an outsider's waits-on
+    pair, or a reading of an outsider's text, holds nothing (#2478), and an outsider's readings
+    comment reads nobody's (#3015)"""
+    kept = [c if said_trusted(c, bot_login) else replace(c, body="", id=None) for c in comments]
+    return said_hold_refs(number, kept, repo, bot_login)
 
 
 def is_readings(body: str) -> bool:
